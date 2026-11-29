@@ -50,9 +50,9 @@
   },
   "devDependencies": {
     "@typescript/typescript6": "^6.0.2",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^10.0.7",
-    "knip": "^6.46.1",
+    "knip": "^6.48.0",
     "vitest": "^5.1.1"
   },
   "bin": {
