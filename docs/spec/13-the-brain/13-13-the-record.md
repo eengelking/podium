@@ -1,0 +1,74 @@
+---
+title: "13.13 The record of who looked"
+description: "The memory log, stored queries, the notices for reads and access changes, and the notice when a credential is replaced."
+group: "Reference"
+section: "13.13"
+order: 13
+---
+
+# 13.13 The record of who looked
+
+## 13.13 The memory log
+
+Every touch of a memory writes one entry: create, change, request, approval, rejection, link, vote, flag, delete, purge and full
+open, and **one entry per session for what was loaded at its start**. An entry has the person, the agent, the time, the memory and
+the act, **never the text**.
+
+- Maintainers read a project's log. A person reads the log of their own memories.
+- No console action removes an entry. Entries last as long as the memory and its tombstone.
+- Writes are batched so that a session start does not hold the database queue.
+- An Admin who is not a member reading a project's log is a told read.
+
+The weight history of [13.4](13-04-search-and-weight.md) still holds no person. The memory log does.
+
+## 13.13 Queries
+
+The text of each memory search is stored with its time, session, project and the ids returned, **for the person who made it**.
+
+- It is read in the **Memory** tab ([13.8](13-08-the-console.md)). An Admin is refused: the route is `owner-only`.
+- It is kept 30 days, whatever the Activity history policy, and deleted with the person.
+- No server log holds the text. Logs hold who, session, project, time, returned ids and duration.
+- Brain tool inputs and results, and loaded or attached summaries, are left out of the Activity feed, stored activity and recordings.
+
+A prompt is still a prompt: where an Admin can read a person's prompts today, they still can, and the person is told each time.
+
+## 13.13 Access changes
+
+**Every change that gives or takes access to a project is logged and told to its maintainers:** a person added to or removed from a
+group, a project assigned to or removed from a group, and a maintainer appointed or removed, whoever makes it. With no maintainer
+the members and the other Admins are told.
+
+**An Admin who gains access, reads and gives it up within 24 hours raises a second alert,** shown to the maintainers and the other
+Admins, which that Admin cannot dismiss:
+
+> Dana, an Admin, added themselves to the Platform group, read 4 memories in podium, and left 11 minutes later. This sequence
+> avoids the normal read notice.
+
+The 24 hours is not a setting. Every way in is covered, a newly created person included. A change made outside the 24 hours still raises its own notice.
+
+## 13.13 Sessions shown project memory
+
+The server records which project memories a session was shown, by load, search or open. When an Admin who is not a member reads
+that session's conversation, recording or answers, the project's maintainers are told.
+
+## 13.13 Replaced credentials
+
+Rotate token, Issue new token and Reissue config show the new credential to the Admin. Each is **told to the person and to the
+maintainers of their projects**. The first console sign-in and the first reporter connection with the new credential are marked.
+A refused old certificate says it was replaced, when and by whom. A session holding the new credential cannot clear the person's
+record, which stays in their history.
+
+## 13.13 What this does not cover
+
+Someone with access to the database or the server's files can read and remove any of this. The user guide says so.
+
+## Related
+
+- [13.3 Who can read and write](13-03-who-can-read-and-write.md)
+- [DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md)
+
+<!-- nav:start -->
+---
+
+Previous: [13.12 The brain as the harness's memory](13-12-memory-mode.md) · Up: [13. The brain](README.md)
+<!-- nav:end -->

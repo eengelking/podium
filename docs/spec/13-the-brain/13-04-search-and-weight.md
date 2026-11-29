@@ -16,9 +16,9 @@ A memory is read the way a skill is: a short summary first, and the rest only wh
 context holds only what it needs, however many memories there are.
 
 1. **Search** returns summaries only. Each result carries the `id`, `name`, `description` (the summary), `type`, `tags`,
-   `project`, `scope`, `weight`, `state`, `checked_at`, whether it is `superseded`, and the names and one-line descriptions of its
+   `project`, `kind`, `weight`, `state`, `checked_at`, what superseded it, and the names and one-line descriptions of its
    resources. It never carries a body or a resource's content.
-2. **Open a memory** returns its body and the list of its resources, each with name, description and size. It does not return
+2. **Open a memory** returns its body, the linked memories the reader may read, and the list of its resources, each with name, description and size. It does not return
    their content.
 3. **Open a resource** returns one resource's content. An agent opens only the ones it needs, one at a time.
 
@@ -32,6 +32,9 @@ can be rebuilt at any time from `Storage`.
 
 - **It lives outside the adapters,** in `server/src/brain/`. It imports no database driver and reads memories only through
   store methods in `types.ts`, so `neutral.test.ts` holds and one engine serves SQLite, PostgreSQL and MariaDB alike.
+- **It is split into one part per project and one per person,** so no ranking is computed from words the reader may not read.
+  Indexed resource text is capped, and the server has a budget for the whole index. A personal memory, with a project or without,
+  is in its person's part. **How the two parts of a search merge into one total order is settled by #1387** before the index is built.
 - **The search library is swappable, and the first one is MiniSearch.** Only the implementation of `MemoryIndex` that uses it may
   import it, and a test in the style of `storage/neutral.test.ts` fails a file that imports a search library from anywhere else.
   One contract test, `server/src/brain/indexContract.ts`, runs over every implementation. Libraries score differently, so the
@@ -41,10 +44,9 @@ can be rebuilt at any time from `Storage`.
   moves a score only within its bounds; that removal removes; that the order is total; and that paging returns every result
   once. Replacing the library means writing one implementation that passes that test.
 - **What it holds** for each memory is its `name`, `description`, `tags`, `body`, and the names, descriptions and **content** of
-  its resources for matching, and its `owner`, `scope`, `project`, `state`, `type`, `weight` and `weight_at` for filtering and
-  ranking. A fact written only inside a resource is found, and the result still carries only the summary. A shared memory with
-  a change waiting has two entries: the shared version, which members' searches match, and the current version, which the
-  owner's searches match.
+  its resources for matching, and its `kind`, `owner`, `project`, `state`, `type`, `references`, `weight` and `weight_at` for
+  filtering and ranking. A fact written only inside a resource is found, and the result still carries only the summary. A pending request
+  is not indexed.
 - **Every write that changes what is matched, filtered or ranked updates it,** in the request that wrote, after the transaction
   commits and before the reply: a new version, a state change (flag, hide, trash, restore, purge), a project change, a vote or a
   use, an edge, a half-life or cap change, and the deletion of a person or a project. So there is no drift by design and an agent
@@ -62,8 +64,8 @@ can be rebuilt at any time from `Storage`.
 
 ## 13.4 A search
 
-A search is the query's terms (at most 12), the reader, and optionally a type, a scope (`personal`, `shared` or `global`) and
-**required tags**. **A search takes no project.** It covers the project the session works in and the person's Global memories,
+A search is the query's terms (at most 12), the reader, and optionally a type, a kind (`personal` or `project`), Global only (a personal memory with no project),
+**required tags** and a **required reference**. **A search takes no project.** It covers the project the session works in and the person's Global memories,
 and nothing else ([13.3](13-03-who-can-read-and-write.md)). A memory is returned only if it carries every required tag, so a person or an agent can keep unrelated memories out. `podium_brain_tags`
 lists the tags the reader can see, with counts, so an agent chooses real ones instead of guessing. The list and its counts come
 from a store method under the access rules, never from the index. Tags are the only categories; `type` is the one fixed one.
@@ -78,13 +80,13 @@ from a store method under the access rules, never from the index. Tags are the o
    measurement of [13.9](13-09-storage-limits-and-retention.md).
 3. **Weight.** The relevance is multiplied by `1 + 0.5 * tanh(w / 10)`, where `w` is the memory's weight faded to the time of the
    query, so weight moves a result by at most half either way and never hides one.
-4. **Superseded.** A memory with a `supersedes` edge from a memory the reader may read in the same scope ([13.2](13-02-the-memory.md)) has its score
+4. **Superseded.** A memory with a `supersedes` edge from a memory the reader may read of the same kind and project ([13.2](13-02-the-memory.md)) has its score
    halved and is marked.
 5. **Rejected in this session.** A memory the session rejected is left out of that session's later searches
    ([13.4 Weight](#134-weight)).
 6. **Order.** Score, highest first, then most recently changed, then `id`, so the order is total.
 
-**The index never decides access.** It returns ranked candidate ids, narrowed by `owner`, `scope`, `project`, `state` and tags as a
+**The index never decides access.** It returns ranked candidate ids, narrowed by `kind`, `owner`, `project`, `state` and tags as a
 first cut. Each candidate page is then **re-checked through `Storage`** with the real access rules of
 [13.3](13-03-who-can-read-and-write.md), in one store call that returns only what the reader may read. A candidate the check refuses is dropped
 and never returned, and more are fetched, up to three rounds. A refusal the first cut should have made is counted and logged. A
@@ -92,8 +94,8 @@ stale or wrong index can miss a memory but cannot show one the reader may not re
 
 A page is 10 memories by default and 50 at most, and the result says whether there is another page. The next page is asked
 with a cursor that pins the query's time, so fading weights cannot skip or repeat a result between pages. The edges used for
-step 4 are checked through `Storage` too, and a hidden memory is filtered out. A search result is never a use. Search terms are
-never logged.
+step 4 are checked through `Storage` too, and a hidden memory is filtered out. A search result is never a use. Query text is never
+written to a server log; it is stored for its person ([13.13](13-13-the-record.md)).
 
 ## 13.4 Weight
 
@@ -107,15 +109,15 @@ A memory's weight is what its **uses** add, up to a cap, plus what its **votes**
 | "Not relevant", from a search summary | 0 | It only leaves the memory out of that session |
 | Wrong, outdated or unsafe | -4 | A person or an agent votes down with that reason. `unsafe` also flags the memory ([13.2](13-02-the-memory.md)) |
 
-**Uses alone add at most 10** (an Admin setting), so a much-used memory ranks higher and can still be voted down. Without the
-cap, daily use would raise a memory so far that several "wrong" votes changed nothing. An Admin or the owner can also delete it.
+**Uses alone add at most 10** (an Admin setting), and the use part is capped when it is written, so a much-used memory ranks higher and can still be voted down. Without the
+cap, daily use would raise a memory so far that several "wrong" votes changed nothing. The owner, a maintainer or an Admin can also delete it.
 
 **The amounts and the half-life are Admin settings** with these defaults, so they can be tuned without a code change. **A change
 applies from then on.** Weights already stored are not re-scored.
 
 **A history makes re-scoring possible later.** The server keeps every vote event (a random vote id, whether it was cast,
 changed or withdrawn, the amount, the reason, the time) and a count per memory per day of uses and of "not relevant". The vote id
-pairs a withdrawal with its vote and leads to no person. The history records no voter and no reader. It lives as long as the
+pairs a withdrawal with its vote and leads to no person. The history records no voter and no reader; the memory log ([13.13](13-13-the-record.md)) does. It lives as long as the
 memory and is purged with it.
 
 **A use counts once for one person and one memory in one day (UTC),** whatever the number of agents or sessions. **A vote is one
@@ -140,8 +142,8 @@ store removes the vote's faded remainder and adds the new amount, so voting, wai
 - A voter votes only on a memory they may read. An agent votes up, or down as wrong, outdated or unsafe, only after it has opened
   the memory in the same session.
 - A person's vote and an agent's vote carry the same amount, and each records which it was. This is revisited if it becomes a problem.
-- A vote on a personal or Global memory is the owner's. Members vote on a shared memory. A reason is visible to the memory's
-  owner only.
+- A vote on a personal or Global memory is the owner's. Members vote on a project memory. A reason is visible to the owner, or
+  to the maintainers of a project memory.
 
 ## 13.4 What the server holds
 

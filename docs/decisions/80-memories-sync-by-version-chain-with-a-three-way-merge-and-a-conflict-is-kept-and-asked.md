@@ -10,6 +10,8 @@ order: 80
 
 # 80. Memories sync by version chain with a three-way merge, and a conflict is kept and asked
 
+*Amended by [82](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) (#1426): only personal memories are mirrored, and no sync changes a project memory.*
+
 *Builds on 79. The rules are in SPEC 13.5.*
 
 ## Context

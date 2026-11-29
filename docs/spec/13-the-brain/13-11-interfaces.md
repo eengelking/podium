@@ -14,7 +14,8 @@ writes. Every route follows the conventions of [7.1](../07-server/07-01-endpoint
 
 ## 13.11 Reporter routes
 
-Under `/api/fleet/sessions/:id/brain`, with the person's token, for a live session that has a person behind it. A refusal is
+Under `/api/fleet/sessions/:id/brain`, on the reporter port with the person's client certificate and no token, for a live session
+that has a person behind it. Every route is listed in `plugin/core/tls/routes.mjs`. A refusal is
 `{ ok: false, error, code }` with `error` in words the model can be shown.
 
 | Route | Tool or use |
@@ -27,6 +28,8 @@ Under `/api/fleet/sessions/:id/brain`, with the person's token, for a live sessi
 | `POST /memories/:memoryId/checked` | `podium_brain_checked` |
 | `POST /memories/:memoryId/vote` | `podium_brain_vote` |
 | `POST /memories/:memoryId/flag` | `podium_brain_flag` |
+| `GET /requests`, `POST /requests`, `POST /requests/:id/decide` | `podium_brain_requests`, `podium_brain_request` and `podium_brain_approve` |
+| `GET /load` | The summaries for session start in `memory` mode, and the offline copy |
 | `POST /sync/plan` | The first step of a sync ([13.5](13-05-sync-with-local-memory-files.md)), from `podium_brain_sync` and at session start |
 | `GET /sync/versions/:versionId` | A base version's content, for a merge |
 | `POST /sync/push`, `/sync/conflicts`, `/sync/uploads`, `/sync/confirm` | A push with its base, a conflict's local side, a dry run's or a pause's list, and what was written or deleted |
@@ -35,13 +38,15 @@ Under `/api/fleet/sessions/:id/brain`, with the person's token, for a live sessi
 ## 13.11 Console routes for a person
 
 On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and `X-Podium-Respond: 1` on a change, and
-`Cache-Control: no-store`. Each acts on the signed-in person's own data.
+`Cache-Control: no-store`. Each acts on the signed-in person's own memories, or on the memories of a project they are a member of, as 13.3 allows.
 
 | Route | Does |
 |---|---|
 | `GET /memories`, `GET /memories/:id`, `PUT /memories/:id`, `DELETE /memories/:id` | List, read, edit, trash |
-| `POST /memories/:id/restore`, `/checked`, `/pin`, `/vote`, `/share`, `/copy` | The actions of 13.8. `/share` shares with the memory's project |
-| `GET /waiting`, `POST /memories/:id/approve`, `/reject` | Changes to shared memories that wait for the owner |
+| `POST /memories/:id/restore`, `/checked`, `/pin`, `/vote`, `/copy`, `/submit` | The actions of 13.8. Each edit or delete sends the version seen |
+| `GET /requests`, `POST /requests`, `POST /requests/:id/decide` | Requests; a decision names the request's version |
+| `GET /memories/:id/log`, `GET /projects/:id/log` | The memory log |
+| `GET /queries` | The person's own queries. Refused to an Admin |
 | `POST /memories/:id/offers` | Offer a memory to one member |
 | `GET /trash` | Recently deleted |
 | `GET /memories/:id/versions`, `GET /memories/:id/versions/:versionId` | The history and one version |
@@ -53,7 +58,7 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 | `POST /folders/:id/relink` | A folder that moved |
 | `GET /projects`, `PUT /projects/:id` | The person's projects, and a rename by a member |
 | `DELETE /review/runs/:id` | End a run |
-| `GET /access`, `PUT /access/:reporterKey` | The Brain switch, Sync, folders and directory rules |
+| `GET /access`, `PUT /access/:reporterKey` | The mode, sync direction, folders, directory rules and maintainer-agent permission |
 | `PUT /settings` | Reviewer |
 | `POST /review/runs`, `GET /review/proposals`, `POST /review/proposals/:id` | A review |
 
@@ -66,17 +71,16 @@ is recorded with `audit()`, and each read of a person's content is in the Admin 
 |---|---|
 | `GET /settings`, `PUT /settings` | The settings of 13.8 |
 | `GET /projects`, `POST /projects`, `PUT /projects/:id`, `DELETE /projects/:id` | Projects: names and counts. A project with memories is not deleted |
-| `PUT /projects/:id/groups` | The groups assigned to a project |
-| `GET /projects/:id/shared`, `GET /memories/:id`, `DELETE /memories/:id` | A told read, a told read, a told delete |
-| `POST /memories/:id/hide`, `/clear` | Flags on shared memories |
+| `PUT /projects/:id/groups`, `/maintainers`, `/names` | The groups, maintainers and repository names of a project |
+| `GET /projects/:id/memories`, `GET /memories/:id`, `DELETE /memories/:id` | Told reads for a non-member or a personal memory, and a told delete |
+| `GET /projects/:id/log` | A project's log; told for a non-member |
 | `POST /purge/:id` | Purge an exposed secret at once, logged and told as that |
 | `GET /people` | Counts only |
 | `GET /people/:personId/memories` | A told read |
-| `GET /proposals`, `POST /proposals/:id` | A member's review proposals an Admin may approve: `flag` and `delete`. Told reads |
 
 ## 13.11 The live event
 
-`brain`, with `{ rev, scope: 'personal' | 'shared' }` and nothing else ([13.8](13-08-the-console.md)).
+`brain`, with `{ rev, scope: 'personal' | 'project' }` and nothing else ([13.8](13-08-the-console.md)).
 
 ## 13.11 Codes
 
@@ -84,9 +88,12 @@ The `code` of a refusal, with its status:
 
 | `code` | Status | When |
 |---|---|---|
-| `brain-off` | 403 | The Admin flag, the machine's option or the console switch is off |
+| `brain-off` | 403 | The Admin flag, the machine's option or the console mode is off |
+| `not-a-maintainer` | 403 | A maintainer's act by someone who is not one, or an agent without permission |
+| `own-request` | 403 | An agent deciding a request from its own person |
+| `stale-request` | 409 | A request whose version is no longer current |
 | `no-project` | 422 | A save that needs a project, from a directory that has none |
-| `not-a-member` | 403 | Sharing or offering in a project the person is not a member of |
+| `not-a-member` | 403 | A request or an offer in a project the person is not a member of |
 | `invalid` | 400 | A field or tag breaks its rule |
 | `stale-proposal` | 409 | A proposal against a version that has changed |
 | `conflict-open` | 409 | An action that an open conflict blocks |
@@ -122,5 +129,5 @@ Route and type names may change during review. After the first issue that adds o
 <!-- nav:start -->
 ---
 
-Previous: [13.10 Open questions](13-10-open-questions.md) · Up: [13. The brain](README.md)
+Previous: [13.10 Open questions](13-10-open-questions.md) · Up: [13. The brain](README.md) · Next: [13.12 The brain as the harness's memory](13-12-memory-mode.md)
 <!-- nav:end -->

@@ -10,92 +10,85 @@ order: 1
 
 ## 13.1 Goals
 
-1. Memories follow the work: across machines, harnesses, people and teams. What an agent learned about a project on one
-   machine is there on the next.
-2. **Every memory belongs to a project,** and a person or an agent is shown only the memories of the project it is working on.
-   What is true in one repository can be false in another. A **Global** memory, which belongs to no project, holds a person's
-   own preferences ([13.3](13-03-who-can-read-and-write.md)).
-3. A memory is **personal** (its owner and the owner's agents) or **shared** (the members of its project). There is no scope
-   that one agent alone owns, and none that reaches everyone on the server
-   ([DECISIONS 79](../../decisions/79-the-brain-keeps-every-memory-in-a-project-personal-or-shared-and-every-admin-read-of-one-is-told.md)).
-4. A memory is found by search, with the matching memories ordered by how well they match and how useful they have been
-   ([13.4](13-04-search-and-weight.md)).
-5. A person shares a memory with its project in one action, or offers it to one other member
-   ([13.3](13-03-who-can-read-and-write.md)).
-6. A person sees, edits, votes on, deletes and restores every memory their agents wrote, in the console ([13.8](13-08-the-console.md)).
-7. Local memory files and the brain converge in both directions, and a conflict is kept for the person to resolve, never
-   decided silently ([13.5](13-05-sync-with-local-memory-files.md)).
-8. Nothing an agent changes reaches other people until the memory's owner approves it. Every memory records which agent wrote
-   it. An Admin can read and delete a memory, never edit one, and every such act tells the person
-   ([13.3](13-03-who-can-read-and-write.md)).
-9. A review, run by hand by a project member, flags problem memories for a person to remove ([13.6](13-06-the-reviewer.md)).
-10. An agent reads a memory in steps, summary first, so its context holds only what it needs ([13.4](13-04-search-and-weight.md)).
+1. Memories follow the work: across machines, harnesses, people and teams. What was learned about a project on one machine is
+   there on the next.
+2. **A memory is personal or belongs to a project** ([DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md)). A personal memory belongs to a person. A project memory belongs to
+   the project and to nobody in it. A **Global** memory is personal, belongs to no project and holds preferences.
+3. **A person and an agent are shown only the memories of the project being worked on,** plus the person's Global ones. What is
+   true in one repository can be false in another.
+4. **The brain can be a harness's memory.** In `memory` mode it takes the place of the harness's own: summaries load when a
+   session starts and every prompt is searched ([13.12](13-12-memory-mode.md)).
+5. A memory is found by search, ordered by how well it matches and how useful it has been ([13.4](13-04-search-and-weight.md)).
+6. **Maintainers curate project memories.** Everyone else asks, and nothing reaches other people's agents until a maintainer
+   approves it ([13.3](13-03-who-can-read-and-write.md)).
+7. A person sees, edits, votes on, deletes and restores every one of their own personal memories, in the console ([13.8](13-08-the-console.md)).
+8. Local memory files and a person's own memories converge in both directions, and a conflict is kept for the person
+   ([13.5](13-05-sync-with-local-memory-files.md)).
+9. **Who looked is on record.** Every touch of a memory is logged, and a read or a change of access that someone should know
+   about is told to them ([13.13](13-13-the-record.md)).
+10. An agent reads a memory in steps, summary first ([13.4](13-04-search-and-weight.md)).
 
 ## 13.1 Consent
 
 Everything is off until someone turns it on, as responding, messaging and the Admin's right to respond are (DECISIONS 28, 37, 72).
 
-1. **The Admin** turns on **Brain** in Admin > Settings, and assigns projects to groups
+1. **The Admin** turns on **Brain** in Admin > Settings, assigns projects to groups and appoints maintainers
    ([13.3](13-03-who-can-read-and-write.md)).
-2. **The person**, for each reporter in My reporters, sets **Brain** to `off` (the default), `read` or `readwrite`. Only the
-   reporter's owner sets it, the way only the owner gives an Admin the right to respond (DECISIONS 72). A person who has
-   several reporters allows each one on purpose.
-3. **The person** also decides, each one off by default: **Reviewer** ([13.6](13-06-the-reviewer.md)), and for a reporter
-   **Sync** (`brainSync`: `off`, `pull` or `both`, [13.5](13-05-sync-with-local-memory-files.md)), because sync writes files
-   on the person's machine.
-4. **The machine has the last word.** A reporter also has its own options, `brain` (`off` by default, `read` or
-   `readwrite`) and `brainSync` (`off`, `pull` or `both`), set on the machine as other reporter options are. What a session may
-   do is the lower of the machine's option and the console's switch, so a browser alone can never turn on the writing of files.
+2. **The person**, for each reporter in My reporters, sets the **mode**: `off` (the default), `sync` or `memory`. Beside it they
+   set what the tools may do, `read` or `readwrite`, and which way sync goes, `pull` or `both`.
+3. **The person** also decides, each off by default: **Reviewer** ([13.6](13-06-the-reviewer.md)), and, for a maintainer, whether
+   a reporter's agents may act as maintainer in one project.
+4. **The machine has the last word.** A reporter has its own `brain` option (`off`, `sync` or `memory`), set on the machine as
+   other reporter options are. A session does the lower of the two (`off`, then `sync`, then `memory`), so a browser alone can
+   never turn on the writing of files or replace a harness's memory.
 
-Reading a project's shared memories needs no switch of its own. It needs the brain on and membership of the project.
+Reading a project's memories needs the brain on and membership of the project.
 
-A session with no person behind it (the admin secret, or an unassigned session on a server with no person tokens) never has
-the brain, whatever the switches say. An unauthenticated browser never sees a memory, and an unauthenticated harness never
-reaches one.
+A session with no person behind it never has the brain, whatever the switches say. A reporter reaches the brain only with a client
+certificate on the reporter port; there is no token ([13.11](13-11-interfaces.md)). An unauthenticated browser never sees a
+memory.
 
-Turning the Admin flag off stops every tool call and every sync at once and keeps the data. Turning a reporter's switch off
-stops that reporter's calls and keeps its mirror state. Neither deletes a memory.
+Turning the Admin flag off stops every call and every sync at once and keeps the data. Turning a reporter's mode off stops that
+reporter and keeps its mirror state. Neither deletes a memory.
 
 ## 13.1 What the switches protect against
 
-The switches decide which reporters may use the brain at all, and a person turns on only the ones they trust. Within a reporter
-the project it works in keeps a cooperative agent to that project. Like the switches for chat and messaging, they do not stop a
-hostile process on the person's own machine that can read the person's token, and such a process can also claim to work in any
-repository the person's account is a member of. That limit is accepted for the first version and is stated in
-[DECISIONS 79](../../decisions/79-the-brain-keeps-every-memory-in-a-project-personal-or-shared-and-every-admin-read-of-one-is-told.md).
-The acts that must come from a human (share, approve a change, accept an offer, approve an import, start a review run, restore a
-memory) are console acts, and no tool offers them. That is not a security boundary: a person's token also signs in to the console
-([7.7](../07-server/07-07-hardening.md)), so a hostile process that holds the token can perform them too.
+The switches decide which reporters may use the brain at all, and a person turns on only the ones they trust. Within a reporter the
+project it works in keeps a cooperative agent to that project. They do not stop a hostile process on the person's own machine that
+can read the reporter config file, and such a process can claim to work in any repository the person is a member of. That limit
+is accepted for the first version.
+
+The acts that must come from a human (approve a request, accept an offer, approve an import, start a review run, restore a memory)
+are console acts, which sign in with the person's name and token. A person who keeps that token off the machine keeps those acts
+out of a hostile process's reach. The one exception is a maintainer's agent that the maintainer has permitted.
+
+Nothing here protects against someone with access to the database or the server's files.
 
 ## 13.1 Non-goals
 
-- **The brain is not a transcript store.** It holds notes an agent or a person wrote on purpose. It never receives a
-  conversation, a prompt, a diff or a tool's output, and a memory whose text is one of those is a defect to flag.
-- **The brain does not put a memory into a session by itself.** An agent asks for memories with a tool. The reporter adds
-  nothing to a prompt, a system message or a file the harness reads, except the sync of [13.5](13-05-sync-with-local-memory-files.md),
-  which writes the harness's own memory files with the person's own memories. A harness may load those files into
-  its own context. That is the harness's behavior, and 13.5 says what the person is told about it.
-- **The brain does not replace local memory files.** The harness keeps writing and reading them. The brain gives them a
-  shared copy and a way to find them.
-- **The brain does not run an agent.** Podium never starts, stops or resumes a session or an agent (section 1). A review is
-  run by hand in a person's own harness ([13.6](13-06-the-reviewer.md)). Orchestration agents of Podium's own are a later,
-  separate feature.
-- **An Admin never edits a memory and never touches a person's machine.** An Admin reads and deletes, and each time the person
-  is told ([13.3](13-03-who-can-read-and-write.md)).
-- **There is no search by meaning in the first version.** Embeddings are deferred ([section 11](../11-out-of-scope-and-deferred.md)),
-  and the search is built behind an interface so that they can be added ([13.4](13-04-search-and-weight.md), [DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md)).
-- **There is no memory per agent, and none for a group.** A group decides who is a member of a project. It does not own
-  memories.
+- **The brain is not a transcript store.** A memory is a note written on purpose, never a conversation, a diff or a tool's
+  output. The one thing it keeps from a prompt is the text of a memory search, for the person who made it
+  ([13.13](13-13-the-record.md)).
+- **Outside `memory` mode the brain adds only its tool descriptions,** which say that project memories exist and how many. In
+  `sync` mode an agent asks for memories with a tool, and sync writes the harness's memory files. In `memory` mode the reporter adds summaries labeled as information, and only those.
+- **The brain does not run an agent.** Podium never starts, stops or resumes a session or an agent (section 1).
+- **An Admin never edits a person's memory and never touches a person's machine.** An Admin reads and deletes one with the person
+  told, and an Admin who is not a member of a project reads its memories with the maintainers told ([13.3](13-03-who-can-read-and-write.md)).
+- **Brain is one of the features that turns console sign-in on.**
+- **No graph database, no extraction by a model, no multi-step traversal.** Linked memories and derived references only.
+- **There is no search by meaning in the first version.** Embeddings are deferred
+  ([section 11](../11-out-of-scope-and-deferred.md), DECISIONS 81).
 - **No memory crosses projects,** apart from a person's own Global memories.
-- **No hosted service and no memory shared between two Podium servers.** One server is the brain. Server and database are
-  one `podiumctl` deployment.
-- **English only in the first version.** Search and console text are English. Adding a language later is documented: what
-  the tokenizer, the stop of prefix matching and the console strings need.
+- **No hosted service and no memory shared between two Podium servers.**
+- **English only in the first version.**
+
+Prompt injection through memories is in scope: a maintainer approves what others load, results and loaded summaries are labeled as
+information, and an offer is read in full before it is accepted.
 
 ## Related
 
 - [13.2 The memory](13-02-the-memory.md)
-- [Section 1, goals and non-goals](../01-goals-and-non-goals.md), amended by [DECISIONS 79](../../decisions/79-the-brain-keeps-every-memory-in-a-project-personal-or-shared-and-every-admin-read-of-one-is-told.md).
+- [Section 1, goals and non-goals](../01-goals-and-non-goals.md)
 
 <!-- nav:start -->
 ---

@@ -10,6 +10,8 @@ order: 81
 
 # 81. Memory search is an in-process index behind an interface, fed from Storage and checked against it
 
+*Amended by [82](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) (#1426): the index is split into one part per project and one per person, and the size estimate below is to be measured with worst-case text.*
+
 *Builds on 79 and 48. Relies on 53 (one server per database). The rules are in SPEC 13.4.*
 
 ## Context
@@ -74,5 +76,5 @@ small search server. An adversarial review compared three options.
 <!-- nav:start -->
 ---
 
-Previous: [80. Memories sync by version chain with a three-way merge, and a conflict is kept and asked](80-memories-sync-by-version-chain-with-a-three-way-merge-and-a-conflict-is-kept-and-asked.md) · Up: [Decisions](README.md)
+Previous: [80. Memories sync by version chain with a three-way merge, and a conflict is kept and asked](80-memories-sync-by-version-chain-with-a-three-way-merge-and-a-conflict-is-kept-and-asked.md) · Up: [Decisions](README.md) · Next: [82. A memory is a person's or the project's, the brain can be the harness's memory, and who looked is on record](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md)
 <!-- nav:end -->
