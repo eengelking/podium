@@ -11,9 +11,10 @@ order: 5
 The reasoning is in [DECISIONS 80](../../decisions/80-memories-sync-by-version-chain-with-a-three-way-merge-and-a-conflict-is-kept-and-asked.md).
 This page is the rules.
 
-Sync writes and deletes files on the person's machine, which nothing in Podium did before. So it has its own switch per reporter,
-**Sync** (`off`, `pull` or `both`, off by default) in the console, under the machine's own `brainSync` option, which it
-cannot exceed, on top of the consent of [13.1](13-01-what-the-brain-is.md). `pull` writes local
+Sync writes and deletes files on the person's machine, which nothing in Podium did before. It runs in `sync` mode, with a
+direction (`pull` or `both`), under the consent of [13.1](13-01-what-the-brain-is.md). In `memory` mode it does not run, apart
+from a one-time import ([13.12](13-12-memory-mode.md)). **Only personal memories are mirrored** ([DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md)). No sync changes a
+project memory. `pull` writes local
 files from the brain and never uploads one. `both` also uploads. An Admin never causes a file on a person's machine to be
 written or deleted ([13.3](13-03-who-can-read-and-write.md)).
 
@@ -39,20 +40,13 @@ Until then, the rules below say what must hold, and each says "by the means the 
 - A **folder** is one harness's memory folder, whatever working directories share it. It maps to the project of its repository
   ([13.3](13-03-who-can-read-and-write.md)), the same one its agents hold, so an agent's project and its folder's project can
   never differ. A folder with no git remote syncs only once the person has named its project. Nothing in any other folder is read.
-- A folder mirrors the **owner's own** memories of its project, personal and shared, at their current version. It mirrors the
-  owner's **Global** memories only when the person turned on **Include Global memories** for that folder, which is off by
-  default.
-- **Another member's shared memory is never written to disk.** It is found by search, so nobody else's change ever changes a
-  file on a person's machine. To have one as a file the person copies it into their own memories.
-- **Only the owner's side writes what is mirrored.** Every version in a mirror was written by the owner's own agent under their
-  switch, or by the owner, or approved by the owner: an accepted offer, an approved review change, a restore. Nothing an Admin
-  did can reach a file, because an Admin never edits.
+- A folder mirrors the **owner's own personal** memories of its project, at their current version. It mirrors the owner's
+  **Global** memories only when the person turned on **Include Global memories** for that folder, which is off by default.
+- **A project memory is never written to a memory folder.** It is found by search, or loaded in `memory` mode.
+- **Only the owner's side writes what is mirrored.** Nothing an Admin or a maintainer did to a project memory reaches a file.
 - **What an agent writes on its own syncs too,** with no further step, because agents write local memories on the fly today.
   The person's tools are the answer: see, review, change and remove them in the console. The risk is stated: text an agent
-  picked up from a shared or offered memory and saved as its own reaches every machine that syncs.
-- **A change to a shared memory that arrives by sync waits for the owner's approval** before members see it
-  ([13.3](13-03-who-can-read-and-write.md)). The owner's other machines get it at once. So does a removed file: it asks to
-  delete the shared memory, and a rejected delete writes the file back.
+  picked up from a project or offered memory and saved as its own reaches every machine that syncs.
 - **Everything by default, with a pinned-only choice.** A folder syncs every memory of its set, or only the ones the owner
   pinned. Claude Code loads its memory index into every session, so before the first sync the console shows how large the
   index would be and offers the pinned-only choice. Memories that are not on disk are still found by search.
@@ -93,8 +87,8 @@ harness supplies only the format ([PATTERNS](../../PATTERNS.md), "A shared rule 
 
 ## 13.5 Links between memories
 
-A `[[name]]` link in a local file's body becomes a `related` edge ([13.2](13-02-the-memory.md)) on import and on sync, when exactly one memory
-the owner may read has that name. A link that matches none or several is kept as text and creates no edge. The edge is by
+A `[[name]]` link in a local file's body becomes a `related` edge ([13.2](13-02-the-memory.md)) on import and on sync, when exactly one
+of the owner's personal memories has that name. A link that matches none or several is kept as text and creates no edge. The edge is by
 id, so renaming a memory does not break it, and a sync writes the current name back into the link.
 
 ## 13.5 When a sync runs
@@ -117,7 +111,7 @@ L is the local file compared with the mirror entry, S is the server's current ve
 | Changed | Same as base | **Push**: a new version whose parent is the base. The base becomes it. In `pull` mode: keep the local edit, upload nothing, and show "not uploaded" |
 | Changed | Changed to the same content | Converge: the base becomes the server's version, and no new version is made |
 | Changed | Changed, different content | **Three-way merge** (below). In `pull` mode: a conflict, because nothing may be uploaded |
-| Missing | Same as base | **Trash** the memory on the server, if the guards allow it. A shared memory waits for the owner's approval. In `pull` mode: mark the entry "deleted here", do not recreate the file, send nothing |
+| Missing | Same as base | **Trash** the memory on the server, if the guards allow it.  In `pull` mode: mark the entry "deleted here", do not recreate the file, send nothing |
 | Missing | Changed | **Conflict** (an edit against a delete) |
 | Same as base | Trashed or deleted | Delete the file, if the guards allow it, by the means the spike found |
 | Changed | Trashed or deleted | **Conflict** (a delete against an edit). The file is left as it is |
@@ -173,7 +167,7 @@ adds nothing new.
   least one memory file the reporter manages. Otherwise it does nothing and says why.
 - **A mass change pauses.** A sync that would write or delete more than 20 local files, or trash more than 3 memories on the
   server, stops before doing any of it and asks the person in the console with the list. **A rolling 24 hours counts too**: a
-  reporter that has trashed more than 10 memories in that time pauses, so repeating a small sync does not get round the guard.
+  reporter that has trashed more than 10 memories in that time pauses (a repeated or waiting delete counts once), so repeating a small sync does not get round the guard.
 - **A first sync is a dry run.** It writes and uploads nothing. The console shows what it would do in both directions: the
   files it would upload (**Import**), with each file's secret-scan result, the files it would write, and the size of the index.
   The person approves, one by one or all at once, and only then does anything change on either side.
@@ -181,7 +175,7 @@ adds nothing new.
   not uploaded, and the person sees its name and the pattern's name, never the matched text. The server scans again and refuses.
 - **A machine that has been away too long reconciles in full.** A mirror whose last sync is older than the tombstone retention
   ([13.9](13-09-storage-limits-and-retention.md)) expires. Its next sync applies nothing by itself: every difference is listed for the person, as in a first sync.
-- **A reporter whose switch is off, or a server without the Admin flag,** does nothing and queues nothing. When they come back on,
+- **A reporter whose mode is off, or a server without the Admin flag,** does nothing and queues nothing. When they come back on,
   the next sync finds the differences as above.
 - **A limit lowered below existing data** never blocks a mirror silently: a file over the new limit is shown as "over the limit"
   and its existing version is kept ([13.9](13-09-storage-limits-and-retention.md)).
@@ -227,8 +221,7 @@ local edits that it never uploads.
 4. **Two mirrors converge.** Two mirrors that have synced, with no edits since, in either order, hold the same files for the
    memories they share.
 5. **A resolved conflict does not reopen.**
-6. **Members never see an unapproved change.** No sequence puts into a shared version a text that arrived by sync and that the
-   owner did not approve in the console.
+6. **No sync changes a project memory.**
 
 ## Related
 

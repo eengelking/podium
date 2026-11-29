@@ -55,10 +55,10 @@ A reporter that proves who it is with a token sent over the plain HTTP port is d
 the network path can read, so it is the weakest way a reporter can connect ([DECISIONS 20](decisions/README.md) records the
 trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
 
-- **Announced in 1.5, removed in 1.8.** From 1.8 the HTTP port refuses reporter traffic, and the Admin setting **Allow reporters to
+- **Announced in 1.5, removed in 1.8.** From 1.8 the HTTP port refuses reporter traffic, a reporter on the server's own loopback address included, and the Admin setting **Allow reporters to
   connect over HTTP** is gone.
-- **What keeps working:** the console and Admin on the HTTP port, and a reporter on the server's own loopback address.
-- **What to do:** turn on built-in TLS, give each person a reporter config in Admin > People, and turn off **Allow reporters to connect
+- **What keeps working:** the console and Admin on the HTTP port.
+- **What to do:** turn on built-in TLS, give each person a reporter config in Admin > People (a reporter on the server's own machine needs one too), and turn off **Allow reporters to connect
   over HTTP** once every reporter has its config. The steps are under "Decide about plain HTTP" in [SERVER.md](SERVER.md#built-in-tls).
   The reporter side is "Over TLS" in [REPORTER.md](REPORTER.md#over-tls).
 

@@ -10,6 +10,8 @@ order: 79
 
 # 79. The brain keeps every memory in a project, personal or shared, and every Admin read of one is told
 
+*Amended by [82](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) (#1426): there is no shared memory with an owner; project memories belong to the project and maintainers manage them; the brain can load summaries into a session; and the Admin and notice rules change. The text below is what was decided on 2026-11-25.*
+
 *Amends section 1 of the spec: it adds a goal, a sixth opt-in exception to the conversation-content rule, and lets the reporter write a harness's memory files when the person allows it. Builds on 28, 37 and 72 (consent), 63 (the Admin read registry), 69 (how an owed notice reaches a person) and 77 (binding by id).*
 
 ## Context
