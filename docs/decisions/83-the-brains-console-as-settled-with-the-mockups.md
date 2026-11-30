@@ -10,7 +10,7 @@ order: 83
 
 # 83. The brain's console, as settled with the mockups
 
-*Amends 82 (access notices, the join, read and leave alert, and the version window). Builds on 63 (the Admin read registry) and 69 (owed notices). The rules are in SPEC 13.3, 13.7, 13.8, 13.9 and 13.13.*
+*Amends 82 (access notices, the join, read and leave alert, and the version window) and the body limit. Builds on 63 (the Admin read registry) and 69 (owed notices). The rules are in SPEC 13.2, 13.3, 13.7, 13.8, 13.9 and 13.13.*
 
 ## Context
 
@@ -21,6 +21,10 @@ sort a person's memories at all, and the version window counted releases that ha
 ## Decision
 
 - **A change to a person's access is told to that person**, as well as to the maintainers.
+- **A change that alters who the maintainers are is told to those from before it and those from after it.**
+- **A person who loses one way into a project and keeps another** is told that they left it and still have access.
+- **A memory's body holds up to 10,000 characters**, not 8,000. Each resource stays at 8,000.
+- **A memory shared between two accounts is the offer** of SPEC 13.3: each person has their own copy. There is no new kind.
 - **The join, read and leave alert shows for 30 days** and then leaves the page. Its record line is permanent.
 - **An Admin sorts a person's memory list only by a date or by state.** There is still no search or tag filter.
 - **The brain's version window never reaches below 1.8.**

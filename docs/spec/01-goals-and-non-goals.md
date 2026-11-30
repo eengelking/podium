@@ -142,7 +142,7 @@ it as an estimate. Never present it as an invoice.
   it is kept for 6 hours unless the Admin sets longer (7 days at most), and only the session's owner and an Admin can
   read it. The session is marked as recorded on its card and its page for as long as it is, and the owner's terminal
   says so ([6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353), [7.7](07-server/07-07-hardening.md#session-recording-353)).
-- With the brain on (section 13, DECISIONS 79 and 82), whole memory notes (a body of up to 8,000 characters and up to 10 resources
+- With the brain on (section 13, DECISIONS 79 and 82), whole memory notes (a body of up to 10,000 characters and up to 10 resources
   of 8,000 each) go to the server and stay until deleted, with secrets refused on the machine and again on the server. The text of
   each memory search, which in `memory` mode is the prompt a person submits, is kept 30 days and read only by that person. It needs
   the Admin flag, the reporter's `brain` option and the owner's mode for that reporter, all off by default. A personal memory is its

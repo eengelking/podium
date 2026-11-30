@@ -98,7 +98,7 @@ existing memory keeps working, and a new write over the limit is refused with th
 
 | Limit | Default |
 |---|---|
-| Memory `body` | 8,000 characters |
+| Memory `body` | 10,000 characters |
 | Resources per memory / each resource | 10 / 8,000 characters |
 | Weight amounts | use +1, up +3, not relevant -1, wrong, outdated or unsafe -4 |
 | What uses alone can add to a weight | 10 |
