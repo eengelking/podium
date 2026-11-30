@@ -1,6 +1,6 @@
 ---
 title: "13.5 Sync with local memory files"
-description: "How a harness's memory files and the brain stay in line: mirrors, the three-way merge, conflicts, deletes, the guards, and what must be proved first."
+description: "How a harness's memory files and the brain stay in line: mirrors, the three-way merge, conflicts, deletes, the guards, and what each harness can do."
 group: "Reference"
 section: "13.5"
 order: 5
@@ -18,22 +18,66 @@ project memory. `pull` writes local
 files from the brain and never uploads one. `both` also uploads. An Admin never causes a file on a person's machine to be
 written or deleted ([13.3](13-03-who-can-read-and-write.md)).
 
-## 13.5 What must be proved first
+## 13.5 What each harness can do
 
-The engine each harness gives a reporter decides what this page can promise, and some of it is not known. **No sync issue is cut
-until a short spike has recorded, for each harness,** and the page then says what it found:
+The engine each harness gives a reporter decides what this page and [13.12](13-12-memory-mode.md) can promise. This is what a
+spike found (#1386, 2026-11-30, macOS), and "by the means the spike found" below refers to it. The versions were Claude Code
+2.1.332 (terminal, `-p`, and the Agent SDK 0.3.332) and OpenCode 2.2.5.
 
-1. how a file is replaced without leaving a half-written one, and how a file is deleted (the Claude Code engine's file API has
-   read, write, list, exists and stat, and no rename or delete, so the answer may be a helper process);
-2. whether a write follows a symbolic link, and how to refuse one;
-3. how long the end-of-session hook may run (Claude Code's is about 1.5 seconds for every hook together);
-4. how a resumed session is detected, since an OpenCode resume starts no new session;
-5. where each harness keeps its memory folder, what its index file does, and whether its format can hold a memory's resources
-   as files of their own without taking them for memories. Claude Code keeps one memory folder for a repository, and its git
-   worktrees use it (seen on one machine, 2026-11-25). OpenCode is not checked;
-6. whether the person's credential can be read by an agent with a shell on each harness (it can on OpenCode).
+**How it was checked.** The real harness ran a throwaway plugin against a stand-in model on the same machine that records each
+request, so "the model receives" means the text was in the request. No real model ran, so nothing here says how a model treats
+the text. **Verified** means seen in a live session. **Not testable** means this setup could not provoke it.
+**Not run** means it still needs doing.
 
-Until then, the rules below say what must hold, and each says "by the means the spike found".
+### 13.5 Files
+
+| Question | Claude Code | OpenCode |
+|---|---|---|
+| Replace a file whole | Verified. The engine's `$.fs.write` writes in place and keeps the mode, so it is not atomic. Write a temporary file and `mv` it over with `$.process.run` | Verified. The plugin runs in Bun with Node's file functions: write a temporary file and rename it |
+| Delete a file | Verified. `$.fs` has no delete; `rm` through `$.process.run` | Verified. `unlink` |
+| Symbolic links | Verified. A write follows the link to its target. `$.fs.stat` reports `isLink` and, with `resolve`, the real path, so the reporter refuses before writing. A `mv` onto a link replaces the link | Verified. A write follows the link. `lstat` reports it and `O_NOFOLLOW` fails with `ELOOP` |
+| Time at the end of a session | Verified. 1.5 seconds for every hook together | Verified. The plugin's cleanup got about 2.8 seconds on leaving the TUI and at the end of `opencode run`, then the process was gone |
+| Detect a resume | Verified. `session.start` does not say. The `SessionStart` event's `source` is `startup`, `resume`, `fork`, `compact` or `clear` | Verified. No `session.created` is sent: a prompt for a session this process has not seen, with no such event, is a resume or a continue |
+| Memory folder | Verified. `<config folder>/projects/<project>/memory/`, one for a repository and its git worktrees. `MEMORY.md` is the index and is loaded whole into the first message; topic files are not loaded with it. Its documented limit is 200 lines or 25 KB | Verified for 2.2.5: it has none. It loads `AGENTS.md` as instructions and nothing else was found |
+| Resources as separate files | Verified that only `MEMORY.md` loads by itself. Not testable: whether Claude Code's own recall picks up files in a folder beside a memory | Does not apply |
+| An agent's shell reads a reporter credential | Verified. A file readable only by the user was read with `cat` | Verified |
+
+Not checked on Windows.
+
+### 13.5 What reaches the model, on Claude Code
+
+| What was checked | Result |
+|---|---|
+| Replace the `memory` section of the system prompt | Verified in the terminal and `-p`. With the Agent SDK's default system prompt there is no such section and the hook never runs; with its `claude_code` preset it does |
+| A block of the plugin's own in the first message | Verified in all three. It arrives as its own reminder, labeled ambient context, apart from the reminder that holds instruction files. 250,000 characters arrived whole, so the 25 KB of [13.12](13-12-memory-mode.md) is the reporter's own limit |
+| `/compact`, automatic compaction, `/clear` | Verified. The section and the block are built again, and earlier per-prompt attachments are gone |
+| Resume (new process or the same one) and fork | Verified. **The old section and block are kept** until the next compaction or `/clear`, even though the hooks run again |
+| Subagents | Verified. A subagent gets the plugin's block and `MEMORY.md`, not the replaced section and no per-prompt attachment, and no `prompt.submit` runs for its task. The documentation says a subagent does not load the main session's auto memory, which is not what 2.1.332 did |
+| Teammates, `/fork` and `/branch` | Not run |
+| Attach text to a prompt | Verified. `prompt.submit` adds it beside the prompt, and the engine's types say that past 100,000 characters the model gets only the head and a path |
+| Token and prompt-cache cost | Verified that an attachment only appends: earlier messages were unchanged on the next turn. Not measured: token counts, which grow with each attachment until a compaction |
+| Time limit of a hook | Verified. A hook has 10 seconds of its own time and is then skipped without a word to the person. Time inside an engine call does not count, and a fetch has its own 30 seconds, so a hung server held the prompt for 30 seconds. With a 2 second deadline of the plugin's own the prompt went on at 2 seconds, but a `-p` process did not exit until the fetch ended |
+| Server refused or `503` | Verified. Both answer at once and the prompt goes on |
+| Is native memory off | Verified. With `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` or `autoMemoryEnabled: false` the `memory` section's text is null and `MEMORY.md` is not loaded. In the Agent SDK's default prompt there is no section either way, so this cannot be used there |
+| Suppress native memory | Verified. Replacing the section and dropping the instruction files of kind `memory` kept `MEMORY.md` from the main session and a subagent |
+| Sync's files with native memory off | Verified: **they are not loaded**. In `sync` mode a person with auto memory off gets nothing from the files |
+| The harness's own recall and background memory work | Not testable: no such request was seen with a stand-in model, with memory on or off, and the documentation describes none |
+| Desktop app and VS Code | Not run |
+
+### 13.5 What reaches the model, on OpenCode
+
+| Mechanism | Result |
+|---|---|
+| Instruction entry (`session.instructions.entry.put`) | Verified. At most 262,144 bytes. It is part of the system message with `AGENTS.md`, so **it is presented as instructions**. It is kept across resume and compaction. Putting a new value leaves the system text as it was and appends the new value as a later message. A child session does not inherit it |
+| `context` hook | Verified. It runs before every request of the agent loop, child sessions included, and can add a system part or a message. Nothing it adds is stored, so it holds across resume, fork and compaction, and the text must stay the same from request to request or the provider cache is lost. It is not run for the compaction request |
+| Changing the prompt in the `prompt` hook | Verified. The change **is stored as the person's own message and shown to them**, and it reaches the title request too |
+| A synthetic message (`session.synthetic` with `resume: false`) | Verified. It reaches the model before the prompt, is stored, and was not shown in the TUI |
+| Compaction | Verified with `/compact`: the messages become a summary, the instruction entry stays and the context hook adds again. Automatic compaction was started but not completed against the stand-in |
+| `/new` and fork | Verified. A new session, with nothing of the plugin's own carried by an entry unless it is put again |
+| Subagents | Verified. A child session has a `parentID`, gets `AGENTS.md` and what the context hook adds, and **its task prompt runs the `prompt` hook**, so the reporter must tell a child apart to leave it unsearched. The `session.created` event can arrive after that hook |
+| Time limit of a hook | Verified that none was seen: a 45 second wait in the `prompt` hook held the request for 45 seconds, so the plugin needs its own deadline |
+| A memory of its own | Verified for 2.2.5: none |
+| A Claude Code backend inside OpenCode | Not run |
 
 ## 13.5 What is mirrored
 
