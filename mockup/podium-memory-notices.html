@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: Memory tab and memory notices mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/* Mockup for #1388: what the brain adds to the wall (spec 13.8, 13.12, 13.13, 13.3; DECISIONS 82), the console views that are
+   not My memories, My reporters or Admin > Memories. Its guide is mockup/podium-my-memories.html. Views, chosen in the demo bar:
+     1. Memory tab: the Memory tab of the Activity window (ActivityFeed.tsx, Respond.tsx, ActivityTabs.tsx).
+     2. Brain status: live or offline copy, on the wall card, the orchestrator's page and the reporter's status line.
+     3. Access changes: every change that gives or takes access to a project.
+     4. Join and leave: the alert for an Admin who joins, reads and leaves within 24 hours.
+     5. New credential: Rotate token, Issue new token, Reissue config, the marked first use, the history, the refused certificate.
+     6. Admin reads: a person's memories, a project's memories read by a non-member Admin, a session shown project memory.
+   Under each console view is what podium-reporter shows in the person's terminal. It is never sent to the model.
+
+   Which notice rule applies: NOT patterns.html "Wall notices" (the dashed stack at the bottom of the wall, an X that turns a
+   notice off for everyone, a switch under Admin > Settings). Every notice here is one person's, about who saw or changed their
+   things, and PROJECT.md "An Admin Never Reads in Silence" forbids a switch. So they use the app's own Admin-read notice
+   (SessionReadNotes.tsx, components.html#chat-admin): .read-notes lines made of .ch-nav.ro, red (.crit) and with no X while a
+   read is live, then a quiet record line whose X hides it in this browser only. Words only, never any text that was read.
+   Errors (a refused certificate) are not notices either.
+
+   Built from the app's parts: the top bar, banner, rail and side pane as My memories draws them, .card.sc and its .notes chips,
+   .band, .det and .grid2, .modal.modal-feed, .tabs, .feed, .feedfoot, .read-notes, .ch-nav, .callout, .panel, .ptab, .apager,
+   .modal.sm and .toast. Colors and fonts come from tokens.css through fleet.css; this file has no :root block and no color of
+   its own. The wall's KPI row and toolbar are left out. Example data only: invented people (Ed, Priya, Dana, Sam), machines
+   (dev-laptop, build-box, build-pi) and projects (podium, garden-api, recipe-box).
+
+   In the example: Dana is an Admin. Priya is also an Admin and maintains garden-api. Ed maintains podium. Sam is a member of
+   podium and recipe-box. recipe-box has no maintainer.
+
+   New, and would need adding to the standards with the feature (every new class starts with mm-):
+   - A third tab, Memory, in the Activity window, and its search rows (.feed.mm-q: a day row, the query, what came back, how it
+     was searched), with Show all for a long query, the Admin pager inside a modal (mm-pagerwrap) and the refusal text.
+   - Chips on the card for a memory state that is not live (offline copy, no copy, harness memory still on), and a Brain row on
+     the orchestrator's page.
+   - Person-only notices at the top of the wall and the Board (today .read-notes sits only on an orchestrator's page and in the
+     Respond window), three at most with a line saying how many more there are.
+   - The alert line that is red though no read is live, has no X (the app's red notice, .ch-nav.ro.crit with the eye), and
+     has no notice at all for the Admin it is about.
+   - The Credential history table (My reporters).
+   - mm-term, a terminal drawn for illustration (mockup only).
+
+   Open decisions, and where this differs from spec 13 (each is a question for the maintainer):
+   - Spec 13.8 says two tabs, Activity and Memory; the app's window already has Output and Background (#897). Tabs in the demo
+     bar shows both readings: a third tab (the default here), or Activity and Memory with Output and Background inside.
+   - The Memory tab pages at 25, 50 or 100 and lists the newest first; spec 13.8 says 12 at a time and the feed is newest last.
+   - A live session shows no chip: only a memory state that is not live does.
+   - A record line's X hides it in that browser only, so a session holding a new credential cannot clear it elsewhere.
+   - The affected person is not told of an access change here (spec 13.13 names only maintainers, then members and Admins).
+   - Deleting a person or a group also takes access; the spec's list does not name them.
+   - The Admin an alert is about sees nothing of it.
+   - The alert has no X for anyone, so when does it leave the wall? Spec 13.13 says only that the Admin cannot dismiss it.
+   - The alert reads "Dana (an Admin)", as the app words it; spec 13.13 quotes "Dana, an Admin,".
+   - An old certificate's offline copy: the spec does not say what happens to it.
+   - Whether a search made in the offline copy is later listed in the Memory tab: the spec does not say.
+   - An Admin who adds themselves to a project with no maintainer becomes its only one. The notice should still go to its
+     other members and the other Admins; the spec does not say.
+   - "See all in My memories" needs a list of these notices there, which the My memories mockup does not have.
+   - Jo is an extra invented person, for the case where a new person is created. */
+/* Mockup only. Every color is an app token from tokens.css. New classes are prefixed mm-. */
+html { height: auto; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); }
+[hidden] { display: none !important; }
+.podium.demo { height: auto; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.demo .seg { flex-wrap: wrap; }
+html.embedded .demo { display: none; }
+.stage iframe { width: 400px; max-width: 100%; height: 1500px; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+
+/* The console, in a frame so the bench under it can be read beside it. The transform keeps the modal and the toast inside. */
+.mm-frame { height: 720px; position: relative; transform: translateZ(0); overflow: hidden; border-bottom: 2px solid var(--axis); }
+.mm-frame > .podium { height: 100%; }
+.mm-frame.mm-open > .podium:not(.podium-modal) { filter: blur(5px); }
+.mm-frame > .podium.podium-modal { height: 0; filter: none; }
+/* The modal's own height is a share of the window; here the frame is the window. */
+.mm-frame .podium .scrim { padding: 12px; }
+.mm-frame .podium .modal { max-height: 694px; }
+.mm-frame .podium .modal.modal-feed { height: 694px; }
+@media (max-width: 1040px) {
+  .mm-frame, .mm-frame > .podium, .mm-frame .app { height: auto; }
+  .mm-frame.mm-open { height: 780px; }
+}
+
+/* the bench: what the person's terminal shows, and notes for the reader of the mockup */
+.podium.mm-bench { height: auto; padding: 14px 16px 24px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); align-items: start; }
+.mm-bench > h2, .mm-bench > p { grid-column: 1 / -1; margin: 0; }
+.mm-bench > h2 { font-size: 14px; }
+.mm-bench > p { color: var(--ink2); max-width: 90ch; }
+.mm-case { min-width: 0; display: grid; gap: 4px; }
+.mm-case h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink2); }
+.mm-term { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-term .mm-dim { color: var(--muted); }
+.mm-term .mm-toast { display: block; border: 1px solid var(--axis); border-radius: 6px; padding: 5px 8px; margin: 6px 0; background: var(--surface); }
+.mm-term .mm-status { display: block; border-top: 1px solid var(--grid); margin-top: 8px; padding-top: 6px; color: var(--ink2); }
+
+/* the Memory tab */
+.podium .modal .mb.feedmb .feed.mm-q li { grid-template-columns: 62px 16px minmax(0, 1fr); }
+.podium .modal .mb.feedmb .feed.mm-q li.mm-day { display: block; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600; padding: 5px 10px; }
+.podium .modal .mb.feedmb .feed.mm-q li.empty { display: block; }
+.mm-q .mm-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-q .mm-text.mm-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.mm-q .mm-back { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.podium .mm-q .mm-mem { font: 11.5px var(--font-mono); color: var(--ink); text-align: left; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; overflow-wrap: anywhere; min-height: 24px; padding: 0; }
+.mm-q .mm-how { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.podium .mm-q .mm-all { font-size: 11.5px; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; padding: 0; min-height: 24px; }
+.podium .adminv.mm-pagerwrap { display: block; flex: none; overflow: visible; min-height: 0; margin: 0 -18px; }
+.podium .modal .mb p.mm-note { margin: 0; max-width: none; flex: none; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12.5px; }
+.podium .mm-subseg { align-self: flex-start; flex: none; }
+.podium .modal .mm-end { height: 8px; flex: none; }
+
+/* the notices: only text fit; the lines are the app's own */
+.podium .read-notes .ch-nav > span { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.podium .read-notes.above .mm-more { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+.podium .read-notes.above .mm-more button { color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; padding: 0; min-height: 24px; }
+.podium .read-notes.above:not(:empty) { margin-bottom: 14px; }
+.podium .card.sc .notes .chip { white-space: normal; }
+
+/* the credential history and Admin pages' own spacing, as My memories has it */
+.podium .adminv.mm-sheet { display: block; overflow: visible; }
+.adminv.mm-sheet .mm-pad { padding: 12px 16px; margin: 0; }
+.adminv.mm-sheet h2 { margin: 0 0 10px; font-size: 15px; }
+.adminv.mm-sheet .ptab td { vertical-align: top; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .adminv.mm-sheet .ptab thead { display: none; }
+  .adminv.mm-sheet .ptab tr, .adminv.mm-sheet .ptab td { display: block; }
+  .adminv.mm-sheet .ptab tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
+  .adminv.mm-sheet .ptab td { border: 0; padding: 3px 16px; }
+  .adminv.mm-sheet .ptab td::before { content: attr(data-h) ": "; color: var(--muted); }
+}
+</style>
+</head>
+<body>
+<div class="demo podium">
+  <b>Mockup controls</b>
+  <span>View <span class="seg" id="d-view" role="group" aria-label="View"></span></span>
+  <span>Viewer <span class="seg" id="d-who" role="group" aria-label="Viewer"></span></span>
+  <span id="d-case-w">Case <span class="seg" id="d-case" role="group" aria-label="Case"></span></span>
+  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"></span></span>
+  <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
+  <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
+  <span>Example data only. Not connected to a server.</span>
+</div>
+<div class="stage" id="stage"><div id="screen"></div></div>
+
+<script>
+// ---------- the mockup's state ----------
+const S = { view: "tab", who: "owner", kase: "three", state: "normal", sub: "output", tab: "memory", pg: 0, size: 50, open: {}, closed: new Set() };
+const BOOT = /*BOOT*/null;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const long = () => S.state === "long";
+const LONGMEM = "project_staging-database-reset-must-run-after-the-nightly-export-has-finished-or-the-export-is-lost";
+const LONGPROJ = "recipe-box-meal-planner-and-shopping-list-service-for-the-mobile-apps";
+const mem = (n) => long() && n === "project_staging-reset" ? LONGMEM : n;
+const proj = (n) => long() && n === "recipe-box" ? LONGPROJ : n;
+
+const P = {
+  eye: '<path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle>',
+  people: '<circle cx="6" cy="5.5" r="2.4"></circle><path d="M1.8 13c.5-2.4 2.2-3.6 4.2-3.6s3.7 1.2 4.2 3.6M10.5 3.4a2.3 2.3 0 0 1 0 4.2M11.8 9.7c1.3.5 2.2 1.6 2.5 3.3"></path>',
+  warn: '<path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.6v.1"></path>',
+  key: '<circle cx="5" cy="8" r="2.8"></circle><path d="M7.8 8h6.7M12 8v2.6M14.5 8v2"></path>',
+  text: '<path d="M3 4.5h10M3 8h10M3 11.5h6"></path>',
+  tool: '<path d="m3 4 4 4-4 4M8.5 12.5H13"></path>',
+  x: '<path d="M2 2l8 8M10 2l-8 8"></path>',
+};
+const I = (k) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[k]}</svg>`;
+const XS = `<svg viewBox="0 0 12 12" aria-hidden="true">${P.x}</svg>`;
+
+// ---------- the console around the page (TopBar.tsx, PageBanner.tsx, Rail.tsx, SidePanel.tsx), as My memories draws it ----------
+const WHO = { owner: "Priya", other: "Sam", admin: "Dana", maint: "Ed", member: "Ed", admin2: "Priya", dana: "Dana", person: "Sam" };
+function shell(page, banner, main, side) {
+  const me = viewerName();
+  const rail = [["shop-api", "running", "Opus 5.5", "--opus"], ["search-move", "waiting", "Sonnet 4.6", "--sonnet"], ["garden-map", "running", "Opus 5.5", "--opus"]];
+  return `<div class="podium"><div class="app">
+  <header class="top" id="podium-top">
+    <a class="logo" href="#/" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+    <span class="pill">${page}</span>
+    <span class="pill" role="status" data-state="live"><span class="dot running" aria-hidden="true"></span>4 reporters live</span>
+    <span class="spacer"></span>
+    <a class="btn" href="#/" data-leave="the wall">Fleet</a><a class="btn" href="#/board" data-leave="the Board">Board</a><a class="btn" href="#/history" data-leave="History">History</a><a class="btn" href="#/chat" data-leave="Chat">Chat</a>
+    <span class="tb-sep" aria-hidden="true"></span>
+    <span class="tb-me"><span class="tb-who" tabindex="-1">${I("people")}Signed in as <b>${me}</b></span>
+      <a class="btn" href="#/me/memories" data-leave="My memories">My memories</a><a class="btn" href="#/me/reporters" data-leave="My reporters">My reporters</a><button type="button" class="btn" data-leave="sign-out">Sign out</button></span>
+    <button type="button" class="edge-tab edge-tab-top" aria-expanded="true" aria-controls="podium-top" aria-label="Hide top bar" data-leave="hiding the top bar"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 6.5 5 3l3.5 3.5"></path></svg></button>
+  </header>
+  <div class="banner" role="region" aria-label="Display settings"><div class="bt-wrap"><span class="bt">${banner}</span></div></div>
+  <div class="cols" style="--rail-w: 24px; --side-w: ${side ? "320px" : "24px"};">
+    <nav class="rail collapsed" aria-label="Orchestrators"><div id="podium-rail-body" hidden>${rail.map((r) => `<span>${r[0]}</span>`).join("")}</div></nav>
+    <button type="button" class="edge-tab edge-tab-left edge-tab-shut" aria-expanded="false" aria-controls="podium-rail-body" aria-label="Expand the left pane" data-leave="the orchestrator list"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg></button>
+    <div class="mid"><main class="main" aria-label="${page}"><h1 class="vh">${page}</h1>${main}</main></div>
+    <button type="button" class="edge-tab edge-tab-right${side ? "" : " edge-tab-shut"}" aria-expanded="${!!side}" aria-controls="podium-side-body" aria-label="${side ? "Collapse" : "Expand"} the right pane" data-leave="the side panel"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="${side ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"}"></path></svg></button>
+    <aside class="side${side ? "" : " collapsed"}" aria-label="Activity and agent detail"><div id="podium-side-body" ${side ? "" : "hidden"}>${side || ""}</div></aside>
+  </div>
+</div></div>`;
+}
+
+// ---------- the wall's session cards (SessionCard.tsx) ----------
+function card(c) {
+  return `<div class="card-slot"><button type="button" class="card sc" data-leave="${c.name}"><div class="z1">
+    <div class="h"><span class="sd" aria-hidden="true"><i class="dot ${c.band === "waiting" ? "waiting" : "running"}"></i></span><span class="nm">${c.name}</span><span class="mdl"><span class="chip model" style="--c: var(${c.c});"><i></i><span>${c.model}</span></span></span></div>
+    <div class="owner">${esc(c.owner)} · ${c.machine}</div>
+    <div class="pathrow"><div class="path mono"><bdi>${esc(c.path)}</bdi></div></div>
+    ${c.notes ? `<div class="notes">${c.notes}</div>` : ""}
+  </div>
+  <div class="z2"><div class="plan"><div class="t"><span>${c.plan}</span><span class="mono">${c.step}</span></div><div class="bar plan" aria-hidden="true"><i style="width: ${c.pct}%;"></i></div></div></div>
+  <div class="z3 three"><div class="c"><span class="k">Cost</span><span class="v mono">${c.cost}</span></div><div class="c"><span class="k">Tokens</span><span class="v mono">${c.tok}</span></div><div class="c"><span class="k">Time</span><span class="v mono">${c.time}</span></div></div>
+  <div class="band ${c.band || "running"}"><span class="bi" aria-hidden="true"><i class="dot ${c.band === "waiting" ? "waiting" : "running"}"></i></span><span class="bl">${c.band === "waiting" ? "Waiting for an answer." : "Running"}</span></div>
+  </button></div>`;
+}
+const CARDS = [
+  { name: "shop-api", owner: "Priya", machine: "dev-laptop", model: "Opus 5.5", c: "--opus", path: "shop/api", plan: "Tidy the error responses", step: "3/5", pct: 60, cost: "$4.10", tok: "182k", time: "42:10" },
+  { name: "search-move", owner: "Sam", machine: "build-box", model: "Sonnet 4.6", c: "--sonnet", path: "shop/jobs", plan: "Move search to the new index", step: "1/4", pct: 25, cost: "$0.90", tok: "61k", time: "12:48", band: "waiting" },
+  { name: "garden-map", owner: "Priya", machine: "build-pi", model: "Opus 5.5", c: "--opus", path: "garden-api", plan: "Draw the planting map", step: "4/5", pct: 80, cost: "$2.35", tok: "120k", time: "1:05:31" },
+];
+const wall = (cards) => `<div class="wall">${cards.map(card).join("")}</div>`;
+
+// ---------- the person-only notice lines (SessionReadNotes.tsx) ----------
+// l: { key, kind: "live" | "alert" | "line", icon, head, text, label }. A live read and the join and leave alert are the app's red
+// notice (.ch-nav.ro.crit, the eye) and have no X. A quiet line's X hides it in this browser.
+function notes(list, moreWhere) {
+  const left = list.filter((l) => l.kind !== "line" || !S.closed.has(l.key));
+  const live = left.filter((l) => l.kind === "live"), alerts = left.filter((l) => l.kind === "alert");
+  const quiet = left.filter((l) => l.kind === "line");
+  const shown = [...live, ...alerts, ...quiet.slice(0, 3)];
+  return `<div class="read-notes above">${shown.map((l) => `<div class="ch-nav ro${l.kind === "line" ? "" : " crit"}" role="status">${I(l.icon)}<span>${l.head ? `<b>${esc(l.head)}</b> ` : ""}${esc(l.text)}</span>${l.kind !== "line" ? "" :`<button type="button" class="x" data-close="${l.key}" aria-label="Close notice: ${esc(l.label || l.head || l.text.slice(0, 60))}">${XS}</button>`}</div>`).join("")}${quiet.length > 3 ? `<p class="mm-more">Showing 3 of ${quiet.length} notices. <button type="button" data-leave="${moreWhere}">See all in ${moreWhere}</button></p>` : ""}</div>`;
+}
+// What the person's terminal shows, as plugin/core/adminNotice.ts does it: a toast and a transcript line, each once. Never the model.
+function term(title, line, extra) {
+  const status = extra?.status ?? "podium v1.8.0 ● 1 live · brain live";
+  return `<div class="mm-case"><h3>${esc(title)}</h3><pre class="mm-term" data-len="${line.length}"><span class="mm-dim">&gt; Tidy the error responses in the cart routes.</span>
+<span class="mm-toast">Podium: ${esc(line)}</span>podium: ${esc(line)}<span class="mm-status">${esc(status)}</span></pre></div>`;
+}
+const NEVER = "In podium-reporter, shown to the person only. It is never a prompt, a turn, a tool result or system text.";
+const OFFLINE_LATER = " A person with no live session gets it in the next session of any reporter.";
+
+// ======================================================================== 1. The Memory tab
+const Q = [
+  { day: "Today", t: "2:58 PM", via: "prompt", text: "Tidy the error responses in the cart routes so each one says what to do.", back: ["feedback_api-errors-say-what-to-do", "project_cart-error-codes", "reference_support-queue"], who: "main" },
+  { day: "Today", t: "2:41 PM", via: "tool", text: "idempotency key payment retry", back: ["project_payment-idempotency"], gone: 1, who: "agent tidy-errors" },
+  { day: "Today", t: "2:20 PM", via: "prompt", text: "Reset the staging database and load the sample orders again.", back: ["project_staging-reset", "feedback_ask-before-deleting"], who: "main" },
+  { day: "Today", t: "1:55 PM", via: "tool", text: "how are invoice PDFs made", back: [], who: "main" },
+  { day: "Yesterday", t: "5:12 PM", via: "prompt", text: "Which date format does the nightly export use?", back: ["project_export-dates"], who: "main" },
+  { day: "Yesterday", t: "4:47 PM", via: "prompt", text: "Add a test for the coupon that has been used up.", back: [], fail: true, who: "main" },
+];
+const PASTE = "Here is what support sent this morning, please work out what went wrong and what we should change so it does not happen again.\n\nA shopper added three items to the cart, applied a coupon, left the tab open overnight and came back. One item had been removed from the catalog. The page showed a blank error box, the coupon was silently dropped, and the total on the payment page did not match the total in the confirmation email.\n\nCheck how cart_item_gone is handled, whether the coupon is recalculated, and what the confirmation email reads its total from. Do not change the email template without asking me first.";
+function rows() {
+  if (S.state === "empty") return [];
+  if (S.state === "long") return [{ day: "Today", t: "3:02 PM", via: "prompt", text: PASTE, back: ["project_staging-reset", "project_cart-error-codes", "feedback_api-errors-say-what-to-do", "reference_support-queue", "project_confirmation-email-totals"], who: "main" }, ...Q];
+  if (S.state === "lots") return Array.from({ length: 140 }, (_, i) => ({ ...Q[i % Q.length], day: i < 4 ? "Today" : i < 40 ? "Yesterday" : `${20 - Math.floor((i - 40) / 12)} Nov`, t: Q[i % Q.length].t }));
+  return Q;
+}
+function memoryPane() {
+  const index = S.state === "index" ? `<p class="mm-note" role="status"><b>The brain is being re-indexed.</b> Search is back shortly. Until then prompts are searched in the offline copy.</p>` : "";
+  if (S.who !== "owner") {
+    const text = S.who === "admin"
+      ? "Only Priya can read the memory searches of this session. An Admin cannot. Nothing was read."
+      : "Only Priya can read the memory searches of this session. If that is you, sign in as Priya.";
+    return `<ol class="feed mm-q" aria-label="Memory searches"><li class="empty">${text}</li></ol><div class="feedfoot stat"><span class="count">Nothing to show</span><span class="when">Not shown</span></div><div class="mm-end"></div>`;
+  }
+  const all = rows(), size = S.size, pages = Math.max(1, Math.ceil(all.length / size));
+  S.pg = Math.min(S.pg, pages - 1);
+  const from = S.pg * size, to = Math.min(all.length, from + size);
+  let day = "", html = "";
+  all.slice(from, to).forEach((q, i) => {
+    if (q.day !== day) { day = q.day; html += `<li class="mm-day">${esc(day)}</li>`; }
+    const key = from + i, isLong = q.text.length > 220, cut = isLong && !S.open[key];
+    const n = q.back.length + (q.gone || 0);
+    const back = q.fail ? "<span>No answer in 2 seconds, so nothing was attached.</span>"
+      : !n ? "<span>No memory came back.</span>"
+      : `<span>Came back:</span>${q.back.map((m) => `<button type="button" class="mm-mem" data-leave="the memory ${esc(mem(m))} in My memories">${esc(mem(m))}</button>`).join("")}${q.gone ? "<span>and 1 memory you can no longer read</span>" : ""}`;
+    html += `<li class="txt"><span class="at">${q.t}</span><span class="k" role="img" aria-label="${q.via === "prompt" ? "Your prompt" : "The agent's search"}" title="${q.via === "prompt" ? "Your prompt" : "The agent's search"}">${I(q.via === "prompt" ? "text" : "tool")}</span><span class="body"><div class="mm-text${cut ? " mm-cut" : ""}">${esc(q.text)}</div>${isLong ? `<button type="button" class="mm-all" data-all="${key}" aria-expanded="${!cut}">${cut ? "Show all" : "Show less"}</button>` : ""}<div class="mm-back">${back}</div><div class="mm-how">${q.via === "prompt" ? "Your prompt" : "The agent searched"} · ${q.who}</div></span></li>`;
+  });
+  if (!all.length) html = `<li class="empty">No memory searches yet. In memory mode every prompt you submit is searched, and an agent can search in either mode.</li>`;
+  const pager = all.length > 25 ? `<div class="adminv mm-pagerwrap"><div class="apager" aria-label="Memory search pages"><span class="hint" role="status">Showing ${from + 1} to ${to} of ${all.length}</span><span class="row2"><label class="hint" for="q-size">Rows per page</label><select class="field sm" id="q-size">${[25, 50, 100].map((s) => `<option ${s === size ? "selected" : ""}>${s}</option>`).join("")}</select><button type="button" class="btn sm" data-pg="-1" ${S.pg === 0 ? "disabled" : ""}>Previous</button><span class="hint">Page ${S.pg + 1} of ${pages}</span><button type="button" class="btn sm" data-pg="1" ${S.pg >= pages - 1 ? "disabled" : ""}>Next</button></span></div></div>` : "";
+  return `${index}<div class="feedwrap"><ol class="feed mm-q" aria-label="Memory searches, newest first" tabindex="0">${html}</ol></div>
+    <div class="feedfoot stat"><span class="count">${all.length} ${all.length === 1 ? "search" : "searches"} kept</span><span class="when">Updated 3s ago</span></div>
+    ${pager}<div class="feedfoot"><span>Only you can read these. Kept 30 days, then removed. No server log holds the text. A prompt that looks like it holds a secret is not searched.</span></div><div class="mm-end"></div>`;
+}
+function outputPane() {
+  const f = [["00:12", "tool", "Read", "api/routes/cart.ts"], ["00:19", "text", "", "The cart routes answer 500 for four cases that have their own codes."], ["00:31", "tool", "Edit", "api/routes/cart.ts"], ["00:44", "tool", "Bash", "npm test -- cart"]];
+  return `<div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last" tabindex="0">${f.map((e) => `<li class="${e[1] === "tool" ? "tool" : "txt"}"><span class="at">${e[0]}</span><span class="k">${I(e[1])}</span><span class="body">${e[2] ? `<span class="name">${e[2]}</span> <span class="arg">${e[3]}</span>` : e[3]}</span></li>`).join("")}</ol></div><div class="feedfoot stat"><span class="count">Last 4 of 4 since you started watching</span><span class="when">Updated 3s ago</span></div><div class="mm-end"></div>`;
+}
+function memoryModal() {
+  const three = S.kase === "three";
+  const tabs = three ? [["output", "Output"], ["background", "Background"], ["memory", "Memory"]] : [["output", "Activity"], ["memory", "Memory"]];
+  const tab = S.tab === "background" && !three ? "output" : S.tab;
+  const sub = !three && tab === "output" ? `<span class="seg mm-subseg" role="group" aria-label="Activity view">${[["output", "Output"], ["background", "Background"]].map((s) => `<button type="button" data-sub="${s[0]}" aria-pressed="${S.sub === s[0]}">${s[1]}</button>`).join("")}</span>` : "";
+  const bg = tab === "background" || (!three && S.sub === "background");
+  const body = tab === "memory" ? memoryPane() : bg ? `<ol class="feed"><li class="empty">The Background tab as it is today.</li></ol><div class="mm-end"></div>` : outputPane();
+  return `<div class="podium podium-modal"><div class="scrim"><div class="modal modal-feed" role="dialog" aria-modal="true" aria-labelledby="actTitle">
+    <div class="mh"><div class="ttl"><h2 id="actTitle">Activity</h2><div class="sub2">shop-api · orchestrator · Opus 5.5</div></div><button type="button" class="x" data-leave="closing the window" aria-label="Close (Esc)">✕</button></div>
+    <div class="tabs" role="tablist" aria-label="Activity">${tabs.map((t) => `<button type="button" role="tab" id="t-${t[0]}" aria-selected="${tab === t[0]}" aria-controls="act-panel" tabindex="${tab === t[0] ? 0 : -1}" data-tab="${t[0]}">${t[1]}</button>`).join("")}</div>
+    <div class="mb feedmb" role="tabpanel" id="act-panel" aria-labelledby="t-${tab}">${sub}${body}</div>
+  </div></div></div>`;
+}
+
+// ======================================================================== 2. Brain status
+// [key, button, chip on the card or "", the Brain row on the orchestrator's page, status line, callout or ""]
+const offDate = "Nov 26, 2:02 PM";
+const BRAIN = {
+  live: ["Live", "", "Live", "brain live", ""],
+  copy: ["Offline copy", "offline copy · Nov 26", `Offline copy of ${offDate}. 2 saves wait to be sent.`, `brain offline copy ${offDate}`, `the brain cannot be reached. Using your offline copy of ${offDate}. Saves and requests wait and are sent later.`],
+  expired: ["Copy expired", "no brain copy", "Not available. The offline copy expired after 3 days without contact. 2 saves still wait.", "brain unavailable (copy expired)", "your offline copy expired after 3 days without contact, so no memories are loaded. 2 saves still wait to be sent."],
+  native: ["Harness memory on", "harness memory on", "Live, and Claude Code’s own memory is still on. Turn it off so one memory is used.", "brain live · harness memory on", "Claude Code's own memory is still on, so this session may use both. Turn it off, as My reporters says how."],
+  off: ["Off", "", "Off", "", ""],
+};
+function brainMain() {
+  const k = S.state === "index" ? "copy" : S.kase, b = BRAIN[k];
+  const chip = b[1] ? `<span class="chip warn" title="${esc(b[2])}">${b[1]}</span>` : "";
+  if (S.state === "empty") return `<div class="none">No sessions are running. Start Claude Code or OpenCode on a machine with podium-reporter.</div>`;
+  let cards = CARDS.map((c, i) => ({ ...c, notes: i === 0 ? chip : "", path: long() && i === 0 ? "shop/api-and-the-checkout-service-with-a-very-long-folder-name-that-is-cut" : c.path, name: long() && i === 0 ? "shop-api-cart-error-responses-and-checkout-totals" : c.name }));
+  if (S.state === "lots") cards = Array.from({ length: 12 }, (_, i) => ({ ...cards[i % 3], notes: i % 3 === 0 ? chip : "" }));
+  return wall(cards);
+}
+function brainSide() {
+  const k = S.state === "index" ? "copy" : S.kase, b = BRAIN[k];
+  const word = { live: "Live", copy: "Offline copy", expired: "No copy", native: "Live", off: "Off" }[k];
+  // The whole sentence is a .note under the grid, as the version note is on this panel.
+  const note = S.state === "index" ? `Offline copy of ${offDate}, while the brain is re-indexed.` : k === "live" || k === "off" ? "" : b[2];
+  return `<button type="button" class="back" data-leave="the activity list"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>Back to activity</button><div class="det"><h3>shop-api</h3><div><span class="st running"><i class="dot running" aria-hidden="true"></i>running</span></div>
+    ${note ? `<div class="note">${esc(note)}</div>` : ""}
+    <dl class="grid2"><dt>Role</dt><dd>Orchestrator</dd><dt>Model</dt><dd><span class="chip model" style="--c: var(--opus);"><i></i><span>Opus 5.5</span></span></dd><dt>Tokens</dt><dd class="mono">182k</dd><dt>Brain</dt><dd>${word}</dd><dt>Time</dt><dd class="mono">42:10</dd></dl></div>`;
+}
+function brainBench() {
+  const k = S.state === "index" ? "copy" : S.kase, b = BRAIN[k];
+  const status = `podium v1.8.0 ● 1 live${b[3] ? ` · ${b[3]}` : ""}`;
+  const callout = b[4] ? term("Callout, once when the state changes", b[4], { status }) : "";
+  const only = !b[4] ? `<div class="mm-case"><h3>Status line only</h3><pre class="mm-term">${esc(status)}</pre></div>` : "";
+  const back = k === "copy" ? term("When contact returns", "the brain is live again. Sent 2 waiting saves. 1 was kept as a conflict: see My memories.", {}) : "";
+  return `<h2>In the person's terminal</h2><p>The status line keeps saying which one is in use. ${NEVER}</p>${callout}${only}${back}`;
+}
+
+// ======================================================================== 3. Access changes
+// [id, title, sentence for the others, what the person reads]
+const CH = [
+  ["add", "Added to a group", "Dana (an Admin) added Sam to the Platform group. Sam can now read {p}’s memories."],
+  ["remove", "Removed from a group", "Dana (an Admin) removed Sam from the Platform group. Sam can no longer read {p}’s memories."],
+  ["assign", "Project assigned", "Dana (an Admin) assigned {p} to the Storefront group. Its 4 people can now read {p}’s memories."],
+  ["unassign", "Project removed", "Dana (an Admin) removed {p} from the Storefront group. 4 people can no longer read {p}’s memories."],
+  ["appoint", "Maintainer appointed", "Dana (an Admin) appointed Sam a maintainer of {p}. Sam can now change its memories and decide requests."],
+  ["unappoint", "Maintainer removed", "Dana (an Admin) removed Sam as a maintainer of {p}. Sam can still read its memories and send requests."],
+  ["self", "Admin added themselves", "Dana (an Admin) added themselves to the Platform group. Dana can now read {p}’s memories and is a maintainer of it."],
+  ["create", "New person in a group", "Dana (an Admin) created the person Jo in the Platform group. Jo can now read {p}’s memories."],
+  ["person", "Person deleted (proposed)", "Dana (an Admin) deleted the person Sam, who could read {p}’s memories."],
+  ["group", "Group deleted (proposed)", "Dana (an Admin) deleted the Storefront group. 4 people can no longer read {p}’s memories."],
+];
+function changeLines() {
+  if (S.state === "empty") return [];
+  const nomaint = S.who !== "maint";
+  const p = proj(nomaint ? "recipe-box" : "podium");
+  const tail = nomaint ? ` ${p} has no maintainer, so ${S.who === "member" ? "its members" : "its members and the other Admins"} are told.` : "";
+  const times = ["2:02 PM", "1:40 PM", "11:15 AM", "9:30 AM"];
+  let list = CH.map((c, i) => ({ key: "ch-" + c[0], kind: "line", icon: "people", text: `${c[2].replaceAll("{p}", p)} Nov ${26 - Math.floor(i / 4)} at ${times[i % 4]}.${tail}` }));
+  // Lots: every kind, newest first. Otherwise the one kind chosen.
+  return S.state === "lots" ? list : [list[CH.findIndex((c) => c[0] === S.kase)]];
+}
+function changeBench() {
+  const p = proj(S.who !== "maint" ? "recipe-box" : "podium");
+  return `<h2>In the terminal of each person who is told</h2><p>${NEVER}${OFFLINE_LATER}</p>${CH.map((c) => term(c[1], c[2].replaceAll("{p}", p))).join("")}`;
+}
+
+// ======================================================================== 4. Join, read and leave
+const ALERT = {
+  self: ["Joined a group", "Dana (an Admin) added themselves to the Platform group, read 4 memories in {p}, and left 11 minutes later. This sequence avoids the normal read notice."],
+  assign: ["Assigned the project", "Dana (an Admin) assigned {p} to a group they are in, read 4 memories in {p}, and removed it 11 minutes later. This sequence avoids the normal read notice."],
+  create: ["Made a new person", "Dana (an Admin) created a person in the Platform group who read 4 memories in {p}, and removed them 11 minutes later. This sequence avoids the normal read notice."],
+};
+const alertText = () => ALERT[S.kase][1].replaceAll("{p}", proj("podium"));
+function alertLines() {
+  if (S.who === "dana" || S.state === "empty") return [];
+  // The first sentence is the bold line, as in the app's notice.
+  const cut = alertText().indexOf(" This sequence");
+  const one = { key: "al-" + S.kase, kind: "alert", icon: "eye", head: alertText().slice(0, cut), text: alertText().slice(cut + 1) };
+  // The two access-change lines each change raised on its own; they stay beside the alert.
+  const [undo, did] = {
+    self: ["removed themselves from the Platform group", "added themselves to the Platform group"],
+    assign: [`removed ${proj("podium")} from the Storefront group`, `assigned ${proj("podium")} to the Storefront group`],
+    create: ["deleted a person in the Platform group", "created a person in the Platform group"],
+  }[S.kase];
+  const change = { key: "al-c", kind: "line", icon: "people", text: `Dana (an Admin) ${undo}. Nov 26 at 2:13 PM.` };
+  const change2 = { key: "al-c2", kind: "line", icon: "people", text: `Dana (an Admin) ${did}. Nov 26 at 2:02 PM.` };
+  const more = S.state === "lots" ? [{ ...one, key: "al-2", head: one.head.replace("11 minutes", "3 hours").replace("4 memories", "17 memories") }, { ...one, key: "al-3", head: one.head.replace("11 minutes", "22 hours").replace("4 memories", "1 memory") }] : [];
+  return [one, ...more, change, change2];
+}
+function alertBench() {
+  const t = S.who === "dana" ? "" : term("To the maintainers and the other Admins", alertText());
+  const d = S.who === "dana" ? `<p>Dana's terminal shows nothing about the alert. The alert has no X, so nobody can close it.</p>` : "";
+  return `<h2>In the terminal</h2><p>${NEVER}${OFFLINE_LATER} The alert is raised when access is given and given up again within 24 hours with at least one read between. The 24 hours is not a setting.</p>${t}${d}`;
+}
+
+// ======================================================================== 5. Replaced credentials
+const CRED = {
+  rotate: { label: "Rotate token", thing: "console token", did: "rotated", rest: "Your reporter keeps working.", use: "console sign-in", confirm: "Sam’s console sign-in stops until they have the new token, which is shown once. Their reporter keeps working." },
+  issue: { label: "Issue new token", thing: "console token", did: "issued a new", rest: "It replaces the revoked one.", use: "console sign-in", confirm: "A new token replaces the revoked one and is shown once. They can sign in to the console with it." },
+  reissue: { label: "Reissue config", thing: "reporter config", did: "reissued", rest: "Your old certificate stopped working.", use: "reporter connection", confirm: "Their current certificate stops working, and the new reporter config is shown once." },
+};
+// whose is "you" for the person's own notice, or the person's name.
+const didTo = (c, whose) => c.did === "issued a new" ? `issued ${whose} a new console token` : `${c.did} ${whose === "you" ? "your" : whose + "’s"} ${c.thing}`;
+function credLines() {
+  const c = CRED[S.kase];
+  if (S.state === "empty") return [];
+  const mine = S.who === "person";
+  const signIn = c.use === "console sign-in";
+  const main = {
+    key: "cr-" + S.kase, kind: "line", icon: "key",
+    head: `Dana (an Admin) ${didTo(c, mine ? "you" : "Sam")} and was shown it.`,
+    text: `Nov 26 at 2:02 PM.${mine ? ` ${c.rest} If you did not expect this, ask Dana. This stays in your credential history.` : " You are told as a maintainer of podium."}`,
+  };
+  const mark = {
+    key: "cr-first-" + S.kase, kind: "line", icon: "key",
+    head: signIn ? "First sign-in with the new token." : "First connection with the new certificate.",
+    text: `${mine ? "" : "Sam, "}Nov 26 at ${signIn ? "2:09 PM" : "2:20 PM, from build-box"}.${mine && signIn ? " This is that sign-in." : ""}`,
+  };
+  const more = S.state === "lots" ? [1, 2, 3].map((n) => ({ ...main, key: "cr-more" + n, head: `Dana (an Admin) rotated ${mine ? "your" : "Sam’s"} console token and was shown it.`, text: `Nov ${20 - n} at 9:00 AM.` })) : [];
+  return [mark, main, ...more];
+}
+function history() {
+  const none = S.state === "empty";
+  let rows = [
+    ["Nov 26, 2:02 PM", "Reporter config reissued", "Dana, an Admin", "First connection Nov 26, 2:20 PM, build-box"],
+    ["Nov 26, 2:02 PM", "Console token rotated", "Dana, an Admin", "First sign-in Nov 26, 2:09 PM"],
+    ["Oct 3, 10:15 AM", "New console token issued", "Dana, an Admin", "Not used yet"],
+  ];
+  if (S.state === "lots") rows = Array.from({ length: 60 }, (_, i) => rows[i % 3]);
+  if (none) rows = [];
+  const size = S.size, from = Math.min(S.pg, Math.max(0, Math.ceil(rows.length / size) - 1)) * size;
+  const pager = rows.length > 25 ? `<div class="apager" aria-label="Credential history pages"><span class="hint" role="status">Showing ${from + 1} to ${Math.min(rows.length, from + size)} of ${rows.length}</span><span class="row2"><label class="hint" for="q-size">Rows per page</label><select class="field sm" id="q-size">${[25, 50, 100].map((s) => `<option ${s === size ? "selected" : ""}>${s}</option>`).join("")}</select><button type="button" class="btn sm" data-pg="-1" ${S.pg === 0 ? "disabled" : ""}>Previous</button><span class="hint">Page ${S.pg + 1} of ${Math.ceil(rows.length / size)}</span><button type="button" class="btn sm" data-pg="1" ${from + size >= rows.length ? "disabled" : ""}>Next</button></span></div>` : "";
+  return `<div class="adminv mm-sheet"><h2>Credential history</h2><div class="panel">${rows.length ? `<table class="ptab"><thead><tr><th>When</th><th>What changed</th><th>By</th><th>First use of the new one</th></tr></thead><tbody>${rows.slice(from, from + size).map((r) => `<tr><td data-h="When">${r[0]}</td><td data-h="What changed">${r[1]}</td><td data-h="By">${r[2]}</td><td data-h="First use">${r[3]}</td></tr>`).join("")}</tbody></table>${pager}<p class="hint mm-pad">Nothing can remove these lines.</p>` : `<p class="hint mm-pad">No credential of yours has been replaced.</p>`}</div></div>`;
+}
+function credMain() {
+  const mine = S.who === "person";
+  const confirm = S.who === "actor";
+  return confirm ? "" : notes(credLines(), "My reporters") + (mine ? history() : wall(CARDS));
+}
+function credModal() {
+  if (S.who !== "actor") return "";
+  const c = CRED[S.kase];
+  return `<div class="podium podium-modal"><div class="scrim"><div class="modal sm" role="alertdialog" aria-modal="true" aria-labelledby="crT" aria-describedby="crB"><div class="mh"><div class="ttl"><h2 id="crT">${c.label === "Rotate token" ? "Rotate Sam’s token?" : c.label === "Issue new token" ? "Issue Sam’s token?" : "Reissue Sam’s reporter config?"}</h2></div><button type="button" class="x" data-leave="closing the question" aria-label="Close (Esc)">✕</button></div>
+    <div class="mb" id="crB"><p>${c.confirm}</p><p>Sam and the maintainers of podium are told that you replaced it and were shown it.</p><div class="row2"><button type="button" class="btn" data-leave="cancel">Cancel</button> <button type="button" class="btn pri" data-leave="${c.label}">${c.label}</button></div></div></div></div></div>`;
+}
+function credBench() {
+  const c = CRED[S.kase];
+  const mine = `Dana (an Admin) ${didTo(c, "you")} on Nov 26 at 2:02 PM and was shown it. If you did not expect this, ask Dana.`;
+  const maint = `Dana (an Admin) ${didTo(c, "Sam")} on Nov 26 at 2:02 PM and was shown it. You maintain podium.`;
+  const use = c.use === "console sign-in" ? "the new console token was first used to sign in on Nov 26 at 2:09 PM." : "the new certificate first connected on Nov 26 at 2:20 PM, from build-box.";
+  const old = S.kase === "reissue" ? `<div class="mm-case"><h3>A reporter still on the old certificate</h3><pre class="mm-term"><span class="mm-toast">Podium: this certificate was replaced by Dana (an Admin) on Nov 26 at 2:02 PM. Save the new reporter config in ~/.podium/ and start a new session.</span>podium: this certificate was replaced by Dana (an Admin) on Nov 26 at 2:02 PM.<span class="mm-status">podium v1.8.0 ○ certificate replaced · brain unavailable</span></pre></div>` : "";
+  return `<h2>In the terminal</h2><p>${NEVER}${OFFLINE_LATER}</p>${term("To Sam", mine)}${term("To the maintainers of Sam's projects", maint)}${term("First use of the new credential, to both", use)}${old}`;
+}
+
+// ======================================================================== 6. Admin reads
+// [label, live head, record, callout, whose]
+function readCases() {
+  const m = mem("project_staging-reset"), p = proj("podium"), r = proj("recipe-box");
+  return {
+    mine: {
+      list: ["My memory list", "Dana (an Admin) is reading the list of your memories.", "Dana (an Admin) read the list of your memories on Nov 26 at 2:02 PM."],
+      one: ["One memory", `Dana (an Admin) is reading your memory “${m}”.`, `Dana (an Admin) read your memory “${m}” on Nov 26 at 2:02 PM.`],
+      del: ["Deleted", "", `Dana (an Admin) deleted your memory “${m}” on Nov 26 at 2:05 PM. Reason: “holds a test password”. You can restore it from Recently deleted for 30 days.`],
+      purge: ["Purged", "", `Dana (an Admin) purged your memory “${m}” on Nov 26 at 2:05 PM for an exposed secret. Rotate that secret: files already on your machines still hold it.`],
+    },
+    project: {
+      list: ["Memory list", `Dana (an Admin, not a member) is reading the list of ${p}’s memories.`, `Dana (an Admin, not a member) read the list of ${p}’s memories on Nov 26 at 2:02 PM.`],
+      one: ["One memory", `Dana (an Admin, not a member) is reading ${p}’s memory “${m}”.`, `Dana (an Admin, not a member) read ${p}’s memory “${m}” on Nov 26 at 2:02 PM.`],
+      log: ["Memory log", `Dana (an Admin, not a member) is reading ${p}’s memory log.`, `Dana (an Admin, not a member) read ${p}’s memory log on Nov 26 at 2:02 PM.`],
+      del: ["Deleted", "", `Dana (an Admin, not a member) deleted ${p}’s memory “${m}” on Nov 26 at 2:05 PM. Reason: “out of date and unsafe”.`],
+      purge: ["Purged", "", `Dana (an Admin, not a member) purged ${p}’s memory “${m}” on Nov 26 at 2:05 PM for an exposed secret. Rotate that secret.`],
+      nomaint: ["No maintainer", `Dana (an Admin, not a member) is reading the list of ${r}’s memories.`, `Dana (an Admin, not a member) read the list of ${r}’s memories on Nov 26 at 2:02 PM. ${r} has no maintainer, so its members and the other Admins are told.`],
+    },
+    session: {
+      conv: ["Conversation", `Dana (an Admin, not a member) is reading a conversation of Sam’s session search-move, which was shown 3 memories of ${p}.`, `Dana (an Admin, not a member) read a conversation of Sam’s session search-move on Nov 26 at 2:02 PM. It was shown 3 memories of ${p}.`],
+      rec: ["Recording", `Dana (an Admin, not a member) is replaying a recording of Sam’s session search-move, which was shown 3 memories of ${p}.`, `Dana (an Admin, not a member) replayed a recording of Sam’s session search-move on Nov 26 at 2:02 PM. It was shown 3 memories of ${p}.`],
+      ans: ["Answers", `Dana (an Admin, not a member) is reading the answers of Sam’s session search-move, which was shown 3 memories of ${p}.`, `Dana (an Admin, not a member) read the answers of Sam’s session search-move on Nov 26 at 2:02 PM. It was shown 3 memories of ${p}.`],
+    },
+  };
+}
+const readGroup = () => ({ rmine: "mine", rproj: "project", rsess: "session" }[S.view]);
+function readLines() {
+  if (S.state === "empty") return [];
+  const g = readCases()[readGroup()], c = g[S.kase];
+  const live = S.who === "live" && c[1];
+  const first = live
+    ? { key: "rd-live", kind: "live", icon: "eye", head: c[1], text: `The notice clears about 30 seconds after Dana stops.${S.kase === "nomaint" ? ` ${proj("recipe-box")} has no maintainer, so its members and the other Admins are told.` : ""}` }
+    : { key: "rd-" + S.view + S.kase, kind: "line", icon: "eye", head: "", text: c[2] };
+  const others = S.state === "lots" ? Object.entries(g).filter(([k]) => k !== S.kase).map(([k, v]) => ({ key: "rd-" + S.view + k, kind: "line", icon: "eye", head: "", text: v[2] })) : [];
+  return [first, ...others];
+}
+function readBench() {
+  const g = readCases()[readGroup()];
+  const to = { mine: "In the terminal of the person whose memory it is", project: "In the terminal of each maintainer (with none, each member and the other Admins)", session: "In the terminal of each maintainer. Sam is told too, by the session notice the app has today." }[readGroup()];
+  return `<h2>${to}</h2><p>${NEVER}${OFFLINE_LATER}</p>${Object.entries(g).map(([, v]) => term(v[0], (v[1] || v[2]).replace(/ on Nov 26 at 2:0\d PM/, ""))).join("")}`;
+}
+
+// ======================================================================== views
+const VIEWS = {
+  tab: { label: "Memory tab", who: [["owner", "Owner"], ["other", "Another person"], ["admin", "Admin"]], cases: [["three", "Third tab"], ["two", "Two tabs"]], caseLabel: "Tabs", states: ["normal", "lots", "empty", "long", "index"] },
+  brain: { label: "Brain status", who: [["owner", "Priya"]], cases: Object.entries(BRAIN).map(([k, v]) => [k, v[0]]), start: "copy", states: ["normal", "lots", "empty", "long", "index"] },
+  access: { label: "Access changes", who: [["maint", "Maintainer"], ["member", "Member, no maintainer"], ["admin2", "Other Admin, no maintainer"]], cases: CH.map((c) => [c[0], c[1]]), states: ["normal", "lots", "empty", "long"] },
+  alert: { label: "Join and leave alert", who: [["maint", "Maintainer"], ["admin2", "Other Admin"], ["dana", "Dana, the Admin"]], cases: Object.entries(ALERT).map(([k, v]) => [k, v[0]]), states: ["normal", "lots", "empty", "long"] },
+  cred: { label: "New credential", who: [["person", "Sam, the person"], ["maint", "Maintainer"], ["actor", "Dana, asking"]], cases: Object.entries(CRED).map(([k, v]) => [k, v.label]), states: ["normal", "lots", "empty"] },
+  rmine: { label: "Read: a person’s memory", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["one", "One memory"], ["list", "List"], ["del", "Delete"], ["purge", "Purge"]], states: ["normal", "lots", "empty", "long"] },
+  rproj: { label: "Read: project memory", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["one", "One memory"], ["list", "List"], ["log", "Log"], ["del", "Delete"], ["purge", "Purge"], ["nomaint", "No maintainer"]], states: ["normal", "lots", "empty", "long"] },
+  rsess: { label: "Read: session", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["conv", "Conversation"], ["rec", "Recording"], ["ans", "Answers"]], states: ["normal", "lots", "empty", "long"] },
+};
+const STATES = { normal: "Example data", lots: "Lots of items", empty: "Empty", long: "Long text", index: "Re-indexing" };
+function viewerName() {
+  if (S.view === "tab") return WHO[S.who];
+  if (S.view === "brain") return "Priya";
+  if (S.view === "cred") return S.who === "person" ? "Sam" : S.who === "actor" ? "Dana" : "Ed";
+  if (S.view === "rmine") return "Sam";
+  if (S.view === "rproj") return S.kase === "nomaint" ? "Sam" : "Ed";
+  if (S.view === "rsess") return "Ed";
+  return { maint: "Ed", member: "Ed", admin2: "Priya", dana: "Dana" }[S.who];
+}
+const BANNER = {
+  wall: "Every session on every reporter, newest state first.",
+};
+function build() {
+  let main = "", side = "", modal = "", bench = "", page = "Fleet", banner = BANNER.wall;
+  if (S.view === "tab") {
+    main = wall(CARDS); modal = memoryModal();
+    bench = `<h2>About this tab</h2><p>It is the searches this session's memory use made: each prompt searched in memory mode, and each search the agent asked for. What is loaded when a session starts is not a search, so it is in the memory log, not here. A refused viewer reads nothing, so the owner is not told. Nothing here reaches the terminal.</p>`;
+  } else if (S.view === "brain") { main = brainMain(); side = S.state === "empty" ? "" : brainSide(); bench = brainBench(); }
+  else if (S.view === "access") { main = notes(changeLines(), "My memories") + wall(CARDS); bench = changeBench(); }
+  else if (S.view === "alert") { main = notes(alertLines(), "My memories") + wall(CARDS); bench = alertBench(); }
+  else if (S.view === "cred") {
+    if (S.who === "person") { page = "My reporters"; banner = "Your machines, what each one may do, and what changed in how they sign in."; }
+    main = S.who === "actor" ? wall(CARDS) : credMain(); modal = credModal(); bench = credBench();
+  } else {
+    main = notes(readLines(), "My memories") + wall(CARDS); bench = readBench();
+    if (S.view === "rproj") bench += `<p>An Admin who is a member of the project reads as a maintainer: no notice here and none in the terminal. The read is in the project's memory log.</p>`;
+  }
+  return `<div class="mm-frame${modal ? " mm-open" : ""}">${shell(page, banner, main, side)}${modal}</div><div class="podium mm-bench">${bench}</div><div class="podium mm-toasts"></div>`;
+}
+function seg(id, items, cur) { $(id).innerHTML = items.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join(""); }
+function render(focusSel) {
+  const v = VIEWS[S.view];
+  if (!v.who.some((w) => w[0] === S.who)) S.who = v.who[0][0];
+  if (!v.cases.some((c) => c[0] === S.kase)) S.kase = v.start || v.cases[0][0];
+  if (!v.states.includes(S.state)) S.state = "normal";
+  seg("#d-view", Object.entries(VIEWS).map(([k, x]) => [k, x.label]), S.view);
+  seg("#d-who", v.who, S.who);
+  seg("#d-case", v.cases, S.kase);
+  $("#d-case-w").firstChild.textContent = (v.caseLabel || "Case") + " ";
+  seg("#d-state", v.states.map((s) => [s, STATES[s]]), S.state);
+  $$("#d-theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === document.documentElement.dataset.theme));
+  if (!$("#stage iframe")) $("#screen").innerHTML = build();
+  if (!$("#d-width [aria-pressed=true]")) $('#d-width [data-v="full"]').setAttribute("aria-pressed", "true");
+  if (focusSel) $(focusSel)?.focus();
+}
+let toastTimer = 0;
+function toast(title, text) {
+  const host = $(".mm-toasts"); clearTimeout(toastTimer);
+  host.innerHTML = `<div class="toast" role="status"><div class="t"><b>${esc(title)}</b><span>${esc(text)}</span></div><button type="button" class="x" data-toastx aria-label="Close this message">${XS}</button></div>`;
+  toastTimer = setTimeout(() => { host.innerHTML = ""; }, 9000);
+}
+
+// ---------- width: the 400 px view is the same page in a 400 px frame, so the app's own narrow layout applies ----------
+const source = "<!doctype html>" + document.documentElement.outerHTML;
+function width(w) {
+  $("#stage iframe")?.remove();
+  $("#screen").hidden = w === "narrow";
+  if (w === "narrow") {
+    const f = document.createElement("iframe"); f.title = "The page at 400 px";
+    const boot = JSON.stringify({ view: S.view, who: S.who, kase: S.kase, state: S.state, tab: S.tab, theme: document.documentElement.dataset.theme });
+    f.srcdoc = source.replace("/*BOOT" + "*/null", boot.replace(/</g, "\\u003c"));
+    $("#stage").append(f);
+  }
+  $$("#d-width button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === w));
+  if (w === "full") render();
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a"); if (!t || t.disabled) return;
+  const d = t.dataset, group = t.parentElement?.id;
+  const narrow = () => !!$("#stage iframe");
+  if (group === "d-view" || group === "d-who" || group === "d-case" || group === "d-state") {
+    if (group === "d-view") { S.view = d.v; S.who = ""; S.kase = ""; S.state = "normal"; }
+    if (group === "d-who") S.who = d.v;
+    if (group === "d-case") S.kase = d.v;
+    if (group === "d-state") S.state = d.v;
+    S.pg = 0; S.open = {}; S.closed.clear();
+    render(`#${group} [data-v="${d.v}"]`);
+    if (narrow()) width("narrow");
+    return;
+  }
+  if (group === "d-theme") { document.documentElement.dataset.theme = d.v; render(); if (narrow()) width("narrow"); return; }
+  if (group === "d-width") { width(d.v); return; }
+  if (t.hasAttribute("data-toastx")) { $(".mm-toasts").innerHTML = ""; return; }
+  if (d.tab) { S.tab = d.tab; render(`#t-${d.tab}`); return; }
+  if (d.sub) { S.sub = d.sub; render(`[data-sub="${d.sub}"]`); return; }
+  if (d.pg) { S.pg += +d.pg; render(`[data-pg="${d.pg}"]`); return; }
+  if (d.all !== undefined) { S.open[d.all] = !S.open[d.all]; render(`[data-all="${d.all}"]`); return; }
+  if (d.close) { S.closed.add(d.close); render(); toast("Notice hidden in this browser", "The record stays, and so does the Admin log."); return; }
+  if (d.leave) { e.preventDefault(); toast("Not in this mockup", `This would open or do: ${d.leave}.`); }
+});
+document.addEventListener("change", (e) => { if (e.target.id === "q-size") { S.size = +e.target.value; S.pg = 0; render("#q-size"); } });
+document.addEventListener("keydown", (e) => {
+  const t = e.target.closest?.('[role="tab"]');
+  if (!t || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  e.preventDefault();
+  const all = $$('[role="tab"]', t.parentElement);
+  const next = all[(all.indexOf(t) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+  S.tab = next.dataset.tab; render(`#t-${S.tab}`);
+});
+if (BOOT) {
+  document.documentElement.classList.add("embedded");
+  document.documentElement.dataset.theme = BOOT.theme;
+  Object.assign(S, { view: BOOT.view, who: BOOT.who, kase: BOOT.kase, state: BOOT.state, tab: BOOT.tab });
+}
+// The address can name a view for a screenshot: #view=brain&who=owner&case=copy&state=long&theme=light
+if (!BOOT && location.hash) {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("theme")) document.documentElement.dataset.theme = h.get("theme");
+  for (const [k, key] of [["view", "view"], ["who", "who"], ["case", "kase"], ["state", "state"], ["tab", "tab"]]) if (h.get(k)) S[key] = h.get(k);
+}
+render();
+if (!BOOT && new URLSearchParams(location.hash.slice(1)).get("width") === "narrow") width("narrow");
+</script>
+</body>
+</html>

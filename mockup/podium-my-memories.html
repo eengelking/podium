@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
 <link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
 <style>
 /* Mockup for #1388: My memories, the console page where a signed-in person sees and looks after what their agents
    remember (spec 13, the brain; DECISIONS 79 to 81; mockup/podium-align-brain.html is the board it was agreed on).
@@ -20,7 +21,7 @@
    the Wall options drawer with Refresh every, Shortcuts, Theme and the mode), the orchestrator rail with its footer and
    the Activity panel, both collapsed to their edge tabs when the page opens, and no legend. Inside is the Admin shell
    (.adminv .shell, .nav, .apage) with the page's own groups: My memories (Overview), Projects, Needs you (Waiting for
-   you, Inbox, Conflicts, Import, Paused syncs), Upkeep (Recently deleted, Review) and Settings (Brain and sync, Tags,
+   you, Inbox, Conflicts, Import, Paused syncs), Upkeep (Recently deleted, Review) and Settings (Memories, Tags,
    Reviewer). Links that would leave the page show a toast, since this file has only the one page.
 
    Built from the app's parts: .btn and .btn.pri, .badge, .warnbar, .callout, .modal.sm, .toast, .back, .seg, .sw, .chip,
@@ -37,7 +38,9 @@
      letters, digits and hyphens. Search takes words and #tags (mark.mm-hit highlights a match).
    - The memory page: the text, its links and resources, the version list with a line and word diff (mm-diff), the
      character count against the limit, votes with a short animation (under 1 s, none under reduced motion), and the
-     red notice while an Admin reads it (mm-read), with the line that stays in its history.
+     red notice while an Admin reads it, with the line that stays in its history. Both are the app's Admin-read notice, not
+     new: .read-notes with .ch-nav.ro.crit (the eye, no X) and the quiet .ch-nav.ro record (SessionReadNotes.tsx,
+     components.html#read-notice, #read-record).
    - List-and-detail pages (Inbox, Review: mm-irow, mm-idet), the conflict chooser per change (mm-hunk), the import
      review with its dry-run counts (mm-stats), Paused syncs, Recently deleted, and Settings > Tags.
    - The Overview: clickable Needs you KPI cells with a warning edge, the cards wall (flex, 360 px basis) and a chart
@@ -210,9 +213,9 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .mm-rbody { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
 .adminv .mm-linkform { align-items: flex-end; }
 .adminv .mm-linkform .f.grow { max-width: none; }
-.adminv .mm-flag { display: inline-flex; gap: 6px; align-items: center; color: var(--crit-text); font-size: 12px; }
-.adminv .mm-read { border: 1px solid var(--crit-text); background: color-mix(in srgb, var(--crit) 14%, transparent); padding: 12px 16px; color: var(--ink); border-bottom-color: var(--border); }
-.adminv .mm-read b { color: var(--crit-text); }
+/* The Admin-read notice and its record are the app's (.read-notes, .ch-nav.ro, .crit). Placement only. */
+.adminv .read-notes.above, .adminv .read-notes.above .ch-nav.ro { margin: 0; }
+.adminv .read-notes .ch-nav > span { min-width: 0; overflow-wrap: anywhere; }
 .adminv .mm-hlbar { background: var(--raised); box-shadow: inset 3px 0 0 var(--warn); }
 
 /* diffs */
@@ -904,6 +907,8 @@ const P = {
   own: '<circle cx="8" cy="5.5" r="2.8"/><path d="M3 14c.5-5 9.5-5 10 0"/>',
 };
 const I = (k) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${P[k]}</svg>`;
+// The eye of the app's Admin-read notice (ChatIcons.tsx ChEye), which .ch-nav.ro sizes and colors.
+const EYE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle></svg>';
 const X_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"></path></svg>';
 
 // ---------- data ----------
@@ -1001,7 +1006,7 @@ const S = {
     { id: "s2", mem: ex("reference_sample-orders-fixture").id, to: "Dana", at: "2026-11-18T09:05:00Z", left: 22, state: "waiting" },
     { id: "s3", mem: ex("feedback_keep-migrations-reversible").id, to: "Sam", at: "2026-10-20T11:00:00Z", left: 0, state: "closed" },
   ],
-  // Brain and sync, per machine: the same switches as My reporters. brainAllowed / syncAllowed are the machine's own options.
+  // Memories, per machine: the same switches as My reporters. brainAllowed / syncAllowed are the machine's own options.
   machines: [
     { id: "dev-laptop", brain: "readwrite", sync: "both", brainAllowed: true, syncAllowed: true, last: "10 minutes ago" },
     { id: "build-box", brain: "readwrite", sync: "both", brainAllowed: true, syncAllowed: true, last: "3 hours ago" },
@@ -1527,7 +1532,7 @@ function nav() {
     group("Projects", PROJ_IDS.map((p) => item("list", PNAME[p], e ? 0 : live(p).length, false, p)).join("")) +
     group("Needs you", item("waiting", "Waiting for you", c.waiting, true) + item("inbox", "Inbox", c.inbox, true) + item("conflicts", "Conflicts", c.conflicts, true) + item("import", "Import", c.import, true) + item("paused", "Paused syncs", c.paused, true)) +
     group("Upkeep", item("deleted", "Recently deleted", deletedList().length) + item("review", "Review", c.review, true)) +
-    group("Settings", item("sync", "Brain and sync", "") + item("tags", "Tags", e ? 0 : allTags().size) + item("reviewer", "Reviewer", ""));
+    group("Settings", item("sync", "Memories", "") + item("tags", "Tags", e ? 0 : allTags().size) + item("reviewer", "Reviewer", ""));
 }
 // The project page starts with what is waiting on the person in that project, each a link to the page that handles it.
 function needsStrip(project) {
@@ -1589,7 +1594,7 @@ function offIntro() {
   return panel(`<div class="mm-pad mm-intro"><h2>The brain is off on all your machines</h2>
     <p>When you turn it on for a machine, your agents there can save what they learn as memories and find them again in later sessions, on any of your machines.</p>
     <ul><li>Nothing you or your agents save is shared with anyone until you share it.</li><li>You choose per machine: agents can only read memories, or read and write them.</li><li>Syncing with a machine's local memory folder is a separate switch, and its first sync shows you what it would do before it does anything.</li></ul>
-    <div class="row2">${btn("Open Brain and sync", "go-sync", "pri")}</div></div>`);
+    <div class="row2">${btn("Open Memories", "go-sync", "pri")}</div></div>`);
 }
 
 // ---------- a project's list ----------
@@ -1651,7 +1656,7 @@ function list() {
       <span class="mm-rowtags">${memoryTags(m, "row:" + m.id)}</span></div></td>
       <td class="mm-c" data-l="Type">${hl(m.type, q.words)}</td><td class="mm-c" data-l="Scope">${scopeBadge(m)}</td><td class="mm-c" data-l="State">${stateBadge(m)}</td><td class="mm-c" data-l="Weight">${weight(m.w)}</td><td class="mm-c muted" data-l="Changed"><time datetime="${m.modified}">${day(m.modified)}</time></td><td class="mm-c muted" data-l="Last used">${ago(m.usedH)}</td>
       <td class="n mm-c">${menuBtn(m)}</td></tr>`).join("")}</tbody></table></div>${pg.html}`
-    : `<div class="none"><b>${empty() ? "No memories yet" : "No memory matches"}</b><p class="hint">${empty() ? (g ? "A Global memory is a preference about you. An agent saves one when you ask it to remember something for every project." : "Your agents save memories here once the brain is on for one of your machines, in Settings > Brain and sync.") : "Clear the search, or set a filter back to All."}</p>${empty() ? "" : `<div class="row2 mm-gap">${btn("Clear search and filters", "clear", "sm")}</div>`}</div>`;
+    : `<div class="none"><b>${empty() ? "No memories yet" : "No memory matches"}</b><p class="hint">${empty() ? (g ? "A Global memory is a preference about you. An agent saves one when you ask it to remember something for every project." : "Your agents save memories here once the brain is on for one of your machines, in Settings > Memories.") : "Clear the search, or set a filter back to All."}</p>${empty() ? "" : `<div class="row2 mm-gap">${btn("Clear search and filters", "clear", "sm")}</div>`}</div>`;
   return head(esc(PNAME[p]), g ? "Your own preferences, which your agents use in every project. Only you and your agents see them." : `What your agents remember in ${esc(PNAME[p])}, and what other members shared. Open a memory to read it, fix it, share it or delete it.`, g ? "" : btn("Rename project", "rename", "", { "aria-haspopup": "dialog" }))
     + needsStrip(p) + panel(tool + quick + status + table);
 }
@@ -1690,20 +1695,21 @@ function memory() {
       <p class="hint mm-delline">Until then agents do not get it and search does not find it. After that its text and every version are purged.</p>
     </div>` : "";
   const notices = del ? "" : [
-    admin && m.id === ex("feedback_api-errors-say-what-to-do").id ? `<div class="mm-read" role="alert"><b>An Admin, Dana, is reading this memory now.</b> Dana opened your memory “${esc(nameOf(m))}” to read it at 3:12 PM. A line stays in its history.</div>` : "",
     m.status === "Change waiting" && S.merged ? `<div class="warnbar"><span class="tx"><b>Merged automatically.</b> Two machines changed different lines, and both changes were kept. Read the text, because it can still disagree with itself.</span>${btn("Compare both sides", "ver", "sm", { "data-ver": "m" })}${btn("Looks right", "merged", "sm")}</div>` : "",
     m.status === "Change waiting" ? `<div class="warnbar"><span class="tx">An agent changed this shared memory. Members still see the earlier version until you approve.</span><button type="button" class="btn sm" data-go="waiting">Review the change</button></div>` : "",
     m.status === "Conflict" ? `<div class="warnbar"><span class="tx"><b>A sync found a conflict.</b> The file on build-box and this memory both changed. Agents get the version here until you choose.</span><button type="button" class="btn sm" data-go="conflicts">Resolve the conflict</button></div>` : "",
     m.status === "Flagged" ? `<div class="warnbar"><span class="tx"><b>Flagged.</b> Someone reported it as unsafe or wrong. Agents still get it, marked as flagged, until an Admin confirms the flag or 3 people flag it.</span></div>` : "",
     q.words.length && !ed ? `<div class="warnbar mm-hlbar"><span class="tx">Showing your search, ${q.words.map((w) => `“<mark class="mm-hit">${esc(w)}</mark>”`).join(" and ")}, marked in the text.</span>${btn("Clear the marks", "clearq", "sm")}</div>` : "",
   ].filter(Boolean).join("");
+  const readNow = !del && admin && m.id === ex("feedback_api-errors-say-what-to-do").id
+    ? `<div class="read-notes above"><div class="ch-nav ro crit" role="status">${EYE}<span><b>Dana (an Admin) is reading your memory “${esc(nameOf(m))}”.</b> The notice clears about 30 seconds after Dana stops. A line stays in its history.</span></div></div>` : "";
   const res = m.resources;
   const resSec = section("Resources", `${res.length} of ${LIMIT.res}. Longer references an agent opens only when it needs them.`, panel(resources(m, del)), "sec-res", own && !del && res.length < LIMIT.res && !S.resForm ? btn(`${I("plus")}Add a resource`, "res-add", "sm") : "");
   const hist = versions(m), all = [...(m.log || []), ...hist.map((v) => (m.log?.length && v.current ? { ...v, label: "Earlier version", current: false } : v))];
   if (m.log?.length) all[0].current = true;
   const hp = pager("hist", all.length, "Pages of versions");
   const histSec = section("History", "Every change to the title, description, text, tags, type or resources is a version. Open one to read it, or compare it with now.", panel(`<ul class="mm-rows">${all.slice(hp.from, hp.to).map((v) => `<li><div><b>${esc(v.label)}</b>${v.current ? ' <span class="chip">Current</span>' : ""}<span class="sub">${esc(v.who)}, ${stamp(v.at)}</span></div><span class="row2">${v.waiting ? `<button type="button" class="btn sm" data-go="waiting">Review the change</button>` : v.merged ? btn("View both sides", "ver", "sm", { "data-ver": v.id }) : btn("View", "ver", "sm", { "data-ver": v.id })}${v.current || v.waiting ? "" : btn("Compare with current", "ver", "sm", { "data-ver": v.id, "data-mode": "diff" })}</span></li>`).join("")}
-    ${m.id === ex("feedback_api-errors-say-what-to-do").id && hp.from === 0 ? `<li><div><span class="mm-flag">${I("eye")}An Admin, Dana, read this memory on Nov 24 at 3:12 PM.</span></div></li>` : ""}</ul>${hp.html}`), "sec-hist");
+    ${m.id === ex("feedback_api-errors-say-what-to-do").id && hp.from === 0 ? `<li><div class="read-notes above"><div class="ch-nav ro" role="status">${EYE}<span>Dana (an Admin) read your memory on Nov 24 at 3:12 PM.</span></div></div></li>` : ""}</ul>${hp.html}`), "sec-hist");
   const tagsSec = section("Tags", ed ? "Change them in the form while you edit." : del ? "" : own ? "How search finds this memory. Click a tag to list the memories that have it." : "", panel(`<div class="mm-pad">${memoryTags(m, "mem:" + m.id, ed ? { canEdit: false } : {})}</div>`), "sec-tags");
   const linked = edgesOf(m);
   const linkSec = section("Linked memories", "", panel(`${linked.length ? `<ul class="mm-rows">${linked.map((l) => `<li><div><button type="button" class="mm-open" data-open="${l.to}">${esc(linkName(l.to))}</button><span class="sub">${l.kind === "supersedes" ? "This memory replaces it" : "Related"}</span></div>${own && l.mine && !del ? btn("Remove", "unlink", "sm", { "data-id": l.to, "aria-label": `Remove the link to ${linkName(l.to)}` }) : ""}</li>`).join("")}</ul>` : '<p class="hint mm-pad">No links. Write [[title]] in the text to link one.</p>'}
@@ -1721,7 +1727,7 @@ function memory() {
   return `<div class="mm-backrow"><button type="button" class="back" data-act="back">${I("back")}${backTo}</button></div>
     ${head(hl(nameOf(m), q.words), hl(m.desc, q.words))}
     <div class="row2">${del ? badge("bad", "Deleted") : ""}${scopeBadge(m)} ${del ? "" : stateBadge(m)} <span class="chip">${esc(m.type)}</span>${m.pinned ? `<span class="badge">${I("pin")}Pinned</span>` : ""}</div>
-    ${delBar}${notices ? panel(notices) : ""}
+    ${delBar}${readNow}${notices ? panel(notices) : ""}
     ${del ? "" : `<div class="row2 mm-actrow" role="group" aria-label="Actions on this memory">${acts}<span class="spacer"></span>${votes}</div>`}
     ${g && own && !del ? '<p class="hint">A Global memory cannot be shared or offered, because it is about you.</p>' : ""}
     <div class="mm-split"><div class="mm-stack">${textSec}${resSec}${histSec}</div><div class="mm-stack mm-aside">${tagsSec}${details}${linkSec}</div></div>`;
@@ -1881,7 +1887,7 @@ function conflicts() {
 // ---------- import: a first sync's dry run ----------
 function importView() {
   const h = head("Import", "A folder's first sync. Nothing has happened yet: check the files, then apply it.");
-  if (empty() || S.imported) return h + blank("Nothing to import", S.imported ? "The import is applied. dev-laptop uploads and writes the files at its next sync." : "When you turn Sync on for a folder in Settings > Brain and sync, its first sync shows here before anything changes.");
+  if (empty() || S.imported) return h + blank("Nothing to import", S.imported ? "The import is applied. dev-laptop uploads and writes the files at its next sync." : "When you turn Sync on for a folder in Settings > Memories, its first sync shows here before anything changes.");
   const rows = impShown(), ok = rows.filter(importable), need = rows.filter((r) => !r.secret && r.include && !r.tags.length), blocked = rows.filter((r) => r.secret);
   const w = writeRows(), wOk = w.filter((x) => x.include);
   const pg = pager("imp", rows.length, "Pages of files to upload");
@@ -1997,7 +2003,7 @@ function reviewerSetting() {
 // itself allows (its brain and brainSync options), and only once an Admin has turned the brain on for the server.
 const BRAIN = [["off", "Off"], ["read", "Read"], ["readwrite", "Read and write"]], SYNC = [["off", "Off"], ["pull", "Pull"], ["both", "Both ways"]];
 function syncSettings() {
-  const h = head("Brain and sync", "Which of your machines use the brain, and how each machine's memory folders sync with it. These are the same switches as in My reporters: change one here or there.");
+  const h = head("Memories", "Which of your machines use the brain, and how each machine's memory folders sync with it. These are the same switches as in My reporters: change one here or there.");
   const offAll = S.machines.every((m) => m.brain === "off"), ao = adminOff();
   const seg = (mc, key, opts, dis, why) => `<span class="seg mm-segw" role="group" aria-label="${key === "brain" ? "Brain" : "Sync"} on ${mc.id}">${opts.map(([v, t]) => `<button type="button" data-act="set-${key}" data-id="${mc.id}" data-v="${v}" aria-pressed="${mc[key] === v}" ${dis ? "disabled" : ""}>${t}</button>`).join("")}</span>${dis && why ? `<span class="hint mm-dd">${why}</span>` : ""}`;
   const machines = panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your machines</caption><colgroup><col data-w="16"><col data-w="27"><col data-w="39"><col data-w="18"></colgroup>
