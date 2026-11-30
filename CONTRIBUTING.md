@@ -80,6 +80,7 @@ scripts/podium-peers-e2e.sh --help     # orchestrator messaging with real Claude
 scripts/podium-opencode-demo.sh --help  # `start` checks the reporter certificate, builds dist-dev/opencode/, starts Ollama and OpenCode with the plugin; `stop` closes both and checks your OpenCode config is unchanged (macOS, Homebrew)
 node scripts/page-shot.mjs --help      # load a page at a set width (400 px) in headless Chrome, save a PNG, optionally run JavaScript in it
 node scripts/podium-peers-seed.mjs --help  # seed a throwaway server with a person, reporters and messages to look at
+node scripts/stub-model.mjs --help     # a stand-in model that records what a harness sends it, so a real session costs no tokens
 ```
 
 **Unused code** is checked two ways (#1210). `noUnusedLocals` is on in every `tsconfig.json`, so `npm run build` (and `npm run typecheck:mod:opencode`

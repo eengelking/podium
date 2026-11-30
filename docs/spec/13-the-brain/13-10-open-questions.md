@@ -48,11 +48,9 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
 
 ## 13.10 What must be proved first
 
-- **The live harness test** (#1386), before memory mode is built: the replaced memory holds through a real turn, compaction,
-  `/clear` and resume; what subagents receive; desktop, VS Code and headless sessions; what the harness's own memory work does
-  with native memory off; whether the reporter detects it; a server that drops mid-session; per-prompt attachment cost; and
-  OpenCode's mechanism.
-- The harness file spike of [13.5](13-05-sync-with-local-memory-files.md).
+- **What the live harness test (#1386) did not run:** parts of the Claude desktop app, teammates in split panes, and a Claude
+  Code backend inside OpenCode (#1431). VS Code is not checked. The rest, the file questions included, is recorded in
+  [13.5](13-05-sync-with-local-memory-files.md).
 - The certificate helper on every surface (#685), since the brain is reached only through it.
 - The extension of the Admin read registry check ([13.9](13-09-storage-limits-and-retention.md)).
 - The index's size at the limits with worst-case text, measured by #1399. A synthetic test during the review suggested about 1.4 GB

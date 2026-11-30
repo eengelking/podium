@@ -51,7 +51,7 @@ How to read this section:
 - [13.2 The memory](13-02-the-memory.md): The memory record: its fields, types, tags, project, versions and states (including the 30-day trash), edges, and how an id binds it to a person.
 - [13.3 Who can read and write](13-03-who-can-read-and-write.md): Projects and membership through groups, personal and project memories, maintainers and requests, and what an Admin may read and delete.
 - [13.4 Search and weight](13-04-search-and-weight.md): Reading in steps from summary to resources, a swappable in-process search index checked against Storage, and adjustable weights with their history.
-- [13.5 Sync with local memory files](13-05-sync-with-local-memory-files.md): How a harness's memory files and the brain stay in line: mirrors, the three-way merge, conflicts, deletes, the guards, and what must be proved first.
+- [13.5 Sync with local memory files](13-05-sync-with-local-memory-files.md): How a harness's memory files and the brain stay in line: mirrors, the three-way merge, conflicts, deletes, the guards, and what each harness can do.
 - [13.6 The reviewer](13-06-the-reviewer.md): A hand-run review that flags problem memories and proposes changes. A project member runs it, and a person approves each change.
 - [13.7 The reporter's tools](13-07-the-reporters-tools.md): The tools podium-reporter registers for the brain, the switches that gate them, how a result is framed, and what the server decides.
 - [13.8 The console](13-08-the-console.md): My memories, My reporters, the Memory tab and Admin > Memories: what each shows, the notices, the content-free live event, and the mockup.
