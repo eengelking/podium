@@ -39,6 +39,10 @@
    other Admins) and to each person whose access changes: added to or removed from a group, appointed or removed as a
    maintainer, created in a group, or in a group a project is assigned to or removed from. A person who is both is told
    once. The Admin who made the change is not told it. Every confirmation, the toast and the record's Told column say so.
+   When a change alters who the maintainers are, those from before it and those from after it are both told; a side with no
+   maintainer counts its members and the other Admins instead. Removing a project from a group says who loses access and who
+   keeps it through another group; one who keeps it is told they still have it (garden-api, in Storefront and Kitchen, which
+   both hold Sam, shows this).
    Adding, removing or creating a person happens on Admin > People and Groups, which this mockup does not draw.
 
    Assigning a group, appointing a maintainer and moving a repository name each use a search box with suggestions, not a
@@ -87,6 +91,8 @@
      over another person's memories, so the spec needs the change.
    - Decided, and not yet in the spec: the person whose access changes is told (13.13 names maintainers, then members and
      Admins), and the join, read and leave alert leaves the page after 30 days (13.13 says only that it cannot be dismissed).
+   - Decided, and not yet in the spec: the maintainers from before and after a change are both told, and a person who keeps
+     access through another group is told they still have it.
    - Lists the standard does not page (25 rows or fewer) show no pager. Repository names, History and Resources are lists,
      not tables, and neither sort nor page.
    - Admin > Memories is a group of four pages in the Admin menu, not one page with tabs.
@@ -642,7 +648,7 @@ function seed() {
   PEOPLE = ["Dana", "Ed", "Priya", "Sam"];
   PROJECTS = [
     { id: "p1", name: "podium", repos: ["podium"], groups: ["Platform"], appointed: ["Ed"], requests: 2, by: { Ed: "Appointed by Priya on Nov 3" } },
-    { id: "p2", name: "garden-api", repos: ["garden-api", "garden-api-v2"], groups: ["Storefront"], appointed: ["Priya"], requests: 1, by: { Priya: "Appointed by you on Nov 10" } },
+    { id: "p2", name: "garden-api", repos: ["garden-api", "garden-api-v2"], groups: ["Storefront", "Kitchen"], appointed: ["Priya"], requests: 1, by: { Priya: "Appointed by you on Nov 10" } },
     { id: "p3", name: "recipe-box", repos: ["recipe-box"], groups: ["Kitchen"], appointed: [], requests: 3, by: {} },
     { id: "p4", name: "gift-cards", repos: ["gift-cards"], groups: [], appointed: [], requests: 0, by: {} },
   ];
@@ -695,16 +701,16 @@ function seed() {
     k % 17 === 5 ? { state: "trashed", gone: "Dec 11", who: "Ed", why: "The shop no longer does this." } : {}]));
   const rec = (days, who, kind, what, about, told) => ({ at: daysAgo(days), who, kind, what, about, told });
   RECORD = [
-    rec(0.1, "Priya", "access", "Removed Ed as a maintainer of garden-api", "garden-api", "Ed, Priya"),
+    rec(0.1, "Priya", "access", "Removed Ed as a maintainer of garden-api", "garden-api", "Ed"),
     rec(1, "Priya", "access", "Removed themselves from the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
     rec(1.008, "Priya", "read", "Read 4 memories in recipe-box", "recipe-box", "Sam, Ed, Dana"),
     rec(1.011, "Priya", "access", "Added themselves to the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
     rec(2, "Dana", "read", "Read Ed's memory list", "Ed", "Ed"),
     rec(3, "Dana", "delete", "Deleted a memory of Ed's. Reason: held a password hint.", "Ed", "Ed"),
     rec(5, "Dana", "read", "Read garden-api's memories, opened 2", "garden-api", "Priya"),
-    rec(9, "Priya", "access", "Assigned recipe-box to the Kitchen group", "recipe-box", "Sam, Ed"),
+    rec(9, "Priya", "access", "Assigned recipe-box to the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
     rec(16, "Dana", "access", "Appointed Priya a maintainer of garden-api", "garden-api", "Priya"),
-    rec(23, "Priya", "access", "Appointed Ed a maintainer of podium", "podium", "Dana, Priya, Ed"),
+    rec(23, "Priya", "access", "Appointed Ed a maintainer of podium", "podium", "Ed, Dana"),
     rec(24, "Admin (secret)", "access", "Added Sam to the Storefront group", "garden-api", "Sam, Priya"),
   ];
   // Older entries: reads and deletes only, so no access entry here contradicts who is a member today.
@@ -981,7 +987,7 @@ function projectView() {
   const counts = sum([[n(live.length), "Memories"], [p.requests, "Requests waiting"], [live.filter((m) => m.state === "flagged").length, "Flagged"], [ms.filter((m) => m.state === "trashed").length, "Recently deleted"], [mb.length, "Members"]]);
   const names = section("Repository names", "Sessions in a repository with one of these names belong to this project. A fork has the same name, so it is the same project. A name belongs to one project.", panel(rows2(p.repos.map((r) => `<li><div><span class="mm-rname">${esc(r)}</span></div><span class="row2">${btn("Move…", "move-name", "sm", { "data-tag": r, "aria-haspopup": "dialog", "aria-label": `Move ${r} to another project`, disabled: p.repos.length === 1 })}${btn("Remove", "del-name", "sm", { "data-tag": r, "aria-haspopup": "dialog", "aria-label": `Remove the name ${r}`, disabled: p.repos.length === 1 })}</span></li>`)) + (p.repos.length === 1 ? note('<p class="hint">A project keeps at least one name, so this one cannot be moved or removed.</p>') : "") + `<div class="ruleform"><label class="vh" for="new-n">Another repository name</label><input class="field" id="new-n" maxlength="100" placeholder="Another repository name"${S.err.name ? ' aria-invalid="true" aria-describedby="new-n-e"' : ""}>${btn("Add name", "add-name")}</div>${S.err.name ? `<div class="err" role="alert" id="new-n-e">${S.err.name}</div>` : ""}`), "h-names");
   const gl = longList("pgroups", "fg", p.groups, "assigned groups");
-  const groups = section("Groups", "A person is a member when one of their groups is assigned. Members read the project's memories and send requests. Every change here is recorded, and told to the maintainers and to each person whose access changes.", panel(
+  const groups = section("Groups", "A person is a member when one of their groups is assigned. Members read the project's memories and send requests. Every change here is recorded, and told to the maintainers and to each person in the group.", panel(
     `<div class="tool">${combo("new-g")}</div>` +
     (p.groups.length ? gl.filter + (gl.shown.length ? rows2(gl.shown.map((g) => `<li><div><b>${esc(g)}</b><span class="sub">${pl(GROUPS[g].length, "person", "people")}${GROUPS[g].length ? `: ${esc(few(GROUPS[g]))}` : ""}</span></div>${btn("Remove…", "unassign", "sm", { "data-tag": g, "aria-haspopup": "dialog", "aria-label": `Remove the ${g} group` })}</li>`)) + gl.pager : none("No assigned group matches", "Clear the filter to see them all.")) : none("No group assigned", "Nobody is a member, so no agent gets this project's memories. People keep their own memories of the repository.")), "mm-pop"), "h-groups");
   const ml = longList("pmaint", "fm", mt, "maintainers");
@@ -1254,25 +1260,43 @@ function askRemove(id, purge) {
 }
 
 // ---------- access changes ----------
-// whom: the people whose access the change gives or takes. They are told, worded to them, and so are the maintainers (with
-// none, the members and the other Admins). Nobody is told twice, and the Admin who makes the change is not told it.
+// whom: the people the change is about. They are told, worded to them, and so are the maintainers from before the change (p)
+// and from after it (q). A side with no maintainer counts its members and the other Admins (toldList). Nobody is told twice,
+// and the Admin who makes the change is not told it.
 const theirs = (whom) => [...new Set(whom)].filter((x) => x !== ME);
-const accessTold = (p, whom) => [...new Set([...theirs(whom), ...toldList(p)])];
-const alsoTold = (p, whom) => {
-  const own = theirs(whom), rest = toldList(p).filter((x) => !own.includes(x));
-  const both = maintainers(p).filter((x) => own.includes(x));
-  const others = !rest.length ? "" : maintainers(p).length ? `<b>${esc(and(rest))}</b>, ${rest.length > 1 ? "maintainers" : "a maintainer"} of the project,` : `<b>${esc(and(rest))}</b> (no maintainer, so its members and the other Admins)`;
+const bothSides = (p, q) => [...new Set([...toldList(p), ...toldList(q)])];
+const accessTold = (p, q, whom) => [...new Set([...theirs(whom), ...bothSides(p, q)])];
+// The project as it will be once the change is applied, without applying it.
+const afterwards = (p, apply) => { const q = { ...p, groups: [...p.groups], appointed: [...p.appointed], by: { ...p.by } }; apply(q); return q; };
+const alsoTold = (p, q, whom) => {
+  const own = theirs(whom), rest = bothSides(p, q).filter((x) => !own.includes(x));
+  const had = maintainers(p).length, has = maintainers(q).length;
+  const both = [...new Set([...maintainers(p), ...maintainers(q)])].filter((x) => own.includes(x));
+  const was = had && rest.some((x) => maintainers(p).includes(x)), will = has && rest.some((x) => maintainers(q).includes(x));
+  const why = had && has ? "" : !had && !has ? "no maintainer, so its members and the other Admins"
+    : had ? `${was ? "its maintainers until now, and, as " : ""}the project then has no maintainer, ${was ? "" : "so "}its members and the other Admins`
+      : `no maintainer until now, so its members and the other Admins${will ? ", and its maintainers from now" : ""}`;
+  const others = !rest.length ? "" : why ? `<b>${esc(and(rest))}</b> (${why})` : `<b>${esc(and(rest))}</b>, ${rest.length > 1 ? "maintainers" : "a maintainer"} of the project,`;
   if (!own.length) return others ? `The change is recorded, and ${others} ${verb(rest)} told.` : "The change is recorded.";
   return `The change is recorded. <b>${esc(and(own))}</b> ${verb(own)} told what it means for them.${others ? ` ${others} ${verb(rest)} told too.` : ""}${own.length > 1 && both.length ? " Someone who is also a maintainer is told once." : ""}`;
 };
 function access(title, text, yes, apply, said, whom, bad = false) {
   confirmBox({ title: esc(title), text, yes, bad, onYes: () => {
     const opener = DLG.opener, p = proj(S.proj);
-    apply();
-    const told = accessTold(p, whom), names = and(told);
+    const told = accessTold(p, afterwards(p, apply), whom), names = and(told); // worked out before the change is applied
+    apply(p);
     record("access", said, pname(p), names || "Nobody else"); closeDialog(false); render(); refocus(opener);
     toast("Access changed", `${said}. It is recorded${told.length ? `, and ${names} ${verb(told)} told` : ""}.`);
   } });
+}
+
+// Who stays a member after the group g is removed from p, each named with a group they keep access through. With more than
+// three such groups the names are given and the groups counted as "other groups".
+function keptWords(p, g, keep) {
+  const via = new Map();
+  for (const x of keep) { const y = p.groups.find((o) => o !== g && GROUPS[o].includes(x)); via.set(y, [...(via.get(y) || []), x]); }
+  const one = (names, where) => ` ${esc(and(names))} ${names.length > 1 ? "keep" : "keeps"} access through ${where}, and ${names.length > 1 ? "are" : "is"} told so.`;
+  return via.size > 3 ? one(keep, "other groups") : [...via].map(([y, names]) => one(names, `the ${esc(y)} group`)).join("");
 }
 
 // ---------- actions ----------
@@ -1314,12 +1338,14 @@ function act(a, t, d) {
       render(); $("#new-n").value = v; return $("#new-n").focus(); }
     case "move-name": S.mv = null; dialog(() => modal(`Move the name ${esc(d.tag)}`, `Now on ${esc(pname(p))}`, `${combo("mv")}${ask(`Sessions that start in ${esc(d.tag)} after this belong to the other project. A running session keeps its project. Memories stay where they are. People who are members of only one of the two see a different set.`, "mm-gap")}`, `${btn("Move name", "dlg-yes", "pri", { id: "mv-go", disabled: true })}${btn("Cancel", "dlg-close")}`), { onYes: () => { const to = proj(S.mv); if (!to) return; p.repos = p.repos.filter((r) => r !== d.tag); to.repos.push(d.tag); closeDialog(false); render(); toast("Name moved", `${d.tag} now finds ${pname(to)}.`); }, after: (root) => root.querySelector(".modal").classList.add("mm-pop") }); return;
     case "del-name": return confirmBox({ title: `Remove the name ${esc(d.tag)}?`, text: `Sessions that start in ${esc(d.tag)} no longer belong to ${esc(pname(p))}. Its memories stay. A repository of that name becomes its own project.`, yes: "Remove name", bad: true, onYes: () => { p.repos = p.repos.filter((r) => r !== d.tag); closeDialog(false); render(); toast("Name removed", `${d.tag} no longer finds this project.`); } });
-    case "assign": { const g = d.tag, joins = GROUPS[g].filter((x) => !members(p).includes(x)), self = joins.includes(ME);
-      return access(`Assign ${g} to ${pname(p)}?`, `${joins.length ? `${esc(and(joins))} can read ${esc(pname(p))}'s memories, and their agents get them.` : "Everyone in it is a member already."}${self ? ` <b>This makes you a member.</b> You would read with no notice, so the change itself is told. If you read and then give up the access within 24 hours, a second alert is shown to the maintainers and the other Admins. Nobody can dismiss it: it stays for 30 days, and its record line stays after that.` : ""} ${alsoTold(p, GROUPS[g])}`, "Assign group", () => p.groups.push(g), `Assigned ${pname(p)} to the ${g} group`, GROUPS[g]); }
+    case "assign": { const g = d.tag, joins = GROUPS[g].filter((x) => !members(p).includes(x)), self = joins.includes(ME), apply = (q) => q.groups.push(g);
+      return access(`Assign ${g} to ${pname(p)}?`, `${joins.length ? `${esc(and(joins))} can read ${esc(pname(p))}'s memories, and their agents get them.` : "Everyone in it is a member already."}${self ? ` <b>This makes you a member.</b> You would read with no notice, so the change itself is told. If you read and then give up the access within 24 hours, a second alert is shown to the maintainers and the other Admins. Nobody can dismiss it: it stays for 30 days, and its record line stays after that.` : ""} ${alsoTold(p, afterwards(p, apply), GROUPS[g])}`, "Assign group", apply, `Assigned ${pname(p)} to the ${g} group`, GROUPS[g]); }
     case "unassign": { const g = d.tag, left = members(p).filter((x) => !p.groups.some((y) => y !== g && GROUPS[y].includes(x))), ends = maintainers(p).filter((x) => left.includes(x));
-      return access(`Remove ${g} from ${pname(p)}?`, `${left.length ? `${esc(and(left))} ${left.length > 1 ? "stop" : "stops"} being a member and no longer ${left.length > 1 ? "read" : "reads"} its memories. What they contributed stays.` : "Everyone stays a member through another group."}${ends.length ? ` <b>${esc(and(ends))} ${ends.length > 1 ? "are" : "is"} no longer a maintainer</b>, and agent permission ends with it.` : ""} ${alsoTold(p, GROUPS[g])}`, "Remove group", () => { p.groups = p.groups.filter((y) => y !== g); p.appointed = p.appointed.filter((x) => !left.includes(x)); }, `Removed ${pname(p)} from the ${g} group`, GROUPS[g], true); }
-    case "appoint": { const x = d.tag; return access(`Appoint ${x} a maintainer?`, `${esc(x)} can add, change, link and remove ${esc(pname(p))}'s memories and decide requests. Their agents cannot until ${esc(x)} allows it in My reporters. ${alsoTold(p, [x])}`, `Appoint ${x}`, () => { p.appointed.push(x); p.by[x] = "Appointed by you today"; }, `Appointed ${x} a maintainer of ${pname(p)}`, [x]); }
-    case "unappoint": { const x = d.tag, last = maintainers(p).length === 1; return access(`Remove ${x} as a maintainer?`, `${esc(x)} stays a member. Their agents lose the permission to act as maintainer.${last ? " <b>The project then has no maintainer:</b> its requests wait, and notices go to its members and the other Admins." : ""} ${alsoTold(p, [x])}`, "Remove maintainer", () => { p.appointed = p.appointed.filter((y) => y !== x); }, `Removed ${x} as a maintainer of ${pname(p)}`, [x], true); }
+      const apply = (q) => { q.groups = q.groups.filter((y) => y !== g); q.appointed = q.appointed.filter((x) => !left.includes(x)); };
+      const lost = left.length ? `${esc(and(left))} ${left.length > 1 ? "stop" : "stops"} being a member and no longer ${left.length > 1 ? "read" : "reads"} its memories. What they contributed stays.` : "Nobody loses access.";
+      return access(`Remove ${g} from ${pname(p)}?`, `${lost}${keptWords(p, g, GROUPS[g].filter((x) => !left.includes(x)))}${ends.length ? ` <b>${esc(and(ends))} ${ends.length > 1 ? "are" : "is"} no longer a maintainer</b>, and agent permission ends with it.` : ""} ${alsoTold(p, afterwards(p, apply), GROUPS[g])}`, "Remove group", apply, `Removed ${pname(p)} from the ${g} group`, GROUPS[g], true); }
+    case "appoint": { const x = d.tag, apply = (q) => { q.appointed.push(x); q.by[x] = "Appointed by you today"; }; return access(`Appoint ${x} a maintainer?`, `${esc(x)} can add, change, link and remove ${esc(pname(p))}'s memories and decide requests. Their agents cannot until ${esc(x)} allows it in My reporters. ${alsoTold(p, afterwards(p, apply), [x])}`, `Appoint ${x}`, apply, `Appointed ${x} a maintainer of ${pname(p)}`, [x]); }
+    case "unappoint": { const x = d.tag, last = maintainers(p).length === 1, apply = (q) => { q.appointed = q.appointed.filter((y) => y !== x); }; return access(`Remove ${x} as a maintainer?`, `${esc(x)} stays a member. Their agents lose the permission to act as maintainer.${last ? " <b>The project then has no maintainer:</b> its requests wait, and notices go to its members and the other Admins." : ""} ${alsoTold(p, afterwards(p, apply), [x])}`, "Remove maintainer", apply, `Removed ${x} as a maintainer of ${pname(p)}`, [x], true); }
     case "del-project": return confirmBox({ title: `Delete the project ${esc(pname(p))}?`, text: "It holds no memory. Its repository names, groups and maintainers are removed. A session in that repository makes it again, with no members.", yes: "Delete project", bad: true, onYes: () => { PROJECTS.splice(PROJECTS.indexOf(p), 1); closeDialog(false); go("projects", { proj: "p1" }); toast("Project deleted", `${p.name} is gone.`); } });
     case "brain": return confirmBox(SET.brain
       ? { title: "Turn the brain off?", text: "Every agent call and every sync stops at once. Stored memories are kept, and you can still read, delete and purge them here.", yes: "Turn off", bad: true, onYes: () => { SET.brain = false; closeDialog(false); render(); } }

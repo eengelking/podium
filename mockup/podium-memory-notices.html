@@ -19,7 +19,10 @@
         the other Admins) see it, and as the person whose access changed sees it, worded to them ("you"). That is a person
         added to or removed from a group, appointed or removed as a maintainer, created in a group, and each person in a group
         a project is assigned to or removed from. A person who is also a maintainer is told once, by the line worded to them.
-        The Admin who made the change is not told it.
+        The Admin who made the change is not told it. When a change alters who the maintainers are, those from before it and
+        those from after it are both told (a side with none counts the members and the other Admins). A person removed from a
+        group, or in a group a project is removed from, who keeps access through another group is told they still have it,
+        with that group named.
      4. Join and leave: the alert for an Admin who joins, reads and leaves within 24 hours. It has no X for anyone. It leaves
         the page 30 days after it was raised, and that is not a setting. The permanent record line stays ("30 days later").
      5. New credential: Rotate token, Issue new token, Reissue config, the marked first use, the history, the refused certificate.
@@ -62,8 +65,8 @@
    - A record line's X hides it in that browser only, so a session holding a new credential cannot clear it elsewhere.
    - Decided, and not yet in the spec: the person whose access changed is told (13.13 names maintainers, then members and
      Admins), and the alert leaves the page after 30 days (13.13 says only that the Admin cannot dismiss it).
-   - Someone removed from one group may keep access through another. The line to them here says they lost it; what it says
-     when they keep it is not drawn.
+   - Decided, and not yet in the spec: the maintainers from before and after a change are both told, and a person who keeps
+     access through another group is told they still have it.
    - A deleted person is not told: they have no console and no reporter left.
    - Deleting a person or a group also takes access; the spec's list does not name them.
    - The Admin an alert is about sees nothing of it.
@@ -71,8 +74,8 @@
    - The alert reads "Dana (an Admin)", as the app words it; spec 13.13 quotes "Dana, an Admin,".
    - An old certificate's offline copy: the spec does not say what happens to it.
    - Whether a search made in the offline copy is later listed in the Memory tab: the spec does not say.
-   - An Admin who adds themselves to a project with no maintainer becomes its only one. The notice should still go to its
-     other members and the other Admins; the spec does not say.
+   - An Admin who adds themselves to a project with no maintainer becomes its only one. Its members and the other Admins
+     are still told, as the side with no maintainer (decided; the spec does not say).
    - "See all in My memories" needs a list of these notices there, which the My memories mockup does not have.
    - Jo is an extra invented person, for the case where a new person is created. */
 /* Mockup only. Every color is an app token from tokens.css. New classes are prefixed mm-. */
@@ -362,6 +365,9 @@ const CH = [
   ["create", "New person in a group", "Dana (an Admin) created the person Jo in the Platform group. Jo can now read {p}’s memories.", "Dana (an Admin) created you in the Platform group. You can now read {p}’s memories."],
   ["person", "Person deleted (proposed)", "Dana (an Admin) deleted the person Sam, who could read {p}’s memories.", ""],
   ["group", "Group deleted (proposed)", "Dana (an Admin) deleted the Storefront group. 4 people can no longer read {p}’s memories.", "Dana (an Admin) deleted the Storefront group, which you were in. You can no longer read {p}’s memories."],
+  // Access kept through another group.
+  ["removekeep", "Removed from a group, access kept", "Dana (an Admin) removed Sam from the Platform group. Sam still has access to {p}’s memories through the Kitchen group.", "Dana (an Admin) removed you from the Platform group. You still have access to {p}’s memories through the Kitchen group."],
+  ["unassignkeep", "Project removed, access kept", "Dana (an Admin) removed {p} from the Storefront group. 3 people can no longer read {p}’s memories. Sam still has access through the Kitchen group.", "Dana (an Admin) removed {p} from the Storefront group, which you are in. You still have access to its memories through the Kitchen group."],
 ];
 // The person whose access changed is Sam, or Jo for a person just created.
 const ownProject = () => (long() ? LONGPROJ : "podium");
@@ -378,7 +384,9 @@ function changeLines() {
   const p = proj(nomaint ? "recipe-box" : "podium");
   const tail = nomaint ? ` ${p} has no maintainer, so ${S.who === "member" ? "its members" : "its members and the other Admins"} are told.` : "";
   const times = ["2:02 PM", "1:40 PM", "11:15 AM", "9:30 AM"];
-  let list = CH.map((c, i) => ({ key: "ch-" + c[0], kind: "line", icon: "people", text: `${c[2].replaceAll("{p}", p)} Nov ${26 - Math.floor(i / 4)} at ${times[i % 4]}.${tail}` }));
+  // These two changes make the first maintainer, so the side that had none is the one told about.
+  const first = (c) => (nomaint && (c[0] === "appoint" || c[0] === "self") ? tail.replace("has no maintainer", "had no maintainer before this change") : tail);
+  let list = CH.map((c, i) => ({ key: "ch-" + c[0], kind: "line", icon: "people", text: `${c[2].replaceAll("{p}", p)} Nov ${26 - Math.floor(i / 4)} at ${times[i % 4]}.${first(c)}` }));
   // Lots: every kind, newest first. Otherwise the one kind chosen.
   return S.state === "lots" ? list : [list[CH.findIndex((c) => c[0] === S.kase)]];
 }
@@ -388,7 +396,7 @@ function changeBench() {
     return `<h2>In the terminal of the person whose access changed</h2><p>${NEVER}${OFFLINE_LATER} For a project assigned to or removed from a group, each person in the group gets it. A person who is also a maintainer of the project gets only this one.</p>${none ? `<p>${none}</p>` : ""}${CH.filter((c) => c[3]).map((c) => term(c[1], c[3].replaceAll("{p}", ownProject()))).join("")}`;
   }
   const p = proj(S.who !== "maint" ? "recipe-box" : "podium");
-  return `<h2>In the terminal of each maintainer, member or Admin who is told</h2><p>${NEVER}${OFFLINE_LATER} The person whose access changed is told too, worded to them: choose The person above. Someone who is both gets that one only.</p>${CH.map((c) => term(c[1], c[2].replaceAll("{p}", p))).join("")}`;
+  return `<h2>In the terminal of each maintainer, member or Admin who is told</h2><p>${NEVER}${OFFLINE_LATER} The person whose access changed is told too, worded to them: choose The person above. Someone who is both gets that one only. When a change alters who the maintainers are, those from before it and those from after it are both told.</p>${CH.map((c) => term(c[1], c[2].replaceAll("{p}", p))).join("")}`;
 }
 
 // ======================================================================== 4. Join, read and leave
