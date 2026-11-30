@@ -39,17 +39,26 @@
    - The memory page: the text, its links and resources, the version list with a line and word diff (mm-diff), the
      character count against the limit, votes with a short animation (under 1 s, none under reduced motion), and the
      red notice while an Admin reads it, with the line that stays in its history. Both are the app's Admin-read notice, not
-     new: .read-notes with .ch-nav.ro.crit (the eye, no X) and the quiet .ch-nav.ro record (SessionReadNotes.tsx,
+     new: .read-notes with .ch-nav.ro.crit (the eye, no X) and the quiet .ch-nav.ro record, only on a personal memory
+     (a member Admin's read of a project memory raises no notice, DECISIONS 82) (SessionReadNotes.tsx,
      components.html#read-notice, #read-record).
    - List-and-detail pages (Inbox, Review: mm-irow, mm-idet), the conflict chooser per change (mm-hunk), the import
      review with its dry-run counts (mm-stats), Paused syncs, Recently deleted, and Settings > Tags.
    - The Overview: clickable Needs you KPI cells with a warning edge, the cards wall (flex, 360 px basis) and a chart
      that grows with its card. Page padding is the fleet's 14/16 px, not the Admin pages' 24/32 px.
    - A toast that confirms an action, which the standards document only for a notice turned off.
+   - Search to pick (mm-combo): a form field with Chat's suggestion list (.ch-ac), as in podium-admin-memories.html, for
+     every list that can reach hundreds: the member an offer goes to, Link a memory, the Tag filter, the project of a memory,
+     offer, folder or review, the folder to re-link, the review's session and the version to compare with. Up and down,
+     Enter, Esc; "No ... matches"; "Showing 8 of 240". The list is fixed to the window so a table or dialog never clips it.
+   - Settings > Memories has Mode (Sync, Memory) between Brain and Sync, with the names, values, disabled reasons and
+     confirmations of the Settings tab in podium-my-reporters-brain.html.
 
    Demo controls (the bar at the top, not part of the page): Theme, Width (400 px draws the page in a 400 px frame, so
    the app's own narrow layout applies), Show (Example data; Lots of items, which puts more than 50 rows on every list
-   so the pager shows; Empty; Re-indexing; Admin reading; Long text; Brain off; Admin off) and Replay vote.
+   so the pager shows, and hundreds of choices in every search to pick; Empty; Re-indexing; Admin reading; Long text;
+   Brain off; Admin off) and Replay vote. In the example, dev-laptop has 2 saved changes that count as waiting in its
+   outbox once its Mode is Memory, so the question asked on leaving Memory mode can be seen.
 
    Open decisions, and where this differs from spec 13 (the maintainer's choice wins; the spec text would follow):
    - The text limit is 10,000 characters; spec 13.2, 13.9 and board D5 say 8,000.
@@ -267,7 +276,24 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .mm-choice.mm-on { border-color: var(--ink); background: var(--sel); }
 .adminv .mm-choice.mm-dis { cursor: default; color: var(--muted); }
 .adminv .mm-choice.mm-dis b { color: var(--ink2); }
-.adminv .mm-sharemem { margin: 4px 0 0 25px; max-width: 260px; }
+.adminv .mm-sharemem { margin: 4px 0 0 25px; max-width: 320px; }
+/* search to pick: Chat's suggestion list (.ch-ac) under a form field, as in podium-admin-memories.html. Placement only. The
+   list is fixed to the window (placeCombo), so a table, a dialog or a panel that holds the field never clips it. */
+.adminv .mm-combo { min-width: 0; max-width: 520px; }
+.adminv .mm-combo .field { width: 100%; text-overflow: ellipsis; }
+.adminv .mm-combo .field:disabled { opacity: .5; cursor: not-allowed; }
+.adminv .mm-combo .ch-ac { position: fixed; right: auto; bottom: auto; scroll-padding-bottom: 52px; text-align: left; }
+.adminv .mm-combo .ch-ac li[aria-disabled="true"] .h { color: var(--muted); }
+/* "Showing 8 of 240" stays in view while the results scroll */
+.adminv .mm-combo .ch-ac li.ft { position: sticky; bottom: -6px; background: var(--raised); padding-bottom: 6px; }
+.adminv .mm-combo .ch-ac li.ft:first-child { margin-top: 0; border-top: 0; }
+.adminv .tool .mm-combo { flex: 0 1 220px; }
+.adminv .tool .mm-combo.grow { flex: 1 1 240px; }
+.adminv .mm-inline .mm-combo { flex: 0 1 280px; }
+.adminv .mm-inline .mm-combo > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.adminv .mm-linkform .mm-combo.grow { flex: 1 1 220px; max-width: none; }
+/* A form's pickers take the whole row on a narrow page, so the name in one is not cut short. */
+@media (max-width: 760px) { .adminv .tool.alone .mm-combo, .adminv .tool.alone .mm-combo.grow { flex: 1 1 100%; max-width: none; } }
 .adminv .mm-ren { display: grid; gap: 6px; max-width: 360px; }
 
 /* the page keeps room for its scrollbar, so a short list (one that does not scroll) does not widen the page and move the columns */
@@ -609,7 +635,7 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 // keep about an invented online shop: its api/, web/ and jobs/ folders, its staging server and its habits. They have the
 // shape of real memory files: a type prefix in a kebab-case name, a one-line description, and a Markdown body with
 // Why and How to apply, code spans, lists and [[links]] to each other (stored as ids, see toIds below).
-// Fields: tags, scope (personal or shared), by (author), w (weight: how often searches return it), usedH (hours since an
+// Fields: tags, scope (personal, or "shared" for a project memory), by (author), w (weight: how often searches return it), usedH (hours since an
 // agent last used it), status (Checked, Change waiting, Conflict, Flagged), modified, and the hooks the demo uses:
 // waiting (the change an agent made that waits for approval), conflict (the two sides of a sync conflict) and fix (the
 // edit the review proposes).
@@ -941,7 +967,7 @@ inv("recipe-box", [
   ["feedback_round-scaled-amounts", "feedback", "Round a scaled recipe to amounts a cook can measure.", ["math"], 2.0, 100, "2026-11-11T10:00:00Z"],
   ["project_imports-from-two-sites", "project", "Recipes are imported from two partner sites only.", ["import"], 1.1, 500, "2026-10-15T10:00:00Z"],
 ]);
-// Other members' shared memories carry their author.
+// Project memories another member wrote carry their author.
 ALL.filter((m) => m.project === "garden-api").slice(0, 2).forEach((m) => { m.scope = "shared"; m.by = "Sam"; });
 // Invented health: days since someone last marked it as checked (null: never) and memories no search has used.
 ALL.forEach((m, i) => { m.checkedDays = m.status === "Checked" ? 2 : [null, 120, 30, 95, 12][i % 5]; if ([14, 15, 20, 24, 30].includes(i)) m.usedH = null; });
@@ -950,6 +976,8 @@ const PODIUM = ALL.filter((m) => m.project === "podium");
 // The memories the demo's fixed examples hang on, by name rather than by place in the list.
 const EX = Object.fromEntries(PODIUM.map((m) => [m.name, m]));
 const ex = (name) => { if (!EX[name]) throw new Error(`Example data: no memory ${name}`); return EX[name]; };
+// The memory an Admin reads in the demo. A personal one: a member Admin's read of a project memory raises no notice.
+const READ = ex("feedback_name-tests-after-behavior");
 const LONG = "feedback_a-very-long-memory-name-that-keeps-going-so-you-can-see-how-a-row-and-a-page-header-hold-it-without-scrolling-sideways";
 const NOW = "2026-11-26T15:00:00Z";
 const minus = (iso, days) => new Date(new Date(iso).getTime() - days * 864e5).toISOString();
@@ -959,7 +987,7 @@ const trashRec = (who, why, left, extra = {}) => ({ who, why, left, at: minus(NO
 [
   ["reference_old-preview-port", "reference", "The preview server's port and how the web app reaches the api from it.", ["web"], "Your agent main on dev-laptop", "No longer true: the preview server moved to another port.", 28, {},
     "The preview server listens on port 8100, and the web app sends `/api` to port 8000.\n\n**Why:** two preview servers on the same port stopped each other.\n\n**How to apply:** start it with `make preview` and open port 8100. If the api answers 404, the forwarding is wrong."],
-  ["reference_staging-sign-in-notes", "reference", "How to sign in to staging as staff.", ["staging"], "An Admin, Dana", "Held a password hint. Removed to keep it out of agents' context.", 21, { admin: true, scope: "shared" },
+  ["reference_staging-sign-in-notes", "reference", "How to sign in to staging as staff.", ["staging"], "An Admin, Dana", "Held a password hint. Removed to keep it out of agents' context.", 21, { admin: true, scope: "personal" },
     "Staging staff sign in with the shared account. Its password hint is in the team vault.\n\nRestart staging from the deploy page, never by hand, so the restart is logged."],
   ["feedback_make-check-every-commit", "feedback", "Run make check on each commit.", ["workflow"], "You, approving a review proposal", "Says the same as feedback_run-make-check-before-commit.", 9, { dup: true },
     "Run `make check` on each commit, not only at the end.\n\n**Why:** CI found the same lint errors again and again."],
@@ -975,6 +1003,10 @@ const PROJ_IDS = ["podium", "garden-api", "recipe-box", "Global"];
 const PNAME = { podium: "podium", "garden-api": "garden-api", "recipe-box": "recipe-box", Global: "Global" };
 // Items made for the "Lots of items" demo state show only in that state, so the pager can be seen on every list that grows.
 const shown = (x) => !x.lots || S.state === "lots";
+// What the searches to pick offer. makeLots fills the long lists.
+const MEMBERS_LOTS = [], PROJ_LOTS = [];
+const memberNames = () => (S.state === "lots" ? [...MEMBERS, ...MEMBERS_LOTS] : MEMBERS);
+const pickProjects = () => [...PROJ_IDS.filter((p) => p !== "Global"), ...(S.state === "lots" ? PROJ_LOTS : [])];
 const live = (p) => ALL.filter((m) => m.project === p && !m.trashed && shown(m));
 const trashed = () => ALL.filter((m) => m.trashed && shown(m)).sort((a, b) => b.trashed.at.localeCompare(a.trashed.at));
 
@@ -984,7 +1016,7 @@ const S = {
   q: "", type: "", status: "", scope: "", owner: "", sort: "w", dir: -1,
   pg: {}, size: {},
   edit: null, resOpen: {}, resForm: null, linkForm: false,
-  reviewer: true, run: true,
+  reviewer: true, run: true, rProj: "podium", rSess: "dev-laptop, podium, Opus 5.5", linkTo: "", linkKind: "related",
   waits: [
     { id: "w1", kind: "change", mem: ex("feedback_api-errors-say-what-to-do").id, agent: "tidy-errors", machine: "dev-laptop", when: "20 minutes ago" },
     { id: "w2", kind: "delete", mem: ex("feedback_run-make-check-before-commit").id, agent: "main", machine: "build-box", when: "yesterday", reason: "The same rule is in CONTRIBUTING now." },
@@ -1006,11 +1038,12 @@ const S = {
     { id: "s2", mem: ex("reference_sample-orders-fixture").id, to: "Dana", at: "2026-11-18T09:05:00Z", left: 22, state: "waiting" },
     { id: "s3", mem: ex("feedback_keep-migrations-reversible").id, to: "Sam", at: "2026-10-20T11:00:00Z", left: 0, state: "closed" },
   ],
-  // Memories, per machine: the same switches as My reporters. brainAllowed / syncAllowed are the machine's own options.
+  // Memories, per machine: the same switches as My reporters. brain, mode, sync: the console's switches. option: the
+  // machine's own brain option (off, sync, memory), which a browser cannot raise. outbox: saved changes not yet sent.
   machines: [
-    { id: "dev-laptop", brain: "readwrite", sync: "both", brainAllowed: true, syncAllowed: true, last: "10 minutes ago" },
-    { id: "build-box", brain: "readwrite", sync: "both", brainAllowed: true, syncAllowed: true, last: "3 hours ago" },
-    { id: "build-pi", brain: "read", sync: "off", brainAllowed: true, syncAllowed: false, last: "never" },
+    { id: "dev-laptop", harnesses: ["claude", "opencode"], option: "memory", brain: "readwrite", mode: "sync", sync: "both", outbox: 2, last: "10 minutes ago" },
+    { id: "build-box", harnesses: ["claude"], option: "memory", brain: "readwrite", mode: "sync", sync: "both", outbox: 0, last: "3 hours ago" },
+    { id: "build-pi", harnesses: ["opencode"], option: "sync", brain: "read", mode: "sync", sync: "off", outbox: 0, last: "never" },
   ],
   folders: [
     { id: "f1", machine: "dev-laptop", project: "podium", global: false, pinned: false, status: "first" },
@@ -1050,6 +1083,10 @@ function makeLots() {
   };
   const extra = [];
   for (let k = 0; k < N; k++) { extra.push(mem(k, "podium", false)); mem(k, "podium", true); }
+  // Hundreds of memories, tags, members, projects, folders, sessions and versions, for the searches to pick.
+  for (let k = N; k < 300; k++) { const m = mem(k, "podium", false); m.name = `${m.name}-${k}`; }
+  for (let k = 4; k <= 240; k++) MEMBERS_LOTS.push(`Member ${String(k).padStart(3, "0")}`);
+  for (let k = 1; k <= 240; k++) { const p = `example-service-${String(k).padStart(3, "0")}`; PROJ_LOTS.push(p); PNAME[p] = p; }
   extra.slice(0, N).forEach((m, k) => { if (k < 55) { m.scope = "shared"; S.waits.push({ id: "lw" + k, kind: "change", mem: m.id, agent: "main", machine: k % 2 ? "build-box" : "dev-laptop", when: `${k + 2} hours ago`, lots: true }); } });
   extra.slice(0, 55).forEach((m, k) => S.props.push({ id: "lp" + k, kind: ["edit", "flag", "delete"][k % 3], mem: m.id, dup: extra[k + 1].id, reason: "Example proposal for the long-list view.", when: `${k + 1} hours ago`, lots: true }));
   extra.slice(0, 55).forEach((m, k) => S.confs.push({ id: "lc" + k, mem: m.id, machine: k % 2 ? "build-box" : "dev-laptop", when: `${k + 4} hours ago`, lots: true }));
@@ -1072,7 +1109,7 @@ const ago = (h) => h === null ? "Never" : h < 1 ? `${Math.max(1, Math.round(h * 
 // ---------- small builders ----------
 const badge = (kind, text, extra = "") => `<span class="badge ${["shared", "own"].includes(kind) ? "" : kind}" ${extra}>${I(kind)}${esc(text)}</span>`;
 const stateBadge = (m) => m.status === "Checked" ? badge("ok", "Checked") : m.status === "Change waiting" ? badge("soon", "Change waiting") : m.status === "Conflict" ? badge("serious", "Conflict") : m.status === "Flagged" ? badge("bad", "Flagged") : '<span class="badge off">Active</span>';
-const scopeBadge = (m) => m.project === "Global" ? badge("own", "Global") : m.scope === "shared" ? badge("shared", "Shared") : badge("own", "Personal");
+const scopeBadge = (m) => m.project === "Global" ? badge("own", "Global") : m.scope === "shared" ? badge("shared", "Project memory") : badge("own", "Personal");
 const weight = (w) => `<span class="mm-weight"><i style="--w:${Math.min(100, w / 15 * 100)}%" aria-hidden="true"></i>${w.toFixed(1)}</span>`;
 // aria-* attributes always carry "true" or "false" (a bare or missing aria-pressed is not a toggle). Other booleans are present or absent.
 const attrs = (o) => Object.entries(o).filter(([k, v]) => v !== undefined && v !== null && (k.startsWith("aria-") || v !== false)).map(([k, v]) => k.startsWith("aria-") ? `${k}="${esc(String(v))}"` : v === true ? k : `${k}="${esc(v)}"`).join(" ");
@@ -1202,7 +1239,7 @@ function waitingText(m) {
   return t === m.body ? t + "\n\nChecked again by an agent." : t;
 }
 function versions(m) {
-  if (m.vers) return m.vers;
+  if (m.vers && S.state !== "lots") return m.vers;
   const ps = paras(m.body);
   const prev = ps.length > 1 ? ps.slice(0, -1).join("\n\n") + "\n\n" + ps[ps.length - 1].replace(/\s*[^.]+\.\s*$/, "") : m.body.replace(/\s*[^.]+\.\s*$/, "");
   const first = ps[0];
@@ -1211,7 +1248,7 @@ function versions(m) {
   v.push({ id: "c", label: m.status === "Change waiting" ? "What members see now" : "Current version", who: m.by === ME ? "You, in the console" : `${m.by}, in the console`, at: m.modified, text: m.body, current: true });
   if (m.status === "Change waiting" && S.merged) v.push({ id: "m", label: "Merged automatically", who: "dev-laptop and build-box", at: minus(m.modified, 1), text: prev, merged: true, sides: [prev.replace(/\.$/, "") + ". Checked on dev-laptop.", prev] });
   v.push({ id: "p", label: "Edited by an agent", who: "Agent main on dev-laptop", at: minus(m.modified, 6), text: prev });
-  if (S.state === "lots") for (let k = 0; k < 55; k++) v.push({ id: "x" + k, label: "Edited by an agent", who: `Agent main on ${k % 2 ? "build-box" : "dev-laptop"}`, at: minus(m.modified, 7 + k * 0.5), text: prev });
+  if (S.state === "lots") for (let k = 0; k < 240; k++) v.push({ id: "x" + k, label: "Edited by an agent", who: `Agent main on ${k % 2 ? "build-box" : "dev-laptop"}`, at: minus(m.modified, 7 + k * 0.5), text: prev });
   v.push({ id: "f", label: "First version", who: m.by === ME ? "Agent main on dev-laptop" : `${m.by}'s agent`, at: minus(m.modified, 21), text: first });
   if (S.state !== "lots") m.vers = v;
   return v;
@@ -1228,6 +1265,91 @@ function pager(key, total, label) {
     ${btn("Previous", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
   // The standard uses the pager for a list longer than one page; it stays while the list is longer than the smallest page size.
   return { from, to, html: total > SIZES[0] ? html : "" };
+}
+
+// ---------- search to pick: Chat's suggestion list (ChatComposer.tsx, .ch-ac) under a form field ----------
+// For a list that can reach hundreds. o: label, placeholder, one, many, value (what is picked), shown (its name), items()
+// returning { value, name, sub, also, off, pin, first }, none(typed), pick(value). The box shows the picked name; typing
+// searches; leaving the box puts the picked name back.
+const CAP = 8; // results shown at once; the rest are reached by typing more
+const COMBO = {};
+function combo(id, o) {
+  COMBO[id] = { ...o, shown: o.shown ?? "" };
+  return `<div class="f mm-combo ${o.cls || ""}"><label for="${id}" ${o.hideLabel ? 'class="vh"' : ""}>${o.label}</label><div class="cr-wrap"><input id="${id}" class="field ${o.hideLabel ? "sm" : ""}" type="text" role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="${esc(o.placeholder)}" value="${esc(o.shown ?? "")}" data-combo ${o.disabled ? "disabled" : ""}><ul class="ch-ac" id="${id}-list" role="listbox" aria-label="${o.many}" hidden></ul></div><div class="vh" role="status" id="${id}-st"></div></div>`;
+}
+// The member an offer goes to.
+const memberCombo = (id, project, value, pick) => `<div class="mm-sharemem">${combo(id, { label: `Member of ${esc(PNAME[project])}`, placeholder: "Search members by name", one: "member", many: "members", value, shown: value,
+  items: () => memberNames().map((p) => ({ value: p, name: p })), none: (q) => `No member matches “${q}”.`, pick })}</div>`;
+const relinkFolders = () => ["The podium-old folder (14 memory files)", "The podium-docs folder (3 memory files)", ...(S.state === "lots" ? Array.from({ length: 240 }, (_, k) => `The example-service-${String(k + 1).padStart(3, "0")} folder (${(k % 9) + 2} memory files)`) : [])];
+const sessionNames = () => ["dev-laptop, podium, Opus 5.5", "build-box, podium, Sonnet 4.6", ...(S.state === "lots" ? Array.from({ length: 240 }, (_, k) => `example-agent-${String(k + 1).padStart(3, "0")}, podium, Sonnet 4.6`) : [])];
+let AC = null; // the open list: { input, shown, at }
+function openCombo(input) {
+  const c = COMBO[input.id]; if (!c || input.disabled) return;
+  const typed = input.value === c.shown ? "" : input.value.trim(), q = typed.toLowerCase();
+  const starts = (x) => (x.name.toLowerCase().startsWith(q) ? 0 : 1);
+  const found = c.items().filter((x) => `${x.name} ${x.also || ""}`.toLowerCase().includes(q));
+  // With nothing typed, the one that is picked comes first, so it is always in view.
+  if (!c.keepOrder) found.sort((a, b) => !!a.off - !!b.off || (!q && (b.value === c.value) - (a.value === c.value)) || !!b.first - !!a.first ||starts(a) - starts(b) || a.name.localeCompare(b.name, "en", { numeric: true }));
+  const shown = found.slice(0, CAP), real = found.filter((x) => !x.pin), realShown = shown.filter((x) => !x.pin).length;
+  const was = shown.findIndex((x) => x.value === c.value && !x.off);
+  AC = { input, shown, at: !q && was >= 0 ? was : Math.max(0, shown.findIndex((x) => !x.off)) };
+  const list = $(`#${input.id}-list`);
+  const none = c.none(typed), count = `Showing ${realShown} of ${n(real.length)}`;
+  list.innerHTML = shown.map((x, k) => `<li role="option" id="${input.id}-o${k}" data-opt="${k}" ${x.off ? 'aria-disabled="true"' : ""}><span class="t"><b class="h"><bdi>${esc(x.name)}</bdi></b>${x.sub ? `<span class="r">${esc(x.sub)}</span>` : ""}${x.off ? `<span class="off">${esc(x.off)}</span>` : ""}</span></li>`).join("")
+    + (shown.length ? `<li class="ft" aria-hidden="true"><span>${count}${real.length > realShown ? ". Type more to narrow." : ""}<br>Up and down to choose, Enter to pick, Esc to close</span></li>` : `<li class="ft" role="presentation">${esc(none)}</li>`);
+  list.hidden = false;
+  input.setAttribute("aria-expanded", shown.length > 0);
+  $(`#${input.id}-st`).textContent = shown.length ? `Showing ${realShown} of ${pl(real.length, c.one, c.many)}.` : none;
+  placeCombo();
+  markCombo();
+}
+// Fixed under the box, or over it when there is more room there, and inside the window.
+function placeCombo() {
+  if (!AC) return;
+  const { input } = AC, list = $(`#${input.id}-list`); if (!list) return;
+  const r = input.getBoundingClientRect(), G = 8;
+  const w = Math.min(Math.max(r.width, 300), 440, innerWidth - 2 * G);
+  const below = innerHeight - r.bottom - G - 4, above = r.top - G - 4, up = below < 260 && above > below;
+  Object.assign(list.style, { width: `${w}px`, left: `${Math.max(G, Math.min(r.left, innerWidth - w - G))}px`, top: up ? "auto" : `${r.bottom + 4}px`, bottom: up ? `${innerHeight - r.top + 4}px` : "auto", maxHeight: `${Math.max(120, Math.min(450, up ? above : below))}px` });
+}
+function markCombo() {
+  const { input, shown, at } = AC;
+  $$(`#${input.id}-list [role="option"]`).forEach((li, k) => li.setAttribute("aria-selected", k === at));
+  if (shown.length) { input.setAttribute("aria-activedescendant", `${input.id}-o${at}`); $(`#${input.id}-o${at}`).scrollIntoView({ block: "nearest" }); }
+  else input.removeAttribute("aria-activedescendant");
+}
+function closeCombo(input = AC?.input) {
+  if (!input) return;
+  const list = $(`#${input.id}-list`); if (list) list.hidden = true;
+  input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
+  AC = null;
+}
+function pickCombo(k) {
+  const { input, shown } = AC, x = shown[k];
+  if (!x || x.off) return;
+  const c = COMBO[input.id];
+  closeCombo(input);
+  c.value = x.value; c.shown = x.pin && !x.value ? "" : x.name; input.value = c.shown;
+  $(`#${input.id}-st`).textContent = `Picked ${x.name}.`;
+  c.pick(x.value);
+}
+// Returns true when the key was the list's.
+function comboKey(e) {
+  const input = e.target, open = AC?.input === input;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!open) openCombo(input);
+    else if (AC.shown.length) { AC.at = (AC.at + (e.key === "ArrowDown" ? 1 : -1) + AC.shown.length) % AC.shown.length; markCombo(); }
+    return true;
+  }
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (open) pickCombo(AC.at); else openCombo(input); return true; }
+  if (e.key === "Escape") {
+    const c = COMBO[input.id];
+    if (open) closeCombo(input); else if (input.value !== c.shown) input.value = c.shown; else return false;
+    e.preventDefault(); e.stopPropagation(); return true;
+  }
+  if (e.key === "Tab") closeCombo(input);
+  return false;
 }
 
 // ---------- the app's tip on a button (Tip.tsx in bare mode, fleet.css .tipbox) ----------
@@ -1419,6 +1541,7 @@ function dialog(build, opts = {}) {
 function drawDialog(first) {
   if (!DLG) return;
   const keep = first ? null : focusKey(document.activeElement);
+  AC = null;
   DLG.root.innerHTML = `<div class="scrim" data-scrim="1">${DLG.build()}</div>`;
   if (first) DLG.root.querySelector(".mh .x")?.focus(); // accessibility.html: a modal moves focus to its X
   else refocus(keep, DLG.root);
@@ -1509,7 +1632,7 @@ const importCount = () => (empty() || S.imported ? 0 : impShown().filter((r) => 
 function needs(project) {
   const inP = (id) => !project || byId(id)?.project === project;
   return [
-    ["waiting", "Changes to approve", waits().filter((w) => inP(w.mem)).length, "Your agents changed shared memories. Members see the old version until you decide."],
+    ["waiting", "Changes to approve", waits().filter((w) => inP(w.mem)).length, "Your agents changed project memories. Members see the old version until you decide."],
     ["inbox", "Offers in your Inbox", offers().filter((o) => !project || o.project === project).length, "Memories other members offered you."],
     ["conflicts", "Conflicts to resolve", confs().filter((c) => inP(c.mem)).length, "A memory changed in two places at once."],
     ["import", "Import to check", !project || project === "podium" ? importCount() : 0, "A first sync is waiting for you to look at it."],
@@ -1632,10 +1755,13 @@ function list() {
   const oneTag = q.tags.length === 1 ? q.tags[0] : "";
   const tool = `<div class="tool">
     <div class="f grow mm-search"><label for="f-q">Search</label><input id="f-q" class="field" type="search" data-filter="q" value="${esc(S.q)}" ${idx ? "disabled" : ""} placeholder="Words, or #tag for one tag" aria-describedby="q-help"></div>
-    <div class="f"><label for="f-tag">Tag</label><select id="f-tag" class="field" data-tagsel="1"><option value="">All</option>${tags.map((t) => `<option value="${esc(t)}" ${oneTag === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
+    ${combo("f-tag", { label: "Tag", placeholder: "All", one: "tag", many: "tags", value: oneTag, shown: oneTag, keepOrder: true,
+      items: () => [{ value: "", name: "All tags", sub: "No tag filter", pin: true }, ...tags.map((t) => ({ value: t, name: t, sub: pl(live(p).filter((m) => m.tags.includes(t)).length, "memory", "memories") }))],
+      none: (x) => `No tag matches “${x}”.`,
+      pick: (t) => { const keep = S.q.split(/\s+/).filter((w) => w && !w.startsWith("#")); S.q = [...(t ? [`#${t}`] : []), ...keep].join(" "); S.pg.list = 0; render(); $("#f-tag")?.focus(); } })}
     ${sel("type", "Type", [["", "All"], ["user", "user"], ["feedback", "feedback"], ["project", "project"], ["reference", "reference"]])}
     ${sel("status", "State", [["", "All"], ["Active", "Active"], ["Checked", "Checked"], ["Change waiting", "Change waiting"], ["Conflict", "Conflict"], ["Flagged", "Flagged"]])}
-    ${g ? "" : sel("scope", "Scope", [["", "All"], ["personal", "Personal"], ["shared", "Shared"]]) + sel("owner", "Written by", [["", "Anyone"], ["mine", "Mine"], ["others", "Others"]])}
+    ${g ? "" : sel("scope", "Scope", [["", "All"], ["personal", "Personal"], ["shared", "Project memory"]]) + sel("owner", "Written by", [["", "Anyone"], ["mine", "Mine"], ["others", "Others"]])}
     <div class="f mm-sortsel"><label for="f-sort">Sort by</label><select id="f-sort" class="field" data-sortsel="1">${COLS.map(([k, t]) => `<option value="${k}" ${S.sort === k ? "selected" : ""}>${k === "name" ? "Title" : t}</option>`).join("")}</select></div>
   </div>`;
   const all = live(p);
@@ -1651,13 +1777,13 @@ function list() {
     <colgroup><col data-px="40"><col data-flex="0.8" data-min="224" data-v4px="93">${COLS.slice(1).map((c) => `<col data-w="${c[2]}">`).join("")}<col data-px="112"></colgroup>
     <thead><tr><th class="chk"><input type="checkbox" data-pickall="1" aria-label="Select all ${slice.length} on this page" ${pickedHere === slice.length ? "checked" : ""}></th>${COLS.map(th).join("")}<th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>
     ${slice.map((m) => `<tr data-row="${m.id}" class="${S.picked.has(m.id) ? "mm-sel" : ""}"><td class="chk"><input type="checkbox" data-pickrow="${m.id}" ${S.picked.has(m.id) ? "checked" : ""} aria-label="Select ${esc(nameOf(m))}"></td><td class="name"><div class="mm-cell">
-      <span class="mm-titleline">${m.pinned ? `<span class="mm-pin" title="Pinned">${I("pin")}<span class="vh">Pinned: </span></span>` : ""}<button type="button" class="mm-open" data-open="${m.id}">${hl(nameOf(m), q.words)}</button>${mine(m) ? "" : `<span class="hint mm-by">by ${esc(m.by)}</span>`}${reading && m.id === ex("feedback_api-errors-say-what-to-do").id ? badge("bad", "An Admin is reading it") : ""}</span>
+      <span class="mm-titleline">${m.pinned ? `<span class="mm-pin" title="Pinned">${I("pin")}<span class="vh">Pinned: </span></span>` : ""}<button type="button" class="mm-open" data-open="${m.id}">${hl(nameOf(m), q.words)}</button>${mine(m) ? "" : `<span class="hint mm-by">by ${esc(m.by)}</span>`}${reading && m.id === READ.id ? badge("bad", "An Admin is reading it") : ""}</span>
       <span class="mm-desc">${hl(m.desc, q.words)}</span>${snippet(m, q)}
       <span class="mm-rowtags">${memoryTags(m, "row:" + m.id)}</span></div></td>
       <td class="mm-c" data-l="Type">${hl(m.type, q.words)}</td><td class="mm-c" data-l="Scope">${scopeBadge(m)}</td><td class="mm-c" data-l="State">${stateBadge(m)}</td><td class="mm-c" data-l="Weight">${weight(m.w)}</td><td class="mm-c muted" data-l="Changed"><time datetime="${m.modified}">${day(m.modified)}</time></td><td class="mm-c muted" data-l="Last used">${ago(m.usedH)}</td>
       <td class="n mm-c">${menuBtn(m)}</td></tr>`).join("")}</tbody></table></div>${pg.html}`
     : `<div class="none"><b>${empty() ? "No memories yet" : "No memory matches"}</b><p class="hint">${empty() ? (g ? "A Global memory is a preference about you. An agent saves one when you ask it to remember something for every project." : "Your agents save memories here once the brain is on for one of your machines, in Settings > Memories.") : "Clear the search, or set a filter back to All."}</p>${empty() ? "" : `<div class="row2 mm-gap">${btn("Clear search and filters", "clear", "sm")}</div>`}</div>`;
-  return head(esc(PNAME[p]), g ? "Your own preferences, which your agents use in every project. Only you and your agents see them." : `What your agents remember in ${esc(PNAME[p])}, and what other members shared. Open a memory to read it, fix it, share it or delete it.`, g ? "" : btn("Rename project", "rename", "", { "aria-haspopup": "dialog" }))
+  return head(esc(PNAME[p]), g ? "Your own preferences, which your agents use in every project. Only you and your agents see them." : `What your agents remember in ${esc(PNAME[p])}, and the project memories. Open a memory to read it, fix it, share it or delete it.`, g ? "" : btn("Rename project", "rename", "", { "aria-haspopup": "dialog" }))
     + needsStrip(p) + panel(tool + quick + status + table);
 }
 const menuBtn = (m) => `<button type="button" class="btn sm mm-menubtn" data-act="menu" data-id="${m.id}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(nameOf(m))}">Actions<svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4"/></svg></button>`;
@@ -1690,18 +1816,18 @@ function memory() {
   const dup = del?.dupOf && byId(del.dupOf);
   const delBar = del ? `<div class="mm-delbar" role="region" aria-labelledby="del-h">
       <div class="mm-delh"><h2 id="del-h">${I("bad")}Deleted. Gone for good on ${daysAhead(del.left)}, in ${del.left} days.</h2>
-        <div class="row2">${tipBtn("Restore", "restore", "pri", { "data-id": m.id }, `Puts it back in ${esc(PNAME[m.project])} as it was, with its history.${del.admin ? " It comes back personal, because an Admin deleted it." : ""}`)}${btn("Back to Recently deleted", "back")}</div></div>
+        <div class="row2">${tipBtn("Restore", "restore", "pri", { "data-id": m.id }, `Puts it back in ${esc(PNAME[m.project])} as it was, with its history.`)}${btn("Back to Recently deleted", "back")}</div></div>
       <p class="mm-delline">${esc(del.who)} deleted it on ${stamp(del.at)}. <b>Why:</b> ${esc(del.why)}${dup ? ` It duplicates ${memLink(dup)}. ${btn("Compare the two", "dup-compare", "sm", { "data-id": m.id, "aria-haspopup": "dialog" })}` : ""}</p>
       <p class="hint mm-delline">Until then agents do not get it and search does not find it. After that its text and every version are purged.</p>
     </div>` : "";
   const notices = del ? "" : [
     m.status === "Change waiting" && S.merged ? `<div class="warnbar"><span class="tx"><b>Merged automatically.</b> Two machines changed different lines, and both changes were kept. Read the text, because it can still disagree with itself.</span>${btn("Compare both sides", "ver", "sm", { "data-ver": "m" })}${btn("Looks right", "merged", "sm")}</div>` : "",
-    m.status === "Change waiting" ? `<div class="warnbar"><span class="tx">An agent changed this shared memory. Members still see the earlier version until you approve.</span><button type="button" class="btn sm" data-go="waiting">Review the change</button></div>` : "",
+    m.status === "Change waiting" ? `<div class="warnbar"><span class="tx">An agent changed this project memory. Members still see the earlier version until you approve.</span><button type="button" class="btn sm" data-go="waiting">Review the change</button></div>` : "",
     m.status === "Conflict" ? `<div class="warnbar"><span class="tx"><b>A sync found a conflict.</b> The file on build-box and this memory both changed. Agents get the version here until you choose.</span><button type="button" class="btn sm" data-go="conflicts">Resolve the conflict</button></div>` : "",
     m.status === "Flagged" ? `<div class="warnbar"><span class="tx"><b>Flagged.</b> Someone reported it as unsafe or wrong. Agents still get it, marked as flagged, until an Admin confirms the flag or 3 people flag it.</span></div>` : "",
     q.words.length && !ed ? `<div class="warnbar mm-hlbar"><span class="tx">Showing your search, ${q.words.map((w) => `“<mark class="mm-hit">${esc(w)}</mark>”`).join(" and ")}, marked in the text.</span>${btn("Clear the marks", "clearq", "sm")}</div>` : "",
   ].filter(Boolean).join("");
-  const readNow = !del && admin && m.id === ex("feedback_api-errors-say-what-to-do").id
+  const readNow = !del && admin && m.id === READ.id
     ? `<div class="read-notes above"><div class="ch-nav ro crit" role="status">${EYE}<span><b>Dana (an Admin) is reading your memory “${esc(nameOf(m))}”.</b> The notice clears about 30 seconds after Dana stops. A line stays in its history.</span></div></div>` : "";
   const res = m.resources;
   const resSec = section("Resources", `${res.length} of ${LIMIT.res}. Longer references an agent opens only when it needs them.`, panel(resources(m, del)), "sec-res", own && !del && res.length < LIMIT.res && !S.resForm ? btn(`${I("plus")}Add a resource`, "res-add", "sm") : "");
@@ -1709,7 +1835,7 @@ function memory() {
   if (m.log?.length) all[0].current = true;
   const hp = pager("hist", all.length, "Pages of versions");
   const histSec = section("History", "Every change to the title, description, text, tags, type or resources is a version. Open one to read it, or compare it with now.", panel(`<ul class="mm-rows">${all.slice(hp.from, hp.to).map((v) => `<li><div><b>${esc(v.label)}</b>${v.current ? ' <span class="chip">Current</span>' : ""}<span class="sub">${esc(v.who)}, ${stamp(v.at)}</span></div><span class="row2">${v.waiting ? `<button type="button" class="btn sm" data-go="waiting">Review the change</button>` : v.merged ? btn("View both sides", "ver", "sm", { "data-ver": v.id }) : btn("View", "ver", "sm", { "data-ver": v.id })}${v.current || v.waiting ? "" : btn("Compare with current", "ver", "sm", { "data-ver": v.id, "data-mode": "diff" })}</span></li>`).join("")}
-    ${m.id === ex("feedback_api-errors-say-what-to-do").id && hp.from === 0 ? `<li><div class="read-notes above"><div class="ch-nav ro" role="status">${EYE}<span>Dana (an Admin) read your memory on Nov 24 at 3:12 PM.</span></div></div></li>` : ""}</ul>${hp.html}`), "sec-hist");
+    ${m.id === READ.id && hp.from === 0 ? `<li><div class="read-notes above"><div class="ch-nav ro" role="status">${EYE}<span>Dana (an Admin) read your memory on Nov 24 at 3:12 PM.</span></div></div></li>` : ""}</ul>${hp.html}`), "sec-hist");
   const tagsSec = section("Tags", ed ? "Change them in the form while you edit." : del ? "" : own ? "How search finds this memory. Click a tag to list the memories that have it." : "", panel(`<div class="mm-pad">${memoryTags(m, "mem:" + m.id, ed ? { canEdit: false } : {})}</div>`), "sec-tags");
   const linked = edgesOf(m);
   const linkSec = section("Linked memories", "", panel(`${linked.length ? `<ul class="mm-rows">${linked.map((l) => `<li><div><button type="button" class="mm-open" data-open="${l.to}">${esc(linkName(l.to))}</button><span class="sub">${l.kind === "supersedes" ? "This memory replaces it" : "Related"}</span></div>${own && l.mine && !del ? btn("Remove", "unlink", "sm", { "data-id": l.to, "aria-label": `Remove the link to ${linkName(l.to)}` }) : ""}</li>`).join("")}</ul>` : '<p class="hint mm-pad">No links. Write [[title]] in the text to link one.</p>'}
@@ -1717,7 +1843,7 @@ function memory() {
   const details = section("Details", "", panel(`<div class="mm-pad">${kv([
     ["Project", esc(PNAME[m.project])], ["Type", esc(m.type)], ["Who reads it", m.project === "Global" ? "You and your agents, in every project" : m.scope === "shared" ? `Every member of ${esc(PNAME[m.project])} and their agents` : "You and your agents"],
     ["Written by", own ? "Your agent main" : `${esc(m.by)}'s agent main`],
-    m.scope === "shared" ? ["Shared by", `${esc(m.by)}, Nov 12`] : null, m.scope === "shared" ? ["Members see", m.status === "Change waiting" ? "The version approved Nov 20" : "The current version"] : null,
+    m.scope === "shared" ? ["Added by", `${esc(m.by)}, Nov 12`] : null, m.scope === "shared" ? ["Members see", m.status === "Change waiting" ? "The version approved Nov 20" : "The current version"] : null,
     ["Changed", `<time datetime="${m.modified}">${day(m.modified)}</time>`], ["Weight", `${weight(m.w + (m.my || 0) * 0.4)}<span class="hint mm-dd">Higher comes first in searches. Votes and use raise it.</span>`], ["Votes", `${m.votes.up + (m.my === 1 ? 1 : 0)} up, ${m.votes.down + (m.my === -1 ? 1 : 0)} down`],
     ["Last checked", `${m.checked ? esc(m.checked) : m.checkedDays === null ? "Never" : `${m.checkedDays} days ago`}<span class="hint mm-dd" id="d-checked">Mark as checked when you confirm it is still true.</span>`], ["Last used", ago(m.usedH)],
     ["Pinned", `${m.pinned ? "Yes" : "No"}<span class="hint mm-dd" id="d-pinned">A pinned memory is also written to folders that sync pinned only.</span>`],
@@ -1729,7 +1855,7 @@ function memory() {
     <div class="row2">${del ? badge("bad", "Deleted") : ""}${scopeBadge(m)} ${del ? "" : stateBadge(m)} <span class="chip">${esc(m.type)}</span>${m.pinned ? `<span class="badge">${I("pin")}Pinned</span>` : ""}</div>
     ${delBar}${readNow}${notices ? panel(notices) : ""}
     ${del ? "" : `<div class="row2 mm-actrow" role="group" aria-label="Actions on this memory">${acts}<span class="spacer"></span>${votes}</div>`}
-    ${g && own && !del ? '<p class="hint">A Global memory cannot be shared or offered, because it is about you.</p>' : ""}
+    ${g && own && !del ? '<p class="hint">A Global memory cannot be a project memory or be offered, because it is about you.</p>' : ""}
     <div class="mm-split"><div class="mm-stack">${textSec}${resSec}${histSec}</div><div class="mm-stack mm-aside">${tagsSec}${details}${linkSec}</div></div>`;
 }
 function editForm(m) {
@@ -1767,9 +1893,13 @@ function edgesOf(m) {
 }
 function linkForm(m) {
   const opts = live(m.project).filter((o) => o.id !== m.id && !edgesOf(m).some((e) => e.to === o.id));
-  return `<div class="mm-acts mm-linkform"><div class="f grow"><label for="lk-to">Memory</label><select id="lk-to" class="field">${opts.map((o) => `<option value="${o.id}">${esc(nameOf(o))}</option>`).join("")}</select></div>
-    <div class="f"><label for="lk-kind">Link</label><select id="lk-kind" class="field"><option value="related">Related</option><option value="supersedes">This memory replaces it</option></select></div>
-    <div class="row2">${btn("Add link", "link-save", "sm")}${btn("Cancel", "link-cancel", "sm")}</div></div>`;
+  const to = S.linkTo && byId(S.linkTo);
+  return `<div class="mm-acts mm-linkform">${combo("lk-to", { cls: "grow", label: "Memory", placeholder: "Search memories", one: "memory", many: "memories", value: S.linkTo, shown: to ? nameOf(to) : "",
+      items: () => opts.map((o) => ({ value: o.id, name: nameOf(o), also: o.desc, sub: o.type })),
+      none: (x) => `No memory matches “${x}”.`,
+      pick: (v) => { S.linkTo = v; const b = $('[data-act="link-save"]'); if (b) b.disabled = false; } })}
+    <div class="f"><label for="lk-kind">Link</label><select id="lk-kind" class="field" data-lkkind="1"><option value="related">Related</option><option value="supersedes" ${S.linkKind === "supersedes" ? "selected" : ""}>This memory replaces it</option></select></div>
+    <div class="row2">${btn("Add link", "link-save", "sm", { disabled: !to })}${btn("Cancel", "link-cancel", "sm")}</div></div>`;
 }
 
 // ---------- needs you: a card with what happened, what changes, and the choices (each says what it does in its tip) ----------
@@ -1777,16 +1907,16 @@ const card = (title, meta, body, acts, id = "") => `<article class="panel mm-car
   <div class="dhead"><div><h2 id="${id || "x"}-h">${title}</h2><p class="hint">${meta}</p></div></div>${body}
   <div class="mm-decide"><div class="row2">${acts}</div></div></article>`;
 function waiting() {
-  const h = head("Waiting for you", "Your agents changed or want to delete memories you shared. Members keep seeing the old version until you decide.");
+  const h = head("Waiting for you", "Your agents changed or want to delete project memories. Members keep seeing the old version until you decide.");
   const list = waits();
-  if (!list.length) return h + blank("Nothing is waiting", "When an agent changes or deletes one of your shared memories, it shows here for you to approve.");
+  if (!list.length) return h + blank("Nothing is waiting", "When an agent of yours changes or deletes a project memory, it shows here for you to approve.");
   const pg = pager("wait", list.length, "Pages of changes");
   return h + `<p class="mm-count-line" role="status">${list.length} ${list.length === 1 ? "decision" : "decisions"} waiting.</p>` + list.slice(pg.from, pg.to).map((w) => {
     const m = byId(w.mem);
-    if (w.kind === "delete") return card(memLink(m), `Shared in ${esc(PNAME[m.project])}. Agent ${esc(w.agent)} on ${esc(w.machine)} asked to delete it ${esc(w.when)}.`,
+    if (w.kind === "delete") return card(memLink(m), `Project memory of ${esc(PNAME[m.project])}. Agent ${esc(w.agent)} on ${esc(w.machine)} asked to delete it ${esc(w.when)}.`,
       `<div class="mm-pad"><p class="mm-what"><b>The agent's reason:</b> “${esc(w.reason)}”</p><div class="mm-quote mm-clamp" tabindex="0" role="region" aria-label="The memory's text"><div class="mm-body">${md(m.body)}</div></div></div>`,
       tipBtn("Approve delete…", "w-del", DANGER, { "data-id": w.id, "aria-haspopup": "dialog" }, "Members stop seeing it. It goes to Recently deleted, where you can restore it for 30 days.") + tipBtn("Keep it…", "w-keep", "", { "data-id": w.id, "aria-haspopup": "dialog" }, `Nothing changes for members, and the next sync writes the file back on ${esc(w.machine)}.`), "wait-" + w.id);
-    return card(memLink(m), `Shared in ${esc(PNAME[m.project])}. Changed by agent ${esc(w.agent)} on ${esc(w.machine)}, ${esc(w.when)}.`,
+    return card(memLink(m), `Project memory of ${esc(PNAME[m.project])}. Changed by agent ${esc(w.agent)} on ${esc(w.machine)}, ${esc(w.when)}.`,
       `<p class="mm-what mm-pad">The change, line by line. <span class="mm-key mm-key-r">Red</span> is what members see now, <span class="mm-key mm-key-a">green</span> is what they would see.</p>${diffView(m.body, waitingText(m), "The change, against what members see")}`,
       tipBtn("Approve…", "w-approve", "", { "data-id": w.id, "aria-haspopup": "dialog" }, "Members see the new version at once.") + tipBtn("Reject…", "w-reject", "", { "data-id": w.id, "aria-haspopup": "dialog" }, `Members keep what they see now, and the next sync writes it back to your file on ${esc(w.machine)}.`), "wait-" + w.id);
   }).join("") + (pg.html ? panel(pg.html) : "");
@@ -1965,8 +2095,10 @@ const KIND = { edit: ["Edit", "soon"], flag: ["Flag as a duplicate", "serious"],
 function review() {
   const h = head("Review", "An agent of yours reads your memories and proposes fixes for ones that look wrong, stale, duplicated or unsafe. Nothing changes until you approve a proposal.", S.reviewer && S.run && !empty() ? badge("soon", "Running on dev-laptop") + btn("End the run", "end", "sm") : "");
   if (!S.reviewer) return h + blank("Reviewer is off", "Turn it on in Settings > Reviewer to start a review.", `<button type="button" class="btn sm" data-go="reviewer">Open Settings > Reviewer</button>`);
-  if (!S.run || empty()) return h + section("Start a review", "", panel(`<div class="tool alone"><div class="f fixed"><label for="r-p">Project</label><select id="r-p" class="field"><option>podium</option><option>garden-api</option></select></div><div class="f grow"><label for="r-s">Session that runs it</label><select id="r-s" class="field"><option>dev-laptop, podium, Opus 5.5</option><option>build-box, podium, Sonnet 4.6</option></select></div></div>
-    <div class="mm-pad">${kv([["May read", "The project's shared memories and your own memories there. Never another person's personal ones."], ["Estimate", `${PODIUM.length} memories, about ${n(Math.round(PODIUM.reduce((a, m) => a + m.body.length, 0) / 4000) * 1000)} input tokens`], ["Runs on", "Your session, your model, your tokens. What it reads stays in that transcript."], ["Ends", "After 200 proposals or 2 hours, or when you end it"]])}</div>
+  if (!S.run || empty()) return h + section("Start a review", "", panel(`<div class="tool alone">${combo("r-p", { label: "Project", placeholder: "Search projects", one: "project", many: "projects", value: S.rProj, shown: S.rProj,
+      items: () => (S.state === "lots" ? pickProjects() : ["podium", "garden-api"]).map((p) => ({ value: p, name: p })), none: (x) => `No project matches “${x}”.`, pick: (v) => { S.rProj = v; } })}${combo("r-s", { cls: "grow", label: "Session that runs it", placeholder: "Search sessions by machine or model", one: "session", many: "sessions", value: S.rSess, shown: S.rSess, keepOrder: true,
+      items: () => sessionNames().map((s) => ({ value: s, name: s })), none: (x) => `No session matches “${x}”.`, pick: (v) => { S.rSess = v; } })}</div>
+    <div class="mm-pad">${kv([["May read", "The project memories and your own memories there. Never another person's personal ones."], ["Estimate", `${PODIUM.length} memories, about ${n(Math.round(PODIUM.reduce((a, m) => a + m.body.length, 0) / 4000) * 1000)} input tokens`], ["Runs on", "Your session, your model, your tokens. What it reads stays in that transcript."], ["Ends", "After 200 proposals or 2 hours, or when you end it"]])}</div>
     <div class="mm-acts">${btn("Start review", "start", "pri")}</div>`));
   const list = props();
   if (!list.length) return h + blank("No proposals left", "The run is still going. New proposals show here.");
@@ -2001,22 +2133,32 @@ function reviewerSetting() {
 // ---------- settings: brain and sync, per machine ----------
 // The same switches as My reporters (SPEC 13.8): Brain and Sync per machine, set only by its owner, never above what the machine
 // itself allows (its brain and brainSync options), and only once an Admin has turned the brain on for the server.
-const BRAIN = [["off", "Off"], ["read", "Read"], ["readwrite", "Read and write"]], SYNC = [["off", "Off"], ["pull", "Pull"], ["both", "Both ways"]];
+const BRAIN = [["off", "Off"], ["read", "Read"], ["readwrite", "Read and write"]], MODE = [["sync", "Sync"], ["memory", "Memory"]], SYNC = [["off", "Off"], ["pull", "Pull"], ["both", "Both ways"]];
+const SEG_NAME = { brain: "Brain", mode: "Mode", sync: "Sync its memory folders," };
+// The sync a machine really does: none with the brain off, and none in memory mode. The stored choice is kept.
+const dirOf = (mc) => (mc.brain === "off" || mc.mode === "memory" ? "off" : mc.sync);
 function syncSettings() {
-  const h = head("Memories", "Which of your machines use the brain, and how each machine's memory folders sync with it. These are the same switches as in My reporters: change one here or there.");
+  const h = head("Memories", "Which of your machines use the brain, in which mode, and how each machine's memory folders sync with it. These are the same switches as in My reporters: change one here or there.");
   const offAll = S.machines.every((m) => m.brain === "off"), ao = adminOff();
-  const seg = (mc, key, opts, dis, why) => `<span class="seg mm-segw" role="group" aria-label="${key === "brain" ? "Brain" : "Sync"} on ${mc.id}">${opts.map(([v, t]) => `<button type="button" data-act="set-${key}" data-id="${mc.id}" data-v="${v}" aria-pressed="${mc[key] === v}" ${dis ? "disabled" : ""}>${t}</button>`).join("")}</span>${dis && why ? `<span class="hint mm-dd">${why}</span>` : ""}`;
-  const machines = panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your machines</caption><colgroup><col data-w="16"><col data-w="27"><col data-w="39"><col data-w="18"></colgroup>
-    <thead><tr><th scope="col">Machine</th><th scope="col">Brain</th><th scope="col">Sync its memory folders</th><th scope="col">Last synced</th></tr></thead><tbody>
-    ${S.machines.map((mc) => `<tr><td class="name"><b>${esc(mc.id)}</b></td>
-      <td class="mm-c" data-l="Brain">${seg(mc, "brain", BRAIN, ao || !mc.brainAllowed, ao ? "Waiting for your Admin." : "This machine does not allow the brain. Its brain option is off.")}</td>
-      <td class="mm-c" data-l="Sync">${seg(mc, "sync", SYNC, ao || !mc.syncAllowed || mc.brain === "off", ao ? "" : !mc.syncAllowed ? `This machine does not allow sync. Its brainSync option is off: change it on ${esc(mc.id)}.` : "Turn the brain on for this machine first.")}</td>
-      <td class="mm-c muted" data-l="Last synced">${mc.sync === "off" ? "Not syncing" : esc(mc.last)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="pm-note"><p class="hint">Read: agents find and use memories but cannot save new ones. Read and write: they also save what they learn. Pull: the folder gets memories from the brain and never uploads. Both ways: the folder's own changes go up too.</p></div>`);
-  const folders = S.machines.some((mc) => mc.sync !== "off") ? section("Memory folders", "Each machine's memory folder for one project, as its sync last found it.", panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Memory folders</caption><colgroup><col data-w="22"><col data-w="16"><col data-w="16"><col data-w="22"><col data-w="24"></colgroup>
+  const seg = (mc, key, opts, value, dis, why) => `<span class="seg mm-segw" role="group" aria-label="${SEG_NAME[key]} on ${mc.id}">${opts.map(([v, t, one]) => `<button type="button" data-act="set-${key}" data-id="${mc.id}" data-v="${v}" aria-pressed="${value === v}" ${dis || one ? "disabled" : ""}>${t}</button>`).join("")}</span>${why ? `<span class="hint mm-dd">${why}</span>` : ""}`;
+  const row = (mc) => {
+    const no = mc.option === "off", off = mc.brain === "off", mem = !off && mc.mode === "memory", folderless = !mc.harnesses.includes("claude");
+    return `<tr><td class="name"><b>${esc(mc.id)}</b></td>
+      <td class="mm-c" data-l="Brain">${seg(mc, "brain", BRAIN, mc.brain, ao || no, ao ? "Waiting for your Admin." : no ? "This machine does not allow the brain. Its brain option is off." : "")}</td>
+      <td class="mm-c" data-l="Mode">${seg(mc, "mode", MODE.map(([v, t]) => [v, t, v === "memory" && mc.option === "sync"]), off ? "" : mc.mode, ao || no || off, ao || no ? "" : off ? "Turn Brain on first." : mc.option === "sync" ? "Memory is not allowed there." : "")}</td>
+      <td class="mm-c" data-l="Sync">${seg(mc, "sync", SYNC.map(([v, t]) => [v, t, v !== "off" && folderless]), dirOf(mc), ao || no || off || mem, ao || no || off ? "" : mem ? "Memory mode does not sync." : folderless ? "OpenCode has no memory folder." : "")}</td>
+      <td class="mm-c muted" data-l="Last synced">${dirOf(mc) === "off" ? "Not syncing" : esc(mc.last)}</td></tr>`;
+  };
+  const machines = panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your machines</caption><colgroup><col data-w="14"><col data-w="28"><col data-w="18"><col data-w="27"><col data-w="13"></colgroup>
+    <thead><tr><th scope="col">Machine</th><th scope="col">Brain</th><th scope="col">Mode</th><th scope="col">Sync its memory folders</th><th scope="col">Last synced</th></tr></thead><tbody>
+    ${S.machines.map(row).join("")}</tbody></table></div>
+    <div class="pm-note"><p class="hint">Read: agents find and use memories but cannot save new ones. Read and write: they also save what they learn. Sync mode: agents ask for memories with a tool, and the harness keeps its own memory. Memory mode: the brain is the harness's memory. Pull: the folder gets memories from the brain and never uploads. Both ways: the folder's own changes go up too. A session does the lower of these switches and the machine's own brain option.</p></div>`);
+  const folders = S.machines.some((mc) => dirOf(mc) !== "off") ? section("Memory folders", "Each machine's memory folder for one project, as its sync last found it.", panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Memory folders</caption><colgroup><col data-w="22"><col data-w="16"><col data-w="16"><col data-w="22"><col data-w="24"></colgroup>
     <thead><tr><th scope="col">Folder</th><th scope="col">Project</th><th scope="col">Include Global</th><th scope="col">Write to it</th><th scope="col">State</th></tr></thead><tbody>
-    ${S.folders.filter((f) => S.machines.find((m) => m.id === f.machine).sync !== "off").map((f) => `<tr><td class="name"><b>${f.project ? `The ${esc(PNAME[f.project])} folder` : "A folder that moved"}</b><span class="hint mm-dd">on ${esc(f.machine)}</span></td>
-      <td class="mm-c" data-l="Project"><label class="vh" for="fp-${f.id}">Project for this folder</label><select id="fp-${f.id}" class="field sm" data-folder="${f.id}" ${ao || f.status === "moved" ? "disabled" : ""}>${["", ...PROJ_IDS.filter((p) => p !== "Global")].map((p) => `<option value="${p}" ${f.project === p ? "selected" : ""}>${p ? esc(PNAME[p]) : "Not set"}</option>`).join("")}</select></td>
+    ${S.folders.filter((f) => dirOf(S.machines.find((m) => m.id === f.machine)) !== "off").map((f) => `<tr><td class="name"><b>${f.project ? `The ${esc(PNAME[f.project])} folder` : "A folder that moved"}</b><span class="hint mm-dd">on ${esc(f.machine)}</span></td>
+      <td class="mm-c" data-l="Project">${combo(`fp-${f.id}`, { label: "Project for this folder", hideLabel: true, placeholder: "Not set", one: "project", many: "projects", value: f.project, shown: f.project ? PNAME[f.project] : "", disabled: ao || f.status === "moved", keepOrder: true,
+        items: () => [{ value: "", name: "Not set", pin: true }, ...pickProjects().map((p) => ({ value: p, name: PNAME[p] }))], none: (x) => `No project matches “${x}”.`,
+        pick: (v) => { f.project = v; render(); $(`#fp-${f.id}`)?.focus(); toast("Folder updated", `It maps to ${v ? PNAME[v] : "no project"} from its next sync.`); } })}</td>
       <td class="mm-c" data-l="Include Global"><span class="sw"><button type="button" role="switch" aria-checked="${f.global}" aria-label="Include Global memories in this folder" data-act="f-global" data-id="${f.id}" ${ao || f.status === "moved" ? "disabled" : ""}></button><span>${f.global ? "On" : "Off"}</span></span></td>
       <td class="mm-c" data-l="Write to it"><span class="seg" role="group" aria-label="What to write to this folder"><button type="button" data-act="f-pin" data-id="${f.id}" data-v="all" aria-pressed="${!f.pinned}" ${ao || f.status === "moved" ? "disabled" : ""}>Everything</button><button type="button" data-act="f-pin" data-id="${f.id}" data-v="pinned" aria-pressed="${f.pinned}" ${ao || f.status === "moved" ? "disabled" : ""}>Pinned only</button></span></td>
       <td class="mm-c" data-l="State"><div class="mm-stcell">${f.status === "first" ? `${badge("soon", "First sync waits for you")}<button type="button" class="btn sm mm-dd" data-go="import">Open Import</button>` : f.status === "paused" ? `${badge("serious", "Paused")}<button type="button" class="btn sm mm-dd" data-go="paused">Open Paused syncs</button>` : f.status === "moved" ? `${badge("bad", "Not found where it was")}${tipBtn("Re-link…", "relink", "sm mm-dd", { "data-id": f.id, "aria-haspopup": "dialog" }, "Tell the sync where the folder is now, so it does not treat its files as new.")}` : badge("ok", "Up to date")}</div></td></tr>`).join("")}</tbody></table></div>
@@ -2037,11 +2179,11 @@ function tagsPage() {
   const R = S.tagRename;
   const row = ([t, c]) => `<tr><td class="name">${R && R.tag === t ? `<div class="mm-ren"><label class="vh" for="ren-in">New name for ${esc(t)}</label><input id="ren-in" class="field mono" data-bind="tagRename.to" value="${esc(R.to)}" aria-invalid="${!!R.err}" aria-describedby="ren-help${R.err ? " ren-err" : ""}"><span class="row2">${btn("Rename", "tag-ren-save", "sm", { "data-tag": t })}${btn("Cancel", "tag-ren-cancel", "sm")}</span><span class="hint" id="ren-help">${tagRule}. A name in use merges the two.</span>${R.err ? `<p class="mm-tagerr" id="ren-err" role="alert">${I("warn")}${R.err}</p>` : ""}</div>`
       : `<button type="button" class="chip mm-tag ${f && t.includes(f) ? "mm-on" : ""}" data-tagfilter="${esc(t)}" data-proj="${esc([...c.projects][0] === "Global" && c.projects.size === 1 ? "Global" : "podium")}" aria-label="Show memories tagged ${esc(t)}">${esc(t)}</button>`}</td>
-    <td class="mm-c mm-num" data-l="Yours">${c.mine}</td><td class="mm-c mm-num" data-l="Others' shared">${c.others || '<span class="muted">0</span>'}</td><td class="mm-c" data-l="Projects">${[...c.projects].map(esc).join(", ")}</td>
+    <td class="mm-c mm-num" data-l="Yours">${c.mine}</td><td class="mm-c mm-num" data-l="By others">${c.others || '<span class="muted">0</span>'}</td><td class="mm-c" data-l="Projects">${[...c.projects].map(esc).join(", ")}</td>
     <td class="n mm-c"><span class="row2">${c.mine ? btn("Rename", "tag-ren", "sm", { "data-tag": t, "aria-label": `Rename ${t}` }) + btn("Delete…", "tag-del", "sm " + DANGER, { "data-tag": t, "aria-label": `Delete ${t}`, "aria-haspopup": "dialog" }) : '<span class="hint">Only on others\' memories</span>'}</span></td></tr>`;
   return h + panel(`<div class="tool"><div class="f grow"><label for="tg-q">Find a tag</label><input id="tg-q" class="field" type="search" data-bind="tagFilter" value="${esc(S.tagFilter)}" autocomplete="off"></div><p class="hint">${counts.size} tags. To add one, add it to a memory.</p></div>
-    <div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Tags</caption><colgroup><col data-w="38"><col data-w="12"><col data-w="16"><col data-w="34"><col data-px="180"></colgroup><thead><tr><th scope="col">Tag</th><th scope="col" class="mm-num">Yours</th><th scope="col" class="mm-num">Others' shared</th><th scope="col">Projects</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>${rows.slice(pg.from, pg.to).map(row).join("") || `<tr><td colspan="5" class="muted">No tag has “${esc(f)}” in it.</td></tr>`}</tbody></table></div>
-    ${pg.html}<div class="pm-note"><p class="hint">A tag on another member's shared memory is theirs, so a rename or delete here leaves it as it is.</p></div>`);
+    <div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Tags</caption><colgroup><col data-w="38"><col data-w="12"><col data-w="16"><col data-w="34"><col data-px="180"></colgroup><thead><tr><th scope="col">Tag</th><th scope="col" class="mm-num">Yours</th><th scope="col" class="mm-num">By others</th><th scope="col">Projects</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>${rows.slice(pg.from, pg.to).map(row).join("") || `<tr><td colspan="5" class="muted">No tag has “${esc(f)}” in it.</td></tr>`}</tbody></table></div>
+    ${pg.html}<div class="pm-note"><p class="hint">A tag on a project memory another member wrote is theirs, so a rename or delete here leaves it as it is.</p></div>`);
 }
 
 // ---------- dialogs with content ----------
@@ -2057,7 +2199,9 @@ function versionView(m, vid, mode) {
   const against = S.verAgainst && all.find((x) => x.id === S.verAgainst) || all.find((x) => x.current);
   const view = mode === "diff" ? diffView(v.text, against.text, `Changes from this version to ${against.label}`) : `<div class="mm-quote"><div class="mm-body">${md(v.text)}</div></div>`;
   return modal(esc(v.label), `${esc(nameOf(m))}. ${esc(v.who)}, ${stamp(v.at)}`, `<div class="row2 mm-gap0"><span class="seg" role="group" aria-label="Show"><button type="button" data-act="ver-mode" data-v="text" aria-pressed="${mode !== "diff"}">Text</button><button type="button" data-act="ver-mode" data-v="diff" aria-pressed="${mode === "diff"}" ${others.length ? "" : "disabled"}>Changes</button></span>
-      ${mode === "diff" ? `<div class="f mm-inline"><label for="ver-against">Compared with</label><select id="ver-against" class="field sm" data-veragainst="1">${others.map((x) => `<option value="${x.id}" ${x.id === against.id ? "selected" : ""}>${esc(x.label)}, ${day(x.at)}</option>`).join("")}</select></div>` : ""}</div>
+      ${mode === "diff" ? `<div class="mm-inline"><span class="mm-flabel" aria-hidden="true">Compared with</span>${combo("ver-against", { label: "Compared with", placeholder: "Search versions by date or author", one: "version", many: "versions", value: against.id, shown: `${against.label}, ${day(against.at)}`, keepOrder: true,
+        items: () => others.map((x) => ({ value: x.id, name: `${x.label}, ${day(x.at)}`, also: `${x.who} ${stamp(x.at)}`, sub: `${x.who}, ${stamp(x.at)}` })), none: (x) => `No version matches “${x}”.`,
+        pick: (v) => { S.verAgainst = v; drawDialog(false); $("#ver-against")?.focus(); } })}</div>` : ""}</div>
       ${mode === "diff" ? `<p class="hint">Red is in this version and not in ${esc(against.label.toLowerCase())}. Green is the other way round.</p>` : ""}${view}
       <p class="hint mm-gap">${n(v.text.length)} characters.${v.current ? " This is what agents get now." : ""}</p>`,
     `${mine(m) && !m.trashed && !v.current && !v.waiting && v.text !== cur ? btn("Restore this version…", "ver-restore", "", { "data-ver": v.id }) : ""}<span class="grow"></span>${btn("Close", "dlg-close", "pri")}`, true);
@@ -2066,18 +2210,21 @@ function shareView(m) {
   const sh = S.share, shared = m.scope === "shared", warn = holdsPath(m.body + m.desc);
   const choice = (v, title, text, dis) => `<label class="mm-choice ${sh.to === v ? "mm-on" : ""} ${dis ? "mm-dis" : ""}"><input type="radio" name="share-to" value="${v}" data-share="${v}" ${sh.to === v ? "checked" : ""} ${dis ? "disabled" : ""}><span><b>${title}</b><span class="hint">${text}</span></span></label>`;
   return modal(`Share ${esc(nameOf(m))}`, "", `<fieldset class="mm-fs"><legend>Share with</legend>
-      ${choice("project", `Everyone in ${esc(PNAME[m.project])}`, shared ? `Already shared with ${esc(PNAME[m.project])}.` : "This memory becomes shared. Members and their agents read it and get each change you approve. A shared memory stays shared: it cannot be unshared or moved to another project.", shared)}
+      ${choice("project", `Everyone in ${esc(PNAME[m.project])}`, shared ? `Already a project memory of ${esc(PNAME[m.project])}.` : "This memory becomes a project memory. Members and their agents read it and get each change you approve. A project memory stays one: it cannot be made personal again or moved to another project.", shared)}
       ${choice("member", "One member", "They get a copy of this version to read, then save or decline. Your later edits do not reach their copy. You can withdraw it from Inbox > Sent until they save it.")}
-      ${sh.to === "member" ? `<div class="f mm-sharemem"><label for="share-who">Member of ${esc(PNAME[m.project])}</label><select id="share-who" class="field" data-sharewho="1">${MEMBERS.map((p) => `<option ${sh.member === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>` : ""}
+      ${sh.to === "member" ? memberCombo("share-who", m.project, sh.member, (v) => { S.share.member = v; drawDialog(false); $("#share-who")?.focus(); }) : ""}
     </fieldset>
     ${warn ? `<div class="callout mm-ask mm-gap">${I("warn").replace('class="i"', 'class="i wicon"')}<p>The text holds a home folder path or a network address. Check it before you share. This does not stop you.</p></div>` : ""}
-    ${sh.to === "project" && !shared ? `<p class="mm-warnline">${I("warn")}Sharing with the project cannot be undone.</p>` : ""}`,
-    `${btn(sh.to === "project" ? `Share with ${esc(PNAME[m.project])}` : `Share with ${esc(sh.member)}`, "share-yes", "pri", { disabled: sh.to === "project" && shared })}${btn("Cancel", "dlg-close")}<span class="grow">${sh.to === "member" ? "Shows in their Inbox for 30 days." : ""}</span>`);
+    ${sh.to === "project" && !shared ? `<p class="mm-warnline">${I("warn")}Making it a project memory cannot be undone.</p>` : ""}`,
+    `${btn(sh.to === "project" ? "Make it a project memory" :`Share with ${esc(sh.member)}`, "share-yes", "pri", { disabled: sh.to === "project" && shared })}${btn("Cancel", "dlg-close")}<span class="grow">${sh.to === "member" ? "Shows in their Inbox for 30 days." : ""}</span>`);
 }
 function saveOfferView(o) {
   const g = ["user", "feedback"].includes(o.type);
-  const opts = [...PROJ_IDS.filter((p) => p !== "Global").map((p) => [p, `${PNAME[p]}${p === o.project ? " (the offer's project)" : ""}`]), ["Global", g ? "Global, for every project" : "Global (only for user and feedback memories)"]];
-  return modal(`Save ${esc(o.name)}`, `Offered by ${esc(o.from)}`, `<div class="f"><label for="save-to">Save to</label><select id="save-to" class="field" data-saveto="1">${opts.map(([v, t]) => `<option value="${v}" ${o.to === v ? "selected" : ""} ${v === "Global" && !g ? "disabled" : ""}>${esc(t)}</option>`).join("")}</select>
+  const to = o.to || o.project;
+  return modal(`Save ${esc(o.name)}`, `Offered by ${esc(o.from)}`, `<div class="f">${combo("save-to", { label: "Save to", placeholder: "Search projects", one: "place", many: "places", value: to, shown: PNAME[to] || to,
+      items: () => [...pickProjects().map((p) => ({ value: p, name: PNAME[p], sub: p === o.project ? "The offer's project" : "", first: p === o.project })), { value: "Global", name: "Global", sub: g ? "For every project" : "", off: g ? "" : "Only for user and feedback memories" }],
+      none: (x) => `No project matches “${x}”.`,
+      pick: (v) => { o.to = v; drawDialog(false); $("#save-to")?.focus(); } })}
       <span class="hint">${o.to === "Global" ? "A Global memory is personal and goes with you into every project." : o.to !== o.project ? `It was offered in ${esc(o.project)}. Your agents in ${esc(PNAME[o.to])} will get it instead.` : "Your agents in this project will get it."}</span></div>
     <div class="callout mm-ask mm-gap">${I("warn").replace('class="i"', 'class="i wicon"')}<p>It is saved with your memories as your own copy${o.edited ? ", with your edits" : ""}. It may be written into your local memory files, and the harness may load it into your sessions. ${esc(o.from)}'s later changes do not reach it.</p></div>`,
     `${btn(`Save to ${esc(PNAME[o.to] || o.to)}`, "o-save-yes", "pri", { "data-offer": o.id })}${btn("Cancel", "dlg-close")}`);
@@ -2094,13 +2241,13 @@ function bulkView(kind) {
       <ul class="mm-skips">${skip(b.others, "other people's.")}</ul>`, `${btn("Remove", "bulk-untag-yes", "pri", { disabled: !S.bulkUntag.size })}${btn("Cancel", "dlg-close")}`); }
   if (kind === "share") { const to = S.bulkShare || "project", list = to === "project" ? b.shareable : b.offerable;
     return modal("Share the selected memories", "", `<fieldset class="mm-fs"><legend>Share with</legend>
-      <label class="mm-choice ${to === "project" ? "mm-on" : ""}"><input type="radio" name="bshare" data-bshare="project" ${to === "project" ? "checked" : ""}><span><b>Everyone in ${esc(PNAME[S.project])}</b><span class="hint">${pl(b.shareable.length, "memory becomes", "memories become")} shared. Members and their agents read them and get each change you approve.</span></span></label>
+      <label class="mm-choice ${to === "project" ? "mm-on" : ""}"><input type="radio" name="bshare" data-bshare="project" ${to === "project" ? "checked" : ""}><span><b>Everyone in ${esc(PNAME[S.project])}</b><span class="hint">${pl(b.shareable.length, "memory becomes a project memory", "memories become project memories")}. Members and their agents read ${b.shareable.length === 1 ? "it" : "them"} and get each change you approve.</span></span></label>
       <label class="mm-choice ${to === "member" ? "mm-on" : ""}"><input type="radio" name="bshare" data-bshare="member" ${to === "member" ? "checked" : ""}><span><b>One member</b><span class="hint">They get a copy of each to save or decline. You can withdraw them from Inbox > Sent.</span></span></label>
-      ${to === "member" ? `<div class="f mm-sharemem"><label for="bshare-who">Member of ${esc(PNAME[S.project])}</label><select id="bshare-who" class="field" data-bsharewho="1">${MEMBERS.map((p) => `<option ${S.bulkWho === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>` : ""}</fieldset>
-      <ul class="mm-skips">${to === "project" ? skip(b.shared, "shared already.") : ""}${skip(b.others, "other people's.")}${skip(b.own.filter((m) => m.project === "Global"), "Global, which is about you and is never shared.")}</ul>
-      ${to === "project" && list.length ? `<p class="mm-warnline">${I("warn")}Sharing with the project cannot be undone.</p>` : ""}${list.some((m) => holdsPath(m.body + m.desc)) ? `<div class="callout mm-ask mm-gap">${I("warn").replace('class="i"', 'class="i wicon"')}<p>Some of them hold a home folder path or a network address. Check them first. This does not stop you.</p></div>` : ""}`,
-      `${btn(to === "project" ? `Share ${list.length} with ${esc(PNAME[S.project])}` : `Share ${list.length} with ${esc(S.bulkWho || MEMBERS[0])}`, "bulk-share-yes", "pri", { disabled: !list.length })}${btn("Cancel", "dlg-close")}`); }
-  return modal(`Delete ${pl(b.own.length, "memory", "memories")}?`, "", `<div class="callout mm-ask">${I("warn").replace('class="i"', 'class="i wicon"')}<p>Your agents stop getting them now${b.own.some((m) => m.scope === "shared") ? ", and so do members for the shared ones" : ""}. They wait in Recently deleted, with their text, until ${daysAhead(30)}, and you can restore them there.</p></div>
+      ${to === "member" ? memberCombo("bshare-who", S.project, S.bulkWho || MEMBERS[0], (v) => { S.bulkWho = v; drawDialog(false); $("#bshare-who")?.focus(); }) : ""}</fieldset>
+      <ul class="mm-skips">${to === "project" ? skip(b.shared, "project memories already.") : ""}${skip(b.others, "other people's.")}${skip(b.own.filter((m) => m.project === "Global"), to === "project" ? "Global, which is about you and is never a project memory." : "Global, which is about you and is never shared.")}</ul>
+      ${to === "project" && list.length ? `<p class="mm-warnline">${I("warn")}Making ${list.length === 1 ? "it a project memory" : "them project memories"} cannot be undone.</p>` : ""}${list.some((m) => holdsPath(m.body + m.desc)) ? `<div class="callout mm-ask mm-gap">${I("warn").replace('class="i"', 'class="i wicon"')}<p>Some of them hold a home folder path or a network address. Check them first. This does not stop you.</p></div>` : ""}`,
+      `${btn(to === "project" ? (list.length === 1 ? "Make it a project memory" : `Make ${list.length} project memories`) :`Share ${list.length} with ${esc(S.bulkWho || MEMBERS[0])}`, "bulk-share-yes", "pri", { disabled: !list.length })}${btn("Cancel", "dlg-close")}`); }
+  return modal(`Delete ${pl(b.own.length, "memory", "memories")}?`, "", `<div class="callout mm-ask">${I("warn").replace('class="i"', 'class="i wicon"')}<p>Your agents stop getting them now${b.own.some((m) => m.scope === "shared") ? ", and so do members for the project memories" : ""}. They wait in Recently deleted, with their text, until ${daysAhead(30)}, and you can restore them there.</p></div>
     <ul class="mm-skips">${skip(b.others, "other people's. Flag one instead if it is wrong.")}</ul>`, `${btn(`Delete ${b.own.length}`, "bulk-del-yes", DANGER, { disabled: !b.own.length })}${btn("Cancel", "dlg-close")}`);
 }
 
@@ -2113,7 +2260,7 @@ document.documentElement.dataset.themeName ||= "podium";
 document.documentElement.dataset.theme ||= "dark";
 
 // The page's description (pageInfo.ts). Its first sentence stays within the 36 characters the banner keeps at 400 px.
-const DESCRIPTION = "Memories your agents keep. This is what your agents remember in each project, which memories you share with a project's members, and what waits for you to decide. Only you can see your personal memories, and you are told whenever an Admin reads one.";
+const DESCRIPTION = "Memories your agents keep. This is what your agents remember in each project, which are project memories its members read, and what waits for you to decide. Only you can see your personal memories, and you are told whenever an Admin reads one.";
 const sentencesOf = (text) => text.split(/(?<=[.!?])\s+/).filter((s) => s !== "");
 // PageBanner's fit: the most whole sentences that fit, never cut inside one; (i) appears when some are left out.
 function fitBanner() {
@@ -2237,6 +2384,7 @@ document.addEventListener("keydown", (e) => {
 function render() {
   if (TE && !$(`[data-tf="${CSS.escape(TE.ctx)}"]`)) TE = null;
   hideTips();
+  AC = null;
   if (S.state === "lots") makeLots();
   nav();
   const views = { overview, list, memory, waiting, inbox, conflicts, import: importView, paused, deleted, review, reviewer: reviewerSetting, tags: tagsPage, sync: syncSettings };
@@ -2288,8 +2436,10 @@ function validateEdit(e) {
 }
 // What turning a machine's switch on allows, said before it happens (SPEC 13.8).
 const SWITCH_WORDS = {
-  "brain:read": ["Let agents on {m} read memories?", "Agents there can search your memories and the shared memories of their project, and open them. They cannot save new ones."],
-  "brain:readwrite": ["Let agents on {m} read and write memories?", "Agents there can also save what they learn as your personal memories, and change your memories. A change to a shared memory waits for your approval in Waiting for you."],
+  "brain:read": ["Let agents on {m} read memories?", "Agents there can search your memories and the project memories of the project they work in, and open them. They cannot save new ones."],
+  "brain:readwrite": ["Let agents on {m} read and write memories?", "Agents there can also save what they learn as your personal memories, and change your memories. A change to a project memory is a request that a maintainer decides."],
+  "mode:memory": ["Use the brain as the memory on {m}?", "When a session starts, memory names and descriptions load into it. Every prompt you send there is searched and the search text is stored for you for 30 days. The machine keeps a dated copy for outages. Folders stop syncing. Turn the harness's own memory off on the machine: Harness memory, under this machine's Memories button in My reporters, says how, and whether it is off. You are offered a one-time import."],
+  "mode:sync": ["Use Sync on {m} instead of Memory?", "Memories no longer load at session start and prompts are no longer searched. The offline copy on the machine is removed. If you turned the harness's own memory off, turn it back on, or it will not load synced files."],
   "sync:pull": ["Sync {m}'s memory folders from the brain?", "The machine writes your memories into its memory folders, where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import."],
   "sync:both": ["Sync {m}'s memory folders both ways?", "The machine also uploads its folders' own changes and deletes, which count as your agents' changes. The first sync of each folder waits for you in Import, and a sync that would delete a lot stops in Paused syncs."],
 };
@@ -2321,13 +2471,14 @@ function act(a, t, d) {
       S.edit = null; render(); $('[data-act="edit"]')?.focus();
       toast(changed ? "Saved" : "No change", changed ? (x.scope === "shared" ? "Saved as a new version. Members see it now." : "Saved as a new version. The old one is in History.") : "Nothing was different, so no version was made."); return; }
     case "share": closeMenu(); S.share = { id: m.id, to: m.scope === "shared" ? "member" : "project", member: MEMBERS[0] }; dialog(() => shareView(byId(S.share.id))); return;
-    case "share-yes": { const x = byId(S.share.id); closeDialog(); if (S.share.to === "project") { x.scope = "shared"; logVersion(x, "Shared with the project"); toast(`Shared with ${PNAME[x.project]}`, "Members and their agents can read it now. It stays shared."); }
+    case "share-yes": { const x = byId(S.share.id); closeDialog(); if (S.share.to === "project") { x.scope = "shared"; logVersion(x, "Made a project memory"); toast("Now a project memory", `Members of ${PNAME[x.project]} and their agents can read it now. It stays a project memory.`); }
       else { S.sent.unshift({ id: "s" + Date.now(), mem: x.id, to: S.share.member, at: NOW, left: 30, state: "waiting" }); toast(`Offered to ${S.share.member}`, `${S.share.member} has a copy of this version in their Inbox for 30 days.`, ["See sent offers", "sent"]); } return; }
     case "check": closeMenu(); m.checked = "You, just now"; m.checkedDays = 0; if (!m.status) m.status = "Checked"; toast("Marked as checked", `${nameOf(m)} is confirmed as still true today.`); break;
     case "pin": closeMenu(); m.pinned = !m.pinned; toast(m.pinned ? "Pinned" : "Unpinned", m.pinned ? `${nameOf(m)} is written to folders that sync pinned only.` : `${nameOf(m)} is no longer written to folders that sync pinned only.`, [m.pinned ? "Unpin" : "Pin again", "pin", m.id]); break;
-    case "move": dialog(() => { const opts = PROJ_IDS.filter((p) => p !== m.project && (p !== "Global" || ["user", "feedback"].includes(m.type)));
-        return modal(`Change the project of ${esc(nameOf(m))}`, "", `<div class="f"><label for="mv">Move it to</label><select id="mv" class="field">${opts.map((p) => `<option value="${p}">${esc(PNAME[p])}</option>`).join("")}</select><span class="hint">Only your own personal memory can change project. Agents in ${esc(PNAME[m.project])} stop getting it. The move is recorded in its history.${["user", "feedback"].includes(m.type) ? "" : " Global holds only user and feedback memories."}</span></div>`, `${btn("Move", "move-yes", "pri", { "data-id": m.id })}${btn("Cancel", "dlg-close")}`); }); return;
-    case "move-yes": { const to = $("#mv").value; m.project = to; logVersion(m, `Moved from ${PNAME[S.project]} to ${PNAME[to]}`); S.project = to; closeDialog(false); render(); toast("Moved", `${nameOf(m)} is in ${PNAME[to]} now.`); return; }
+    case "move": S.mvTo = pickProjects().find((p) => p !== m.project); dialog(() => { const opts = [...pickProjects(), ...(["user", "feedback"].includes(m.type) ? ["Global"] : [])].filter((p) => p !== m.project);
+        return modal(`Change the project of ${esc(nameOf(m))}`, "", `<div class="f">${combo("mv", { label: "Move it to", placeholder: "Search projects", one: "project", many: "projects", value: S.mvTo, shown: PNAME[S.mvTo],
+          items: () => opts.map((p) => ({ value: p, name: PNAME[p] })), none: (x) => `No project matches “${x}”.`, pick: (v) => { S.mvTo = v; } })}<span class="hint">Only your own personal memory can change project. Agents in ${esc(PNAME[m.project])} stop getting it. The move is recorded in its history.${["user", "feedback"].includes(m.type) ? "" : " Global holds only user and feedback memories."}</span></div>`, `${btn("Move", "move-yes", "pri", { "data-id": m.id })}${btn("Cancel", "dlg-close")}`); }); return;
+    case "move-yes": { const to = S.mvTo;m.project = to; logVersion(m, `Moved from ${PNAME[S.project]} to ${PNAME[to]}`); S.project = to; closeDialog(false); render(); toast("Moved", `${nameOf(m)} is in ${PNAME[to]} now.`); return; }
     case "delete": closeMenu(); confirmBox({ title: `Delete ${nameOf(m)}?`, text: `Your agents stop getting it now${m.scope === "shared" ? ", and so do members" : ""}. It waits in Recently deleted, with its text, until ${daysAhead(30)}. You can read it and restore it there until then.`, yes: "Delete", bad: true,
       onYes: () => { trash(m, "You", "Deleted in the console"); closeDialog(false); go("list"); toast("Deleted", `${nameOf(m)} is in Recently deleted until ${daysAhead(30)}.`, ["Undo: restore it", "restore", m.id]); } }); return;
     case "copy": closeMenu(); toast("Copied to your memories", `Your own personal copy of ${nameOf(m)} is in ${PNAME[m.project]}. ${m.by}'s later changes do not reach it.`); return;
@@ -2356,9 +2507,9 @@ function act(a, t, d) {
       logVersion(m, f.id ? `Resource ${f.name} changed` : `Resource ${f.name} added`); S.resForm = null; render(); toast(f.id ? "Resource saved" : "Resource added", `${f.name}. That is a new version of the memory.`); return; }
     case "res-del": { const r = m.resources.find((x) => x.id === d.res); confirmBox({ title: `Delete the resource ${r.name}?`, text: "It is removed in a new version of the memory. The earlier version keeps it, so you can restore it from History.", yes: "Delete resource", bad: true,
       onYes: () => { m.resources = m.resources.filter((x) => x !== r); logVersion(m, `Resource ${r.name} deleted`); closeDialog(false); render(); $('[data-act="res-add"]')?.focus(); toast("Resource deleted", `${r.name} is still in the earlier version in History.`); } }); return; }
-    case "link-add": S.linkForm = true; render(); $("#lk-to")?.focus(); return;
+    case "link-add": S.linkForm = true; S.linkTo = ""; S.linkKind = "related"; render(); $("#lk-to")?.focus(); return;
     case "link-cancel": S.linkForm = false; break;
-    case "link-save": { const to = $("#lk-to")?.value; if (!to) return; edgesOf(m); m.edges.push({ to, kind: $("#lk-kind").value, mine: true }); S.linkForm = false; toast("Link added", `${nameOf(m)} ${$("#lk-kind").value === "supersedes" ? "replaces" : "is related to"} ${linkName(to)}.`); break; }
+    case "link-save": { const to = S.linkTo; if (!to) return; edgesOf(m); m.edges.push({ to, kind: $("#lk-kind").value, mine: true }); S.linkForm = false; toast("Link added", `${nameOf(m)} ${$("#lk-kind").value === "supersedes" ? "replaces" : "is related to"} ${linkName(to)}.`); break; }
     case "unlink": { const x = byId(S.id); x.edges = edgesOf(x).filter((e) => e.mine && e.to !== d.id); toast("Link removed", `The link to ${linkName(d.id)} is gone.`); render(); $('[data-act="link-add"]')?.focus(); return; }
     case "tag-save": saveTags(d.ctx); return;
     case "tag-cancel": cancelTags(d.ctx); return;
@@ -2425,21 +2576,28 @@ function act(a, t, d) {
     case "bulk-untag-yes": { const b = bulkScope(), rm = [...S.bulkUntag]; b.own.forEach((x) => { if (x.tags.some((tg) => rm.includes(tg))) { x.tags = x.tags.filter((tg) => !rm.includes(tg)); logVersion(x, `Tags removed ${rm.join(", ")}`); } }); closeDialog(); toast("Tags removed", `${rm.join(", ")} came off your selected memories.`); return; }
     case "bulk-share": S.bulkShare = "project"; S.bulkWho = MEMBERS[0]; dialog(() => bulkView("share")); return;
     case "bulk-share-yes": { const b = bulkScope();
-      if (S.bulkShare === "project") { b.shareable.forEach((x) => { x.scope = "shared"; logVersion(x, "Shared with the project"); }); closeDialog(); toast(`Shared ${b.shareable.length} with ${PNAME[S.project]}`, "Members and their agents can read them now. They stay shared."); }
+      if (S.bulkShare === "project") { b.shareable.forEach((x) => { x.scope = "shared"; logVersion(x, "Made a project memory"); }); closeDialog(); toast(b.shareable.length === 1 ? "Now a project memory" : `${b.shareable.length} are project memories now`, `Members of ${PNAME[S.project]} and their agents can read them now. They stay project memories.`); }
       else { b.offerable.forEach((x) => S.sent.unshift({ id: "s" + Math.random(), mem: x.id, to: S.bulkWho, at: NOW, left: 30, state: "waiting" })); closeDialog(); toast(`Offered ${b.offerable.length} to ${S.bulkWho}`, "They are in their Inbox for 30 days.", ["See sent offers", "sent"]); } return; }
     case "bulk-del": dialog(() => bulkView("del")); return;
     case "bulk-del-yes": { const b = bulkScope(), ids = b.own.map((x) => x.id); b.own.forEach((x) => trash(x, "You", "Deleted in the console, with others")); closeDialog(); S.bulkUndo = ids; toast(`${pl(ids.length, "memory", "memories")} deleted`, `They are in Recently deleted until ${daysAhead(30)}.`, ["Undo: restore them", "restore-all"]); return; }
     // brain and sync settings, per machine
-    case "set-brain": case "set-sync": { const mc = S.machines.find((x) => x.id === d.id), key = a === "set-brain" ? "brain" : "sync";
+    case "set-brain": case "set-mode": case "set-sync": { const mc = S.machines.find((x) => x.id === d.id), key = a.slice(4);
       if (mc[key] === d.v) return;
-      const apply = () => { mc[key] = d.v; if (key === "brain" && d.v === "off") mc.sync = "off"; closeDialog(false); render(); $(`[data-act="${a}"][data-id="${mc.id}"][data-v="${d.v}"]`)?.focus(); toast(`${mc.id} updated`, key === "brain" ? (d.v === "off" ? "Its agents no longer use the brain, and its folders stop syncing." : `Brain: ${d.v === "read" ? "read" : "read and write"}. It takes effect at its next session.`) : d.v === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${d.v === "pull" ? "pull" : "both ways"}. It starts at its next session.`); };
-      const w = SWITCH_WORDS[`${key}:${d.v}`];
-      if (w) { confirmBox({ title: w[0].replace("{m}", mc.id), text: w[1], yes: "Turn it on", onYes: apply }); return; } apply(); return; }
+      const leavesMemory = mc.brain !== "off" && mc.mode === "memory" && ((key === "brain" && d.v === "off") || (key === "mode" && d.v === "sync"));
+      const waiting = leavesMemory && mc.outbox ? `${mc.outbox} saved changes still wait in its outbox. They are not sent.` : "";
+      const apply = () => { mc[key] = d.v; if (key === "brain" && d.v === "off") { mc.sync = "off"; mc.mode = "sync"; } if (leavesMemory) mc.outbox = 0; closeDialog(false); render(); $(`[data-act="${a}"][data-id="${mc.id}"][data-v="${d.v}"]`)?.focus(); toast(`${mc.id} updated`, key === "brain" ? (d.v === "off" ? "Its agents no longer use the brain, and its folders stop syncing." : `Brain: ${d.v === "read" ? "read" : "read and write"}. It takes effect at its next session.`) : key === "mode" ? `Mode: ${d.v === "memory" ? "Memory" : "Sync"}. It takes effect at its next session.` : d.v === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${d.v === "pull" ? "pull" : "both ways"}. It starts at its next session.`); };
+      if (key === "brain" && d.v === "off") { if (!waiting) apply(); else confirmBox({ title: `Turn the brain off on ${mc.id}?`, text: "Its offline copy is removed.", note: waiting, yes: "Turn it off", onYes: apply }); return; }
+      // Lowering access needs no question.
+      const w = key === "brain" && d.v === "read" && mc.brain === "readwrite" ? null : SWITCH_WORDS[`${key}:${d.v}`];
+      if (w) { confirmBox({ title: w[0].replace("{m}", mc.id), text: w[1], note: waiting, yes: key === "mode" && d.v === "sync" ? "Use Sync" : "Turn it on", onYes: apply }); return; } apply(); return; }
     case "f-global": { const f = S.folders.find((x) => x.id === d.id); f.global = !f.global; toast("Folder updated", f.global ? "Your Global memories are written into this folder too, at its next sync." : "Your Global memories stop being written here. Files already there stay."); break; }
     case "f-pin": { const f = S.folders.find((x) => x.id === d.id); f.pinned = d.v === "pinned"; break; }
-    case "relink": { const f = S.folders.find((x) => x.id === d.id); dialog(() => modal("Re-link a folder that moved", `On ${esc(f.machine)}`, `<p>The sync no longer finds this folder where it was, so it deletes nothing and waits. Choose where it is now. Its memories stay as they are.</p><div class="f mm-gap"><label for="rl">The folder now</label><select id="rl" class="field"><option>The podium-old folder (14 memory files)</option><option>The podium-docs folder (3 memory files)</option></select></div><div class="f mm-gap"><label for="rl-p">Project</label><select id="rl-p" class="field"><option>podium</option><option>garden-api</option><option>recipe-box</option></select></div>`,
+    case "relink": { const f = S.folders.find((x) => x.id === d.id); S.rl = { folder: relinkFolders()[0], project: "podium" };
+      dialog(() => modal("Re-link a folder that moved", `On ${esc(f.machine)}`, `<p>The sync no longer finds this folder where it was, so it deletes nothing and waits. Choose where it is now. Its memories stay as they are.</p><div class="mm-gap">${combo("rl", { label: "The folder now", placeholder: "Search folders", one: "folder", many: "folders", value: S.rl.folder, shown: S.rl.folder,
+          items: () => relinkFolders().map((x) => ({ value: x, name: x })), none: (x) => `No folder matches “${x}”.`, pick: (v) => { S.rl.folder = v; } })}</div><div class="mm-gap">${combo("rl-p", { label: "Project", placeholder: "Search projects", one: "project", many: "projects", value: S.rl.project, shown: PNAME[S.rl.project],
+          items: () => pickProjects().map((p) => ({ value: p, name: PNAME[p] })), none: (x) => `No project matches “${x}”.`, pick: (v) => { S.rl.project = v; } })}</div>`,
         `${btn("Re-link", "relink-yes", "pri", { "data-id": f.id })}${btn("Cancel", "dlg-close")}`)); return; }
-    case "relink-yes": { const f = S.folders.find((x) => x.id === d.id); f.status = "ok"; f.project = $("#rl-p").value; closeDialog(); toast("Folder re-linked", "Its next sync compares the folder with the brain as before."); return; }
+    case "relink-yes": { const f = S.folders.find((x) => x.id === d.id); f.status = "ok"; f.project = S.rl.project; closeDialog();toast("Folder re-linked", "Its next sync compares the folder with the brain as before."); return; }
     case "dlg-close": closeDialog(); return;
     case "dlg-yes": DLG?.opts.onYes?.(); return;
     case "toast-x": t.closest(".toast")?.remove(); return;
@@ -2460,6 +2618,7 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("a[href]");
   if (a && a.getAttribute("href").startsWith("#/")) { e.preventDefault(); return; }
   if (a && a.getAttribute("href").startsWith("#hunk-")) { e.preventDefault(); const el = $(a.getAttribute("href")); el?.scrollIntoView({ block: "start" }); el?.querySelector("button")?.focus({ preventScroll: true }); return; }
+  if (e.target.matches?.("[data-combo]")) { openCombo(e.target); return; }
   if (e.target.dataset?.scrim && DLG) { closeDialog(); return; }
   const rest = e.target.closest(".mm-tagrest, .mm-tags:not(.mm-form)");
   if (rest && (e.target === rest || e.target.classList.contains("mm-tagrest")) && rest.closest("[data-tf]")) { const ctx = rest.closest("[data-tf]").dataset.tf; if (TF[ctx]?.canEdit && TE?.ctx !== ctx) { openTags(ctx); return; } }
@@ -2486,9 +2645,18 @@ document.addEventListener("click", (e) => {
   if (d.file !== undefined && !d.act) { act("imp-review", t, d); return; }
   if (d.act) act(d.act, t, d);
 });
-addEventListener("resize", () => { sizeTables($("#page")); hideTips(); });
+addEventListener("resize", () => { sizeTables($("#page")); hideTips(); placeCombo(); });
+// A press in a suggestion list keeps focus in its box; leaving the box closes the list and puts the picked name back.
+document.addEventListener("mousedown", (e) => {
+  const list = e.target.closest(".mm-combo .ch-ac"); if (!list) return;
+  e.preventDefault();
+  const li = e.target.closest("[data-opt]"); if (li && AC) pickCombo(+li.dataset.opt);
+});
+document.addEventListener("focusout", (e) => { const i = e.target; if (i.dataset?.combo === undefined) return; if (AC?.input === i) closeCombo(i); i.value = COMBO[i.id]?.shown ?? ""; });
+addEventListener("scroll", (e) => { if (!e.target.classList?.contains("ch-ac")) placeCombo(); }, true);
 document.addEventListener("input", (e) => {
   const el = e.target, d = el.dataset;
+  if (d.combo !== undefined) { openCombo(el); return; }
   if (d.tagin) { const ctx = d.tagin; TS[ctx].text = el.value; TS[ctx].err = ""; TS[ctx].act = -1; if (/[\s,]/.test(el.value)) addTags(ctx, el.value); redrawTags(ctx, true); return; }
   if (d.filter) { S[d.filter] = el.value; S.pg.list = 0; const at = el.selectionStart; render(); const f = $("#f-" + d.filter); f?.focus(); if (d.filter === "q") f.setSelectionRange(at, at); return; }
   if (d.bind) {
@@ -2505,21 +2673,16 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const el = e.target, d = el.dataset;
   if (d.filter) return;
-  if (d.tagsel !== undefined) { const keep = S.q.split(/\s+/).filter((w) => w && !w.startsWith("#")); S.q = [...(el.value ? [`#${el.value}`] : []), ...keep].join(" "); S.pg.list = 0; render(); $("#f-tag")?.focus(); return; }
   if (d.size) { S.size[d.size] = +el.value; S.pg[d.size] = 0; render(); $(`#size-${CSS.escape(d.size)}`)?.focus(); say(`Showing ${el.value} rows per page.`); return; }
   if (d.write !== undefined) { writeRows()[+d.write].include = el.checked; render(); $(`[data-write="${d.write}"]`)?.focus(); return; }
   if (d.pickrow) { el.checked ? S.picked.add(d.pickrow) : S.picked.delete(d.pickrow); render(); $(`[data-pickrow="${d.pickrow}"]`)?.focus(); say(`${S.picked.size} selected.`); return; }
   if (d.pickall) { const ids = $$("[data-pickrow]").map((x) => x.dataset.pickrow); ids.forEach((id) => (el.checked ? S.picked.add(id) : S.picked.delete(id))); render(); $("[data-pickall]")?.focus(); say(`${S.picked.size} selected.`); return; }
   if (d.untag !== undefined) { el.checked ? S.bulkUntag.add(d.untag) : S.bulkUntag.delete(d.untag); drawDialog(false); $(`[data-untag="${CSS.escape(d.untag)}"]`)?.focus(); return; }
   if (d.bshare) { S.bulkShare = d.bshare; drawDialog(false); $(`[data-bshare="${d.bshare}"]`)?.focus(); return; }
-  if (d.bsharewho !== undefined) { S.bulkWho = el.value; drawDialog(false); $("#bshare-who")?.focus(); return; }
-  if (d.folder) { S.folders.find((f) => f.id === d.folder).project = el.value; toast("Folder updated", `It maps to ${el.value ? PNAME[el.value] : "no project"} from its next sync.`); return; }
+  if (d.lkkind !== undefined) { S.linkKind = el.value; return; }
   if (d.sortsel !== undefined) { S.sort = el.value; S.dir = ["name", "type", "scope", "state"].includes(el.value) ? 1 : -1; render(); $("#f-sort")?.focus(); return; }
   if (d.imp !== undefined) { importRows()[+d.imp].include = el.checked; render(); if (DLG) drawDialog(false); return; }
   if (d.share) { S.share.to = d.share; drawDialog(false); $(`input[data-share="${d.share}"]`)?.focus(); return; }
-  if (d.sharewho !== undefined) { S.share.member = el.value; drawDialog(false); $("#share-who")?.focus(); return; }
-  if (d.saveto !== undefined) { S.offers.find((o) => o.id === S.offerId).to = el.value; drawDialog(false); $("#save-to")?.focus(); return; }
-  if (d.veragainst !== undefined) { S.verAgainst = el.value; drawDialog(false); $("#ver-against")?.focus(); return; }
   if (d.reason) { S.reason = d.reason; drawDialog(false); $(`input[data-reason="${d.reason}"]`)?.focus(); return; }
 });
 // Tips open on hover and on keyboard focus, and close when both have left, or on Escape.
@@ -2542,6 +2705,7 @@ document.addEventListener("focusout", (e) => {
 addEventListener("scroll", hideTips, true);
 document.addEventListener("keydown", (e) => {
   const el = e.target;
+  if (el.matches?.("[data-combo]") && comboKey(e)) return;
   if (e.key === "Escape" && $(".tipbox[data-on]")) { hideTips(); e.stopPropagation(); return; }
   if (el.dataset?.tagin) { tagKey(e, el.dataset.tagin); return; }
   const mn = el.closest?.(".mm-rowmenu");
@@ -2586,7 +2750,7 @@ function setState(v) {
   if (v === "off" && S.state !== "off") { S.machSaved = S.machines.map((m) => ({ ...m })); S.machines.forEach((m) => { m.brain = "off"; m.sync = "off"; }); }
   if (v !== "off" && S.machSaved) { S.machines = S.machSaved; S.machSaved = null; }
   S.state = v; closeDialog(false); TE = null; S.picked.clear();
-  if (v === "admin" || v === "long") { S.project = "podium"; S.view = "memory"; S.id = ex("feedback_api-errors-say-what-to-do").id; }
+  if (v === "admin" || v === "long") { S.project = "podium"; S.view = "memory"; S.id = v === "admin" ? READ.id : ex("feedback_api-errors-say-what-to-do").id; }
   if (v === "off" || v === "adminoff") S.view = v === "off" ? "overview" : "sync";
   render();
 }

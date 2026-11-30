@@ -31,6 +31,16 @@
    the app's Admin-read notice: .read-notes with .ch-nav.ro.crit, the eye and .btn.sm (ChatAdmin.tsx, SessionReadNotes.tsx,
    components.html#chat-reading-banner, #read-notice).
 
+   The join, read and leave alert has no X for anyone. It leaves the page 30 days after it was raised, and that is not a
+   setting. The permanent record line stays: the app's quiet record line (.ch-nav.ro, whose X hides it in this browser only)
+   and the entries in the Memory record, which nothing removes. "30 days later" in the demo bar shows this.
+
+   A change that gives or takes access to a project is told to the project's maintainers (with none, its members and the
+   other Admins) and to each person whose access changes: added to or removed from a group, appointed or removed as a
+   maintainer, created in a group, or in a group a project is assigned to or removed from. A person who is both is told
+   once. The Admin who made the change is not told it. Every confirmation, the toast and the record's Told column say so.
+   Adding, removing or creating a person happens on Admin > People and Groups, which this mockup does not draw.
+
    Assigning a group, appointing a maintainer and moving a repository name each use a search box with suggestions, not a
    dropdown, so that hundreds of groups, people or projects can be picked from. The suggestion list is Chat's @ list (.ch-ac,
    ChatComposer.tsx). Up and down choose, Enter or a click picks, Escape closes; Tab moves on without picking. Eight results at
@@ -40,10 +50,12 @@
    the maintainer box is disabled with the reason.
 
    Every table (Memory projects, a project's memories, the project log, a memory's log, People's memories, a person's
-   memories, the Memory record) sorts by its headings (.thbtn, .sarrow, aria-sort). A sort orders the whole list and goes back
-   to page 1. Column widths are set from the table's box, never its rows, so sorting, paging and filtering move nothing. Where
-   a table is stacked (a box of 900 px or less) a Sort by select with both directions takes the headings' place. Logs and
-   people are paged at 25, 50 or 100 (default 50). A memory's log is a table under History, not a list beside the text.
+   memories, the Memory record) sorts by its headings (.thbtn, .sarrow, aria-sort). One person's memory list is the
+   exception: it sorts by its date column (Changed) and by State only, and Memory, Project and Type are plain headings.
+   A sort orders the whole list and goes back to page 1. Column widths are set from the table's box, never its rows, so
+   sorting, paging and filtering move nothing. Where a table is stacked (a box of 900 px or less) a Sort by select with both
+   directions takes the headings' place, and lists only the columns that sort. Logs and people are paged at 25, 50 or 100
+   (default 50). A memory's log is a table under History, not a list beside the text.
 
    New, and would need adding to the standards with the feature (the mm- items of My memories, used in new ways here):
    - A search-to-pick field outside Chat: .cr-wrap and .ch-ac under a form input, opening downward (mm-combo, mm-pop), with a
@@ -71,8 +83,10 @@
    - The Admin page has no side panes, no Hide top bar and no wall button (AdminView.tsx, StreamTopBar.tsx), so unlike My
      memories this one draws none.
    - A project's memories keep search, filters and sort for a non-member Admin; a person's list has no search or filter.
-   - OPEN: spec 13.3 says an Admin has no sort over another person's memories. This sorts that list by its headings, because
-     every table is to sort. The spec needs the change, or that one table keeps a fixed order.
+   - Decided, and not yet in the spec: one person's list sorts by date and State only. Spec 13.3 says an Admin has no sort
+     over another person's memories, so the spec needs the change.
+   - Decided, and not yet in the spec: the person whose access changes is told (13.13 names maintainers, then members and
+     Admins), and the join, read and leave alert leaves the page after 30 days (13.13 says only that it cannot be dismissed).
    - Lists the standard does not page (25 rows or fewer) show no pager. Repository names, History and Resources are lists,
      not tables, and neither sort nor page.
    - Admin > Memories is a group of four pages in the Admin menu, not one page with tabs.
@@ -277,7 +291,7 @@ html.embedded .demo { display: none; }
   <b>Mockup controls</b>
   <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
   <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
-  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="long">Long text</button><button type="button" data-v="off">Brain off</button></span></span>
+  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="long">Long text</button><button type="button" data-v="off">Brain off</button><button type="button" data-v="later">30 days later</button></span></span>
   <span>Example data only: you are Dana, an Admin, and every project, person, group and memory is made up. Not connected to a server.</span>
 </div>
 <div class="stage" id="stage">
@@ -681,7 +695,7 @@ function seed() {
     k % 17 === 5 ? { state: "trashed", gone: "Dec 11", who: "Ed", why: "The shop no longer does this." } : {}]));
   const rec = (days, who, kind, what, about, told) => ({ at: daysAgo(days), who, kind, what, about, told });
   RECORD = [
-    rec(0.1, "Priya", "access", "Removed Ed as a maintainer of garden-api", "garden-api", "Priya"),
+    rec(0.1, "Priya", "access", "Removed Ed as a maintainer of garden-api", "garden-api", "Ed, Priya"),
     rec(1, "Priya", "access", "Removed themselves from the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
     rec(1.008, "Priya", "read", "Read 4 memories in recipe-box", "recipe-box", "Sam, Ed, Dana"),
     rec(1.011, "Priya", "access", "Added themselves to the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
@@ -691,7 +705,7 @@ function seed() {
     rec(9, "Priya", "access", "Assigned recipe-box to the Kitchen group", "recipe-box", "Sam, Ed"),
     rec(16, "Dana", "access", "Appointed Priya a maintainer of garden-api", "garden-api", "Priya"),
     rec(23, "Priya", "access", "Appointed Ed a maintainer of podium", "podium", "Dana, Priya, Ed"),
-    rec(24, "Admin (secret)", "access", "Added Sam to the Storefront group", "garden-api", "Priya"),
+    rec(24, "Admin (secret)", "access", "Added Sam to the Storefront group", "garden-api", "Sam, Priya"),
   ];
   // Older entries: reads and deletes only, so no access entry here contradicts who is a member today.
   const older = [
@@ -795,7 +809,8 @@ function dataTable({ key, caption, cols, def, list, row, pages, stack = true }) 
   const pg = pager(key, ordered.length, pages);
   const th = (c) => {
     const cls = c.kind === "num" ? ' class="mm-num"' : "";
-    if (!c.k) return `<th scope="col"><span class="vh">${c.t}</span></th>`;
+    // No sort key: the Actions column's heading is for a screen reader only; any other is plain words.
+    if (!c.k) return c.px ? `<th scope="col"><span class="vh">${c.t}</span></th>` : `<th scope="col"${cls}>${c.t}</th>`;
     const on = s.k === c.k;
     return `<th scope="col"${cls} aria-sort="${on ? (s.dir === 1 ? "ascending" : "descending") : "none"}"><button type="button" class="thbtn" data-table="${key}" data-sort="${c.k}" data-next="${on ? -s.dir : firstDir(c)}">${c.t}<span class="sarrow" aria-hidden="true">${on ? (s.dir === 1 ? "↑" : "↓") : ""}</span></button></th>`;
   };
@@ -854,8 +869,19 @@ function projectsView() {
   return h + create + section("Projects", "A project's name and its counts are not private. Its memories are: if you are not a member, opening them tells the maintainers.", panel(dataTable({ key: "projects", caption: "Memory projects", cols, def: { k: "name", dir: 1 }, list, row, pages: "Pages of projects" })), "h-list");
 }
 
-// ---------- the join, read and leave alert (spec 13.13): no X, an Admin cannot dismiss it ----------
-const alertLine = (p) => (p.id === "p3" && !empty() ? readNote(`<b>Priya (an Admin) added themselves to the Kitchen group, read 4 memories in ${esc(pname(p))}, and left 11 minutes later.</b> This sequence avoids the normal read notice. Nov 25, 2:44 PM UTC.`) : "");
+// ---------- the join, read and leave alert (spec 13.13): no X for anyone; on the page for 30 days ----------
+// After 30 days the alert is gone and the quiet record line is left, whose X hides it in this browser only.
+const ALERT_DAYS = 30;
+const alertLine = (p) => {
+  if (p.id !== "p3" || empty()) return "";
+  const later = S.state === "later";
+  if (later && S.hidLine) return "";
+  const at = daysAgo(1.011 + (later ? ALERT_DAYS + 1 : 0));
+  const words = `Priya (an Admin) added themselves to the Kitchen group, read 4 memories in ${esc(pname(p))}, and left 11 minutes later.`;
+  const rest = `This sequence avoids the normal read notice. ${stamp(at)}.`;
+  if (!later) return readNote(`<b>${words}</b> ${rest}`);
+  return `<div class="read-notes above"><div class="ch-nav ro" role="status">${EYE}<span>${words} ${rest}</span><button type="button" class="x" data-act="hide-line" aria-label="Close notice: Priya (an Admin) joined, read and left">${X_SVG}</button></div></div>`;
+};
 
 // ---------- a list that can be long: filtered by name and paged, once it is longer than one smallest page ----------
 function longList(key, field, all, what) {
@@ -955,11 +981,11 @@ function projectView() {
   const counts = sum([[n(live.length), "Memories"], [p.requests, "Requests waiting"], [live.filter((m) => m.state === "flagged").length, "Flagged"], [ms.filter((m) => m.state === "trashed").length, "Recently deleted"], [mb.length, "Members"]]);
   const names = section("Repository names", "Sessions in a repository with one of these names belong to this project. A fork has the same name, so it is the same project. A name belongs to one project.", panel(rows2(p.repos.map((r) => `<li><div><span class="mm-rname">${esc(r)}</span></div><span class="row2">${btn("Move…", "move-name", "sm", { "data-tag": r, "aria-haspopup": "dialog", "aria-label": `Move ${r} to another project`, disabled: p.repos.length === 1 })}${btn("Remove", "del-name", "sm", { "data-tag": r, "aria-haspopup": "dialog", "aria-label": `Remove the name ${r}`, disabled: p.repos.length === 1 })}</span></li>`)) + (p.repos.length === 1 ? note('<p class="hint">A project keeps at least one name, so this one cannot be moved or removed.</p>') : "") + `<div class="ruleform"><label class="vh" for="new-n">Another repository name</label><input class="field" id="new-n" maxlength="100" placeholder="Another repository name"${S.err.name ? ' aria-invalid="true" aria-describedby="new-n-e"' : ""}>${btn("Add name", "add-name")}</div>${S.err.name ? `<div class="err" role="alert" id="new-n-e">${S.err.name}</div>` : ""}`), "h-names");
   const gl = longList("pgroups", "fg", p.groups, "assigned groups");
-  const groups = section("Groups", "A person is a member when one of their groups is assigned. Members read the project's memories and send requests. Every change here is recorded and told.", panel(
+  const groups = section("Groups", "A person is a member when one of their groups is assigned. Members read the project's memories and send requests. Every change here is recorded, and told to the maintainers and to each person whose access changes.", panel(
     `<div class="tool">${combo("new-g")}</div>` +
     (p.groups.length ? gl.filter + (gl.shown.length ? rows2(gl.shown.map((g) => `<li><div><b>${esc(g)}</b><span class="sub">${pl(GROUPS[g].length, "person", "people")}${GROUPS[g].length ? `: ${esc(few(GROUPS[g]))}` : ""}</span></div>${btn("Remove…", "unassign", "sm", { "data-tag": g, "aria-haspopup": "dialog", "aria-label": `Remove the ${g} group` })}</li>`)) + gl.pager : none("No assigned group matches", "Clear the filter to see them all.")) : none("No group assigned", "Nobody is a member, so no agent gets this project's memories. People keep their own memories of the repository.")), "mm-pop"), "h-groups");
   const ml = longList("pmaint", "fm", mt, "maintainers");
-  const maint = section("Maintainers", "Maintainers add, change, link and remove the project's memories, and decide requests. An Admin who is a member is always one.", panel(
+  const maint = section("Maintainers", "Maintainers add, change, link and remove the project's memories, and decide requests. An Admin who is a member is always one. Appointing or removing one is told to that person and to the maintainers.", panel(
     `<div class="tool">${combo("new-m", mb.length ? "" : "Assign a group first. A maintainer is a member.")}</div>` +
     (mt.length ? ml.filter + (ml.shown.length ? rows2(ml.shown.map((x) => `<li><div><b>${esc(x)}</b>${x === ME ? ' <span class="chip">You</span>' : ""}<span class="sub">${ADMINS.includes(x) ? "An Admin and a member, so a maintainer" : esc(p.by[x] || "Appointed")}. In ${esc(few(groupsOf(x).filter((g) => p.groups.includes(g))))}</span></div>${ADMINS.includes(x) ? "" : btn("Remove…", "unappoint", "sm", { "data-tag": x, "aria-haspopup": "dialog", "aria-label": `Remove ${x} as a maintainer` })}</li>`)) + ml.pager : none("No maintainer matches", "Clear the filter to see them all."))
       : `<div class="warnbar" role="status"><span class="tx"><b>No maintainer.</b> ${p.requests ? `${p.requests} requests wait until you appoint one.` : "A request would wait until you appoint one."} Notices about this project go to its members and the other Admins.</span></div>${note('<p class="hint">Members see: “This project has no maintainer. Your requests wait until an Admin appoints one.”</p>')}`), "mm-pop"), "h-maint");
@@ -1084,11 +1110,12 @@ function peopleView() {
     note('<p class="hint">A person’s memory searches, offers, conflicts, import lists, sync state, directory rules and votes are theirs alone. Admin has no page that shows them.</p>'));
 }
 
-// ---------- 7. one person's memories: sorted by its headings; no search, filter or edit ----------
+// ---------- 7. one person's memories: sorted by Changed and State only; no search, filter or edit ----------
 function personView() {
   const who = S.person, list = newest(personMems(who));
   const row = (m) => `<tr>${memCell(m)}${td("Project", projName(m))}${td("Type", m.type)}${td("State", stateBadge(m))}${td("Changed", day(daysAgo(m.days)), "muted")}<td class="mm-c"><div class="acts">${rowActions(m, false)}</div></td></tr>`;
-  const cols = [memCols.name(45), { t: "Project", w: 14, k: "project", v: (m) => (m.proj ? pname(proj(m.proj)) : "Global") }, memCols.type(13), memCols.state(12), memCols.changed(12), { t: "Actions", px: 112 }];
+  // A column with no k does not sort: a plain heading, and nothing in the Sort by list.
+  const cols = [{ t: "Memory", w: 45 }, { t: "Project", w: 14 }, { t: "Type", w: 13 }, memCols.state(12), memCols.changed(12), { t: "Actions", px: 112 }];
   return back("people", "All people") + head(`${esc(who)}'s memories`, "You can read, delete and purge. There is no search or filter, and no edit.") + readBanner() +
     panel(list.length ? dataTable({ key: "person", caption: `Memories of ${esc(who)}`, cols, def: { k: "changed", dir: -1 }, list, row, pages: "Pages of memories" }) : none("No memories", `${esc(who)} has none.`));
 }
@@ -1124,7 +1151,7 @@ function settingsView() {
   const w = section("Weight", "A higher weight comes first in searches. A new amount counts from now on; stored weights are not worked out again.", panel(WEIGHTS.map(setRow).join("")), "h-weight");
   const lim = section("Limits", "Lowering a limit never cuts what exists. A new write over the limit is refused and told which one.", panel(LIMITS.map(([k, l, m]) => setRow([k, l, "", 1, m])).join("")), "h-lim");
   const ret = section("Retention", "", panel(RETAIN.map(setRow).join("")), "h-ret");
-  const fixed = section("Fixed", "These are not settings.", panel(`<div class="mm-pad">${kv([["Stored search queries", "30 days, then deleted"], ["Offline copy without contact", "Expires after 3 days"], ["Loaded at session start", "About 25 KB of summaries"], ["Attached to a prompt", "At most 5 summaries"], ["Search before a prompt", "Gives up after 2 seconds"], ["Join, read and leave window", "24 hours"], ["Requests, proposals", "90 days; their proposed text only while open"], ["Memory log", "As long as the memory and the record of its purge"]])}</div>`), "h-fix");
+  const fixed = section("Fixed", "These are not settings.", panel(`<div class="mm-pad">${kv([["Stored search queries", "30 days, then deleted"], ["Offline copy without contact", "Expires after 3 days"], ["Loaded at session start", "About 25 KB of summaries"], ["Attached to a prompt", "At most 5 summaries"], ["Search before a prompt", "Gives up after 2 seconds"], ["Join, read and leave window", "24 hours"], ["Join, read and leave alert", "On the page for 30 days, with no X; its record line stays"],["Requests, proposals", "90 days; their proposed text only while open"], ["Memory log", "As long as the memory and the record of its purge"]])}</div>`), "h-fix");
   return h + flag + w + lim + ret + fixed;
 }
 
@@ -1227,9 +1254,25 @@ function askRemove(id, purge) {
 }
 
 // ---------- access changes ----------
-const alsoTold = (p) => { const t = toldList(p); return t.length ? `The change is recorded, and <b>${esc(maintainers(p).length ? and(t) : toldWords(p))}</b> ${verb(t)} told.` : "The change is recorded."; };
-function access(title, text, yes, apply, said, bad = false) {
-  confirmBox({ title: esc(title), text, yes, bad, onYes: () => { const opener = DLG.opener; apply(); record("access", said, pname(proj(S.proj)), and(toldList(proj(S.proj))) || "Nobody else"); closeDialog(false); render(); refocus(opener); toast("Access changed", `${said}. It is recorded and told.`); } });
+// whom: the people whose access the change gives or takes. They are told, worded to them, and so are the maintainers (with
+// none, the members and the other Admins). Nobody is told twice, and the Admin who makes the change is not told it.
+const theirs = (whom) => [...new Set(whom)].filter((x) => x !== ME);
+const accessTold = (p, whom) => [...new Set([...theirs(whom), ...toldList(p)])];
+const alsoTold = (p, whom) => {
+  const own = theirs(whom), rest = toldList(p).filter((x) => !own.includes(x));
+  const both = maintainers(p).filter((x) => own.includes(x));
+  const others = !rest.length ? "" : maintainers(p).length ? `<b>${esc(and(rest))}</b>, ${rest.length > 1 ? "maintainers" : "a maintainer"} of the project,` : `<b>${esc(and(rest))}</b> (no maintainer, so its members and the other Admins)`;
+  if (!own.length) return others ? `The change is recorded, and ${others} ${verb(rest)} told.` : "The change is recorded.";
+  return `The change is recorded. <b>${esc(and(own))}</b> ${verb(own)} told what it means for them.${others ? ` ${others} ${verb(rest)} told too.` : ""}${own.length > 1 && both.length ? " Someone who is also a maintainer is told once." : ""}`;
+};
+function access(title, text, yes, apply, said, whom, bad = false) {
+  confirmBox({ title: esc(title), text, yes, bad, onYes: () => {
+    const opener = DLG.opener, p = proj(S.proj);
+    apply();
+    const told = accessTold(p, whom), names = and(told);
+    record("access", said, pname(p), names || "Nobody else"); closeDialog(false); render(); refocus(opener);
+    toast("Access changed", `${said}. It is recorded${told.length ? `, and ${names} ${verb(told)} told` : ""}.`);
+  } });
 }
 
 // ---------- actions ----------
@@ -1272,11 +1315,11 @@ function act(a, t, d) {
     case "move-name": S.mv = null; dialog(() => modal(`Move the name ${esc(d.tag)}`, `Now on ${esc(pname(p))}`, `${combo("mv")}${ask(`Sessions that start in ${esc(d.tag)} after this belong to the other project. A running session keeps its project. Memories stay where they are. People who are members of only one of the two see a different set.`, "mm-gap")}`, `${btn("Move name", "dlg-yes", "pri", { id: "mv-go", disabled: true })}${btn("Cancel", "dlg-close")}`), { onYes: () => { const to = proj(S.mv); if (!to) return; p.repos = p.repos.filter((r) => r !== d.tag); to.repos.push(d.tag); closeDialog(false); render(); toast("Name moved", `${d.tag} now finds ${pname(to)}.`); }, after: (root) => root.querySelector(".modal").classList.add("mm-pop") }); return;
     case "del-name": return confirmBox({ title: `Remove the name ${esc(d.tag)}?`, text: `Sessions that start in ${esc(d.tag)} no longer belong to ${esc(pname(p))}. Its memories stay. A repository of that name becomes its own project.`, yes: "Remove name", bad: true, onYes: () => { p.repos = p.repos.filter((r) => r !== d.tag); closeDialog(false); render(); toast("Name removed", `${d.tag} no longer finds this project.`); } });
     case "assign": { const g = d.tag, joins = GROUPS[g].filter((x) => !members(p).includes(x)), self = joins.includes(ME);
-      return access(`Assign ${g} to ${pname(p)}?`, `${joins.length ? `${esc(and(joins))} can read ${esc(pname(p))}'s memories, and their agents get them.` : "Everyone in it is a member already."}${self ? ` <b>This makes you a member.</b> You would read with no notice, so the change itself is told. If you read and then give up the access within 24 hours, a second alert that you cannot dismiss is shown to the maintainers and the other Admins.` : ""} ${alsoTold(p)}`, "Assign group", () => p.groups.push(g), `Assigned ${pname(p)} to the ${g} group`); }
+      return access(`Assign ${g} to ${pname(p)}?`, `${joins.length ? `${esc(and(joins))} can read ${esc(pname(p))}'s memories, and their agents get them.` : "Everyone in it is a member already."}${self ? ` <b>This makes you a member.</b> You would read with no notice, so the change itself is told. If you read and then give up the access within 24 hours, a second alert is shown to the maintainers and the other Admins. Nobody can dismiss it: it stays for 30 days, and its record line stays after that.` : ""} ${alsoTold(p, GROUPS[g])}`, "Assign group", () => p.groups.push(g), `Assigned ${pname(p)} to the ${g} group`, GROUPS[g]); }
     case "unassign": { const g = d.tag, left = members(p).filter((x) => !p.groups.some((y) => y !== g && GROUPS[y].includes(x))), ends = maintainers(p).filter((x) => left.includes(x));
-      return access(`Remove ${g} from ${pname(p)}?`, `${left.length ? `${esc(and(left))} ${left.length > 1 ? "stop" : "stops"} being a member and no longer ${left.length > 1 ? "read" : "reads"} its memories. What they contributed stays.` : "Everyone stays a member through another group."}${ends.length ? ` <b>${esc(and(ends))} ${ends.length > 1 ? "are" : "is"} no longer a maintainer</b>, and agent permission ends with it.` : ""} ${alsoTold(p)}`, "Remove group", () => { p.groups = p.groups.filter((y) => y !== g); p.appointed = p.appointed.filter((x) => !left.includes(x)); }, `Removed ${pname(p)} from the ${g} group`, true); }
-    case "appoint": { const x = d.tag; return access(`Appoint ${x} a maintainer?`, `${esc(x)} can add, change, link and remove ${esc(pname(p))}'s memories and decide requests. Their agents cannot until ${esc(x)} allows it in My reporters. ${alsoTold(p)}`, `Appoint ${x}`, () => { p.appointed.push(x); p.by[x] = "Appointed by you today"; }, `Appointed ${x} a maintainer of ${pname(p)}`); }
-    case "unappoint": { const x = d.tag, last = maintainers(p).length === 1; return access(`Remove ${x} as a maintainer?`, `${esc(x)} stays a member. Their agents lose the permission to act as maintainer.${last ? " <b>The project then has no maintainer:</b> its requests wait, and notices go to its members and the other Admins." : ""} ${alsoTold(p)}`, "Remove maintainer", () => { p.appointed = p.appointed.filter((y) => y !== x); }, `Removed ${x} as a maintainer of ${pname(p)}`, true); }
+      return access(`Remove ${g} from ${pname(p)}?`, `${left.length ? `${esc(and(left))} ${left.length > 1 ? "stop" : "stops"} being a member and no longer ${left.length > 1 ? "read" : "reads"} its memories. What they contributed stays.` : "Everyone stays a member through another group."}${ends.length ? ` <b>${esc(and(ends))} ${ends.length > 1 ? "are" : "is"} no longer a maintainer</b>, and agent permission ends with it.` : ""} ${alsoTold(p, GROUPS[g])}`, "Remove group", () => { p.groups = p.groups.filter((y) => y !== g); p.appointed = p.appointed.filter((x) => !left.includes(x)); }, `Removed ${pname(p)} from the ${g} group`, GROUPS[g], true); }
+    case "appoint": { const x = d.tag; return access(`Appoint ${x} a maintainer?`, `${esc(x)} can add, change, link and remove ${esc(pname(p))}'s memories and decide requests. Their agents cannot until ${esc(x)} allows it in My reporters. ${alsoTold(p, [x])}`, `Appoint ${x}`, () => { p.appointed.push(x); p.by[x] = "Appointed by you today"; }, `Appointed ${x} a maintainer of ${pname(p)}`, [x]); }
+    case "unappoint": { const x = d.tag, last = maintainers(p).length === 1; return access(`Remove ${x} as a maintainer?`, `${esc(x)} stays a member. Their agents lose the permission to act as maintainer.${last ? " <b>The project then has no maintainer:</b> its requests wait, and notices go to its members and the other Admins." : ""} ${alsoTold(p, [x])}`, "Remove maintainer", () => { p.appointed = p.appointed.filter((y) => y !== x); }, `Removed ${x} as a maintainer of ${pname(p)}`, [x], true); }
     case "del-project": return confirmBox({ title: `Delete the project ${esc(pname(p))}?`, text: "It holds no memory. Its repository names, groups and maintainers are removed. A session in that repository makes it again, with no members.", yes: "Delete project", bad: true, onYes: () => { PROJECTS.splice(PROJECTS.indexOf(p), 1); closeDialog(false); go("projects", { proj: "p1" }); toast("Project deleted", `${p.name} is gone.`); } });
     case "brain": return confirmBox(SET.brain
       ? { title: "Turn the brain off?", text: "Every agent call and every sync stops at once. Stored memories are kept, and you can still read, delete and purge them here.", yes: "Turn off", bad: true, onYes: () => { SET.brain = false; closeDialog(false); render(); } }
@@ -1284,6 +1327,7 @@ function act(a, t, d) {
     case "dlg-close": S.err = {}; return closeDialog();
     case "dlg-yes": return DLG?.opts.onYes?.();
     case "toast-x": return t.closest(".toast")?.remove();
+    case "hide-line": S.hidLine = true; render(); return toast("Notice hidden in this browser", "The record stays in the Memory record.");
   }
 }
 function moveName(from, v, to) {
@@ -1392,6 +1436,8 @@ function setState(v) {
   if (v === "long") { S.view = "memories"; S.sorts.mems = { k: "w", dir: -1 }; }
   if (v === "off") { SET.brain = false; S.view = "settings"; }
   if (v === "index") S.view = "memories";
+  // 31 days after the join, read and leave: its three entries are that much older, and the alert has left the page.
+  if (v === "later") { RECORD.slice(1, 4).forEach((r) => { r.at = new Date(new Date(r.at).getTime() - (ALERT_DAYS + 1) * 864e5).toISOString(); }); S.view = "record"; }
   render();
 }
 

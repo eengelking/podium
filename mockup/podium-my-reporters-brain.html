@@ -50,10 +50,27 @@
    - A status line sample (.code) that quotes what a session's status line says.
 
    Demo controls (not part of the page): Theme, Width (400 px draws the page in a 400 px frame), Show (Example data;
-   All off; Lots of items; Empty; Offline copy; Copy expired; Re-indexing; Not allowed on machine; Older reporter; Admin off; Long text)
-   Older reporter: a reporter from before 1.8 has no brain code. Its row says Needs update, and every tab says why instead of
-   offering a switch. Messaging and the rest of the reporter keep working. OPEN: spec 13.7's three-version window would count
-   1.7 and 1.6 as inside it, though neither has any brain code; the mockup takes 1.8 as the lowest reporter that can use it.
+   All off; Lots of items; Empty; Offline copy; Copy expired; Re-indexing; Not allowed on machine; Older reporter; Cut off
+   reporter; Admin off; Long text)
+   Older reporter and Cut off reporter show the same data, with two machines from before 1.8; they differ only in which
+   machine the Memories window opens on.
+   - build-pi connects with a reporter config (a certificate) and has no brain code. It is Live, its row says Needs update,
+     and every tab says why instead of offering a switch. Messaging and the rest of the reporter keep working. OPEN: spec
+     13.7's three-version window would count 1.7 and 1.6 as inside it, though neither has any brain code; the mockup takes
+     1.8 as the lowest reporter that can use it.
+   - office-pc signs in with a token over plain HTTP, which the server refuses from 1.8 (docs/DEPRECATIONS.md, #683, #684).
+     Its row says Cut off, its last report is from before the server was updated, Messaging is Stopped, Brain is Refused
+     (the popover says to update the reporter and install a reporter config), the Admin may respond switch cannot be turned
+     on, and no tab of its window offers anything that needs the machine. The connection pill does not count it.
+     NEW, and no spec or issue says it yet: to show this row, the server has to remember that it refused a token reporter,
+     which machine it was and whose (the token names the person), across restarts and in every storage adapter. Today's
+     refusal (server/src/tlsHttp.ts) hands on only the source address and a reason. When the row is cleared (the machine
+     connects with a config, the person removes it, or after a time) is not said either.
+     Several machines on one certificate is not settled (#684): the steps say to copy the file the other machines use, or to
+     ask an Admin, and that Reissue config stops the old file wherever it is.
+     Whether a config alone reconnects a 1.7 reporter (it would unless the supported minimum version moves) is not settled;
+     the page asks for both and claims neither is enough alone.
+   Cut off is also new wording for a reporter's state, and would need adding to the standards.
    and Memories window (Closed; Open, on the machine the state is about). The bar stays usable while the window is open.
    Lots of items: dev-laptop has many folders and directories, build-box a long outbox and many maintained projects.
    build-pi runs only OpenCode and has the brain off; build-box is in memory mode.
@@ -229,7 +246,7 @@ tr.mm-target > td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
   <b>Mockup controls</b>
   <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
   <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
-  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="alloff">All off</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="offline">Offline copy</button><button type="button" data-v="expired">Copy expired</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="option">Not allowed on machine</button><button type="button" data-v="old">Older reporter</button><button type="button" data-v="adminoff">Admin off</button><button type="button" data-v="long">Long text</button></span></span>
+  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="alloff">All off</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="offline">Offline copy</button><button type="button" data-v="expired">Copy expired</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="option">Not allowed on machine</button><button type="button" data-v="old">Older reporter</button><button type="button" data-v="cut">Cut off reporter</button><button type="button" data-v="adminoff">Admin off</button><button type="button" data-v="long">Long text</button></span></span>
   <span>Memories window <span class="seg" id="d-win" role="group" aria-label="Memories window"><button type="button" data-v="closed">Closed</button><button type="button" data-v="open">Open</button></span></span>
   <span>Example data only: an invented online shop, and every project, person and machine is made up. Not connected to a server.</span>
 </div>
@@ -600,6 +617,8 @@ const S = { state: "normal", sel: "dev-laptop", rm: null, pg: {}, size: {}, sort
 let WIN = false; // the demo bar's Memories window
 const D = () => S.data;
 const adminOff = () => S.state === "adminoff";
+// The cut off machine of the demo: the last report the server accepted, from before it was updated to 1.8.
+const CUT_ID = "office-pc", CUT_LAST = "Nov 24, 4:12 PM UTC";
 const rep = (id) => D().reporters.find((r) => r.id === id);
 const RANK = { off: 0, sync: 1, memory: 2 };
 // What a session on this machine really does: the lower of the console's switches and the machine's own option, and off while the Admin's flag is off.
@@ -626,7 +645,12 @@ function setState(v) {
     if (v === "expired") r.outbox.forEach((x, i) => { x.when = `Nov 22, ${9 + i}:15 AM UTC`; });
   }
   if (v === "index") S.sel = "build-box";
-  if (v === "old") { const c = d.reporters[2]; c.version = "1.7.2"; c.brain = "off"; S.sel = c.id; }
+  if (v === "old" || v === "cut") {
+    // build-pi has a reporter config and only lacks the brain; office-pc still uses a token over plain HTTP, so 1.8 refuses it.
+    const c = d.reporters[2]; c.version = "1.7.2"; c.brain = "off";
+    d.reporters.push({ id: CUT_ID, os: "Linux", harnesses: ["claude"], version: "1.7.2", refused: true, option: "off", brain: "off", mode: "sync", dir: "off", contact: "cut", seen: "2d", own: "on", imported: false, outbox: [] });
+    S.sel = v === "cut" ? CUT_ID : c.id;
+  }
   if (v === "option") { const [a, b, c] = d.reporters; a.option = "off"; b.option = "sync"; c.option = "off"; S.sel = "build-box"; }
   if (v === "lots") {
     for (let k = 1; k <= 58; k++) d.reporters.push({ id: `build-agent-${String(k).padStart(2, "0")}`, os: "Linux", harnesses: [k % 3 ? "claude" : "opencode"], option: "memory", brain: ["off", "read", "readwrite"][k % 3], mode: k % 2 ? "sync" : "memory", dir: k % 3 && k % 2 ? "pull" : "off", contact: k % 7 ? "live" : "offline", seen: k % 7 ? "8s" : "2d", own: "off", imported: false, outbox: [] });
@@ -666,7 +690,23 @@ const seg = (label, opts, value, act, id, disabled) => `<span class="seg mm-segw
 const why = (t) => (t ? `<span class="hint mm-dd">${t}</span>` : "");
 const sw = (on, label, act, extra = {}) => `<span class="sw"><button type="button" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${act}" ${attrs(extra)}></button><span>${on ? "On" : "Off"}</span></span>`;
 
+// A cell that is one word with a popover. An item with a tab to open is a button.
+function popCell(r, what, kind, shown, head, items) {
+  const id = `br-tip-${++tipN}`;
+  const inner = (i) => `<span class="badge ${i.kind}">${I(i.kind)}${i.title}</span>${i.text ? `<span class="mm-ttext">${i.text}</span>` : ""}${i.go ? `<span class="mm-tgo">${i.go}</span>` : ""}`;
+  const body = items.map((i) => (i.go ? `<button type="button" class="mm-titem" data-act="br-go" data-id="${esc(r.id)}" data-tab="${i.tab}" data-target="${i.target || ""}">${inner(i)}</button>` : `<span class="mm-titem">${inner(i)}</span>`)).join("");
+  return `<span class="badge ${kind}">${I(kind)}<span class="tip mm-pop"><button type="button" class="tt mm-word" data-act="br-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="${id}" aria-label="${what} on ${esc(r.id)}: ${shown}">${shown}</button><span id="${id}" role="dialog" aria-label="${what} on ${esc(r.id)}" class="tipbox" hidden><b class="mm-thead">${head}</b>${body}</span></span></span>`;
+}
+// A machine the server refuses cannot send or receive, so Messaging does not say On for it.
+function messagingCell(r) {
+  if (!r.refused) return badge("ok", "On");
+  return popCell(r, "Messaging", "bad", "Stopped", "Podium refuses this reporter", [
+    { kind: "bad", title: "Nothing is sent or received", text: "None of its sessions is listed for others to send to. Your links and rights for it are kept." },
+    { kind: "serious", title: "Connect it again", go: "See how in Settings", tab: "set" },
+  ]);
+}
 function contactBadge(r) {
+  if (r.refused) return badge("bad", "Cut off");
   if (r.contact === "offline") return badge("serious", "Offline");
   if (r.contact === "expired") return badge("bad", "Offline");
   return badge("ok", "Live");
@@ -681,7 +721,12 @@ function brainCell(r) {
   const first = (state) => foldersOf(r).find((f) => (state === "noproject" ? f.state !== "moved" && !f.project : f.state === state))?.id;
   const word = e === "off" ? "Off" : e === "sync" ? "Sync" : "Memory";
   let head = "Off";
-  if (tooOld(r)) { head = `Reporter ${r.version} is older than the brain`; item("serious", "Update to 1.8 or later", updateHow(r), "See Settings", "set"); }
+  if (r.refused) {
+    head = "Podium refuses this reporter";
+    item("bad", "Needs a certificate", "It signs in with a token over plain HTTP. Podium refuses that from 1.8.");
+    item("serious", "Update, and install a reporter config", `${updateHow(r)} Save a reporter config in <span class="mono">~/.podium/</span>, then start a new Claude Code session.`, "See how in Settings", "set");
+  }
+  else if (tooOld(r)) { head = `Reporter ${r.version} is older than the brain`; item("serious", "Update to 1.8 or later", `${updateHow(r)} It has a reporter config, so the rest keeps working.`, "See Settings", "set"); }
   else if (adminOff()) item("serious", "Turned off by your Admin", "Agents on this machine have no memory tools.");
   else if (r.option === "off") item("serious", "Not allowed on this machine", "", "See how in Settings", "set");
   else if (e !== "off") {
@@ -699,10 +744,8 @@ function brainCell(r) {
   }
   if (!items.length) return modeBadge(r);
   // An older reporter is not a mode that was chosen, so the row says so, as Messaging does for a reporter that cannot message.
-  const kind = tooOld(r) ? "serious" : e === "off" ? "off" : "ok", id = `br-tip-${++tipN}`, shown = tooOld(r) ? "Needs update" : word;
-  const inner = (i) => `<span class="badge ${i.kind}">${I(i.kind)}${i.title}</span>${i.text ? `<span class="mm-ttext">${i.text}</span>` : ""}${i.go ? `<span class="mm-tgo">${i.go}</span>` : ""}`;
-  const body = items.map((i) => (i.go ? `<button type="button" class="mm-titem" data-act="br-go" data-id="${esc(r.id)}" data-tab="${i.tab}" data-target="${i.target || ""}">${inner(i)}</button>` : `<span class="mm-titem">${inner(i)}</span>`)).join("");
-  return `<span class="badge ${kind}">${I(kind)}<span class="tip mm-pop"><button type="button" class="tt mm-word" data-act="br-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="${id}" aria-label="Brain on ${esc(r.id)}: ${shown}">${shown}</button><span id="${id}" role="dialog" aria-label="Brain on ${esc(r.id)}" class="tipbox" hidden><b class="mm-thead">${head}</b>${body}</span></span></span>`;
+  const kind = r.refused ? "bad" : tooOld(r) ? "serious" : e === "off" ? "off" : "ok", shown = r.refused ? "Refused" : tooOld(r) ? "Needs update" : word;
+  return popCell(r, "Brain", kind, shown, head, items);
 }
 
 // ---------- your reporters (the page's own table, with a Brain column and each machine's Memories button) ----------
@@ -710,13 +753,14 @@ function reportersTable() {
   const all = D().reporters, pg = pager("rep", all.length, "Pages of your reporters");
   const rows = all.slice(pg.from, pg.to).map((r) => `<tr><td class="name"><span class="pm-name strong" title="${esc(r.id)}">${esc(r.id)}</span></td>
     <td class="mm-c" data-l="State">${contactBadge(r)}</td><td class="mm-c" data-l="System">${r.os}</td>
-    <td class="mm-c" data-l="Messaging">${badge("ok", "On")}</td><td class="mm-c mm-br" data-l="Brain">${brainCell(r)}</td>
-    <td class="mm-c mono" data-l="Reporter version">${r.version || V.slice(1)}</td><td class="mm-c mono muted" data-l="Last report">${r.seen}</td>
-    <td class="mm-c" data-l="Admin may respond">${sw(!!r.adminRespond, `Admin may respond on ${r.id}`, "admresp", { "data-id": r.id })}</td>
+    <td class="mm-c" data-l="Messaging">${messagingCell(r)}</td><td class="mm-c mm-br" data-l="Brain">${brainCell(r)}</td>
+    <td class="mm-c mono" data-l="Reporter version">${r.version || V.slice(1)}</td><td class="mm-c mono muted" data-l="Last report"${r.refused ? ` title="${CUT_LAST}, before this server was updated to 1.8"` : ""}>${r.seen}</td>
+    <td class="mm-c" data-l="Admin may respond">${sw(!!r.adminRespond, `Admin may respond on ${r.id}`, "admresp", { "data-id": r.id, disabled: r.refused && !r.adminRespond })}</td>
     <td class="n">${btn("Memories", "mem-open", "sm", { "data-id": r.id, "aria-haspopup": "dialog", "aria-label": `Memories on ${r.id}` })}</td></tr>`).join("");
-  return section("Your reporters", "Every machine that reports with your name and token. Memories sets what each may do with the brain.", panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your reporters</caption><colgroup><col data-w="18"><col data-w="10"><col data-w="10"><col data-w="10"><col data-w="18"><col data-w="9"><col data-w="9"><col data-w="12"><col data-px="116"></colgroup>
+  const cut = all.filter((r) => r.refused).map((r) => esc(r.id));
+  return section("Your reporters", `Every machine that reports with your name and token. Memories sets what each may do with the brain.${cut.length ? " A machine Podium refuses stays listed." : ""}`,panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your reporters</caption><colgroup><col data-w="18"><col data-w="10"><col data-w="10"><col data-w="10"><col data-w="18"><col data-w="9"><col data-w="9"><col data-w="12"><col data-px="116"></colgroup>
     <thead><tr>${["Machine", "State", "System", "Messaging", "Brain", "Reporter version", "Last report", "Admin may respond"].map((h) => `<th scope="col">${h}</th>`).join("")}<th scope="col"><span class="vh">Memories</span></th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${note("Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each.")}${pg.html}`), "pm-mine-h");
+    ${note("Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each." + (cut.length ? ` ${cut.join(", ")} is cut off, so nothing an Admin sends can reach it and the switch cannot be turned on.` : ""))}${pg.html}`), "pm-mine-h");
 }
 // Said once, while no machine uses the brain.
 function offIntro() {
@@ -739,6 +783,7 @@ const setRow = (name, text, control, reason = "") => `<div class="srow"><div cla
 // What a session there has to know first: why it cannot use the brain, or why what it uses is not live.
 function alerts(r) {
   const e = effective(r), mem = e === "memory";
+  if (r.refused) return warnbar(`<b>Podium refuses this reporter.</b> Nothing accepted since ${CUT_LAST}. It signs in with a token over plain HTTP, refused from 1.8, so this machine shows no sessions, sends no messages and cannot use the brain.`);
   if (tooOld(r)) return warnbar(`<b>This machine's reporter, ${r.version}, is older than the brain.</b> It needs 1.8 or later; everything else it does keeps working. ${updateHow(r)}`);
   if (adminOff()) return warnbar("<b>Your Admin has turned the brain off.</b> Nothing is deleted, and your choices are kept.");
   if (r.option === "off") return warnbar(`<b>This machine has not allowed the brain.</b> Only the machine can allow it: a browser cannot. ${optionHow(r, "sync or memory")}`);
@@ -768,8 +813,13 @@ function settingsTab(r) {
   const todo = [folders && r.own !== "off" ? "Turn the harness's own memory off on the machine." : "", r.imported ? "" : "Bring its memory files in once, if you want them."].filter(Boolean);
   const next = effective(r) === "memory" && todo.length && !S.rm.ask
     ? `<div class="callout mm-ask">${warnIcon()}<h3>Left to do for memory mode</h3><p>${todo.join(" ")}</p><p class="row2">${btn("Open Harness memory", "rm-tab", "", { "data-v": "own" })}</p></div>` : "";
-  return `<div class="pm-defs">
-      ${setRow("Brain", brainText, seg(`Brain on ${r.id}`, BRAIN, r.brain, "set-brain", r.id, ao || no))}${askBox("brain")}
+  // A cut off machine: what connects it again comes before the switches, which wait for it.
+  const reconnect = r.refused ? `<div class="callout mm-ask">${warnIcon()}<h3>To connect this machine again</h3><ol>
+      <li><b>Update podium-reporter there.</b> ${updateHow(r)}</li>
+      <li><b>Install a reporter config.</b> Save the file in <span class="mono">~/.podium/</span> on that machine and make it readable by you only (<span class="mono">chmod 600</span>). Copy the file your other machines use, or ask an Admin for a new one. Admin &gt; People &gt; Reissue config stops the old file on every machine that has it, so each then needs the new one.</li>
+      <li><b>Start a new Claude Code session there.</b> A session already running does not pick the file up. podium-reporter needs Node.js on the machine's PATH.</li></ol></div>` : "";
+  return `${reconnect}<div class="pm-defs">
+      ${setRow("Brain",brainText, seg(`Brain on ${r.id}`, BRAIN, r.brain, "set-brain", r.id, ao || no))}${askBox("brain")}
       ${setRow("Mode", modeText, seg(`Mode on ${r.id}`, modeOpts, off ? "" : r.mode, "set-mode", r.id, ao || no || off), ao || no ? "" : off ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "")}${askBox("mode")}
       ${setRow("Sync its memory folders", dirText, seg(`Sync its memory folders, on ${r.id}`, dirOpts, dir, "set-sync", r.id, ao || no || off || mem), ao || no || off ? "" : mem ? "Memory mode does not sync." : !folders ? "OpenCode has no memory folder." : "")}${askBox("sync")}
     </div>${next}
@@ -789,6 +839,15 @@ function statusLine(r) {
 const nothing = (text) => `<p class="mm-what">${text}</p>`;
 function statusTab(r) {
   const e = effective(r), mem = e === "memory";
+  // No status line sample here: what an old reporter's status line says when refused is its own, and is not quoted.
+  if (r.refused) return kv([
+    ["Connection", `${badge("bad", "Cut off")} <span class="hint">Podium refuses what it sends.</span>`],
+    ["Last report", `${CUT_LAST}, before this server was updated to 1.8. Reporter ${r.version}.`],
+    ["Sign-in", "A token over plain HTTP, refused from 1.8. It needs a reporter config."],
+    ["Sessions", "Not shown on the wall. Podium only watches, so they are not stopped."],
+    ["Messaging", "Nothing is sent or received. Your links and rights are kept."],
+    ["Brain", "It never had the brain, so it holds no offline copy and nothing waits to be sent."],
+  ]);
   if (e === "off") return nothing(tooOld(r) ? "There is no brain status until this reporter is updated." : "The brain is off on this machine, so there is no connection or offline copy to show.");
   let rows;
   if (r.contact === "live" && S.state !== "index") rows = [["Connection", `${badge("ok", "Live")} <span class="hint">Last report ${r.seen} ago.</span>`], mem ? ["Offline copy", "Kept on this machine, refreshed Nov 26, 2:59 PM UTC. Used only if Podium cannot be reached. It expires after 3 days without contact."] : ["Offline", "Sync mode keeps no copy. A sync missed now happens when the next session starts."]];
@@ -814,7 +873,8 @@ function seenCell(r, h) {
   return `${badge("serious", "Still on")}${why("The reporter holds it back as a backup. If that fails, it stays on.")}`;
 }
 function ownTab(r) {
-  if (effective(r) !== "memory") return nothing("Only memory mode replaces the harness's own memory, and sessions on this machine do not use it.");
+  if (r.refused) return nothing("This machine has never used memory mode, so its harness keeps its own memory. No import can be asked for while Podium refuses its reporter.");
+  if(effective(r) !== "memory") return nothing("Only memory mode replaces the harness's own memory, and sessions on this machine do not use it.");
   const rows = [];
   if (r.harnesses.includes("claude")) {
     rows.push(["Claude Code, terminal", `Set <span class="mono">autoMemoryEnabled</span> to <span class="mono">false</span> in its <span class="mono">settings.json</span>, or set <span class="mono">CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</span>.`, seenCell(r, "claude")]);
@@ -865,7 +925,8 @@ const askRow = (slot, span) => (S.rm.ask?.slot === slot ? `<tr class="confirmrow
 // ---------- the Folders tab: this machine's memory folders (spec 13.5) ----------
 // Why no folder syncs here, in one sentence, or "" when they do.
 function noSync(r) {
-  if (tooOld(r)) return "No folder syncs until this reporter is updated.";
+  if (r.refused) return "Nothing syncs: Podium refuses this reporter, and it has never had the brain.";
+  if(tooOld(r)) return "No folder syncs until this reporter is updated.";
   if (!r.harnesses.includes("claude")) return "OpenCode has no memory folder, so there is nothing to sync on this machine.";
   if (adminOff()) return "No folder syncs while the brain is turned off for this server.";
   if (r.option === "off") return "No folder syncs until this machine allows the brain.";
@@ -895,7 +956,8 @@ function foldersTab(r) {
 
 // ---------- the No git remote tab (spec 13.3 and 13.8, "directory rules") ----------
 function dirsTab(r) {
-  if (adminOff()) return nothing("No directory's project is used while the brain is turned off for this server.");
+  if (r.refused) return nothing("No directory is listed: this machine has never had the brain, and Podium refuses its reporter.");
+  if(adminOff()) return nothing("No directory's project is used while the brain is turned off for this server.");
   if (tooOld(r)) return nothing("No directory needs a project until this reporter is updated.");
   if (effective(r) === "off") return nothing(r.option === "off" ?"No directory needs a project until this machine allows the brain." : "Brain is off on this machine, so no directory needs a project.");
   const all = sorted("rule", D().rules.filter((x) => x.m === r.id)), pg = pager("rule", all.length, "Pages of directories");
@@ -919,7 +981,7 @@ function maintTab(r) {
   const rows = mine.slice(pg.from, pg.to).map((m) => `<div class="srow"><div class="setname"><b>${esc(m.project)}</b></div>${sw(!!D().agent[`${r.id}:${m.project}`], `Agent may act as maintainer of ${m.project} on ${r.id}`, "maint", { "data-id": m.project, disabled: ro })}</div>${askBox(`maint:${m.project}`)}`).join("");
   return `<h3 class="mm-h3 mm-pad0">Agent may act as maintainer</h3>
     <p class="mm-what mm-gap0">Off by default. Where on, agents on this machine change that project's memories at once and decide other people's requests, never one from your own sessions. Each act is logged with the agent and you.</p>
-    ${ro ? `<p class="mm-warnline">${I("warn")}${tooOld(r) ? "Needs reporter 1.8 or later." : adminOff() ? "Your Admin has turned the brain off." : "Needs Brain: Read and write on this machine."} What you chose here is kept.</p>` : ""}
+    ${ro ? `<p class="mm-warnline">${I("warn")}${r.refused ? "Needs reporter 1.8 or later and a reporter config." :tooOld(r) ? "Needs reporter 1.8 or later." :adminOff() ? "Your Admin has turned the brain off." : "Needs Brain: Read and write on this machine."} What you chose here is kept.</p>` : ""}
     <div class="pm-defs">${rows}</div>${pg.html}${others.length ? `<p class="hint">You are not a maintainer of ${others.map((m) => esc(m.project)).join(", ")}, so there is nothing to allow there.</p>` : ""}`;
 }
 
@@ -938,7 +1000,7 @@ function memModal() {
     <div class="mh"><div class="ttl"><h2 id="dlg-t">Memories on ${esc(r.id)}</h2><div class="sub2" id="dlg-s">${r.os}, ${r.harnesses.map((h) => HNAME[h]).join(" and ")}</div></div><button type="button" class="x" data-act="dlg-close" aria-label="Close (Esc)">✕</button></div>
     <div class="tabs" role="tablist" aria-label="Memories on ${esc(r.id)}">${tabs.map(([v, t, ct]) => `<button type="button" role="tab" id="rm-tab-${v}" aria-selected="${v === k}" aria-controls="rm-panel" tabindex="${v === k ? 0 : -1}" data-act="rm-tab" data-v="${v}">${t}${ct ? `<span class="ct">${ct}</span>` : ""}</button>`).join("")}</div>
     <div class="sbody" id="rm-panel" role="tabpanel" aria-labelledby="rm-tab-${k}">${alerts(r)}${body}</div>
-    <div class="sfoot"><span class="grow">${esc(S.rm.msg || "Changes save as you make them and take effect at the next session.")}</span>${btn("Close", "dlg-close")}</div></div>`;
+    <div class="sfoot"><span class="grow">${esc(S.rm.msg || (r.refused ? "Nothing here can be changed until this machine connects again." : "Changes save as you make them and take effect at the next session."))}</span>${btn("Close", "dlg-close")}</div></div>`;
 }
 function openMemories(id, tab = "set") {
   if (!rep(id)) return;
@@ -975,8 +1037,9 @@ function answer(yes) {
 }
 
 function restOfPage() {
+  const cut = D().reporters.filter((r) => r.refused).map((r) => `${esc(r.id)} is cut off, so nothing is sent or received on its links.`).join(" ");
   return section("Defaults", "What applies to all your reporters, and the limits on your links. The Admin sets the most each limit can be on this server, and yours can only be lower.", panel(note("Unchanged by the brain. The page's messaging settings follow here as they are today.")), "pm-def-h")
-    + section("Who can message whom", "Messages go from orchestrator to orchestrator, never to an agent they launched. An orchestrator receives one when its turn has ended.", panel(note("Unchanged by the brain. The Grid and Board follow here as they are today.")), "pm-rights-h");
+    + section("Who can message whom", "Messages go from orchestrator to orchestrator, never to an agent they launched. An orchestrator receives one when its turn has ended.", panel(note(`Unchanged by the brain. The Grid and Board follow here as they are today.${cut ? " " + cut : ""}`)), "pm-rights-h");
 }
 
 // ---------- the page ----------
@@ -993,6 +1056,8 @@ function render() {
   $("#page").innerHTML = page();
   sizeTables($("#page"));
   box.scrollTop = at;
+  // A refused reporter is not a live one, so the top bar's pill does not count it.
+  $('[data-testid="connection-pill"]').lastChild.textContent = `${D().reporters.some((r) => r.refused) ? 3 : 4} reporters live`;
   for (const [id, v] of [["#d-theme", document.documentElement.dataset.theme], ["#d-width", $("#stage iframe") ? "narrow" : "full"], ["#d-state", S.state], ["#d-win", ($("#stage iframe") ? WIN : !!S.rm) ? "open" : "closed"]])
     $$(id + " button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v));
 }

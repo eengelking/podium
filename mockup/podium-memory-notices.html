@@ -15,8 +15,13 @@
    not My memories, My reporters or Admin > Memories. Its guide is mockup/podium-my-memories.html. Views, chosen in the demo bar:
      1. Memory tab: the Memory tab of the Activity window (ActivityFeed.tsx, Respond.tsx, ActivityTabs.tsx).
      2. Brain status: live or offline copy, on the wall card, the orchestrator's page and the reporter's status line.
-     3. Access changes: every change that gives or takes access to a project.
-     4. Join and leave: the alert for an Admin who joins, reads and leaves within 24 hours.
+     3. Access changes: every change that gives or takes access to a project, as the maintainers (with none, the members and
+        the other Admins) see it, and as the person whose access changed sees it, worded to them ("you"). That is a person
+        added to or removed from a group, appointed or removed as a maintainer, created in a group, and each person in a group
+        a project is assigned to or removed from. A person who is also a maintainer is told once, by the line worded to them.
+        The Admin who made the change is not told it.
+     4. Join and leave: the alert for an Admin who joins, reads and leaves within 24 hours. It has no X for anyone. It leaves
+        the page 30 days after it was raised, and that is not a setting. The permanent record line stays ("30 days later").
      5. New credential: Rotate token, Issue new token, Reissue config, the marked first use, the history, the refused certificate.
      6. Admin reads: a person's memories, a project's memories read by a non-member Admin, a session shown project memory.
    Under each console view is what podium-reporter shows in the person's terminal. It is never sent to the model.
@@ -55,10 +60,14 @@
    - The Memory tab pages at 25, 50 or 100 and lists the newest first; spec 13.8 says 12 at a time and the feed is newest last.
    - A live session shows no chip: only a memory state that is not live does.
    - A record line's X hides it in that browser only, so a session holding a new credential cannot clear it elsewhere.
-   - The affected person is not told of an access change here (spec 13.13 names only maintainers, then members and Admins).
+   - Decided, and not yet in the spec: the person whose access changed is told (13.13 names maintainers, then members and
+     Admins), and the alert leaves the page after 30 days (13.13 says only that the Admin cannot dismiss it).
+   - Someone removed from one group may keep access through another. The line to them here says they lost it; what it says
+     when they keep it is not drawn.
+   - A deleted person is not told: they have no console and no reporter left.
    - Deleting a person or a group also takes access; the spec's list does not name them.
    - The Admin an alert is about sees nothing of it.
-   - The alert has no X for anyone, so when does it leave the wall? Spec 13.13 says only that the Admin cannot dismiss it.
+   - The record line left after the alert is the app's quiet line, whose X hides it in this browser only; the record stays.
    - The alert reads "Dana (an Admin)", as the app words it; spec 13.13 quotes "Dana, an Admin,".
    - An old certificate's offline copy: the spec does not say what happens to it.
    - Whether a search made in the offline copy is later listed in the Memory tab: the spec does not say.
@@ -341,21 +350,30 @@ function brainBench() {
 }
 
 // ======================================================================== 3. Access changes
-// [id, title, sentence for the others, what the person reads]
+// [id, title, sentence for the others, what the person whose access changed reads ("" when there is nobody to tell)]
 const CH = [
-  ["add", "Added to a group", "Dana (an Admin) added Sam to the Platform group. Sam can now read {p}’s memories."],
-  ["remove", "Removed from a group", "Dana (an Admin) removed Sam from the Platform group. Sam can no longer read {p}’s memories."],
-  ["assign", "Project assigned", "Dana (an Admin) assigned {p} to the Storefront group. Its 4 people can now read {p}’s memories."],
-  ["unassign", "Project removed", "Dana (an Admin) removed {p} from the Storefront group. 4 people can no longer read {p}’s memories."],
-  ["appoint", "Maintainer appointed", "Dana (an Admin) appointed Sam a maintainer of {p}. Sam can now change its memories and decide requests."],
-  ["unappoint", "Maintainer removed", "Dana (an Admin) removed Sam as a maintainer of {p}. Sam can still read its memories and send requests."],
-  ["self", "Admin added themselves", "Dana (an Admin) added themselves to the Platform group. Dana can now read {p}’s memories and is a maintainer of it."],
-  ["create", "New person in a group", "Dana (an Admin) created the person Jo in the Platform group. Jo can now read {p}’s memories."],
-  ["person", "Person deleted (proposed)", "Dana (an Admin) deleted the person Sam, who could read {p}’s memories."],
-  ["group", "Group deleted (proposed)", "Dana (an Admin) deleted the Storefront group. 4 people can no longer read {p}’s memories."],
+  ["add", "Added to a group", "Dana (an Admin) added Sam to the Platform group. Sam can now read {p}’s memories.", "Dana (an Admin) added you to the Platform group. You can now read {p}’s memories."],
+  ["remove", "Removed from a group", "Dana (an Admin) removed Sam from the Platform group. Sam can no longer read {p}’s memories.", "Dana (an Admin) removed you from the Platform group. You can no longer read {p}’s memories."],
+  ["assign", "Project assigned", "Dana (an Admin) assigned {p} to the Storefront group. Its 4 people can now read {p}’s memories.", "Dana (an Admin) assigned {p} to the Storefront group, which you are in. You can now read its memories."],
+  ["unassign", "Project removed", "Dana (an Admin) removed {p} from the Storefront group. 4 people can no longer read {p}’s memories.", "Dana (an Admin) removed {p} from the Storefront group, which you are in. You can no longer read its memories."],
+  ["appoint", "Maintainer appointed", "Dana (an Admin) appointed Sam a maintainer of {p}. Sam can now change its memories and decide requests.", "Dana (an Admin) appointed you a maintainer of {p}. You can now change its memories and decide requests."],
+  ["unappoint", "Maintainer removed", "Dana (an Admin) removed Sam as a maintainer of {p}. Sam can still read its memories and send requests.", "Dana (an Admin) removed you as a maintainer of {p}. You can still read its memories and send requests."],
+  ["self", "Admin added themselves", "Dana (an Admin) added themselves to the Platform group. Dana can now read {p}’s memories and is a maintainer of it.", ""],
+  ["create", "New person in a group", "Dana (an Admin) created the person Jo in the Platform group. Jo can now read {p}’s memories.", "Dana (an Admin) created you in the Platform group. You can now read {p}’s memories."],
+  ["person", "Person deleted (proposed)", "Dana (an Admin) deleted the person Sam, who could read {p}’s memories.", ""],
+  ["group", "Group deleted (proposed)", "Dana (an Admin) deleted the Storefront group. 4 people can no longer read {p}’s memories.", "Dana (an Admin) deleted the Storefront group, which you were in. You can no longer read {p}’s memories."],
 ];
+// The person whose access changed is Sam, or Jo for a person just created.
+const ownProject = () => (long() ? LONGPROJ : "podium");
+function ownLines() {
+  const p = ownProject(), times = ["2:02 PM", "1:40 PM", "11:15 AM", "9:30 AM"];
+  const all = CH.filter((c) => c[3]).map((c, i) => ({ key: "own-" + c[0], kind: "line", icon: "people", text: `${c[3].replaceAll("{p}", p)} Nov ${26 - Math.floor(i / 4)} at ${times[i % 4]}.` }));
+  // A person is not created twice, so Lots leaves that line out.
+  return S.state === "lots" ? all.filter((l) => l.key !== "own-create") : all.filter((l) => l.key === "own-" + S.kase);
+}
 function changeLines() {
   if (S.state === "empty") return [];
+  if (S.who === "person") return ownLines();
   const nomaint = S.who !== "maint";
   const p = proj(nomaint ? "recipe-box" : "podium");
   const tail = nomaint ? ` ${p} has no maintainer, so ${S.who === "member" ? "its members" : "its members and the other Admins"} are told.` : "";
@@ -365,8 +383,12 @@ function changeLines() {
   return S.state === "lots" ? list : [list[CH.findIndex((c) => c[0] === S.kase)]];
 }
 function changeBench() {
+  if (S.who === "person") {
+    const none = S.kase === "self" ? "Dana made this change, so Dana is not told it." : S.kase === "person" ? "A deleted person has no console and no reporter left to tell." : "";
+    return `<h2>In the terminal of the person whose access changed</h2><p>${NEVER}${OFFLINE_LATER} For a project assigned to or removed from a group, each person in the group gets it. A person who is also a maintainer of the project gets only this one.</p>${none ? `<p>${none}</p>` : ""}${CH.filter((c) => c[3]).map((c) => term(c[1], c[3].replaceAll("{p}", ownProject()))).join("")}`;
+  }
   const p = proj(S.who !== "maint" ? "recipe-box" : "podium");
-  return `<h2>In the terminal of each person who is told</h2><p>${NEVER}${OFFLINE_LATER}</p>${CH.map((c) => term(c[1], c[2].replaceAll("{p}", p))).join("")}`;
+  return `<h2>In the terminal of each maintainer, member or Admin who is told</h2><p>${NEVER}${OFFLINE_LATER} The person whose access changed is told too, worded to them: choose The person above. Someone who is both gets that one only.</p>${CH.map((c) => term(c[1], c[2].replaceAll("{p}", p))).join("")}`;
 }
 
 // ======================================================================== 4. Join, read and leave
@@ -389,13 +411,16 @@ function alertLines() {
   }[S.kase];
   const change = { key: "al-c", kind: "line", icon: "people", text: `Dana (an Admin) ${undo}. Nov 26 at 2:13 PM.` };
   const change2 = { key: "al-c2", kind: "line", icon: "people", text: `Dana (an Admin) ${did}. Nov 26 at 2:02 PM.` };
+  // 30 days on, the alert has left the page. Its record line stays, as quiet as any other.
+  if (S.state === "later") return [{ key: "al-rec-" + S.kase, kind: "line", icon: "eye", head: "", text: `${alertText()} Nov 26 at 2:13 PM.` }, change, change2];
   const more = S.state === "lots" ? [{ ...one, key: "al-2", head: one.head.replace("11 minutes", "3 hours").replace("4 memories", "17 memories") }, { ...one, key: "al-3", head: one.head.replace("11 minutes", "22 hours").replace("4 memories", "1 memory") }] : [];
   return [one, ...more, change, change2];
 }
 function alertBench() {
-  const t = S.who === "dana" ? "" : term("To the maintainers and the other Admins", alertText());
-  const d = S.who === "dana" ? `<p>Dana's terminal shows nothing about the alert. The alert has no X, so nobody can close it.</p>` : "";
-  return `<h2>In the terminal</h2><p>${NEVER}${OFFLINE_LATER} The alert is raised when access is given and given up again within 24 hours with at least one read between. The 24 hours is not a setting.</p>${t}${d}`;
+  const t = S.who === "dana" ? "" : term("To the maintainers and the other Admins, when it is raised", alertText());
+  const d = S.who === "dana" ? `<p>Dana's terminal shows nothing about the alert.</p>` : "";
+  const later = S.state === "later" && S.who !== "dana" ? "<p>Shown here: after Dec 26. The red alert has left the page and its record line is left. Nothing new reaches the terminal.</p>" : "";
+  return `<h2>In the terminal</h2><p>${NEVER}${OFFLINE_LATER} The alert is raised when access is given and given up again within 24 hours with at least one read between. It has no X, so nobody can close it. It leaves the page 30 days after it was raised, and the permanent record line stays. Neither the 24 hours nor the 30 days is a setting.</p>${later}${t}${d}`;
 }
 
 // ======================================================================== 5. Replaced credentials
@@ -504,14 +529,14 @@ function readBench() {
 const VIEWS = {
   tab: { label: "Memory tab", who: [["owner", "Owner"], ["other", "Another person"], ["admin", "Admin"]], cases: [["three", "Third tab"], ["two", "Two tabs"]], caseLabel: "Tabs", states: ["normal", "lots", "empty", "long", "index"] },
   brain: { label: "Brain status", who: [["owner", "Priya"]], cases: Object.entries(BRAIN).map(([k, v]) => [k, v[0]]), start: "copy", states: ["normal", "lots", "empty", "long", "index"] },
-  access: { label: "Access changes", who: [["maint", "Maintainer"], ["member", "Member, no maintainer"], ["admin2", "Other Admin, no maintainer"]], cases: CH.map((c) => [c[0], c[1]]), states: ["normal", "lots", "empty", "long"] },
-  alert: { label: "Join and leave alert", who: [["maint", "Maintainer"], ["admin2", "Other Admin"], ["dana", "Dana, the Admin"]], cases: Object.entries(ALERT).map(([k, v]) => [k, v[0]]), states: ["normal", "lots", "empty", "long"] },
+  access: { label: "Access changes", who: [["maint", "Maintainer"], ["member", "Member, no maintainer"], ["admin2", "Other Admin, no maintainer"], ["person", "The person"]], cases: CH.map((c) => [c[0], c[1]]), states: ["normal", "lots", "empty", "long"] },
+  alert: { label: "Join and leave alert", who: [["maint", "Maintainer"], ["admin2", "Other Admin"], ["dana", "Dana, the Admin"]], cases: Object.entries(ALERT).map(([k, v]) => [k, v[0]]), states: ["normal", "lots", "empty", "long", "later"] },
   cred: { label: "New credential", who: [["person", "Sam, the person"], ["maint", "Maintainer"], ["actor", "Dana, asking"]], cases: Object.entries(CRED).map(([k, v]) => [k, v.label]), states: ["normal", "lots", "empty"] },
   rmine: { label: "Read: a person’s memory", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["one", "One memory"], ["list", "List"], ["del", "Delete"], ["purge", "Purge"]], states: ["normal", "lots", "empty", "long"] },
   rproj: { label: "Read: project memory", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["one", "One memory"], ["list", "List"], ["log", "Log"], ["del", "Delete"], ["purge", "Purge"], ["nomaint", "No maintainer"]], states: ["normal", "lots", "empty", "long"] },
   rsess: { label: "Read: session", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["conv", "Conversation"], ["rec", "Recording"], ["ans", "Answers"]], states: ["normal", "lots", "empty", "long"] },
 };
-const STATES = { normal: "Example data", lots: "Lots of items", empty: "Empty", long: "Long text", index: "Re-indexing" };
+const STATES = { normal: "Example data", lots: "Lots of items", empty: "Empty", long: "Long text", index: "Re-indexing", later: "30 days later" };
 function viewerName() {
   if (S.view === "tab") return WHO[S.who];
   if (S.view === "brain") return "Priya";
@@ -519,6 +544,7 @@ function viewerName() {
   if (S.view === "rmine") return "Sam";
   if (S.view === "rproj") return S.kase === "nomaint" ? "Sam" : "Ed";
   if (S.view === "rsess") return "Ed";
+  if (S.view === "access" && S.who === "person") return S.kase === "create" && S.state !== "lots" ? "Jo" : "Sam";
   return { maint: "Ed", member: "Ed", admin2: "Priya", dana: "Dana" }[S.who];
 }
 const BANNER = {
