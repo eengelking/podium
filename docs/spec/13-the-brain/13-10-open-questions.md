@@ -48,8 +48,8 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
 
 ## 13.10 What must be proved first
 
-- **What the live harness test (#1386) has left to run:** the Claude desktop app, VS Code, teammates, `/fork` and `/branch`, and a
-  Claude Code backend inside OpenCode. The rest, the file questions included, is recorded in
+- **What the live harness test (#1386) did not run:** parts of the Claude desktop app, teammates in split panes, and a Claude
+  Code backend inside OpenCode (#1431). VS Code is not checked. The rest, the file questions included, is recorded in
   [13.5](13-05-sync-with-local-memory-files.md).
 - The certificate helper on every surface (#685), since the brain is reached only through it.
 - The extension of the Admin read registry check ([13.9](13-09-storage-limits-and-retention.md)).

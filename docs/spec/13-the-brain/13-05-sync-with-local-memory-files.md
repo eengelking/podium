@@ -22,11 +22,13 @@ written or deleted ([13.3](13-03-who-can-read-and-write.md)).
 
 The engine each harness gives a reporter decides what this page and [13.12](13-12-memory-mode.md) can promise. This is what a
 spike found (#1386, 2026-11-30, macOS), and "by the means the spike found" below refers to it. The versions were Claude Code
-2.1.332 (terminal, `-p`, and the Agent SDK 0.3.332) and OpenCode 2.2.5.
+2.1.332 (terminal, `-p`, and the Agent SDK 0.3.332), the engine of the Claude desktop app (2.1.309) and OpenCode 2.2.5. VS Code
+was not checked and will not be: what runs in the terminal is what counts (the maintainer, 2026-11-30).
 
 **How it was checked.** The real harness ran a throwaway plugin against a stand-in model on the same machine that records each
-request, so "the model receives" means the text was in the request. No real model ran, so nothing here says how a model treats
-the text. **Verified** means seen in a live session. **Not testable** means this setup could not provoke it.
+request, so "the model receives" means the text was in the request. No real model ran there, so nothing here says how a model
+treats the text. The desktop app is the exception: it ran a real model, and what reached it rests on the model's own account of
+what it saw and on the plugin's log of the hooks that ran. **Verified** means seen in a live session. **Not testable** means this setup could not provoke it.
 **Not run** means it still needs doing.
 
 ### 13.5 Files
@@ -53,16 +55,21 @@ Not checked on Windows.
 | `/compact`, automatic compaction, `/clear` | Verified. The section and the block are built again, and earlier per-prompt attachments are gone |
 | Resume (new process or the same one) and fork | Verified. **The old section and block are kept** until the next compaction or `/clear`, even though the hooks run again |
 | Subagents | Verified. A subagent gets the plugin's block and `MEMORY.md`, not the replaced section and no per-prompt attachment, and no `prompt.submit` runs for its task. The documentation says a subagent does not load the main session's auto memory, which is not what 2.1.332 did |
-| Teammates, `/fork` and `/branch` | Not run |
+| `/branch` and `/fork` | Verified. Both report `source: fork` and keep the old section and block. `/fork` starts a background session |
+| Teammates (experimental, in process) | Verified. A teammate gets the replaced section, the block and `MEMORY.md`, which a subagent does not all get, and no per-prompt attachment; no `prompt.submit` runs for its task. Teammates in split panes were not run |
 | Attach text to a prompt | Verified. `prompt.submit` adds it beside the prompt, and the engine's types say that past 100,000 characters the model gets only the head and a path |
-| Token and prompt-cache cost | Verified that an attachment only appends: earlier messages were unchanged on the next turn. Not measured: token counts, which grow with each attachment until a compaction |
+| Token and prompt-cache cost | Verified that an attachment only appends: earlier messages were unchanged on the next turn, so the cached prefix holds. The engine wraps each in about 80 characters. Estimated, not measured: five summaries of 200 characters are about 300 tokens, and every attachment stays in the history until a compaction |
 | Time limit of a hook | Verified. A hook has 10 seconds of its own time and is then skipped without a word to the person. Time inside an engine call does not count, and a fetch has its own 30 seconds, so a hung server held the prompt for 30 seconds. With a 2 second deadline of the plugin's own the prompt went on at 2 seconds, but a `-p` process did not exit until the fetch ended |
 | Server refused or `503` | Verified. Both answer at once and the prompt goes on |
 | Is native memory off | Verified. With `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` or `autoMemoryEnabled: false` the `memory` section's text is null and `MEMORY.md` is not loaded. In the Agent SDK's default prompt there is no section either way, so this cannot be used there |
 | Suppress native memory | Verified. Replacing the section and dropping the instruction files of kind `memory` kept `MEMORY.md` from the main session and a subagent |
 | Sync's files with native memory off | Verified: **they are not loaded**. In `sync` mode a person with auto memory off gets nothing from the files |
 | The harness's own recall and background memory work | Not testable: no such request was seen with a stand-in model, with memory on or off, and the documentation describes none |
-| Desktop app and VS Code | Not run |
+| Desktop app: start | Verified. The replaced section, the block and a per-prompt attachment reached the model beside `MEMORY.md`, and the plugin could run `node` |
+| Desktop app: `/compact` | Verified. The section and the block are built again. A compaction summary can still quote what was loaded before it |
+| Desktop app: quit and reopen | Verified. Quitting runs `session.end` with the 1.5 second budget. Reopening reports `source: resume` and **the old section and block are kept** |
+| Desktop app: is a person there | Verified. The app runs Claude Code in its streaming headless mode, so `session.start` says `isInteractive: false` with no surface. The prompt's origin is `composer`. The reporter already settles this: a client in `$.session.surfaces()`, read after the start, is a person (#408), and the brain uses the same rule |
+| Desktop app: `/clear`, subagents, native memory off, a server that drops | Not run |
 
 ### 13.5 What reaches the model, on OpenCode
 
@@ -76,6 +83,7 @@ Not checked on Windows.
 | `/new` and fork | Verified. A new session, with nothing of the plugin's own carried by an entry unless it is put again |
 | Subagents | Verified. A child session has a `parentID`, gets `AGENTS.md` and what the context hook adds, and **its task prompt runs the `prompt` hook**, so the reporter must tell a child apart to leave it unsearched. The `session.created` event can arrive after that hook |
 | Time limit of a hook | Verified that none was seen: a 45 second wait in the `prompt` hook held the request for 45 seconds, so the plugin needs its own deadline |
+| Server drops, restarts or answers `503` | Not run by itself. The call is the plugin's own `fetch` with no engine limit around it, so what holds the prompt is whatever the plugin waits for |
 | A memory of its own | Verified for 2.2.5: none |
 | A Claude Code backend inside OpenCode | Not run |
 
