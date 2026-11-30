@@ -79,11 +79,11 @@ Not checked on Windows.
 | `context` hook | Verified. It runs before every request of the agent loop, child sessions included, and can add a system part or a message. Nothing it adds is stored, so it holds across resume, fork and compaction, and the text must stay the same from request to request or the provider cache is lost. It is not run for the compaction request |
 | Changing the prompt in the `prompt` hook | Verified. The change **is stored as the person's own message and shown to them**, and it reaches the title request too |
 | A synthetic message (`session.synthetic` with `resume: false`) | Verified. It reaches the model before the prompt, is stored, and was not shown in the TUI |
-| Compaction | Verified with `/compact`: the messages become a summary, the instruction entry stays and the context hook adds again. Automatic compaction was started but not completed against the stand-in |
+| Compaction | Verified with `/compact` and automatic: the messages become a summary, the instruction entry stays and the context hook adds again |
 | `/new` and fork | Verified. A new session, with nothing of the plugin's own carried by an entry unless it is put again |
 | Subagents | Verified. A child session has a `parentID`, gets `AGENTS.md` and what the context hook adds, and **its task prompt runs the `prompt` hook**, so the reporter must tell a child apart to leave it unsearched. The `session.created` event can arrive after that hook |
 | Time limit of a hook | Verified that none was seen: a 45 second wait in the `prompt` hook held the request for 45 seconds, so the plugin needs its own deadline |
-| Server drops, restarts or answers `503` | Not run by itself. The call is the plugin's own `fetch` with no engine limit around it, so what holds the prompt is whatever the plugin waits for |
+| Server refused or `503` | Verified. Both answer at once from the plugin's own `fetch` and the prompt goes on. A hung server holds it as the time limit above does |
 | A memory of its own | Verified for 2.2.5: none |
 | A Claude Code backend inside OpenCode | Not run |
 
