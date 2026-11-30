@@ -90,6 +90,8 @@ The reporter sends the tool call with its credential and the session's id. The s
 **The brain's tools, sync protocol, `memory` mode, per-prompt search and outbox support three versions, counted by major and minor, never by patch.** The server accepts a
 reporter from its own minor release line and the two released before it, and nothing else. The order comes from a list of
 releases that ships in the server, not from arithmetic on the numbers, because a major release does not follow a fixed minor.
+**The window never reaches below 1.8**, the first release with the brain: a 1.7 reporter has no brain code, so a 1.8 server
+accepts only 1.8 ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
 A reporter outside the window is refused for brain calls and sync. An older one is told which reporter to update, and a newer
 one is told to upgrade the server. A development or nightly build counts as the release it precedes. This is the one exception
 to [6.8](../06-reporter-protocol/06-08-version-compatibility.md)'s rule that a mismatch only warns. The rest of the reporter keeps that range.

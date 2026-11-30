@@ -103,7 +103,8 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 | Offers, conflicts, import lists, mirror state, directory rules, votes and their reasons | Refused | `owner-only` |
 | A person's counts | Reads | not content |
 
-- **An Admin has no search, tag filter or sort over another person's memories.**
+- **An Admin has no search or tag filter over another person's memories,** and sorts that list only by a date or by state
+  ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
 - **An Admin who reads a session** that was shown project memory, when not a member of that project, tells its maintainers
   ([13.13](13-13-the-record.md)).
 - **With no maintainer,** notices about a project go to its members and the other Admins.

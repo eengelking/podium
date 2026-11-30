@@ -25,7 +25,7 @@ the data the build needs. The column names are not fixed until the schema lands.
 | Queries | A person's search text, time, session, project and returned ids |
 | Access changes | Each change that gives or takes access: who, whom, which project, when. Kept as the Admin log is |
 | Credential changes | Each rotation or reissue: who, whom, when, and the first use of the new credential |
-| Access alerts | A join, read and leave alert, who has seen it, and that its Admin cannot dismiss it |
+| Access alerts | A join, read and leave alert, who has seen it, and when it was raised, so that it leaves the page after 30 days |
 | Tags and references | One row per **version** and tag or reference |
 | Edges | `related` and `supersedes` between two memories |
 | Votes | One row per person and memory: the person's id (not nullable), the agent that cast it, the value, the reason and the time ([13.4](13-04-search-and-weight.md)) |
@@ -121,7 +121,7 @@ existing memory keeps working, and a new write over the limit is refused with th
 
 ## 13.9 Fixed values
 
-These are fixed by DECISIONS 82 and are not settings.
+These are fixed by DECISIONS 82 and 83 and are not settings.
 
 | Value | |
 |---|---|
@@ -131,6 +131,7 @@ These are fixed by DECISIONS 82 and are not settings.
 | Summaries attached to a prompt | at most 5 |
 | A per-prompt search gives up after | 2 seconds |
 | The join, read and leave window | 24 hours |
+| The join, read and leave alert shows for | 30 days |
 
 ## 13.9 Retention
 

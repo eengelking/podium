@@ -25,6 +25,10 @@ Turning a mode on says in plain words what it does. Turning `memory` on offers t
 Brain is one of the features that turns console sign-in on. `memory` mode says that the harness's own memory should be turned off, how, and
 whether the reporter sees that it is.
 
+These are set in a window opened from the reporter's row. A reporter from before 1.8 shows that it needs an update. One that
+still uses a token, which 1.8 refuses, shows as refused and says that it needs a reporter config
+([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
+
 ## 13.8 My memories
 
 The page opens on the person's projects and **Global**.
@@ -43,8 +47,8 @@ Visible controls come first; a right-click menu is a shortcut and never the only
 
 ## 13.8 The Memory tab
 
-The expanded Activity window has two tabs, **Activity** and **Memory**. Memory lists the searches the session's memory use made:
-the text, when, and which memories came back. **Only the session's owner can read it**; an Admin is refused. See
+The expanded Activity window gains a **Memory** tab beside **Output** and **Background**. Memory lists the searches the session's
+memory use made: the text, when, and which memories came back. **Only the session's owner can read it**; an Admin is refused. See
 [13.13](13-13-the-record.md).
 
 ## 13.8 Admin > Memories
@@ -56,7 +60,7 @@ the text, when, and which memories came back. **Only the session's owner can rea
 - **People** with counts only. Choosing a person's list or memory is a told read.
 - The log of Admin reads and deletes, and of access changes.
 
-There is no search over another person's memories and no edit of one.
+There is no search over another person's memories and no edit of one. A person's list sorts only by a date or by state.
 
 ## 13.8 Notices
 
@@ -68,7 +72,9 @@ are mocked up with the pages. While the index builds, every brain page says that
 - **A `brain` event carries nothing about a memory.** It is `{ rev, scope: 'personal' | 'project' }`, with no id, name, person or
   count ([7.6](../07-server/07-06-sse-stream.md)). A console that gets one asks the gated routes.
 - A console asks again at most once a second.
-- Lists are paged, 12 at a time, and a sort and a filter are part of the query.
+- Lists are paged as every list in the app is, 25, 50 or 100 rows with 50 the default, and a sort and a filter are part of the
+  query.
+- A picker that can reach hundreds, such as groups or people, is a search box with suggestions.
 - A page has an accessibility case, a 400 px and 1440 px check, and e2e specs with a row in `docs/e2e/COVERAGE.md`.
 
 ## 13.8 Copy

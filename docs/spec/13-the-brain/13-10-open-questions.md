@@ -31,6 +31,10 @@ On 2026-11-29 ([DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-pr
 - A session keeps the project it started in. Offers and the flag rule stay. Votes and flags are in the memory log.
 - A non-member Admin may delete and purge a project memory, with the maintainers told. Subagent task prompts are not searched.
 
+On 2026-11-30 ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)), with the console mockups: a
+person is told of changes to their own access, the join, read and leave alert shows for 30 days, an Admin sorts a person's
+memories by date or state only, and the version window starts at 1.8.
+
 ## 13.10 Assumed, and stands unless changed
 
 Filled in while writing the pages, and not yet confirmed by the maintainer:
