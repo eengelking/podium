@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in model that records what a harness sends (#1386). It lets a real harness run with no model account and no token
 // cost, and shows what the model would have received, for example after a compaction, a resume or in a subagent.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,6 +14,7 @@ Words in the newest prompt steer the reply:
   SPAWN<<prompt>>   start a subagent
   TEAM<<prompt>>    start a named teammate (Claude Code)
   BIG               report a nearly full context, to set off an automatic compaction
+The first directive wins, and ends at the last >> on its line. Claude Code's system reminders do not steer.
 Claude Code: ANTHROPIC_BASE_URL=http://127.0.0.1:<port> and any ANTHROPIC_API_KEY, with a scratch HOME.
 OpenCode: an @ai-sdk/openai-compatible provider with baseURL http://127.0.0.1:<port>/v1, with a scratch HOME.`;
 
@@ -27,33 +28,38 @@ const textOf = (m) => {
   return (m?.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 };
 
-/** The text between `NAME<<` and the next `>>`, if the prompt holds it. */
-const directive = (text, name) => {
-  const start = text.indexOf(`${name}<<`);
-  if (start < 0) return undefined;
-  const from = start + name.length + 2;
-  const end = text.indexOf(">>", from);
-  return end < 0 ? undefined : text.slice(from, end);
+// Claude Code puts CLAUDE.md, memory and hook text in the user's turn. It is recorded, but it does not steer the reply.
+const withoutReminders = (text) => text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
+
+/**
+ * The outermost directive, if the prompt holds one. It ends at the last `>>` on its first line, so that a redirect or a
+ * nested directive stays inside it, or at the first `>>` on a later line.
+ */
+const directive = (text) => {
+  const open = /(SHELL|SPAWN|TEAM)<</.exec(text);
+  if (!open) return undefined;
+  const from = open.index + open[0].length;
+  const newline = text.indexOf("\n", from);
+  const sameLine = text.slice(from, newline < 0 ? text.length : newline).lastIndexOf(">>");
+  const end = sameLine < 0 ? text.indexOf(">>", from) : from + sameLine;
+  return end < 0 ? undefined : { kind: open[1], body: text.slice(from, end) };
 };
 
 const fill = (text) => (/\bBIG\b/.test(text) ? 990_000 : 1000);
 
 /** The tool call the prompt asks for, among the tools the request offers. */
 function toolCall(text, offered) {
-  const shell = directive(text, "SHELL");
-  const spawn = directive(text, "SPAWN");
-  const team = directive(text, "TEAM");
+  const asked = directive(text);
+  if (!asked) return undefined;
   const first = (...names) => names.find((n) => offered.has(n));
-  if (shell !== undefined) {
+  if (asked.kind === "SHELL") {
     const name = first("Bash", "shell", "bash");
-    return name && { name, input: { command: shell, description: "stub" } };
+    return name && { name, input: { command: asked.body, description: "stub" } };
   }
-  const prompt = team ?? spawn;
-  if (prompt === undefined) return undefined;
   const name = first("Agent", "subagent", "task");
   if (!name) return undefined;
-  const input = { description: "stub child", prompt, subagent_type: "general-purpose", agent: "general", run_in_background: false };
-  return { name, input: team === undefined ? input : { ...input, name: "mate" } };
+  const input = { description: "stub child", prompt: asked.body, subagent_type: "general-purpose", agent: "general", run_in_background: false };
+  return { name, input: asked.kind === "TEAM" ? { ...input, name: "mate" } : input };
 }
 
 const json = (res, status, body) => {
@@ -64,7 +70,7 @@ const json = (res, status, body) => {
 function anthropic(body, n, res) {
   const last = body.messages.findLast((m) => m.role === "user");
   const answered = Array.isArray(last?.content) && last.content.some((b) => b.type === "tool_result");
-  const text = answered ? "" : textOf(last);
+  const text = answered ? "" : withoutReminders(textOf(last));
   const call = toolCall(text, new Set((body.tools ?? []).map((t) => t.name)));
   const block = call
     ? { type: "tool_use", id: `toolu_${n}`, name: call.name, input: call.input }
@@ -87,7 +93,7 @@ function anthropic(body, n, res) {
 function openai(body, n, res) {
   const last = body.messages.at(-1);
   const text = last?.role === "user" ? textOf(last) : "";
-  const call = toolCall(text, new Set((body.tools ?? []).map((t) => t.function.name)));
+  const call = toolCall(text, new Set((body.tools ?? []).map((t) => t.function?.name)));
   const reply = text.includes("structured summary") ? SUMMARY : `stub reply ${n}`;
   const message = call
     ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${n}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }] }
@@ -107,9 +113,11 @@ function openai(body, n, res) {
 /** The stub as a server that is not yet listening. */
 export function createStub(logDir) {
   mkdirSync(logDir, { recursive: true });
-  let n = 0;
+  // Number on from what is there, so that a restarted stub keeps an earlier run's requests.
+  let n = readdirSync(logDir).reduce((max, file) => Math.max(max, Number(/^req-(\d+)\.json$/.exec(file)?.[1] ?? 0)), 0);
   return createServer((req, res) => {
     let raw = "";
+    req.setEncoding("utf8"); // a character can be split between two chunks
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const path = (req.url ?? "").split("?")[0];

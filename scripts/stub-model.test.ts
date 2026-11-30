@@ -1,7 +1,7 @@
 // #1386: the stand-in model the harness probes run against.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import type { Server } from "node:http";
+import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,6 +81,50 @@ describe("the stub model", () => {
     expect((await fetch(`${base}/v1/messages`)).status).toBe(404);
     expect((await post("/v1/messages", "not json")).status).toBe(400);
     expect((await post("/v1/messages", { model: "m" })).status).toBe(400);
+  });
+
+  const claude = async (content: unknown) => (await post("/v1/messages", { model: "m", messages: [user(content)], tools: claudeTools })).json() as Promise<any>;
+
+  it("keeps a redirect and a nested directive inside the outer one", async () => {
+    expect((await claude("SHELL<<echo hi >> notes.md>>")).content[0].input.command).toBe("echo hi >> notes.md");
+    expect((await claude("SPAWN<<SHELL<<ls>>>> then stop")).content[0]).toMatchObject({ name: "Agent", input: { prompt: "SHELL<<ls>>" } });
+    expect((await claude("SHELL<<echo a\necho b>>")).content[0].input.command).toBe("echo a\necho b");
+  });
+
+  it("is not steered by what the harness injects as a system reminder", async () => {
+    const reminder = { type: "text", text: "<system-reminder>\nBIG SHELL<<from memory>>\n</system-reminder>" };
+    const reply = await claude([reminder, { type: "text", text: "plain" }]);
+    expect(reply.stop_reason).toBe("end_turn");
+    expect(reply.usage.input_tokens).toBe(1000);
+  });
+
+  it("answers a request that offers a tool with no function", async () => {
+    const res = await post("/v1/chat/completions", { model: "m", messages: [user("SHELL<<ls>>")], tools: [{ type: "custom" }, ...openTools] });
+    expect(((await res.json()) as any).choices[0].message.tool_calls[0].function.name).toBe("shell");
+  });
+
+  it("records a character that arrives in two chunks", async () => {
+    const bytes = Buffer.from(JSON.stringify({ model: "m", messages: [user("é")] }));
+    const cut = bytes.indexOf(Buffer.from("é")) + 1;
+    const req = request(`${base}/v1/messages`, { method: "POST" });
+    const done = new Promise<void>((resolve, reject) => req.on("error", reject).on("response", (res) => res.resume().on("end", resolve)));
+    server.once("request", (incoming) => incoming.once("data", () => req.end(bytes.subarray(cut))));
+    req.write(bytes.subarray(0, cut));
+    await done;
+    const newest = readdirSync(dir).sort().at(-1)!;
+    expect(JSON.parse(readFileSync(join(dir, newest), "utf8")).messages[0].content).toBe("é");
+  });
+
+  it("does not overwrite an earlier run's requests", async () => {
+    const before = readFileSync(join(dir, "req-001.json"), "utf8");
+    const again = createStub(dir) as Server;
+    await new Promise<void>((done) => again.listen(0, "127.0.0.1", done));
+    const count = readdirSync(dir).length;
+    await fetch(`http://127.0.0.1:${(again.address() as AddressInfo).port}/v1/messages`, { method: "POST", body: JSON.stringify({ model: "m", messages: [user("second run")] }) });
+    again.closeAllConnections();
+    await new Promise<void>((done) => again.close(() => done()));
+    expect(readFileSync(join(dir, "req-001.json"), "utf8")).toBe(before);
+    expect(readdirSync(dir)).toHaveLength(count + 1);
   });
 
   it("explains itself", () => {
