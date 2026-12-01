@@ -13,6 +13,7 @@ import { useRespond } from "../useRespond";
 import { nameKey, ownsSession } from "../respond";
 import { useReadingPing } from "../sessionReads";
 import { DESKTOP_OPTIONS, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD, optionVariable } from "../pluginOptions";
+import { reporterVersionLabel } from "../versionLabel";
 
 // The Activity section of the agent and orchestrator panels (#118, mockup/podium-agent-feed.html): the loop's recent
 // tool calls and the text it writes, newest at the bottom, fetched on the viewer's interval while the panel is open.
@@ -345,7 +346,7 @@ export function ActivityFeed(props: { s: SessionView; loop: string; title: strin
           <b>Recent tool calls and text appear here while {who}.</b>
           <div className="ghost">
             {old ? (
-              `The activity feed needs podium-reporter 0.13.0 or later. This session reports ${s.reporterVersion}. ${UPDATE}`
+              `The activity feed needs podium-reporter 0.13.0 or later. This session reports ${reporterVersionLabel(s)}. ${UPDATE}`
             ) : (
               <>
                 Turn on the <code>activityFeed</code> option (Send an agent’s recent activity) of podium-reporter to see them:{" "}

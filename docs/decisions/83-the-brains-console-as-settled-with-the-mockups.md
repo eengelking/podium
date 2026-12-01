@@ -58,5 +58,5 @@ sort a person's memories at all, and the version window counted releases that ha
 <!-- nav:start -->
 ---
 
-Previous: [82. A memory is a person's or the project's, the brain can be the harness's memory, and who looked is on record](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) · Up: [Decisions](README.md)
+Previous: [82. A memory is a person's or the project's, the brain can be the harness's memory, and who looked is on record](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) · Up: [Decisions](README.md) · Next: [84. A version is set when its release cycle starts](84-a-version-is-set-when-its-release-cycle-starts.md)
 <!-- nav:end -->

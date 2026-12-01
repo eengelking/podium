@@ -95,7 +95,7 @@ describe('podiumText: what /podium shows (#969)', () => {
 describe('podiumText: the console address (#969)', () => {
   it('drops every slash at the end of the address, and only those', () => {
     const facts = (serverUrl: string) => ({ serverUrl, home: '/h', tls: null, version: '1', ...sign });
-    const summary = { online: null, liveSessions: null, serverVersion: null, notices: [], sent: 0, failed: 0, rejected: 0, queued: 0, dropped: 0, lastError: null, sessions: 0, messaging: { option: false, canPrompt: false, reported: false, serverSays: false } };
+    const summary = { online: null, liveSessions: null, serverVersion: null, serverBuild: null, serverNightly: null, notices: [], sent: 0, failed: 0, rejected: 0, queued: 0, dropped: 0, lastError: null, sessions: 0, messaging: { option: false, canPrompt: false, reported: false, serverSays: false } };
     expect(podiumText(summary, facts('http://x///'))).toContain('Podium fleet console: http://x/#/');
     expect(podiumText(summary, facts('http://x/a/b'))).toContain('Podium fleet console: http://x/a/b/#/');
     expect(podiumText(summary, facts('///'))).toContain('Podium fleet console: /#/');
@@ -159,12 +159,15 @@ describe('podiumText: sign-in, messaging, context and the commands (#987)', () =
     expect(t).not.toContain('Context:');
     expect(podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: null, tokenSet: false }, signedIn: false, context: null })).toContain('Sign-in: none');
   });
-  it('says the commit of a dev build on the Versions line, and nothing for a release', () => {
+  it('says the label on the Versions line, the server\'s too, and the number alone for a release (#1394)', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();
     const facts = { serverUrl: 'http://x', home: '/h', tls: null, version: '1.4.0', ...sign };
-    expect(podiumText(base, { ...facts, build: 'a1b2c3d4-dirty' })).toContain('Versions: reporter 1.4.0 · Dev: a1b2c3d4-dirty');
+    expect(podiumText(base, { ...facts, build: 'a1b2c3d4-dirty' })).toContain('Versions: reporter 1.4.0-dev+a1b2c3d4.dirty');
+    expect(podiumText(base, { ...facts, build: 'a1b2c3d4', nightly: '20261201' })).toContain('Versions: reporter 1.4.0-nightly.20261201+a1b2c3d4');
     expect(podiumText(base, { ...facts, build: null })).toContain('Versions: reporter 1.4.0');
     expect(podiumText(base, facts)).not.toContain('Dev:');
+    const server = { ...base, serverVersion: '1.4.1', serverBuild: '9f8e7d6c', serverNightly: '20261130' };
+    expect(podiumText(server, { ...facts, build: 'a1b2c3d4' })).toContain('Versions: reporter 1.4.0-dev+a1b2c3d4, server 1.4.1-nightly.20261130+9f8e7d6c');
   });
   it('names the context that chose the reporter config file', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();

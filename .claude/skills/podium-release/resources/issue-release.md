@@ -28,7 +28,8 @@ The last issue of milestone v<X.Y>. The pre-release prep issue is done and its `
 
 ## Out of Scope
 
-- Version bumps, changelog assembly and the pre-release checks (the prep issue).
+- The version (set when the cycle started), changelog assembly and the pre-release checks (the prep issue).
+- Starting the next cycle, which is the first change of the next milestone.
 - A hotfix after the release, which is its own issue and PR.
 
 ## Validation

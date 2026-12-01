@@ -11,6 +11,7 @@ import { BlowBadge, Cost } from "./Chips";
 import { IconCheck, IconChevron, IconCopy, IconWarn, IconX } from "./Icons";
 import { NOT_REPORTED, SYSTEM_ICON } from "./PeerRights";
 import { HOOKS_NOTE, versionNote } from "./SessionCard";
+import { Label, reporterVersionLabel } from "../versionLabel";
 import { shortId } from "../../../../plugin/core/protocol";
 import { useCopy } from "./SessionId";
 
@@ -294,8 +295,7 @@ function ReporterFact({ s }: { s: SessionView }) {
       <div className="k">Reporter</div>
       <div className="v mono">
         {note && <IconWarn />}
-        {note ? note.label : s.reporterVersion}
-        {s.reporterBuild ? ` · Dev: ${s.reporterBuild}` : ""}
+        {note ? note.label : <Label text={reporterVersionLabel(s) ?? ""} />}
       </div>
     </div>
   );

@@ -63,6 +63,9 @@ export interface ReporterRef {
   /** The `peers` option as last reported; null from a reporter too old to send it. */
   peers: boolean | null;
   version: string;
+  /** The build and nightly day of the reporter (#1394), with `version` what labels it; null for a release. */
+  build?: string | null;
+  nightly?: string | null;
   /** Which reporter it is (`reporter.name`), so a version warning names it (#852). */
   reporterName: string;
 }

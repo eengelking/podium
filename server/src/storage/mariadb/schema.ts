@@ -840,6 +840,15 @@ CREATE TABLE IF NOT EXISTS group_changes (
 ) TABLE_OPTIONS;
 `),
   },
+  {
+    version: 39,
+    // The label of a development or nightly build is put together from its version, its commit and, for a nightly, its day (#1394, DECISIONS 84). A reporter row keeps the build and the day beside its version, and a session keeps the day beside its build, so a console can label what it lists. A row stored before holds none of them: it is null, and a later report sets it. See SQLite migration 64. A step that stopped half way runs again: each column is added only if it is missing.
+    statements: steps(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_build TXT;
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

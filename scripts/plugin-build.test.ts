@@ -143,6 +143,17 @@ describe("plugin-build: the dev stamp (#927)", () => {
     expect(existsSync(join(viaCli, "claudecode", STAMP))).toBe(false);
   });
 
+  it("records the day of a nightly in the stamp, and only with --dev-stamp and a real day (#1394)", () => {
+    const planned = planTree("claudecode", { stamp: { commit: "a1b2c3d4", tag: "", dirty: false, nightly: "20261201" } });
+    expect(planned.get(STAMP)?.toString()).toBe('{"commit":"a1b2c3d4","tag":"","dirty":false,"nightly":"20261201"}\n');
+    expect(run(["claudecode", "--nightly", "20261201", "--out", tmp()]).code).toBe(1);
+    expect(run(["claudecode", "--dev-stamp", "--nightly", "2026-12-01", "--out", tmp()]).code).toBe(1);
+    expect(run(["claudecode", "--dev-stamp", "--nightly", "--out", tmp()]).code).toBe(1);
+    const out = tmp();
+    expect(run(["claudecode", "--dev-stamp", "--nightly", "20261201", "--out", out]).code).toBe(0);
+    if (devStamp(ROOT)) expect(JSON.parse(readFileSync(join(out, "claudecode", STAMP), "utf8")).nightly).toBe("20261201");
+  });
+
   it("builds without a stamp when the source is not a git checkout", () => {
     const root = tmp();
     cpSync(join(ROOT, "plugin"), join(root, "plugin"), { recursive: true, filter: (src) => !src.includes("node_modules") });

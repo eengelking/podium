@@ -9,6 +9,7 @@ import { harnessOfSession } from "../harness";
 import { ActivityFeed } from "./ActivityFeed";
 import { MAIN_LOOP } from "../../../../plugin/core/protocol";
 import { HOOKS_NOTE, versionNote } from "./SessionCard";
+import { reporterVersionLabel } from "../versionLabel";
 
 /** The side panel for the orchestrator's own row. Steps, tools and skills come from the report's main loop block, when the reporter sends one. */
 export function OrchestratorDetail(props: { s: SessionView; now: number; onBack: () => void; activityFeedOn?: boolean }) {
@@ -68,7 +69,7 @@ export function OrchestratorDetail(props: { s: SessionView; now: number; onBack:
         </dl>
         {!s.loop && s.status !== "done" && reporterBelow(s, 4) && (
           <div className="note">
-            Steps, tools and skills need podium-reporter 0.4.0 or later. This session reports {s.reporterVersion}. Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins in that session.
+            Steps, tools and skills need podium-reporter 0.4.0 or later. This session reports {reporterVersionLabel(s)}. Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins in that session.
           </div>
         )}
         {s.loop && <ToolChips key={s.id} counts={s.loop.toolCounts} calls={s.loop.toolCalls} lastTool={s.loop.lastTool} />}

@@ -96,8 +96,9 @@ const REPLY = {
   recording: { state: S, consent: { admin: B, chosen: B, owner: B }, loops: [], limit: NIL, startedBy: NIL, startedAt: NIL, stoppedBy: NIL, stoppedAt: NIL, keptUntil: NIL, bytes: N },
 };
 const replyShape = (body: Record<string, unknown>): unknown => {
-  const { serverBuild, ...rest } = body;
+  const { serverBuild, serverNightly, ...rest } = body;
   expect(serverBuild === null || typeof serverBuild === 'string', 'serverBuild is a string or null').toBe(true);
+  expect(serverNightly === null || typeof serverNightly === 'string', 'serverNightly is a string or null').toBe(true);
   return shape(rest);
 };
 const reply = (over: Record<string, unknown>) => ({ ...REPLY, ...over });

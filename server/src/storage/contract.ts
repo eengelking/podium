@@ -71,7 +71,7 @@ const SESSION_SHAPE: Shape<SessionRow> = {
   started_at: 'int', last_seen_at: 'int', ended_at: 'int?', dropped_at: 'int?', cwd: 'text', project_root: 'text?', repo_name: 'text?',
   git_json: 'text?', model: 'text?', effort: 'text?', context_tokens: 'int?', context_window: 'int?', context_percent: 'real?',
   cost_usd: 'real?', tok_in: 'int', tok_out: 'int', tok_cr: 'int', tok_cw: 'int', rate_limits_json: 'text?', blowouts: 'int',
-  plan_json: 'text?', plan_kept_json: 'text?', reporter_version: 'text?', reporter_build: 'text?', engine_version: 'text?',
+  plan_json: 'text?', plan_kept_json: 'text?', reporter_version: 'text?', reporter_build: 'text?', reporter_nightly: 'text?', engine_version: 'text?',
   loop_json: 'text?', files_json: 'text?', background_json: 'text?', usage_json: 'text?', attached: 'int?', detached_at: 'int?',
   owner: 'text?', owner_id: 'int?', machine_json: 'text?', cleared_from: 'text?', harness: 'text', cost_source: 'text?',
   capabilities_json: 'text?', model_label: 'text?', model_provider: 'text?', resume_window_days: 'int?', signals_json: 'text?',
@@ -94,7 +94,7 @@ const PERSON_MEMBERSHIP_SHAPE: Shape<PersonMembership> = { id: 'int', name: 'tex
 const PERSON_GROUP_SHAPE: Shape<PersonGroupRow> = { id: 'int', name: 'text', builtIn: 'bool', memberCount: 'int', addedAt: 'int' };
 const CHANGE_SHAPE: Shape<MembershipChangeRow> = { id: 'int', t: 'int', personId: 'int', groupId: 'int', groupName: 'text', action: 'text', byId: 'int?', byName: 'text' };
 const REPORTER_SHAPE: Shape<ReporterRow> = {
-  key: 'text', state: 'text', name: 'text', named: 'bool', who: 'text', whoId: 'int?', credential: 'text?', adminSecret: 'bool', version: 'text', reporterName: 'text', compat: 'text',
+  key: 'text', state: 'text', name: 'text', named: 'bool', who: 'text', whoId: 'int?', credential: 'text?', adminSecret: 'bool', version: 'text', build: 'text?', nightly: 'text?', reporterName: 'text', compat: 'text',
   firstSeenAt: 'int', lastSeenAt: 'int', sessions: 'int', live: 'int', os: 'text?', peers: 'bool?',
 };
 const MESSAGE_SHAPE: Shape<MessageRow> = {

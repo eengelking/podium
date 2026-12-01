@@ -228,6 +228,14 @@ describe('sessionView', () => {
     expect((await viewOf(r, 1_791_648_001_000)).reporterBuild).toBe('a1b2c3d4');
   });
 
+  it('carries the day of the nightly a reporter is, which only a nightly has (#1394)', async () => {
+    const r = fixtureReport();
+    expect((await viewOf(r, 1_791_648_001_000)).reporterNightly).toBeNull();
+    r.reporter.build = 'a1b2c3d4';
+    r.reporter.nightly = '20261201';
+    expect((await viewOf(r, 1_791_648_001_000)).reporterNightly).toBe('20261201');
+  });
+
   it('is stale past STALE_AFTER_MS unless done, and stale until heard after a restart', async () => {
     const r = fixtureReport();
     const f = openSqliteStorage(':memory:');

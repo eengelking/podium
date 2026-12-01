@@ -5,7 +5,7 @@ import { ROLLUP_KEEP_MS, SAME_USAGE, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_
 import { costFn, writeRollups } from './rollups.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
-import { serverBuild } from './build.js';
+import { serverBuild, serverNightly } from './build.js';
 import { DEFAULT_REPORTER, serverVersion, supportFor } from './compat.js';
 import { canonicalReporterName } from './reporterNames.js';
 import { ingestReport, type IngestResult } from './ingest.js';
@@ -857,7 +857,7 @@ export class Fleet {
       kpis,
       clearedToday,
       events,
-      server: { version: serverVersion(), build: serverBuild(), reporterSupport: supportFor(DEFAULT_REPORTER)! },
+      server: { version: serverVersion(), build: serverBuild(), nightly: serverNightly(), reporterSupport: supportFor(DEFAULT_REPORTER)! },
       wall: this.wallView(),
       // `activity-history` is derived, not an Admin flag: the console reads it to offer the sign-in that stored history needs.
       features: { ...this.features.view(), 'activity-history': this.activityHistory.enabled() },
@@ -910,7 +910,7 @@ export class Fleet {
     return formatSse('snapshot', await this.state());
   }
 
-  async health(): Promise<{ ok: true; dbPath: string; dbKind: string; liveSessions: number; uptimeSec: number; reporterVersionsSeen: string[]; serverVersion: string; serverBuild: string | null; reporterSupport: ReporterSupport; sseClients: number; maxClockSkewMs: number }> {
+  async health(): Promise<{ ok: true; dbPath: string; dbKind: string; liveSessions: number; uptimeSec: number; reporterVersionsSeen: string[]; serverVersion: string; serverBuild: string | null; serverNightly: string | null; reporterSupport: ReporterSupport; sseClients: number; maxClockSkewMs: number }> {
     let skew = 0;
     for (const id of this.live.keys()) skew = Math.max(skew, Math.abs(this.clockSkew.get(id) ?? 0));
     return {
@@ -922,6 +922,7 @@ export class Fleet {
       reporterVersionsSeen: await this.db.distinctReporterVersions(),
       serverVersion: serverVersion(),
       serverBuild: serverBuild(),
+      serverNightly: serverNightly(),
       reporterSupport: supportFor(DEFAULT_REPORTER)!,
       sseClients: this.hub.size,
       maxClockSkewMs: skew,

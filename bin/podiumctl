@@ -534,6 +534,30 @@ function requireBuilt() {
 // ---------- commands ----------
 
 /**
+ * The label of a version (#1394, DECISIONS 84): the number alone for a release, `-dev+<commit>` for a development build (`.dirty` after the
+ * commit for local edits) and `-nightly.<day>+<commit>` for a nightly. podiumctl has no dependencies and may be copied on its own, so it
+ * cannot import plugin/core/versionLabel.ts, which the console and the reporters share; scripts/podiumctl.test.ts holds the two to the same answers.
+ */
+export function versionLabel(version, build, nightly) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) return version;
+  const found = typeof build === 'string' ? /^([0-9a-f]{7,40})(-dirty)?$/.exec(build.trim()) : null;
+  const day = typeof nightly === 'string' && realDay(nightly) ? nightly : null;
+  const commit = found ? `+${found[1]}${found[2] ? '.dirty' : ''}` : '';
+  if (day) return `${version}-nightly.${day}${commit}`;
+  return found ? `${version}-dev${commit}` : version;
+}
+
+/** Whether a YYYYMMDD names a day that exists. */
+function realDay(value) {
+  if (!/^\d{8}$/.test(value)) return false;
+  const y = Number(value.slice(0, 4));
+  const m = Number(value.slice(4, 6));
+  const d = Number(value.slice(6, 8));
+  const day = new Date(Date.UTC(y, m - 1, d));
+  return day.getUTCFullYear() === y && day.getUTCMonth() === m - 1 && day.getUTCDate() === d;
+}
+
+/**
  * The build a footer shows (#400): the 8-character commit hash, with `-dirty` after it when the tree has local edits, and
  * nothing for a release. A release is a clean checkout of exactly a vMAJOR.MINOR.PATCH tag; every other commit is a dev build,
  * whatever its branch. Nothing at all (no git) means the footer shows the version alone.
@@ -554,21 +578,52 @@ export function gitBuild(cwd) {
   return buildId({ hash: head.stdout.trim(), tag: tag.status === 0 ? tag.stdout.trim() : '', dirty: status.status === 0 && status.stdout.trim() !== '' });
 }
 
+/**
+ * The build of a nightly's source tarball (#1394): it has no .git, so the nightly workflow puts `nightly.json` (the commit and the day,
+ * YYYYMMDD) at its root. Null when there is no such file, or it holds anything but a commit hash and a real day.
+ */
+export function nightlyBuild(dir) {
+  try {
+    const f = JSON.parse(fs.readFileSync(path.join(dir, 'nightly.json'), 'utf8'));
+    const ok = typeof f.commit === 'string' && /^[0-9a-f]{7,40}$/.test(f.commit) && typeof f.date === 'string' && /^\d{8}$/.test(f.date);
+    const day = ok ? new Date(Date.UTC(Number(f.date.slice(0, 4)), Number(f.date.slice(4, 6)) - 1, Number(f.date.slice(6, 8)))) : null;
+    return day && day.toISOString().slice(0, 10).replaceAll('-', '') === f.date ? { build: f.commit, nightly: f.date } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text of server/build.json: the build, and for a nightly its day beside it; null for a release. The server reads it (server/src/fleet/build.ts). */
+export function buildFile(build, nightly) {
+  return `${JSON.stringify({ build: build || null, nightly: build && nightly ? nightly : null })}\n`;
+}
+
+/** The version in server/package.json, which the label is made from; 'unknown' when it cannot be read. */
+function sourceVersion() {
+  try { return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server', 'package.json'), 'utf8')).version || 'unknown'; } catch { return 'unknown'; }
+}
+
 async function cmdBuild(cfg) {
-  const build = gitBuild(REPO_ROOT);
+  // A checkout says what it is from git. A tarball has no git, so a nightly's says it in nightly.json.
+  const fromGit = gitBuild(REPO_ROOT);
+  const named = fromGit ? null : nightlyBuild(REPO_ROOT);
+  const build = fromGit || named?.build || '';
+  const nightly = named?.nightly ?? '';
+  // What was built, in the one label every part of Podium shows (#1394); a release is its number alone.
+  const what = ` (Podium ${versionLabel(sourceVersion(), build, nightly)})`;
   if (cfg.mode === 'container') {
     ensureEngine(cfg);
-    const r = ce(cfg.engine, ['build', '--build-arg', `PODIUM_BUILD=${build}`, '-t', IMAGE, '-f', path.join(REPO_ROOT, 'Containerfile'), REPO_ROOT], { stdio: 'inherit' });
+    const r = ce(cfg.engine, ['build', '--build-arg', `PODIUM_BUILD=${build}`, '--build-arg', `PODIUM_NIGHTLY=${nightly}`, '-t', IMAGE, '-f', path.join(REPO_ROOT, 'Containerfile'), REPO_ROOT], { stdio: 'inherit' });
     if (r.status !== 0) fail('image build failed');
-    say(`Built ${IMAGE} with ${cfg.engine}${build ? ` (dev build ${build})` : ''}`);
+    say(`Built ${IMAGE} with ${cfg.engine}${what}`);
   } else {
     const run = (args) => { if (spawnSync('npm', args, { cwd: REPO_ROOT, stdio: 'inherit' }).status !== 0) fail(`npm ${args.join(' ')} failed`); };
     if (!fs.existsSync(path.join(REPO_ROOT, 'node_modules'))) run(['install']);
     run(['run', 'build', '-w', 'frontend']);
     run(['run', 'build', '-w', 'server']);
-    // The server reads this at start, where the container reads PODIUM_BUILD; a release writes null.
-    fs.writeFileSync(path.join(REPO_ROOT, 'server', 'build.json'), `${JSON.stringify({ build: build || null })}\n`);
-    say(`Built the app${build ? ` (dev build ${build})` : ''}`);
+    // The server reads this at start, as it reads the one the image holds; a release writes null.
+    fs.writeFileSync(path.join(REPO_ROOT, 'server', 'build.json'), buildFile(build, nightly));
+    say(`Built the app${what}`);
   }
 }
 
@@ -973,8 +1028,8 @@ const BACKUP_FORMAT = 1;
 /** The name a PostgreSQL or MariaDB dump has inside a backup. */
 const DUMP = 'database.dump';
 
-/** How a person is told which build something is: a release has no build id. */
-const releaseName = ({ version, build }) => `${version} (${build ? `dev build ${build}` : 'release'})`;
+/** How a person is told which build something is: its label (#1394). */
+const releaseName = ({ version, build, nightly }) => versionLabel(version, build, nightly);
 
 /**
  * Whether a backup of `backup` may be restored into `installed`: the version and the build id must both be the same, where a
@@ -986,10 +1041,10 @@ export function releaseCheck(backup, installed) {
     return { refusal: `${both}. An unknown version never matches. Restore with a Podium whose version can be read (server/package.json, or the image from podiumctl build).`, warning: null };
   }
   if (backup.version !== installed.version || (backup.build || '') !== (installed.build || '')) {
-    return { refusal: `${both}. Install ${releaseName(backup)} first: check out that ${backup.build ? 'commit' : 'release'} and run podiumctl build. Then restore into it, then upgrade.`, warning: null };
+    return { refusal: `${both}. Install Podium ${releaseName(backup)} first: check out that ${backup.build ? 'commit' : 'release'} and run podiumctl build. Then restore into it, then upgrade.`, warning: null };
   }
   const dirty = String(backup.build ?? '').endsWith('-dirty');
-  return { refusal: null, warning: dirty ? `both are the dev build ${backup.build}, which had uncommitted changes, so the two trees may differ.` : null };
+  return { refusal: null, warning: dirty ? `both are Podium ${releaseName(backup)}, which had uncommitted changes, so the two trees may differ.` : null };
 }
 
 /**
@@ -1080,9 +1135,10 @@ export function dataFiles(fs, path, crypto) {
         try { return JSON.parse(fs.readFileSync(path.join(serverDir, name), 'utf8')); } catch { return {}; }
       };
       const version = json('package.json').version;
-      const raw = process.env.PODIUM_BUILD ?? json('build.json').build;
+      const raw = json('build.json').build;
       const build = typeof raw === 'string' && /^[0-9a-f]{7,40}(-dirty)?$/.test(raw.trim()) ? raw.trim() : null;
-      return { version: typeof version === 'string' && version ? version : 'unknown', build };
+      const day = json('build.json').nightly;
+      return { version: typeof version === 'string' && version ? version : 'unknown', build, nightly: build && typeof day === 'string' ? day : null };
     },
     /**
      * In each root, moves what is there (`names`, or everything for null) into `aside` and what `staging` holds into its
@@ -1263,7 +1319,7 @@ export function backupData(target, dirArg, dumpArg) {
     for (const f of found) if (take(f.name, target.files, f.path) !== f.size) fail(`${f.name} changed size while it was copied. Is a server still using the data?`);
     if (dump) take(DUMP, host, dump);
     // Written last, so a folder with a manifest is a whole backup.
-    const manifest = { format: BACKUP_FORMAT, version: record.version, build: record.build || null, database: { kind: target.kind, label: target.label }, takenAt: new Date().toISOString(), files };
+    const manifest = { format: BACKUP_FORMAT, version: record.version, build: record.build || null, nightly: record.build && record.nightly ? record.nightly : null, database: { kind: target.kind, label: target.label }, takenAt: new Date().toISOString(), files };
     fs.writeFileSync(path.join(dir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   } catch (e) {
     for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { recursive: true, force: true });

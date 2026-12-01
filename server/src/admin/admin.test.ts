@@ -134,8 +134,8 @@ describe('unlocking', () => {
 
   it('reports whether this browser is unlocked', async () => {
     const { agent } = await unlocked();
-    expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, personId: null, version: expect.any(String), build: null });
-    expect((await request((await setup()).app).get('/api/admin/session').set(H)).body).toEqual({ unlocked: false, enabled: true, personId: null, version: expect.any(String), build: null });
+    expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, personId: null, version: expect.any(String), build: null, nightly: null });
+    expect((await request((await setup()).app).get('/api/admin/session').set(H)).body).toEqual({ unlocked: false, enabled: true, personId: null, version: expect.any(String), build: null, nightly: null });
   });
 });
 

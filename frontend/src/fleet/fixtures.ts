@@ -68,6 +68,7 @@ export function makeSession(over: Partial<SessionView> = {}): SessionView {
     reporter: "mod",
     reporterVersion: "0.4.0",
     reporterBuild: null,
+    reporterNightly: null,
     reporterName: "podium-reporter",
     compat: "ok",
     project: "~/dev/billing-service",

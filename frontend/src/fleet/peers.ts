@@ -17,6 +17,9 @@ export interface PeerReporter {
   /** The reporter's `peers` option as last reported; null from a reporter too old to send it. */
   peers: boolean | null;
   version: string;
+  /** The build and the nightly day that with `version` label it (#1394); null for a release, absent from a server that predates them. */
+  build?: string | null;
+  nightly?: string | null;
   /** Which reporter it is (`reporter.name`), so the version warning names it (#852). */
   reporterName: string;
   /** Its state as Admin > Reporters shows it (#415), worked out by the server from its last report. */

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing'
-import { buildId, modBuild, withBuild } from './build.ts'
+import { buildId, modBuild, modNightly } from './build.ts'
 import type { Runner } from './git.ts'
 
 const ROOT = '/dev/podium/plugin/claudecode'
@@ -58,12 +58,37 @@ describe('modBuild (#400)', () => {
   })
 })
 
+describe('modNightly (#1394)', () => {
+  const at = (text: string | null) => async (path: string) => (path === `${ROOT}/.claude-plugin/dev-build.json` ? text : null)
+  const stamped = (o: object) => at(JSON.stringify(o))
+  const base = { commit: 'a1b2c3d4', tag: '', dirty: false }
+
+  test('is the day a nightly\'s stamp records', async () => {
+    expect(await modNightly(ROOT, stamped({ ...base, nightly: '20261201' }))).toBe('20261201')
+  })
+  test('is none for a stamp without one, a day that is not a day, a stamp at a release tag, or a file that cannot be read', async () => {
+    expect(await modNightly(ROOT, stamped(base))).toBeNull()
+    expect(await modNightly(ROOT, stamped({ ...base, nightly: '2026-12-01' }))).toBeNull()
+    expect(await modNightly(ROOT, stamped({ ...base, nightly: 20261201 }))).toBeNull()
+    expect(await modNightly(ROOT, stamped({ ...base, tag: 'v1.8.0', nightly: '20261201' }))).toBeNull()
+    expect(await modNightly(ROOT, at(null))).toBeNull()
+    expect(await modNightly(ROOT, at('not json'))).toBeNull()
+    expect(await modNightly(ROOT, async () => { throw new Error('denied') })).toBeNull()
+  })
+})
+
 describe('modBuild from a built folder (#927)', () => {
   const untracked = {}
   const stamp = (o: object) => async (path: string) => (path === `${ROOT}/.claude-plugin/dev-build.json` ? JSON.stringify(o) : null)
 
   test('reads the stamp the build left when the folder is not tracked', async () => {
     expect(await modBuild(runner(untracked), ROOT, stamp({ commit: 'a1b2c3d4', tag: '', dirty: false }))).toBe('a1b2c3d4')
+  })
+
+  // A nightly's archive may be installed where there is no git, and the runner can then throw rather than exit (#1394).
+  test('reads the stamp where git cannot be run at all', async () => {
+    const noGit = async () => { throw new Error('no git') }
+    expect(await modBuild(noGit, ROOT, stamp({ commit: 'a1b2c3d4', tag: '', dirty: false }))).toBe('a1b2c3d4')
   })
 
   test('marks a stamp taken from a checkout with edits', async () => {
@@ -83,13 +108,5 @@ describe('modBuild from a built folder (#927)', () => {
 
   test('lets the tracked checkout win over a stamp', async () => {
     expect(await modBuild(runner(checkout), ROOT, stamp({ commit: 'ffffffff', tag: '', dirty: false }))).toBe('a1b2c3d4')
-  })
-})
-
-describe('withBuild (#400)', () => {
-  test('puts a dev build after the version, set off by a pipe, and leaves a release as it was', () => {
-    expect(withBuild('podium v1.1.0', 'a1b2c3d4')).toBe('podium v1.1.0 | dev: a1b2c3d4')
-    expect(withBuild('podium v1.1.0', null)).toBe('podium v1.1.0')
-    expect(withBuild('podium v1.1.0', undefined)).toBe('podium v1.1.0')
   })
 })

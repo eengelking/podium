@@ -1,6 +1,6 @@
 <!-- Template: the pre-release prep issue of a milestone.
      Placeholders to replace: <X.Y> (the milestone, such as 1.6) and <X.Y.0> (the version, such as 1.6.0).
-     File: gh issue create --title "Pre-release prep for v<X.Y>: versions, final checks and the last merge into development" --body-file <file> --label housekeeping --label v<X.Y> --milestone v<X.Y> -->
+     File: gh issue create --title "Pre-release prep for v<X.Y>: changelog, dist, final checks and the last merge into development" --body-file <file> --label housekeeping --label v<X.Y> --milestone v<X.Y> -->
 **Type:** other
 **Reference:** `podium-pre-release` (the steps and the run record) and `podium-release` (the files, the gate and the release check), both project skills; `.claude/PROJECT.md` (Releases)
 

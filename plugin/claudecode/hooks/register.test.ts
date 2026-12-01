@@ -76,6 +76,9 @@ const GIT: Record<string, string> = {
 
 /** Everything beneath the plugin: the engine's answers, from memory. */
 /** The context tokens the stubbed host answers `session.usage` with; world() resets it. */
+/** The key of `files.text` that stands for the stamp a built mod keeps in its folder, wherever the engine puts that folder (#1394). */
+const STAMP = '<mod folder>/.claude-plugin/dev-build.json'
+const stampKey = (path: string) => (path.endsWith('/.claude-plugin/dev-build.json') ? STAMP : path)
 let hostTokens = 120_000
 /** The cost the stubbed host answers `session.usage` with; world() resets it. */
 let hostCost = 1.25
@@ -94,14 +97,14 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   const reads: string[] = []
   on('fs.read', (_$, e) => {
     reads.push(e.path)
-    if (kept.broken || !(e.path in kept.text)) throw new Error('ENOENT')
-    return { value: kept.text[e.path]! }
+    if (kept.broken || !(stampKey(e.path) in kept.text)) throw new Error('ENOENT')
+    return { value: kept.text[stampKey(e.path)]! }
   })
   // A path under `/links/` is a link to the same name under `/tmp/` (#897); a path kept in `files` is a file, and a path that is a folder of one is a dir.
   on('fs.stat', (_$, e) => {
     if (kept.broken) throw new Error('EACCES')
     const isLink = e.path.startsWith('/links/')
-    const real = isLink ? e.path.replace('/links/', '/tmp/') : e.path
+    const real = isLink ? e.path.replace('/links/', '/tmp/') : stampKey(e.path)
     const isDir = Object.keys(kept.text).some((k) => k.startsWith(`${real}/`))
     if (!isDir && !(real in kept.text)) throw new Error('ENOENT')
     return { value: { kind: isDir ? 'dir' : 'file', size: isDir ? 0 : kept.text[real]!.length, mtimeMs: mtimes[real] ?? 1_700_000_000_000, isLink, ...(e.resolve ? { realPath: real } : {}) } }
@@ -594,10 +597,31 @@ describe('podium-reporter end to end', () => {
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     expect(w.posts[0]!.reporter.build).toBe('a1b2c3d4')
-    expect(w.statuses.at(-1)).toBe(`podium v${VERSION} | dev: a1b2c3d4 ● 3 live`)
+    expect(w.statuses.at(-1)).toBe(`podium v${VERSION}-dev+a1b2c3d4 ● 3 live`)
     const info = await $.command.run(podium(''))
-    expect(info.text).toContain(`Versions: reporter ${VERSION} · Dev: a1b2c3d4, server 1.1.0 · Dev: 9f8e7d6c`)
+    expect(info.text).toContain(`Versions: reporter ${VERSION}-dev+a1b2c3d4, server 1.1.0-dev+9f8e7d6c`)
     expect(w.ran.filter((a) => a[1] === '-C').length).toBeGreaterThan(0)
+  })
+
+  test('a nightly\'s archive reports its commit and its day, and a stamp without a day sends none (#1394)', async ($, on) => {
+    const w = world(on)
+    on('fs.exists', (_$, e) => ({ value: stampKey(e.path) === STAMP && STAMP in w.files.text }))
+    w.files.text[STAMP] = JSON.stringify({ commit: 'a1b2c3d4', tag: '', dirty: false, nightly: '20261201' })
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts[0]!.reporter).toMatchObject({ build: 'a1b2c3d4', nightly: '20261201' })
+    expect(w.statuses.at(-1)).toBe(`podium v${VERSION}-nightly.20261201+a1b2c3d4 ● 3 live`)
+    expect((await $.command.run(podium(''))).text).toContain(`Versions: reporter ${VERSION}-nightly.20261201+a1b2c3d4, server 1.1.0`)
+  })
+
+  test('a developer\'s stamp has no day, so the report sends no nightly (#1394)', async ($, on) => {
+    const w = world(on)
+    on('fs.exists', (_$, e) => ({ value: stampKey(e.path) === STAMP && STAMP in w.files.text }))
+    w.files.text[STAMP] = JSON.stringify({ commit: 'a1b2c3d4', tag: '', dirty: false })
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts[0]!.reporter.build).toBe('a1b2c3d4')
+    expect(w.posts[0]!.reporter).not.toHaveProperty('nightly')
   })
 
   test('an installed mod, which is a release, reports no build and shows the version alone (#400)', async ($, on) => {
