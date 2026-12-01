@@ -119,8 +119,8 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 
 Each route that returns memory content (body, description, tags, resource content), a version, a request, a query (`owner-only`), an
 offer, a conflict, a proposal or an import list has an
-entry in `adminReads.registry.ts` (DECISIONS 63). The registry check does not see memory fields today, so extending it ships before
-any route.
+entry in `adminReads.registry.ts` (DECISIONS 63). The build checks this by the fields a type declares
+([13.9](13-09-storage-limits-and-retention.md#139-before-any-route-exists)).
 
 ## Related
 
