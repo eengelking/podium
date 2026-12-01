@@ -32,22 +32,30 @@ can be rebuilt at any time from `Storage`.
 
 - **It lives outside the adapters,** in `server/src/brain/`. It imports no database driver and reads memories only through
   store methods in `types.ts`, so `neutral.test.ts` holds and one engine serves SQLite, PostgreSQL and MariaDB alike.
-- **It is split into one part per project and one per person,** so no ranking is computed from words the reader may not read.
-  Indexed resource text is capped, and the server has a budget for the whole index. A personal memory, with a project or without,
-  is in its person's part. How the two parts of a search merge into one total order was settled by #1387 and is under
-  [A search](#134-a-search).
+- **It is split into parts cut along the access rules,** so no ranking is computed from words the reader may not read: one part for
+  each project's memories, one for each person's memories of each project, and one for each person's Global memories
+  ([DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387),
+  which refines the split of DECISIONS 82). Indexed resource text is capped, and the server has a budget for the whole index.
+  How the parts of a search merge into one total order was settled by #1387 and is under [A search](#134-a-search).
 - **The search library is swappable, and the first one is MiniSearch.** Only the implementation of `MemoryIndex` that uses it may
   import it, and a test in the style of `storage/neutral.test.ts` fails a file that imports a search library from anywhere else.
-  One contract test, `server/src/brain/indexContract.ts`, runs over every implementation. Libraries score differently, so the
-  contract asserts behavior and not scores, each property with the fixture it holds on: what matches (prefixes, an empty query,
-  required tags with no words); what is filtered; that of two otherwise identical memories of equal weight, the one matching in
-  `name` ranks above the one matching in `body`; that of two identical memories the superseded one ranks lower; that weight
-  moves a score only within its bounds; that removal removes; that the order is total; and that paging returns every result
-  once. Replacing the library means writing one implementation that passes that test.
+  The first implementation uses its exported `SearchableMap` to store words and find them by prefix, and does the ranking of
+  [A search](#134-a-search) itself (#1387). One contract test, `server/src/brain/indexContract.ts`, runs over every
+  implementation. Another may score differently, so the contract asserts behavior and not scores, each property with the fixture
+  it holds on: what matches (prefixes, an empty query, required tags with no words); what is filtered; that of two memories of
+  equal weight, one holding a word in `name` or `tags` ranks above one holding it only in `body` and resource content, also when
+  the word is common in names and rare in bodies and the other repeats it; that many words beginning with a query word count as
+  one; that in the same field an exact word ranks above a longer word it begins; that the same memory in two parts scores the
+  same; that a memory the search may not return changes no score; which words of a long query are used; that of two identical
+  memories the superseded one ranks lower; that weight moves a score only within its bounds; that removal removes; that the order
+  is total; and that paging returns every result once on an unchanged index. Replacing the library means writing one
+  implementation that passes that test.
 - **What it holds** for each memory is its `name`, `description`, `tags`, `body`, and the names, descriptions and **content** of
   its resources for matching, and its `kind`, `owner`, `project`, `state`, `type`, `references`, `weight` and `weight_at` for
-  filtering and ranking. A fact written only inside a resource is found, and the result still carries only the summary. A pending request
-  is not indexed.
+  filtering and ranking, and the `supersedes` edges. The weight is kept beside the words and not among them, so a use or a vote does
+  not index the text again. A fact written only inside a resource is found, and the result still carries only the summary. A pending
+  request is not indexed, and neither is a trashed memory or one hidden by flags: it leaves its part and returns when it is
+  restored or cleared.
 - **Every write that changes what is matched, filtered or ranked updates it,** in the request that wrote, after the transaction
   commits and before the reply: a new version, a state change (flag, hide, trash, restore, purge), a project change, a vote or a
   use, an edge, a half-life or cap change, and the deletion of a person or a project. So there is no drift by design and an agent
@@ -65,8 +73,8 @@ can be rebuilt at any time from `Storage`.
 
 ## 13.4 A search
 
-A search is the query's terms (at most 12), the reader, and optionally a type, a kind (`personal` or `project`), Global only (a personal memory with no project),
-**required tags** and a **required reference**. **A search takes no project.** It covers the project the session works in and the person's Global memories,
+A search is the query's terms (at most 12, chosen as [The query words](#134-the-query-words) says), the reader, and optionally a type, a kind (`personal` or `project`), Global only (a personal memory with no project),
+**required tags** and a **required reference**. **A search takes no project.** An agent's search covers the project the session works in and the person's Global memories,
 and nothing else ([13.3](13-03-who-can-read-and-write.md)). A memory is returned only if it carries every required tag, so a person or an agent can keep unrelated memories out. `podium_brain_tags`
 lists the tags the reader can see, with counts, so an agent chooses real ones instead of guessing. The list and its counts come
 from a store method under the access rules, never from the index. Tags are the only categories; `type` is the one fixed one.
@@ -77,8 +85,9 @@ from a store method under the access rules, never from the index. Tags are the o
    characters long.
 2. **Relevance.** BM25 over the fields, weighted so that `name` and `tags` count most, then `description` and resource names,
    then `body`, and resource content least. The starting weights are `name` 3, `tags` 3, `description` 2, resource names and
-   descriptions 2, `body` 1 and resource content 0.5. Resource content can be large, so the index's size is part of the
-   measurement of [13.9](13-09-storage-limits-and-retention.md).
+   descriptions 2, `body` 1 and resource content 0.5. The fields of one weight are counted together as one group. Resource content
+   can be large, so the index's size is part of the measurement of [13.9](13-09-storage-limits-and-retention.md). The formula is
+   under [The score](#134-the-score).
 3. **Weight.** The relevance is multiplied by `1 + 0.5 * tanh(w / 10)`, where `w` is the memory's weight faded to the time of the
    query, so weight moves a result by at most half either way and never hides one.
 4. **Superseded.** A memory with a `supersedes` edge from a memory the reader may read of the same kind and project ([13.2](13-02-the-memory.md)) has its score
@@ -87,14 +96,78 @@ from a store method under the access rules, never from the index. Tags are the o
    ([13.4 Weight](#134-weight)).
 6. **Order.** Score, highest first, then most recently changed, then `id`, so the order is total.
 
-**Two parts, one order.** The project part and the person part are scored against **shared statistics** and sorted once; scores
-computed in each part on its own are never compared. The number of memories, the number that hold a word and the average field
-lengths are counted together over the memories this search may return before the searcher's own filters (type, kind, Global only,
-required tags and reference, and the session's rejections): the project's visible memories for a member, and the person's own
-memories of that project and Global ones. A hidden or trashed memory and a personal memory of another project are not counted, so
-they move no score. The index contract asserts that the same memory in both parts scores the same, and that a memory the search may
-not return changes no score. The reasons, and how this is done with a library that does not offer it, are in
+**Several parts, one order.** A search reads whole parts and no others:
+
+| The searcher | Parts read |
+|---|---|
+| A member of the session's project | The project's, their own of that project, their Global |
+| Not a member, or no longer one | Their own of that project, their Global |
+| A session with no project | Their Global |
+| A person searching in the console ([13.8](13-08-the-console.md)) | Their own of every project, their Global, and the part of every project they are a member of |
+
+The parts are scored against **shared statistics** and sorted once; scores computed in each part on its own are never compared.
+Each part keeps the number of its memories and the total length of each field group, so the statistics of a search are sums of
+those counters, with no memory walked to count them. A memory the searcher may not be shown is in no part that is read, or has left
+its part (trashed, hidden), so it is never counted. The searcher's own choices (type, kind, Global only, required tags and
+reference) and the session's rejections are filters over readable memories: they change what is returned and no score.
+
+## 13.4 The query words
+
+A search uses at most 12 words of a query, or of a whole prompt in `memory` mode. Repeated words are dropped, and words that
+match nothing in the parts read. **When 12 or fewer remain, all of them are used,** however common: a short search for a project's
+own name returns the memories that hold it. Only when more remain are they chosen among:
+
+1. Words that more than half of those memories hold are passed over, when other words remain.
+2. Of the rest, the 12 held by the fewest memories are taken, and a tie goes to the earlier word.
+
+So a long query whose words are all common still searches 12 of them. A memory holds a word here when it has that very word, so
+the choice costs no prefix lookup per memory.
+
+## 13.4 The score
+
+For one query word a memory scores `rarity × value`, and a query's score is the sum over its words. A repeated query word counts
+once, and there is no further bonus for matching more of the words. The weights are **field weights, not fixed ratios**: how far a
+name match stands above a body match depends on how often each field holds the word and on the fields' lengths.
+
+- **Rarity** is one number for the query word, over all fields and every stored word it matches:
+  `ln(1 + (N - d + 0.5) / (d + 0.5))`, where `N` is the number of memories counted and `d` how many of them hold a match.
+- **Value** is the sum, over the field groups that hold the word, of `weight × (0.5 + n × 2.2 / (n + 1.2 × norm))`. `n` is how often
+  the group holds the word, counted up to 127, and `norm` is `0.3 + 0.7 × length / average length`, in words. For `name` and
+  `tags`, which are short and bounded, `norm` is 1. This is BM25+ with `k` 1.2, `b` 0.7 and 0.5 for one occurrence at least.
+- **Only the best matching stored word counts.** The exact word counts in full and a longer word it begins counts 0.375 of that.
+  A memory takes the highest of them, never their sum. A query word stands for itself and at most 64 longer words, those the most
+  memories hold ([Cost bounds](#134-cost-bounds)).
+- **A name match beats a body match of the same word.** A memory holding a query word in `name` or `tags` scores above one holding
+  it only in `body` and resource content, whatever the lengths and counts, when its match is at least as exact. For a query of
+  several words, it holds when the first memory has in `name` or `tags` every query word the second has. It holds because the
+  least a name or tag match is worth, `3 × 1.5`, is more than body and resource content can reach, `(1 + 0.5) × 2.7`. A change to
+  a weight or a constant keeps that true.
+- **Not promised:** that a name holding only a longer word ranks above a body holding the word itself; that a name ranks above a
+  `description` that repeats the word; and anything about the order after the weight factor and the superseded halving.
+
+With no query words every memory has a relevance of 1. The reasons and the measurements are in
 [DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387).
+
+## 13.4 Cost bounds
+
+A search runs on the server's one thread, so what it can cost is bounded. These are requirements of the index (#1399). The numbers
+are from #1387, on a laptop, with 25,000 memories unless it says otherwise
+([DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387)).
+
+- **At most 64 longer words per query word,** besides the word itself, those the most memories hold. Where 12 three-letter
+  beginnings each start thousands of words, a search of the 12 took 164 ms with the cap and 235 ms without on typical memories, and
+  517 ms and 1.3 s on memories with every field at its limit. In generated text the cap lost no memory and no result of the first
+  ten; real text may lose a memory that holds only a rare longer word.
+- **At most 12 query words,** chosen as [The query words](#134-the-query-words) says.
+- **The indexed text of one memory is capped,** within the server's budget for the whole index. Per memory the index took about
+  11 kB for a typical one, 58 kB with every field at its limit and no resources, 280 kB with all resources at their limits, and
+  770 kB for text in which no word comes twice. Neither the cap nor the budget has a value yet.
+- **The build yields to the event loop,** so the server keeps answering and a search can be told `503`. Building 25,000 memories
+  took 4 s for typical ones and 30 to 40 s with every field at its limit.
+- **The weight is outside the text index,** so a use or a vote does not index the text again.
+- **The superseded halving comes from edges the index holds,** applied before the sort ([Candidates and pages](#134-candidates-and-pages)).
+
+## 13.4 Candidates and pages
 
 **The index never decides access.** It returns ranked candidate ids, narrowed by `kind`, `owner`, `project`, `state` and tags as a
 first cut. Each candidate page is then **re-checked through `Storage`** with the real access rules of
@@ -103,11 +176,17 @@ and never returned, and more are fetched, up to three rounds. A refusal the firs
 stale or wrong index can miss a memory but cannot show one the reader may not read.
 
 A page is 10 memories by default and 50 at most, and the result says whether there is another page. The next page is asked
-with a cursor that pins the query's time, so fading weights cannot skip or repeat a result between pages. A write between two pages
-changes the statistics, so a memory near the boundary can still be seen twice or missed; the contract's paging property holds on an
-unchanged index. The edges used for
-step 4 are checked through `Storage` too, and a hidden memory is filtered out. A search result is never a use. Query text is never
-written to a server log; it is stored for its person ([13.13](13-13-the-record.md)).
+with a cursor that pins the query's time, so fading weights cannot skip or repeat a result between pages. Pinning the time is all
+it does: a new version, an edit, a vote, a use, an edge or a state change between two pages can move scores, and a memory near the
+boundary can then be seen twice or missed. The contract's paging property holds on an unchanged index. The server could instead
+hold the first page's ranked ids for the session, which would make later pages exact; #1399 may weigh that, and nothing here
+decides it.
+
+**The superseded halving is applied before the sort,** from the edges the index holds, so it is part of the order and not something
+done to a page after it is cut. Both ends of such an edge are in the same part, and an edge from a memory that is not in the index
+does not count. The edges of the memories returned are checked through `Storage` too, and a hidden memory is filtered out; a
+difference is a stale index, handled as above. A search result is never a use. Query text is never written to a server log; it is
+stored for its person ([13.13](13-13-the-record.md)).
 
 ## 13.4 Weight
 

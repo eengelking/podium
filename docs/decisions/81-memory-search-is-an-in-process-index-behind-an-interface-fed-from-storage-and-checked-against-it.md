@@ -12,7 +12,7 @@ order: 81
 
 *Amended by [82](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) (#1426): the index is split into one part per project and one per person, and the size estimate below is to be measured with worst-case text.*
 
-*Amended (#1387): the library was checked against what SPEC 13.4 needs, and the way the two parts of a search merge is decided. See [Checked against the library](#checked-against-the-library-1387) below. The rest of the text is unchanged.*
+*Amended (#1387): of MiniSearch only its exported `SearchableMap` is used and the index does the ranking itself, the parts are cut along the access rules and merged by shared statistics, and the size under Cost is replaced by measurements. See [Checked against the library](#checked-against-the-library-1387) below. The text above that section is unchanged.*
 
 *Builds on 79 and 48. Relies on 53 (one server per database). The rules are in SPEC 13.4.*
 
@@ -78,80 +78,129 @@ small search server. An adversarial review compared three options.
 ## Checked against the library (#1387)
 
 Checked with **MiniSearch 7.2.0**, the current release on 2026-11-30, on Node 24. `scripts/minisearch-check.mjs` asserts the
-behavior below against an installed copy and prints the sizes, the merge comparison and, with `--bench`, the cost; the minified
-size was measured apart from it. The library is not a dependency of the repository until the index is built (#1399).
+behavior below against an installed copy, `scripts/brain-ranking.mjs` is the ranking it checks (a proof, not the `MemoryIndex` of
+#1399), and `scripts/brain-ranking-bench.mjs` measures it. The library is not a dependency of the repository until #1399.
 
-**License, dependencies and size.** MIT. No runtime dependency. 827 kB installed, most of it source maps, types and sources. The ES
-module is 78 kB, 18 kB gzipped, and about 18 kB minified (5.8 kB gzipped).
+**License, dependencies and size.** MIT. No runtime dependency. 827 kB installed, most of it source maps, types and sources. The
+whole ES module is 78 kB (18 kB gzipped); `SearchableMap`, the part used, is 19 kB (5 kB gzipped), unminified.
 
-### What is confirmed
+### What is used
 
-- **BM25 ranking.** The variant is BM25+ with `k` 1.2, `b` 0.7 and `d` 0.5, which are settable per search. The length of a field is
-  its number of distinct words. How rare a word is and how long a field is on average are counted per field. The library also
-  multiplies a memory's sum by the number of query words it matched.
-- **Per-field boosts.** A boost multiplies that field's score. A boost of 0 is read as 1, so a field is left out by not naming it.
-- **Prefix matching for terms of 3 or more characters,** with a function that counts code points. An exact word weighs more than a
-  prefix of it.
-- **A custom tokenizer** with the rule of SPEC 13.4, used for the memory and for the query.
-- **Removing and replacing an entry,** with `remove` and then `add`. This leaves the same scores as an index that never held the old
-  text, and the old words leave the index.
-- **Required tags and filters,** from stored fields, with the wildcard query when there are no query words.
-- **The weight factor and a total order** are applied to the returned scores. The library sorts by score alone, so the tie rules
-  are the index's own.
+**Only `minisearch/SearchableMap`,** a documented export of the package: a radix tree that stores the words and finds them by
+prefix. It was checked against a plain set, after deletions. Nothing undocumented is used, so no exact version pin is needed.
+**The index does the ranking itself,** about 125 lines of code in the proof, with the formula of SPEC 13.4.
 
-### What the index has to do around it
+Each feature the spec needs is confirmed:
 
-- **`discard` and `replace` are not used.** Until the removed entry has been cleaned out, searches count it in how rare a word is,
-  so scores are wrong, differ from one search to the next and can fall below zero.
-- **The index keeps the text it indexed,** because `remove` needs it unchanged and otherwise corrupts the index. The version in the
-  database may be gone by then.
-- Every field of a memory is given as a string, empty when there is nothing, or the average field length is wrong. Repeated query
-  words are dropped before the search, because each repeat scores again. A filter runs after scoring, so it is not an access control
-  and does not change the statistics.
+| Needed | In the MiniSearch class | In the ranking over `SearchableMap` |
+|---|---|---|
+| BM25 with weighted fields | BM25+ (`k` 1.2, `b` 0.7, `d` 0.5) with per-field boosts, rarity per field | BM25+ with the same constants, weighted field groups, one rarity for all fields |
+| Prefix matching from 3 characters | Yes, with a rule counted in code points | Yes, from `SearchableMap.atPrefix` |
+| Removing and replacing an entry | `remove` with the text exactly as indexed, then `add` | By id, with no text, then `add` |
+| A custom tokenizer | Yes | Its own, with the rule of SPEC 13.4 |
+| Required tags, an empty query, a total order | A filter, a wildcard query; sorts by score alone | A filter that changes no score; order by score, changed, `id` |
 
-### What is not guaranteed
+**The class's own ranking is not used,** for these reasons, each asserted by the check:
 
-- **A match in `name` does not always beat a match in `body`.** It does for two otherwise identical memories where the word is about
-  as rare in both fields, which is what the contract's fixture holds. A word that is common in names and rare in bodies scores higher
-  from a body, because each field counts rarity for itself.
-- **Stuffing is only partly stopped.** Repeating one word saturates, as the reason above says. Writing many different words that
-  begin with the query term does not: each adds its own score, and in the check twelve of them beat a name match.
+- It cannot score one index with the statistics of another, which two parts need.
+- It counts rarity per field, so a word common in names and rare in bodies ranks a body match above a name match.
+- It adds the score of every word a prefix reaches, so twelve of them stuffed in a body beat a name match.
+- `remove` needs the indexed text unchanged, so the index would have to keep every text.
+- After `discard` or `replace`, searches count the removed text until it is cleaned out, and a score can fall below zero.
 
-### What the library lacks, and the merge rule
+Running the class's scoring over a view of the two parts, through members its types declare `protected`, gives the shared
+statistics. It was rejected: those members are not documented, it fixes neither ranking fault, and it was the slowest measured.
 
-**MiniSearch cannot score one index with the statistics of another,** and raw scores from two indexes are not comparable.
+### The ranking
 
-- **The rule: both parts are scored against shared statistics, then sorted once.** The number of memories, the number that hold a
-  word and the average field lengths are counted together, over the memories this search may return before the filters the searcher
-  chose (type, kind, Global only, tags, reference and the session's rejections): the project's visible memories for a member, and
-  the person's own memories of that project and Global ones. A hidden or trashed memory, and a personal memory of another project,
-  are not counted. The result is the order one index over exactly those memories would give. Then come the weight factor and the
-  superseded halving, and the order is score, most recently changed, `id`.
-- **The workaround.** The library's types declare its index, document ids, field lengths and averages `protected`. The index runs
-  the library's own scoring over a view of the parts that provides those members, and gives each part its own range of internal ids.
-  The check proves this gives the results and scores of a single index. These members are not documented API, so the version is
-  pinned exactly (no range), and the contract test asserts the two properties that depend on it: the same memory in both parts
-  scores the same, and a memory the search may not return changes no score.
-- **If a release breaks the view,** the replacement is the index's own BM25+ over its own postings, keeping the library's
-  exported `SearchableMap` for prefix lookup, or another library behind `MemoryIndex`.
+The rules are in SPEC 13.4, "The score". What was chosen, and why:
 
-Compared on generated memories, a part of 40 beside a part of 3,000, in both directions. Planted pairs have a name match in one
-memory and a body match in the other, and the top 10 is compared with that of a single index over both parts:
+- **Fields of one weight are one group,** so a word's four counts fit one small number per memory. A count stops at 127.
+- **Each group saturates on its own and is then multiplied by its weight,** and the weights are field weights, not fixed ratios.
+  Keeping BM25+'s 0.5 for one occurrence is what puts a name match above body and resource content together (4.5 against 4.05).
+  Without it, they could reach 3.3 against the name's 3.
+- **One rarity per query word,** over all fields and every stored word it matches. A word is then as rare in a name as in a body,
+  and a rare longer word cannot count for more than the word asked for.
+- **Only the best matching stored word counts,** the exact word in full and a longer one at 0.375, the library's prefix weight.
+- **No length normalization for `name` and `tags`.** With it, a very long name could lose to a short body. Without it the name
+  match wins whatever the lengths and counts, under the conditions in SPEC 13.4.
+- **A query of up to 12 distinct words uses every one.** Common words are passed over only to choose 12 from more, as SPEC 13.4,
+  "The query words", states. Dropping them from a short query would lose the memories of a project searched for by its own name.
+- **No bonus for the number of query words matched,** which the library has (it multiplies the sum). The sum already rewards each
+  word matched, BM25 has no such factor, and with it a memory named for one word fell below a body that mentions two.
 
-| Merge | Name over body, of 5 pairs | Same memory in both parts | Top 10 shared | Why not |
+### Parts and the merge rule
+
+**This amends the split of DECISIONS 82.** One part per person would hold their memories of every project, and an agent may read
+only those of its own. **The parts are cut along the access rules of SPEC 13.3:** one per project, one per person and project, and
+one per person's Global memories. A search is then a union of whole parts:
+
+| Searcher | Parts |
+|---|---|
+| An agent of a member | The project's, the person's own of that project, their Global |
+| An agent of a person who is not a member, or no longer one | The person's own of that project, their Global |
+| An agent with no project | The person's Global |
+| A person in the console | Their own of every project, their Global, and every project they are a member of |
+
+**The console's search covers all of the person's projects** (decided by the maintainer on 2026-11-30, SPEC 13.8). It gives nobody
+a memory they could not read before.
+
+**The parts are scored against shared statistics, then sorted once.** Each part keeps its number of memories and the total length
+of each field group, so a search sums counters and walks no memory to count them. What a searcher may never see is not in the parts
+read: another person's memories and another project's are in other parts, and a trashed memory or one hidden by flags leaves its
+part until it is restored or cleared. What the searcher or the session chose to leave out (type, kind, Global only, tags,
+reference, rejections) is a filter over readable memories, and moves no score. The result is what one index over exactly the
+memories of the parts would give.
+
+Compared on generated memories, a part of 40 beside a part of 3,000, in both directions, each merge with this ranking. Planted
+pairs have a name match in one memory and a body match in the other. **The 100% in the last column is by construction:** the
+reference is one index over both parts, which shared statistics reproduce. It says the others differ from that, not that its order
+is a good one.
+
+| Merge | Name over body, of 5 pairs | Same memory in both parts | Top 10 shared with one index | Why not |
 |---|---|---|---|---|
-| Raw scores | 4 | the small part's scores 0.46 of the large part's | 93% to 96% | A part's rare words are not the other's |
-| Each part divided by its best | 2 | equal | 82% to 83% | The best of a part ties the best of the other, however weak |
-| Rank fusion | 2 | equal | 57% to 60% | Each part gets half of the top 10, whatever it holds |
+| Raw scores | 2 | the small part's scores 0.16 of the large part's | 69% to 95% | A part's rare words are not the other's |
+| Each part divided by its best | 2 | equal | 87% to 92% | The best of a part ties the best of the other, however weak |
+| Rank fusion | 2 | equal | 56% to 63% | Each part gets half of the top 10, whatever it holds |
 | Shared statistics | 5 | equal | 100% | |
 
-**Paging.** The order is total for one state of the index, and a cursor then returns every result once. A write to a part between
-two pages changes the statistics, so a memory near the boundary can be seen twice or missed.
+**Paging.** The order is total for one state of the index, and a cursor then returns every result once. A new version, an edit, a
+vote, a use, an edge or a state change between two pages can move scores, so a memory near the boundary can be seen twice or
+missed. Holding the first page's ranked ids for the session would make later pages exact; that is left to #1399.
 
-**Cost.** At 20,000 project and 5,000 personal memories with bodies of about 150 words and no resources, on a
-laptop, a search over the view took 7 ms for a rare word, 23 ms for a common one and about 140 ms for twelve common words, against 2, 12
-and about 90 ms on a single index. Both parts were built in 1.7 s. A search holds the server's one thread for that long. Memory use and
-worst-case text are not measured here (#1399, #1412).
+### Memory and time
+
+This replaces the estimate under Cost. Measured on a laptop with two parts, a fifth of the memories personal, each size in its own
+process with at most 4 GB of heap. "Limit text" has every field at the limit of SPEC 13.2. Search is twelve words, each also the
+beginning of other words.
+
+| Memories | Text | Heap, this ranking | Heap, MiniSearch (plus the text it must keep) | Search, this ranking | Search, MiniSearch each part / view |
+|---|---|---|---|---|---|
+| 25,000 | typical, a body of 900 characters | 275 MB | 267 MB (+28) | 23 ms | 99 / 132 ms |
+| 25,000 | limit text, no resources | 1.5 GB | 1.3 GB (+258) | 61 ms | 352 / 551 ms |
+| 2,500 | limit text and 10 resources at their limits | 699 MB | 687 MB (+227) | 15 ms | 96 / 118 ms |
+| 2,500 | limit text, no word used twice | 1.9 GB | 2.4 GB (+26) | 220 ms | 289 / 697 ms |
+
+**The costly query is twelve short beginnings that each start thousands of words.** At 25,000 memories:
+
+| Text | This ranking, 64 longer words per query word | No cap | MiniSearch, each part |
+|---|---|---|---|
+| typical | 164 ms | 235 ms | 3.1 s |
+| limit text, no resources | 517 ms | 1.3 s | did not finish within 4 GB |
+
+- **The cap on longer words** lost no memory and none of the first ten at 64 on this generated text, and 1% to 5% of memories at
+  16. The commonest longer words are the ones kept, so a memory that holds only a rare one can be missed.
+- Building 25,000 memories took 4 s for typical ones and 30 to 40 s for limit text. (An earlier figure of 1.7 s was for bodies of
+  about 150 words and says nothing about large text.) A build that does not yield could not answer `503` meanwhile.
+- **Whether the limits of SPEC 13.9 fit a memory budget is not settled, and on these numbers they would not fit a small one.**
+  25,000 memories with all their resources were not built: in a straight line from 2,500 they need about 7 GB, and the worst
+  dictionary about 19 GB. The straight line likely overstates ordinary text, whose words repeat. The limits are per person and
+  per project, so a server holds more than 25,000. #1399 verifies this, and a limit that must change is changed in a later issue.
+- Not measured: the time of an update, the memory a search uses while it runs, and a server under load. A search holds the
+  server's one thread while it runs.
+
+The requirements these put on the index are in SPEC 13.4, "Cost bounds": the cap on longer words, the choice of query words, a cap
+on one memory's indexed text, a build that yields, weight outside the text index, and superseding from edges the index holds.
 
 <!-- nav:start -->
 ---

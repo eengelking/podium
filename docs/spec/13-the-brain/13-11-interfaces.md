@@ -42,7 +42,7 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 
 | Route | Does |
 |---|---|
-| `GET /memories`, `GET /memories/:id`, `PUT /memories/:id`, `DELETE /memories/:id` | List, read, edit, trash |
+| `GET /memories`, `GET /memories/:id`, `PUT /memories/:id`, `DELETE /memories/:id` | List and search (what the search covers is in [13.8](13-08-the-console.md)), read, edit, trash |
 | `POST /memories/:id/restore`, `/checked`, `/pin`, `/vote`, `/copy`, `/submit` | The actions of 13.8. Each edit or delete sends the version seen |
 | `GET /requests`, `POST /requests`, `POST /requests/:id/decide` | Requests; a decision names the request's version |
 | `GET /memories/:id/log`, `GET /projects/:id/log` | The memory log |
