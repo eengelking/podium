@@ -4,7 +4,7 @@
 // against a scratch repository with more commits than the notes list, with `gh` and `node` stood in for, and checks that it gets to
 // `gh release create`.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,7 +96,22 @@ esac
     // Both reporters' zips are of a dev-stamped build, so a nightly reporter names its commit (DECISIONS 84), and the
     // build runs before the step writes a file, so the stamp does not call the commit dirty.
     const calls = readFileSync(join(dir, "node-calls"), "utf8").trim().split("\n");
-    expect(calls[0]).toBe("scripts/plugin-build.mjs --dev-stamp");
+    // The reporters learn the day too (#1394), and the source tarball carries the commit and the day for `podiumctl build`.
+    const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    expect(calls[0]).toMatch(/^scripts\/plugin-build\.mjs --dev-stamp --nightly \d{8}$/);
+    const stamped = (calls[0].match(/\d{8}$/) ?? [""])[0];
+    expect(Math.abs(Number(stamped) - Number(day))).toBeLessThanOrEqual(1); // a run that crosses midnight UTC
+    const tarball = (readdirSync(work).find((f) => /^podium-nightly-.*\.tar\.gz$/.test(f)) ?? "");
+    expect(tarball).not.toBe("");
+    const listed = spawnSync("tar", ["-tzf", join(work, tarball)], { encoding: "utf8" });
+    expect(listed.status, listed.stderr).toBe(0);
+    const prefix = tarball.replace(/\.tar\.gz$/, "");
+    expect(listed.stdout.split("\n")).toContain(`${prefix}/nightly.json`);
+    expect(listed.stdout.split("\n").filter((l) => l.startsWith(`${prefix}/`)).length).toBeGreaterThan(1); // the commit's files are there too
+    const extracted = join(dir, "extracted");
+    mkdirSync(extracted);
+    expect(spawnSync("tar", ["-xzf", join(work, tarball), "-C", extracted, `${prefix}/nightly.json`]).status).toBe(0);
+    expect(JSON.parse(readFileSync(join(extracted, prefix, "nightly.json"), "utf8"))).toEqual({ commit: sha.slice(0, 8), date: stamped });
     expect(calls.slice(1).map((c) => c.replace(/ --suffix .*/, ""))).toEqual([
       "scripts/podium-reporter-zip.mjs --dev-stamped --out .",
       "scripts/podium-reporter-zip.mjs --harness opencode --dev-stamped --out .",

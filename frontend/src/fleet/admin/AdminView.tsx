@@ -164,7 +164,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   );
   useEffect(() => {
     let live = true;
-    api<{ enabled: boolean; unlocked: boolean; version?: string; build?: string | null }>("GET", "/session")
+    api<{ enabled: boolean; unlocked: boolean; version?: string; build?: string | null; nightly?: string | null }>("GET", "/session")
       .then(async (s) => {
         if (!live) return;
         setVersion(s.version ?? null);

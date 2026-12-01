@@ -12,7 +12,7 @@ import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreA
 import { asyncHandler } from '../fleet/asyncHandler.js';
 import { checkNameToken } from '../fleet/nameToken.js';
 import type { RespondBridge } from '../fleet/respondBridge.js';
-import { serverBuild } from '../fleet/build.js';
+import { serverBuild, serverNightly } from '../fleet/build.js';
 import { serverVersion } from '../fleet/compat.js';
 import { buildAbout } from './about.js';
 import type { LiveActivityHistorySettings, LiveFeatureFlags, LiveModelPrices, LiveRecordingSettings, LiveWallSettings } from '../fleet/liveSettings.js';
@@ -197,7 +197,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     // Who this Admin session is, so a page can say "yourself" (#1390): null for the admin secret and when locked.
     const sid = readCookie(req, COOKIE);
     const personId = unlocked && sid ? (sessions.get(sid)?.personId ?? null) : null;
-    res.json({ enabled: opts.secret !== null, unlocked, personId, version: serverVersion(), build: serverBuild() });
+    res.json({ enabled: opts.secret !== null, unlocked, personId, version: serverVersion(), build: serverBuild(), nightly: serverNightly() });
   }));
 
   // What the console's top bar shows an unlocked Admin (#724): how many features stopped after a harness update. It never counts as Admin activity, so asking for it

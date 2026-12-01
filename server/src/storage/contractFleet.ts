@@ -557,11 +557,11 @@ export function reporterCases(o: Openers): void {
       await rec('by platform (the future)', r.platformCounts(T0 + 10_000));
     });
     expect(t.get('heard since T0 + 50')).toEqual([
-      { reporterName: 'podium-reporter-claudecode', version: '1.10.0', machines: 1 },
-      { reporterName: 'podium-reporter-claudecode', version: '1.3.2', machines: 1 },
-      { reporterName: 'podium-reporter-claudecode', version: '1.6.0', machines: 2 },
-      { reporterName: 'podium-reporter-claudecode', version: '1.9.0', machines: 1 },
-      { reporterName: 'podium-reporter-opencode', version: '1.5.0', machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.10.0', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.3.2', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.6.0', build: null, nightly: null, machines: 2 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.9.0', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-opencode', version: '1.5.0', build: null, nightly: null, machines: 1 },
     ]);
     expect((t.get('heard since the start') as { version: string }[]).map((v) => v.version)).toContain('0.9.0');
     expect(t.get('heard since the future')).toEqual([]);
@@ -570,6 +570,46 @@ export function reporterCases(o: Openers): void {
       expect.arrayContaining([expect.objectContaining({ os: 'macOS', machines: 2 }), expect.objectContaining({ os: 'Ubuntu 24.04', machines: 1 }), expect.objectContaining({ os: null, machines: 1 })]),
     );
     expect(t.get('by platform (the future)')).toEqual([]);
+  });
+
+  it('keeps the build and the nightly day a reporter sent beside its version, in every view of a reporter, counts reporters of one version apart by them, and clears them when a report carries none (#1394)', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const r = s.reporters;
+      await r.record(seen('b1', 'dev box', { version: '1.8.0', build: 'a1b2c3d4-dirty' }), T0 + 1);
+      await r.record(seen('b2', 'night box', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }), T0 + 2);
+      await r.record(seen('b3', 'release box', { version: '1.8.0' }), T0 + 3);
+      await r.record(seen('b4', 'other nightly', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261202', reporterName: 'podium-reporter-opencode' }), T0 + 4);
+      // a session keeps the same two beside its reporter version
+      await s.fleet.upsertSession(session({ id: 'sn', reporter_version: '1.8.0', reporter_build: 'a1b2c3d4', reporter_nightly: '20261201' }));
+      await s.fleet.upsertSession(session({ id: 'sr', reporter_version: '1.8.0' }));
+      await rec('sessions', (async () => [await s.fleet.getSession('sn'), await s.fleet.getSession('sr')].map((x) => [x!.reporter_version, x!.reporter_build ?? null, x!.reporter_nightly ?? null]))());
+      await rec('list', (await r.list({ sort: 'name', dir: 1 }, T0 + 5)).rows.map((x) => [x.name, x.version, x.build, x.nightly]));
+      await rec('detail', (async () => { const d = (await r.get('b2', T0 + 5))!; return [d.version, d.build, d.nightly]; })());
+      await rec('counts', r.versionCounts(0));
+      const ref = (x: { key: string; version: string; build?: string | null; nightly?: string | null }) => [x.key, x.version, x.build, x.nightly];
+      await rec('lookup get', (async () => ref((await r.peerLookup().get('b2'))!))());
+      await rec('lookup many', (async () => (await r.peerLookup().getMany(['b1', 'b2', 'b3'])).map(ref).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))());
+      // the same reporter moves to a release: a report that carries neither takes the old ones away
+      await r.record(seen('b2', 'night box', { version: '1.8.1' }), T0 + 6);
+      await rec('detail after a release', (async () => { const d = (await r.get('b2', T0 + 7))!; return [d.version, d.build, d.nightly]; })());
+    });
+    expect(t.get('list')).toEqual([
+      ['dev box', '1.8.0', 'a1b2c3d4-dirty', null],
+      ['night box', '1.8.0', 'a1b2c3d4', '20261201'],
+      ['other nightly', '1.8.0', 'a1b2c3d4', '20261202'],
+      ['release box', '1.8.0', null, null],
+    ]);
+    expect(t.get('sessions')).toEqual([['1.8.0', 'a1b2c3d4', '20261201'], ['1.8.0', null, null]]);
+    expect(t.get('detail')).toEqual(['1.8.0', 'a1b2c3d4', '20261201']);
+    expect(t.get('counts')).toEqual([
+      { reporterName: 'podium-reporter-claudecode', version: '1.8.0', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201', machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.8.0', build: 'a1b2c3d4-dirty', nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-opencode', version: '1.8.0', build: 'a1b2c3d4', nightly: '20261202', machines: 1 },
+    ]);
+    expect(t.get('lookup get')).toEqual(['b2', '1.8.0', 'a1b2c3d4', '20261201']);
+    expect(t.get('lookup many')).toEqual([['b1', '1.8.0', 'a1b2c3d4-dirty', null], ['b2', '1.8.0', 'a1b2c3d4', '20261201'], ['b3', '1.8.0', null, null]]);
+    expect(t.get('detail after a release')).toEqual(['1.8.1', null, null]);
   });
 
   it('agrees on every adapter for the keys a sender is known by, the filtered key list, removing, and the refused-report list', async () => {

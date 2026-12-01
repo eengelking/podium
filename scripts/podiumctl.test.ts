@@ -11,7 +11,7 @@ import * as modContexts from "../plugin/core/tls/contexts.ts";
 import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import {
-  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData,
+  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -660,9 +660,68 @@ describe("podiumctl build identity (#400)", () => {
   it("is written into the image's server/build.json, after the layers that do not depend on it, and sets no variable (#1394)", () => {
     const text = fs.readFileSync(path.join(__dirname, "..", "Containerfile"), "utf8");
     expect(text).toMatch(/^ARG PODIUM_BUILD=$/m);
-    expect(text).toContain(`RUN printf '{"build":"%s"}\\n' "$PODIUM_BUILD" > server/build.json`);
-    expect(text).not.toMatch(/^ENV .*PODIUM_BUILD/m);
+    expect(text).toMatch(/^ARG PODIUM_NIGHTLY=$/m);
+    expect(text).toContain(`RUN printf '{"build":"%s","nightly":"%s"}\\n' "$PODIUM_BUILD" "$PODIUM_NIGHTLY" > server/build.json`);
+    expect(text).not.toMatch(/^ENV .*PODIUM_(BUILD|NIGHTLY)/m);
     expect(text.indexOf("ARG PODIUM_BUILD")).toBeGreaterThan(text.indexOf("COPY --from=build /app/frontend/dist"));
+  });
+});
+
+describe("a nightly's source tarball names its commit and day (#1394)", () => {
+  const tree = (nightly: string | null) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podium-nightly-"));
+    if (nightly !== null) fs.writeFileSync(path.join(dir, "nightly.json"), nightly);
+    return dir;
+  };
+  const good = JSON.stringify({ commit: "a1b2c3d4", date: "20261201" });
+
+  it("reads nightly.json, which the nightly workflow puts in the tarball: the commit as the build and the day", () => {
+    const dir = tree(good);
+    try {
+      expect(nightlyBuild(dir)).toEqual({ build: "a1b2c3d4", nightly: "20261201" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("is nothing for no file, an unreadable one, a commit that is not a hash and a day that is not a day", () => {
+    for (const body of [null, "not json", JSON.stringify({ commit: "main", date: "20261201" }), JSON.stringify({ commit: "a1b2c3d4", date: "2026-12-01" }), JSON.stringify({ commit: "a1b2c3d4", date: "20261301" }), JSON.stringify({ date: "20261201" })]) {
+      const dir = tree(body);
+      try {
+        expect(nightlyBuild(dir), String(body)).toBeNull();
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("writes build.json with the day beside the commit, and a release or a plain build with neither", () => {
+    expect(JSON.parse(buildFile("a1b2c3d4", "20261201"))).toEqual({ build: "a1b2c3d4", nightly: "20261201" });
+    expect(JSON.parse(buildFile("a1b2c3d4-dirty", ""))).toEqual({ build: "a1b2c3d4-dirty", nightly: null });
+    expect(JSON.parse(buildFile("", ""))).toEqual({ build: null, nightly: null });
+    expect(buildFile("", "").endsWith("\n")).toBe(true);
+  });
+
+  // The tarball has no .git, so `podiumctl build` from it is the only place the build can be learned. A copy of podiumctl in a tree like it, with no repository above.
+  it("passes the commit and the day to the image build when the tree has nightly.json and no git", () => {
+    const root = tree(good);
+    try {
+      fs.mkdirSync(path.join(root, "bin"));
+      fs.copyFileSync(BIN, path.join(root, "bin", "podiumctl"));
+      fs.writeFileSync(path.join(root, "Containerfile"), "FROM scratch\n");
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-"));
+      const bin = path.join(home, "bin");
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, "podman"), `#!/bin/sh\necho "$@" >> "${home}/calls"\nexit 0\n`, { mode: 0o755 });
+      const r = spawnSync(process.execPath, [path.join(root, "bin", "podiumctl"), "build", "--mode", "container", "--engine", "podman"], { encoding: "utf8", env: { ...process.env, PODIUMCTL_HOME: home, PATH: bin } });
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      const calls = fs.readFileSync(path.join(home, "calls"), "utf8");
+      expect(calls).toContain("--build-arg PODIUM_BUILD=a1b2c3d4 --build-arg PODIUM_NIGHTLY=20261201");
+      expect(r.stdout).toContain("nightly 20261201");
+      fs.rmSync(home, { recursive: true, force: true });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

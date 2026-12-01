@@ -181,7 +181,9 @@ jobs:
           echo "NIGHTLY_TAG=${tag}" >> "$GITHUB_ENV"
           # The reporters' build comes first, while the checkout is still clean, so its dev stamp names the commit without -dirty.
           # A full build into dist-dev/ (git-ignored), emptied first, so the zips hold the source of the commit and nothing older.
-          node scripts/plugin-build.mjs --dev-stamp
+          # It also records the day (YYYYMMDD, UTC) the reporter is a nightly of, so the reporter sends it and a console can label it (#1394).
+          stamp="${day//-/}"
+          node scripts/plugin-build.mjs --dev-stamp --nightly "$stamp"
           releases="$(gh release list --limit 100 --json tagName --jq '.[] | select(.tagName | startswith("nightly-")) | .tagName')"
           previous="${releases%%$'\n'*}"
 
@@ -206,7 +208,16 @@ jobs:
             echo "$commits"
           } > notes.md
 
-          git archive --format=tar.gz --prefix="podium-${tag}/" -o "podium-${tag}.tar.gz" "$SHA"
+          # The source tarball is the commit's files and nothing else: git archive carries no .git, so a server built from it would look like a release. It
+          # holds nightly.json too (the commit and the day), which `podiumctl build` records in server/build.json (#1394). The file is appended to the tar
+          # before it is compressed, which works with any git and tar; `git archive --add-virtual-file` would need git 2.42 and the runner's is not pinned.
+          nightly_dir="$(mktemp -d)"
+          mkdir "${nightly_dir}/podium-${tag}"
+          printf '{"commit":"%s","date":"%s"}\n' "$(git rev-parse --short=8 "$SHA")" "$stamp" > "${nightly_dir}/podium-${tag}/nightly.json"
+          git archive --format=tar --prefix="podium-${tag}/" -o "podium-${tag}.tar" "$SHA"
+          tar -rf "podium-${tag}.tar" -C "$nightly_dir" "podium-${tag}/nightly.json"
+          gzip -n "podium-${tag}.tar"
+          rm -rf "$nightly_dir"
           # The reporter as an archive for Claude Desktop (#835), named for the version development carries and the day.
           zip="$(node scripts/podium-reporter-zip.mjs --dev-stamped --out . --suffix "-${tag}")"
           test -f "$zip"

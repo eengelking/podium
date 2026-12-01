@@ -7,7 +7,7 @@
 // at the top of the file and always spelled `$.noun.event(...)`. So every helper that touches `$` is
 // a top-level function taking `$`, and the runtime lives in module variables (a hot reload re-runs
 // register, which resets them, and session.start rebuilds the state from the engine).
-import { modBuild } from '../../core/build.ts';
+import { modBuild, modNightly } from '../../core/build.ts';
 import type { OutputFs, OutputStat } from '../../core/background.ts';
 import { backgroundStartOf, bgFile, bgListed, bgStarted, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
 import type { EngineInterface, Register } from 'claude-code';
@@ -185,6 +185,8 @@ interface Runtime {
   sawDesktop: boolean;
   /** The commit of a dev build of this mod, found once per load (#400); null for a release. */
   build: string | null;
+  /** The day (YYYYMMDD) of the nightly this build is, from its stamp (#1394); null otherwise. */
+  nightly: string | null;
   /** The days Claude Code lets a person resume a closed session, from its `cleanupPeriodDays` (#1113). Read when the runtime is made. */
   resumeWindowDays: number;
   flushing: boolean;
@@ -491,6 +493,7 @@ function metaOf(r: Runtime, now: number) {
     engineVersion: r.engineVersion,
     hostSurface: r.hostSurface,
     build: r.build,
+    nightly: r.nightly,
     resumeWindowDays: r.resumeWindowDays,
     signals: reportSignals(signals, (k) => k.slice(0, 120)),
     now,
@@ -680,6 +683,17 @@ async function movePlace($: Engine, r: Runtime, hookCwd?: string): Promise<boole
   r.sessionCwd = m.sessionCwd;
   if (m.place) r.state = setIdentity(r.state, m.place);
   return !!m.place;
+}
+
+/** The day of the nightly this mod was built for (#1394), from the stamp in its folder; null when it is not one. */
+async function findNightly($: Engine): Promise<string | null> {
+  const root = await attempt<string | null>(() => Promise.resolve($.plugin.root), null);
+  if (!root) return null;
+  return modNightly(root, async (path) => {
+    if (!(await $.fs.exists(path).catch(() => false))) return null;
+    const t = await $.fs.read(path);
+    return typeof t === 'string' ? t : null;
+  });
 }
 
 /** The commit this mod runs from when that is a dev checkout (#400) or a stamped build, such as a nightly's archive (#1394); null for a release. */
@@ -1796,6 +1810,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   const fetch: FetchLike = (url, init) => (link ? link.fetch(url, init) : $.http.fetch(url, init));
   // Looked up once per load: the folder does not move, and a reload starts over.
   const build = rt ? rt.build : await findBuild($);
+  const nightly = rt ? rt.nightly : build ? await findNightly($) : null;
   const transport =
     rt?.transport ??
     new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, token: who.token, heartbeatMs: opts.heartbeatMs, version: VERSION, build }, (line) => remember('transport', line));
@@ -1803,6 +1818,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
     state,
     transport,
     build,
+    nightly,
     resumeWindowDays: await readResumeWindow($),
     timers: [],
     flushSoon: (first) =>

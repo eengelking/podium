@@ -247,6 +247,9 @@ export interface ReporterSeen {
   ownerId?: number | null;
   credential: string | null;
   version: string;
+  /** The commit of a development or nightly build of the reporter, and the day of the nightly (#1394). Absent or null from a release and from a reporter that sends neither; a report sets both, so a reporter that moves to a release loses them. */
+  build?: string | null;
+  nightly?: string | null;
   engineVersion: string | null;
   sessionId: string;
   /** The machine's OS as the mod read it (#347); absent or null when not sent, and then the stored one is kept. */
@@ -269,6 +272,9 @@ export interface ReporterRow {
   /** True when it reports with the admin secret instead of a token made for a person (issue #166). Always warned about. */
   adminSecret: boolean;
   version: string;
+  /** The commit of a development or nightly build, and the day of the nightly (#1394): what the console needs, with `version`, to label it. Null for a release and for a reporter too old to send them. */
+  build: string | null;
+  nightly: string | null;
   /** Which reporter this row is: `podium-reporter` for the Claude Code one (#849). */
   reporterName: string;
   compat: ReporterCompat;
@@ -286,6 +292,9 @@ export interface ReporterRow {
 export interface ReporterVersionCount {
   reporterName: string;
   version: string;
+  /** The build and nightly day the reporters share (#1394); null for a release. */
+  build: string | null;
+  nightly: string | null;
   machines: number;
 }
 
@@ -385,6 +394,8 @@ export interface SessionRow {
   plan_kept_json?: string | null;
   reporter_version: string | null;
   reporter_build?: string | null;
+  /** The day of the nightly the reporter is (#1394); NULL for any other build and for a session stored before this. */
+  reporter_nightly?: string | null;
   engine_version: string | null;
   loop_json: string | null;
   files_json: string | null;

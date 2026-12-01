@@ -57,10 +57,10 @@ exception is the brain's tools, sync and memory mode, whose routes are not built
   and is kept five minutes. A feature is a hook, an event field or a tool name that at least 25% of the sessions on the previous version of the same harness sent and under a tenth of that
   share send now, with at least 20 sessions and 2 reporters on the new version.
 - `SessionView` carries `reporterVersion` (null for a hooks-only session, which has no mod), `reporterName` (the
-  reporter that serves the session's harness, which the warning names), `reporterBuild` (see Builds below) and
+  reporter that serves the session's harness, which the warning names), `reporterBuild` and `reporterNightly` (see Builds below) and
   `compat` (always `unknown` for hooks). The reporter rows in Admin and My reporters carry `reporterName` too, and
-  their `compat` is the reporter's own. `StateBody.server` carries
-  `{ version, build, reporterSupport }`, and the UI shows the server version, and its build for a dev build, in
+  their `compat` is the reporter's own, and they carry `build` and `nightly` beside `version`, as the Admin's About list of reporters does. `StateBody.server` carries
+  `{ version, build, nightly, reporterSupport }`, and the UI shows the server version, and its build for a dev build, in
   the left rail footer.
 - **Builds (#400).** A release is a clean checkout of exactly a `vMAJOR.MINOR.PATCH` tag. Every other build is a
   dev build, whatever branch it came from, and is named by the 8-character commit hash, with `-dirty` after it
@@ -71,8 +71,24 @@ exception is the brain's tools, sync and memory mode, whose routes are not built
   stamped build (`npm run plugin:build`, and a nightly's reporter archives, [DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)):
   any other installed copy is a release. It sends `reporter.build` only for
   a dev build; the server keeps only a value that is a commit hash and stores it on the session as
-  `reporter_build`. The server's reply to a report carries `serverBuild` (null for a release). An older mod sends
+  `reporter_build`, and on the reporter's row (`reporters.reporter_build`, so Admin > Reporters and My reporters can label it). The server's reply to a report carries `serverBuild` (null for a release). An older mod sends
   no build and is a release, and an older server sends no `serverBuild`, so the mod shows the version alone.
+- **Nightlies (#1394).** A nightly is a development build that also names the day it was made. The nightly workflow passes that day
+  (`YYYYMMDD`, UTC) to `scripts/plugin-build.mjs --dev-stamp --nightly <day>`, which records it as `nightly` in the stamp
+  `.claude-plugin/dev-build.json`; a mod that reads a stamp sends it as `reporter.nightly`, next to `reporter.build` and only with it. The server keeps
+  it only when it is a real calendar day and the report also carries a build (anything else is dropped, never refused), and stores it as
+  `reporter_nightly` on the session and on the reporter's row. A report that carries no build or day clears them on the reporter's row, so a reporter that
+  moves to a release stops being labelled a nightly. An older server ignores the field, and an older mod sends none.
+  The server learns it is a nightly the same way a mod does: the workflow puts `nightly.json` (`{ "commit", "date" }`) in the source tarball,
+  which has no `.git`, and `podiumctl build` reads it when git says nothing and records the commit and the day in `server/build.json`
+  (`{ "build": …, "nightly": … }`; the image build takes both as build arguments). The server reads `nightly` only beside a build. It exposes it as
+  `nightly` next to `build` in `StateBody.server`, Admin > About and `GET /api/admin/session`, as `serverNightly` in `GET /api/fleet/health`
+  and in the reply to a report, and in `server-version.json`. A server that predates it sends none.
+- **The label (#1394).** The committed versions and the `version` field on the wire stay a plain `X.Y.Z`. What a person is shown is put together by
+  one function, `versionLabel(version, build, nightly)` in `plugin/core/versionLabel.ts`, which the server, the reporters and the console share:
+  a release is `1.8.0`; a development build is `1.8.0-dev+a1b2c3d4`, with `.dirty` after the commit for local edits (the build's `-dirty`);
+  a nightly is `1.8.0-nightly.20261201+a1b2c3d4`. A version that is not `X.Y.Z` is returned as it came, a build that is not a commit hash is ignored,
+  and a day that is not a real `YYYYMMDD` is ignored.
   The mod's status line shows `podium v1.1.0 | dev: a1b2c3d4 ● 2 live` in every connection state, and `/podium`
   and the facts bar show `1.1.0 · Dev: a1b2c3d4`. A release shows what it showed before.
 - The dashboard marks each affected card, counts them in the top bar, and says what to do on the session's

@@ -9,7 +9,7 @@ import { buildAbout, runtimeOf } from './about.js';
 import type { ReporterSeen } from '../storage/rows.js';
 
 // The server's own build, as build.ts reads it from server/build.json. No test names one through the environment, as no install does.
-vi.mock('../fleet/build.js', () => ({ serverBuild: () => 'abcdef1' }));
+vi.mock('../fleet/build.js', () => ({ serverBuild: () => 'abcdef1', serverNightly: () => '20261201' }));
 
 const SECRET = 'the-admin-secret-0123456789';
 const H = { 'X-Podium-Admin': '1' };
@@ -57,7 +57,7 @@ describe('buildAbout', () => {
     await r.record(seen('stale', { version: '0.9.0' }), NOW - 2 * 3_600_000);
     const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: { PODIUM_RUNTIME: 'container' }, uptimeMs: 90_000 });
     // build.json names it in a container and a stand-alone install alike (#1394).
-    expect(about.server).toMatchObject({ build: 'abcdef1', runtime: 'container', startedAt: NOW - 90_000 });
+    expect(about.server).toMatchObject({ build: 'abcdef1', nightly: '20261201', runtime: 'container', startedAt: NOW - 90_000 });
     expect(about.server.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(about.server.system).toMatch(/^\S+ \S+$/);
     expect(about.stack.node).toBe(process.versions.node);
@@ -68,6 +68,21 @@ describe('buildAbout', () => {
       ['podium-reporter-claudecode', '1.6.0', 2],
       ['podium-reporter-claudecode', '1.3.2', 1],
       ['podium-reporter-opencode', '1.5.0', 1],
+    ]);
+  });
+
+  it('names the build and the nightly day the reporters of one version share, and counts those that differ apart, so each can be labelled (#1394)', async () => {
+    const { storage } = await setup();
+    const r = storage.reporters;
+    await r.record(seen('a', { version: '1.8.0' }), NOW - 1_000);
+    await r.record(seen('b', { version: '1.8.0', build: 'a1b2c3d4' }), NOW - 2_000);
+    await r.record(seen('c', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }), NOW - 3_000);
+    await r.record(seen('d', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }), NOW - 4_000);
+    const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: {}, uptimeMs: 0 });
+    expect(about.reporters.map((x) => [x.version, x.build, x.nightly, x.machines])).toEqual([
+      ['1.8.0', null, null, 1],
+      ['1.8.0', 'a1b2c3d4', null, 1],
+      ['1.8.0', 'a1b2c3d4', '20261201', 2],
     ]);
   });
 

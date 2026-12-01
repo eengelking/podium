@@ -1304,6 +1304,18 @@ describe('Reporter: a dev build says so (#987)', () => {
   });
 });
 
+describe('Reporter: a nightly says which day (#1394)', () => {
+  it('sends the day next to the build, and only with a build', async () => {
+    for (const [build, nightly, want] of [['a1b2c3d4', '20261201', '20261201'], ['a1b2c3d4', null, undefined], [null, '20261201', undefined]] as const) {
+      const bodies: Report[] = [];
+      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), build, nightly, idleMs: 60_000 });
+      r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
+      await r.tick();
+      expect(bodies.at(-1)!.reporter.nightly).toBe(want);
+    }
+  });
+});
+
 describe('Reporter: /podium name (#987)', () => {
   const collect = (bodies: Report[]): FetchLike => async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; };
   const start = (r: Reporter, id = ROOT) => r.handle(ev('session.created', { sessionID: id, title: 'OpenCode title', location: { directory: '/work/project' } }, 10_000));

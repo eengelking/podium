@@ -13,7 +13,7 @@ import { configEvent, openConfigWindow, type ConfigEvent } from './configWindow.
 import { makeHost, promptVia, servicePath, type Api } from './host.ts';
 import { readMachine, readSettingsFile } from './machine.ts';
 import { runContext } from './contextVerb.ts';
-import { buildOf, packageRoot } from './build.ts';
+import { buildOf, nightlyOf, packageRoot } from './build.ts';
 import { argsOf, runPodium } from './command.ts';
 import { dedupe, deliver, podiumText, StatusRelay, StatusWatcher, type Notice } from './notice.ts';
 import { optionsOf } from './options.ts';
@@ -90,8 +90,10 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   // A reporter config file (#948) is found from the environment and ~/.podium only, never from the project's options.
   const link = await openLink({ options: trusted, env: process.env, home: homeOf(process.env), now: () => Date.now() });
   // A dev build says so in every report (#987): the commit `npm run plugin:build` stamped into the built folder.
-  const build = await buildOf(packageRoot(import.meta.url), runIn(process.cwd()), (path) => readFile(path, 'utf8').catch(() => null));
-  const options = { ...(await withMachine(withLink(trusted, link))), build };
+  const read = (path: string) => readFile(path, 'utf8').catch(() => null);
+  const build = await buildOf(packageRoot(import.meta.url), runIn(process.cwd()), read);
+  const nightly = build ? await nightlyOf(packageRoot(import.meta.url), read) : null;
+  const options = { ...(await withMachine(withLink(trusted, link))), build, nightly };
   const bridge = {
     tuis: new Attachments(),
     emit: undefined as undefined | ((e: AnswerEvent) => Promise<void>),

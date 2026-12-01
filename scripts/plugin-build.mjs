@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the folder a harness's plugin is installed and zipped from (#927): dist/<harness>/, tracked in git on `main` (#983).
 //
-//   node scripts/plugin-build.mjs [claudecode] [opencode] [--out <dir>] [--with-tests] [--dev-stamp] [--check]
+//   node scripts/plugin-build.mjs [claudecode] [opencode] [--out <dir>] [--with-tests] [--dev-stamp [--nightly YYYYMMDD]] [--check]
 //
 // Why a build at all: a plugin installed from a marketplace (git-subdir) is only its own folder, and an import that leaves that
 // folder is refused. The source keeps each harness in plugin/<harness>/ and the code every harness shares in plugin/core/, with
@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const USAGE = `Usage: node scripts/plugin-build.mjs [claudecode] [opencode] [--out <dir>] [--with-tests] [--dev-stamp] [--check]
+const USAGE = `Usage: node scripts/plugin-build.mjs [claudecode] [opencode] [--out <dir>] [--with-tests] [--dev-stamp [--nightly YYYYMMDD]] [--check]
 
 Builds dist/<harness>/ for each harness named: the folder a plugin is installed and zipped from.
   <harness>      claudecode or opencode. With none named, every harness that has its manifest:
@@ -55,6 +55,7 @@ Builds dist/<harness>/ for each harness named: the folder a plugin is installed 
                  \`dev: <commit>\`. For a developer's own build and the nightly's: plugin-dist-check refuses a tree that has it, and so does the
                  zip script unless the nightly asks for it (--dev-stamped).
                  Without --out it builds into dist-dev/, never into the tracked dist/.
+  --nightly <day>  with --dev-stamp: the day (YYYYMMDD, UTC) of the nightly this is, recorded in the stamp so the reporter says so.
   --check        build nothing; only run the self-containment check on the existing <out>/<harness>/ folders.
   -h, --help     this text.
 Left out: *.test.ts (unless --with-tests), .DS_Store, node_modules, tsconfig.json and the types the typecheck script lays in
@@ -124,6 +125,13 @@ export function readIfPresent(path) {
 /** Where a stamped (developer's) build goes by default: a git-ignored folder, so the tracked dist/ never holds a dev stamp (#983). */
 export const DEV_OUT = "dist-dev";
 
+/** Whether `day` is a real calendar day written YYYYMMDD (the same rule as parseNightly in plugin/core/versionLabel.ts). */
+export function isNightlyDay(day) {
+  if (!/^\d{8}$/.test(day)) return false;
+  const d = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8))));
+  return d.toISOString().slice(0, 10).replaceAll("-", "") === day;
+}
+
 /** Runs git in `root`; the exit code and stdout, or a failure code when git cannot start. */
 function gitIn(root, args) {
   const r = spawnSync(gitBin(), ["-C", root, ...args], { encoding: "utf8" });
@@ -146,7 +154,7 @@ export function devStamp(root = ROOT, git = (args) => gitIn(root, args)) {
 }
 
 /** The files of `harness`'s built tree: a Map from path inside the tree to bytes, sorted by path. */
-export function planTree(harness, { root = ROOT, withTests = false, stamp = /** @type {{ commit: string, tag: string, dirty: boolean } | null} */ (null) } = {}) {
+export function planTree(harness, { root = ROOT, withTests = false, stamp = /** @type {{ commit: string, tag: string, dirty: boolean, nightly?: string } | null} */ (null) } = {}) {
   if (!HARNESSES.includes(harness)) throw new Error(`Unknown harness "${harness}". Known: ${HARNESSES.join(", ")}.`);
   const src = join(root, "plugin", harness);
   const manifest = manifestPath(harness);
@@ -309,8 +317,9 @@ export function checkTree(dir) {
 }
 
 /** Builds `harness` into `<outDir>/<harness>/` (replacing it), checks it, and returns the folder and its files. Throws on a problem. */
-export function buildHarness(harness, { root = ROOT, outDir = join(root, "dist"), withTests = false, stamp = false } = {}) {
-  const files = planTree(harness, { root, withTests, stamp: stamp ? devStamp(root) : null });
+export function buildHarness(harness, { root = ROOT, outDir = join(root, "dist"), withTests = false, stamp = false, nightly = null } = {}) {
+  const found = stamp ? devStamp(root) : null;
+  const files = planTree(harness, { root, withTests, stamp: found && nightly ? { ...found, nightly } : found });
   const dir = resolve(outDir, harness);
   rmSync(dir, { recursive: true, force: true });
   for (const [name, data] of files) {
@@ -354,6 +363,7 @@ export function run(args, root = ROOT) {
   let withTests = false;
   let checkOnly = false;
   let stamp = false;
+  let nightly = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--out") {
@@ -362,10 +372,15 @@ export function run(args, root = ROOT) {
       outDir = resolve(v);
     } else if (a === "--with-tests") withTests = true;
     else if (a === "--dev-stamp") stamp = true;
+    else if (a === "--nightly") {
+      nightly = args[++i] ?? "";
+      if (!isNightlyDay(nightly)) return { code: 1, err: `--nightly needs a day written YYYYMMDD.\n\n${USAGE}` };
+    }
     else if (a === "--check") checkOnly = true;
     else if (HARNESSES.includes(a)) named.push(a);
     else return { code: 1, err: `Unknown argument "${a}".\n\n${USAGE}` };
   }
+  if (nightly !== null && !stamp) return { code: 1, err: `--nightly goes with --dev-stamp.\n\n${USAGE}` };
   // A stamped build is a developer's: it goes to the git-ignored dist-dev/, never into the tracked dist/ (#983).
   // Only the repo's own output folders are emptied (below); a folder named with --out is not ours, so only the harness folders in it are replaced.
   const ownOut = outDir === null;
@@ -382,7 +397,7 @@ export function run(args, root = ROOT) {
         if (problems.length) return { code: 1, err: `The ${h} folder is not self-contained:\n${problems.map((p) => `  - ${p}`).join("\n")}` };
         out.push(`${h}: self-contained (${relative(process.cwd(), resolve(outDir, h)) || "."})`);
       } else {
-        const r = buildHarness(h, { root, outDir, withTests, stamp });
+        const r = buildHarness(h, { root, outDir, withTests, stamp, nightly });
         out.push(`${h}: ${r.files.length} files in ${r.dir.split(sep).join("/")}`);
       }
     }

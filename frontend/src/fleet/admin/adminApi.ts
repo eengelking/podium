@@ -118,6 +118,9 @@ export interface ReporterRow {
   /** Reports with the admin secret instead of a person's token (issue #166). */
   adminSecret: boolean;
   version: string;
+  /** The build and the nightly day that with `version` label it (#1394); null for a release, absent from a server that predates them. */
+  build?: string | null;
+  nightly?: string | null;
   /** Which reporter it is (`reporter.name`); each has its own supported range on the server (#852). */
   reporterName: string;
   compat: "ok" | "outdated" | "newer" | "unknown";

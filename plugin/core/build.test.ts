@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing'
-import { buildId, modBuild, withBuild } from './build.ts'
+import { buildId, modBuild, modNightly, withBuild } from './build.ts'
 import type { Runner } from './git.ts'
 
 const ROOT = '/dev/podium/plugin/claudecode'
@@ -55,6 +55,25 @@ describe('modBuild (#400)', () => {
   test('is none when git cannot name a commit, or the runner throws', async () => {
     expect(await modBuild(runner({ 'ls-files --error-unmatch .claude-plugin/plugin.json': { stdout: 'x' } }), ROOT)).toBeNull()
     expect(await modBuild(async () => { throw new Error('no git') }, ROOT)).toBeNull()
+  })
+})
+
+describe('modNightly (#1394)', () => {
+  const at = (text: string | null) => async (path: string) => (path === `${ROOT}/.claude-plugin/dev-build.json` ? text : null)
+  const stamped = (o: object) => at(JSON.stringify(o))
+  const base = { commit: 'a1b2c3d4', tag: '', dirty: false }
+
+  test('is the day a nightly\'s stamp records', async () => {
+    expect(await modNightly(ROOT, stamped({ ...base, nightly: '20261201' }))).toBe('20261201')
+  })
+  test('is none for a stamp without one, a day that is not a day, a stamp at a release tag, or a file that cannot be read', async () => {
+    expect(await modNightly(ROOT, stamped(base))).toBeNull()
+    expect(await modNightly(ROOT, stamped({ ...base, nightly: '2026-12-01' }))).toBeNull()
+    expect(await modNightly(ROOT, stamped({ ...base, nightly: 20261201 }))).toBeNull()
+    expect(await modNightly(ROOT, stamped({ ...base, tag: 'v1.8.0', nightly: '20261201' }))).toBeNull()
+    expect(await modNightly(ROOT, at(null))).toBeNull()
+    expect(await modNightly(ROOT, at('not json'))).toBeNull()
+    expect(await modNightly(ROOT, async () => { throw new Error('denied') })).toBeNull()
   })
 })
 

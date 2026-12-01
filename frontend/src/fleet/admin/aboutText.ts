@@ -4,6 +4,9 @@ import { fmtBytes } from "./activityFormat";
 export interface AboutReporter {
   reporterName: string;
   version: string;
+  /** The build and the nightly day that with `version` label it (#1394); null for a release, absent from a server that predates them. */
+  build?: string | null;
+  nightly?: string | null;
   machines: number;
   compat: "ok" | "outdated" | "newer" | "unknown";
   support: { min: string; max: string } | null;
@@ -11,7 +14,7 @@ export interface AboutReporter {
 
 /** What `GET /about` answers. */
 export interface AboutView {
-  server: { version: string; build: string | null; runtime: "container" | "standalone"; startedAt: number; system: string };
+  server: { version: string; build: string | null; nightly?: string | null; runtime: "container" | "standalone"; startedAt: number; system: string };
   stack: { node: string; express: string };
   database: { engine: string; version: string; schemaVersion: number; sizeBytes: number | null };
   reporters: AboutReporter[];

@@ -2,6 +2,7 @@
 // no .git, so it is a dev build only when it was run from a checkout or its folder carries the stamp of a stamped build: a developer's
 // (npm run plugin:build) or a nightly's archive (#1394).
 import type { Runner } from './git.ts'
+import { parseNightly } from './versionLabel.ts'
 
 /** The hash of a dev build, with `-dirty` after it for local edits; null at a clean release tag (vMAJOR.MINOR.PATCH). */
 export function buildId(hash: string, tag: string, dirty: boolean): string | null {
@@ -36,6 +37,19 @@ async function stampedBuild(read: (path: string) => Promise<string | null>, root
     const s = JSON.parse(text) as { commit?: unknown; tag?: unknown; dirty?: unknown }
     if (typeof s.commit !== 'string' || !s.commit) return null
     return buildId(s.commit, typeof s.tag === 'string' ? s.tag : '', s.dirty === true)
+  } catch {
+    return null
+  }
+}
+
+/** The day of the nightly a stamped build is (#1394), or null: a stamp without one, a stamp at a clean release tag, or no readable stamp. */
+export async function modNightly(root: string, read: (path: string) => Promise<string | null>): Promise<string | null> {
+  try {
+    const text = await read(`${root}/.claude-plugin/dev-build.json`)
+    if (!text) return null
+    const s = JSON.parse(text) as { commit?: unknown; tag?: unknown; dirty?: unknown; nightly?: unknown }
+    if (typeof s.commit !== 'string' || buildId(s.commit, typeof s.tag === 'string' ? s.tag : '', s.dirty === true) === null) return null
+    return parseNightly(s.nightly)
   } catch {
     return null
   }

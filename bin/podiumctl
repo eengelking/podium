@@ -554,21 +554,46 @@ export function gitBuild(cwd) {
   return buildId({ hash: head.stdout.trim(), tag: tag.status === 0 ? tag.stdout.trim() : '', dirty: status.status === 0 && status.stdout.trim() !== '' });
 }
 
+/**
+ * The build of a nightly's source tarball (#1394): it has no .git, so the nightly workflow puts `nightly.json` (the commit and the day,
+ * YYYYMMDD) at its root. Null when there is no such file, or it holds anything but a commit hash and a real day.
+ */
+export function nightlyBuild(dir) {
+  try {
+    const f = JSON.parse(fs.readFileSync(path.join(dir, 'nightly.json'), 'utf8'));
+    const ok = typeof f.commit === 'string' && /^[0-9a-f]{7,40}$/.test(f.commit) && typeof f.date === 'string' && /^\d{8}$/.test(f.date);
+    const day = ok ? new Date(Date.UTC(Number(f.date.slice(0, 4)), Number(f.date.slice(4, 6)) - 1, Number(f.date.slice(6, 8)))) : null;
+    return day && day.toISOString().slice(0, 10).replaceAll('-', '') === f.date ? { build: f.commit, nightly: f.date } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text of server/build.json: the build, and for a nightly its day beside it; null for a release. The server reads it (server/src/fleet/build.ts). */
+export function buildFile(build, nightly) {
+  return `${JSON.stringify({ build: build || null, nightly: build && nightly ? nightly : null })}\n`;
+}
+
 async function cmdBuild(cfg) {
-  const build = gitBuild(REPO_ROOT);
+  // A checkout says what it is from git. A tarball has no git, so a nightly's says it in nightly.json.
+  const fromGit = gitBuild(REPO_ROOT);
+  const named = fromGit ? null : nightlyBuild(REPO_ROOT);
+  const build = fromGit || named?.build || '';
+  const nightly = named?.nightly ?? '';
+  const what = build ? ` (dev build ${build}${nightly ? `, nightly ${nightly}` : ''})` : '';
   if (cfg.mode === 'container') {
     ensureEngine(cfg);
-    const r = ce(cfg.engine, ['build', '--build-arg', `PODIUM_BUILD=${build}`, '-t', IMAGE, '-f', path.join(REPO_ROOT, 'Containerfile'), REPO_ROOT], { stdio: 'inherit' });
+    const r = ce(cfg.engine, ['build', '--build-arg', `PODIUM_BUILD=${build}`, '--build-arg', `PODIUM_NIGHTLY=${nightly}`, '-t', IMAGE, '-f', path.join(REPO_ROOT, 'Containerfile'), REPO_ROOT], { stdio: 'inherit' });
     if (r.status !== 0) fail('image build failed');
-    say(`Built ${IMAGE} with ${cfg.engine}${build ? ` (dev build ${build})` : ''}`);
+    say(`Built ${IMAGE} with ${cfg.engine}${what}`);
   } else {
     const run = (args) => { if (spawnSync('npm', args, { cwd: REPO_ROOT, stdio: 'inherit' }).status !== 0) fail(`npm ${args.join(' ')} failed`); };
     if (!fs.existsSync(path.join(REPO_ROOT, 'node_modules'))) run(['install']);
     run(['run', 'build', '-w', 'frontend']);
     run(['run', 'build', '-w', 'server']);
     // The server reads this at start, as it reads the one the image holds; a release writes null.
-    fs.writeFileSync(path.join(REPO_ROOT, 'server', 'build.json'), `${JSON.stringify({ build: build || null })}\n`);
-    say(`Built the app${build ? ` (dev build ${build})` : ''}`);
+    fs.writeFileSync(path.join(REPO_ROOT, 'server', 'build.json'), buildFile(build, nightly));
+    say(`Built the app${what}`);
   }
 }
 

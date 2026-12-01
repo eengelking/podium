@@ -13,7 +13,7 @@ Server to UI. Defined once in `protocol.ts`, imported by the UI.
 ```ts
 interface SessionView {
   id: string; name: string; project: string; repoName: string | null; resumeCommand: string | null; forkCommand: string | null;
-  reporterVersion: string | null; reporterBuild: string | null; compat: 'ok' | 'outdated' | 'newer' | 'unknown';  // the mod's version and where it sits against the server's range (6.8)
+  reporterVersion: string | null; reporterBuild: string | null; reporterNightly: string | null; compat: 'ok' | 'outdated' | 'newer' | 'unknown';  // the mod's version and where it sits against the server's range (6.8)
   git: { branch: string | null; detached: boolean; isWorktree: boolean; worktreePath: string | null; ahead: number; behind: number; dirty: number } | null;
   model: string | null; modelFamily: 'opus'|'sonnet'|'haiku'|'fable'|'other'; effort: string | null;
   status: 'running' | 'waiting' | 'stale' | 'done'; waitNote: string | null; endReason: string | null;

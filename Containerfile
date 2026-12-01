@@ -31,10 +31,11 @@ COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/frontend/dist frontend/dist
 RUN mkdir /data && chown node:node /data
 VOLUME /data
-# The commit of a dev build (podiumctl build passes it, since the image build has no git); empty for a release. The server reads it
+# The commit of a dev build and, for a nightly, its day (podiumctl build passes them, since the image build has no git); empty for a release. The server reads it
 # from this file, as a stand-alone build's, and the running container has no variable for it. Last, so a new commit rebuilds only this layer.
 ARG PODIUM_BUILD=
-RUN printf '{"build":"%s"}\n' "$PODIUM_BUILD" > server/build.json
+ARG PODIUM_NIGHTLY=
+RUN printf '{"build":"%s","nightly":"%s"}\n' "$PODIUM_BUILD" "$PODIUM_NIGHTLY" > server/build.json
 USER node
 EXPOSE 4317 4318
 CMD ["node", "server/dist/index.js"]
