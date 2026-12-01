@@ -193,8 +193,7 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     cy.get('[data-testid="request-read-notes"]').should('contain.text', ADMIN);
     // Every other feature that offers a sign-in goes off too: a signed-out browser can still sign in for the records, and the dialog says what for.
     cy.setFlags({ respond: false, 'file-diff': false, 'session-recording': false });
-    cy.clearCookies();
-    cy.openConsole('#/');
+    bar().contains('button', 'Sign out').click();
     bar().contains('button', 'Sign in').click();
     cy.get('[role=dialog]').should('contain.text', 'To see when an Admin read your requests').and('contain.text', 'Signing in shows you each time an Admin read your requests.');
     cy.then(() => cy.get('[role=dialog] input[type=password]').type(seeded().people.Ed.token, { log: false }));
