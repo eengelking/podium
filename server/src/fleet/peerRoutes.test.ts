@@ -600,10 +600,10 @@ describe('the Admin’s side (#412)', () => {
     const p = await admin.post(`/api/admin/reporters/${LINUX.id}/peers/propose`).set(HA).send({ to: MAC.id, level: 'send' });
     expect(p.status).toBe(202);
     const view = await admin.get(`/api/admin/reporters/${LINUX.id}/peers`);
-    expect(view.body.requests).toEqual([expect.objectContaining({ id: p.body.requestId, kind: 'proposal', level: 'send' })]);
+    expect(view.body.requests.rows).toEqual([expect.objectContaining({ id: p.body.requestId, kind: 'proposal', level: 'send' })]);
     expect(view.body.effective).toEqual(expect.arrayContaining([{ from: LINUX.id, to: MAC.id, level: 'none', paused: false }]));
     // Admin > Reporters' Grid matches a proposal to its cell by reporter key, as My reporters does (#416).
-    expect(view.body.requests[0]).toMatchObject({ fromKey: LINUX.id, toKey: MAC.id, messageId: null });
+    expect(view.body.proposals[0]).toMatchObject({ fromKey: LINUX.id, toKey: MAC.id, hasWords: false });
     const ok = await s.edBrowser.post(`/api/fleet/respond/peers/requests/${p.body.requestId}`).set(H).send({ answer: 'allow' });
     expect(ok.body.outcome).toBe('allowed');
     expect((await admin.get(`/api/admin/reporters/${LINUX.id}/peers`)).body.effective).toEqual(expect.arrayContaining([{ from: LINUX.id, to: MAC.id, level: 'send', paused: false }]));
@@ -632,7 +632,7 @@ describe('the Admin’s side (#412)', () => {
     // The effective levels stay this reporter's pairs, for Pause all links: the Grid reads levels from the rights.
     const pairs = (view.effective as { from: string; to: string }[]).map((e) => `${e.from}>${e.to}`);
     expect(pairs.sort()).toEqual([`${LINUX.id}>${MAC.id}`, `${MAC.id}>${LINUX.id}`, `${MAC.id}>${MAC.id}`, `${MAC.id}>${twin.id}`, `${twin.id}>${MAC.id}`].sort());
-    expect(view.requests).toEqual([expect.objectContaining({ id: p.body.requestId, fromKey: twin.id, toKey: LINUX.id })]);
+    expect(view.proposals).toEqual([expect.objectContaining({ id: p.body.requestId, fromKey: twin.id, toKey: LINUX.id })]);
     expect((await s.edBrowser.put('/api/fleet/respond/peers/defaults').set(H).send({ trust: true })).status).toBe(200);
     expect((await admin.get(`/api/admin/reporters/${MAC.id}/peers`)).body.trust).toBe(true);
   });

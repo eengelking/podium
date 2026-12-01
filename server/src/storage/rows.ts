@@ -1,6 +1,6 @@
 // The neutral vocabulary of the storage interfaces (#313): row shapes, errors, constants and pure helpers. App code imports them
 // from here (or `types.ts`), never from an adapter's folder, so no database adapter is named outside its own folder.
-import type { ReporterCompat, PeerLevel, PeerDelivery, PeerRequest, RecordingSettings, RecordingLimit, RecordingState } from '../fleet/protocol.js';
+import type { ReporterCompat, PeerLevel, PeerDelivery, PeerRequest, PeerRequestKind, RecordingSettings, RecordingLimit, RecordingState } from '../fleet/protocol.js';
 import type { OwnerDefaults, RightRow, SeenReporterRef, OwnerRequestView, EffectiveRight, ReporterRef } from '../fleet/peerTypes.js';
 import type { ActivityHistorySettings } from '../fleet/activityHistoryTypes.js';
 import type { PeerLimits } from './settings.js';
@@ -453,7 +453,45 @@ export interface AdminPeersView {
   trust: boolean;
   rights: RightRow[];
   effective: ({ from: string; to: string } & EffectiveRight)[];
-  requests: OwnerRequestView[];
+  /** One page of the open requests, newest first, without their words (#1389). */
+  requests: Paged<AdminRequestRow>;
+  /** Every open proposal, which holds no words, so the Grid and Board mark them whatever page is shown. */
+  proposals: AdminRequestRow[];
+}
+
+/** A request between a person's own reporters as an Admin lists it (#1389): who and what, never its words, only whether it has any. */
+export interface AdminRequestRow {
+  id: string;
+  kind: PeerRequestKind;
+  at: number;
+  from: { machine: string; name: string | null };
+  to: { machine: string; name: string | null };
+  fromKey: string;
+  toKey: string;
+  level: PeerLevel | null;
+  /** Who asked: `Admin` for a proposal, the orchestrator's name otherwise. */
+  by: string;
+  /** A held message's text, or an agent's reason, is there to be read through the read route. */
+  hasWords: boolean;
+}
+
+/** One request with its words (#1389), for the read an Admin asks for and the person is told of. */
+export interface PeerRequestWords {
+  id: string;
+  kind: PeerRequestKind;
+  ownerId: number | null;
+  owner: string;
+  closed: boolean;
+  /** A person's message to an agent: two people's content, which this read never serves. */
+  fromPerson: boolean;
+  from: { machine: string; name: string | null };
+  to: { machine: string; name: string | null };
+  level: PeerLevel | null;
+  /** The two sessions of a held message, which name its conversation; null for an access request. */
+  fromSessionId: string | null;
+  toSessionId: string | null;
+  /** A held message's text or an agent's reason; null when there are no words. */
+  text: string | null;
 }
 
 /** What the Stored activity table shows about a session. */

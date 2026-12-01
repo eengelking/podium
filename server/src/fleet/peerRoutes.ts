@@ -389,7 +389,9 @@ export function mountPeerBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     if (!owns && isPersonChat(rows)) return void refuse(req, res, 403, CHAT_ONLY);
     // An Admin who is not its owner is recorded before the text is answered, and the owner is told in the console and in podium-reporter (#1072).
     if (!owns && !await fleet.chat.noteConversationRead(v, req.params.a!, req.params.b!)) return void res.status(404).json({ ok: false, error: 'no such conversation' });
-    res.json({ messages: rows.map(messageView) });
+    // The owner also gets the records of an Admin reading a held message of this conversation (#1389), which have a thread of their own.
+    const requestReads = owns ? { requestReads: await fleet.chat.adminReads.requestRecordsOf(v.personId!, [req.params.a!, req.params.b!]) } : {};
+    res.json({ messages: rows.map(messageView), ...requestReads });
   }));
 }
 

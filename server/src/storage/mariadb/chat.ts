@@ -305,8 +305,25 @@ class MariaAdminReads {
     return { record: row, started: true, previousSeenAt: null };
   }
 
-  mark(thread: string, admin: string, adminId: number | null, kind: Exclude<AdminReadKind, 'read'>, people: number[] = [], detail = ''): Promise<AdminReadRow> {
+  mark(thread: string, admin: string, adminId: number | null, kind: AdminReadKind, people: number[] = [], detail = ''): Promise<AdminReadRow> {
     return this.insert(thread, adminKeyOf(admin, adminId), admin, this.now(), kind, people, detail);
+  }
+
+  async extend(thread: string, admin: string, adminId: number | null, since: number): Promise<boolean> {
+    const key = adminKeyOf(admin, adminId);
+    const last = await this.db.get<{ started_at: number; last_seen_at: number }>("SELECT started_at, last_seen_at FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' AND last_seen_at > ? ORDER BY last_seen_at DESC, started_at DESC LIMIT 1", [thread, key, since]);
+    if (!last) return false;
+    await this.db.run("UPDATE chat_admin_reads SET last_seen_at = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'", [Math.max(this.now(), Number(last.last_seen_at)), thread, key, last.started_at]);
+    return true;
+  }
+
+  async under(prefix: string): Promise<(AdminReadRow & { thread: string })[]> {
+    const rows = await this.db.all<DbAdminRead>('SELECT thread, admin, started_at, last_seen_at, kind, detail FROM chat_admin_reads WHERE substr(thread, 1, ?) = ? ORDER BY started_at DESC, thread, admin_key, kind', [prefix.length, prefix]);
+    return rows.map((r) => ({ thread: r.thread, ...toRead(r) }));
+  }
+
+  seenRecord(thread: string, admin: string, startedAt: number, personId: number): Promise<number> {
+    return this.db.run('DELETE FROM chat_admin_owed WHERE person_id = ? AND thread = ? AND started_at = ? AND admin_key IN (SELECT admin_key FROM chat_admin_reads WHERE thread = ? AND started_at = ? AND admin = ?)', [personId, thread, startedAt, thread, startedAt, admin]);
   }
 
   /** One record at `at`, or the first free millisecond after it, since (thread, admin, time) is the key. */
@@ -406,6 +423,9 @@ export function mariaChat(db: MariaDbConn, opts: ChatStoreOptions): ChatStoreApi
   const adminReads: ChatAdminReadsApi = {
     touch: (thread, admin, adminId, gapMs, people) => db.tx(() => reads.touch(thread, admin, adminId, gapMs, people)),
     mark: (thread, admin, adminId, kind, people, detail) => db.tx(() => reads.mark(thread, admin, adminId, kind, people, detail)),
+    extend: (thread, admin, adminId, since) => db.tx(() => reads.extend(thread, admin, adminId, since)),
+    under: (prefix) => reads.under(prefix),
+    seenRecord: (thread, admin, startedAt, person) => db.tx(() => reads.seenRecord(thread, admin, startedAt, person)),
     list: (thread) => reads.list(thread),
     live: (threads, since) => reads.live(threads, since),
     recent: (since) => reads.recent(since),

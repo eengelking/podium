@@ -300,7 +300,8 @@ describe('peer store: views', () => {
     expect(view.requests).toHaveLength(1);
     const admin = await w.peers.adminView(w.keys.a);
     expect(admin?.peers).toHaveLength(2);
-    expect(admin?.requests).toHaveLength(1);
+    expect(admin?.requests).toMatchObject({ total: 1, rows: [{ kind: 'message', hasWords: true }] });
+    expect(JSON.stringify(admin)).not.toContain('hello');
     expect(await w.peers.adminView('nope')).toBeNull();
   });
 

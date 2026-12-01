@@ -22,7 +22,8 @@ import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
 import { AdminActs, type AdminRef } from './adminActs.js';
-import { isPersonId, type ChatHost, type ChatSignal } from './chatTypes.js';
+import { isPersonId, type ChatHost, type ChatSignal, type ChatViewer } from './chatTypes.js';
+import type { RequestSubject } from './requestReads.js';
 import { MAIN_LOOP } from './protocol.js';
 import { checkReporter } from './compat.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
@@ -877,6 +878,16 @@ export class Fleet {
   sessionReadsChanged(): void {
     void this.emit(() => ['reads', { rev: ++this.sessionReadsRev }]);
   }
+
+  /** An Admin's reads of the words of a request (#1389): recorded and told through Chat's read records, and the owner's console woken by the reads counter. */
+  readonly requestReads = {
+    note: async (viewer: ChatViewer, ownerId: number, requestId: string, subject: RequestSubject): Promise<number> => {
+      const told = await this.chat.adminReads.noteRequest(viewer, ownerId, requestId, subject);
+      this.sessionReadsChanged();
+      return told;
+    },
+    ping: (viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> => this.chat.adminReads.pingRequest(viewer, ownerId, requestId),
+  };
 
   private replayRev = 0;
 

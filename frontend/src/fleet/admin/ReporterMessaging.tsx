@@ -33,7 +33,8 @@ interface AdminPeers {
   peers: PeerRef[];
   rights: PeerRight[];
   effective: Effective[];
-  requests: PeerRequestView[];
+  /** Every open proposal, which holds no words, for the Grid and Board. The requests themselves come a page at a time, without words (#1389). */
+  proposals: Pick<PeerRequestView, "kind" | "level" | "fromKey" | "toKey">[];
   /** The owner's Trust my own reporters. */
   trust: boolean;
 }
@@ -227,7 +228,7 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
     reporters: data.peers.map((p) => ({ ...p, live: [] }) as unknown as PeerReporter),
     rights: data.rights,
     defaults: { trust: data.trust, onRequest: "ask", newSend: "ask", limits: {} },
-    requests: data.requests,
+    requests: data.proposals,
   });
   const shown = (a: string, b: string): PeerLevel => sent[pairKey(a, b)] ?? model.proposed(a, b) ?? model.level(a, b);
   // An Admin can only propose more than a pair has: No access, and any level below today's, would take a right away,

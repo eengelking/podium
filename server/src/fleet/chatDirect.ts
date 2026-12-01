@@ -8,6 +8,7 @@ import { isPersonKey, type ConversationSummary, type PeerChange, type LinkPauser
 import { PEER_DROP_WORDS } from './protocol.js';
 import { ChatCore, changeRefusal, changeState, endedNotice, sentWords, type ChangeWords, type DeliveryOutcome } from './chatCore.js';
 import { readSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
+import type { RequestReadRecord } from './requestReads.js';
 import { dmThread, emptyMessage, fail, isPersonId, noConversation, noOwnMessages, personId, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
 
 export interface PartyView {
@@ -394,7 +395,7 @@ export class DirectChat {
       const agent = { sessionId: o.sessionId, name: o.name, machine: o.machine, reporterKey: o.reporterKey };
       const [x, y] = me.sessionId <= agent.sessionId ? [me, agent] : [agent, me];
       const cross: CrossInfo | null = fresh.own ? null : { person: viewer.name, owner: o.owner, link: 'none', viewerIs: 'sender', pausedBy: null, pausedByAdmin: null, canResume: false };
-      return { ok: true as const, thread: dmThread(a, b), a: this.party(x), b: this.party(y), messages: [] as DirectMessageView[], older: null, total: 0, ended: [] as string[], owner: nameKey(fresh.own ? viewer.name : o.owner), paused: false, pausedBy: null, pausedByAdmin: null, adminReads: [] as { admin: string; startedAt: number; lastSeenAt: number }[], roundTrips: { used: 0, cap: 0 }, cross };
+      return { ok: true as const, thread: dmThread(a, b), a: this.party(x), b: this.party(y), messages: [] as DirectMessageView[], older: null, total: 0, ended: [] as string[], owner: nameKey(fresh.own ? viewer.name : o.owner), paused: false, pausedBy: null, pausedByAdmin: null, adminReads: [] as { admin: string; startedAt: number; lastSeenAt: number }[], requestReads: [] as RequestReadRecord[], roundTrips: { used: 0, cap: 0 }, cross };
     }
     const role = this.role(viewer, c);
     // Someone who is not in it hears what they hear of a conversation that is not there, so the answer does not say which ones exist (#1051).
@@ -413,7 +414,9 @@ export class DirectChat {
     const adminReads = await this.reads.list(info.thread);
     // The records go to the person's own console here, so what is owed to them is seen (#1051).
     if (role !== 'admin' && viewer.personId !== null) await this.reads.seen(info.thread, viewer.personId);
-    return { ok: true as const, thread: info.thread, a: info.a, b: info.b, messages: directMessages(page.messages, viewer), older: page.older, total: c.messages, ended: info.ended, owner: c.owner, paused: info.paused, pausedBy: info.pausedBy, pausedByAdmin: info.pausedByAdmin, adminReads, roundTrips: c.roundTrips, cross: await this.crossOf(c, viewer) };
+    // The owner also gets the records of an Admin reading a held message of this conversation (#1389). Loading the thread does not mark them seen: the console says which lines it drew.
+    const requestReads = viewer.personId !== null && viewer.personId === c.ownerId ? await this.reads.requestRecordsOf(viewer.personId, [a, b]) : [];
+    return { ok: true as const, thread: info.thread, a: info.a, b: info.b, messages: directMessages(page.messages, viewer), older: page.older, total: c.messages, ended: info.ended, owner: c.owner, paused: info.paused, pausedBy: info.pausedBy, pausedByAdmin: info.pausedByAdmin, adminReads, requestReads, roundTrips: c.roundTrips, cross: await this.crossOf(c, viewer) };
   }
 
   /** Who is told when an Admin reads this conversation: its owner, and the person who wrote when it is across owners, in every live reporter session of each. */

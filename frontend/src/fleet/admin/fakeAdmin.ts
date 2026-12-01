@@ -60,7 +60,7 @@ function peersRead(P: FakePeers, key: string) {
     trust: mine.length > 0 && P.trust,
     rights: P.rights.filter((r) => keys.has(r.from) && keys.has(r.to)),
     effective: mine.flatMap((o) => [eff(key, o.key), ...(o.key === key ? [] : [eff(o.key, key)])]),
-    requests: P.requests.filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)),
+    proposals: P.requests.filter((r) => r.kind === "proposal" && keys.has(r.fromKey) && keys.has(r.toKey)),
   };
 }
 

@@ -117,7 +117,7 @@ export interface RightsModel {
   proposed: (a: string, b: string) => PeerLevel | null;
 }
 
-export function rightsModel(d: Pick<PeersRead, "reporters" | "rights" | "defaults" | "requests">): RightsModel {
+export function rightsModel(d: Pick<PeersRead, "reporters" | "rights" | "defaults"> & { requests: Pick<PeerRequestView, "kind" | "level" | "fromKey" | "toKey">[] }): RightsModel {
   const byKey = new Map(d.reporters.map((r) => [r.key, r]));
   const stored = new Map(d.rights.map((r) => [pairKey(r.from, r.to), r]));
   const proposals = new Map<string, PeerLevel>();

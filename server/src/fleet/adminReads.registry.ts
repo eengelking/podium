@@ -75,7 +75,11 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatConversationRoutes.test.ts',
     "hands a person's message to their own agent, tells the people in it of an Admin who reads, and refuses another person's agent",
   ], 'fleet/chatConversations.ts'),
-  ownerOnly({ call: 'diffs.ask', files: ['fleet/respondRoutes.ts'], what: "a file's diff, which is source code (DECISIONS 36)" }, [
+  told({ call: 'peers.requestWords', files: ['admin/adminRouter.ts'], what: "the words of one request between a person's own reporters: a held message's text or an agent's reason (#1389)" }, 'requestReads.note', [
+    'fleet/requestReadNotice.test.ts',
+    'tells the owner in the console and in every reporter session when an Admin reads a held message, with messaging on or off in the session',
+  ]),
+  ownerOnly({ call: 'diffs.ask',files: ['fleet/respondRoutes.ts'], what: "a file's diff, which is source code (DECISIONS 36)" }, [
     'fleet/fileDiffRoutes.test.ts',
     'lets only the owner: not another person, not an Administrator, not the admin secret',
   ]),
@@ -128,7 +132,7 @@ export const NOT_A_READ: Record<string, string> = {
   propose: 'a write: an Admin\'s proposal, which holds no reason or text; its route answers the new id only',
   requestAccess: 'a write: answers the agent the request it just made',
   openMessageRequest: 'a write: opens the request for a message being sent and answers it to the sender\'s path',
-  openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView` and `adminView`, which are reads of their own',
+  openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView`, a read of its own, and through `adminView`, which leaves the words behind (an Admin reads them with `requestWords`)',
   getRequest: 'one request by id, read inside the adapters while a request is answered; no route calls it',
 };
 
