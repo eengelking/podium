@@ -39,7 +39,7 @@ in a report said which release it preceded.
   `nightly` (a real `YYYYMMDD`) travels beside `build`, from the stamp of the nightly's reporter archives (`--nightly` of `plugin-build.mjs`) and from
   `nightly.json` in the nightly's source tarball, which `podiumctl build` records in `server/build.json`. The nightly workflow appends that file to the tar before it
   compresses it, which works with any git; `git archive --add-virtual-file` would need git 2.42, and the runner's git is not pinned. The server stores the build
-  and the day on the reporter's row (and the day on the session), in every storage adapter, so Admin > Reporters and My reporters can label each reporter.
+  and the day on the reporter's row (and the day on the session), in every storage adapter, so Admin > Reporters and My reporters can label each reporter. The footers, Admin > About, the session page, the reporter lists, the notes that name a reporter, the status line, `/podium` of both harnesses and the messages of `podiumctl build`, `backup` and `restore` all show that label (phase 2, `mockup/podium-version-label.html`, approved 2026-12-01); the card chip, the compatibility ranges and the release an update notice offers stay plain numbers. podiumctl keeps its own copy of the function, since it has no dependencies, and a test holds it to the same answers.
 - **The nightly's reporter archives carry the dev stamp**, so a nightly reporter names its commit and is not mistaken for the
   release of the same number. The zip script still refuses a stamped folder without `--dev-stamped`, `release.yml` does not pass
   it, and the tracked `dist/` never holds a stamp.

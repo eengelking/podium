@@ -285,10 +285,10 @@ activity panel and legend as the wall, with the board in the middle.
 ## Left rail
 
 **Footer.** The bottom left corner of the rail holds a footer, one row each: "Theme credits" and "License"
-(links to `docs/THIRD_PARTY_NOTICES.md` and `LICENSE`), a Dev row, the version (`Podium v1.1.0`) and the
-copyright line at the very bottom. The Dev row, `Dev: a1b2c3d4` with the commit in the mono font, shows only
-when the server is a dev build (6.8, Builds) and is left out of a release. No version row shows when the server
-did not give one. It collapses with the rail.
+(links to `docs/THIRD_PARTY_NOTICES.md` and `LICENSE`), the version (`Podium v1.1.0`) and the
+copyright line at the very bottom. The version is the label (6.8, The label): the number alone for a release, `1.1.0-dev+a1b2c3d4` for a dev build,
+`.dirty` after the commit for local edits, and `1.1.0-nightly.20261201+a1b2c3d4` for a nightly; a long label breaks before the suffix and before the plus sign.
+There is no Dev row. No version row shows when the server did not give one. It collapses with the rail.
 
 **Rail items.** An "All orchestrators" item and one item per live session: status dot, name, blowout badge,
 model chip, plan bar and `done/total`, running/total agents.
@@ -428,11 +428,11 @@ menu and the page scroll on their own.
 - **About** (#862) is the last page of the Server group: "What software this server and its reporters are running." Its header
   carries **Copy details**, which puts the whole page on the clipboard as plain text (the button reads Copied, or Copy failed
   when the browser refuses). It has four sections, read from the running server, with nothing collected from a machine:
-  **Podium server** (version, and the build when the server is not a tagged release; Running as Container or Stand-alone;
+  **Podium server** (the version label, which names the build when the server is not a tagged release; Running as Container or Stand-alone;
   Started and uptime; System), **Built with** (Node.js and Express as the server runs them, React and TypeScript as the
   console was built with), **Database** (the adapter in use, the database's version, the schema version reached, and the size
   when the database can say) and **Reporters** (one row for each reporter and version heard from in the last hour, with the
-  machines that run it, a version outside the range this server reads flagged, and the range shown). It reads again every
+  machines that run it, a version outside the range this server reads flagged, and the range shown; each is labelled with its build). It reads again every
   30 seconds.
 - Each group has a heading (#244, `mockup/podium-admin-menu.html`): a small outline icon, the group's name at
   18 px in the primary ink, and a rule under it, with the groups 24 px apart. The name is 16 px from 761 to
@@ -440,8 +440,8 @@ menu and the page scroll on their own.
   since color means model and status.
 - A list's page shows its count as a badge once it has loaded.
 - Lock Admin and "Locks after 10 minutes without activity." sit at the bottom of the menu. Under them is the
-  left rail's footer (Theme credits, License, the Dev row for a dev build, the version and the copyright; the
-  version and the build come from `GET /api/admin/session`). The footer shows on the lock screen too.
+  left rail's footer (Theme credits, License, the version label and the copyright; the
+  version, the build and the nightly day come from `GET /api/admin/session`). The footer shows on the lock screen too.
 - Below 760 px the menu is a scrolling strip above the page, the group headings show only their icon and a
   hairline sits between groups, the footer moves to the bottom of the page, and tables scroll inside their
   panel.
@@ -926,8 +926,8 @@ Informational notes about the wall sit in one stack at the bottom of the wall, b
   tag in the header, the thread ends with the line `Tester ended. This direct message has been concluded for Tester. You and Maya can keep writing here.`, and a message that would
   go to the agent is skipped with `it ended, so it did not get this message`. A conversation with two people and one agent shows this way. "Ended" is read from the session, so it holds after a restart.
 - **The update notice (#499, `mockup/podium-update-notice.html`)** is the one notice that is not in `NOTICES`. It reads
-  `Podium 0.15.0 is available`, in a green pill (`pill good`), then `You are running 0.14.3.` and a **Release notes**
-  link that opens the release in a new tab. It shows only while `StateBody.wall.update` is set
+  `Podium 0.15.0 is available`, in a green pill (`pill good`), and a **Release notes**
+  link that opens the release in a new tab. The pill is the notice's text; hovering it shows `You are running 0.14.3` and the running label (6.8, The label), and Admin > About shows the same on a screen with no hover. The offered release is a plain number. It shows only while `StateBody.wall.update` is set
   ([6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml)).
   - Its X is "Close notice: Update available". It hides the release the notice names, for everyone
     (`POST /api/fleet/update-notice/close`), not the notice: a newer release shows it again. The confirmation is titled

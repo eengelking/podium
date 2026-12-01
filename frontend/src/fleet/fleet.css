@@ -368,6 +368,8 @@ body.podium-resizing .podium .cols { transition: none; }
 .podium .fact .v { font-size: 13px; font-weight: 600; color: var(--ink); display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .podium .fact .v.soft { color: var(--muted); font-weight: 400; }
 .podium .fact .v svg.i { width: 13px; height: 13px; }
+/* A version label (#1394) may break before its suffix and before the plus sign, in a cell that does not wrap other values. */
+.podium .vlabel { white-space: normal; overflow-wrap: break-word; min-width: 0; }
 .podium .fact .n-done { color: var(--muted); font-weight: 500; }
 .podium .fact.agents .v { flex-wrap: wrap; gap: 2px 10px; }
 .podium .fact.warn .v { color: color-mix(in srgb, var(--warn) 60%, var(--ink)); white-space: normal; align-items: flex-start; }

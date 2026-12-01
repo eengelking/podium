@@ -1007,7 +1007,7 @@ const text = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf
 const mode = (file: string) => fs.statSync(file).mode & 0o777;
 /** Every file under a folder, as relative paths. */
 const files = (dir: string): string[] => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort() : []);
-const manifestOf = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as { format: number; version: string; build: string | null; takenAt: string; database: { kind: string; label: string }; files: { name: string; size: number; sha256: string }[] };
+const manifestOf = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as { format: number; version: string; build: string | null; nightly?: string | null; takenAt: string; database: { kind: string; label: string }; files: { name: string; size: number; sha256: string }[] };
 const editManifest = (dir: string, edit: (m: ReturnType<typeof manifestOf>) => void) => { const m = manifestOf(dir); edit(m); fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(m)); };
 
 interface Sandbox {

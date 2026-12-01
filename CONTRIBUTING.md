@@ -49,7 +49,7 @@ so `npm run plugin:dev:opencode` exits with an error; build it with `node script
 and load `dist-dev/opencode/plugin/opencode/index.ts` as an OpenCode plugin, or copy `dist-dev/opencode/` into `~/.config/opencode/plugins/podium/` ("Install the OpenCode reporter" in `docs/REPORTER.md`). `scripts/plugin-dev.mjs` is the script behind these.
 
 `npm run plugin:build` alone builds without starting anything, and a change in `plugin/` shows only after a rebuild and a `/reload-plugins`.
-Its output, `dist-dev/`, is git-ignored. `npm run plugin:build` and `plugin:dev` stamp the commit into the built folder (`.claude-plugin/dev-build.json`), so a mod run from `dist-dev/claudecode/` still reports `Dev: <commit>`. `npm run plugin:build:release` builds every harness with no stamp into the tracked `dist/`, emptying it first. Only the `release-prep/<version>` PR commits that (DECISIONS 60); the check and the zip script refuse a folder that carries a stamp.
+Its output, `dist-dev/`, is git-ignored. `npm run plugin:build` and `plugin:dev` stamp the commit into the built folder (`.claude-plugin/dev-build.json`), so a mod run from `dist-dev/claudecode/` still reports its label, `<version>-dev+<commit>`. `npm run plugin:build:release` builds every harness with no stamp into the tracked `dist/`, emptying it first. Only the `release-prep/<version>` PR commits that (DECISIONS 60); the check and the zip script refuse a folder that carries a stamp.
 
 ## Checks to run
 

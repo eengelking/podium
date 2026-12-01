@@ -89,8 +89,11 @@ exception is the brain's tools, sync and memory mode, whose routes are not built
   a release is `1.8.0`; a development build is `1.8.0-dev+a1b2c3d4`, with `.dirty` after the commit for local edits (the build's `-dirty`);
   a nightly is `1.8.0-nightly.20261201+a1b2c3d4`. A version that is not `X.Y.Z` is returned as it came, a build that is not a commit hash is ignored,
   and a day that is not a real `YYYYMMDD` is ignored.
-  The mod's status line shows `podium v1.1.0 | dev: a1b2c3d4 ● 2 live` in every connection state, and `/podium`
-  and the facts bar show `1.1.0 · Dev: a1b2c3d4`. A release shows what it showed before.
+  Where it is shown: the mod's status line reads `podium v1.1.0-dev+a1b2c3d4 ● 2 live` in every connection state, and `/podium` (both harnesses, from one function, `versionsLine`)
+  prints `Versions: reporter 1.1.0-dev+a1b2c3d4, server 1.1.0-nightly.20261201+9f8e7d6c`, the server part from the `serverBuild` and `serverNightly` of the reply. The console
+  shows it in the rail and Admin footers (`Podium v` and the label, in one row, with no Dev row), in Admin > About (the Version row, which takes the place of the Build row, and the copied details), in the session page's Reporter cell and the notes that name a reporter,
+  and in the lists of reporters (Admin > Reporters, My reporters, About > Reporters). The card's chip keeps the number alone, the compatibility ranges and the report pages that count reporters stay plain numbers, and the wall's update notice names the release that is out as a number and shows the running label on hover.
+  `podiumctl` says it after a build (`Built localhost/podium:latest with podman (Podium 1.8.0-dev+a1b2c3d4)`), a backup and a refused restore; it keeps its own copy of the function, since it has no dependencies, and `scripts/podiumctl.test.ts` holds the copy to the same answers. A release shows the number alone.
 - The dashboard marks each affected card, counts them in the top bar, and says what to do on the session's
   page.
 

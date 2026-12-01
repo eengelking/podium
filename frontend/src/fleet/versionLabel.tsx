@@ -3,8 +3,6 @@
 import { Fragment } from "react";
 import { versionLabel } from "../../../plugin/core/versionLabel";
 
-export { versionLabel };
-
 /** The label of a version and the build and nightly day beside it, where any of them may be absent (a server that predates them). */
 export function labelOf(o: { version: string; build?: string | null; nightly?: string | null }): string {
   return versionLabel(o.version, o.build, o.nightly);
@@ -14,14 +12,14 @@ export function labelOf(o: { version: string; build?: string | null; nightly?: s
 export function Label({ text }: { text: string }) {
   const parts = text.split(/(?=[-+])/);
   return (
-    <>
+    <span className="vlabel">
       {parts.map((p, i) => (
         <Fragment key={i}>
           {i > 0 && <wbr />}
           {p}
         </Fragment>
       ))}
-    </>
+    </span>
   );
 }
 
