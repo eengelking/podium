@@ -9,12 +9,14 @@ export function buildId(hash: string, tag: string, dirty: boolean): string | nul
   return dirty ? `${hash}-dirty` : hash
 }
 
-/** The build of the mod in `root` (the plugin's folder, `$.plugin.root`); null for a release, an installed copy or when git cannot say. A built folder has no .git of its own, so `read` gives the stamp the build left in it. */
+/** The build of the mod in `root` (the plugin's folder, `$.plugin.root`); null for a release, an installed copy without a stamp or when git cannot say. A built folder has no .git of its own, so `read` gives the stamp the build left in it. */
 export async function modBuild(run: Runner, root: string, read?: (path: string) => Promise<string | null>): Promise<string | null> {
   const git = (...args: string[]) => run(['git', '-C', root, ...args])
   try {
     // The folder must be a tracked part of a repository: a mod copied under some other repo (a home directory kept in git) is no dev build.
-    if ((await git('ls-files', '--error-unmatch', '.claude-plugin/plugin.json')).exitCode !== 0) return read ? await stampedBuild(read, root) : null
+    // A runner that throws (no git on the machine, a timeout) tracks nothing either, so a stamped folder still names its commit (#1394).
+    const tracked = await git('ls-files', '--error-unmatch', '.claude-plugin/plugin.json').then((r) => r.exitCode === 0, () => false)
+    if (!tracked) return read ? await stampedBuild(read, root) : null
     const head = await git('rev-parse', '--short=8', 'HEAD')
     const hash = head.stdout.trim()
     if (head.exitCode !== 0 || !hash) return null

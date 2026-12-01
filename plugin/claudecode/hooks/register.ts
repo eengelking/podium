@@ -183,7 +183,7 @@ interface Runtime {
   hostSurface: string | null;
   /** Whether the session started on the desktop surface or a desktop client has been on its roster; the app keeps such a session open while another is on screen (#594). */
   sawDesktop: boolean;
-  /** The commit of a dev build of this mod, found once per load (#400); null for a release or an installed copy. */
+  /** The commit of a dev build of this mod, found once per load (#400); null for a release. */
   build: string | null;
   /** The days Claude Code lets a person resume a closed session, from its `cleanupPeriodDays` (#1113). Read when the runtime is made. */
   resumeWindowDays: number;
@@ -682,7 +682,7 @@ async function movePlace($: Engine, r: Runtime, hookCwd?: string): Promise<boole
   return !!m.place;
 }
 
-/** The commit this mod runs from when that is a dev checkout (#400); null for a release or an installed copy. */
+/** The commit this mod runs from when that is a dev checkout (#400) or a stamped build, such as a nightly's archive (#1394); null for a release. */
 async function findBuild($: Engine): Promise<string | null> {
   const root = await attempt<string | null>(() => Promise.resolve($.plugin.root), null);
   if (!root) return null;

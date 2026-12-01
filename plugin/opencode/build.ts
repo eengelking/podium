@@ -1,5 +1,6 @@
-// Which build of the reporter is running (#987): a release has none, a dev build is the commit `npm run plugin:build` stamped into the
-// built folder. The same rule as the Claude Code mod's (`core/build.ts`), so a report says "dev: a1b2c3d4" for either.
+// Which build of the reporter is running (#987): a release has none, a dev build is the commit a stamped build wrote into the folder
+// (`npm run plugin:build`, or a nightly's archive, #1394). The same rule as the Claude Code mod's (`core/build.ts`), so a report says
+// "dev: a1b2c3d4" for either.
 import { fileURLToPath } from 'node:url';
 import { modBuild } from '../core/build.ts';
 import type { Runner } from '../core/git.ts';

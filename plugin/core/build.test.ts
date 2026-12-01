@@ -66,6 +66,12 @@ describe('modBuild from a built folder (#927)', () => {
     expect(await modBuild(runner(untracked), ROOT, stamp({ commit: 'a1b2c3d4', tag: '', dirty: false }))).toBe('a1b2c3d4')
   })
 
+  // A nightly's archive may be installed where there is no git, and the runner can then throw rather than exit (#1394).
+  test('reads the stamp where git cannot be run at all', async () => {
+    const noGit = async () => { throw new Error('no git') }
+    expect(await modBuild(noGit, ROOT, stamp({ commit: 'a1b2c3d4', tag: '', dirty: false }))).toBe('a1b2c3d4')
+  })
+
   test('marks a stamp taken from a checkout with edits', async () => {
     expect(await modBuild(runner(untracked), ROOT, stamp({ commit: 'a1b2c3d4', tag: '', dirty: true }))).toBe('a1b2c3d4-dirty')
   })
