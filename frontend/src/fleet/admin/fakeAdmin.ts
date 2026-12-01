@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import type { CertInfo, CertsView } from "./certFormat";
 import type { ActivityHistoryPreview, ActivityHistoryState, StoredDeleteResult, StoredSessionRow } from "./adminApi";
 import type { RecordingAdminRow, RecordingSettings } from "../types";
+import { groupRoutes, listed, membershipOf, type FakeGroup, type FakeMemberships, type FakePerson } from "./fakeGroups";
 
 interface PriceSet {
   input: number;
@@ -11,14 +12,7 @@ interface PriceSet {
   cacheWrite: number;
   cacheWrite1h: number;
 }
-interface P {
-  id: number;
-  name: string;
-  groupId: number | null;
-  revokedAt: number | null;
-  /** The person's reporter certificate (#587): absent means none. */
-  certificate?: { notAfter: string; revoked: boolean } | null;
-}
+type P = FakePerson;
 
 /** Orchestrator messaging as the fake server keeps it (#416): one owner's reporters, the stored rights and the open requests. */
 export interface FakePeerRef {
@@ -413,8 +407,15 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     respondAdmin: opts.respondAdmin ?? false,
     build: opts.build ?? null,
     unlockBodies: [] as unknown[],
-    people: Array.from({ length: opts.people ?? 0 }, (_, i): P => ({ id: i + 1, name: `person-${String(i).padStart(3, "0")}`, groupId: null, revokedAt: null })),
-    groups: [] as { id: number; name: string; builtIn?: boolean }[],
+    people: Array.from({ length: opts.people ?? 0 }, (_, i): P => ({ id: i + 1, name: `person-${String(i).padStart(3, "0")}`, groupIds: [], revokedAt: null })),
+    groups: [] as FakeGroup[],
+    me: null as number | null,
+    membershipError: null as FakeMemberships["membershipError"],
+    listsFail: false,
+    groupError: null as FakeMemberships["groupError"],
+    /** While set, creating a person fails with this status and message. */
+    createError: null as { status: number; error: string } | null,
+    createBodies: [] as { name: string; groupIds?: number[] }[],
     calls: [] as string[],
     /** True makes GET /about fail with a 500. */
     aboutFails: false,
@@ -513,7 +514,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     ] as { key: string; state: string; name: string; named: boolean; who: string; credential: string | null; adminSecret: boolean; version: string; reporterName: string; compat: string; firstSeenAt: number; lastSeenAt: number; sessions: number; live: number }[],
   };
   const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
-  const row = (p: P) => ({ id: p.id, name: p.name, credential: "pdm_0123456789ab", groupId: p.groupId, groupName: state.groups.find((g) => g.id === p.groupId)?.name ?? null, createdAt: 1, rotatedAt: null, revokedAt: p.revokedAt, lastReportAt: null, machines: [], certificate: state.tls ? (p.certificate ?? null) : null });
+  const row = (p: P) => ({ ...membershipOf(state, p), credential: "pdm_0123456789ab", createdAt: 1, rotatedAt: null, lastReportAt: null, machineCount: p.machines?.length ?? 0, certificate: state.tls ? (p.certificate ?? null) : null });
   /** The sessions of one page of a reporter's details: session-1 is the newest. */
   const recentPage = (total: number, url: URL) => {
     const size = Number(url.searchParams.get("pageSize") ?? 50);
@@ -525,7 +526,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     const method = init?.method ?? "GET";
     const path = url.pathname.replace(/^.*\/api\/admin/, "");
     state.calls.push(`${method} ${path}${url.search}`);
-    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, version: "1.1.0", build: state.build });
+    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, version: "1.1.0", build: state.build });
     if (path === "/unlock/from-respond") {
       if (!state.respondAdmin) return json(401, { ok: false, error: "not signed in as an Administrator" });
       state.unlocked = true;
@@ -546,18 +547,11 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       return json(200, { ok: true });
     }
     if (path === "/people" && method === "GET") {
-      const page = Number(url.searchParams.get("page") ?? 1);
-      const size = Number(url.searchParams.get("pageSize") ?? 50);
-      const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const all = state.people.filter((p) => p.name.toLowerCase().includes(q));
-      return json(200, { total: all.length, page, pageSize: size, rows: all.slice((page - 1) * size, page * size).map(row), groups: state.groups, tls: state.tls });
+      const list = listed(url, state.people.map(row), { groups: (p) => p.groupCount, machines: (p) => p.machineCount, token: (p) => (p.revokedAt === null ? 0 : 1) });
+      return json(200, { ...list, groups: state.groups, tls: state.tls });
     }
-    const grp = /^\/people\/(\d+)\/group$/.exec(path);
-    if (grp && method === "PUT") {
-      const who = state.people.find((x) => x.id === Number(grp[1]))!;
-      who.groupId = (JSON.parse(String(init?.body)) as { groupId: number | null }).groupId;
-      return json(200, { ok: true });
-    }
+    const grouped = groupRoutes(state, url, path, method, () => JSON.parse(String(init?.body)) as unknown);
+    if (grouped) return json(...grouped);
     if (path === "/people/delete" && method === "POST") {
       const b = JSON.parse(String(init?.body)) as { ids: number[] };
       state.deleteBodies.push(b);
@@ -567,8 +561,11 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       return json(200, { ok: true, removed: before - state.people.length });
     }
     if (path === "/people" && method === "POST") {
-      const name = JSON.parse(String(init?.body)).name as string;
-      const p = { id: state.people.length + 1, name, groupId: null, revokedAt: null };
+      const body = JSON.parse(String(init?.body)) as { name: string; groupIds?: number[] };
+      state.createBodies.push(body);
+      if (state.createError) return json(state.createError.status, { ok: false, error: state.createError.error });
+      const { name } = body;
+      const p: P = { id: state.people.length + 1, name, groupIds: body.groupIds ?? [], revokedAt: null };
       state.people.push(p);
       return json(201, { ok: true, person: row(p), token: "pdm_aaaaaaaaaaaa_" + "b".repeat(48), ...(state.tls ? { config: fakeConfig(name) } : {}) });
     }
@@ -708,7 +705,6 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       }
       return json(200, { ok: true, ...c });
     }
-    if (path === "/groups") return json(200, { total: 0, page: 1, pageSize: 50, rows: [] });
     if (path === "/log") return json(200, { retainMs: 90 * 86_400_000, total: 1, page: 1, pageSize: 50, rows: [{ id: 1, t: 1, kind: "unlock_failed", detail: "Wrong secret (1)", source: "10.0.0.1" }] }); // NOSONAR S1313: a made-up private address in a fake server, never connected to
     if (path === "/settings" && method === "PUT") {
       const b = JSON.parse(String(init?.body));

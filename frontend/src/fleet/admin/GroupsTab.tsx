@@ -1,64 +1,78 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { AdminError, query, type AdminApi, type GroupRow, type Paged } from "./adminApi";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Tip } from "../components/Tip";
+import { AdminError, query, type AdminApi, type GroupRow, type Paged, type Sorting } from "./adminApi";
+import { DeleteGroupDialog, GroupPeopleDialog } from "./GroupDialogs";
+import { ADMINISTRATORS, peopleWord } from "./groupWords";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
+import { SortTh } from "./SortTh";
 import { failText, useList } from "./useList";
 
-export function GroupsTab(props: {
-  api: AdminApi;
+export interface GroupPaging {
   page: number;
   pageSize: number;
-  onPaging: (p: { page?: number; pageSize?: number }) => void;
-  onCount: (n: number) => void;
-  onLocked: () => void;
-}) {
-  const { api, page, pageSize, onCount } = props;
+  sort: string;
+  dir: Sorting["dir"];
+}
+
+export function GroupsTab(
+  props: GroupPaging & {
+    api: AdminApi;
+    onPaging: (p: Partial<GroupPaging>) => void;
+    onCount: (n: number) => void;
+    onLocked: () => void;
+    onRemovedSelf: () => void;
+  },
+) {
+  const { api, page, pageSize, sort, dir, onCount } = props;
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
-  const [pending, setPending] = useState<number | null>(null);
-  const list = useList<Paged<GroupRow>>(api, `/groups${query({ page, pageSize })}`, props.onLocked);
+  const [open, setOpen] = useState<{ kind: "people" | "delete"; group: GroupRow } | null>(null);
+  const opener = useRef<Element | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const list = useList<Paged<GroupRow>>(api, `/groups${query({ page, pageSize, sort, dir })}`, props.onLocked);
   const total = list.data?.total;
   useEffect(() => {
     if (total !== undefined) onCount(total);
   }, [total, onCount]);
 
-  const guard = async (fn: () => Promise<void>) => {
-    try {
-      await fn();
-    } catch (e) {
-      if (e instanceof AdminError && e.status === 401) props.onLocked();
-      else setErr(failText(e));
-    }
-  };
-  const create = (e: FormEvent) => {
+  const create = async (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
     if (!n) return setErr("Enter a group name.");
     setErr("");
-    void guard(async () => {
+    try {
       await api("POST", "/groups", { name: n });
       setName("");
       list.reload();
-    });
+    } catch (e2) {
+      if (e2 instanceof AdminError && e2.status === 401) props.onLocked();
+      else setErr(failText(e2));
+    }
   };
-  const remove = (g: GroupRow) => {
-    setErr("");
-    void guard(async () => {
-      await api("DELETE", `/groups/${g.id}`);
-      setPending(null);
-      list.reload();
-    });
+  const show = (kind: "people" | "delete", group: GroupRow) => {
+    opener.current = document.activeElement;
+    setOpen({ kind, group });
+  };
+  const close = () => {
+    setOpen(null);
+    const el = opener.current;
+    opener.current = null;
+    if (el instanceof HTMLElement && el.isConnected) el.focus();
+    else nameField.current?.focus();
   };
 
   const rows = list.data?.rows ?? [];
+  const by: Sorting = { sort, dir };
+  const onSort = (next: Sorting) => props.onPaging({ ...next, page: 1 });
   return (
     <>
-      <Section id="admin-create-group-h" title="Create group" help="A person belongs to one group at most. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.">
+      <Section id="admin-create-group-h" title="Create group" help="A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.">
         <Panel>
-          <form className="tool alone" onSubmit={create} autoComplete="off">
+          <form className="tool alone" onSubmit={(e) => void create(e)} autoComplete="off">
             <div className="f grow">
               <label htmlFor="admin-new-group">Name</label>
-              <input className="field" id="admin-new-group" placeholder="For example Frontend, Backend or DevOps" maxLength={24} value={name} onChange={(e) => setName(e.target.value)} />
+              <input ref={nameField} className="field" id="admin-new-group" placeholder="For example Frontend, Backend or DevOps" maxLength={24} value={name} aria-invalid={err ? true : undefined} onChange={(e) => setName(e.target.value)} />
             </div>
             <button type="submit" className="btn pri">
               Create group
@@ -71,7 +85,7 @@ export function GroupsTab(props: {
           )}
         </Panel>
       </Section>
-      <Section id="admin-groups-h" title="Manage groups" help="Deleting a group leaves its people without a group.">
+      <Section id="admin-groups-h" title="Manage groups" help="Deleting a group takes its people out of it. They stay in their other groups.">
         <Panel>
           {list.error && (
             <div className="err" role="alert">
@@ -82,73 +96,71 @@ export function GroupsTab(props: {
             <div className="empty">No groups yet. Create one above, then pick it for a person on the People page.</div>
           ) : (
             list.data && (
-              <div className="tw2 scroll" tabIndex={0} aria-label="Groups">
-                <table className="ptab">
-                  <thead>
-                    <tr>
-                      <th>Group</th>
-                      <th>People</th>
-                      <th>
-                        <span className="vh">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((g) => (
-                      <tr key={g.id}>
-                        <td>
-                          <span className="who">{g.name}</span>
-                          {g.builtIn && <span className="atag">built in</span>}
-                        </td>
-                        <td>
-                          {g.members.length || g.builtIn ? (
-                            <>
-                              <span className="mchips">
-                                {g.builtIn && <span className="chip dashed" title="The admin secret is always a member">Admin (secret)</span>}
-                                {g.members.slice(0, 5).map((m) => (
-                                  <span key={m} className="chip">{m}</span>
-                                ))}
-                                {g.members.length > 5 && <span className="hint">and {g.members.length - 5} more</span>}
-                              </span>
-                              <span className="hint gap">{g.builtIn ? `${g.members.length} ${g.members.length === 1 ? "person" : "people"} can also open Admin with their own token` : `${g.members.length} in total`}</span>
-                            </>
-                          ) : (
-                            <span className="hint">No one yet. Pick this group for a person on the People page.</span>
-                          )}
-                        </td>
-                        <td>
-                          {g.builtIn ? (
-                            <div className="acts">
-                              <button type="button" className="btn sm" disabled aria-describedby={`admin-grp-note-${g.id}`}>
-                                Delete
-                              </button>
-                              <span className="hint" id={`admin-grp-note-${g.id}`}>Built in. It cannot be renamed or deleted.</span>
-                            </div>
-                          ) : pending === g.id ? (
-                            <div className="confirm">
-                              <span>
-                                Delete? {g.members.length ? `${g.members.length} ${g.members.length === 1 ? "person goes" : "people go"} to No group.` : "No one is in it."}
-                              </span>
-                              <button type="button" className="btn sm dng" onClick={() => remove(g)}>
-                                Delete group
-                              </button>
-                              <button type="button" className="btn sm" onClick={() => setPending(null)}>
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="acts">
-                              <button type="button" className="btn sm dng" onClick={() => setPending(g.id)}>
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </td>
+              <>
+                <div className="tw2 scroll" tabIndex={0} aria-label="Groups">
+                  <table className="ptab sg-fixed sg-gpage" aria-label="Groups">
+                    <colgroup>
+                      <col className="sg-c-gname" />
+                      <col />
+                      <col className="sg-c-acts" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <SortTh label="Group" k="name" by={by} onSort={onSort} />
+                        <SortTh label="People" k="count" by={by} onSort={onSort} />
+                        <th scope="col">
+                          <span className="vh">Actions</span>
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {rows.map((g) => {
+                        const count = g.memberCount ? peopleWord(g.memberCount) : "No one";
+                        return (
+                          <tr key={g.id}>
+                            <td>
+                              <span className="who" title={g.name}>
+                                {g.name}
+                              </span>
+                              {g.builtIn && (
+                                <Tip text="A person in this group can open Admin with their own token. The admin secret also opens it.">
+                                  <span className="atag">built in</span>
+                                </Tip>
+                              )}
+                            </td>
+                            <td>
+                              <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`${count} in ${g.name}`} onClick={() => show("people", g)}>
+                                {count}
+                              </button>
+                            </td>
+                            <td>
+                              <div className="acts">
+                                {g.builtIn ? (
+                                  // Not `disabled`: it keeps hover and focus, so it can say why.
+                                  <Tip bare text={`${ADMINISTRATORS} is built in. It cannot be renamed or deleted.`}>
+                                    {(tip) => (
+                                      <button type="button" className="btn sm" aria-disabled="true" aria-describedby={tip} aria-label={`Delete the group ${g.name}`}>
+                                        Delete
+                                      </button>
+                                    )}
+                                  </Tip>
+                                ) : (
+                                  <button type="button" className="btn sm dng" aria-haspopup="dialog" aria-label={`Delete the group ${g.name}`} onClick={() => show("delete", g)}>
+                                    Delete
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="pm-note">
+                  <p className="hint">A person in several groups is counted in each. The wall and the reports count them once, in the group they have been in longest.</p>
+                </div>
+              </>
             )
           )}
           {list.data && list.data.total > 0 && (
@@ -156,6 +168,21 @@ export function GroupsTab(props: {
           )}
         </Panel>
       </Section>
+      {open?.kind === "people" && <GroupPeopleDialog api={api} group={open.group} onClose={close} onLocked={props.onLocked} onRemovedSelf={props.onRemovedSelf} onChanged={list.reload} />}
+      {open?.kind === "delete" && (
+        <DeleteGroupDialog
+          api={api}
+          group={open.group}
+          onClose={close}
+          onLocked={props.onLocked}
+          onDeleted={() => {
+            setOpen(null);
+            opener.current = null;
+            list.reload();
+            nameField.current?.focus();
+          }}
+        />
+      )}
     </>
   );
 }

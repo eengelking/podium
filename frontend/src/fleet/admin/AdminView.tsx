@@ -17,11 +17,11 @@ import { usePageVisible } from "../usePageVisible";
 import { APP_NAME } from "../types";
 import { AdminError, makeApi } from "./adminApi";
 import { CertificatesTab } from "./CertificatesTab";
-import { GroupsTab } from "./GroupsTab";
+import { GroupsTab, type GroupPaging } from "./GroupsTab";
 import { LogTab } from "./LogTab";
 import { ModelPricesTab } from "./ModelPricesTab";
 import { AdminFoot, PageHeader } from "./Page";
-import { PeopleTab } from "./PeopleTab";
+import { PeopleTab, type PeoplePaging } from "./PeopleTab";
 import { OnceBox, type Created } from "./OnceBox";
 import { ReportersTab, type ReporterPaging } from "./ReportersTab";
 import { DataPage } from "./DataPage";
@@ -127,8 +127,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const [created, setCreated] = useState<Created | null>(null);
   const [counts, setCounts] = useState<Partial<Record<TabId, number>>>({});
   const [paging, setPaging] = useState({
-    people: { page: 1, pageSize: 50, q: "" },
-    groups: { page: 1, pageSize: 50 },
+    people: { page: 1, pageSize: 50, q: "", sort: "name", dir: "asc" } as PeoplePaging,
+    groups: { page: 1, pageSize: 50, sort: "name", dir: "asc" } as GroupPaging,
     reporters: { page: 1, pageSize: 50, q: "", state: "", admin: false, sort: "last", dir: -1 } as ReporterPaging,
     log: { page: 1, pageSize: 50 },
   });
@@ -184,6 +184,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     setNotice(why);
     setStatus("locked");
   }, []);
+  // An Admin who takes themselves out of Administrators goes straight to the sign-in: their session is over (#1390).
+  const onRemovedSelf = useCallback(() => lockedOut("You are no longer in Administrators, so Admin is locked."), [lockedOut]);
   // The idle lock: an Administrator still signed in to respond is let back in; anyone else gets the sign-in.
   const onLocked = useCallback(() => {
     setCreated(null);
@@ -202,8 +204,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const onCountSpend = useMemo(() => setCount("spend"), []);
   const onCountLog = useMemo(() => setCount("log"), []);
   const onCountStored = useMemo(() => setCount("stored"), []);
-  const onPeoplePaging = useCallback((p: { page?: number; pageSize?: number; q?: string }) => setPaging((s) => ({ ...s, people: { ...s.people, ...p } })), []);
-  const onGroupPaging = useCallback((p: { page?: number; pageSize?: number }) => setPaging((s) => ({ ...s, groups: { ...s.groups, ...p } })), []);
+  const onPeoplePaging = useCallback((p: Partial<PeoplePaging>) => setPaging((s) => ({ ...s, people: { ...s.people, ...p } })), []);
+  const onGroupPaging = useCallback((p: Partial<GroupPaging>) => setPaging((s) => ({ ...s, groups: { ...s.groups, ...p } })), []);
   const onReportersPaging = useCallback((p: Partial<ReporterPaging>) => setPaging((s) => ({ ...s, reporters: { ...s.reporters, ...p } })), []);
   const onLogPaging = useCallback((p: { page?: number; pageSize?: number }) => setPaging((s) => ({ ...s, log: { ...s.log, ...p } })), []);
 
@@ -277,8 +279,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                 <div className="apage-in">
                   {created && <OnceBox c={created} onDone={() => setCreated(null)} />}
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
-                  {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} />}
-                  {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} />}
+                  {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
+                  {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
                   {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} fleetOptions={fleetOptions} />}
                   {tab === "reporting" && <ReportingTab api={api} onLocked={onLocked} />}
                   {tab === "settings" && <SettingsTab api={api} onLocked={onLocked} />}

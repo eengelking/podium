@@ -1,26 +1,26 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { AdminError, query, type AdminApi, type ConfigFile, type PeopleList, type PersonRow } from "./adminApi";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { AdminError, query, type AdminApi, type ConfigFile, type PeopleList, type PersonRow, type Sorting } from "./adminApi";
 import { Modal } from "../components/Modal";
 import { Tip } from "../components/Tip";
 import { IconWarn } from "../components/Icons";
 import { CertBadge } from "./CertIcons";
+import { CreateUser } from "./CreateUser";
+import { groupsWord, plural } from "./groupWords";
+import { NameCell } from "./NameCell";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
+import { MachinesDialog, PersonGroupsDialog } from "./PersonDialogs";
 import { RowMenu, type MenuGroup } from "./RowMenu";
+import { SortTh } from "./SortTh";
 import type { Created } from "./OnceBox";
 import { certCell } from "./peopleCert";
 import { failText, useList } from "./useList";
-
-export function when(t: number | null): string {
-  if (t === null) return "never";
-  const d = new Date(t);
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
+import { when } from "./when";
 
 /** What a row's menu can ask to confirm (mockup #573, People). */
 type Ask = "rotate" | "issue" | "revoke-token" | "revoke-cert" | "revoke-all" | "reissue";
 type Pending = { id: number; kind: Ask } | null;
-const COLS = 7;
+const COLS = 8;
 
 /** The words of each confirmation: its heading, what will happen, and the button. A revoke of the token ends the certificate too (SPEC 7.7). */
 function wording(kind: Ask, name: string, tls: boolean, admin: boolean, certRevoked: boolean): { title: string; body: string; button: string; danger: boolean } {
@@ -59,22 +59,29 @@ function menuOf(p: PersonRow, tls: boolean, cert: ReturnType<typeof certCell>): 
   ];
 }
 
-export function PeopleTab(props: {
-  api: AdminApi;
-  /** Where the Admin API is mounted: the certificate download is a link, not a call through `api`. */
-  base: string;
+export interface PeoplePaging {
   page: number;
   pageSize: number;
   q: string;
-  onPaging: (p: { page?: number; pageSize?: number; q?: string }) => void;
-  onCreated: (c: Created) => void;
-  onCount: (n: number) => void;
-  onLocked: () => void;
-}) {
-  const { api, page, pageSize, q, onCount, onPaging } = props;
+  sort: string;
+  dir: Sorting["dir"];
+}
+
+export function PeopleTab(
+  props: PeoplePaging & {
+    api: AdminApi;
+    /** Where the Admin API is mounted: the certificate download is a link, not a call through `api`. */
+    base: string;
+    onPaging: (p: Partial<PeoplePaging>) => void;
+    onCreated: (c: Created) => void;
+    onCount: (n: number) => void;
+    onLocked: () => void;
+    /** The Admin has taken themselves out of Administrators, so Admin is over. */
+    onRemovedSelf: () => void;
+  },
+) {
+  const { api, page, pageSize, q, sort, dir, onCount, onPaging } = props;
   const [search, setSearch] = useState(q);
-  const [name, setName] = useState("");
-  const [addErr, setAddErr] = useState("");
   const [pending, setPending] = useState<Pending>(null);
   const confirmBtn = useRef<HTMLButtonElement>(null);
   // The confirmation row takes focus on its button when it opens or moves to another person: moved in code, not with autoFocus, which Sonar flags (S9379).
@@ -94,10 +101,13 @@ export function PeopleTab(props: {
   // The people the delete dialog asks about, and why the last attempt was refused (#243).
   const [doomed, setDoomed] = useState<PersonRow[] | null>(null);
   const [delErr, setDelErr] = useState("");
+  // The list a row's count button has open (#1390).
+  const [open, setOpen] = useState<{ kind: "groups" | "machines"; person: { id: number; name: string } } | null>(null);
   const opener = useRef<Element | null>(null);
-  const list = useList<PeopleList>(api, `/people${query({ page, pageSize, q })}`, props.onLocked);
-  // A selection is of the rows on this page: it goes when the page, its size or the search changes.
-  useEffect(() => setSel([]), [page, pageSize, q]);
+  const searchField = useRef<HTMLInputElement>(null);
+  const list = useList<PeopleList>(api, `/people${query({ page, pageSize, q, sort, dir })}`, props.onLocked);
+  // A selection is of the rows on this page: it goes when the page, its size, the search or the order changes.
+  useEffect(() => setSel([]), [page, pageSize, q, sort, dir]);
   const total = list.data?.total;
   useEffect(() => {
     if (total !== undefined) onCount(total);
@@ -116,19 +126,6 @@ export function PeopleTab(props: {
       if (e instanceof AdminError && e.status === 401) props.onLocked();
       else set(failText(e));
     }
-  };
-
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    const n = name.trim();
-    if (!n) return setAddErr("Enter a name.");
-    setAddErr("");
-    void guard(async () => {
-      const out = await api<{ person: PersonRow; token: string; config?: ConfigFile; configError?: string }>("POST", "/people", { name: n });
-      setName("");
-      props.onCreated({ name: out.person.name, kind: "created", token: out.token, config: out.config, configError: out.configError });
-      list.reload();
-    }, setAddErr);
   };
 
   const confirm = (p: PersonRow, kind: Ask) => {
@@ -166,21 +163,18 @@ export function PeopleTab(props: {
     setPending({ id: p.id, kind: act as Ask });
   };
 
-  const setGroup = (p: PersonRow, value: string) => {
-    setRowErr("");
-    void guard(async () => {
-      await api("PUT", `/people/${p.id}/group`, { groupId: value === "" ? null : Number(value) });
-      list.reload();
-    }, setRowErr);
-  };
-
   const rows = list.data?.rows ?? [];
   const tls = list.data?.tls ?? false;
   const now = Date.now();
-  const groups = list.data?.groups ?? [];
-  const adminIds = new Set(groups.filter((g) => g.builtIn).map((g) => g.id));
   const picked = rows.filter((r) => sel.includes(r.id));
   const pageAllSelected = rows.length > 0 && rows.every((r) => sel.includes(r.id));
+  /** Puts focus back where a dialog was opened from, or on the search field when that has gone. */
+  const returnFocus = () => {
+    const el = opener.current;
+    opener.current = null;
+    if (el instanceof HTMLElement && el.isConnected) el.focus();
+    else searchField.current?.focus();
+  };
   const askDelete = (people: PersonRow[]) => {
     opener.current = document.activeElement;
     setDelErr("");
@@ -188,9 +182,16 @@ export function PeopleTab(props: {
   };
   const closeDelete = () => {
     setDoomed(null);
-    const el = opener.current;
-    opener.current = null;
-    if (el instanceof HTMLElement && el.isConnected) el.focus();
+    returnFocus();
+  };
+  const openList = (kind: "groups" | "machines", p: PersonRow) => {
+    opener.current = document.activeElement;
+    setRowErr("");
+    setOpen({ kind, person: { id: p.id, name: p.name } });
+  };
+  const closeList = () => {
+    setOpen(null);
+    returnFocus();
   };
   const confirmDelete = () => {
     if (!doomed) return;
@@ -202,33 +203,18 @@ export function PeopleTab(props: {
       list.reload();
     }, setDelErr);
   };
-  const adminAmong = (people: PersonRow[]) => people.some((p) => p.revokedAt === null && adminIds.has(p.groupId ?? -1));
+  const adminAmong = (people: PersonRow[]) => people.some((p) => p.revokedAt === null && p.inAdministrators);
+  const by: Sorting = { sort, dir };
+  const onSort = (next: Sorting) => onPaging({ ...next, page: 1 });
   return (
     <>
-      <Section id="admin-create-h" title="Create user" help="Adds the person and makes their token and, with TLS on, their reporter config. Both are shown once, right after you create them.">
-        <Panel>
-          <form className="tool alone" onSubmit={add} autoComplete="off">
-            <div className="f grow">
-              <label htmlFor="admin-new-name">Name</label>
-              <input className="field" id="admin-new-name" placeholder="Full name, as it should appear" maxLength={48} value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <button type="submit" className="btn pri">
-              Create user
-            </button>
-          </form>
-          {addErr && (
-            <div className="err" role="alert">
-              {addErr}
-            </div>
-          )}
-        </Panel>
-      </Section>
-      <Section id="admin-people-h" title="Reporting people" help="Revoking a token stops the person’s console sign-in on the next request, and with it their certificate. Revoking a certificate stops the reporter that uses it and leaves the console; the token still works until it is revoked. Revoke token or Revoke all cuts the person off. People in the Administrators group can also open Admin with their token; moving one out of it, or revoking their token, locks their open Admin session.">
+      <CreateUser api={api} onCreated={props.onCreated} onAdded={list.reload} onLocked={props.onLocked} />
+      <Section id="admin-people-h" title="Reporting people" help="Revoking a token stops the person’s console sign-in on the next request, and with it their certificate. Revoking a certificate stops the reporter that uses it and leaves the console; the token still works until it is revoked. Revoke token or Revoke all cuts the person off. People in the Administrators group can also open Admin with their token; removing them from it, or revoking their token, locks their open Admin session.">
         <Panel>
           <div className="tool">
             <div className="f grow inline">
               <label htmlFor="admin-search">Search people</label>
-              <input className="field" id="admin-search" type="search" placeholder="Name, group or machine" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <input ref={searchField} className="field" id="admin-search" type="search" placeholder="Name, group or machine" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <span className="hint" role="status">
               {note}
@@ -261,10 +247,20 @@ export function PeopleTab(props: {
           ) : (
             list.data && (
               <div className="tw2 scroll" tabIndex={0} aria-label="People">
-                <table className="ptab">
+                <table className="ptab sg-fixed sg-people" aria-label="People">
+                  <colgroup>
+                    <col className="sg-c-chk" />
+                    <col className="sg-c-name" />
+                    <col className="sg-c-groups" />
+                    <col className="sg-c-mach" />
+                    <col className="sg-c-cert" />
+                    <col className="sg-c-tok" />
+                    <col className="sg-c-last" />
+                    <col className="sg-c-acts" />
+                  </colgroup>
                   <thead>
                     <tr>
-                      <th className="chk">
+                      <th scope="col" className="chk">
                         <input
                           type="checkbox"
                           aria-label={`Select all ${rows.length} on this page`}
@@ -272,23 +268,23 @@ export function PeopleTab(props: {
                           onChange={(e) => setSel(e.target.checked ? rows.map((r) => r.id) : [])}
                         />
                       </th>
-                      <th>Person</th>
-                      <th>Machines seen</th>
-                      <th>Reporter certificate</th>
-                      <th>Console token</th>
-                      <th>Last report</th>
-                      <th>Actions</th>
+                      <SortTh label="Person" k="name" by={by} onSort={onSort} />
+                      <SortTh label="Groups" k="groups" by={by} onSort={onSort} />
+                      <SortTh label="Machines seen" k="machines" by={by} onSort={onSort} />
+                      <SortTh label="Reporter certificate" k="cert" by={by} onSort={onSort} />
+                      <SortTh label="Console token" k="token" by={by} onSort={onSort} />
+                      <SortTh label="Last report" k="last" by={by} onSort={onSort} />
+                      <th scope="col">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((p) => {
                       const revoked = p.revokedAt !== null;
-                      const isAdmin = adminIds.has(p.groupId ?? -1) && !revoked;
                       const pend = pending && pending.id === p.id ? pending : null;
                       const cert = certCell(p, tls, now);
                       // A person with neither credential in use reads as gone, as a revoked person did.
                       const dead = revoked && (!tls || !cert?.live);
-                      const w = pend ? wording(pend.kind, p.name, tls, adminIds.has(p.groupId ?? -1), p.certificate?.revoked === true) : null;
+                      const w = pend ? wording(pend.kind, p.name, tls, p.inAdministrators, p.certificate?.revoked === true) : null;
                       return (
                         <Fragment key={p.id}>
                           <tr className={`${dead ? "revoked" : ""}${sel.includes(p.id) ? " sel" : ""}`.trim()}>
@@ -296,26 +292,21 @@ export function PeopleTab(props: {
                               <input type="checkbox" aria-label={`Select ${p.name}`} checked={sel.includes(p.id)} onChange={(e) => setSel((cur) => (e.target.checked ? [...cur, p.id] : cur.filter((i) => i !== p.id)))} />
                             </td>
                             <td className="pcell">
-                              <span className={isAdmin ? "who isadmin" : "who"} title={isAdmin ? "Administrator: can open Admin with their own token" : undefined}>
-                                {p.name}
-                              </span>
-                              {isAdmin && <span className="vh"> (administrator)</span>}
-                              <label className="vh" htmlFor={`admin-grp-${p.id}`}>
-                                Group for {p.name}
-                              </label>
-                              <select className="field sm" id={`admin-grp-${p.id}`} value={p.groupId ?? ""} disabled={dead} onChange={(e) => setGroup(p, e.target.value)}>
-                                <option value="">No group</option>
-                                {groups.map((g) => (
-                                  <option key={g.id} value={g.id}>
-                                    {g.name}
-                                  </option>
-                                ))}
-                              </select>
+                              <NameCell name={p.name} admin={p.inAdministrators && !revoked} />
                             </td>
                             <td>
-                              <span className="mchips">
-                                {p.machines.length ? p.machines.map((m) => <span key={m} className="chip mono">{m}</span>) : <span className="hint">none yet</span>}
-                              </span>
+                              <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`${groupsWord(p.groupCount)}: groups of ${p.name}`} onClick={() => openList("groups", p)}>
+                                {groupsWord(p.groupCount)}
+                              </button>
+                            </td>
+                            <td>
+                              {p.machineCount ? (
+                                <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`${plural(p.machineCount, "machine", "machines")} seen for ${p.name}`} onClick={() => openList("machines", p)}>
+                                  {plural(p.machineCount, "machine", "machines")}
+                                </button>
+                              ) : (
+                                <span className="hint">none yet</span>
+                              )}
                             </td>
                             <td>
                               {cert ? (
@@ -385,6 +376,8 @@ export function PeopleTab(props: {
           )}
         </Panel>
       </Section>
+      {open?.kind === "groups" && <PersonGroupsDialog api={api} person={open.person} onClose={closeList} onLocked={props.onLocked} onRemovedSelf={props.onRemovedSelf} onChanged={list.reload} />}
+      {open?.kind === "machines" && <MachinesDialog api={api} person={open.person} onClose={closeList} onLocked={props.onLocked} />}
       {doomed && (
         <Modal titleId="deletePeopleTitle" title={doomed.length === 1 ? `Delete ${doomed[0]!.name}?` : `Delete ${doomed.length} people?`} onClose={closeDelete} className="sm">
           <div className="sbody">
@@ -397,7 +390,7 @@ export function PeopleTab(props: {
               </ul>
             )}
             <p className="hint">
-              {adminAmong(doomed) && "Their open Admin session locks. "}Their group membership is removed. {doomed.length === 1 ? "The name" : "The names"} can be used again later.
+              {adminAmong(doomed) && "Their open Admin session locks. "}Their group memberships are removed. {doomed.length === 1 ? "The name" : "The names"} can be used again later.
             </p>
             {delErr && (
               <div className="err" role="alert">

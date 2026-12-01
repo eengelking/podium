@@ -55,8 +55,8 @@ export function Section({ id, title, help, children }: { id: string; title: stri
   );
 }
 
-export function Panel({ children }: { children: ReactNode }) {
-  return <div className="panel">{children}</div>;
+export function Panel({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={className ? `panel ${className}` : "panel"}>{children}</div>;
 }
 
 /**

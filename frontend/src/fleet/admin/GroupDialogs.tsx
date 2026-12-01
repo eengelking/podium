@@ -1,0 +1,212 @@
+// The dialogs of Admin > Groups (#1390): a group's people, who can be added and removed, and the question before a group is deleted.
+import { useRef, useState } from "react";
+import { Modal } from "../components/Modal";
+import { AdminError, type AdminApi, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
+import { ADMINISTRATORS, deleteWords, groupsWord, peopleWord } from "./groupWords";
+import { Finder, ListDialog, useDialogList, useLastPage } from "./ListDialog";
+import { ChangeLines, RemoveButton, useMembership } from "./membership";
+import { NameCell } from "./NameCell";
+import { SearchPick } from "./SearchPick";
+import { SortTh } from "./SortTh";
+import { failText, lockOn401, useList } from "./useList";
+
+export function GroupPeopleDialog(props: {
+  api: AdminApi;
+  group: { id: number; name: string; builtIn: boolean };
+  onClose: () => void;
+  onLocked: () => void;
+  onRemovedSelf: () => void;
+  onChanged: () => void;
+}) {
+  const { api, onLocked, group } = props;
+  const list = useDialogList("name");
+  const members = useList<MemberList>(api, `/groups/${group.id}/members${list.params()}`, onLocked);
+  useLastPage(list, members.data);
+  const input = useRef<HTMLInputElement>(null);
+  const closeList = useRef<(() => boolean) | null>(null);
+  const m = useMembership({
+    api,
+    onLocked,
+    onRemovedSelf: props.onRemovedSelf,
+    onChanged: () => {
+      members.reload();
+      props.onChanged();
+    },
+    back: input,
+    named: (c) => c.person.name,
+  });
+  const data = members.data;
+  const title = (
+    <>
+      People in <bdi>{group.name}</bdi>
+    </>
+  );
+  const failed = members.error && (
+    <div className="err" role="alert">
+      Could not load its people ({members.error}). Close this and open it again.
+    </div>
+  );
+  if (!data && members.error) {
+    return (
+      <ListDialog title={title} onClose={props.onClose} bare>
+        {failed}
+      </ListDialog>
+    );
+  }
+  const count = data?.group.memberCount;
+  const active = data?.group.activeCount ?? 0;
+  const none = count === 0;
+  const rows = data?.rows ?? [];
+  return (
+    <ListDialog
+      title={title}
+      sub={count === undefined ? undefined : none ? "No one in it" : peopleWord(count)}
+      onClose={props.onClose}
+      onEscape={() => {
+        if (closeList.current?.()) return true;
+        if (!m.ask) return false;
+        m.cancel();
+        return true;
+      }}
+      bare={none}
+      note={m.note || "Each change is saved as you make it."}
+      pager={data && rows.length > 0 ? { total: data.total, page: data.page, pageSize: data.pageSize, onPage: list.setPage, onSize: list.onSize } : null}
+      top={
+        data && (
+          <>
+            {group.builtIn && (
+              <div className="pm-note">
+                <p className="hint">{active ? `${peopleWord(active)} here can open Admin with their own token. The admin secret also opens it.` : "No one here can open Admin with their own token. The admin secret still opens it."}</p>
+              </div>
+            )}
+            <div className="tool">
+              <SearchPick<PersonPick>
+                api={api}
+                id="dlg-person"
+                label="Add a person"
+                one="person"
+                many="people"
+                path="/people/pick"
+                params={{ group: group.id }}
+                inputRef={input}
+                escapeRef={closeList}
+                onError={(e) => lockOn401(e, onLocked)}
+                option={(p) => ({ key: p.id, name: p.name, sub: groupsWord(p.groupCount), off: p.has ? "Already in it" : p.revoked ? "Token revoked" : "" })}
+                // Whether they have one other group matters only to a removal, so an addition does not need it.
+                onPick={(p) => m.choose({ add: true, person: { id: p.id, name: p.name, groupCount: p.groupCount, soleOtherGroup: null }, group })}
+              />
+            </div>
+            <ChangeLines m={m} />
+            {!none && <Finder label="Search people in this group" placeholder="Part of a name" list={list} />}
+          </>
+        )
+      }
+    >
+      {failed}
+      {data &&
+        (none ? (
+          <div className="empty">No one yet. Search above to add a person.</div>
+        ) : rows.length === 0 ? (
+          <div className="empty">No one here matches “{list.q}”. Clear the search to see them all.</div>
+        ) : (
+          <table className="ptab sg-fixed sg-dlgt" aria-label={`People in ${group.name}`}>
+            <colgroup>
+              <col />
+              <col className="sg-c-state" />
+              <col className="sg-c-rm" />
+            </colgroup>
+            <thead>
+              <tr>
+                <SortTh label="Person" k="name" by={list.by} onSort={list.onSort} />
+                <SortTh label="Token" k="token" by={list.by} onSort={list.onSort} />
+                <th scope="col">
+                  <span className="vh">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => {
+                const revoked = p.revokedAt !== null;
+                return (
+                  <tr key={p.id} className={revoked ? "revoked" : undefined}>
+                    <td className="pcell">
+                      <NameCell name={p.name} admin={p.inAdministrators && !revoked} />
+                    </td>
+                    <td>
+                      {revoked ? (
+                        <span className="badge off">
+                          <span className="dot" aria-hidden="true" />
+                          revoked
+                        </span>
+                      ) : (
+                        <span className="badge ok">
+                          <span className="dot running" aria-hidden="true" />
+                          active
+                        </span>
+                      )}
+                    </td>
+                    <td>{!revoked && <RemoveButton label={`Remove ${p.name} from ${group.name}`} admins={group.name === ADMINISTRATORS} onClick={() => m.choose({ add: false, person: p, group })} />}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ))}
+    </ListDialog>
+  );
+}
+
+export function DeleteGroupDialog(props: { api: AdminApi; group: { id: number; name: string }; onClose: () => void; onDeleted: () => void; onLocked: () => void }) {
+  const { api, group, onLocked } = props;
+  const summary = useList<GroupSummary>(api, `/groups/${group.id}`, onLocked);
+  const [err, setErr] = useState("");
+  const s = summary.data;
+  const said = s ? deleteWords(s.memberCount, s.onlyGroupCount) : null;
+  const remove = async () => {
+    setErr("");
+    try {
+      await api("DELETE", `/groups/${group.id}`);
+      props.onDeleted();
+    } catch (e) {
+      if (lockOn401(e, onLocked)) return;
+      const status = e instanceof AdminError ? e.status : 500;
+      setErr(status < 500 ? failText(e) : `Could not delete ${group.name} (HTTP ${status}). Nothing was changed.`);
+    }
+  };
+  return (
+    <Modal
+      titleId="deleteGroupTitle"
+      title={
+        <>
+          Delete the group <bdi>{group.name}</bdi>?
+        </>
+      }
+      onClose={props.onClose}
+      className="sm sg-adm"
+    >
+      <div className="sbody">
+        {said && <p>{said.words}</p>}
+        {s && s.memberCount > 0 && <p className="hint">{`${said!.after} Each removal is recorded in the Admin log.`.trim()}</p>}
+        {summary.error && (
+          <div className="err" role="alert">
+            Could not load the group ({summary.error}).
+          </div>
+        )}
+        {err && (
+          <div className="err" role="alert">
+            {err}
+          </div>
+        )}
+      </div>
+      <div className="sfoot">
+        <span className="grow" />
+        <button type="button" className="btn" onClick={props.onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn bad" disabled={!s} onClick={() => void remove()}>
+          Delete group
+        </button>
+      </div>
+    </Modal>
+  );
+}

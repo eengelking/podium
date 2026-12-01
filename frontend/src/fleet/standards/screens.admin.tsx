@@ -32,9 +32,10 @@ function admin(tab: RegExp | null, opts: Parameters<typeof fakeServer>[0] = {}, 
       vi.stubGlobal("EventSource", QuietSource);
       const srv = fakeServer({ unlocked: true, people: 6, ...opts });
       srv.groups.push({ id: 1, name: "Platform" }, { id: 2, name: "Data", builtIn: false }, { id: 3, name: "Administrators", builtIn: true });
-      srv.people[0].groupId = 1;
-      srv.people[1].groupId = 2;
-      srv.people[2].groupId = 3;
+      srv.people[0].groupIds = [1];
+      srv.people[1].groupIds = [2];
+      srv.people[2].groupIds = [3, 1];
+      srv.people[0].machines = [{ name: "studio-m2 (9f3a)", lastSeenAt: 50_000 }];
       srv.people[3].revokedAt = 50_000;
       tweak?.(srv);
       const state = makeState({
@@ -51,7 +52,8 @@ function admin(tab: RegExp | null, opts: Parameters<typeof fakeServer>[0] = {}, 
       await waitFor(() => {
         if (!within(screen.getByRole("navigation", { name: "Admin sections" })).getByRole("button", { name: /^People(?! and)/ }).querySelector(".n")) throw new Error("the People count is not drawn yet");
       });
-      if (tab) fireEvent.click(screen.getByRole("button", { name: tab }));
+      // Within the menu: a table heading that sorts can carry a section's name (#1390).
+      if (tab) fireEvent.click(within(screen.getByRole("navigation", { name: "Admin sections" })).getByRole("button", { name: tab }));
       await settle();
       await after?.();
     },
@@ -124,8 +126,8 @@ export const ADMIN_SCREENS: Record<string, Screen> = {
     fireEvent.change(await screen.findByLabelText("Sonnet 5.5 input"), { target: { value: "2.4" } });
     await settle();
   }),
-  "admin-groups-filled": admin(/^Groups/, {}, undefined, () => {
-    answer("/groups", () => json(200, { total: 3, page: 1, pageSize: 50, rows: [{ id: 3, name: "Administrators", createdAt: 1, members: ["person-002"], builtIn: true }, { id: 1, name: "Platform", createdAt: 1, members: ["person-000", "person-004"], builtIn: false }, { id: 2, name: "Data", createdAt: 1, members: ["person-001"], builtIn: false }] }));
+  "admin-groups-filled": admin(/^Groups/, {}, undefined, (srv) => {
+    srv.people[4].groupIds = [1];
   }),
   "admin-groups-error": admin(/^Groups/, {}, undefined, () => answer("/groups", () => json(500, { ok: false, error: "database is locked" }))),
   "admin-settings-error": admin(/^Settings/, {}, undefined, () => answer("/settings", () => json(500, { ok: false, error: "database is locked" }))),

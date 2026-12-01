@@ -8,16 +8,17 @@
 .adminv h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
 .adminv h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .adminv .lead { color: var(--ink2); margin: 4px 0 0; max-width: 62ch; }
-.adminv .hint { color: var(--muted); font-size: 12px; margin: 2px 0 0; max-width: 66ch; }
-.adminv .hint.ink2 { color: var(--ink2); }
-.adminv .hint.gap { margin-left: 8px; }
-.adminv .err { color: var(--crit-text); font-size: 12.5px; padding: 8px 16px; border-top: 1px solid var(--grid); }
+/* `.sg-adm` is a dialog of Admin's (#1390). The modal is portaled to <body>, outside .adminv, so the rules for fields, buttons,
+   tables, the pager and the callout name both. */
+:is(.adminv, .sg-adm) .hint { color: var(--muted); font-size: 12px; margin: 2px 0 0; max-width: 66ch; }
+:is(.adminv, .sg-adm) .hint.ink2 { color: var(--ink2); }
+:is(.adminv, .sg-adm) .err { color: var(--crit-text); font-size: 12.5px; padding: 8px 16px; border-top: 1px solid var(--grid); }
 .adminv .errbox { color: var(--crit-text); font-size: 12.5px; border: 1px solid color-mix(in srgb, var(--crit-text) 40%, transparent); border-radius: 8px; padding: 12px 16px; }
 .adminv .strong { font-weight: 600; }
-.adminv .muted { color: var(--muted); }
+:is(.adminv, .sg-adm) .muted { color: var(--muted); }
 .adminv .nowrap { white-space: nowrap; }
 .adminv .bad { color: var(--crit-text); }
-.adminv .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+:is(.adminv, .sg-adm) .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 /* shell: a side menu that runs the full height, and a page that scrolls on its own */
 .adminv .shell { display: grid; grid-template-columns: var(--rail-base) minmax(0, 1fr); height: 100%; min-height: 0; }
@@ -67,45 +68,48 @@
 }
 
 /* controls */
-.adminv .f { display: grid; gap: 4px; min-width: 0; }
-.adminv .f label { font-size: 12px; color: var(--ink2); font-weight: 500; }
-.adminv .f.grow { flex: 1 1 220px; max-width: 360px; }
+:is(.adminv, .sg-adm) .f { display: grid; gap: 4px; min-width: 0; }
+:is(.adminv, .sg-adm) .f label { font-size: 12px; color: var(--ink2); font-weight: 500; }
+:is(.adminv, .sg-adm) .f.grow { flex: 1 1 220px; max-width: 360px; }
 .adminv .f.fixed { flex: 0 1 200px; }
 .adminv .f.inline { display: flex; align-items: center; gap: 12px; max-width: 520px; }
 .adminv .f.inline label { white-space: nowrap; font-size: 13px; color: var(--ink); font-weight: 500; }
-.adminv .field { background: var(--raised); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; min-height: 32px; padding: 0 10px; font: inherit; width: 100%; }
-.adminv .field.sm { width: auto; min-height: 26px; padding: 0 6px; font-size: 12px; }
-.adminv .scroll:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
-.adminv .btn { min-height: 30px; padding: 0 12px; font-size: 12.5px; justify-content: center; white-space: nowrap; }
-.adminv .btn.sm { min-height: 26px; padding: 0 8px; font-size: 12px; }
-.adminv .btn:disabled { opacity: .4; cursor: default; }
-.adminv .btn:disabled:hover { background: var(--raised); }
-.adminv .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.adminv .btn.pri:hover { background: var(--ink2); }
-.adminv .btn.dng { color: var(--crit-text); }
-.adminv .tool { display: flex; gap: 12px 16px; align-items: flex-end; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); }
-.adminv .tool.alone { border-bottom: 0; }
+:is(.adminv, .sg-adm) .field { background: var(--raised); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; min-height: 32px; padding: 0 10px; font: inherit; width: 100%; }
+:is(.adminv, .sg-adm) .field.sm { width: auto; min-height: 26px; padding: 0 6px; font-size: 12px; }
+.adminv .field[aria-invalid="true"] { border-color: var(--crit-text); }
+:is(.adminv, .sg-adm) .scroll:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+:is(.adminv, .sg-adm) .btn { min-height: 30px; padding: 0 12px; font-size: 12.5px; justify-content: center; white-space: nowrap; }
+:is(.adminv, .sg-adm) .btn.sm { min-height: 26px; padding: 0 8px; font-size: 12px; }
+:is(.adminv, .sg-adm) .btn:disabled { opacity: .4; cursor: default; }
+:is(.adminv, .sg-adm) .btn:disabled:hover { background: var(--raised); }
+:is(.adminv, .sg-adm) .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+:is(.adminv, .sg-adm) .btn.pri:hover { background: var(--ink2); }
+:is(.adminv, .sg-adm) .btn.dng { color: var(--crit-text); }
+/* A button that cannot be used and says why: it keeps hover and focus, for its tip. */
+.adminv .btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+.adminv .btn[aria-disabled="true"]:hover { background: var(--raised); }
+:is(.adminv, .sg-adm) .tool { display: flex; gap: 12px 16px; align-items: flex-end; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+:is(.adminv, .sg-adm) .tool.alone { border-bottom: 0; }
 
 /* tables */
 .adminv .tw2 { overflow-x: auto; }
 .adminv .tw2.scroll { max-height: min(62vh, 640px); overflow: auto; }
-.adminv .ptab { width: 100%; border-collapse: collapse; font-size: 13px; }
-.adminv .ptab th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.adminv .ptab td { padding: 10px 16px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
-.adminv .ptab tr:last-child td { border-bottom: 0; }
+:is(.adminv, .sg-adm) .ptab { width: 100%; border-collapse: collapse; font-size: 13px; }
+:is(.adminv, .sg-adm) .ptab th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+:is(.adminv, .sg-adm) .ptab td { padding: 10px 16px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+:is(.adminv, .sg-adm) .ptab tr:last-child td { border-bottom: 0; }
 .adminv .ptab th.n, .adminv .ptab td.n { text-align: right; }
 /* A column of switches is centered under its heading (#1251, mockup/podium-admin-respond-allow.html). */
 .adminv .ptab th.c, .adminv .ptab td.c { text-align: center; }
-.adminv .ptab tr.revoked td { color: var(--muted); }
-.adminv .who { font-weight: 600; white-space: nowrap; }
-.adminv .who.isadmin { color: var(--admin-text); }
+:is(.adminv, .sg-adm) .ptab tr.revoked td { color: var(--muted); }
+:is(.adminv, .sg-adm) .who { font-weight: 600; white-space: nowrap; }
+:is(.adminv, .sg-adm) .who.isadmin { color: var(--admin-text); }
 .adminv .acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .adminv .confirm { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; color: var(--ink2); font-size: 12px; }
-.adminv .mchips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .adminv .tail { font-family: var(--font-mono); color: var(--ink2); }
-.adminv .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
-.adminv .badge.ok { color: var(--good-text); }
-.adminv .badge.off { color: var(--muted); }
+:is(.adminv, .sg-adm) .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+:is(.adminv, .sg-adm) .badge.ok { color: var(--good-text); }
+:is(.adminv, .sg-adm) .badge.off { color: var(--muted); }
 .adminv .badge.soon { color: var(--deleg-text); }
 .adminv .badge.serious { color: color-mix(in srgb, var(--serious) 60%, var(--ink)); }
 .adminv .badge.bad { color: var(--crit-text); }
@@ -114,7 +118,7 @@
 .adminv .ptab td.nw .hint { display: block; }
 /* A running recording (#353): a filled dot, the word, the critical color. */
 .adminv .badge.recording { color: var(--crit-text); }
-.adminv .apager { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--border); }
+:is(.adminv, .sg-adm) .apager { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--border); }
 
 /* switch rows: every on/off setting */
 .adminv .srow { display: flex; gap: 24px; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--grid); }
@@ -161,10 +165,10 @@
 .adminv .rstate.reporting, .adminv .rstate.idle { color: var(--good-text); }
 .adminv .rstate.silent { color: var(--serious-text); }
 .adminv .rstate.restart { color: var(--muted); }
-.adminv .thbtn { display: inline-flex; gap: 4px; align-items: center; color: inherit; font-weight: inherit; }
-.adminv .thbtn:hover { color: var(--ink); }
+:is(.adminv, .sg-adm) .thbtn { display: inline-flex; gap: 4px; align-items: center; color: inherit; font-weight: inherit; }
+:is(.adminv, .sg-adm) .thbtn:hover { color: var(--ink); }
 /* The arrow always takes its room, so showing it, hiding it or moving it to another heading moves nothing (#1144). */
-.adminv .thbtn .sarrow { display: inline-block; width: 1em; text-align: center; }
+:is(.adminv, .sg-adm) .thbtn .sarrow { display: inline-block; width: 1em; text-align: center; }
 .adminv .ptab tr.rw { cursor: pointer; }
 .adminv .ptab tr.rw:hover td { background: var(--hover); }
 .adminv .rname { font-weight: 600; display: block; }
@@ -177,10 +181,10 @@
 .adminv .warnbar { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
 .adminv .warnbar .wicon { color: var(--warn); width: 16px; height: 16px; flex: none; }
 .adminv .warnbar .tx { flex: 1 1 320px; min-width: 0; color: var(--ink); }
-.adminv .callout { margin: 14px 16px; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
-.adminv .callout .wicon { color: var(--warn); width: 18px; height: 18px; margin-top: 1px; }
-.adminv .callout h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
-.adminv .callout p, .adminv .callout ol { grid-column: 2; margin: 0; color: var(--ink2); max-width: 70ch; }
+:is(.adminv, .sg-adm) .callout { margin: 14px 16px; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
+:is(.adminv, .sg-adm) .callout .wicon { color: var(--warn); width: 18px; height: 18px; margin-top: 1px; }
+:is(.adminv, .sg-adm) .callout h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+:is(.adminv, .sg-adm) .callout p, :is(.adminv, .sg-adm) .callout ol { grid-column: 2; margin: 0; color: var(--ink2); max-width: 70ch; }
 .adminv .callout ol { padding-left: 18px; display: grid; gap: 2px; }
 .adminv .callout b { color: var(--ink); font-weight: 600; }
 /* Room above the harness picker and above the steps under it (#857, mockup/podium-reporter-harness-picker.html). */
@@ -244,8 +248,8 @@
 .adminv .pm-state.paused { color: var(--muted); }
 /* Defaults: a choice drops under its name on a narrow screen instead of running off the side. */
 .adminv .pm-defs .srow { flex-wrap: wrap; gap: 8px 24px; }
-.adminv .pm-note { padding: 10px 16px; border-top: 1px solid var(--grid); }
-.adminv .pm-note .hint { margin: 0; }
+:is(.adminv, .sg-adm) .pm-note { padding: 10px 16px; border-top: 1px solid var(--grid); }
+:is(.adminv, .sg-adm) .pm-note .hint { margin: 0; }
 .adminv .pm-note .hint + .hint { margin-top: 4px; }
 /* The Grid: rows send, columns receive; the diagonal is hatched, a pair with messaging off is raised. */
 .adminv .pm-gridwrap { overflow-x: auto; }
@@ -289,9 +293,8 @@
 @media (max-width: 1040px) { .adminv .pm-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .adminv .pm-board { grid-template-columns: minmax(0, 1fr); } }
 
-/* Administrators group (#172): the built-in tag and the secret's fixed member chip */
-.adminv .atag { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 11.5px; color: var(--ink2); font-weight: 400; white-space: nowrap; }
-.adminv .chip.dashed { border-style: dashed; color: var(--ink2); }
+/* Administrators group (#172): the built-in tag */
+:is(.adminv, .sg-adm) .atag { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 11.5px; color: var(--ink2); font-weight: 400; white-space: nowrap; }
 
 /* Spend (#239, mockup/podium-admin-spend.html): the fleet panel's bars, widened for a page; the total and live sessions sit at the right of the toolbar. */
 .adminv .tool .f .lab { font-size: 12px; color: var(--ink2); font-weight: 500; }
@@ -369,7 +372,7 @@
 
 /* Activity history (#432, mockup/podium-activity-history.html): the Data and Stored activity pages. Colors are tokens from tokens.css. */
 .adminv .result { padding: 10px 16px; border-bottom: 1px solid var(--border); color: var(--ink); background: var(--raised); font-size: 12.5px; }
-.adminv .formacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+:is(.adminv, .sg-adm) .formacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .adminv .srow select.field { width: auto; min-width: 200px; }
 .adminv .srow .row2 { display: inline-flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
 .adminv .srow .row2 select.field { min-width: 0; }
@@ -406,7 +409,78 @@
 .adminv .menubox .mgroup { display: grid; gap: 2px; }
 .adminv .ptab tr.confirmrow td { padding: 0; border-bottom: 1px solid var(--grid); }
 .adminv .ptab tr.confirmrow .callout { margin: 8px 16px; }
-.adminv .ptab td.pcell .who { display: block; }
+:is(.adminv, .sg-adm) .ptab td.pcell .who { display: block; }
+
+/* A person in several groups (#1390, mockup/podium-several-groups.html). A cell with many items is one count button, a row is
+   at most two lines, and the columns never move on a sort, a page or a search. */
+/* Fixed columns: widths are set here, never by the rows. The first text column takes what is left. */
+:is(.adminv, .sg-adm) table.sg-fixed { table-layout: fixed; width: 100%; }
+:is(.adminv, .sg-adm) table.sg-fixed th, :is(.adminv, .sg-adm) table.sg-fixed td { padding-left: 12px; padding-right: 12px; }
+:is(.adminv, .sg-adm) table.sg-fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adminv table.sg-fixed th.chk, .adminv table.sg-fixed td.chk { padding-right: 0; }
+.adminv table.sg-people { min-width: 1122px; }
+.adminv table.sg-gpage { min-width: 520px; }
+/* People: shares of the table, so every column grows with a wider window. At the minimum width they are, in px: Person 224,
+   Groups 122, Machines 148, Certificate 176, Token 144, Last report 164, Actions 104. */
+.sg-c-chk { width: 40px; }
+.adminv table.sg-people .sg-c-name { width: 19.96%; }
+.adminv table.sg-people .sg-c-groups { width: 10.87%; }
+.adminv table.sg-people .sg-c-mach { width: 13.19%; }
+.adminv table.sg-people .sg-c-cert { width: 15.69%; }
+.adminv table.sg-people .sg-c-tok { width: 12.83%; }
+.adminv table.sg-people .sg-c-last { width: 14.62%; }
+.adminv table.sg-people .sg-c-acts { width: 9.27%; }
+.sg-c-acts { width: 104px; }
+.sg-c-gname { width: 45%; }
+.sg-c-num { width: 100px; }
+.sg-c-state { width: 100px; }
+.sg-c-rm { width: 112px; }
+.sg-c-seen { width: 140px; }
+:is(.adminv, .sg-adm) table.sg-fixed .thbtn { text-align: left; white-space: nowrap; }
+/* A name is shown whole while its column can hold it: on one line, or on two. Only then is it cut, with its title. */
+:is(.adminv, .sg-adm) .ptab td .sg-name, :is(.adminv, .sg-adm) .ptab td.pcell .who.sg-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+
+/* Search to pick: Chat's autocomplete list (.ch-ac) under a form input, which opens downward. */
+:is(.adminv, .sg-adm) .mm-combo { max-width: 520px; }
+:is(.adminv, .sg-adm) .mm-combo .field { width: 100%; }
+:is(.adminv, .sg-adm) .mm-combo .field:disabled { opacity: .5; cursor: not-allowed; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac li[aria-disabled="true"] .h { color: var(--muted); }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac { top: calc(100% + 4px); bottom: auto; max-height: min(300px, 40vh); scroll-padding-bottom: 52px; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac li.ft { position: sticky; bottom: -6px; background: var(--raised); padding-bottom: 6px; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac li.ft:first-child { margin-top: 0; border-top: 0; }
+/* A panel or dialog that holds one must not clip its list. */
+.adminv .panel.mm-pop, .podium .modal.sm.mm-pop { overflow: visible; }
+
+/* A chip with its X. */
+.adminv .chip.mm-tag { min-height: 24px; padding: 0 8px; font-size: 12px; }
+.adminv .chip.mm-tag.mm-edit { color: var(--ink); padding: 0 0 0 8px; gap: 2px; background: var(--surface); }
+.adminv .mm-tagx { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; color: var(--ink2); }
+.adminv .mm-tagx:hover { background: var(--sel); color: var(--ink); }
+.adminv .mm-tagx:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; }
+.adminv .mm-tagx svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
+/* The picked groups: one row under the two fields, never two. Its line takes the whole panel width and the row inside is set to
+   the fields' own width. It is drawn after the button, so the fields keep their size; where the button has dropped under the
+   Groups field (sg-stacked) the row sits between the two. */
+.adminv .sg-create > .mm-combo { flex: 1 1 220px; max-width: 360px; }
+.adminv .sg-chipline { order: 1; flex: 0 0 100%; min-width: 0; }
+.adminv .sg-stacked .sg-chipline { order: 0; }
+.adminv .sg-chips { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
+.adminv .sg-chips .sg-chip { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.adminv .sg-chips .sg-chip:only-child, .adminv .sg-chips .sg-chip:first-child:nth-last-child(2) { flex-shrink: 1; }
+.adminv .sg-chipname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.adminv .sg-chips .mm-tagx, .adminv .sg-chips .sg-more { flex: none; }
+
+/* The list dialogs: the search stays out of the part that scrolls, and the height holds as pages and searches change. */
+.podium .modal.sm.sg-dlg { width: min(520px, 100%); height: min(82vh, 760px); max-height: min(82vh, 760px); }
+.podium .modal.sm.sg-dlg.sg-bare { height: auto; }
+.podium .modal.sm.sg-adm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.podium .modal.sm.sg-dlg .sbody.sg-list { padding: 0; min-height: 96px; }
+.sg-adm .sg-top { flex: none; }
+.sg-adm .sg-top .tool .f.grow, .sg-adm .sg-top .tool .mm-combo { flex: 1 1 100%; max-width: none; }
+.podium .modal.sg-adm .ttl h2 { overflow-wrap: anywhere; }
+.podium .modal.sm.sg-adm .sfoot { border-top: 1px solid var(--grid); }
+.sg-adm .apager { flex: none; }
+@media (max-width: 560px) { .podium .modal.sm.sg-dlg { height: 94vh; max-height: 94vh; } }
 
 /* Reporting > Tools (#720): an MCP server's row opens to the tools under it, indented and a step lighter. */
 .adminv .rowbtn .chev { width: 12px; height: 12px; flex: none; color: var(--muted); transition: transform .12s; }

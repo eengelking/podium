@@ -1,0 +1,150 @@
+// The group routes of the in-memory /api/admin (#1390): memberships, machines, the two search-to-picks and the Groups page.
+// It answers as server/src/admin/adminRouter.ts does, over the people and groups a test put in the fake server's state.
+
+export interface FakePerson {
+  id: number;
+  name: string;
+  /** In the order they were added. */
+  groupIds: number[];
+  revokedAt: number | null;
+  /** The person's reporter certificate (#587): absent means none. */
+  certificate?: { notAfter: string; revoked: boolean } | null;
+  machines?: { name: string; lastSeenAt: number }[];
+}
+export interface FakeGroup {
+  id: number;
+  name: string;
+  builtIn?: boolean;
+}
+export interface FakeMemberships {
+  people: FakePerson[];
+  groups: FakeGroup[];
+  /** The person this Admin session is; null for the admin secret. */
+  me: number | null;
+  /** While set, adding or removing a membership fails with this status and message. */
+  membershipError: { status: number; error: string } | null;
+  /** While set, every list under a person or a group fails with a 500. */
+  listsFail: boolean;
+  /** While set, deleting or creating a group fails with this status and message. */
+  groupError: { status: number; error: string } | null;
+}
+
+type Reply = [number, unknown];
+
+const ADMINS = "Administrators";
+const adminsId = (s: FakeMemberships) => s.groups.find((g) => g.name === ADMINS)?.id;
+const membersOf = (s: FakeMemberships, id: number) => s.people.filter((p) => p.groupIds.includes(id));
+const activeAdmins = (s: FakeMemberships) => membersOf(s, adminsId(s) ?? -1).filter((p) => p.revokedAt === null);
+
+export function membershipOf(s: FakeMemberships, p: FakePerson) {
+  const a = adminsId(s);
+  const others = p.groupIds.filter((i) => i !== a);
+  return {
+    id: p.id,
+    name: p.name,
+    revokedAt: p.revokedAt,
+    groupCount: p.groupIds.length,
+    inAdministrators: a !== undefined && p.groupIds.includes(a),
+    soleOtherGroup: others.length === 1 ? (s.groups.find((g) => g.id === others[0])?.name ?? null) : null,
+  };
+}
+
+const groupRow = (s: FakeMemberships, g: FakeGroup) => ({
+  id: g.id,
+  name: g.name,
+  createdAt: 1,
+  builtIn: g.name === ADMINS,
+  memberCount: membersOf(s, g.id).length,
+  activeCount: membersOf(s, g.id).filter((p) => p.revokedAt === null).length,
+});
+const summary = (s: FakeMemberships, g: FakeGroup) => ({ ...groupRow(s, g), onlyGroupCount: membersOf(s, g.id).filter((p) => p.groupIds.length === 1).length });
+
+/** Searches by name, sorts by the column asked for and cuts the page, as every list route does. */
+export function listed<T extends { name: string }>(url: URL, all: T[], sorts: Record<string, (x: T) => string | number>) {
+  const q = (url.searchParams.get("q") ?? "").toLowerCase();
+  const by = sorts[url.searchParams.get("sort") ?? "name"] ?? ((x: T) => x.name);
+  const way = url.searchParams.get("dir") === "desc" ? -1 : 1;
+  const found = all.filter((x) => x.name.toLowerCase().includes(q));
+  const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+  found.sort((a, b) => cmp(by(a), by(b)) * way || cmp(a.name, b.name));
+  const page = Number(url.searchParams.get("page") ?? 1);
+  const pageSize = Number(url.searchParams.get("pageSize") ?? 50);
+  return { total: found.length, page, pageSize, rows: found.slice((page - 1) * pageSize, page * pageSize) };
+}
+
+const picked = <T>(url: URL, all: (T & { name: string; has: boolean })[]) => {
+  const q = (url.searchParams.get("q") ?? "").toLowerCase();
+  const found = all.filter((x) => x.name.toLowerCase().includes(q)).sort((a, b) => Number(a.has) - Number(b.has) || a.name.localeCompare(b.name));
+  return { total: found.length, rows: found.slice(0, 8) };
+};
+
+const missing: Reply = [404, { ok: false, error: "unknown person or group" }];
+const broken: Reply = [500, { ok: false, error: "HTTP 500" }];
+
+function change(s: FakeMemberships, add: boolean, p: FakePerson, g: FakeGroup): Reply {
+  if (s.membershipError) return [s.membershipError.status, { ok: false, error: s.membershipError.error }];
+  const had = p.groupIds.includes(g.id);
+  if (!add && had && g.name === ADMINS && p.revokedAt === null && activeAdmins(s).length === 1) return [400, { ok: false, error: `${p.name} is the last person in ${ADMINS} who can sign in. Add another person to it first.` }];
+  if (add && !had) p.groupIds.push(g.id);
+  if (!add) p.groupIds = p.groupIds.filter((i) => i !== g.id);
+  return [200, { ok: true, changed: add !== had, locked: !add && g.name === ADMINS && p.id === s.me }];
+}
+
+function underPerson(s: FakeMemberships, url: URL, method: string, m: RegExpExecArray): Reply {
+  const p = s.people.find((x) => x.id === Number(m[1]));
+  if (!p) return missing;
+  if (m[3] !== undefined) {
+    const g = s.groups.find((x) => x.id === Number(m[3]));
+    return g ? change(s, method === "PUT", p, g) : missing;
+  }
+  if (s.listsFail) return broken;
+  const person = membershipOf(s, p);
+  if (m[2] === "machines") {
+    const machines = p.machines ?? [];
+    return [200, { person, machineCount: machines.length, ...listed(url, machines, { seen: (x) => x.lastSeenAt }) }];
+  }
+  const mine = s.groups.filter((g) => p.groupIds.includes(g.id)).map((g) => groupRow(s, g));
+  return [200, { person, groupsTotal: s.groups.length, ...listed(url, mine, { count: (x) => x.memberCount }) }];
+}
+
+function underGroup(s: FakeMemberships, url: URL, method: string, m: RegExpExecArray): Reply {
+  const g = s.groups.find((x) => x.id === Number(m[1]));
+  if (!g) return [404, { ok: false, error: "unknown group" }];
+  if (method === "DELETE") {
+    if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
+    const removed = membersOf(s, g.id).length;
+    for (const p of s.people) p.groupIds = p.groupIds.filter((i) => i !== g.id);
+    s.groups = s.groups.filter((x) => x !== g);
+    return [200, { ok: true, removed }];
+  }
+  if (s.listsFail) return broken;
+  if (!m[2]) return [200, summary(s, g)];
+  const members = membersOf(s, g.id).map((p) => membershipOf(s, p));
+  return [200, { group: summary(s, g), ...listed(url, members, { token: (x) => (x.revokedAt === null ? 0 : 1) }) }];
+}
+
+/** The reply to a group route, or null when the path is none of them. */
+export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: string, body: () => unknown): Reply | null {
+  if (path === "/people/pick") {
+    const group = Number(url.searchParams.get("group"));
+    return [200, picked(url, s.people.map((p) => ({ id: p.id, name: p.name, groupCount: p.groupIds.length, revoked: p.revokedAt !== null, has: p.groupIds.includes(group) })))];
+  }
+  if (path === "/groups/pick") {
+    const person = s.people.find((p) => p.id === Number(url.searchParams.get("person")));
+    const have = new Set([...(url.searchParams.get("have") ?? "").split(",").filter(Boolean).map(Number), ...(person?.groupIds ?? [])]);
+    return [200, picked(url, s.groups.map((g) => ({ ...groupRow(s, g), has: have.has(g.id) })))];
+  }
+  if (path === "/groups" && method === "GET") return [200, listed(url, s.groups.map((g) => groupRow(s, g)), { count: (x) => x.memberCount })];
+  if (path === "/groups" && method === "POST") {
+    if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
+    const name = (body() as { name: string }).name;
+    if (s.groups.some((g) => g.name.toLowerCase() === name.toLowerCase())) return [409, { ok: false, error: "That group already exists" }];
+    const g = { id: s.groups.reduce((n, x) => Math.max(n, x.id), 0) + 1, name };
+    s.groups.push(g);
+    return [201, { ok: true, ...g }];
+  }
+  const person = /^\/people\/(\d+)\/(?:(machines)|groups(?:\/(\d+))?)$/.exec(path);
+  if (person) return underPerson(s, url, method, person);
+  const group = /^\/groups\/(\d+)(\/members)?$/.exec(path);
+  return group ? underGroup(s, url, method, group) : null;
+}
