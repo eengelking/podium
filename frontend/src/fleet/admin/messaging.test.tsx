@@ -125,7 +125,7 @@ describe("a reporter's Messaging section (#416)", () => {
     await waitFor(() => expect(cell("studio-m2", "ci-01").value).toBe("see"));
     // A pair between two other reporters is drawn too, from the same one read.
     expect(cell("ci-01", "ci-01").value).toBe("none");
-    expect(s.calls.filter((c) => c.endsWith("/peers"))).toEqual(["GET /reporters/9f3a1c7d2e40/peers"]);
+    expect(s.calls.filter((c) => c.includes("/peers"))).toEqual(["GET /reporters/9f3a1c7d2e40/peers?page=1&pageSize=50"]);
     expect(within(sec).getAllByText("Messaging is off on win-lab").length).toBeGreaterThan(0);
     // No live count: the Admin's read has none.
     expect(within(sec).queryByText(/live$/)).toBeNull();
@@ -328,7 +328,7 @@ describe("a reporter's Messaging section (#416)", () => {
       s.holdPeers = true;
       await openReporter("studio-m2");
       await within(await screen.findByRole("region", { name: "Messaging" })).findByText("Loading…");
-      const reads = () => s.calls.filter((c) => c.endsWith("/peers")).length;
+      const reads = () => s.calls.filter((c) => c.includes("/peers?")).length;
       expect(reads()).toBe(1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REFRESH_MS * 2 + 100);

@@ -12,8 +12,8 @@ import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
 import type { ReportQueries } from './reportQueries.js';
 import type {
   AdminPeersView, ActivityHistoryOpts, AgentRow, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
-  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS,RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
-  ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
+  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
+  ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 
@@ -349,7 +349,10 @@ export interface PeerStoreApi {
   setDefaults(ownerId: number, patch: Record<string, unknown>, actor: Actor): Promise<{ ok: true; defaults: OwnerDefaults } | Refusal>;
   /** What My reporters shows of the person with this `people.id`: their reporters, rights, defaults and requests all found by it (#1284). */
   ownerView(ownerId: number, now: number): Promise<OwnerPeersView>;
-  adminView(key: string): Promise<AdminPeersView | null>;
+  /** What Admin > Reporters draws of a reporter, with one page of its owner's open requests and none of their words (#1389). Null for an unknown key. */
+  adminView(key: string, page?: Partial<PageIn>): Promise<AdminPeersView | null>;
+  /** One request with its words, open or closed, or null (#1389). An Admin gets them only through the route that records the read and tells the person first. */
+  requestWords(id: string): Promise<PeerRequestWords | null>;
   /** The orchestrator is forgotten, and what still waits for it is dropped. */
   ended(sessionId: string): Promise<void>;
   deleted(sessionIds: string[]): Promise<void>;
@@ -614,9 +617,19 @@ export interface ChatAdminReadsApi {
   touch(thread: string, admin: string, adminId: number | null, gapMs: number, people?: number[]): Promise<{ record: AdminReadRow; started: boolean; previousSeenAt: number | null }>;
   /**
    * An Admin stopped something on `thread` (removed all its messages, paused or resumed it): one permanent record, never a session, owed to `people` (their ids). Two
-   * records of one Admin in the same millisecond are kept apart by moving the later one on by a millisecond.
+   * records of one Admin in the same millisecond are kept apart by moving the later one on by a millisecond. A `read` marked here is a record of its own for every
+   * call, merged with no earlier one (#1389).
    */
-  mark(thread: string, admin: string, adminId: number | null, kind: Exclude<AdminReadKind, 'read'>, people?: number[], detail?: string): Promise<AdminReadRow>;
+  mark(thread: string, admin: string, adminId: number | null, kind: AdminReadKind, people?: number[], detail?: string): Promise<AdminReadRow>;
+  /**
+   * Keeps this Admin's latest reading record of `thread` live: its `lastSeenAt` becomes now, when it was last read after `since`. Never makes a record, so it
+   * returns false when there is none to keep (#1389).
+   */
+  extend(thread: string, admin: string, adminId: number | null, since: number): Promise<boolean>;
+  /** Every record of the threads that start with `prefix`, newest first (by start, then thread, Admin and kind), from one read (#1389). */
+  under(prefix: string): Promise<(AdminReadRow & { thread: string })[]>;
+  /** The person (`people.id`) has seen one record, named by its thread, Admin and start; the thread's other records stay owed. Returns how many it marked (#1389). */
+  seenRecord(thread: string, admin: string, startedAt: number, personId: number): Promise<number>;
   /** The thread's records of every kind, oldest first. */
   list(thread: string): Promise<AdminReadRow[]>;
   /** The reading records (never a stop) of these threads last read after `since`, by thread, then oldest first. */

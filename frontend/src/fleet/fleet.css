@@ -1539,3 +1539,11 @@ body.modal-open #root { filter: blur(5px); }
 .podium .read-notes.band .ch-nav.ro { margin: 0; border-radius: 0; border-width: 1px 0 0; align-items: center; }
 .podium .read-notes.above { margin: 0 0 10px; }
 .podium .read-notes.above .ch-nav.ro { margin: 0 0 6px; align-items: center; }
+
+/* An Admin's read of the words of a request (#1389, mockup/podium-admin-request-read.html). The tag is Traffic's own (.pm-conv .sub .tag.crit); this takes away
+   the conversation column's box around it, and admin.css's dot before every .tag, so it can sit in a top-bar button and on a request box. Placement only. */
+.podium .pm-conv.ar-flag { display: inline-grid; padding: 0; gap: 0; vertical-align: middle; }
+.podium .ar-flag .sub .tag::before { display: none; }
+/* The top bar button wraps the tag under its words when the bar is narrow. */
+.podium .tb-me.ar-wrap { flex-wrap: wrap; max-width: 100%; }
+.podium .top .btn.ar-marked { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; }

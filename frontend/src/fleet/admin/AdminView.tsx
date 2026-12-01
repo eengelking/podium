@@ -178,21 +178,44 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     };
   }, [api, openFromRespond]);
 
+  // Whether the words of someone's request are on screen (#1389): a lock drops them, and the lock screen says the read ended.
+  const wordsOpen = useRef(false);
+  const onWords = useCallback((open: boolean) => {
+    wordsOpen.current = open;
+  }, []);
+  const wordsDropped = useRef(false);
+  // Set from the lock until Admin is open again: a page that reads two things at once is refused twice, and the second must not undo what the first said.
+  const shut = useRef(false);
   // Back to the lock screen: forget any token still on screen.
   const lockedOut = useCallback((why = "Admin locked after 10 minutes without activity. Sign in with your name and token to continue.") => {
     setCreated(null);
-    setNotice(why);
+    setNotice(wordsDropped.current ? `${why} The words you were reading were cleared, and the read has ended.` : why);
+    wordsDropped.current = false;
     setStatus("locked");
   }, []);
   // An Admin who takes themselves out of Administrators goes straight to the sign-in: their session is over (#1390).
-  const onRemovedSelf = useCallback(() => lockedOut("You are no longer in Administrators, so Admin is locked."), [lockedOut]);
+  const onRemovedSelf = useCallback(() => {
+    shut.current = true;
+    lockedOut("You are no longer in Administrators, so Admin is locked.");
+  }, [lockedOut]);
   // The idle lock: an Administrator still signed in to respond is let back in; anyone else gets the sign-in.
   const onLocked = useCallback(() => {
+    if (shut.current) return;
+    shut.current = true;
+    // Noted before the page is taken down, which forgets it.
+    if (wordsOpen.current) wordsDropped.current = true;
     setCreated(null);
     setStatus("checking");
-    void openFromRespond().then((ok) => (ok ? setStatus("open") : lockedOut()));
+    void openFromRespond().then((ok) => {
+      if (!ok) return lockedOut();
+      wordsDropped.current = false;
+      shut.current = false;
+      setStatus("open");
+    });
   }, [lockedOut, openFromRespond]);
   const lockNow = () => {
+    shut.current = true;
+    wordsDropped.current = wordsOpen.current;
     void api("POST", "/lock").catch(() => undefined);
     lockedOut("Admin is locked.");
   };
@@ -241,7 +264,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
           {status === "locked" && (
             <div className="solo">
               <div className="solo-in">
-                <LockForm api={api} notice={notice} onUnlocked={() => (setNotice(""), (focusPage.current = true), setStatus("open"))} />
+                <LockForm api={api} notice={notice} onUnlocked={() => ((shut.current = false), setNotice(""), (focusPage.current = true), setStatus("open"))} />
               </div>
               <AdminFoot version={version} build={build} />
             </div>
@@ -281,7 +304,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
                   {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
                   {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
-                  {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} fleetOptions={fleetOptions} />}
+                  {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} onWords={onWords} fleetOptions={fleetOptions} />}
                   {tab === "reporting" && <ReportingTab api={api} onLocked={onLocked} />}
                   {tab === "settings" && <SettingsTab api={api} onLocked={onLocked} />}
                   {tab === "certs" && <CertificatesTab api={api} onLocked={onLocked} />}

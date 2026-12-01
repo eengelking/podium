@@ -33,6 +33,8 @@ export function Modal(props: {
   onEscape?: () => boolean;
   onClose: () => void;
   className?: string;
+  /** A class on the portal's own `.podium` wrapper, for a dialog that draws with a page's styles (`adminv`). */
+  wrapClass?: string;
   /** Open under this element instead of in the middle of the page (#1209): the (i) in the banner that opened it. */
   anchor?: HTMLElement | null;
   /** A confirmation that asks before something that cannot be undone says so (#1269): an alert dialog, which the words in `describedBy` explain. */
@@ -94,7 +96,7 @@ export function Modal(props: {
 
   const place = props.anchor ? anchoredAt(props.anchor) : undefined;
   return createPortal(
-    <div className="podium podium-modal">
+    <div className={`podium podium-modal${props.wrapClass ? ` ${props.wrapClass}` : ""}`}>
       <div
         className={`scrim${place ? " anchor" : ""}`}
         onMouseDown={(e) => {

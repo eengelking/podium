@@ -66,6 +66,19 @@ pauses fit together is in [MESSAGING.md](../../MESSAGING.md#rights-and-approval)
 - A reporter on the admin secret, with no owner, with messaging off on its machine, or too old to message says why
   and offers no choices.
 
+**Requests waiting for a person.** While **Orchestrator messaging** is on, a reporter's details also list the open requests between its person's own reporters:
+held messages, access requests and Admin proposals (any Admin's), newest first, without their words.
+
+- To read one held message or one agent's reason, choose **Read message…** or **Read reason…**. Podium shows what the person will be told and asks first.
+  **Read and tell** the person shows you the words and tells them, every time.
+- While you read, a red notice stays above the list. **Stop reading** takes the words off the page. So does leaving the page, closing the tab, Admin locking,
+  messaging being switched off, or reading another request. Admin locks after 10 minutes in which you do nothing, so
+  words left on screen do not stay there.
+- The person sees a notice on [My reporters](../04-reading-the-console/14-my-reporters.md) and a callout in their sessions, and a line stays for them. The
+  [Admin log](13-admin-log.md) records who, whose and when, never the words.
+- You cannot answer a request for them.
+- On your own reporter the button reads **Show message** or **Show reason**, and no one is told, because the words are yours.
+
 A source address and a machine name are personal data, so only Admin shows them.
 
 If one machine shows several rows, or a changed login does not reach a running session, see

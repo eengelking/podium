@@ -55,11 +55,28 @@ Membership comes from groups, and a person in more than one group is a change to
 
 Two things are built first, because the rest rests on them:
 
-1. **The Admin read registry check covers memory fields.** `adminReads.test.ts` finds a read of content only when a row declares
-   `text`, `prompt`, `answer`, `input`, `question` or `plan`. It is extended to `body`, `description`, `tags` and the content
-   fields of requests, queries, conflicts, offers and proposals, with a test that a row with a `body` and no registry entry fails the build. Until it
-   is, a new memory route with no entry would pass `npm test` and be a quiet read.
+1. **The Admin read registry check covers memory fields** (#1389). Without it, a new memory route with no entry would pass
+   `npm test` and be a quiet read.
 2. **The harness spike of [13.5](13-05-sync-with-local-memory-files.md)** is done, so no sync issue is written on an assumption.
+
+`adminReads.test.ts` treats a type as content when it declares one of these fields and the field can hold text:
+
+| From | Fields |
+|---|---|
+| Messages, prompts and asks | `text`, `prompt`, `answer`, `input`, `question`, `plan` |
+| A memory, its resources and its versions | `body`, `description`, `tags`, `content`, `resources` |
+| A proposal | `change`, `reason`, `note` |
+
+A type that holds, extends or picks from such a type is content too. A request's proposed content, a conflict's stored version, an
+offer's copy and a query's search text are caught through these fields and types, so a type that holds one under another field
+name is caught only if its own fields are in the table. A memory's `name` alone does not count.
+
+**A type whose name has `Memory` or `Brain` and `Query` or `Queries` is a memory query.** A method that returns one passes only
+with `owner-only` entries. The issue that adds the query store names its row type that way.
+
+The check reads the declared return types of methods in the server, with types from `plugin/core/`. It does not see a method whose
+return type is inferred, a function-typed property or an answer built inline in a handler. It matches entries by method name, so
+a new method that shares a listed name passes (DECISIONS 63).
 
 The measurement at the limits (#1412) runs once the store, the index, sync and `memory` mode exist: the time and size of a rebuild,
 a first import of 300 files, a session-start load and sync, per-prompt search, the offline copy and how long reporters wait.

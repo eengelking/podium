@@ -460,6 +460,10 @@ nothing the server sends is taken.
   transcript. On OpenCode it is a toast, and a board above the prompt that shows up to 5 lines for as long as the reading lasts (10 minutes at most). It is for you alone: it is not a prompt or a turn, the model never reads it, and it
   shows even when the `peers` option is off. A reporter from before this release shows nothing, and the console still tells you. An Admin
   who signs in with their own name is named by it; the admin secret has no name and appears as "Admin secret".
+- **When an Admin reads a held message or an agent's reason.** An Admin can read the text of a message waiting for your approval between your own agents, or the
+  reason an agent gave for asking for access. Every such read is told to you in the same way, in every one of your sessions, with `peers` on or off: "Root (an
+  Admin) is reading why docs-writer asks to see sam-desktop." If you are away, a later session says it with the date and time in UTC, until you have seen the
+  record in the console or 90 days have passed. When more reads wait than one reply holds, the last line says how many more are on My reporters.
 
 ## What leaves the session
 

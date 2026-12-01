@@ -180,8 +180,8 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 
 **`GET /api/fleet/respond/me`**
 - Body: `{ enabled, signedIn, name, id, admin, myUsage }`.
-- `enabled`: whether a browser can sign in on this server (authentication on, and the `respond` flag, the file-diff, recording or Activity history setting, or the `my-usage` flag on,
-  [7.7](07-07-hardening.md)).
+- `enabled`: whether a browser can sign in on this server (authentication on, and the `respond` flag, the file-diff, recording or Activity history setting, the `my-usage` or
+  messaging flag on, or a record kept of an Admin reading a person's requests (#1389), [7.7](07-07-hardening.md)).
 - `myUsage`: whether the `my-usage` flag is on (authentication on and the flag on), so the top bar offers My usage (#726).
 - `name` is a person's name or `Admin`. `id` is the person's `people.id`, or null for the admin secret and when nobody is signed in (#1284): the console decides which sessions are the viewer's by comparing it with a session's `ownerId`, never by name. `admin` is true for the admin secret or a person in Administrators.
 - No credential needed.
@@ -369,6 +369,8 @@ signed-in person's own reporters: the admin secret has none (`403`). `403` too w
   owner or an Admin (the admin secret or an Administrator). Each is `{ id, from, to, owner, text, sentAt, state,
   stateAt, why, approved }`. `403` for anyone else, `404` when there is none. An Admin who is not its owner is recorded
   before the text is answered, and the owner is told in the console and in every live `podium-reporter` session (#1072).
+  For its owner the answer also holds `requestReads`: the records of an Admin reading a held message of this
+  conversation (below, #1389).
 
 ## Routes for Chat (#1034)
 
@@ -460,7 +462,8 @@ beside General's, keyed by the channel, so no route of a public channel can retu
 - `GET /api/fleet/respond/chat/dm/:a/:b/messages?limit=&before=`: one page of a conversation between two ids (a session
   id, or `person:<id>` for the person's own conversation with one agent), as the channel route pages. Only the conversation's
   owner, the person who wrote in one across owners, and an Admin may read it (`403` otherwise, `404` when there is none). The answer also holds
-  `pausedBy`, `pausedByAdmin` and `adminReads` (the conversation's record, as for a channel). An Admin's read is recorded and the people in it told before it answers.
+  `pausedBy`, `pausedByAdmin` and `adminReads` (the conversation's record, as for a channel), and `requestReads`: for the
+  conversation's owner, the records of an Admin reading a held message of it (below, #1389), and empty for anyone else. An Admin's read is recorded and the people in it told before it answers.
 - `POST /api/fleet/respond/chat/dm/:a/:b/reading`: an Admin's open conversation says it is still being read, every 15 seconds. `200 { ok: true }`;
   `403` for anyone who is not an Admin and for a conversation that is the Admin's own, `404` when there is none.
 - `POST /api/fleet/respond/chat/dm/:a/:b/messages`: `{ text, to? }`. The person writes to one agent of a conversation, or
@@ -636,6 +639,24 @@ On responding's `/respond` router, with its sign-in and `X-Podium-Respond: 1` on
 - **`GET /api/fleet/respond/session-reads`**: `{ ok, serverTime, readers }`, where `readers` is `{ <kind>: { <sessionId>: [{ admin, since, until }] } }` for the signed-in person's own sessions only: the Admins who read in the last 30 seconds. The console reads it when the stream's `reads` event, which carries a counter and nothing else, moves.
 - **`GET /api/fleet/respond/sessions/:id/admin-reads/:kind`**: the session's owner only (`403` for anyone else, an Admin included). `{ ok, serverTime, adminReads, adminReading }`: the records of that kind (every loop for `activity`), oldest first, and who reads now. Loading it is the owner seeing the records: every record of that kind for the session is marked seen when the owner's console loads it, whether or not the console shows it (it shows three lines, and a close button hides one in that browser). This is the chosen guarantee (#1102), the same as Chat's: Podium sent the record to the person's console.
 - **`POST /api/fleet/respond/sessions/:id/admin-reads/:kind/reading`**: an Admin's open read pings this every 15 seconds so the owner keeps seeing it. Body `{ loop }` for `activity`, `text` and `live` (one loop id, no colon), none for `ask`. It records the read if it has not begun, and answers `404` (nothing recorded) for a `loop` the session does not have. `main` is the orchestrator's loop and is a loop of the session for `activity` and `live`; for kind `text` (an agent's whole prompt and answer) there is no orchestrator agent, so `main` is a `404` there. Only a read that begins wakes the consoles with the `reads` event; a ping does not, since a console re-reads when the end it holds passes. Admin only (`403`); an Admin's own session tells no one.
+
+## Browser routes for an Admin's read of a request's words (#1389)
+
+An Admin can read the words of one open request between a person's own reporters: a held message's text, or the reason an agent gave when it asked for access
+([the Admin routes](#admin-api)). The person is told, and these two routes are how their console hears of it. They are on responding's `/respond` router and do
+**not** depend on the peer-messaging flag, so a read made while messaging was on is still shown after it is switched off. `404` while authentication is off, `401`
+without a sign-in. With every feature that offers a sign-in off, the server still offers one while it keeps any person's record of such a read, so the person can see theirs
+([7.7](07-07-hardening.md)).
+
+- **`GET /api/fleet/respond/request-reads`**: `{ ok, serverTime, records }`, every record kept of reads of the signed-in person's own requests, newest first, empty
+  for the admin secret. A record is `{ id, requestId, admin, startedAt, lastSeenAt, live, until, unseen, what, from, to, level, sessions, doing, did }`: `what` is
+  `message` or `reason`; `from` and `to` are the two session names of a held message, or the asking agent and the target machine of a reason; `level` is `see` or
+  `send` for a reason and null for a message; `sessions` is the two session ids of a held message and null for a reason. `live` is true while the read was
+  confirmed or pinged in the last 30 seconds, until `until`. `doing` is the words after "Root (an Admin) is " (`reading a held message in your Podium conversation
+  between X and Y`, `reading why X asks to see M`, `reading why X asks to send to M`), and `did` the words after "Root (an Admin) " (`read a held message in ...`,
+  `read why X asked to ...`). In a held message's words only, a session name over 60 characters is cut to 59 and `…`. Reading the list marks nothing.
+- **`POST /api/fleet/respond/request-reads/seen`**: `{ ids }`, at most 100 record ids whose lines the console has drawn. Each is seen on its own, so a record not
+  drawn stays owed. `{ ok, seen }`, the number that were not seen before; `400` for anything else (`ids must be a list of at most 100 record ids`).
 
 ## Admin API
 
@@ -895,10 +916,30 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `POST recordings/:sessionId/stop` and `DELETE recordings/:sessionId`: as the browser routes, for any session.
       Each is written to the Admin log (`recording_stopped`, `recording_deleted`) with the Admin as the one who did it.
       The Admin's table asks first, in the warning-bordered confirmation box.
-  - Orchestrator messaging on a reporter (#347): `GET reporters/:key/peers` (`{ reporter, peers, trust, rights,
-    effective, requests }`: its reporter, the owner's reporters, the owner's Trust my own reporters, and the stored and
-    effective rights and open requests of every pair of the owner's reporters, each request as the owner's read lists
-    it, with `fromKey`, `toKey` and `messageId`, so Admin > Reporters draws the whole Grid in one read, #416),
+  - Orchestrator messaging on a reporter (#347): `GET reporters/:key/peers?page=&pageSize=` (`{ reporter, peers, trust,
+    rights, effective, requests, proposals, own, viewer }`: its reporter, the owner's reporters, the owner's Trust my own
+    reporters, and the stored and effective rights of every pair of the owner's reporters, so Admin > Reporters draws the
+    whole Grid in one read, #416). `requests` is `{ total, page, pageSize, rows }` (`pageSize` 50 by default, at most 100):
+    the open requests between the owner's reporters, newest first, **without a held message's text or an agent's reason**
+    (#1389), each `{ id, kind, at, from, to, fromKey, toKey, level, by, hasWords }`; `hasWords` says there is something to
+    read. `proposals` is every open proposal in the same shape, whatever page is shown. A person's message to an agent is
+    not listed. `own` is true when the signed-in Administrator is the owner, by `people.id` and never by name. `viewer` is
+    the name a read would be told under (the Administrator's, or `Admin secret`).
+    `POST reporters/:key/peers/requests/:requestId/read` reads one request's words:
+    `200 { ok, own, requestId, kind, text }`, where `kind` is `message` or `access`. The read is recorded and the person
+    told **before** the answer (a thread of its own, `request:<owner id>:<request id>`, one new record for every call), and
+    the Admin log gets `peer_request_read` with who, whose, and who was told, never the words. An owner who is the
+    Administrator gets `own: true` with no record, notice or log row; the admin secret is no person and is always told.
+    Refusals record nothing: `403` `orchestrator messaging is off`; `404` `unknown reporter`, or `no such request` (also
+    for a request of another owner); `403` for a person's message to an agent (two people's content, read in Chat);
+    `410` `that request is no longer waiting`; `409` `that request has no words to read` (a proposal, or an agent that
+    gave no reason); `503` `the request cannot be read here: the read cannot be recorded`.
+    `POST reporters/:key/peers/requests/:requestId/reading` is the ping of open words, every 15 seconds: `200 { ok }`.
+    It keeps the Admin's latest read of the request live for 30 more seconds, records no new one, and does **not** count
+    as Admin activity, so Admin still locks after its idle time (`401` `locked`, which ends the read). It refuses as the
+    read does (`403`, `404`, `410`), and `409` `that read has ended` once 30 seconds have passed since the last read or
+    ping, or when there was none: a lapsed read is not brought back. Switching messaging off therefore ends a read at its
+    next ping,
     `POST reporters/:key/peers/propose`
     (`{ from?, to, level }`, a proposal the owner must accept, `202 { ok, requestId }`; `409` for a level at or below
     the stored right, since a proposal only raises one), `PUT reporters/:key/peers/pause`

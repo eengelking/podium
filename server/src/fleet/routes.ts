@@ -594,7 +594,8 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     onSignIn: opts.onSignIn,
     requireToken,
     identityOf,
-    alsoSignIn: () => peersEnabled(fleet, opts.token ?? null) || recordingEnabled(fleet, opts.token ?? null),
+    // The records of an Admin's reads of a person's requests outlive messaging (#1389): the person signs in to see them.
+    alsoSignIn: async () => peersEnabled(fleet, opts.token ?? null) || recordingEnabled(fleet, opts.token ?? null) || (!!opts.token && (await fleet.chat.adminReads.requestReadsKept())),
     extendBrowser: (browser, h) => {
       mountPeerBrowserRoutes(browser, peerDeps, h);
       mountChatBrowserRoutes(browser, peerDeps, h);

@@ -1,0 +1,1 @@
+Admin > Reporters lists the requests waiting between a person's own reporters, and an Admin can read one held message or one agent's reason after a confirmation that shows what the person will be told. The person sees it on My reporters, in the top bar button, on the conversation in Chat and Traffic, and in a line that stays.

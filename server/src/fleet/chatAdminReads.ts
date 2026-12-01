@@ -7,6 +7,7 @@ import { NOTICE_TTL_MS, type AdminNotice } from './chatAdminNotices.js';
 import { nameKey } from '../storage/rows.js';
 import { LOOP_ID, parseSessionThread, readNeedsLoop, sessionPhrase, sessionSubject, sessionThreadPrefix, type ParsedSessionThread, type SessionReadKind } from './sessionReads.js';
 import type { ChatCore } from './chatCore.js';
+import { REQUEST_PREFIX, codeOf, encodeSubject, requestNotices, requestPrefix, requestRecord, requestThread, type RequestReadRecord, type RequestSubject } from './requestReads.js';
 import { groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
 
 /** Reads of one thread by one Admin this close together are one reading session. */
@@ -75,12 +76,12 @@ const personOfThread = (thread: string, prefix: string): number | null => {
   return /^\d+$/.test(rest) ? Number(rest) : null;
 };
 
-/** A short stable code for an id: the same record gives the same code on every report, so a reporter shows its callout once. */
-function codeOf(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  return h.toString(36);
-}
+/** The reads of requests keep a reply within this many notices, the lines OpenCode's board holds (`BOARD_LINES`, `plugin/opencode/notice.ts`). */
+const REPLY_LINES = 5;
+/** A reporter keeps the first this many notices of a reply (`MAX_ADMIN_NOTICES`, `plugin/core/transport.ts`). */
+const REPLY_KEPT = 8;
+
+const rowKey = (r: AdminReadRow & { thread: string }): string => `${r.thread}\n${r.admin}\n${r.startedAt}`;
 
 /** The kinds of an Admin's stop that a reporter shows from the record (#1328). */
 const STOP_KINDS: ReadonlySet<AdminReadKind> = new Set<AdminReadKind>(['links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed']);
@@ -101,8 +102,8 @@ export class AdminReads {
   private recentCache: { at: number; rows: (AdminReadRow & { thread: string })[] } | null = null;
   /** Counts the writes, so a read of the store that began before one is not kept (#1062). */
   private writes = 0;
-  /** Each person's owed stops (#1328) as the store gave them, and when. Dropped by every write and every look, so it is held up to `NOTICE_TTL_MS`. */
-  private readonly owedCache = new Map<number, { at: number; notices: AdminNotice[] }>();
+  /** What each person is owed (stops, #1328, and reads of requests, #1389) as the store gave it, and when. Dropped by every write and every look, so it is held up to `NOTICE_TTL_MS`. */
+  private readonly owedCache = new Map<number, { at: number; rows: (AdminReadRow & { thread: string })[] }>();
   /** Replaced by the Chat service: what a direct-message thread's callout says, from the conversation. Null when there is none. */
   resolve: (thread: string) => Promise<ReadSubject | null> = async () => null;
 
@@ -234,22 +235,101 @@ export class AdminReads {
     const scanned = !live && this.replayScanned && this.core.host.now() - this.replayAt >= NOTICE_TTL_MS;
     // A read of a session's content is recorded whether or not peer messaging is on, so a session that peers do not know still hears of it, from the stored session's owner.
     // The person is the session's owner id (#1284), never its owner name: a person who takes a deleted person's name is told of nothing the earlier person was read for, and a session with no owner id (the admin secret's, or whose person was deleted) has no one to tell.
-    // An Admin's stop owed to the person (#1328) is shown by every session peers know (one that reports with peer messaging on), from one read of the person's owed stops.
+    // An Admin's stop owed to the person (#1328) is shown by every session peers know (a person's reporter mod reported it and it has not ended, whatever its messaging option), from one read
+    // of what the person is owed. A session they do not know gets it too, but only while the skip below does not apply.
     if (scanned) return held;
     const person = live ? live.ownerId : ((await this.core.host.sessionOf(sessionId))?.ownerId ?? null);
     if (person === null) return held;
     const stops = await this.owedStops(person);
     const out: AdminNotice[] = [];
     const recent = await this.recentRows();
-    for (const r of recent) if (isSessionRead(r.thread)) this.replayAt = Math.max(this.replayAt, r.lastSeenAt);
+    for (const r of recent) if (isSessionRead(r.thread) || r.thread.startsWith(REQUEST_PREFIX)) this.replayAt = Math.max(this.replayAt, r.lastSeenAt);
     this.replayScanned = true;
     for (const r of recent) {
-      if (!live && !isSessionRead(r.thread)) continue;
+      if (r.thread.startsWith(REQUEST_PREFIX) || (!live && !isSessionRead(r.thread))) continue;
       const subject = await this.subjectOf(r.thread);
       if (!subject || !subject.people.includes(person)) continue;
       out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${subject.phrase}.` });
     }
-    return [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
+    const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
+    // The reads of requests take the room the others leave of REPLY_LINES, and still name one Admin (with a count of the rest) when they leave none, so a read is
+    // never left out. The others are all sent.
+    const reads = requestNotices(await this.requestReadsToTell(person, recent), REPLY_LINES - rest.length);
+    // They go after the others, because OpenCode's board drops the earliest lines first; never past the place a reporter's cut would take them.
+    const at = Math.min(rest.length, REPLY_KEPT - reads.length);
+    return [...rest.slice(0, at), ...reads, ...rest.slice(at)];
+  }
+
+  /**
+   * The reads of requests a person's session is to hear of (#1389): the ones from the last few minutes, and every one the person has not seen yet, for as long as it is
+   * owed (90 days), whether or not messaging is still on. Present while the read is live, past with its date after, under one id.
+   */
+  private async requestReadsToTell(person: number, recent: (AdminReadRow & { thread: string })[]): Promise<RequestReadRecord[]> {
+    const prefix = requestPrefix(person);
+    const rows = new Map<string, AdminReadRow & { thread: string }>();
+    // The recent rows win: they carry the latest time a ping kept the read live.
+    for (const r of [...(await this.owedTo(person)), ...recent]) if (r.thread.startsWith(prefix)) rows.set(rowKey(r), r);
+    const now = this.core.host.now();
+    return [...rows.values()].map((r) => requestRecord(r, now, LIVE_MS, true));
+  }
+
+  /** What the person (`people.id`) is owed and has not seen, from the store once for every session's report. */
+  private async owedTo(person: number): Promise<(AdminReadRow & { thread: string })[]> {
+    const now = this.core.host.now();
+    const hit = this.owedCache.get(person);
+    if (hit && now >= hit.at && now - hit.at < NOTICE_TTL_MS) return hit.rows;
+    this.owedCache.delete(person);
+    const writes = this.writes;
+    const rows = await this.store.unseenFor(person);
+    if (writes === this.writes) this.owedCache.set(person, { at: now, rows });
+    return rows;
+  }
+
+  /**
+   * An Admin is about to be given the words of a request between a person's own reporters (#1389). Records it first, as a record of its own for every confirmed
+   * read, so nothing is read without one. Wakes the consoles' Chat and returns how many live sessions of the person will be told now. `subject` holds names only.
+   */
+  async noteRequest(viewer: ChatViewer, ownerId: number, requestId: string, subject: RequestSubject): Promise<number> {
+    await this.store.mark(requestThread(ownerId, requestId), viewer.actor, viewer.personId, 'read', [ownerId], encodeSubject(subject));
+    this.changed();
+    this.replayAt = this.core.host.now();
+    this.core.signal('dm');
+    return this.sessionsOf(ownerId).length;
+  }
+
+  /** The Admin still has the words open: their latest read of the request stays live. False when that read has ended (or there is none), and nothing is recorded. */
+  async pingRequest(viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> {
+    const kept = await this.store.extend(requestThread(ownerId, requestId), viewer.actor, viewer.personId, this.core.host.now() - LIVE_MS);
+    if (kept) this.changed();
+    return kept;
+  }
+
+  /**
+   * Whether any person's record of a read of their requests is still kept. While one is, a browser can sign in with no other feature on, so the person can see
+   * it. Seen records count, since My reporters keeps showing them; retention removes them (`maintain`), and not before a person owed one has had 90 days.
+   */
+  async requestReadsKept(): Promise<boolean> {
+    return (await this.store.threads(REQUEST_PREFIX)).length > 0;
+  }
+
+  /** The person's own records of reads of their requests, newest first; with `sessions`, those of a held message between these two. Looking is not seeing (`seenRequests`). */
+  async requestRecordsOf(personId: number, sessions?: [string, string]): Promise<RequestReadRecord[]> {
+    const rows = await this.store.under(requestPrefix(personId));
+    if (!rows.length) return [];
+    const unseen = new Set((await this.store.unseenFor(personId)).map(rowKey));
+    const now = this.core.host.now();
+    const all = rows.map((r) => requestRecord(r, now, LIVE_MS, unseen.has(rowKey(r))));
+    return sessions ? all.filter((r) => r.sessions !== null && sessions.every((id) => r.sessions!.includes(id))) : all;
+  }
+
+  /** The person's console drew the lines of these records (by id): each is seen on its own, so a line not drawn yet stays owed. Returns how many were not seen before. */
+  async seenRequests(personId: number, ids: ReadonlySet<string>): Promise<number> {
+    const rows = await this.store.under(requestPrefix(personId));
+    const now = this.core.host.now();
+    let seen = 0;
+    for (const r of rows) if (ids.has(requestRecord(r, now, LIVE_MS, true).id)) seen += await this.store.seenRecord(r.thread, r.admin, r.startedAt, personId);
+    if (seen) this.changed();
+    return seen;
   }
 
   /**
@@ -257,23 +337,16 @@ export class AdminReads {
    * shows each once across its sessions and a restart. Read from the store once per person for every session's report, not once per report: only this class writes or sees these records, and every write and look drops the cache, so the wait is only a bound.
    */
   private async owedStops(person: number): Promise<AdminNotice[]> {
-    const now = this.core.host.now();
-    const hit = this.owedCache.get(person);
-    if (hit && now >= hit.at && now - hit.at < NOTICE_TTL_MS) return hit.notices;
-    this.owedCache.delete(person);
-    const writes = this.writes;
     const thread = actThread(person);
     // The same words said again replace the earlier callout, and a session shows at most MAX_STOPS, newest last, as the held notices do.
     const byText = new Map<string, AdminNotice>();
-    for (const r of [...(await this.store.unseenFor(person))].reverse()) {
+    for (const r of [...(await this.owedTo(person))].reverse()) {
       if (r.thread !== thread || !STOP_KINDS.has(r.kind) || !r.detail) continue;
       const text = `${this.whoIs(r.admin)} ${r.detail}.`;
       byText.delete(text);
       byText.set(text, { id: `st-${r.startedAt.toString(36)}-${codeOf(`${r.kind}|${nameKey(r.admin)}`)}`, at: r.startedAt, text });
     }
-    const notices = [...byText.values()].slice(-MAX_STOPS);
-    if (writes === this.writes) this.owedCache.set(person, { at: now, notices });
-    return notices;
+    return [...byText.values()].slice(-MAX_STOPS);
   }
 
   /**

@@ -117,3 +117,14 @@ describe("the respond and peers calls (#467)", () => {
     }
   });
 });
+
+describe("the reads of a person's own requests (#1389)", () => {
+  it("lists them, and says which lines were drawn, with the cross-site header", async () => {
+    const fetchMock = vi.fn(async (..._args: unknown[]) => reply(200, { ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    await respondApi.requestReads();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/fleet/respond/request-reads", expect.objectContaining({ method: "GET", credentials: "same-origin" }));
+    await respondApi.requestReadsSeen(["rq-1"]);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/fleet/respond/request-reads/seen", expect.objectContaining({ method: "POST", headers: { "X-Podium-Respond": "1", "Content-Type": "application/json" }, body: '{"ids":["rq-1"]}' }));
+  });
+});

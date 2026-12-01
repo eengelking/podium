@@ -6,6 +6,7 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { adminPauseOf, channelTag, conversationName, conversationSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type Tag } from "../chatData";
 import type { SessionView } from "../types";
 import { AdminTags, ReadPicker } from "./ChatAdmin";
+import { useRequestReads } from "../requestReads";
 import { ChatAvatar, ChatAvatarPair, type AvatarProps } from "./ChatAvatar";
 import { ChChev, ChDm, ChDots, ChGroup, ChHash, ChPlus, TagGlyph } from "./ChatIcons";
 import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
@@ -141,6 +142,8 @@ export function ChatSidebar(p: SidebarProps) {
     return () => clearTimeout(t);
   }, [said]);
   const fold = (id: string) => () => setShut((m) => ({ ...m, [id]: !m[id] }));
+  // An Admin reading a held message of a Direct Message (#1389) tags its row too.
+  const requestReads = useRequestReads()?.records ?? [];
   const row = (key: string, spec: MenuSpec | null, content: ReactNode, opts: { open: () => void; aria: string; cls?: string; title?: string; menuOwner?: boolean; leaving?: boolean; unread?: boolean }) => {
     const on = p.selected === key;
     const ctx = (e: MouseEvent) => {
@@ -190,7 +193,8 @@ export function ChatSidebar(p: SidebarProps) {
     const name = dmName(d);
     const key = `d:${dmKey(d)}`;
     const ro = p.readAs !== null;
-    const readers = ro ? [] : liveReaders(d.adminReading, p.serverNow);
+    const held = requestReads.filter((r) => r.live && r.sessions?.includes(d.a.sessionId) && r.sessions.includes(d.b.sessionId));
+    const readers = ro ? [] : [...liveReaders(d.adminReading, p.serverNow), ...held.map((r) => ({ admin: r.admin, since: r.startedAt, until: r.until }))];
     return row(key, dmMenu(d, true, ro), (
       <>
         {dmAvatar(d, p.sessions)}

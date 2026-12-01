@@ -626,6 +626,50 @@ export function chatCases(o: Openers): void {
     expect(t.get('Eve after Ed saw it')).toEqual(['dm:a|b:Root:read:0']);
   });
 
+  it('keeps a record for every marked read, extends only the latest live one, lists a prefix newest first and marks one record seen (#1389)', async () => {
+    const SEC = 1000;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const reads = s.chat({ now: () => clock.now }).adminReads;
+      const one = `request:${pid('ed')}:prq_1`;
+      const two = `request:${pid('ed')}:prq_2`;
+      const brief = (l: { thread: string; admin: string; kind: string; startedAt: number; lastSeenAt: number; detail?: string }[]) => l.map((r) => `${r.thread}:${r.admin}:${r.kind}:${r.startedAt - T0}:${r.lastSeenAt - T0}:${r.detail ?? ''}`);
+      await rec('extend (nothing to keep)', reads.extend(one, 'Root', null, 0));
+      await reads.mark(one, 'Root', null, 'read', [pid('ed')], '{"what":"first"}');
+      clock.now += 5 * SEC;
+      await reads.mark(one, 'Root', null, 'read', [pid('ed')], '{"what":"second"}');
+      await reads.mark(two, 'Zoe', 7, 'read', [pid('ed')], '{"what":"other"}');
+      await reads.mark('request:999:prq_3', 'Root', null, 'read', [999]);
+      clock.now += 15 * SEC;
+      await rec('extend (the latest)', reads.extend(one, 'root', null, clock.now - 30 * SEC));
+      await rec('extend (another Admin)', reads.extend(one, 'Zoe', 7, clock.now - 30 * SEC));
+      await rec('extend (an Admin by id, under a new name)', reads.extend(two, 'Zed', 7, clock.now - 30 * SEC));
+      await rec('under', reads.under(`request:${pid('ed')}:`).then(brief));
+      await rec('under (none)', reads.under('request:0:').then(brief));
+      await rec('recent', reads.recent(clock.now - SEC).then(brief));
+      clock.now += 60 * SEC;
+      await rec('extend (the read has lapsed)', reads.extend(one, 'Root', null, clock.now - 30 * SEC));
+      await rec('seen one record', reads.seenRecord(one, 'Root', T0, pid('ed')));
+      await rec('seen it again', reads.seenRecord(one, 'Root', T0, pid('ed')));
+      await rec('seen by the wrong Admin', reads.seenRecord(one, 'Zoe', T0 + 5 * SEC, pid('ed')));
+      await rec('seen by a person not owed', reads.seenRecord(one, 'Root', T0 + 5 * SEC, pid('eve')));
+      await rec('still owed', reads.unseenFor(pid('ed')).then(brief));
+    });
+    const mine = `request:${pid('ed')}`;
+    expect(t.get('extend (nothing to keep)')).toBe(false);
+    expect(t.get('extend (the latest)')).toBe(true);
+    expect(t.get('extend (another Admin)')).toBe(false);
+    expect(t.get('extend (an Admin by id, under a new name)')).toBe(true);
+    expect(t.get('under')).toEqual([`${mine}:prq_1:Root:read:5000:20000:{"what":"second"}`, `${mine}:prq_2:Zoe:read:5000:20000:{"what":"other"}`, `${mine}:prq_1:Root:read:0:0:{"what":"first"}`]);
+    expect(t.get('under (none)')).toEqual([]);
+    expect(t.get('extend (the read has lapsed)')).toBe(false);
+    expect(t.get('seen one record')).toBe(1);
+    expect(t.get('seen it again')).toBe(0);
+    expect(t.get('seen by the wrong Admin')).toBe(0);
+    expect(t.get('seen by a person not owed')).toBe(0);
+    expect(t.get('still owed')).toEqual([`${mine}:prq_1:Root:read:5000:20000:{"what":"second"}`, `${mine}:prq_2:Zoe:read:5000:20000:{"what":"other"}`]);
+  });
+
   it('finds each person\'s unseen records among 10,000 owed to 50 people, and clears them for that person alone (#1061)', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const clock = { now: T0 };

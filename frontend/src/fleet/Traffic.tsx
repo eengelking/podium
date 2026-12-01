@@ -37,6 +37,7 @@ import {
   type TrafficRange,
 } from "./trafficData";
 import { useConversation, useTraffic } from "./useTraffic";
+import { RequestReadNotes, useConversationReads } from "./requestReads";
 import { failReason, type MyPeers } from "./useMyPeers";
 import type { RespondMe, SessionView } from "./types";
 import { Blank } from "./components/Blank";
@@ -363,6 +364,7 @@ function ConversationPanel(p: WhoProps & { link: TrafficLink; onSaid: (s: string
   const readable = canRead(me, link.ownerId);
   const manage = canManage(me, link.ownerId);
   const conv = useConversation(api, link, readable, p.tick);
+  const heldReads = useConversationReads(link.a.sessionId, link.b.sessionId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -434,6 +436,8 @@ function ConversationPanel(p: WhoProps & { link: TrafficLink; onSaid: (s: string
           </span>
         )}
       </div>
+      {/* An Admin reading a held message of this conversation, and the line each read leaves (#1389). */}
+      <RequestReadNotes records={heldReads} />
       {heldByAdmin && (
         <div className="sub">
           <span>{heldByAdmin.name ? `${heldByAdmin.name} paused this link. Only an Admin can resume it.` : "An Admin paused this link. Only an Admin can resume it."}</span>

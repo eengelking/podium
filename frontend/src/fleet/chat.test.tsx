@@ -9,8 +9,8 @@ import { PAGE_INFO } from "./pageInfo";
 import { makeSession } from "./fixtures";
 import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
-import { RespondError, type PeersApi, type RespondApi } from "./respondApi";
-import { messageParts } from "./chatData";
+import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
+import { messageParts, onDay } from "./chatData";
 import type { Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party } from "./chatData";
 import type { RespondMe } from "./types";
 
@@ -333,7 +333,7 @@ const flush = () =>
     for (let i = 0; i < 20; i++) await Promise.resolve();
   });
 
-function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersFlag?: boolean; sessions?: ReturnType<typeof makeSession>[]; wall?: { notices: Record<string, boolean>; showBackgroundSessions: boolean; cardTitleMachine: boolean }; view?: "wall" } = {}) {
+function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersFlag?: boolean; sessions?: ReturnType<typeof makeSession>[]; wall?: { notices: Record<string, boolean>; showBackgroundSessions: boolean; cardTitleMachine: boolean }; view?: "wall"; requestReads?: RequestReadRecord[] } = {}) {
   const chat = opts.chat ?? fakeChat();
   const sessions = [
     makeSession({ id: "s-dash", name: "claude-dashboard", status: "running", lastSeenAt: T0, owner: "Ed", ownerId: 1, machine: { name: "ed-mbp", id: "m1", os: "macOS 26.1" } }),
@@ -341,7 +341,9 @@ function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersF
     ...(opts.sessions ?? []),
   ];
   const state = stateFrom({ sessions, features: { "activity-feed": true, "peer-messaging": opts.peersFlag ?? true }, ...(opts.wall ? { wall: opts.wall } : {}) });
-  const props = { chat: opts.view !== "wall", respondApi: respondApi(opts.me ?? ED), peersApi: peersApi(), chatApi: chat.api };
+  const requestReadsSeen = vi.fn(async (_ids: string[]) => ({ ok: true as const, seen: 1 }));
+  const respond = { ...respondApi(opts.me ?? ED), requestReads: vi.fn(async () => ({ ok: true as const, serverTime: T0, records: opts.requestReads ?? [] })), requestReadsSeen };
+  const props = { chat: opts.view !== "wall", respondApi: respond, peersApi: peersApi(), chatApi: chat.api };
   const view = render(<FleetView {...props} state={state} />);
   // Each signal moves the state on from the last one, so a second signal in a test is a new signal and not the same one again.
   let current = state;
@@ -349,7 +351,7 @@ function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersF
     current = fleetReducer(current, { type: "chat" });
     view.rerender(<FleetView {...props} state={current} />);
   };
-  return { chat, state, signal, peers: props.peersApi, ...view };
+  return { chat, state, signal, requestReadsSeen, peers: props.peersApi, ...view };
 }
 
 const row = (key: string) => screen.getByTestId(`chat-row-${key}`);
@@ -4969,5 +4971,52 @@ describe("a chat signal and the clock (#1311)", () => {
     expect(within(log()).queryAllByText(/^14:\d\d$/)).toHaveLength(0);
     expect(within(log()).getAllByText(/^Mon 14:\d\d$/).length).toBeGreaterThan(0);
     p.unmount();
+  });
+});
+
+describe("an Admin's read of a held message on its Direct Message (#1389)", () => {
+  const held = (over: Partial<RequestReadRecord> = {}): RequestReadRecord => ({ id: "rq-1", requestId: "m1", admin: "Root", startedAt: T0, lastSeenAt: T0, live: false, until: T0 + 30_000, unseen: true, what: "message", from: "claude-dashboard", to: "Tester", level: null, sessions: ["s-dash", "s-tester"], doing: "reading a held message in your Podium conversation between claude-dashboard and Tester", did: "read a held message in your Podium conversation between claude-dashboard and Tester", ...over });
+  const key = () => "d:dm:s-dash|s-tester";
+
+  it("shows a red notice and the Admin reading tag on the thread and its row while the read is live", async () => {
+    page({ requestReads: [held({ live: true })] });
+    await flush();
+    expect(within(row(key())).getByTestId("chat-tag-reading")).toBeInTheDocument();
+    await open(key());
+    expect(within(thread()).getByTestId("request-read-notice")).toHaveTextContent("Root (an Admin) is reading a held message in your Podium conversation between claude-dashboard and Tester.");
+    expect(within(thread()).getByTestId("chat-tag-reading")).toBeInTheDocument();
+    expect(within(thread()).queryByTestId("chat-record")).toBeNull();
+  });
+
+  it("leaves a line among the messages afterward, marked seen once it is drawn, and nothing on another conversation", async () => {
+    const { requestReadsSeen } = page({ requestReads: [held()] });
+    await flush();
+    expect(requestReadsSeen).not.toHaveBeenCalled();
+    await open(key());
+    expect(within(thread()).getByTestId("chat-record")).toHaveTextContent(`Root (an Admin) read a held message in your Podium conversation between claude-dashboard and Tester on ${onDay(T0)}.`);
+    expect(requestReadsSeen).toHaveBeenCalledWith(["rq-1"]);
+    await open("d:dm:s-dash|s-notes");
+    expect(within(thread()).queryByTestId("chat-record")).toBeNull();
+    expect(within(thread()).queryByTestId("request-read-notice")).toBeNull();
+  });
+
+  it("does not call a line seen while the thread is hidden behind the list, as on a narrow screen", async () => {
+    // jsdom has no layout, so the browser's own answer is stood in for: the thread is not shown.
+    let shown = false;
+    const proto = HTMLElement.prototype as { checkVisibility?: () => boolean };
+    proto.checkVisibility = () => shown;
+    try {
+      const { requestReadsSeen, signal } = page({ requestReads: [held()] });
+      await flush();
+      await open(key());
+      expect(within(thread()).getByTestId("chat-record")).toBeInTheDocument();
+      expect(requestReadsSeen).not.toHaveBeenCalled();
+      shown = true;
+      signal();
+      await flush();
+      expect(requestReadsSeen).toHaveBeenCalledWith(["rq-1"]);
+    } finally {
+      delete proto.checkVisibility;
+    }
   });
 });

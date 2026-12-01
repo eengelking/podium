@@ -1,7 +1,7 @@
 // Every call a route makes that returns a person's content, and what happens when an Admin makes it (#1080, PROJECT.md "An Admin Never Reads in Silence").
 // `adminReads.test.ts` scans the route files against this list: a route that calls one of these from a file with no entry fails `npm test`, a store method
-// that returns text fails until it has an entry or is named in NOT_A_READ, and each entry must still be true. Rows R1 to R7 are the audit in #1043.
-// This file holds three one-line constructors and the list. It imports nothing.
+// that returns text fails until it has an entry or is named in NOT_A_READ (NOT_CONTENT names a field that is not a person's text), and each entry must still be true. Rows R1 to R7 are the audit in #1043.
+// This file holds three one-line constructors, the list and the two lists of what is not a read. It imports nothing.
 
 /**
  * What an Admin who makes the call gets:
@@ -75,6 +75,10 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatConversationRoutes.test.ts',
     "hands a person's message to their own agent, tells the people in it of an Admin who reads, and refuses another person's agent",
   ], 'fleet/chatConversations.ts'),
+  told({ call: 'peers.requestWords', files: ['admin/adminRouter.ts'], what: "the words of one request between a person's own reporters: a held message's text or an agent's reason (#1389)" }, 'requestReads.note', [
+    'fleet/requestReadNotice.test.ts',
+    'tells the owner in the console and in every reporter session when an Admin reads a held message, with messaging on or off in the session',
+  ]),
   ownerOnly({ call: 'diffs.ask', files: ['fleet/respondRoutes.ts'], what: "a file's diff, which is source code (DECISIONS 36)" }, [
     'fleet/fileDiffRoutes.test.ts',
     'lets only the owner: not another person, not an Administrator, not the admin secret',
@@ -83,7 +87,12 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatRoutes.test.ts',
     "refuses an ended agent, another person's agent and the admin secret",
   ]),
-  open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62),
+  ownerOnly({ call: 'peers.ownerView', files: ['fleet/peerRoutes.ts'], what: "the signed-in person's own messaging requests, with a waiting message's text and an agent's reason (My reporters); the admin secret has none" }, [
+    'fleet/peerRoutes.test.ts',
+    'need the flag and a person signed in, not the admin secret',
+  ]),
+  open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62, ['getAgents', 'getAgentsOf']),
+  open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
   open({ call: 'fleet.events', files: ['fleet/routes.ts'], what: 'the event lines the wall shows (R7)' }, 62, ['listEvents']),
   open({ call: 'fleet.historyPage', files: ['fleet/routes.ts'], what: "a day's sessions as the history lists them (R7)" }, 62),
 ];
@@ -112,4 +121,29 @@ export const NOT_A_READ: Record<string, string> = {
   noticesFor: "the notice told to the person: it names the Admin and holds none of the person's text",
   for: "the notice told to the person: it names the Admin and holds none of the person's text",
   message: "one stored message by id; its one route (answering a request, `peerRoutes.ts`) compares the ids and returns no text, and needs the owner's reporter token",
+  getAgentsByIds: 'ingest reads the stored agents a report names, to merge the report into them; no route returns the rows',
+  ingest: 'a write: stores a report and answers with the event lines it just made from it',
+  deliver: 'a write: answers the delivery the person just handed to an agent',
+  answer: 'a write: answers the delivery or the request to the one who just answered it',
+  answerPaused: 'a write: `answer`, with whether the link is paused',
+  hold: "the reporter's long poll for the answer to its own session's ask, with its reporter token",
+  deliveriesFor: 'what waits to be handed to one session, sent in the reply to that session\'s own reporter',
+  replyFor: "the reply to a session's own reporter: its deliveries and its owner's open requests",
+  propose: 'a write: an Admin\'s proposal, which holds no reason or text; its route answers the new id only',
+  requestAccess: 'a write: answers the agent the request it just made',
+  openMessageRequest: 'a write: opens the request for a message being sent and answers it to the sender\'s path',
+  openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView`, a read of its own, and through `adminView`, which leaves the words behind (an Admin reads them with `requestWords`)',
+  getRequest: 'one request by id, read inside the adapters while a request is answered; no route calls it',
+};
+
+/** A content field of one type that holds nothing a person wrote, so the scan does not count it. Keyed `Type.field`. */
+export const NOT_CONTENT: Record<string, string> = {
+  'Fail.reason': "a code the server chose for a refusal, such as `name-taken`",
+  'ChannelInfo.description': 'what a public channel is for, which every signed-in person reads (DECISIONS 69); empty for General and My group',
+  'PublicChannel.description': 'what a public channel is for, which every signed-in person reads (DECISIONS 69)',
+  'ReporterDetail.reason': "why a report was refused, in one of the server's own fixed phrases",
+  'PersonCertRow.reason': "why a certificate was revoked, `revoked` or `reissued`, set by the server",
+  'CertAuth.reason': "the server's own words for why a client certificate was refused",
+  'RenewAuth.reason': "the server's own words for why a certificate renewal was refused",
+  'RenewFailure.reason': "the error of the server's own certificate renewal",
 };

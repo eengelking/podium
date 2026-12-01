@@ -314,8 +314,28 @@ class AdminReads {
     return { record: row, started: true, previousSeenAt: null };
   }
 
-  mark(thread: string, admin: string, adminId: number | null, kind: Exclude<AdminReadKind, 'read'>, people: number[] = [], detail = ''): AdminReadRow {
+  mark(thread: string, admin: string, adminId: number | null, kind: AdminReadKind, people: number[] = [], detail = ''): AdminReadRow {
     return this.insert(thread, adminKeyOf(admin, adminId), admin, this.now(), kind, people, detail);
+  }
+
+  extend(thread: string, admin: string, adminId: number | null, since: number): boolean {
+    const key = adminKeyOf(admin, adminId);
+    const last = this.db.prepare("SELECT started_at, last_seen_at FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' AND last_seen_at > ? ORDER BY last_seen_at DESC, started_at DESC LIMIT 1").get(thread, key, since) as { started_at: number; last_seen_at: number } | undefined;
+    if (!last) return false;
+    this.db.prepare("UPDATE chat_admin_reads SET last_seen_at = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'").run(Math.max(this.now(), last.last_seen_at), thread, key, last.started_at);
+    return true;
+  }
+
+  under(prefix: string): (AdminReadRow & { thread: string })[] {
+    const rows = this.db
+      .prepare('SELECT thread, admin, started_at, last_seen_at, kind, detail FROM chat_admin_reads WHERE substr(thread, 1, ?) = ? ORDER BY started_at DESC, thread, admin_key, kind')
+      .all(prefix.length, prefix) as unknown as DbAdminRead[];
+    return rows.map((r) => ({ thread: r.thread, ...toRead(r) }));
+  }
+
+  seenRecord(thread: string, admin: string, startedAt: number, personId: number): number {
+    const sql = 'DELETE FROM chat_admin_owed WHERE person_id = ? AND thread = ? AND started_at = ? AND admin_key IN (SELECT admin_key FROM chat_admin_reads WHERE thread = ? AND started_at = ? AND admin = ?)';
+    return Number(this.db.prepare(sql).run(personId, thread, startedAt, thread, startedAt, admin).changes);
   }
 
   /** One record at `at`, or the first free millisecond after it, since (thread, admin, time) is the key. */
@@ -423,6 +443,9 @@ export function chatStoreOver(db: DatabaseSync, lock: AsyncLock, opts: ChatStore
   const adminReads: ChatAdminReadsApi = {
     touch: (thread, admin, adminId, gapMs, people) => step(() => reads.touch(thread, admin, adminId, gapMs, people)),
     mark: (thread, admin, adminId, kind, people, detail) => step(() => reads.mark(thread, admin, adminId, kind, people, detail)),
+    extend: (thread, admin, adminId, since) => step(() => reads.extend(thread, admin, adminId, since)),
+    under: (prefix) => step(() => reads.under(prefix)),
+    seenRecord: (thread, admin, startedAt, person) => step(() => reads.seenRecord(thread, admin, startedAt, person)),
     list: (thread) => step(() => reads.list(thread)),
     live: (threads, since) => step(() => reads.live(threads, since)),
     recent: (since) => step(() => reads.recent(since)),

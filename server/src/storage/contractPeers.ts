@@ -300,6 +300,56 @@ export function peerCases(o: Openers): void {
     expect(t.has('owner view')).toBe(true);
   });
 
+  it("pages the Admin's list of requests without their words, and gives one request's words by id, the same on every adapter (#1389)", async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const { peers, a, b, c } = await setUp(s, clock);
+      await peers.rights.setRight(ED_ID, a, b, 'ask', ED);
+      const sent = await peers.messages.send('sa', 'beta@box-b', 'held words');
+      clock.now += 10;
+      await peers.rights.requestAccess({ ownerId: ED_ID, fromKey: c, toKey: a, right: 'see', reason: 'the reason', by: 'gamma', fromSession: 'sc' });
+      clock.now += 10;
+      await peers.rights.requestAccess({ ownerId: ED_ID, fromKey: b, toKey: c, right: 'send', reason: '', by: 'beta', fromSession: 'sb' });
+      clock.now += 10;
+      await peers.rights.propose(c, b, 'see', ADMIN);
+      const view = await peers.adminView(a);
+      const brief = (rows: { kind: string; hasWords: boolean; level: string | null }[]) => rows.map((r) => `${r.kind}:${r.hasWords}:${r.level}`);
+      await rec('page 1', brief(view!.requests.rows));
+      await rec('no words in the list', JSON.stringify(view!.requests).includes('words"') || JSON.stringify(view).includes('held words') || JSON.stringify(view).includes('the reason'));
+      const two = await peers.adminView(a, { page: 2, pageSize: 3 });
+      await rec('page 2 of 3', { total: two!.requests.total, page: two!.requests.page, pageSize: two!.requests.pageSize, rows: brief(two!.requests.rows) });
+      await rec('proposals', brief(two!.proposals));
+      const [, , access, message] = view!.requests.rows;
+      const words = async (id: string) => {
+        const w = (await peers.requestWords(id))!;
+        return { kind: w.kind, ownerId: w.ownerId, owner: w.owner, closed: w.closed, fromPerson: w.fromPerson, from: w.from, to: w.to, level: w.level, sessions: [w.fromSessionId, w.toSessionId], text: w.text };
+      };
+      await rec('message words', words(message!.id));
+      await rec('access words', words(access!.id));
+      await rec('no reason', words(view!.requests.rows[1]!.id));
+      await rec('proposal words', words(view!.requests.rows[0]!.id));
+      await rec('unknown', peers.requestWords('prq_nope'));
+      await peers.answer(message!.id, ED_ID, 'deliver', ED);
+      await rec('answered', (await words(message!.id)).closed);
+      await peers.messages.sendAcross({ person: 'Eve', personId: EVE_ID, toSession: 'sa', text: 'a person wrote this' });
+      const across = (await peers.rights.openRequests(ED_ID)).find((r) => r.fromKey === EVE_KEY)!;
+      await rec('a person wrote it', (await words(across.id)).fromPerson);
+      expect(sent.ok).toBe(true);
+    });
+    // A right to send is stored as `ask` by the owner's default (send with approval).
+    expect(t.get('page 1')).toEqual(['proposal:false:see', 'access:false:ask', 'access:true:see', 'message:true:null']);
+    expect(t.get('no words in the list')).toBe(false);
+    expect(t.get('page 2 of 3')).toEqual({ total: 4, page: 2, pageSize: 3, rows: ['message:true:null'] });
+    expect(t.get('proposals')).toEqual(['proposal:false:see']);
+    expect(t.get('message words')).toMatchObject({ kind: 'message', ownerId: ED_ID, closed: false, fromPerson: false, sessions: ['sa', 'sb'], text: 'held words' });
+    expect(t.get('access words')).toMatchObject({ kind: 'access', level: 'see', sessions: [null, null], text: 'the reason' });
+    expect(t.get('no reason')).toMatchObject({ text: null });
+    expect(t.get('proposal words')).toMatchObject({ kind: 'proposal', text: null });
+    expect(t.get('unknown')).toBeNull();
+    expect(t.get('answered')).toBe(true);
+    expect(t.get('a person wrote it')).toBe(true);
+  });
+
   it('sweeps a message from a session id that only looks like a person end, and keeps a real person end, the same on every adapter (#1051)', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const clock = { now: T0 };

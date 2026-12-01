@@ -265,6 +265,33 @@ describe("Admin > People", () => {
     expect(screen.getByLabelText("Token")).toBeInTheDocument();
   });
 
+  it("keeps saying why Admin locked when a second change is refused after you take yourself out (#1389)", async () => {
+    await open((s) => {
+      s.me = 2;
+      s.people[1]!.groupIds = [1, 2];
+      s.people[3]!.groupIds = [1];
+    });
+    click("2 groups: groups of person-001");
+    await screen.findByRole("table", { name: "Groups of person-001" });
+    // The first change is answered late, and by then the session is over.
+    const served = window.fetch;
+    let refuse = () => {};
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== "DELETE" || !String(input).endsWith("/groups/2")) return served(input, init);
+      return new Promise<Response>((resolve) => {
+        refuse = () => resolve(new Response(JSON.stringify({ ok: false, error: "locked" }), { status: 401 }));
+      });
+    });
+    click("Remove person-001 from Frontend", dialog());
+    click("Remove person-001 from Administrators", dialog());
+    await screen.findByText("Remove yourself from Administrators?");
+    click("Remove from Administrators", dialog());
+    expect(await screen.findByText("You are no longer in Administrators, so Admin is locked.")).toBeInTheDocument();
+    await act(async () => refuse());
+    expect(screen.getByText("You are no longer in Administrators, so Admin is locked.")).toBeInTheDocument();
+    expect(screen.queryByText(/Admin locked after/)).toBeNull();
+  });
+
   it("says what failed when a change fails, locks on a 401, and says when a list does not load", async () => {
     const s = await open();
     s.membershipError = { status: 500, error: "failed" };

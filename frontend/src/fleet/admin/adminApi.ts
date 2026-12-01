@@ -204,15 +204,16 @@ export class AdminError extends Error {
   }
 }
 
-export type AdminApi = <T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown) => Promise<T>;
+/** `background`: the page asks by itself, with no one doing anything, so the server does not count it as Admin activity and the idle lock still comes (#1389). */
+export type AdminApi = <T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, call?: { background?: boolean }) => Promise<T>;
 
 export function makeApi(base = "/api/admin"): AdminApi {
-  return async <T,>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> => {
+  return async <T,>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, call?: { background?: boolean }): Promise<T> => {
     const res = await fetch(`${base}${path}`, {
       method,
       credentials: "same-origin",
       cache: "no-store",
-      headers: { "X-Podium-Admin": "1", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-Podium-Admin": "1", ...(call?.background ? { "X-Podium-Background": "1" } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const data = (await res.json().catch(() => null)) as { error?: string; retryAfterSec?: number } | null;

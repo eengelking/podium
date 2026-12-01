@@ -283,6 +283,11 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 - It starts an in-memory session whose id is in an `HttpOnly; SameSite=Strict` cookie scoped to `/api/admin`.
   The session ends after 10 idle minutes, on lock, and on restart, so rotating the admin secret (which needs a
   restart) ends every session.
+- Idle means that no one did anything. What a page asks again by itself (the Reporters list and a reporter's page
+  every 10 seconds; About, Data, Stored activity and the recordings table every 30 seconds) carries the header
+  `X-Podium-Background`, and such a request is answered like any other but is not activity (#1389). The header can
+  only let a session end sooner: it opens nothing and extends nothing, whatever it holds. `GET notice` and the ping
+  of open words are not activity either. A click, a change of page, a read or a save is.
 - Five wrong names or tokens from one source address lock that source for 15 minutes. A name or token that is
   unknown, mismatched, revoked, rotated away or from a person outside Administrators is refused with the same
   `401 wrong name or token`, never saying which part was wrong, and counts toward the same lockout.
@@ -389,7 +394,9 @@ recording) answers `404`.
 | `DELETE /reporters/ignores/:id` | Remove an ignore rule. | `reporter_ignore_removed` |
 | `GET /reporters/:key` | One reporter's detail. | none |
 | `DELETE /reporters/:key` | Take one reporter off the list. | `reporter_removed` |
-| `GET /reporters/:key/peers` | The reporter's messaging links, trust and pending proposals. | none |
+| `GET /reporters/:key/peers` | The reporter's messaging links, trust, and a page of the open requests without their words (no held message's text, no agent's reason). | none |
+| `POST /reporters/:key/peers/requests/:requestId/read` | Read the words of one open request. Recorded before it is answered, and the owner is told. Refused while messaging is off, for a closed request, and for a person's message to an agent. | `peer_request_read` |
+| `POST /reporters/:key/peers/requests/:requestId/reading` | Keep the words open on screen live (every 15 seconds). Not Admin activity. | none |
 | `POST /reporters/:key/peers/propose` | Propose a messaging level between two reporters (`{ from?, to, level }`). The owner must accept it. Answers `202`. | none here; the messaging trail records it |
 | `PUT /reporters/:key/peers/pause` | Pause or resume all of the reporter's messaging links (`{ paused }`). The person is told. | `peer_links_paused` or `peer_links_resumed` |
 | `DELETE /reporters/:key/peers/:other` | Remove the messaging link between two reporters. The person is told. | `peer_link_removed` |
@@ -841,6 +848,35 @@ report carries them as `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpo
 every time a session reports, for every Admin who read a thread of that person in the last 5 minutes, whichever of the person's sessions reports and
 whenever it began, so a restart of the server or a session that started late loses none; the reporter shows each id once. An Admin's stop on a person's messaging links (pause, resume, remove) or on a public channel they opened (an edit, a removal) is kept
 on the person's `act:<id>` thread with its words (#1328), and every session of theirs that reports shows it, with one id, until the person has seen it in the console, at most 8 for a session; the other stops are held by the server for 5 minutes. They are for the person only and are never sent to the model.
+
+**An Admin's read of a request's words (#1389).** A held message waiting for its owner's approval, and the reason an agent gives when it asks for access, are
+content. Admin > Reporters lists the requests without them. Reading one is a separate, confirmed act ([7.1](07-01-endpoints.md#admin-api)), refused when it
+cannot be recorded, and the owner is told in both places. Whose the request is, and whether the Administrator is its owner, are `people.id` and never a name;
+an owner reading their own tells no one, and the admin secret, which is no person, is always told and is named "Admin secret".
+
+- **Records.** Every confirmed read is a record of its own in `chat_admin_reads`, thread `request:<owner id>:<request id>`, kind `read`: no read merges with an
+  earlier one, and a ping only extends the latest. `detail` holds JSON naming what was read (a held message's two session names and ids, or the asking agent,
+  the level and the target machine), never the words. A read is live for 30 seconds after it was confirmed or last pinged.
+- **Console.** The owner's console gets the live readers and the record lines from `GET /api/fleet/respond/request-reads`, whether or not messaging is still on,
+  and is woken by the stream's `reads` counter. A record is seen one at a time, when its line has been drawn. The same records are on the owner's Chat and
+  Traffic views of the conversation a held message belongs to. So that the owner can get there, a browser can sign in while any such record is kept, seen or not,
+  even with every feature that offers a sign-in off; retention removes the records, and the sign-in with them. A sign-in opened this way is an ordinary one (it
+  can open Admin for an Administrator), and every other route keeps its own flag. A server with no record offers nothing new.
+- **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
+  reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
+  read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
+  most 90 days, and a session that starts later gets it with its date. In a held message's words only, a session name
+  over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
+- **How many lines.** The callouts of reads keep the whole reply's `adminNotices` within 5, the lines OpenCode's board holds. They take the room the other
+  notices leave, after those notices: the newest reads (a live one first), listed oldest first, and when they do not all fit, the last line is "<n> more Admin
+  reads are waiting for you on My reporters." An Admin is always named: where there are two or more reads and room for fewer than two lines, because the other
+  notices alone are 4 or more, the reads still add two, the first of them (a live one, else the newest) and the count, or both reads when there are only two.
+  One read adds its own line. The others are all sent. The reads go after them, or in the places that end at the 8th when more would follow, because a reporter
+  keeps the first 8 of a reply, so a line of the reads is never left out. In that case the lines can exceed what a screen or a reply holds: OpenCode's board
+  drops the earliest of the other notices, and with 7 or more others (with one read, 8 or more) the reporter does not take the others past the places the reads
+  leave: with two lines of reads, those from the 7th on.
+- **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
+  told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
 
 **An Admin's stop or delete of a person's things (#1078).** An Admin who stops a recording, deletes a recording or stored activity, deletes a session
 with the admin secret, revokes a person's token or certificate, deletes a person, or removes one of a person's reporters tells that person, as a read does.

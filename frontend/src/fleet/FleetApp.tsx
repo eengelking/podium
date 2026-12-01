@@ -1,6 +1,7 @@
 // The Podium fleet console: top bar, the orchestrator rail, the wall or one orchestrator's page, and
 // the activity / agent panel. Data comes from useFleet; everything here is presentation state.
 import { SessionReadsProvider } from "./sessionReads";
+import { RequestReadsProvider } from "./requestReads";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./fleet.css";
 import { mixedHarnesses } from "./harness";
@@ -154,8 +155,9 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
   return (
     <ActivityOutputFlag.Provider value={props.state.features["activity-output"] === true}>
     <BackgroundOutputFlag.Provider value={props.state.features["background-output"] === true}>
-      <RespondProvider flagsOn={respondFlags} diffOn={props.state.features["file-diff"] === true} historyOn={props.state.features["activity-history"] === true} recordingOn={props.state.features["session-recording"] === true} peersOn={props.state.features["peer-messaging"] === true} myUsageOn={props.state.features["my-usage"] === true} api={props.respondApi}>
+      <RespondProvider flagsOn={respondFlags} diffOn={props.state.features["file-diff"] === true} historyOn={props.state.features["activity-history"] === true} recordingOn={props.state.features["session-recording"] === true} peersOn={props.state.features["peer-messaging"] === true} myUsageOn={props.state.features["my-usage"] === true} askAlways api={props.respondApi}>
         <SessionReadsProvider rev={props.state.readsRev}>
+        <RequestReadsProvider rev={props.state.readsRev}>
         <ReplayReadsProvider rev={props.state.replayRev}>
           <FleetViewBody
             state={props.state}
@@ -172,6 +174,7 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
             chatApi={props.chatApi}
           />
         </ReplayReadsProvider>
+        </RequestReadsProvider>
         </SessionReadsProvider>
       </RespondProvider>
     </BackgroundOutputFlag.Provider>
@@ -516,7 +519,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
       <div className="app">
         <TopBar
           page={info.name}
-          myReporters={peersOn && me !== null ? { count: peers.data ? peers.data.requests.length : null, current: myReporters } : undefined}
+          myReporters={me !== null ? { count: peers.data ? peers.data.requests.length : null, current: myReporters, off: !peersOn } : undefined}
           chat={peersOn ? { current: chat } : undefined}
           phase={state.phase}
           reporters={reporters}

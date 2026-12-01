@@ -56,15 +56,15 @@ export function ago(serverTime: number, t: number): string {
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 const time = (t: number) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** Asks again on an interval while the page is visible. */
-function useRefresh(reload: () => void, enabled = true) {
+/** Asks again on an interval while the page is visible. `refresh` is a list's own, which does not count as Admin activity. */
+function useRefresh(refresh: () => void, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const id = setInterval(() => {
-      if (document.visibilityState !== "hidden") reload();
+      if (document.visibilityState !== "hidden") refresh();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [reload, enabled]);
+  }, [refresh, enabled]);
 }
 
 /** What this row's state means for this row: the general definition plus the times behind it. */
@@ -128,6 +128,8 @@ export function Version({ r }: { r: Pick<ReporterRow, "version" | "compat" | "re
 }
 
 export function ReportersTab(props: {
+  /** Whether the words of someone's request are on screen (#1389). */
+  onWords?: (open: boolean) => void;
   api: AdminApi;
   paging: ReporterPaging;
   onPaging: (p: Partial<ReporterPaging>) => void;
@@ -148,7 +150,7 @@ export function ReportersTab(props: {
   const held = useHeldColumns(`${paging.q}|${paging.state}|${paging.admin}|${paging.pageSize}`);
   const rules = useList<{ rules: IgnoreRule[] }>(api, "/reporters/ignores", props.onLocked);
   const list = useList<ReporterList>(api, `/reporters${query({ page: paging.page, pageSize: paging.pageSize, q: paging.q, state: paging.state, sort: paging.sort, dir: paging.dir, admin: paging.admin ? 1 : "" })}`, props.onLocked);
-  useRefresh(list.reload, open === null);
+  useRefresh(list.refresh, open === null);
   const total = list.data?.counts.all;
   useEffect(() => {
     if (total !== undefined) onCount(total);
@@ -164,7 +166,7 @@ export function ReportersTab(props: {
     return () => clearTimeout(t);
   }, [search, paging.q, onPaging]);
 
-  if (open !== null) return <Detail api={api} id={open} onBack={() => (setOpen(null), list.reload())} onLocked={props.onLocked} fleetOptions={props.fleetOptions} />;
+  if (open !== null) return <Detail api={api} id={open} onBack={() => (setOpen(null), list.reload())} onLocked={props.onLocked} onWords={props.onWords} fleetOptions={props.fleetOptions} />;
 
   const data = list.data;
   const filterOf = () => ({ ...(paging.q ? { q: paging.q } : {}), ...(paging.state ? { state: paging.state } : {}), ...(paging.admin ? { admin: true } : {}) });
@@ -506,18 +508,18 @@ function FixSteps({ source, known }: { source: string | null; known: readonly Se
   );
 }
 
-function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked: () => void; fleetOptions?: UseFleetOptions }) {
+function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked: () => void; onWords?: (open: boolean) => void; fleetOptions?: UseFleetOptions }) {
   const { api, id } = props;
   const path = `/reporters/${encodeURIComponent(id)}`;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const one = useList<ReporterDetail>(api, `${path}${query({ page, pageSize })}`, props.onLocked);
-  useRefresh(one.reload);
+  useRefresh(one.refresh);
   // Orchestrator messaging (#416): nothing while the peer-messaging flag is off.
   // The sessions the console holds on this reporter's machine say which harness it runs (#857); the stream is the one the Spend tab opens the same way.
   const fleet = useFleet(props.fleetOptions);
   const known = harnessesOnMachine(Object.values(fleet.sessions), id);
-  const messaging = useReporterMessaging(api, id, props.onLocked, REFRESH_MS, harnessesToShow(known));
+  const messaging = useReporterMessaging(api, id, props.onLocked, REFRESH_MS, harnessesToShow(known), { now: one.data?.serverTime, onWords: props.onWords });
   const [confirm, setConfirm] = useState(false);
   const [ignoring, setIgnoring] = useState(false);
   const [ignoreKind, setIgnoreKind] = useState<IgnoreRule["kind"]>("key");

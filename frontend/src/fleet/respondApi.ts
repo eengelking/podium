@@ -101,6 +101,10 @@ export const respondApi = {
   sessionReadRecords: (sessionId: string, kind: SessionReadKind) => callRespond<SessionReadRecordsReply>("GET", `${sessionPath(sessionId)}/admin-reads/${kind}`),
   /** An Admin's open read of someone else's session keeps its owner's notice alive; sent every 15 seconds while it is open. Records the read if it has not begun. */
   sessionReading: (sessionId: string, kind: SessionReadKind, loop?: string) => callRespond<{ ok: true }>("POST", `${sessionPath(sessionId)}/admin-reads/${kind}/reading`, loop === undefined ? {} : { loop }),
+  /** Every kept read of the words of the signed-in person's own requests, newest first (#1389). Looking marks nothing. */
+  requestReads: () => callRespond<{ ok: true; serverTime: number; records: RequestReadRecord[] }>("GET", "/request-reads"),
+  /** The lines of these records have been drawn, so the person has seen them. */
+  requestReadsSeen: (ids: string[]) => callRespond<{ ok: true; seen: number }>("POST", "/request-reads/seen", { ids }),
   /** Removes the whole recording. */
   recordingDelete: (sessionId: string) => callRespond<{ ok: true; entries: number; bytes: number }>("DELETE", `${sessionPath(sessionId)}/recording`),
 };
@@ -125,8 +129,31 @@ export interface SessionReadRecordsReply {
 /** The recording routes (#353). Optional so a test's fake can leave them out; the real one has them. */
 type RecordingCalls = "recordingPage" | "recordingConsent" | "recordingReads" | "recordingReading" | "recordingStart" | "recordingStop" | "recordingDelete";
 
-/** The session-read routes (#1073, #1074). Optional so a test's fake can leave them out; the real one has them. */
-type SessionReadCalls = "sessionReads" | "sessionReadRecords" | "sessionReading";
+/** One read of the words of a request between the person's own reporters (#1389), as the server gives it: names and times, never the words. */
+export interface RequestReadRecord {
+  id: string;
+  requestId: string;
+  admin: string;
+  startedAt: number;
+  lastSeenAt: number;
+  /** Read in the last 30 seconds, until `until` (server clock). */
+  live: boolean;
+  until: number;
+  unseen: boolean;
+  what: "message" | "reason";
+  from: string;
+  to: string;
+  level: "see" | "send" | null;
+  /** The held message's two session ids; null for a reason. */
+  sessions: [string, string] | null;
+  /** The words after "Dana (an Admin) is ". */
+  doing: string;
+  /** The words after "Dana (an Admin) ". */
+  did: string;
+}
+
+/** The session-read routes (#1073, #1074, #1389). Optional so a test's fake can leave them out; the real one has them. */
+type SessionReadCalls = "sessionReads" | "sessionReadRecords" | "sessionReading" | "requestReads" | "requestReadsSeen";
 
 /** The browser's side of responding. `fileDiff`, `activityHistory` and the recording calls are optional so a test's fake can leave them out; the real one has them. */
 export type RespondApi = Omit<typeof respondApi, "fileDiff" | "fileDiffOpened" | "activityHistory" | RecordingCalls | SessionReadCalls> & Partial<Pick<typeof respondApi, "fileDiff" | "fileDiffOpened" | "activityHistory" | RecordingCalls | SessionReadCalls>>;

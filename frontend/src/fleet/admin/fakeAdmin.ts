@@ -38,10 +38,20 @@ export interface FakePeers {
   rights: FakeRight[];
   requests: { id: string; kind: string; fromKey: string; toKey: string; level: string | null; [k: string]: unknown }[];
   trust: boolean;
+  /** The reporter is the signed-in Administrator's own (#1389). */
+  own?: boolean;
+  /** The name a read would be told under. */
+  viewer?: string;
 }
 
-/** The Admin's read of one reporter, as GET /reporters/:key/peers answers it. */
-function peersRead(P: FakePeers, key: string) {
+/** The words of a request: a held message's text or an agent's reason. A proposal has none. */
+function wordsOf(r: FakePeers["requests"][number]): string {
+  const words = r.kind === "message" ? r.text : r.kind === "access" ? r.reason : null;
+  return typeof words === "string" ? words : "";
+}
+
+/** The Admin's read of one reporter, as GET /reporters/:key/peers answers it: the requests newest first, a page at a time, without their words. */
+function peersRead(P: FakePeers, key: string, params = new URLSearchParams()) {
   const ref = P.reporters.find((r) => r.key === key)!;
   const mine = ref.adminSecret || !ref.owner ? [] : P.reporters.filter((r) => !r.adminSecret && r.owner === ref.owner);
   const row = (a: string, b: string) => P.rights.find((r) => r.from === a && r.to === b);
@@ -54,7 +64,20 @@ function peersRead(P: FakePeers, key: string) {
     trust: mine.length > 0 && P.trust,
     rights: P.rights.filter((r) => keys.has(r.from) && keys.has(r.to)),
     effective: mine.flatMap((o) => [eff(key, o.key), ...(o.key === key ? [] : [eff(o.key, key)])]),
-    requests: P.requests.filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)),
+    proposals: P.requests.filter((r) => r.kind === "proposal" && keys.has(r.fromKey) && keys.has(r.toKey)),
+    requests: requestPage(P.requests.filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)), Number(params.get("page") ?? 1), Number(params.get("pageSize") ?? 50)),
+    own: P.own ?? false,
+    viewer: P.viewer ?? "Admin secret",
+  };
+}
+
+function requestPage(all: FakePeers["requests"], page: number, pageSize: number) {
+  const rows = [...all].reverse().slice((page - 1) * pageSize, page * pageSize);
+  return {
+    total: all.length,
+    page,
+    pageSize,
+    rows: rows.map((r) => ({ id: r.id, kind: r.kind, at: r.at, from: r.from, to: r.to, fromKey: r.fromKey, toKey: r.toKey, level: r.level, by: r.by, hasWords: wordsOf(r) !== "" })),
   };
 }
 
@@ -417,6 +440,11 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     createError: null as { status: number; error: string } | null,
     createBodies: [] as { name: string; groupIds?: number[] }[],
     calls: [] as string[],
+    /** The calls that said the page made them by itself. */
+    background: [] as string[],
+    /** While set, the session ends this long after the last thing a person did, as the server's idle lock does (a test with fake timers). */
+    idleMs: null as number | null,
+    activeAt: Date.now(),
     /** True makes GET /about fail with a 500. */
     aboutFails: false,
     /** What GET /about answers (#862). */
@@ -465,8 +493,16 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     peerLimitError: "",
     proposeError: "",
     proposeBodies: [] as unknown[],
+    /** An Admin's read of a request's words (#1389), and its ping: refused with this status and error while set; `offline` makes the ping get no answer. */
+    readRefusal: null as { status: number; error: string } | null,
+    pingRefusal: null as { status: number; error: string } | null,
+    pingOffline: false,
+    /** While true, a read's answer waits in `held` too: a read still out. */
+    holdRead: false,
     /** While true, a read of a reporter's messaging waits in `held` until a test calls it: a read slower than the interval. */
     holdPeers: false,
+    /** While true, the sign-in to respond's answer waits in `held`: the network, between the lock and being let back in. */
+    holdReopen: false,
     held: [] as (() => void)[],
     /** Reporting (#484): a test replaces a report's reply by name, or makes the next reads fail with this status. */
     reports: {} as Record<string, unknown>,
@@ -529,8 +565,12 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, version: "1.1.0", build: state.build });
     if (path === "/unlock/from-respond") {
       if (!state.respondAdmin) return json(401, { ok: false, error: "not signed in as an Administrator" });
-      state.unlocked = true;
-      return json(200, { ok: true });
+      const reopen = () => {
+        state.unlocked = true;
+        state.activeAt = Date.now();
+        return json(200, { ok: true });
+      };
+      return state.holdReopen ? new Promise<void>((go) => state.held.push(go)).then(reopen) : reopen();
     }
     if (path === "/unlock") {
       const body = JSON.parse(String(init?.body)) as { name?: string; token?: string };
@@ -541,7 +581,12 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       }
       return json(401, { ok: false, error: "wrong name or token" });
     }
+    if (state.idleMs !== null && Date.now() - state.activeAt > state.idleMs) state.unlocked = false;
     if (state.expire || !state.unlocked) return json(401, { ok: false, error: "locked" });
+    // As the server counts activity: not the header's count, not a read's ping, and not what a page asks again by itself.
+    const background = (init?.headers as Record<string, string> | undefined)?.["X-Podium-Background"] !== undefined;
+    if (background) state.background.push(`${method} ${path}`);
+    else if (url.pathname.includes("/api/admin/") && path !== "/notice" && !path.endsWith("/reading")) state.activeAt = Date.now();
     if (path === "/lock") {
       state.unlocked = false;
       return json(200, { ok: true });
@@ -622,6 +667,18 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       state.rules = state.rules.filter((r) => r.id !== id);
       return json(200, { ok: true });
     }
+    const rm = /^\/reporters\/([^/]+)\/peers\/requests\/([^/]+)\/(read|reading)$/.exec(path);
+    if (rm) {
+      const ping = rm[3] === "reading";
+      if (ping && state.pingOffline) return Promise.reject(new TypeError("offline"));
+      const refusal = ping ? state.pingRefusal : state.readRefusal;
+      if (refusal) return json(refusal.status, { ok: false, error: refusal.error });
+      const r = state.peers?.requests.find((x) => x.id === decodeURIComponent(rm[2]!));
+      if (!r) return json(404, { ok: false, error: "no such request" });
+      const answer = () => json(200, ping ? { ok: true } : { ok: true, own: state.peers!.own ?? false, requestId: r.id, kind: r.kind === "message" ? "message" : "access", text: wordsOf(r) });
+      if (!ping && state.holdRead) return new Promise<void>((go) => state.held.push(go)).then(answer);
+      return answer();
+    }
     const pm = /^\/reporters\/([^/]+)\/peers(\/propose|\/pause)?$/.exec(path);
     if (pm) {
       const key = decodeURIComponent(pm[1]!);
@@ -642,8 +699,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         pauseAll(P, key, (JSON.parse(String(init?.body)) as { paused: boolean }).paused);
         return json(200, { ok: true, links: 1 });
       }
-      if (state.holdPeers) return new Promise<void>((go) => state.held.push(go)).then(() => json(200, peersRead(P, key)));
-      return json(200, peersRead(P, key));
+      if (state.holdPeers) return new Promise<void>((go) => state.held.push(go)).then(() => (state.unlocked ? json(200, peersRead(P, key, url.searchParams)) : json(401, { ok: false, error: "locked" })));
+      return json(200, peersRead(P, key, url.searchParams));
     }
     if (path.startsWith("/reporters/")) {
       const key = decodeURIComponent(path.slice("/reporters/".length));

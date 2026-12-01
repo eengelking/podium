@@ -9,7 +9,7 @@ import type { AdminActs } from '../fleet/adminActs.js';
 import { PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
-import { asyncHandler } from '../fleet/asyncHandler.js';
+import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
 import { checkNameToken } from '../fleet/nameToken.js';
 import type { RespondBridge } from '../fleet/respondBridge.js';
 import { serverBuild } from '../fleet/build.js';
@@ -23,6 +23,7 @@ import { createReportRouter } from '../fleet/reportRoutes.js';
 import { stoppedFeatureCount, type ReportDeps } from '../fleet/reports.js';
 import { PEER_LEVELS, shortId, type PeerLevel } from '../fleet/protocol.js';
 import type { Actor, Refusal } from '../fleet/peerTypes.js';
+import type { RequestSubject } from '../fleet/requestReads.js';
 import { ALLOW_HTTP_KEY, type ServingRenewer } from '../tlsRenew.js';
 import type { LiveTlsSettings } from '../tlsLive.js';
 import type { ReporterTransport } from '../tlsHttp.js';
@@ -62,6 +63,11 @@ export interface AdminRouterOptions {
   stopOwed?: (admin: { name: string; id: number | null }, ownerId: number, kind: AdminStopKindName, what: string) => Promise<number>;
   /** Records an Admin's read of a conversation between agents and tells its people, before the text is answered (#1072). False when there is no such conversation. Without it the text is not served. */
   noteConversationRead?: (viewer: { name: string; actor: string; admin: boolean; personId: number | null }, a: string, b: string) => Promise<boolean>;
+  /** An Admin's reads of the words of a request between a person's own reporters (#1389): `note` records one and tells the person (resolving with how many of their live sessions show it), `ping` keeps it live. Without it the words are not served. */
+  requestReads?: {
+    note: (viewer: { name: string; actor: string; admin: boolean; personId: number | null }, ownerId: number, requestId: string, subject: RequestSubject) => Promise<number>;
+    ping: (viewer: { name: string; actor: string; admin: boolean; personId: number | null }, ownerId: number, requestId: string) => Promise<boolean>;
+  };
   /** The Activity history (#432): its store and the Admin's choice. Without it the Activity history routes answer 404. */
   activityHistory?: { history: ActivityHistoryApi; settings: LiveActivityHistorySettings };
   /** Built-in TLS (#577, T4): the serving certificate's settings and its renewer. `renewer()` is null while TLS is off, and the routes then answer 404. */
@@ -105,6 +111,8 @@ export interface AdminRouterOptions {
 
 const COOKIE = 'podium_admin';
 const MAX_SESSIONS = 20;
+/** A page puts this on what it asks again by itself (#1389). Such a request is not activity: whatever it holds, it can only let a session end sooner. */
+const BACKGROUND_HEADER = 'x-podium-background';
 export const ADMIN_IDLE_MS = 10 * 60_000;
 
 function readCookie(req: Request, name: string): string | null {
@@ -250,7 +258,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   const smallJson = jsonBody({ limit: '8kb' });
   router.use((req, res, next) => (req.path === STORED_DELETE ? next() : smallJson(req, res, next)));
 
-  /** Whether the request holds an open Admin session. `touch` false reads it without counting as activity, so a page that only asks does not hold off the idle lock. */
+  /** Whether the request holds an open Admin session. `touch` false, or the background header, reads it without counting as activity, so a page that only asks does not hold off the idle lock. */
   async function sessionValid(req: Request, touch = true): Promise<boolean> {
     const sid = readCookie(req, COOKIE);
     if (!sid) return false;
@@ -263,7 +271,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
     // A lock that came in while the person was being read ends this session: do not put it back.
     if (!sessions.has(sid)) return false;
-    if (!touch) return true;
+    if (!touch || req.get(BACKGROUND_HEADER) !== undefined) return true;
     sessions.delete(sid); // re-insert so the oldest entry is the least recently used, which is the one evicted at the cap
     sessions.set(sid, { last: now(), personId: s.personId });
     return true;
@@ -324,9 +332,10 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     await openSession(req, res, administrator.personId);
   }));
 
-  // Everything below needs an unlocked session.
+  // Everything below needs an unlocked session. The ping of an open read (#1389) needs it too but is not activity: counted, words left on screen would hold the lock off for good.
+  const PING = /^\/reporters\/[^/]+\/peers\/requests\/[^/]+\/reading\/?$/i;
   router.use(asyncHandler(async (req, res, next) => {
-    if (await sessionValid(req)) return next();
+    if (PING.test(req.path) ? await sessionValid(req, false) : await sessionValid(req)) return next();
     res.status(401).json({ ok: false, error: 'locked' });
   }));
 
@@ -818,10 +827,82 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     await audit(req, auditKind, `${actor.name} ${what(`${ref.owner ?? 'the person'}'s`)}`, { reporter: ref.machine, told });
   };
 
+  // The list holds no words (#1389): a held message's text and an agent's reason are read one request at a time, below, and the person is told. `own` says the
+  // reporter is the signed-in Administrator's own, by `people.id`, so their words are shown with no read recorded. `viewer` is the name a read would be told under, so
+  // the confirmation shows the Admin the sentence the person will get.
   router.get('/reporters/:key/peers', asyncHandler(async (req, res) => {
-    const view = peers ? await peers.adminView(req.params.key) : null;
+    const view = peers ? await peers.adminView(req.params.key, paging(req)) : null;
     if (!view) return void res.status(404).json({ ok: false, error: 'unknown reporter' });
-    res.json(view);
+    const { id } = await adminRef(req);
+    res.json({ ...view, own: id !== null && id === view.reporter.ownerId, viewer: (await peerActor(req)).name });
+  }));
+
+  /** The open request of this reporter's owner whose words are asked for, or null after answering why they are not given. Nothing is recorded by a refusal. */
+  const readableRequest = async (req: Request<NamedParams>, res: Response) => {
+    const no = (status: number, error: string): null => {
+      res.status(status).json({ ok: false, error });
+      return null;
+    };
+    if (!peers) return no(404, 'not available');
+    if (!peers.flagOn()) return no(403, 'orchestrator messaging is off');
+    const ref = await peers.reporters.get(req.params.key!);
+    if (!ref) return no(404, 'unknown reporter');
+    const r = await peers.requestWords(req.params.requestId!);
+    if (!r || r.ownerId === null || r.ownerId !== ref.ownerId) return no(404, 'no such request');
+    // A person's message to an agent holds two people's content, and is read in Chat only (#1051).
+    if (r.fromPerson) return no(403, CHAT_ONLY);
+    if (r.closed) return no(410, 'that request is no longer waiting');
+    if (r.text === null) return no(409, 'that request has no words to read');
+    // Messaging may have been switched off while the request was being looked up.
+    if (!peers.flagOn()) return no(403, 'orchestrator messaging is off');
+    return { ...r, ownerId: r.ownerId, text: r.text };
+  };
+
+  /** The Admin as a read's record names them: `Admin secret` for the secret, which is no person and so is never the owner. */
+  const requestViewer = async (req: Request) => {
+    const { name } = await peerActor(req);
+    return { name, actor: name, admin: true, personId: (await adminRef(req)).id };
+  };
+
+  // The words of one request (#1389): recorded, and the person told in the console and in their reporter sessions, before they are answered. Every call is a read of
+  // its own. With no way to record it, nothing is read. The words are in this answer and nowhere else: no record, log line or error holds them.
+  router.post('/reporters/:key/peers/requests/:requestId/read', asyncHandler(async (req, res) => {
+    const r = await readableRequest(req, res);
+    if (!r) return;
+    const viewer = await requestViewer(req);
+    const kind = r.kind === 'message' ? 'message' : 'access';
+    const answer = { ok: true, requestId: r.id, kind, text: r.text };
+    if (viewer.personId !== null && viewer.personId === r.ownerId) return void res.json({ ...answer, own: true });
+    const cannot = () => void res.status(503).json({ ok: false, error: 'the request cannot be read here: the read cannot be recorded' });
+    if (!opts.requestReads) return cannot();
+    const from = r.from.name ?? r.from.machine;
+    const subject: RequestSubject = r.kind === 'message'
+      ? { what: 'message', from, to: r.to.name ?? r.to.machine, sessions: [r.fromSessionId!, r.toSessionId!] }
+      // A right to send is asked for as `send` and stored as `ask` (send with approval) by the owner's default: both are "send to".
+      : { what: 'reason', from, to: r.to.machine, level: r.level === 'see' ? 'see' : 'send' };
+    let told: number;
+    try {
+      told = await opts.requestReads.note(viewer, r.ownerId, r.id, subject);
+    } catch (err) {
+      logger.warn('admin.request_read_not_recorded', `podium: an Admin's read of a request could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
+      return cannot();
+    }
+    const owner = (await people.getPerson(r.ownerId))?.name ?? r.owner;
+    const what = r.kind === 'message' ? `read a held message of ${owner}` : `read the reason of ${from}'s access request to ${owner}`;
+    const reached = told === 0 ? '0 sessions: it waits up to 90 days' : `${told} ${told === 1 ? 'session' : 'sessions'}`;
+    await audit(req, 'peer_request_read', `${viewer.name} ${what} (${owner} told, ${reached})`, { reporter: req.params.key, owner_id: r.ownerId, told });
+    res.json({ ...answer, own: false });
+  }));
+
+  // The open words say they are still being read, every 15 seconds, so the person keeps seeing it. It only keeps the latest confirmed read live: it records no new one,
+  // answers no words, and is not Admin activity, so Admin still locks (the gate above).
+  router.post('/reporters/:key/peers/requests/:requestId/reading', asyncHandler(async (req, res) => {
+    const r = await readableRequest(req, res);
+    if (!r) return;
+    const viewer = await requestViewer(req);
+    if (viewer.personId !== null && viewer.personId === r.ownerId) return void res.json({ ok: true });
+    if (!opts.requestReads || !(await opts.requestReads.ping(viewer, r.ownerId, r.id))) return void res.status(409).json({ ok: false, error: 'that read has ended' });
+    res.json({ ok: true });
   }));
 
   router.post('/reporters/:key/peers/propose', asyncHandler(async (req, res) => {
