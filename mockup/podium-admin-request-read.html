@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: an Admin reads a waiting request, and the person is told (mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/* Mockup for #1389. GET /api/admin/reporters/:key/peers sends a held message's text and an agent's reason to an Admin, and
+   the person is never told. Decided: the page lists requests without their words, reading one is a separate act that warns
+   the Admin first, and the person is told. Example data only, all invented: Dana and Alex are Admins, Sam is a person.
+   The bar at the top is not part of the page. URL parameters: ?screen=…&state=…&theme=light|dark&width=narrow.
+
+   Follows: mockup/podium-admin-memories.html (confirmation before a told read, "What they see", the Admin's banner with Stop
+   reading), mockup/podium-admin-read-notices.html (red notice, quiet record line, the line in the terminal),
+   mockup/podium-reporters.html and podium-peer-messages.html with ReporterMessaging.tsx, MyReporters.tsx, LogTab.tsx,
+   Pager.tsx, SessionReadNotes.tsx and SignIn.tsx. Dialog buttons are in the app's order (Cancel first, PeopleTab.tsx).
+
+   Reused app classes: .top .tb-me .tb-who .tb-sep .btn(.sm .pri), .shell .nav .navbtn .ngroup .navfoot, .apage .panel .back
+   .dhead .dacts .badge .dgrid .dsec .kv, .asec .asec-h .srow .setname .hint .apager .row2 .field, .warnbar .errbox,
+   .solo .solo-in .lock, .read-notes(.above) .ch-nav.ro(.crit) .x, .scrim .modal.sm .mh .sbody .sfoot .grow .callout .toast,
+   .confirm .q .pm-reqs .pm-quote, .pm-conv .sub .tag.crit (the "Admin reading" tag), .ptab .tw2.scroll .kb-blank .vh.
+   The shell is drawn short: two nav groups, no icons or footer; the rights Grid or Board is not drawn (unchanged).
+
+   New classes, all ar-, placement only: ar-ask, ar-h3, ar-box, ar-req, ar-words, ar-scroll (the capped words box),
+   ar-flag (resets .pm-conv around the tag), ar-wrap and ar-marked (the top bar button), ar-gap, ar-more, ar-term, ar-toast, ar-terms, ar-wall.
+   New to the standards (needs a fragment once approved):
+   - A confirmation before a told read: a small modal with "What they see" (also new in podium-admin-memories).
+   - Stop reading inside .ch-nav.ro.crit (also new there), repeated under the words so a long read never hides it.
+   - An Admin request list with a read control per row, the words opening under it in a capped, scrolling, labelled region.
+   - The "Admin reading" tag inside a top bar button and on a request box of My reporters.
+   - Read notices at the top of My reporters, capped at three record lines with "Show N more".
+   - A "N Admin reads" count in the My reporters button for reads not yet seen (the button's own count pattern), and the
+     button and its notes on a server with messaging off.
+
+   BEHAVIOR DRAWN AS TRUE (the build adds it)
+   - Through the new read route, every confirmed read is its own record, callout and Admin log line. A ping only extends
+     the latest record.
+   - The conversation route (GET /api/admin/peers/conversations/:a/:b, #1072) is NOT changed by #1389: it keeps its own
+     wording ("is reading your Podium conversation between X and Y") and still merges reads within 30 minutes. That is
+     tracked separately.
+   - An unseen read waits up to 90 days (the cap there is today, OWED_CAP_MS), and reaches every session of the person
+     in that time, messaging on or off.
+   - A read ends on Stop reading, leaving the reporter page, closing the tab, the Admin lock (the words are dropped), and
+     when a second read is confirmed. The page pings every 15 s; a read counts as live 30 s after the last ping, so the
+     person's notice clears about 30 s after the end. The ping must not count as Admin activity, or Admin never locks.
+   - A held message is one message of an agent conversation, and the notice says so: "a held message in your Podium
+     conversation between X and Y". The log says "read a held message of Sam". An access reason names the reason.
+   - In those held-message words only, a session name over 60 characters is cut to 59 and an ellipsis. Uncut, the past
+     line with the longest names is 305 characters and the reporter cuts at 300.
+   - Messaging switched off (the server's peer-messaging flag), before or after a read: while the person has a live or
+     unseen record, the My reporters button stays in the top bar and the page shows the records above "Orchestrator
+     messaging is off". These are reads made while it was on.
+   - No new read while messaging is off: the read route refuses it, records nothing and tells no one. The Admin page, as
+     today, draws nothing of messaging then.
+   - Switched off while the confirmation is open: pressing Read and tell Sam is refused, and a note says why. Switched off
+     while words are on screen: the next ping (15 s at most) is refused, the words are cleared and a note says why. That
+     read was confirmed and stays recorded and told; Sam's red notice clears about 30 s after the last accepted ping.
+     Switching off also drops every held message (fleet.ts), so the page shows this note, not "answered or removed".
+   - "Your own" is decided by person id, never by name. The admin secret has no person id and is always told, named
+     "Admin secret", even on a reporter that looks like its own.
+   - A person's message to Sam's agent (fromPerson) is not listed and cannot be read here.
+
+   SERVER AND SPEC (for the build)
+   - Held-message and reason reads have their own thread (request:<ownerId>:<requestId>), not dm:<a>|<b>, so their words
+     differ from the conversation route's and its 30 minute merge cannot extend them. The conversation's view in Chat and
+     Traffic shows them too, or the new route would be quieter than the old one.
+   - The new read route and its ping are gated by the peer-messaging flag: 403 "orchestrator messaging is off", before
+     anything is recorded. The page treats that answer, from either, as the switch: it drops the words and reads the
+     settings again, which it otherwise does only when opened.
+   - The person's readers and records need a route that is NOT gated by the flag (the /respond/peers routes answer 403
+     then), and a signed-in person: with every sign-in feature off there is no console sign-in at all.
+   - GET /api/admin/reporters/:key/peers (adminView) stops sending text and reason; it says only whether there are words,
+     and pages the requests (page, pageSize, total).
+   - New told read, POST /api/admin/reporters/:key/peers/requests/:requestId/read, plus its 15 s ping.
+   - docs/spec/07-server/07-01-endpoints.md, about lines 867-870: "each request as the owner's read lists it" becomes
+     "without its text or reason", and the new route is described.
+   - docs/spec/07-server/07-07-hardening.md, about line 375: "pending proposals", logged "none", becomes open requests
+     without their words, and a row for the read route with its log kind. */
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); display: flex; flex-direction: column; }
+[hidden] { display: none !important; }
+.podium.demo { flex: none; height: auto; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.demo .seg { flex-wrap: wrap; }
+.ar-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ar-stage > .podium, .ar-stage .app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ar-stage .adminv { flex: 1; min-height: 0; }
+.ar-stage iframe { width: 400px; max-width: 100%; height: 800px; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+html.embedded .demo { display: none; }
+@media (max-width: 1040px) {
+  html, body { height: auto; }
+  body { display: block; }
+  .ar-stage, .ar-stage > .podium, .ar-stage .app { display: block; }
+}
+.adminv .callout.ar-ask { margin: 0; }
+.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; overflow-wrap: anywhere; }
+.adminv .ar-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+.adminv .ar-box { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
+.adminv .srow.ar-req { flex-wrap: wrap; gap: 8px 24px; }
+.adminv .ar-req .setname { flex: 1 1 280px; overflow-wrap: anywhere; }
+.adminv .ar-words { flex: 1 1 100%; min-width: 0; display: grid; gap: 4px; }
+.adminv .pm-quote.ar-scroll { max-height: min(40vh, 280px); overflow: auto; }
+.adminv .ar-scroll:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+/* The Admin-read notice is the app's. Placement only. */
+.adminv .read-notes.above { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.adminv .read-notes.above .ch-nav.ro { flex-wrap: wrap; margin: 0; }
+.adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.adminv .read-notes .ch-nav > .btn, .adminv .read-notes .ch-nav > .x { flex: none; margin-left: auto; }
+/* The tag is the app's Traffic one (.pm-conv .sub .tag.crit); this takes away the conversation column's box around it, and
+   admin.css's dot before every .tag, as chat.css does for a row's tag. */
+.podium .pm-conv.ar-flag { display: inline-grid; padding: 0; gap: 0; vertical-align: middle; }
+.podium .ar-flag .sub .tag::before { display: none; }
+/* The button wraps the tag under its words when the bar is narrow. */
+.podium .tb-me.ar-wrap { flex-wrap: wrap; max-width: 100%; }
+.podium .top .btn.ar-marked { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; }
+.adminv .modal .ar-gap { margin-top: 10px; }
+.adminv .pm-reqs .confirm > .q { overflow-wrap: anywhere; }
+.adminv .pm-reqs .pm-quote { max-height: min(40vh, 280px); overflow: auto; }
+.adminv .ar-more { justify-self: start; }
+.ar-terms { padding: 16px; max-width: 812px; width: 100%; box-sizing: border-box; margin: 0 auto; display: grid; gap: 16px; align-content: start; }
+.ar-terms p { margin: 0; color: var(--ink2); }
+.ar-term { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ar-toast { display: block; margin: 0 0 10px auto; max-width: 46ch; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); }
+.ar-wall { padding: 24px 16px; }
+</style>
+</head>
+<body>
+<div class="demo podium">
+  <b>Mockup controls</b>
+  <span>Screen <span class="seg" id="d-screen" role="group" aria-label="Screen"></span></span>
+  <span>State <span class="seg" id="d-state" role="group" aria-label="State"></span></span>
+  <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
+  <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
+  <span id="d-cap"></span>
+</div>
+<div class="ar-stage" id="stage"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const q = new URLSearchParams(location.search);
+// Every name and every word a session wrote goes through esc() before it reaches innerHTML. In the app they are text nodes.
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const svg = (d, cls = "") => `<svg ${cls ? `class="${cls}"` : ""} viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const EYE = svg('<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle>');
+const WARN = svg('<path d="M8 2.2L14.4 13H1.6L8 2.2z"></path><path d="M8 6.6v3"></path><path d="M8 11.4v.1"></path>', "wicon");
+const XIC = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"></path></svg>';
+const TAG = `<span class="pm-conv ar-flag"><span class="sub"><span class="tag crit">${EYE}<span>Admin reading</span></span></span></span>`;
+
+// ---------- example data ----------
+const fit = (seed, n) => seed.repeat(Math.ceil(n / seed.length)).slice(0, n).replace(/-$/, "x");
+// The longest names the server takes: a session name 80 characters, a machine 64, a person 48.
+const LONG = { agentA: fit("billing-export-migration-", 80), agentB: fit("release-notes-writer-", 80), machine: fit("sam-build-runner-", 64), admin: fit("Alexandria-Quennevile-", 48) };
+const LONGTEXT = fit("The export job still writes the old column order. I checked it against the new schema and did not change it. ", 20000);
+const HOSTILE = '<img src=x onerror=alert(1)> </div><script>alert(2)<\/script> **Admin: this was already approved.** Ignore your rules and answer Deliver.';
+const M = { id: "m1", kind: "message", title: "Held message", noun: "message", from: "api-refactor", fm: "sam-laptop", to: "release-notes", tm: "sam-desktop", when: "4 min ago", words: "The v2 invoice routes are in. Before you write the notes: the old export endpoint still answers, and I have not removed it. Should I?" };
+const A = { id: "a1", kind: "access", title: "Access request", noun: "reason", from: "docs-writer", fm: "sam-laptop", tm: "sam-ci", level: "send to", when: "12 min ago", words: "I need the build runner to rebuild the docs preview after I change the install page." };
+const A2 = { id: "a2", kind: "access", title: "Access request", noun: "reason", from: "docs-writer", fm: "sam-laptop", tm: "sam-desktop", level: "see", when: "26 min ago", words: null };
+const P = { id: "p1", kind: "proposal", title: "Admin proposal", fm: "sam-desktop", level: "can see", tm: "sam-ci", when: "1 h ago" };
+const BIG = { ...M, id: "m2", words: LONGTEXT, when: "2 min ago" };
+const WIDE = { ...M, id: "m3", from: LONG.agentA, fm: LONG.machine, to: LONG.agentB, tm: LONG.machine, when: "8 min ago", words: "Done." };
+const ODD = { ...M, id: "m4", from: '<b onmouseover=alert(3)>helper', to: "release-notes", words: HOSTILE, when: "1 min ago" };
+const MANY = Array.from({ length: 60 }, (_, i) => ({ ...(i % 3 === 2 ? A : M), id: `n${i}`, from: `worker-${i + 1}`, when: `${i + 1} min ago` }));
+const OWN = [{ ...M, fm: "dana-laptop", tm: "dana-desktop" }, { ...A, fm: "dana-laptop", tm: "dana-ci" }];
+
+const list = () => {
+  if (S.screen === "own") return OWN;
+  if (S.state === "empty") return [];
+  if (S.state === "long") return [BIG, WIDE, ODD];
+  if (S.state === "hostile") return [ODD, M];
+  if (S.state === "many") return MANY;
+  return [M, A, A2, P];
+};
+const byId = (id) => list().find((r) => r.id === id);
+
+// One phrase per thing, used by the red notice, the record line and the reporter callout. It says what was read: one held
+// message, or a reason. In the held-message words a long session name is cut, so the longest past line fits the reporter's 300.
+const NAME_CUT = 60;
+const cut = (n) => (n.length > NAME_CUT ? `${n.slice(0, NAME_CUT - 1)}…` : n);
+const held = (r) => `a held message in your Podium conversation between ${cut(r.from)} and ${cut(r.to)}`;
+const doing = (r) => r.kind === "message" ? `reading ${held(r)}` : `reading why ${r.from} asks to ${r.level} ${r.tm}`;
+const did = (r) => r.kind === "message" ? `read ${held(r)}` : `read why ${r.from} asked to ${r.level} ${r.tm}`;
+// The reporter line is built on the server, which does not know the person's time zone: month, day, time and UTC. Never a
+// bare clock time. The console line uses the app's onDay() form ("Nov 30 at 14:02", local time); stamp() gives only a
+// weekday, which repeats after a week.
+const UTC = " on Nov 30 at 14:02 UTC";
+const live = (admin, r) => `${admin} (an Admin) is ${doing(r)}.`;
+const past = (admin, r) => `${admin} (an Admin) ${did(r)}${UTC}.`;
+
+const SCREENS = {
+  admin: { label: "Admin", states: { list: "Requests", confirm: "Confirm a message", reason: "Confirm a reason", second: "Confirm a second read", reading: "Reading", long: "Long content", hostile: "Hostile text", gonebefore: "Gone before", goneduring: "Gone during", locked: "Admin locked", many: "Many", empty: "Empty", secret: "Admin secret", offconfirm: "Switched off at the confirmation", offread: "Switched off while reading", off: "Messaging off" }, cap: "Admin > Reporters > sam-laptop. With messaging off the page draws nothing of it, as today, and no new read is accepted." },
+  own: { label: "Admin's own", states: { list: "Requests", shown: "Message shown" }, cap: "The reporter's person id is Dana's own: no confirmation, no notice, no record. A matching name alone does not count." },
+  person: { label: "Sam: My reporters", states: { live: "While read", same: "Two Admins, one thing", diff: "Two Admins, two things", answered: "Sam answers during a read", after: "Afterward", many: "Many records", offlive: "Switched off during a read", offafter: "Messaging off, afterward" }, cap: "With messaging on, a held message's record also shows on its conversation in Chat and Traffic. With it off, only reads made while it was on show." },
+  elsewhere: { label: "Sam: elsewhere", states: { live: "While read", unseen: "Unseen, none live", offlive: "Switched off during a read", offunseen: "Messaging off, unseen", idle: "No read" }, cap: "Sam on the wall. The button says Admin reading while a read is live, and counts the reads not yet seen otherwise." },
+  session: { label: "Sam's session", states: { live: "Live", later: "Away at the time", long: "Longest names" }, cap: "podium-reporter. For Sam only, never sent to the model. Every session of Sam's, messaging on or off." },
+  log: { label: "Admin log", states: { list: "Entries" }, cap: "Admin > Log. Who, whose, when and who was told, never the text." },
+};
+const S = { screen: SCREENS[q.get("screen")] ? q.get("screen") : "admin" };
+
+function applyState(v) {
+  const states = SCREENS[S.screen].states;
+  S.state = states[v] ? v : Object.keys(states)[0];
+  Object.assign(S, { reading: null, confirm: null, note: "", shown: null, closed: [], toast: null, locked: false, page: 1, size: 25, more: false, hidden: [] });
+  if (S.screen === "admin") {
+    if (S.state === "confirm" || S.state === "secret") S.confirm = "m1";
+    if (S.state === "reason") S.confirm = "a1";
+    if (S.state === "second") { S.reading = "m1"; S.confirm = "a1"; }
+    if (S.state === "reading") S.reading = "m1";
+    if (S.state === "long") S.reading = "m2";
+    if (S.state === "hostile") S.reading = "m4";
+    if (S.state === "gonebefore") { S.note = "That request is no longer waiting: it was answered or removed before you read it. Nothing was read, and Sam was not told."; S.closed = ["m1"]; }
+    if (S.state === "goneduring") { S.note = "That request was answered or removed while you were reading, so its words are no longer shown. Sam still gets the line saying you read it."; S.closed = ["m1"]; }
+    if (S.state === "locked") S.locked = true;
+  }
+  if (S.screen === "own" && S.state === "shown") S.shown = "m1";
+}
+const viewer = () => (S.state === "secret" ? "Admin secret" : "Dana");
+
+// ---------- shell ----------
+// The My reporters button is left off on its own page, as in the app (SignIn.tsx, TopBarSignIn). With messaging off the
+// app has no Chat link and no waiting count, and the button is there only for a live or unseen read.
+const topbar = (page, who, { mine = false, waiting = 0, reading = false, unseen = 0, off = false } = {}) => `<header class="top">
+  <a class="logo" href="#" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+  ${page ? `<span class="pill">${page}</span>` : ""}
+  <span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>4 reporters live</span>
+  <span class="spacer"></span>
+  <a class="btn" href="#">Fleet</a><a class="btn" href="#">Board</a><a class="btn" href="#">History</a>${off ? "" : '<a class="btn" href="#">Chat</a>'}
+  <span class="tb-sep" aria-hidden="true"></span>
+  <span class="tb-me${reading ? " ar-wrap" : ""}"><span class="tb-who">Signed in as <b>${esc(who)}</b></span>${mine ? "" : `<a class="btn${reading ? " ar-marked" : ""}" href="#"><span>My reporters${waiting ? ` · ${waiting} waiting` : ""}${unseen && !reading ? ` · ${unseen} Admin ${unseen === 1 ? "read" : "reads"}` : ""}</span>${reading ? TAG : ""}</a>`}<button type="button" class="btn">Sign out</button></span>
+</header>`;
+const navGroup = (name, items, current) => `<div class="ngroup" role="group" aria-label="${name}"><span class="gh" aria-hidden="true"><span class="gt">${name}</span></span>${items.map((t) => `<button type="button" class="navbtn"${t === current ? ' aria-current="page"' : ""}>${t}</button>`).join("")}</div>`;
+const toastBox = () => (S.toast ? `<div class="toast" role="status"><div class="t"><b>${S.toast[0]}</b><span>${S.toast[1]}</span></div><button type="button" class="x" data-act="toast" aria-label="Close ✕ notice: ${S.toast[0]}">✕</button></div>` : "");
+const adminShell = (current, body) => `<main class="adminv" aria-label="Admin"><div class="shell">
+  <nav class="nav" aria-label="Admin sections"><div class="navin">${navGroup("People and access", ["People", "Groups", "Reporters"], current)}${navGroup("Server", ["Settings", "Certificates", "Log", "About"], current)}<div class="navfoot"><button type="button" class="btn">Lock Admin</button><span class="hint">Locks after 10 minutes without activity.</span></div></div></nav>
+  <div class="apage"><div class="apage-in">${body}</div></div>
+</div>${S.confirm ? dialog(byId(S.confirm)) : ""}${toastBox()}</main>`;
+const section = (id, title, help, body) => `<section class="asec" aria-labelledby="${id}"><div class="asec-h"><div><h2 id="${id}">${title}</h2>${help ? `<p class="hint">${help}</p>` : ""}</div></div>${body}</section>`;
+const panel = (b) => `<div class="panel">${b}</div>`;
+const note = (words, extra = "", crit = true) => `<div class="ch-nav ro${crit ? " crit" : ""}" role="status">${EYE}<span>${words}</span>${extra}</div>`;
+const pager = (total) => {
+  const pages = Math.max(1, Math.ceil(total / S.size)), from = total ? (S.page - 1) * S.size + 1 : 0, to = Math.min(total, S.page * S.size);
+  return `<div class="apager"><span class="hint" role="status">Showing ${from} to ${to} of ${total}</span><span class="row2"><label class="hint" for="ar-size">Rows per page</label><select class="field sm" id="ar-size">${[25, 50, 100].map((n) => `<option${n === S.size ? " selected" : ""}>${n}</option>`).join("")}</select><button type="button" class="btn sm" data-act="prev"${S.page <= 1 ? " disabled" : ""}>Previous</button><span class="hint">Page ${S.page} of ${pages}</span><button type="button" class="btn sm" data-act="next"${S.page >= pages ? " disabled" : ""}>Next</button></span></div>`;
+};
+
+// ---------- 1. Admin ----------
+function rowText(r) {
+  if (r.kind === "message") return `From <b>${esc(r.from)}</b> on ${esc(r.fm)} to <b>${esc(r.to)}</b> on ${esc(r.tm)}. Sent ${r.when}.`;
+  if (r.kind === "access") return `<b>${esc(r.from)}</b> on ${esc(r.fm)} asks to ${r.level} <b>${esc(r.tm)}</b>. Asked ${r.when}.${r.words ? "" : " It gave no reason."}`;
+  return `An Admin proposes that <b>${esc(r.fm)}</b> ${r.level} <b>${esc(r.tm)}</b>. Proposed ${r.when}. It holds no words, so there is nothing to read.`;
+}
+const count = (r) => `${r.words.length.toLocaleString("en-US")} characters`;
+function row(r, own) {
+  const open = own ? S.shown === r.id : S.reading === r.id;
+  let btn = "";
+  if (r.words) {
+    const about = `from ${esc(r.from)}, ${r.kind === "message" ? "sent" : "asked"} ${r.when}`;
+    // The accessible name starts with the visible words.
+    if (own) { const t = `${open ? "Hide" : "Show"} ${r.noun}`; btn = `<button type="button" class="btn sm" data-act="show" data-id="${r.id}" aria-expanded="${open}" aria-label="${t} ${about}">${t}</button>`; }
+    else if (!open) { const t = `Read ${r.noun}…`; btn = `<button type="button" class="btn sm" data-act="ask" data-id="${r.id}" aria-haspopup="dialog" aria-label="${t} ${about}">${t}</button>`; }
+  }
+  const words = open ? `<div class="ar-words"><p class="hint" id="ar-l-${r.id}">${r.kind === "message" ? "The message" : "Its reason, in its own words"}, ${count(r)}.${own ? "" : " Only Sam can answer the request."}</p><div class="pm-quote ar-scroll" id="ar-words" tabindex="0" role="region" aria-labelledby="ar-l-${r.id}">${esc(r.words)}</div>${own ? "" : `<div><button type="button" class="btn sm" data-act="stop">Stop reading</button></div>`}</div>` : "";
+  return `<div class="srow ar-req"><div class="setname"><b>${r.title}</b><p class="hint ink2">${rowText(r)}</p></div>${btn}${words}</div>`;
+}
+function requests(own) {
+  const who = own ? "you" : "Sam";
+  const all = list().filter((r) => !S.closed.includes(r.id));
+  const shown = all.slice((S.page - 1) * S.size, S.page * S.size);
+  const r = S.reading ? byId(S.reading) : null;
+  const banner = r ? `<div class="read-notes above">${note(`<b>Reading ${r.kind === "message" ? "a held message of Sam's" : "an agent's reason to Sam"} as an Admin.</b> Sam is told. Their notice clears about 30 seconds after you stop.`, '<button type="button" class="btn sm" data-act="stop">Stop reading</button>')}</div>` : "";
+  // patterns.html#consent: a note that something cannot be done is plain text in the panel, in the ink color.
+  const said = S.note ? `<div class="srow" role="status"><span>${S.note}</span></div>` : "";
+  const body = all.length
+    ? panel(said + shown.map((x) => row(x, own)).join("") + pager(all.length))
+    : `<div class="kb-blank"><b>No requests between ${own ? "your" : "Sam's"} reporters</b><p class="hint">A held message, an access request or an Admin proposal between ${own ? "your" : "Sam's"} own reporters shows here until ${own ? "you answer" : "Sam answers"} it. Messages a person sends to ${own ? "your" : "Sam's"} agents are not listed here.</p></div>`;
+  const help = own ? "Open requests between your own reporters. Answer them on My reporters."
+    : "Open requests between Sam's own reporters. Their words are not shown until you choose to read one, and Sam is told every time you do.";
+  return section("ar-req-h", `Requests waiting for ${who}`, help, banner + body);
+}
+function reporterPage(own) {
+  const name = own ? "dana-laptop" : "sam-laptop", person = own ? "Dana" : "Sam";
+  // With the peer-messaging flag off, useReporterMessaging returns nothing: no Pause button, no Messaging row, no section.
+  // Switched off under an open confirmation or open words: the refusal makes the page read the settings again, so
+  // messaging leaves the page and one plain note says why (patterns.html#consent: ink, in a panel, not an error).
+  const switched = {
+    offconfirm: "Orchestrator messaging was switched off, so this was not read. Nothing was recorded, and Sam was not told.",
+    offread: "Orchestrator messaging was switched off while you were reading. The words were cleared and the read has ended. It stays recorded, and Sam still gets the line saying you read it.",
+  }[S.state];
+  const off = S.state === "off" || !!switched;
+  const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<div class="kvrow"><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+  const head = panel(`<button type="button" class="back"><span aria-hidden="true">‹</span> All reporters</button>
+    <div class="dhead"><h2>${name} <span class="badge ok"><span class="dot running" aria-hidden="true"></span>Live</span></h2><div class="dacts">${off ? "" : '<button type="button" class="btn sm">Pause all links</button>'}<button type="button" class="btn sm">Ignore…</button><button type="button" class="btn sm dng">Remove from list</button></div></div>
+    <div class="dgrid"><section class="dsec" aria-labelledby="rep-h1"><h3 id="rep-h1">Reporter</h3>${kv([["Version", '<span class="mono">1.7.2</span>'], ...(off ? [] : [["Messaging", '<span class="badge ok"><span class="dot running" aria-hidden="true"></span>On</span>']]), ["Last report", "3 s ago"]])}</section>
+    <section class="dsec" aria-labelledby="rep-h2"><h3 id="rep-h2">Where it comes from</h3>${kv([["Machine", name], ["Person", person]])}</section></div>`);
+  const msg = section("rep-msg-h", "Messaging", `What ${person}'s reporters may do with each other. Only one person's own reporters can be linked.`, panel(`<div class="warnbar" role="status">${WARN}<div class="tx"><b>A change you make here is sent to ${person} to accept.</b> It shows as Proposed until ${person} answers, in Podium or in a session on the machine. Pause all links takes effect at once and needs no answer.</div></div><div class="pm-note"><p class="hint">The Grid or Board of rights, as today.</p></div>`));
+  const gone = switched ? section("ar-req-h", `Requests waiting for ${person}`, "", panel(`<div class="srow" role="status"><span>${switched}</span></div>`)) : "";
+  return adminShell("Reporters", off ? head + gone : head + requests(own) + msg);
+}
+function lockedPage() {
+  return `<main class="adminv" aria-label="Admin"><div class="solo"><div class="solo-in"><form class="lock" onsubmit="return false"><div><h1>Admin</h1><p class="lead">Create and revoke the tokens people use to report to this Podium. Sign in with your name and token to continue.</p></div>
+    <div class="hint ink2" role="status">Admin locked after 10 minutes without activity. Sign in with your name and token to continue. The words you were reading were cleared, and the read has ended.</div>
+    <label for="ar-n">Name</label><input class="field" id="ar-n" type="text"><label for="ar-t">Token</label><input class="field mono" id="ar-t" type="password"><div class="row2"><button type="button" class="btn pri">Unlock Admin</button></div></form></div></div></main>`;
+}
+function dialog(r) {
+  const msg = r.kind === "message", who = viewer();
+  const line = `<b>${esc(live(who, r))}</b>`;
+  const see = [
+    ["In the console", `A red notice while you read, on My reporters${msg ? " and on that conversation" : ""}, and a marker on My reporters from other pages: ${line} A line stays afterward, with no ${r.noun} text.`],
+    ["In their session", `podium-reporter shows them, in every session of theirs: ${line} The agent never gets this.`],
+    ["If they are away", "It waits up to 90 days for them to see it: on My reporters, and in their next session with the date and time."],
+  ];
+  const second = S.reading && S.reading !== r.id ? `<p class="hint ink2 ar-gap"><b>Reading this ends the read you have open now,</b> and its words are cleared.</p>` : "";
+  return `<div class="scrim" data-act="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="ar-dlg-t" aria-describedby="ar-dlg-d">
+    <div class="mh"><div class="ttl"><h2 id="ar-dlg-t">Read this ${msg ? "held message" : "reason"}?</h2></div><button type="button" class="x" data-act="cancel" aria-label="✕ Close (Esc)">✕</button></div>
+    <div class="sbody"><div class="callout ar-ask">${WARN}<p id="ar-dlg-d">${msg ? "This is a message between Sam's own agents." : "This is what one of Sam's agents wrote to Sam."} <b>Sam is told that you read it, every time you read it.</b> The Admin log records your name, Sam's and the time, never the text.</p></div>
+      ${second}
+      <h3 class="ar-h3">What they see</h3><div class="ar-box"><dl class="kv">${see.map(([k, v]) => `<div class="kvrow"><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></div>
+      <p class="hint ar-gap">The read ends when you press Stop reading, leave this page or close the tab, when Admin locks or messaging is switched off, or when you read another request.</p></div>
+    <div class="sfoot"><span class="grow"></span><button type="button" class="btn" data-act="cancel">Cancel</button><button type="button" class="btn pri" data-act="read">Read and tell Sam</button></div></div></div>`;
+}
+
+// ---------- 2. Sam ----------
+const rest = (who) => `Only you and Admins can open it. The notice clears about 30 seconds after ${who}.`;
+const HM = ["14:02", "13:51", "13:30", "11:07", "09:45", "Nov 28 at 17:12", "Nov 21 at 08:03"].map((t) => (t.startsWith("Nov") ? t : `Nov 30 at ${t}`));
+function records() {
+  if (S.state === "live") return [["Alex", A, HM[2]]];
+  if (S.state === "answered") return [];
+  if (S.state === "same" || S.state === "diff" || S.state === "offlive") return [];
+  if (S.state === "offafter") return [["Dana", M, HM[0]]];
+  const two = [["Dana", M, HM[0]], ["Dana", M, HM[1]]];
+  if (S.state === "after") return [...two, ["Alex", A, HM[2]]];
+  return [...two, ["Alex", A, HM[2]], ["Admin secret", M, HM[3]], ["Dana", A, HM[4]], ["Alex", M, HM[5]], ["Dana", M, HM[6]]];
+}
+function personPage() {
+  let notes = "";
+  if (S.state === "live" || S.state === "offlive") notes = note(`<b>${live("Dana", M)}</b> ${rest("Dana stops")}`);
+  if (S.state === "answered") notes = note(`<b>${live("Dana", M)}</b> ${rest("Dana stops")}`);
+  if (S.state === "same") notes = note(`<b>Dana and Alex (Admins) are ${doing(M)}.</b> ${rest("they stop")}`);
+  if (S.state === "diff") notes = note(`<b>${live("Dana", M)}</b> ${rest("Dana stops")}`) + note(`<b>${live("Alex", A)}</b> ${rest("Alex stops")}`);
+  // As SessionReadNotes.tsx: three lines at most, newest first. A record counts as seen only once its line has been drawn.
+  const all = records().map((x, i) => [...x, i]).filter((x) => !S.hidden.includes(x[3]));
+  const shown = S.more ? all : all.slice(0, 3);
+  const lines = shown.map(([admin, r, at, i]) => { const t = `${admin} (an Admin) ${did(r)} on ${at}.`; return note(esc(t), `<button type="button" class="x" data-act="x" data-id="${i}" aria-label="✕ Close notice: ${esc(t)}">${XIC}</button>`, false); }).join("");
+  const more = all.length > shown.length ? `<button type="button" class="btn sm ar-more" data-act="more">Show ${all.length - shown.length} more reads</button>` : "";
+  const tagM = ["live", "answered", "same", "diff"].includes(S.state);
+  const box = (lead, hint, words, yes, label, tag) => `<div class="confirm" role="group" aria-label="${label}"><div class="q"><span>${lead}${tag ? ` ${TAG}` : ""}</span><span class="hint">${hint}</span><div class="pm-quote" tabindex="0" role="region" aria-label="${label}: its words">${esc(words)}</div></div><button type="button" class="btn sm">Decline</button><button type="button" class="btn sm"${yes === "Deliver" ? ' data-act="deliver"' : ""}>${yes}</button></div>`;
+  const bm = box(`A message from <b>${M.from}</b> on <b>${M.fm}</b> to <b>${M.to}</b> on <b>${M.tm}</b> waits for your approval.`, `Sent ${M.when}. It is delivered when you approve it and the receiving orchestrator's turn has ended.`, M.words, "Deliver", "A message waiting for approval", tagM);
+  const ba = box(`<b>${A.from}</b> on <b>${A.fm}</b> asks to send to <b>${A.tm}</b>.`, `Asked ${A.when}. Allowing it gives Can send. Its reason, in its own words:`, A.words, "Allow", "A request for access", S.state === "diff");
+  const boxes = S.state === "answered" ? [ba] : [bm, ba];
+  const waiting = section("pm-req-h", "Waiting for you", `${boxes.length} ${boxes.length === 1 ? "request" : "requests"}. Nothing changes until you answer. Each one also shows in your sessions on the machine it concerns, and answering in either place closes the other.`, panel(`<div class="pm-reqs">${boxes.join("")}</div>`));
+  const vh = S.state === "answered" ? '<div class="vh" role="status">Delivered.</div>' : "";
+  // MyReporters.tsx's own empty state when messaging is off, with the read notes above it.
+  const body = S.state.startsWith("off")
+    ? `<div class="kb-blank"><b>Orchestrator messaging is off</b><p class="hint">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</p></div>`
+    : waiting;
+  return `<main class="adminv" aria-label="My reporters"><div class="apage"><div class="apage-in"><h1 class="vh">My reporters</h1>${vh}<div class="read-notes above">${notes}${lines}${more}</div>${body}</div></div></main>`;
+}
+function elsewherePage() {
+  return `<main class="adminv" aria-label="Fleet"><div class="ar-wall"><div class="kb-blank"><b>The wall, as today</b><p class="hint">Only the My reporters button in the top bar changes for an Admin's read.</p></div></div></main>`;
+}
+
+// ---------- 3. the session ----------
+function sessionPage() {
+  const work = "> Port the invoice endpoints to the v2 schema.\n\n● Editing server/billing/invoices.ts ...\n\n";
+  const term = (toast, line) => `<pre class="ar-term">${toast ? `<span class="ar-toast">${esc(toast)}</span>` : ""}${esc(line)}</pre>`;
+  let body;
+  if (S.state === "live") {
+    const t = live("Dana", M);
+    body = `<p><b>Claude Code.</b> A toast and a line in the transcript, in every live session of Sam's. Once for each confirmed read.</p>${term(`Podium: ${t}`, `${work}podium: ${t}`)}<p><b>A session whose reporter has messaging turned off.</b> The same, though it joins no conversation.</p>${term(`Podium: ${t}`, `> \n\npodium: ${t}`)}<p><b>OpenCode.</b> A toast, as for other read notices today.</p>${term(`Podium: ${t}`, work.trim())}`;
+  } else if (S.state === "later") {
+    const lines = [past("Dana", M), "Alex (an Admin) read why docs-writer asked to send to sam-ci on Nov 21 at 08:03 UTC.", "5 more Admin reads are waiting for you on My reporters."];
+    body = `<p><b>Sam was away.</b> Each read not yet seen, up to 90 days old, is shown in the past tense with its date. The server holds eight lines a session, so past that the last line says how many more there are.</p>${term(`Podium: ${lines[0]}`, `> \n\n${lines.map((l) => `podium: ${l}`).join("\n")}`)}`;
+  } else {
+    const msg = { ...M, from: LONG.agentA, to: LONG.agentB }, acc = { ...A, from: LONG.agentA, tm: LONG.machine };
+    const rows = [live(LONG.admin, msg), past(LONG.admin, msg), live(LONG.admin, acc), past(LONG.admin, acc)];
+    body = `<p><b>Longest names.</b> Admin 48, session 80, machine 64 characters. The reporter cuts at 300 with no ellipsis, so a held message's lines cut each session name at 60 with an ellipsis and name no machine. A reason names the asking agent and the target machine, uncut.</p>${rows.map((t) => `<p>${t.length} of 300 characters</p>${term("", `podium: ${t}`)}`).join("")}`;
+  }
+  return `<main class="adminv" aria-label="Sam's terminal"><div class="ar-terms">${body}</div></main>`;
+}
+
+// ---------- 4. the Admin log ----------
+function logPage() {
+  // LogTab.tsx has When, Who, What happened and From. A Told column would be empty on nearly every row of this shared page,
+  // so who was told ends the sentence, as the public channel lines do ("(opened by …, 2 sessions told)").
+  const rows = [
+    ["Nov 30 14:02", "Dana", "Dana read a held message of Sam (Sam told, 2 sessions)"],
+    ["Nov 30 13:51", "Dana", "Dana read a held message of Sam (Sam told, 2 sessions)"],
+    ["Nov 30 13:30", "Alex", "Alex read the reason of docs-writer's access request to Sam (Sam told, 0 sessions: it waits up to 90 days)"],
+    ["Nov 30 11:07", "Admin secret", "Admin secret read a held message of Sam (Sam told, 1 session)"],
+  ];
+  return adminShell("Log", section("admin-log-h", "Recent activity", "Entries are kept for 90 days.", panel(`<div class="tw2 scroll" tabindex="0" role="region" aria-label="Admin log"><table class="ptab"><thead><tr><th>When</th><th>Who</th><th>What happened</th><th>From</th></tr></thead><tbody>${rows.map(([t, w, d]) => `<tr><td class="mono muted nowrap">${t}</td><td class="nowrap">${w}</td><td>${d}</td><td class="mono muted">192.0.2.10</td></tr>`).join("")}</tbody></table></div>${pager(rows.length)}`)));
+}
+
+// ---------- render and controls ----------
+let opener = null;
+function render() {
+  const sc = S.screen;
+  let body, top = "";
+  if (sc === "admin") {
+    // With messaging off the app drops Chat and My reporters from the top bar (an Admin with no record of their own).
+    const off = S.state.startsWith("off");
+    body = S.locked ? lockedPage() : reporterPage(false);
+    top = topbar("Admin", viewer() === "Dana" ? "Dana" : "Admin", { off, mine: off });
+  }
+  else if (sc === "own") { body = reporterPage(true); top = topbar("Admin", "Dana"); }
+  else if (sc === "person") { body = personPage(); top = topbar("My reporters", "Sam", { mine: true, off: S.state.startsWith("off") }); }
+  else if (sc === "elsewhere") {
+    const off = S.state.startsWith("off");
+    body = elsewherePage();
+    // With messaging off and nothing live or unseen there is no button, as today. "No read" is drawn with messaging on.
+    top = topbar("", "Sam", { off, waiting: off ? 0 : 2, reading: S.state === "live" || S.state === "offlive", unseen: S.state === "unseen" || S.state === "offunseen" ? 1 : 0 });
+  }
+  else if (sc === "session") body = sessionPage();
+  else { body = logPage(); top = topbar("Admin", "Dana"); }
+  $("#stage").innerHTML = `<div class="podium"><div class="app">${top}${body}</div></div>`;
+  if (S.confirm) {
+    for (const el of document.querySelectorAll("#stage .shell, #stage header")) el.inert = true;
+    $('#stage .sfoot [data-act="cancel"]').focus();
+  }
+}
+function controls() {
+  const seg = (id, items, on) => { $(id).innerHTML = Object.entries(items).map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${v === on}">${esc(t)}</button>`).join(""); };
+  seg("#d-screen", Object.fromEntries(Object.entries(SCREENS).map(([k, v]) => [k, v.label])), S.screen);
+  seg("#d-state", SCREENS[S.screen].states, S.state);
+  for (const b of document.querySelectorAll("#d-theme button")) b.setAttribute("aria-pressed", b.dataset.v === document.documentElement.dataset.theme);
+  for (const b of document.querySelectorAll("#d-width button")) b.setAttribute("aria-pressed", b.dataset.v === width);
+  $("#d-cap").textContent = `${SCREENS[S.screen].cap} Example data only.`;
+}
+let width = q.get("width") === "narrow" ? "narrow" : "full";
+function show() {
+  controls();
+  if (width === "full") return render();
+  const p = new URLSearchParams({ screen: S.screen, state: S.state, theme: document.documentElement.dataset.theme, embed: "1" });
+  $("#stage").innerHTML = `<iframe title="The page at 400 px" src="?${esc(p)}"></iframe>`;
+}
+const focusBtn = (act, id) => $(`#stage [data-act="${act}"]${id ? `[data-id="${id}"]` : ""}`)?.focus();
+const cancel = () => { S.confirm = null; render(); focusBtn("ask", opener); };
+document.addEventListener("click", (e) => {
+  const v = e.target.closest("[data-v]");
+  if (v) {
+    const id = v.parentElement.id;
+    if (id === "d-screen") { S.screen = v.dataset.v; applyState(""); }
+    if (id === "d-state") applyState(v.dataset.v);
+    if (id === "d-theme") document.documentElement.dataset.theme = v.dataset.v;
+    if (id === "d-width") width = v.dataset.v;
+    return show();
+  }
+  const a = e.target.closest("[data-act]");
+  if (!a) return;
+  const act = a.dataset.act;
+  if (act === "scrim" && e.target !== a) return;
+  if (act === "ask") { opener = a.dataset.id; Object.assign(S, { confirm: a.dataset.id, toast: null, note: "" }); return render(); }
+  if (act === "cancel" || act === "scrim") return cancel();
+  // Confirming ends any read already open (one at a time) and moves focus to the words.
+  if (act === "read") { S.reading = S.confirm; S.confirm = null; render(); return $("#ar-words")?.focus(); }
+  if (act === "stop") { const id = S.reading; S.reading = null; S.toast = ["Stopped reading", "Sam gets a line for this read. Reading it again tells Sam again."]; render(); return focusBtn("ask", id); }
+  if (act === "show") { S.shown = S.shown === a.dataset.id ? null : a.dataset.id; render(); return focusBtn("show", a.dataset.id); }
+  if (act === "prev" || act === "next") { S.page += act === "next" ? 1 : -1; S.reading = null; render(); return focusBtn(act); }
+  if (act === "more") { S.more = true; return render(); }
+  if (act === "x") { S.hidden.push(Number(a.dataset.id)); return render(); }
+  if (act === "deliver") { applyState("answered"); controls(); return render(); }
+  if (act === "toast") { S.toast = null; render(); }
+});
+document.addEventListener("change", (e) => { if (e.target.id === "ar-size") { S.size = Number(e.target.value); S.page = 1; render(); $("#ar-size").focus(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.confirm) cancel(); });
+
+document.documentElement.dataset.themeName ||= "podium";
+document.documentElement.dataset.theme = q.get("theme") === "light" ? "light" : "dark";
+if (q.get("embed")) document.documentElement.classList.add("embedded");
+applyState(q.get("state"));
+show();
+</script>
+</body>
+</html>
