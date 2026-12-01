@@ -60,6 +60,7 @@ import { ActivityOutputFlag } from "./components/BashRow";
 import { BackgroundOutputFlag } from "./components/BackgroundList";
 import type { SessionView } from "./types";
 import { useStoppedFeatures } from "./stoppedFeatures";
+import { labelOf } from "./versionLabel";
 
 // The replay page is a separate script, fetched the first time a recording is opened (#754): most viewers never open one.
 const ReplayPage = lazy(() => import("./components/ReplayPage").then((m) => ({ default: m.ReplayPage })));
@@ -568,6 +569,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
             onRemove={onRemove}
             version={state.server?.version ?? null}
             build={state.server?.build ?? null}
+            nightly={state.server?.nightly ?? null}
             collapsed={panes.collapsed.left}
             people={railPeople}
           />
@@ -643,7 +645,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
                     onCloseNotice={onCloseNotice}
                     concluded={concluded.items}
                     update={state.wall.update}
-                    runningVersion={state.server?.version ?? null}
+                    runningVersion={state.server ? labelOf({ version: state.server.version, build: state.server.build, nightly: state.server.nightly }) : null}
                     people={wallPeople}
                   />
                 )}

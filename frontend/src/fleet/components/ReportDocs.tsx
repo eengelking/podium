@@ -7,6 +7,7 @@ import { reporterBelow } from "../logic";
 import type { AgentView, SessionView } from "../types";
 import { Markdown } from "./Markdown";
 import { Modal } from "./Modal";
+import { reporterVersionLabel } from "../versionLabel";
 
 // The agent panel's Report group: two buttons that open the task prompt and the final answer in a
 // modal, rendered as markdown (issue #97, mockup/podium-prompt-modal.html). The full text is fetched
@@ -160,7 +161,7 @@ function DocModal(props: { kind: Kind; s: SessionView; a: AgentView; load: Load;
     note = "Showing the first 400 characters.";
     if (s.reporter === "mod") {
       note += reporterBelow(s, FULL_TEXT_REPORTER_MINOR)
-        ? ` The full text needs podium-reporter 0.10.0 or later. This session reports ${s.reporterVersion}. Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins in that session.`
+        ? ` The full text needs podium-reporter 0.10.0 or later. This session reports ${reporterVersionLabel(s)}. Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins in that session.`
         : " To see the full text, turn on the fullPrompts option (Send full prompts and answers) of podium-reporter.";
     }
   }

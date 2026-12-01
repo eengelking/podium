@@ -400,12 +400,13 @@ export function fakeCerts(over: Partial<CertsView> = {}): CertsView {
 const fakeConfig = (name: string) => ({ filename: `reporter-config-${name.toLowerCase()}-1760000000.pem`, content: "# podium-reporter-config v1\n", expires: "2027-01-19T00:00:00.000Z", fingerprint: "AA:BB" });
 
 /** A small in-memory stand-in for /api/admin. */
-export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?: boolean; respondAdmin?: boolean; build?: string | null } = {}) {
+export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?: boolean; respondAdmin?: boolean; build?: string | null; nightly?: string | null } = {}) {
   const state = {
     enabled: opts.enabled ?? true,
     unlocked: opts.unlocked ?? false,
     respondAdmin: opts.respondAdmin ?? false,
     build: opts.build ?? null,
+    nightly: opts.nightly ?? null,
     unlockBodies: [] as unknown[],
     people: Array.from({ length: opts.people ?? 0 }, (_, i): P => ({ id: i + 1, name: `person-${String(i).padStart(3, "0")}`, groupIds: [], revokedAt: null })),
     groups: [] as FakeGroup[],
@@ -421,7 +422,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     aboutFails: false,
     /** What GET /about answers (#862). */
     about: {
-      server: { version: "1.1.0", build: null as string | null, runtime: "standalone", startedAt: 1_000_000, system: "darwin arm64" },
+      server: { version: "1.1.0", build: null as string | null, nightly: null as string | null, runtime: "standalone", startedAt: 1_000_000, system: "darwin arm64" },
       stack: { node: "24.11.0", express: "5.3.0" },
       database: { engine: "SQLite", version: "3.50.4", schemaVersion: 52, sizeBytes: 432_013_312 as number | null },
       reporters: [
@@ -526,7 +527,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     const method = init?.method ?? "GET";
     const path = url.pathname.replace(/^.*\/api\/admin/, "");
     state.calls.push(`${method} ${path}${url.search}`);
-    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, version: "1.1.0", build: state.build });
+    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, version: "1.1.0", build: state.build, nightly: state.nightly });
     if (path === "/unlock/from-respond") {
       if (!state.respondAdmin) return json(401, { ok: false, error: "not signed in as an Administrator" });
       state.unlocked = true;

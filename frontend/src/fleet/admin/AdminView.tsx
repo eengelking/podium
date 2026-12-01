@@ -123,6 +123,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const [notice, setNotice] = useState("");
   const [version, setVersion] = useState<string | null>(null);
   const [build, setBuild] = useState<string | null>(null);
+  const [nightly, setNightly] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>(() => tabForHash(window.location.hash) ?? "people");
   const [created, setCreated] = useState<Created | null>(null);
   const [counts, setCounts] = useState<Partial<Record<TabId, number>>>({});
@@ -169,6 +170,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
         if (!live) return;
         setVersion(s.version ?? null);
         setBuild(s.build ?? null);
+        setNightly(s.nightly ?? null);
         if (s.enabled && !s.unlocked && (await openFromRespond())) return live && setStatus("open");
         if (live) setStatus(!s.enabled ? "disabled" : s.unlocked ? "open" : "locked");
       })
@@ -224,7 +226,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
           {status === "checking" && (
             <div className="solo">
               <div className="solo-in empty">Checking…</div>
-              <AdminFoot version={version} build={build} />
+              <AdminFoot version={version} build={build} nightly={nightly} />
             </div>
           )}
           {status === "disabled" && (
@@ -235,7 +237,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                   <p className="lead">This server is running without a token, so there is nothing to protect Admin with. Run podiumctl config unset PODIUM_TOKEN and podiumctl restart (the first start makes one), then reload.</p>
                 </div>
               </div>
-              <AdminFoot version={version} build={build} />
+              <AdminFoot version={version} build={build} nightly={nightly} />
             </div>
           )}
           {status === "locked" && (
@@ -243,7 +245,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
               <div className="solo-in">
                 <LockForm api={api} notice={notice} onUnlocked={() => (setNotice(""), (focusPage.current = true), setStatus("open"))} />
               </div>
-              <AdminFoot version={version} build={build} />
+              <AdminFoot version={version} build={build} nightly={nightly} />
             </div>
           )}
           {status === "open" && (
@@ -273,7 +275,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                     <span className="hint">Locks after 10 minutes without activity.</span>
                   </div>
                 </div>
-                <AdminFoot version={version} build={build} />
+                <AdminFoot version={version} build={build} nightly={nightly} />
               </nav>
               <div className="apage" ref={pageRef}>
                 <div className="apage-in">
@@ -299,7 +301,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                   {tab === "about" && <AboutTab api={api} onLocked={onLocked} />}
                   {tab === "log" && <LogTab api={api} {...paging.log} onPaging={onLogPaging} onCount={onCountLog} onLocked={onLocked} />}
                 </div>
-                <AdminFoot version={version} build={build} className="afoot-narrow" />
+                <AdminFoot version={version} build={build} nightly={nightly} className="afoot-narrow" />
               </div>
             </div>
           )}

@@ -80,7 +80,7 @@ export function SwitchRow(props: { id: string; name: string; tag?: string; descr
   );
 }
 
-/** The same footer as the fleet page's rail: the links, the Dev row, the version and the copyright. */
-export function AdminFoot({ version, build, className = "" }: { version: string | null; build: string | null; className?: string }) {
-  return <RailFoot version={version} build={build} className={className} />;
+/** The same footer as the fleet page's rail: the links, the version label and the copyright. */
+export function AdminFoot({ version, build, nightly = null, className = "" }: { version: string | null; build: string | null; nightly?: string | null; className?: string }) {
+  return <RailFoot version={version} build={build} nightly={nightly} className={className} />;
 }
