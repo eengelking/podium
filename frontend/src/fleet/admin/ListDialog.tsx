@@ -1,6 +1,6 @@
 // The list dialog of Admin's count buttons (#1390): the console's modal at one height, with what adds to the list and a search above
 // the part that scrolls, then the Admin pager, a status line and Done.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Modal } from "../components/Modal";
 import { query, type Sorting } from "./adminApi";
 import { Pager } from "./Pager";
@@ -72,13 +72,14 @@ export function ListDialog(props: {
   note?: string;
   /** Nothing to list, so the dialog is as tall as its words. */
   bare?: boolean;
+  /** The Done button, for a caller that moves the focus to it. */
+  doneRef?: Ref<HTMLButtonElement>;
   children?: ReactNode;
 }) {
-  const done = useRef<HTMLButtonElement>(null);
   return (
     <Modal titleId="adminListTitle" title={props.title} sub={props.sub} onClose={props.onClose} onEscape={props.onEscape} className={`sm sg-adm sg-dlg mm-pop${props.bare ? " sg-bare" : ""}`}>
       <div className="sg-top">{props.top}</div>
-      <div className="sbody sg-list" tabIndex={0} aria-label="The list">
+      <div className="sbody sg-list scroll" tabIndex={0} aria-label="The list">
         {props.children}
       </div>
       {props.pager && props.pager.total > 0 && <Pager id="admin-dlg" {...props.pager} />}
@@ -86,7 +87,7 @@ export function ListDialog(props: {
         <span className="grow" role="status">
           {props.note}
         </span>
-        <button ref={done} type="button" className="btn pri" data-done onClick={props.onClose}>
+        <button ref={props.doneRef} type="button" className="btn pri" data-done onClick={props.onClose}>
           Done
         </button>
       </div>

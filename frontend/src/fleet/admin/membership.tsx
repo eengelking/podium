@@ -40,6 +40,8 @@ export function useMembership(opts: {
   onChanged: () => void;
   /** The field that takes the focus back. */
   back: RefObject<HTMLInputElement | null>;
+  /** Takes it in place of a field that is disabled. */
+  instead?: RefObject<HTMLButtonElement | null>;
   /** The name the status line says: the group in a person's list, the person in a group's. */
   named: (c: Change) => string;
 }): Membership {
@@ -48,7 +50,7 @@ export function useMembership(opts: {
   const [note, setNote] = useState("");
   // Who this session is, so the question can say "yourself" (#1390).
   const session = useList<{ personId?: number | null }>(opts.api, "/session", opts.onLocked);
-  const focusBack = () => opts.back.current?.focus();
+  const focusBack = () => (opts.back.current?.disabled ? opts.instead : opts.back)?.current?.focus();
   const send = async (c: Change) => {
     setAsk(null);
     setNote("");

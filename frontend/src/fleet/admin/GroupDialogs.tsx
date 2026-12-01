@@ -105,6 +105,7 @@ export function GroupPeopleDialog(props: {
       }
     >
       {failed}
+      {!data && !members.error && <div className="empty">Loading…</div>}
       {data &&
         (none ? (
           <div className="empty">No one yet. Search above to add a person.</div>
@@ -187,11 +188,12 @@ export function DeleteGroupDialog(props: { api: AdminApi; group: { id: number; n
       className="sm sg-adm"
     >
       <div className="sbody">
+        {!s && !summary.error && <div className="empty">Loading…</div>}
         {said && <p>{said.words}</p>}
         {s && s.memberCount > 0 && <p className="hint">{`${said!.after} Each removal is recorded in the Admin log.`.trim()}</p>}
         {summary.error && (
           <div className="err" role="alert">
-            Could not load the group ({summary.error}).
+            Could not load the group ({summary.error}). Close this and open it again.
           </div>
         )}
         {err && (

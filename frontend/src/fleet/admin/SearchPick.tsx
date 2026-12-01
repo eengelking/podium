@@ -62,6 +62,11 @@ export function SearchPick<T>(props: {
     );
   }, [api, path, params, open, q]);
 
+  // The list's own box scrolls, so the option the arrow keys reach is brought into it (jsdom has no scrollIntoView).
+  useEffect(() => {
+    if (open) document.getElementById(`${id}-o${at}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [id, open, at, found]);
+
   const shown = open && found ? found.rows : [];
   const options = shown.map(props.option);
   const close = () => {
@@ -99,8 +104,9 @@ export function SearchPick<T>(props: {
     } else if (e.key === "Tab") close();
   };
 
+  const failed = open ? found?.error : undefined;
   let counted = "";
-  if (open && found && !found.error) counted = found.rows.length ? `Showing ${found.rows.length} of ${found.total} ${props.many}.` : `No ${props.one} matches.`;
+  if (open && found && !failed) counted = found.rows.length ? `Showing ${found.rows.length} of ${found.total} ${props.many}.` : `No ${props.one} matches.`;
   return (
     <div className="f mm-combo">
       <label htmlFor={id}>{props.label}</label>
@@ -129,7 +135,7 @@ export function SearchPick<T>(props: {
           onBlur={close}
           onKeyDown={onKeyDown}
         />
-        <ul className="ch-ac" id={`${id}-list`} role="listbox" aria-label={props.many} hidden={!open || !found} onMouseDown={(e) => e.preventDefault()}>
+        <ul className="ch-ac" id={`${id}-list`} role="listbox" aria-label={props.many} hidden={!open || !found || Boolean(failed)} onMouseDown={(e) => e.preventDefault()}>
           {options.map((o, i) => (
             // Picked with the keyboard through the input (aria-activedescendant), so the option takes no key handler of its own.
             <li key={o.key} id={`${id}-o${i}`} role="option" aria-selected={i === at} aria-disabled={o.off ? true : undefined} onClick={() => pick(i)}>
@@ -143,6 +149,7 @@ export function SearchPick<T>(props: {
             </li>
           ))}
           {found &&
+            !failed &&
             (options.length > 0 ? (
               <li className="ft" aria-hidden="true">
                 <span>
@@ -154,10 +161,18 @@ export function SearchPick<T>(props: {
               </li>
             ) : (
               <li className="ft" role="presentation">
-                {found.error ? `Could not search (${found.error}).` : `No ${props.one} matches “${found.q}”.`}
+                No {props.one} matches “{found.q}”.
               </li>
             ))}
         </ul>
+        {failed && (
+          // The list's box in its place, outside the listbox, which may hold only options.
+          <div className="ch-ac" onMouseDown={(e) => e.preventDefault()}>
+            <div className="err" role="alert">
+              Could not search ({failed}). Type again to retry.
+            </div>
+          </div>
+        )}
       </div>
       {props.why && (
         <span className="hint" id={`${id}-why`}>

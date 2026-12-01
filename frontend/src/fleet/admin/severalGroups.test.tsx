@@ -458,7 +458,29 @@ describe("Create user with groups", () => {
     const answering = globalThis.fetch;
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => (String(input).includes("/groups/pick") ? Promise.resolve(new Response(JSON.stringify({ error: "failed" }), { status: 500 })) : answering(input, init)));
     fireEvent.click(screen.getByRole("combobox", { name: "Groups (optional)" }));
-    expect(await screen.findByText("Could not search (failed).")).toBeInTheDocument();
+    const said = await screen.findByRole("alert");
+    expect(said).toHaveTextContent("Could not search (failed). Type again to retry.");
+    expect(said).toHaveClass("err");
+    expect(said.closest("[role=listbox]")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Groups (optional)" }), { key: "Escape" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("scrolls the option the arrow keys reach into view", async () => {
+    const scrolled: [string, unknown][] = [];
+    Element.prototype.scrollIntoView = function (this: Element, how?: boolean | ScrollIntoViewOptions) {
+      scrolled.push([this.id, how]);
+    };
+    try {
+      await open();
+      const input = await search("Groups (optional)");
+      await screen.findByRole("option", { name: /Administrators/ });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(scrolled[scrolled.length - 1]).toEqual(["new-g-o2", { block: "nearest" }]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 
   /** jsdom lays nothing out, so the row is given a width: 200 for every chip, 60 for the button. */
@@ -672,7 +694,8 @@ describe("Admin > Groups", () => {
     await openGroups();
     s.listsFail = true;
     click("Delete the group Backend");
-    expect(await dialog().findByText("Could not load the group (HTTP 500).")).toBeInTheDocument();
+    expect(await dialog().findByText("Could not load the group (HTTP 500). Close this and open it again.")).toBeInTheDocument();
+    expect(dialog().queryByText("Loading…")).toBeNull();
     expect(dialog().getByRole("button", { name: "Delete group" })).toBeDisabled();
     click("Cancel", dialog());
     s.listsFail = false;
@@ -701,5 +724,72 @@ describe("Admin > Groups", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ops" } });
     click("Create group");
     expect(await screen.findByLabelText("Token")).toBeInTheDocument();
+  });
+});
+
+describe("loading and focus in the list dialogs", () => {
+  /** Leaves every GET whose path matches unanswered, so what shows while loading can be read. */
+  function holding(path: RegExp) {
+    const answering = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => ((init?.method ?? "GET") === "GET" && path.test(String(input)) ? new Promise<Response>(() => {}) : answering(input, init)));
+  }
+
+  it("gives the scrolling list the standard focus ring", async () => {
+    await open();
+    click("2 groups: groups of person-000");
+    expect(screen.getByLabelText("The list")).toHaveClass("scroll");
+  });
+
+  it.each([
+    [/\/people\/1\/groups/, "2 groups: groups of person-000"],
+    [/\/people\/1\/machines/, "2 machines seen for person-000"],
+  ])("says Loading… while a person's list is on its way (%s)", async (path, button) => {
+    await open();
+    holding(path);
+    click(button);
+    expect(dialog().getByText("Loading…")).toHaveClass("empty");
+  });
+
+  it.each(["3 people in Frontend", "Delete the group Frontend"])("says Loading… while a group is read (%s)", async (button) => {
+    await open();
+    await openGroups();
+    holding(/\/groups\/2/);
+    click(button);
+    expect(dialog().getByText("Loading…")).toHaveClass("empty");
+  });
+
+  it("drops Loading… once the list is there or has failed", async () => {
+    const s = await open();
+    click("2 groups: groups of person-000");
+    await screen.findByRole("table", { name: "Groups of person-000" });
+    expect(dialog().queryByText("Loading…")).toBeNull();
+    click("Done", dialog());
+    s.listsFail = true;
+    click("2 groups: groups of person-000");
+    await dialog().findByRole("alert");
+    expect(dialog().queryByText("Loading…")).toBeNull();
+  });
+
+  it("focuses Done when adding the last group disables the add field", async () => {
+    await open((s) => {
+      s.people[0]!.groupIds = [1, 2];
+    });
+    click("2 groups: groups of person-000");
+    await screen.findByRole("table", { name: "Groups of person-000" });
+    await pick("Add a group", /Backend/);
+    await waitFor(() => expect(dialog().getByRole("combobox", { name: "Add a group" })).toBeDisabled());
+    await waitFor(() => expect(dialog().getByRole("button", { name: "Done" })).toHaveFocus());
+  });
+
+  it.each(["Remove from Administrators", "Cancel"])("focuses Done after the question when the add field is disabled (%s)", async (answer) => {
+    await open((s) => {
+      s.people[0]!.groupIds = [1, 2, 3];
+    });
+    click("3 groups: groups of person-000");
+    await screen.findByRole("table", { name: "Groups of person-000" });
+    await waitFor(() => expect(dialog().getByRole("combobox", { name: "Add a group" })).toBeDisabled());
+    click("Remove person-000 from Administrators", dialog());
+    click(answer, dialog());
+    await waitFor(() => expect(dialog().getByRole("button", { name: "Done" })).toHaveFocus());
   });
 });

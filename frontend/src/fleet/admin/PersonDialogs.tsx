@@ -1,6 +1,6 @@
 // The lists a person's count buttons open on Admin > People (#1390): their groups, which can be added and removed, and the
 // machines that have reported with their token, which are only read.
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { AdminApi, GroupPick, MachineList, PersonGroupList } from "./adminApi";
 import { groupPickLine, groupsWord, plural } from "./groupWords";
 import { Finder, ListDialog, useDialogList, useLastPage } from "./ListDialog";
@@ -30,6 +30,7 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
   useLastPage(list, groups.data);
   const input = useRef<HTMLInputElement>(null);
   const closeList = useRef<(() => boolean) | null>(null);
+  const done = useRef<HTMLButtonElement>(null);
   const m = useMembership({
     api,
     onLocked,
@@ -39,6 +40,7 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
       props.onChanged();
     },
     back: input,
+    instead: done,
     named: (c) => c.group.name,
   });
   const data = groups.data;
@@ -49,6 +51,16 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
       Groups of <bdi>{name}</bdi>
     </>
   );
+  const dead = person ? person.revokedAt !== null : false;
+  const none = person?.groupCount === 0;
+  let why = "";
+  if (dead) why = "Their token is revoked. Issue a new token to change their groups.";
+  else if (person && data && person.groupCount >= data.groupsTotal) why = "They are in every group. Create another on the Groups page.";
+  // A field that is disabled under the focus drops it to the body, so Done takes it.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (why && (at === input.current || at === document.body)) done.current?.focus();
+  }, [why]);
   if (!data && groups.error) {
     return (
       <ListDialog title={title} onClose={props.onClose} bare>
@@ -56,11 +68,6 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
       </ListDialog>
     );
   }
-  const dead = person ? person.revokedAt !== null : false;
-  const none = person?.groupCount === 0;
-  let why = "";
-  if (dead) why = "Their token is revoked. Issue a new token to change their groups.";
-  else if (person && data && person.groupCount >= data.groupsTotal) why = "They are in every group. Create another on the Groups page.";
   let sub: string | undefined;
   if (person) sub = none ? "In no group" : `In ${groupsWord(person.groupCount)}`;
   const rows = data?.rows ?? [];
@@ -68,6 +75,7 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
     <ListDialog
       title={title}
       sub={sub}
+      doneRef={done}
       onClose={props.onClose}
       onEscape={() => {
         if (closeList.current?.()) return true;
@@ -110,6 +118,7 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
       }
     >
       {groups.error && loadError("their groups", groups.error)}
+      {!data && !groups.error && <div className="empty">Loading…</div>}
       {data &&
         (none ? (
           <div className="empty">No group yet. Search above to add one.</div>
@@ -180,6 +189,7 @@ export function MachinesDialog(props: DialogProps) {
       top={<Finder label="Search their machines" placeholder="Part of a machine name" list={list} />}
     >
       {machines.error && loadError("their machines", machines.error)}
+      {!data && !machines.error && <div className="empty">Loading…</div>}
       {data &&
         (rows.length === 0 ? (
           <div className="empty">{list.q ? `No machine matches “${list.q}”. Clear the search to see them all.` : "No machine has reported yet."}</div>

@@ -85,6 +85,9 @@
 :is(.adminv, .sg-adm) .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 :is(.adminv, .sg-adm) .btn.pri:hover { background: var(--ink2); }
 :is(.adminv, .sg-adm) .btn.dng { color: var(--crit-text); }
+/* A destructive button in the dialogs of #1390 is the bad variant (critical text and border, no fill). The compact modal's own
+   .btn rule is more specific than .btn.bad, so this names the Admin marker too. */
+.podium .modal.sm.sg-adm .btn.bad, .podium .modal.sm.sg-adm .btn.dng { color: var(--crit-text); border-color: color-mix(in srgb, var(--crit) 45%, transparent); background: none; }
 /* A button that cannot be used and says why: it keeps hover and focus, for its tip. */
 .adminv .btn[aria-disabled="true"] { opacity: .4; cursor: default; }
 .adminv .btn[aria-disabled="true"]:hover { background: var(--raised); }
@@ -444,6 +447,7 @@
 
 /* Search to pick: Chat's autocomplete list (.ch-ac) under a form input, which opens downward. */
 :is(.adminv, .sg-adm) .mm-combo { max-width: 520px; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac .err { padding: 6px 8px; border: 0; }
 :is(.adminv, .sg-adm) .mm-combo .field { width: 100%; }
 :is(.adminv, .sg-adm) .mm-combo .field:disabled { opacity: .5; cursor: not-allowed; }
 :is(.adminv, .sg-adm) .mm-combo .ch-ac li[aria-disabled="true"] .h { color: var(--muted); }
@@ -483,6 +487,9 @@
 .podium .modal.sm.sg-adm .sfoot { border-top: 1px solid var(--grid); }
 .sg-adm .apager { flex: none; }
 @media (max-width: 560px) { .podium .modal.sm.sg-dlg { height: 94vh; max-height: 94vh; } }
+/* A question or a failure above the list can be taller than a short window leaves: then the dialog itself scrolls, so the pager and
+   Done are never drawn outside it. */
+.podium .modal.sm.sg-dlg:not(.sg-bare):has(.sg-top > .callout, .sg-top > .err) { overflow: hidden auto; }
 
 /* Reporting > Tools (#720): an MCP server's row opens to the tools under it, indented and a step lighter. */
 .adminv .rowbtn .chev { width: 12px; height: 12px; flex: none; color: var(--muted); transition: transform .12s; }
