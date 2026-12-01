@@ -22,6 +22,7 @@
 // --dev-stamp (npm run plugin:build, never CI) also writes .claude-plugin/dev-build.json: the commit, tag and dirtiness of the checkout
 // the build came from, so a reporter run from the built folder still shows `dev: <hash>` (#400). Without it nothing is stamped.
 // A stamped build goes to dist-dev/ (git-ignored), never to dist/: dist/ is tracked and holds only the release build (#983).
+// The nightly alone zips a stamped build, so its reporter sends the commit's hash (#1394, DECISIONS 84).
 //
 // A build that names no harness is a full build, and it empties the output folder first, so nothing from an earlier build can stay in
 // the tracked dist/. A build that names a harness replaces only that harness's folder. `node scripts/plugin-dist-check.mjs` rebuilds
@@ -51,7 +52,8 @@ Builds dist/<harness>/ for each harness named: the folder a plugin is installed 
                  named with --out is never emptied, only the harness folders in it are replaced.
   --with-tests   keep the *.test.ts files, so the harness's own test runner can run them (npm run test:mod:claudecode, test:mod:opencode).
   --dev-stamp    when the repo is a git checkout, write .claude-plugin/dev-build.json (commit, tag, dirty) so the mod shows
-                 \`dev: <commit>\`. For a developer's own build only: the zip script and plugin-dist-check refuse a tree that has it.
+                 \`dev: <commit>\`. For a developer's own build and the nightly's: plugin-dist-check refuses a tree that has it, and so does the
+                 zip script unless the nightly asks for it (--dev-stamped).
                  Without --out it builds into dist-dev/, never into the tracked dist/.
   --check        build nothing; only run the self-containment check on the existing <out>/<harness>/ folders.
   -h, --help     this text.

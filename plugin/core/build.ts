@@ -1,5 +1,6 @@
 // Which build of the mod is running (#400): a release has none, a dev build is the commit it was run from. An installed copy has
-// no .git, so only a mod run straight from a checkout of the repository can be a dev build.
+// no .git, so it is a dev build only when it was run from a checkout or its folder carries the stamp of a stamped build: a developer's
+// (npm run plugin:build) or a nightly's archive (#1394).
 import type { Runner } from './git.ts'
 
 /** The hash of a dev build, with `-dirty` after it for local edits; null at a clean release tag (vMAJOR.MINOR.PATCH). */

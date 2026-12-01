@@ -60,7 +60,8 @@ describe("nightly.yml's publish step", () => {
     const sha = git(work, ["rev-parse", "HEAD"]);
 
     // gh: one earlier nightly exists, today's does not, and create records its arguments. node: the build passes and the zip
-    // script writes an empty archive and prints its path, the way podium-reporter-zip.mjs does.
+    // script writes an empty archive and prints its path, the way podium-reporter-zip.mjs does. Both record how they were called, and
+    // the build records whether the checkout was clean, which is what its dev stamp says (#1394).
     writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
 case "$1 $2" in
   "release list") echo nightly-2000-01-01 ;;
@@ -70,8 +71,9 @@ case "$1 $2" in
 esac
 `);
     writeFileSync(join(bin, "node"), `#!/usr/bin/env bash
+echo "$*" >> "${dir}/node-calls"
 case "$1" in
-  scripts/plugin-build.mjs) ;;
+  scripts/plugin-build.mjs) git status --porcelain > "${dir}/status-at-build" ;;
   scripts/podium-reporter-zip.mjs) f="$PWD/reporter-$RANDOM.zip"; : > "$f"; echo "$f" ;;
   *) exit 2 ;;
 esac
@@ -91,5 +93,14 @@ esac
     expect(notes).toContain("Commits since `nightly-2000-01-01`:");
     expect(notes.split("\n").filter((l) => l.startsWith("- ")).length).toBe(50);
     expect(readFileSync(join(dir, "created"), "utf8")).toContain(`--target\n${sha}\n`);
+    // Both reporters' zips are of a dev-stamped build, so a nightly reporter sends the hash of its commit (DECISIONS 84), and the
+    // build runs before the step writes a file, so the stamp does not call the commit dirty.
+    const calls = readFileSync(join(dir, "node-calls"), "utf8").trim().split("\n");
+    expect(calls[0]).toBe("scripts/plugin-build.mjs --dev-stamp");
+    expect(calls.slice(1).map((c) => c.replace(/ --suffix .*/, ""))).toEqual([
+      "scripts/podium-reporter-zip.mjs --dev-stamped --out .",
+      "scripts/podium-reporter-zip.mjs --harness opencode --dev-stamped --out .",
+    ]);
+    expect(readFileSync(join(dir, "status-at-build"), "utf8")).toBe("");
   });
 });
