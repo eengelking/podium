@@ -53,10 +53,11 @@ export function useMembership(opts: {
     setAsk(null);
     setNote("");
     try {
-      const out = await opts.api<{ locked?: boolean }>(c.add ? "PUT" : "DELETE", `/people/${c.person.id}/groups/${c.group.id}`);
+      const out = await opts.api<{ changed?: boolean; locked?: boolean }>(c.add ? "PUT" : "DELETE", `/people/${c.person.id}/groups/${c.group.id}`);
       if (out.locked) return opts.onRemovedSelf();
       setErr("");
-      setNote(`${c.add ? "Added" : "Removed"} ${opts.named(c)}. It is in the Admin log.`);
+      // Nothing was written to the log when it was already so (another Admin got there first, or a second click).
+      if (out.changed !== false) setNote(`${c.add ? "Added" : "Removed"} ${opts.named(c)}. It is in the Admin log.`);
     } catch (e) {
       if (e instanceof AdminError && e.status === 401) return opts.onLocked();
       setErr(changeFailure(c, e));

@@ -36,7 +36,8 @@ export function CreateUser(props: { api: AdminApi; onCreated: (c: Created) => vo
     } catch (e) {
       if (lockOn401(e, onLocked)) return;
       setErr(failText(e));
-      setInvalid(e instanceof AdminError && e.status < 500);
+      // A 404 is a picked group that has gone, so the name is not what is wrong.
+      setInvalid(e instanceof AdminError && e.status < 500 && e.status !== 404);
     }
     nameField.current?.focus();
   };
@@ -84,7 +85,11 @@ export function CreateUser(props: { api: AdminApi; onCreated: (c: Created) => vo
               maxLength={48}
               value={name}
               aria-invalid={invalid || undefined}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                // The question names the person and takes the focus when its words change, so it closes while the name is edited.
+                setAsk(false);
+              }}
             />
           </div>
           <SearchPick<GroupPick>

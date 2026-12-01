@@ -179,7 +179,7 @@ export const searchOf = (q: string | undefined): string => (q ?? '').trim().slic
 
 export const pickLimit = (n: number | undefined): number => (Number.isSafeInteger(n) && n! >= 1 ? Math.min(n!, MAX_PICK) : PICK_LIMIT);
 
-/** The whole, positive ids of `given`, each once, in the order given. */
+/** The ids of `given`, each once, in the order given. It does not check them: an id no group has matches nothing where it is used. */
 export function groupIdList(given: number | readonly number[] | null | undefined): number[] {
   if (given === null || given === undefined) return [];
   return [...new Set(typeof given === 'number' ? [given] : given)];

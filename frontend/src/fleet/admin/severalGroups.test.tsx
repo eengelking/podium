@@ -402,6 +402,49 @@ describe("Create user with groups", () => {
     expect(screen.queryByText("No group matches “zzz”.")).toBeNull();
   });
 
+  it("does not pick from the last search with Enter while the new one is still on its way", async () => {
+    await open();
+    const input = await search("Groups (optional)");
+    await screen.findByRole("option", { name: /Administrators/ });
+    fireEvent.change(input, { target: { value: "Back" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(chips()).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole("option", { name: /Administrators/ })).toBeNull());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(chips()).toEqual(["Backend"]);
+  });
+
+  it("closes the Administrator question when the name changes, leaving the focus in the field", async () => {
+    await open();
+    await pick("Groups (optional)", /Administrators/);
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Dana" } });
+    click("Create user");
+    name.focus();
+    fireEvent.change(name, { target: { value: "Dana K" } });
+    expect(name).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Create Administrator" })).toBeNull();
+  });
+
+  it("does not mark the name wrong when a picked group has since been deleted", async () => {
+    const s = await open();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana" } });
+    s.createError = { status: 404, error: "That group does not exist" };
+    click("Create user");
+    expect(await screen.findByRole("alert")).toHaveTextContent("That group does not exist");
+    expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("does not claim a log entry for a change that had already been made", async () => {
+    const s = await open();
+    click("2 groups: groups of person-000");
+    await screen.findByRole("table", { name: "Groups of person-000" });
+    s.people[0]!.groupIds = [2];
+    click("Remove person-000 from Backend", dialog());
+    await waitFor(() => expect(dialog().queryByRole("button", { name: "Remove person-000 from Backend" })).toBeNull());
+    expect(dialog().queryByText(/It is in the Admin log/)).toBeNull();
+  });
+
   it("locks Admin when creating is answered with a 401", async () => {
     const s = await open();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana" } });

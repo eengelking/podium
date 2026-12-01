@@ -90,7 +90,8 @@ export function SearchPick<T>(props: {
       if (shown.length) setAt((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (open) pick(at);
+      // Not while a newer search is on its way: the rows on screen answer what was typed before.
+      if (open && found?.q === q.trim()) pick(at);
     } else if (e.key === "Escape" && open) {
       e.preventDefault();
       e.stopPropagation();
