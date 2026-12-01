@@ -24,6 +24,11 @@ order: 18
   a name with no entry is not checked. Only `major.minor` is compared. A mod outside its range gets a version note on its card and a toast in the mod
   (DECISIONS 18). `build.ts` names the server's own build (`PODIUM_BUILD`, else `server/build.json`) for the footers
   and the report reply; the mod finds its own with `plugin/core/build.ts` and sends it as `reporter.build` (SPEC 6.8, Builds).
+- **The brain's version window.** `brainWindow.ts` judges a reporter's name, version and build against `releaseLines.ts`,
+  the ordered list of release lines and the 1.8 floor (SPEC 13.7, DECISIONS 84). It is a pure function that returns the refusal a
+  brain route answers with, or null. No route calls it yet: the brain's routes are their own issue. `checkReporter` and
+  `REPORTER_SUPPORT` are separate and still only warn. `scripts/versions.test.ts` holds the list's shape, and
+  `scripts/release-lines-check.mjs` (CI, on a PR into `main` and a push to `main`) that a release ends it at its own line.
 - **The stream.** `sse.ts` sends `snapshot` (on every connect), `session`, `activity`, `removed`, `tick` (every
   2 s), `wall`, `chat`, `reads` and `replay`, and accepts at most 100 clients.
 - **Admin pages.** `AdminView` lists nineteen pages in four groups: People, Groups and Reporters (People and

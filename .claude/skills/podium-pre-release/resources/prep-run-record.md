@@ -18,7 +18,7 @@ Squash-merge into `development`. The `development` to `main` release PR follows,
 | 1 | Start: every other milestone issue closed, branched from `origin/development` | | |
 | 2 | Deprecations (`node scripts/check-deprecations.mjs`) | | |
 | 3 | Changelog assembled, `[Unreleased]` renamed and dated | | |
-| 4 | Versions, lockfile, old-version grep | | |
+| 4 | Versions, lockfile, old-version grep; `npm run release:lines:check` | | |
 | 5 | `podium-standards-check`; `podium-standards-update` if needed; `npm run standards:parity` | | |
 | 6 | `podium-patterns-check` | | |
 | 7 | `podium-atlas-update`; `node scripts/atlas-functions.mjs --check` | | |

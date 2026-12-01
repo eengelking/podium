@@ -97,7 +97,7 @@ do not load plugins.
 
 The OpenCode reporter (`plugin/opencode/`, with shared code in `plugin/core/`) watches OpenCode 2.x sessions and reports them to Podium, and
 answers them from Podium where you allow it (see [OpenCode settings](#opencode-settings)). What you install is the built folder `dist/opencode/`, which a release commits to `main` and zips as
-`podium-opencode-<version>.zip` (the nightly prerelease has `podium-opencode-<version>-nightly-<date>.zip`). OpenCode supplies the plugin API at runtime, so
+`podium-opencode-<version>.zip` (the nightly prerelease has `podium-opencode-<version>-nightly-<date>.zip`, which reports itself as a dev build). OpenCode supplies the plugin API at runtime, so
 nothing else is bundled. Pick one way to install it.
 
 **From the archive.** Download the zip from the GitHub Release and unzip it into a `podium` folder in OpenCode's plugin folder:
@@ -404,7 +404,8 @@ unless you say otherwise. A context is a name for one file, and the current cont
   (`$.process` works there, #408). The desktop app has no `/plugin marketplace`; the mod is added by uploading an
   archive in Settings > Plugins. Each release has one attached, `podium-reporter-<version>.zip`, and so does the nightly
   prerelease (#835). `node scripts/podium-reporter-zip.mjs` builds the same file from a checkout. An installed archive has no
-  `.git`, so `/podium` shows a clean build, not a dev build. A desktop session can start before its client attaches, so `session.start` reports no
+  `.git`, so a release's shows a clean build in `/podium`. A nightly's archive carries the stamp of the commit it was built from,
+  so its `/podium` shows a dev build (SPEC 6.8). A desktop session can start before its client attaches, so `session.start` reports no
   surface; the mod counts the session as interactive once a client shows on the roster, and keeps that for the
   session (#408). VS Code is not covered. On Windows 11 the desktop app connects over mutual TLS with a reporter config file when Node.js is installed (#834); nothing else is built or
   tested for Windows.

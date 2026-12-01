@@ -160,7 +160,8 @@ tab, with Run workflow). It checks out `development`, runs `npm test` on a GitHu
 service container, so every adapter's tests run (#1178), and `npm run build`, and only if both pass creates the tag
 `nightly-YYYY-MM-DD` and a GitHub **prerelease** with a source tarball of that commit. Then it deletes every earlier `nightly-*`
 release and tag, so one nightly exists at a time. A day with no new commit on `development`, or a red `development`, publishes
-and deletes nothing. A nightly is unreleased and may be broken. It is never marked latest, so `releases/latest` and the in-app
+and deletes nothing. Its two reporter archives carry the dev stamp, so a nightly reporter reports the commit it was built from
+and the brain counts it as the release it precedes (DECISIONS 84). A nightly is unreleased and may be broken. It is never marked latest, so `releases/latest` and the in-app
 update notice still point at the newest `vX.Y.Z` release.
 
 To try it, download the tarball from the [Releases page](https://github.com/eengelking/podium/releases) (the one marked
@@ -341,10 +342,10 @@ reporter (#855, DECISIONS 56). They are installed from a built folder, not from 
 - `scripts/plugin-build.mjs` writes `dist/<harness>/` and checks that it is self-contained (`--help` lists the options). A build that names
   no harness empties the output folder first, so nothing from an earlier build stays. `--with-tests` keeps the test files, `--out <dir>` builds
   elsewhere, `--check` only checks a folder already built, and `--dev-stamp` writes the commit into the folder and builds into `dist-dev/`
-  unless `--out` says otherwise (`npm run plugin:build` and `npm run plugin:dev` add it; CI, the release and `npm run plugin:build:release` never do).
+  unless `--out` says otherwise (`npm run plugin:build`, `npm run plugin:dev` and the nightly add it; a release and `npm run plugin:build:release` never do).
 - `scripts/plugin-dev.mjs` is behind `npm run plugin:dev`, `plugin:dev:claudecode`, `plugin:dev:opencode` and `plugin:dev:cleanup` (see "Trying the mod" above; `--help` lists the options). It finds `git` through `scripts/git-bin.mjs`, as the other plugin scripts do, and `cleanup` deletes only the three ignored folders below, and only when git reports them ignored.
 - `dist-dev/` (a developer's stamped build), `.build-test/` (where `npm run test:mod:claudecode` builds) and `dist-zips/` (where the release job puts the archive) are git-ignored build output. `dist/` is not: it is tracked, holds the release build, and a feature PR never changes it.
-- `scripts/podium-reporter-zip.mjs` zips `dist/claudecode/` into `podium-reporter-<version>.zip`, and with `--harness opencode` zips `dist/opencode/` into `podium-opencode-<version>.zip` (#857). Each harness's version is read from its own manifest: `.claude-plugin/plugin.json`, or `package.json` for opencode.
+- `scripts/podium-reporter-zip.mjs` zips `dist/claudecode/` into `podium-reporter-<version>.zip`, and with `--harness opencode` zips `dist/opencode/` into `podium-opencode-<version>.zip` (#857). Each harness's version is read from its own manifest: `.claude-plugin/plugin.json`, or `package.json` for opencode. It refuses a folder with the dev stamp, except with `--dev-stamped`, which only the nightly passes (DECISIONS 84).
 - `scripts/plugin-dist-check.mjs` (`npm run plugin:dist:check`) rebuilds in memory and fails unless `dist/` is exactly that build: the same
   files and bytes, nothing extra, no dev stamp, every harness at the product version. `ci.yml` runs it on a PR into `main` and on a push to
   `main`, so only a release (or a hotfix) with its final build can reach `main`. It writes nothing; to fix a failure run
@@ -368,6 +369,10 @@ fails it if the mod changed and the number did not. The maintainer tags the rele
 If the bump is a new minor version, also move `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and `podium-reporter-opencode`, in `server/src/fleet/compat.ts`) to
 that version, because the two reporters share the product's version. Otherwise the server tells every up-to-date mod it is newer than the server supports. Raise
 `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+
+The brain's version window counts releases in `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`, SPEC 13.7, DECISIONS 84). The
+list may run one line ahead of the version on `development`. A release ends it at its own line, which `npm run release:lines:check`
+checks in CI on a PR into `main`. The `/podium-pre-release` and `/podium-release` skills say who adds and removes a line.
 
 ### The report format
 

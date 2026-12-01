@@ -30,8 +30,9 @@ An issue starts only when every issue before it is merged. The documentation rev
    gh issue create --title "<title>" --body-file <file> --label <label> --label vX.Y --milestone vX.Y
    ```
 
-4. Read each filed issue back (`gh issue view <n>`) and check that no `<` placeholder is left, the title names the right version, and the label and the milestone are both set. Filing is not authorization to start any of them.
-5. The issue bodies point at this skill and at `podium-release` for the steps. Do not paste their steps into an issue; the two would drift.
+4. List the milestone's release line for the brain's version window: add `"X.Y"` to the end of `RELEASE_LINES` in `server/src/fleet/releaseLines.ts` in a PR into `development` (DECISIONS 84). The list holds one unreleased line at most (`scripts/versions.test.ts`), so do it only when the release before `vX.Y` is out. For a milestone created ahead of that, `/podium-release` ("The brain's release lines") adds it after the release.
+5. Read each filed issue back (`gh issue view <n>`) and check that no `<` placeholder is left, the title names the right version, and the label and the milestone are both set. Filing is not authorization to start any of them.
+6. The issue bodies point at this skill and at `podium-release` for the steps. Do not paste their steps into an issue; the two would drift.
 
 ## Running the pre-release prep
 
@@ -40,7 +41,7 @@ The prep is one `release-prep/<version>` worktree branch and one PR into `develo
 1. **Confirm the start.** Every other issue of the milestone, the documentation review and the dependency update included, is closed. `git fetch origin` and branch from `origin/development`.
 2. **Deprecations.** `node scripts/check-deprecations.mjs` passes. A due removal is its own PR into `development` before this branch.
 3. **Changelog.** `node scripts/changelog-assemble.mjs --check`, then without `--check`. Then rename `[Unreleased]`, add a fresh one and fix the links, as `podium-release` says.
-4. **Versions.** Every row of `podium-release`'s version table, `npm install --package-lock-only`, then the grep for the old version string and a look at every hit.
+4. **Versions.** Every row of `podium-release`'s version table (the brain's release lines included: `npm run release:lines:check`), `npm install --package-lock-only`, then the grep for the old version string and a look at every hit.
 5. **Standards.** `podium-standards-check` on the branch. `podium-standards-update` only when `changelog.d/` held `standards` fragments (they are assembled by now; see the `Standards:` lines) with the maintainer's approval. `npm run standards:parity` passes.
 6. **Patterns.** `podium-patterns-check` on the branch.
 7. **Atlas.** `podium-atlas-update`, or the `podium-atlas-keeper` agent, for the version, date and line counts. `node scripts/atlas-functions.mjs --check` passes.
