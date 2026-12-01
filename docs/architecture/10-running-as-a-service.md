@@ -68,6 +68,26 @@ CA. `podiumctl` sets `PODIUM_DATA_DIR` to `/data` in the container and, standalo
 `podiumctl` keeps the CA beside its database file, and one with a PostgreSQL or MariaDB `PODIUM_DB` and no `PODIUM_DATA_DIR` stops at
 start with a message that names the variable. `podiumctl config` hides the user and the password, and its status line shows `host:port/dbname`.
 
+## Backup and restore
+
+SPEC 13.9 (#1392); the steps are in [Back up and restore](../user-guide/12-back-up-and-restore.md).
+
+- **The version record.** `server/src/versionRecord.ts` writes `server-version.json` into the data folder: the version, the
+  build and the database's label (`storageSpec`'s, with no user or password). `index.ts` runs everything that opens a database
+  inside it, `openStorage` and the `Fleet`, which opens the Activity history's own file on SQLite. The old record is removed
+  first and the new one written after, so an upgrade that fails part way leaves none.
+- **The label.** `podiumctl` works the label out from `PODIUM_DB` with `dbLabel` and a backup requires it to match the record.
+  `scripts/podiumctl.test.ts` compares it with `storageSpec` over the URL forms. A URL that could show part of a password
+  is refused.
+- **The copy.** `podiumctl` copies files and never connects to a database; a PostgreSQL or MariaDB dump is the person's. The
+  manifest lists each file's SHA-256. A restore compares version and build (`releaseCheck`), verifies every file, stages
+  copies beside their destinations and swaps the whole set, keeping what was there in `pre-restore-<time>` and undoing the
+  moves if one fails.
+- **Container mode.** The same file operations (`dataFiles`) run as `node -e` in a throwaway container of the Podium image
+  with the volume, and the TLS folder as the server mounts it, so restored files belong to `node`. Contents go over stdin and
+  stdout, and the container has no network and **no log driver**, because the engine would otherwise log the database and the
+  CA key as it streams.
+
 ## The GitHub runner image
 
 `runner/Containerfile` is not the Podium image. It builds the image that runs this project's GitHub Actions runners

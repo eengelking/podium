@@ -1,13 +1,17 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import crypto, { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import * as modContexts from "../plugin/core/tls/contexts.ts";
+import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import {
-  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning,
+  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -919,4 +923,794 @@ describe("podiumctl context (#606)", () => {
       expect(configHeaders(text) !== null).toBe(parseConfigHeaders(text) !== null);
     }
   });
+});
+
+// ---------- backup and restore (#1392) ----------
+
+const VERSION = (JSON.parse(fs.readFileSync(path.join(__dirname, "..", "server", "package.json"), "utf8")) as { version: string }).version;
+const PS = ["/bin/ps", "/usr/bin/ps"].find((p) => fs.existsSync(p))!;
+
+/** A port nothing listens on, so the running check never reaches a server on this machine. */
+async function freePort() {
+  const s = net.createServer();
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+  const { port } = s.address() as net.AddressInfo;
+  await new Promise((r) => s.close(r));
+  return port;
+}
+
+const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const text = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
+const mode = (file: string) => fs.statSync(file).mode & 0o777;
+/** Every file under a folder, as relative paths. */
+const files = (dir: string): string[] => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort() : []);
+const manifestOf = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as { format: number; version: string; build: string | null; takenAt: string; database: { kind: string; label: string }; files: { name: string; size: number; sha256: string }[] };
+const editManifest = (dir: string, edit: (m: ReturnType<typeof manifestOf>) => void) => { const m = manifestOf(dir); edit(m); fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(m)); };
+
+interface Sandbox {
+  root: string; home: string; bin: string; port: number;
+  run: (args: string[], env?: Record<string, string>) => ReturnType<typeof spawnSync> & { stdout: string; stderr: string };
+  config: (extra: string) => void;
+}
+
+/**
+ * A home, a PATH that holds only `ps` (no container engine of this machine is ever asked), and a free port. The environment
+ * is built from nothing, so no PODIUM_* of the shell reaches podiumctl. PODIUM_BUILD stands in for server/build.json.
+ */
+async function sandbox(body: (s: Sandbox) => unknown, cfg = "PODIUMCTL_MODE=standalone") {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-bk-")));
+  const home = path.join(root, "home");
+  const bin = path.join(root, "bin");
+  try {
+    fs.mkdirSync(bin);
+    fs.symlinkSync(PS, path.join(bin, "ps"));
+    const port = await freePort();
+    const config = (extra: string) => put(path.join(home, "config.env"), `PODIUMCTL_PORT=${port}\n${extra}\n`);
+    config(cfg);
+    const run: Sandbox["run"] = (args, env = {}) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", cwd: root, env: { PATH: bin, HOME: root, PODIUMCTL_HOME: home, PODIUM_BUILD: "", ...env } });
+    await body({ root, home, bin, port, run, config });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const record = (dir: string, over: object = {}) => put(path.join(dir, "server-version.json"), JSON.stringify({ version: VERSION, build: null, database: { kind: "sqlite", label: path.join(dir, "podium.sqlite") }, ...over }));
+
+/** A standalone SQLite data folder with everything a backup takes, and some things it must not. */
+function seed(dir: string, tag = "v1") {
+  for (const f of ["podium.sqlite", "podium.sqlite-wal", "activity.sqlite", "tls/ca.key", "tls/ca.crt", "tls/previous/serving-1.crt"]) put(path.join(dir, f), `${f} ${tag}`);
+  put(path.join(dir, "tls", ".new-abc", "ca.key"), "half made");
+  put(path.join(dir, "unrelated.txt"), "not ours");
+  record(dir);
+}
+const BACKED_UP = ["activity.sqlite", "podium.sqlite", "podium.sqlite-wal", "tls/ca.crt", "tls/ca.key", "tls/previous/serving-1.crt"];
+
+/** A sandbox with seeded data and a backup of it in `<root>/backup`. */
+const backedUp = (body: (s: Sandbox & { data: string; dir: string }) => unknown) => sandbox(async (s) => {
+  const data = path.join(s.home, "data");
+  const dir = path.join(s.root, "backup");
+  seed(data);
+  const r = s.run(["backup", dir]);
+  expect(r.stderr).toBe("");
+  expect(r.status).toBe(0);
+  await body({ ...s, data, dir });
+});
+
+describe("podiumctl release check (#1392)", () => {
+  const check = (a: [string, string | null], b: [string, string | null]) => releaseCheck({ version: a[0], build: a[1] }, { version: b[0], build: b[1] }) as { refusal: string | null; warning: string | null };
+
+  it("accepts the same release, whose build is empty", () => {
+    expect(check(["1.8.0", null], ["1.8.0", null])).toEqual({ refusal: null, warning: null });
+    expect(check(["1.8.0", ""], ["1.8.0", null])).toEqual({ refusal: null, warning: null });
+  });
+
+  it("accepts the same clean dev build", () => {
+    expect(check(["1.8.0", "a1b2c3d4"], ["1.8.0", "a1b2c3d4"])).toEqual({ refusal: null, warning: null });
+  });
+
+  it("refuses another version, naming both and what to do", () => {
+    const { refusal } = check(["1.7.0", null], ["1.8.0", null]);
+    expect(refusal).toContain("1.7.0");
+    expect(refusal).toContain("1.8.0");
+    expect(refusal).toMatch(/Install 1\.7\.0.*restore.*upgrade/);
+  });
+
+  it.each([
+    ["another commit", "a1b2c3d4", "99999999"],
+    ["a release backup into a dev build", null, "a1b2c3d4"],
+    ["a dev backup into a release", "a1b2c3d4", null],
+    ["a clean build and a dirty one of the same commit", "a1b2c3d4", "a1b2c3d4-dirty"],
+  ])("refuses %s, naming both builds", (_name, backup, installed) => {
+    const { refusal } = check(["1.8.0", backup], ["1.8.0", installed]);
+    expect(refusal).toContain(backup ? `1.8.0 (dev build ${backup})` : "1.8.0 (release)");
+    expect(refusal).toContain(installed ? `1.8.0 (dev build ${installed})` : "1.8.0 (release)");
+    expect(refusal).toContain("Install");
+  });
+
+  it("allows the same dirty build, with a warning that the trees may differ", () => {
+    const r = check(["1.8.0", "a1b2c3d4-dirty"], ["1.8.0", "a1b2c3d4-dirty"]);
+    expect(r.refusal).toBeNull();
+    expect(r.warning).toMatch(/uncommitted.*may differ/);
+  });
+
+  it("never matches an unknown version, even against itself", () => {
+    for (const [a, b] of [["unknown", "unknown"], ["unknown", "1.8.0"], ["1.8.0", "unknown"]]) {
+      expect(check([a, null], [b, null]).refusal).toMatch(/version/);
+    }
+  });
+});
+
+describe("podiumctl backup (#1392)", () => {
+  it("copies the whole set, privately, with a manifest that records the version and each file's hash", () => backedUp(({ dir, data }) => {
+    expect(files(dir)).toEqual([...BACKED_UP, "manifest.json"].sort());
+    expect(mode(dir)).toBe(0o700);
+    expect(mode(path.join(dir, "tls"))).toBe(0o700);
+    for (const f of files(dir)) expect(mode(path.join(dir, f))).toBe(0o600);
+    const m = manifestOf(dir);
+    expect(m).toMatchObject({ format: 1, version: VERSION, build: null, database: { kind: "sqlite", label: path.join(data, "podium.sqlite") } });
+    expect(Number.isNaN(Date.parse(m.takenAt))).toBe(false);
+    expect(m.files.map((f) => f.name).sort()).toEqual(BACKED_UP);
+    for (const f of m.files) {
+      const bytes = fs.readFileSync(path.join(dir, f.name));
+      expect(f).toEqual({ name: f.name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    }
+  }));
+
+  it("records the dev build the server wrote", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    record(data, { build: "a1b2c3d4" });
+    const r = run(["backup", path.join(root, "b")]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`${VERSION} (dev build a1b2c3d4)`);
+    expect(manifestOf(path.join(root, "b")).build).toBe("a1b2c3d4");
+  }));
+
+  it("takes a relative folder, an empty folder, and activity.sqlite from beside a database kept elsewhere", () => sandbox(({ root, home, run, config }) => {
+    const db = path.join(root, "db", "fleet.db");
+    const dataDir = path.join(root, "dd");
+    config(`PODIUMCTL_MODE=standalone\nPODIUM_DB=sqlite://${db}\nPODIUM_DATA_DIR=${dataDir}`);
+    for (const f of [db, `${db}-shm`, path.join(root, "db", "activity.sqlite-wal"), path.join(dataDir, "tls", "ca.crt")]) put(f, "x");
+    record(dataDir, { database: { kind: "sqlite", label: db } });
+    fs.mkdirSync(path.join(root, "out"), { mode: 0o755 });
+    const r = run(["backup", "out"]);
+    expect(r.stderr).toBe("");
+    expect(files(path.join(root, "out"))).toEqual(["activity.sqlite-wal", "manifest.json", "podium.sqlite", "podium.sqlite-shm", "tls/ca.crt"]);
+    expect(mode(path.join(root, "out"))).toBe(0o700);
+    expect(files(home)).toEqual(["config.env"]);
+  }));
+
+  it("refuses with no folder, a folder with something in it, a file, or a folder inside the data", () => backedUp(({ run, dir, data, root, home }) => {
+    expect(run(["backup"]).stderr).toContain("usage: podiumctl backup DIR");
+    expect(run(["backup", dir]).stderr).toContain("not empty");
+    put(path.join(root, "plain"), "x");
+    expect(run(["backup", path.join(root, "plain")]).stderr).toContain("not a folder");
+    for (const inside of [data, path.join(data, "backup"), path.join(data, "tls", "b")]) {
+      expect(run(["backup", inside]).stderr).toContain("inside");
+    }
+    fs.symlinkSync(data, path.join(root, "alias"));
+    expect(run(["backup", path.join(root, "alias", "b")]).stderr).toContain("inside");
+    expect(fs.existsSync(path.join(home, "data", "backup"))).toBe(false);
+  }));
+
+  it("refuses without the server's version record, and says to start the server once", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    for (const body of [null, "not json", "{}"]) {
+      if (body === null) fs.rmSync(path.join(data, "server-version.json"));
+      else fs.writeFileSync(path.join(data, "server-version.json"), body);
+      const r = run(["backup", path.join(root, "b")]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("Start the server once");
+      expect(fs.existsSync(path.join(root, "b"))).toBe(false);
+    }
+  }));
+
+  it("refuses a record written for another database", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    record(data, { database: { kind: "sqlite", label: "/elsewhere/podium.sqlite" } });
+    const r = run(["backup", path.join(root, "b")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("/elsewhere/podium.sqlite");
+    expect(r.stderr).toContain("Start the server once");
+  }));
+
+  it("refuses when there is no database file, and for a database in memory", () => sandbox(({ home, root, run, config }) => {
+    const data = path.join(home, "data");
+    record(data);
+    expect(run(["backup", path.join(root, "b")]).stderr).toContain("no database at");
+    config("PODIUMCTL_MODE=standalone\nPODIUM_DB=:memory:");
+    expect(run(["backup", path.join(root, "b")]).stderr).toContain("in memory");
+  }));
+
+  it("refuses a link or a special file in the TLS folder, and leaves no half backup", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    fs.symlinkSync("/etc/hosts", path.join(data, "tls", "serving.key"));
+    const r = run(["backup", path.join(root, "b")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("symbolic link or not a regular file");
+    expect(fs.existsSync(path.join(root, "b"))).toBe(false);
+  }));
+
+  it("refuses --dump for a SQLite database", () => sandbox(({ root, run }) => {
+    expect(run(["backup", path.join(root, "b"), "--dump", "x"]).stderr).toContain("--dump is for PostgreSQL and MariaDB");
+  }));
+
+  it("empties the folder again when a copy fails part way", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    fs.chmodSync(path.join(data, "tls", "ca.key"), 0o000);
+    fs.mkdirSync(path.join(root, "b"));
+    try {
+      const r = run(["backup", path.join(root, "b")]);
+      if (process.getuid?.() === 0) return; // root reads it anyway
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("EACCES");
+      expect(fs.readdirSync(path.join(root, "b"))).toEqual([]);
+    } finally {
+      fs.chmodSync(path.join(data, "tls", "ca.key"), 0o600);
+    }
+  }));
+});
+
+describe("podiumctl backup and restore refuse a running server (#1392)", () => {
+  const both = (s: Sandbox) => [["backup", path.join(s.root, "b2")], ["restore", path.join(s.root, "backup"), "--yes"]];
+
+  it("by its pid file", () => backedUp(async (s) => {
+    // A stand-in whose command line podiumctl takes for its own server.
+    const child = spawn(process.execPath, ["-e", "process.stdout.write('up'); setInterval(() => {}, 1000)", "server/dist/index.js"]);
+    try {
+      await new Promise((r) => child.stdout.once("data", r));
+      fs.writeFileSync(path.join(s.home, "podium.pid"), String(child.pid));
+      for (const args of both(s)) {
+        const r = s.run(args);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain(`running (pid ${child.pid})`);
+      }
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }));
+
+  it.each(["podman", "docker"])("by a running container under %s, in standalone mode too", (engine) => backedUp((s) => {
+    fs.writeFileSync(path.join(s.bin, engine), `#!/bin/sh\ncase "$1" in\n  --version) exit 0 ;;\n  container) echo "running healthy" ;;\n  *) exit 1 ;;\nesac\n`, { mode: 0o755 });
+    for (const args of both(s)) {
+      const r = s.run(args);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`running under ${engine}`);
+    }
+  }));
+
+  it("by the health check, for a server with no pid file (npm start)", () => backedUp(async (s) => {
+    const server = http.createServer((req, res) => { res.statusCode = req.url === "/api/health" ? 200 : 404; res.end("ok"); });
+    await new Promise<void>((r) => server.listen(s.port, "127.0.0.1", r));
+    try {
+      for (const args of both(s)) {
+        const r = await promisify(execFile)(process.execPath, [BIN, ...args], { env: { PATH: s.bin, HOME: s.root, PODIUMCTL_HOME: s.home, PODIUM_BUILD: "" } }).then(() => null, (e: { stderr: string }) => e);
+        expect(r?.stderr).toContain(`answers at http://127.0.0.1:${s.port}`);
+      }
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  }));
+});
+
+describe("podiumctl restore (#1392)", () => {
+  /** What the data folder looks like after a later run: other contents, and files the backup does not have. */
+  function later(data: string) {
+    for (const f of ["podium.sqlite", "podium.sqlite-wal", "podium.sqlite-shm", "activity.sqlite", "activity.sqlite-wal", "activity.sqlite-shm", "tls/ca.key", "tls/ca.crt", "tls/cross.crt"]) put(path.join(data, f), `${f} later`);
+  }
+  const aside = (dir: string) => fs.readdirSync(dir).filter((n) => n.startsWith("pre-restore-"));
+  const leftovers = (dir: string) => fs.readdirSync(dir).filter((n) => n.startsWith(".restore-staging-"));
+
+  it("replaces the whole set, moving stale -wal, -shm and extra files aside with the version record", () => backedUp(({ run, dir, data }) => {
+    later(data);
+    const r = run(["restore", dir, "--yes"]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    for (const f of BACKED_UP) expect(text(path.join(data, f))).toBe(`${f} v1`);
+    for (const f of ["podium.sqlite-shm", "activity.sqlite-wal", "activity.sqlite-shm", "tls/cross.crt", "server-version.json", "tls/.new-abc/ca.key"]) {
+      if (f.startsWith("tls/.new")) continue; // reserved names are not part of the set
+      expect(fs.existsSync(path.join(data, f))).toBe(false);
+    }
+    expect(text(path.join(data, "unrelated.txt"))).toBe("not ours");
+    const [old] = aside(data);
+    expect(mode(path.join(data, old))).toBe(0o700);
+    expect(files(path.join(data, old))).toEqual(["activity.sqlite", "activity.sqlite-shm", "activity.sqlite-wal", "podium.sqlite", "podium.sqlite-shm", "podium.sqlite-wal", "server-version.json"]);
+    expect(text(path.join(data, old, "podium.sqlite"))).toBe("podium.sqlite later");
+    const [oldTls] = aside(path.join(data, "tls"));
+    expect(files(path.join(data, "tls", oldTls))).toEqual(["ca.crt", "ca.key", "cross.crt", "previous/serving-1.crt"]);
+    expect(leftovers(data)).toEqual([]);
+    expect(leftovers(path.join(data, "tls"))).toEqual([]);
+    expect(r.stdout).toContain(path.join(data, old));
+  }));
+
+  it("restores into an empty home without --yes, and a later backup waits for the server to start", () => backedUp(({ run, dir, data, root }) => {
+    fs.rmSync(data, { recursive: true });
+    const r = run(["restore", dir]);
+    expect(r.stderr).toBe("");
+    expect(files(data)).toEqual(BACKED_UP);
+    expect(aside(data)).toEqual([]);
+    expect(run(["backup", path.join(root, "b2")]).stderr).toContain("Start the server once");
+  }));
+
+  it("does not put an earlier pre-restore folder into a backup", () => backedUp(({ run, dir, data, root }) => {
+    expect(run(["restore", dir, "--yes"]).status).toBe(0);
+    record(data);
+    expect(run(["backup", path.join(root, "b2")]).status).toBe(0);
+    expect(files(path.join(root, "b2"))).toEqual([...BACKED_UP, "manifest.json"].sort());
+  }));
+
+  /** Runs a restore that must be refused, and shows the data did not change. */
+  function refused(s: Sandbox & { data: string; dir: string }, message: RegExp | string, env?: Record<string, string>) {
+    later(s.data);
+    const before = files(s.data).map((f) => [f, text(path.join(s.data, f))]);
+    const r = s.run(["restore", s.dir, "--yes"], env);
+    expect(r.status).toBe(1);
+    if (typeof message === "string") expect(r.stderr).toContain(message);
+    else expect(r.stderr).toMatch(message);
+    expect(files(s.data).map((f) => [f, text(path.join(s.data, f))])).toEqual(before);
+  }
+
+  it("needs --yes to replace existing data", () => backedUp(({ run, dir, data }) => {
+    const r = run(["restore", dir]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("--yes");
+    expect(text(path.join(data, "podium.sqlite"))).toBe("podium.sqlite v1");
+    expect(aside(data)).toEqual([]);
+  }));
+
+  it("refuses a different version, naming both", () => backedUp((s) => {
+    editManifest(s.dir, (m) => { m.version = "0.0.1"; });
+    refused(s, new RegExp(`0\\.0\\.1.*${VERSION.replace(/\./g, "\\.")}`));
+  }));
+
+  it("refuses an unknown version", () => backedUp((s) => {
+    editManifest(s.dir, (m) => { m.version = "unknown"; });
+    refused(s, "version");
+  }));
+
+  it("refuses a release backup into a dev build, and the reverse", async () => {
+    await backedUp((s) => refused(s, "dev build a1b2c3d4", { PODIUM_BUILD: "a1b2c3d4" }));
+    await backedUp((s) => {
+      editManifest(s.dir, (m) => { m.build = "a1b2c3d4"; });
+      refused(s, "dev build a1b2c3d4");
+    });
+  });
+
+  it("restores the same dirty build with a warning", () => backedUp(({ run, dir }) => {
+    editManifest(dir, (m) => { m.build = "a1b2c3d4-dirty"; });
+    const r = run(["restore", dir, "--yes"], { PODIUM_BUILD: "a1b2c3d4-dirty" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toMatch(/warning: .*may differ/);
+  }));
+
+  it("refuses a different database kind", () => backedUp((s) => {
+    editManifest(s.dir, (m) => { m.database.kind = "postgres"; });
+    refused(s, "backup of a postgres database");
+  }));
+
+  it("refuses a changed file before anything changes", () => backedUp((s) => {
+    fs.writeFileSync(path.join(s.dir, "tls", "ca.key"), "tls/ca.key v2");
+    refused(s, "tls/ca.key does not match");
+  }));
+
+  it("refuses a file the manifest lists and the folder lacks, and one the folder has and the manifest does not", async () => {
+    await backedUp((s) => {
+      fs.rmSync(path.join(s.dir, "podium.sqlite-wal"));
+      refused(s, "podium.sqlite-wal");
+    });
+    await backedUp((s) => {
+      put(path.join(s.dir, "tls", "extra.key"), "x");
+      refused(s, "tls/extra.key");
+    });
+  });
+
+  it("never follows a path the manifest names", () => backedUp((s) => {
+    put(path.join(s.root, "outside"), "mine");
+    editManifest(s.dir, (m) => { m.files.push({ name: "../outside", size: 4, sha256: createHash("sha256").update("mine").digest("hex") }); });
+    refused(s, '"../outside"');
+    expect(text(path.join(s.root, "outside"))).toBe("mine");
+  }));
+
+  it.each(["podium.sqlite", "tls/ca.key", "tls", "manifest.json"])("refuses a symbolic link at %s", (name) => backedUp((s) => {
+    const real = path.join(s.root, "moved");
+    fs.renameSync(path.join(s.dir, name), real);
+    fs.symlinkSync(real, path.join(s.dir, name));
+    refused(s, "symbolic link or not a regular file");
+  }));
+
+  it("refuses something that is not a regular file", () => backedUp((s) => {
+    fs.rmSync(path.join(s.dir, "podium.sqlite"));
+    fs.mkdirSync(path.join(s.dir, "podium.sqlite"));
+    refused(s, "not a regular file");
+  }));
+
+  it("refuses a folder that is no backup, a manifest it cannot read, another format and a backup without the database", async () => {
+    await backedUp((s) => {
+      expect(s.run(["restore"]).stderr).toContain("usage: podiumctl restore DIR");
+      expect(s.run(["restore", path.join(s.root, "nothing")]).stderr).toContain("not a Podium backup");
+      for (const body of ["garbage", "null", '{"format":1}']) {
+        fs.writeFileSync(path.join(s.dir, "manifest.json"), body);
+        refused(s, "not a Podium backup");
+      }
+    });
+    await backedUp((s) => {
+      editManifest(s.dir, (m) => { m.format = 2; });
+      refused(s, "format 2");
+    });
+    await backedUp((s) => {
+      fs.rmSync(path.join(s.dir, "podium.sqlite"));
+      editManifest(s.dir, (m) => { m.files = m.files.filter((f) => f.name !== "podium.sqlite"); });
+      refused(s, "holds no podium.sqlite");
+    });
+  });
+
+  it("refuses a backup folder inside the data", () => backedUp((s) => {
+    const inside = path.join(s.data, "tls", "kept");
+    fs.cpSync(s.dir, inside, { recursive: true });
+    const r = s.run(["restore", inside, "--yes"]);
+    expect(r.stderr).toContain("inside");
+    expect(aside(s.data)).toEqual([]);
+  }));
+
+  it("refuses a link where the database is, rather than replacing it", () => backedUp((s) => {
+    const real = path.join(s.root, "real.sqlite");
+    fs.renameSync(path.join(s.data, "podium.sqlite"), real);
+    fs.symlinkSync(real, path.join(s.data, "podium.sqlite"));
+    const r = s.run(["restore", s.dir, "--yes"]);
+    expect(r.stderr).toContain("symbolic link");
+    expect(text(real)).toBe("podium.sqlite v1");
+  }));
+
+  it("puts every file back when a move fails", () => backedUp(({ data }) => {
+    later(data);
+    const before = files(data).map((f) => [f, text(path.join(data, f))]);
+    const tls = path.join(data, "tls");
+    put(path.join(data, ".restore-staging-t", "podium.sqlite"), "new");
+    put(path.join(tls, ".restore-staging-t", "ca.key"), "new");
+    const plan = { roots: [{ dir: data, names: ["podium.sqlite", "podium.sqlite-wal", "server-version.json"] }, { dir: tls, names: null }], staging: ".restore-staging-t", aside: "pre-restore-t" };
+    let moves = 0;
+    // The fifth move on is somewhere in the middle of the aside moves; the later ones undo.
+    for (const failAt of [1, 5, 8]) {
+      moves = 0;
+      const rename = (from: string, to: string) => { if (++moves === failAt) throw new Error("disk full"); fs.renameSync(from, to); };
+      put(path.join(data, ".restore-staging-t", "podium.sqlite"), "new");
+      put(path.join(tls, ".restore-staging-t", "ca.key"), "new");
+      expect(() => dataFiles(fs, path, crypto).swap(plan, rename)).toThrow(/disk full.*nothing was replaced/);
+      expect(files(data).filter((f) => !f.includes(".restore-staging-")).map((f) => [f, text(path.join(data, f))])).toEqual(before.filter(([f]) => !f!.includes(".restore-staging-")));
+      expect(aside(data)).toEqual([]);
+      expect(aside(tls)).toEqual([]);
+    }
+    // And when undoing fails too, it says where the originals are.
+    let n = 0;
+    const broken = (from: string, to: string) => { if (++n > 2) throw new Error("disk gone"); fs.renameSync(from, to); };
+    expect(() => dataFiles(fs, path, crypto).swap(plan, broken)).toThrow(/could not be put back.*pre-restore-t/);
+  }));
+
+  it("does not overwrite a file that was not moved aside", () => backedUp(({ data }) => {
+    put(path.join(data, ".restore-staging-t", "podium.sqlite"), "new");
+    const plan = { roots: [{ dir: data, names: [] }], staging: ".restore-staging-t", aside: "pre-restore-t" };
+    expect(() => dataFiles(fs, path, crypto).swap(plan)).toThrow(/already exists/);
+    expect(text(path.join(data, "podium.sqlite"))).toBe("podium.sqlite v1");
+  }));
+});
+
+describe("podiumctl backup and restore of a database on the network (#1392)", () => {
+  const URL_ = "postgres://podium:hunter2@db.lan:5432/podium";
+  const networked = (body: (s: Sandbox & { data: string; dir: string; dump: string }) => unknown, kind = "postgres", url = URL_) => sandbox(async (s) => {
+    const data = path.join(s.home, "data");
+    put(path.join(data, "tls", "ca.key"), "key v1");
+    record(data, { database: { kind, label: "db.lan:5432/podium" } });
+    const dump = path.join(s.root, "my.dump");
+    put(dump, "the dump");
+    await body({ ...s, data, dir: path.join(s.root, "backup"), dump });
+  }, `PODIUMCTL_MODE=standalone\nPODIUM_DB=${url}`);
+
+  it("needs the dump, and a dump that holds something", () => networked(({ run, dir, root }) => {
+    expect(run(["backup", dir]).stderr).toContain("--dump FILE");
+    expect(run(["backup", dir, "--dump", path.join(root, "none")]).stderr).toContain("no dump file");
+    put(path.join(root, "empty"), "");
+    expect(run(["backup", dir, "--dump", path.join(root, "empty")]).stderr).toContain("empty");
+    expect(run(["backup", dir, "--dump", root]).stderr).toContain("no dump file");
+    expect(run(["backup", dir, "--dump"]).stderr).toContain("--dump needs a value");
+    expect(fs.existsSync(dir)).toBe(false);
+  }));
+
+  it.each([["postgres", URL_], ["postgres", "postgresql://podium:hunter2@db.lan:5432/podium"], ["mariadb", "mariadb://podium:hunter2@db.lan:5432/podium"]])("backs up the TLS folder and the %s dump, and restores the TLS folder (%s)", (kind, url) => networked(({ run, dir, dump, data, home }) => {
+    const b = run(["backup", dir, "--dump", dump]);
+    expect(b.stderr).toBe("");
+    expect(files(dir)).toEqual(["database.dump", "manifest.json", "tls/ca.key"]);
+    expect(manifestOf(dir).database).toEqual({ kind, label: "db.lan:5432/podium" });
+    put(path.join(data, "tls", "ca.key"), "key later");
+    const r = run(["restore", dir, "--yes"]);
+    expect(r.stderr).toBe("");
+    expect(text(path.join(data, "tls", "ca.key"))).toBe("key v1");
+    expect(r.stdout).toContain(`load ${path.join(dir, "database.dump")}`);
+    expect(r.stdout).toContain("db.lan:5432/podium");
+    expect(r.stdout).toContain("cannot check");
+    expect(text(path.join(dir, "database.dump"))).toBe("the dump");
+    for (const out of [b.stdout, r.stdout, fs.readFileSync(path.join(dir, "manifest.json"), "utf8")]) expect(out).not.toMatch(/hunter2|podium:/);
+    expect(fs.existsSync(path.join(home, "data", "podium.sqlite"))).toBe(false);
+  }, kind, url));
+
+  it("refuses a record from the other kind of database at the same address", () => networked(({ run, dir, dump }) => {
+    expect(run(["backup", dir, "--dump", dump]).stderr).toContain("Start the server once");
+  }, "mariadb"));
+
+  it("refuses a PODIUM_DB it cannot name safely or does not know", () => sandbox(({ root, run, config }) => {
+    config("PODIUMCTL_MODE=standalone\nPODIUM_DB=postgres://podium:pa#ss@db.lan/podium");
+    const r = run(["backup", path.join(root, "b")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).not.toContain("pa#ss");
+    config("PODIUMCTL_MODE=standalone\nPODIUM_DB=mysql://db.lan/podium");
+    expect(run(["backup", path.join(root, "b")]).stderr).toContain("mysql");
+  }));
+
+  it("refuses a SQLite restore of a dump backup", () => networked(({ run, dir, dump, config }) => {
+    expect(run(["backup", dir, "--dump", dump]).status).toBe(0);
+    config("PODIUMCTL_MODE=standalone");
+    expect(run(["restore", dir, "--yes"]).stderr).toContain("backup of a postgres database");
+  }));
+});
+
+describe("podiumctl backup and restore in container mode (#1392)", () => {
+  /**
+   * A stand-in engine. `run` does what the real one would: it runs the script podiumctl sends, on this machine, with the
+   * mounted paths put where this test keeps them. Every call is written down.
+   */
+  function fakeEngine(s: Sandbox, opts: { volume?: boolean; image?: boolean; build?: string; fail?: boolean } = {}) {
+    const vol = path.join(s.root, "volume");
+    const app = path.join(s.root, "image-app");
+    const calls = path.join(s.root, "calls");
+    put(path.join(app, "package.json"), JSON.stringify({ version: VERSION }));
+    fs.writeFileSync(path.join(s.bin, "podman"), `#!${process.execPath}
+const fs = require('fs');
+const { spawnSync } = require('child_process');
+const argv = process.argv.slice(2);
+if (argv[0] !== 'run') fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(argv) + '\\n');
+if (['--version', 'info'].includes(argv[0])) process.exit(0);
+if (argv[0] === 'volume') process.exit(${opts.volume === false ? 1 : 0});
+if (argv[0] === 'image') process.exit(${opts.image === false ? 1 : 0});
+if (argv[0] !== 'run') process.exit(1);
+const at = argv.indexOf('localhost/podium:latest');
+const [node, e, script, op, arg] = argv.slice(at + 1);
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify([...argv.slice(0, at + 1), op]) + '\\n');
+if (${!!opts.fail}) { process.stderr.write('Error: the engine broke'); process.exit(125); }
+const tls = argv.find((a) => a.includes(':/data/tls'));
+const mapped = arg.split('"/data/tls').join('"' + (tls ? tls.split(':')[0] : ${JSON.stringify(path.join(vol, "tls"))})).split('"/data').join('"' + ${JSON.stringify(vol)}).split('"/app/server').join('"' + ${JSON.stringify(app)});
+process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapped], { stdio: 'inherit', env: { PODIUM_BUILD: ${JSON.stringify(opts.build ?? "")} } }).status ?? 1);
+`, { mode: 0o755 });
+    return { vol, called: () => fs.readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]) };
+  }
+  function seedVolume(vol: string, hostTls: string) {
+    for (const f of ["podium.sqlite", "activity.sqlite"]) put(path.join(vol, f), `${f} v1`);
+    put(path.join(hostTls, "ca.key"), "key v1");
+    record(vol, { database: { kind: "sqlite", label: "/data/podium.sqlite" } });
+  }
+  const container = (body: (s: Sandbox) => unknown) => sandbox(body, "PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+
+  it("copies out of and back into the volume and the TLS folder through the image, passing no environment", () => container((s) => {
+    const { vol, called } = fakeEngine(s);
+    const hostTls = path.join(s.home, "tls");
+    seedVolume(vol, hostTls);
+    const dir = path.join(s.root, "backup");
+    const b = s.run(["backup", dir]);
+    expect(b.stderr).toBe("");
+    expect(files(dir)).toEqual(["activity.sqlite", "manifest.json", "podium.sqlite", "tls/ca.key"]);
+    expect(manifestOf(dir).database).toEqual({ kind: "sqlite", label: "/data/podium.sqlite" });
+
+    put(path.join(vol, "podium.sqlite"), "later");
+    put(path.join(vol, "podium.sqlite-wal"), "stale");
+    fs.rmSync(hostTls, { recursive: true });
+    const r = s.run(["restore", dir, "--yes"]);
+    expect(r.stderr).toBe("");
+    expect(text(path.join(vol, "podium.sqlite"))).toBe("podium.sqlite v1");
+    expect(fs.existsSync(path.join(vol, "podium.sqlite-wal"))).toBe(false);
+    expect(text(path.join(hostTls, "ca.key"))).toBe("key v1");
+    expect(mode(hostTls)).toBe(0o700);
+    expect(r.stdout).toContain("in the volume podium-data");
+
+    const runs = called().filter((c) => c[0] === "run");
+    expect(runs.length).toBeGreaterThan(4);
+    for (const c of runs) {
+      expect(c).not.toContain("-e");
+      expect(c).not.toContain("--env");
+      expect(c).not.toContain("-d");
+      expect(c.slice(0, 10)).toEqual(["run", "--rm", "-i", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt"]);
+      expect(c).toContain("podium-data:/data");
+    }
+    expect(runs.some((c) => c.includes(`${hostTls}:/data/tls:U`))).toBe(true);
+    expect(called().some((c) => c[0] === "cp")).toBe(false);
+  }));
+
+  it("shows a TLS folder's pre-restore folder by its path on this machine", () => container((s) => {
+    const { vol } = fakeEngine(s);
+    seedVolume(vol, path.join(s.home, "tls"));
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir]).status).toBe(0);
+    const r = s.run(["restore", dir, "--yes"]);
+    expect(r.stdout).toContain(path.join(s.home, "tls", "pre-restore-"));
+  }));
+
+  it("backs up and restores the TLS folder beside a database on the network", () => sandbox((s) => {
+    const { vol } = fakeEngine(s);
+    put(path.join(s.home, "tls", "ca.key"), "key v1");
+    record(vol, { database: { kind: "mariadb", label: "db.lan:3306/podium" } });
+    put(path.join(s.root, "d.sql"), "the dump");
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir, "--dump", "d.sql"]).stderr).toBe("");
+    expect(files(dir)).toEqual(["database.dump", "manifest.json", "tls/ca.key"]);
+    put(path.join(s.home, "tls", "ca.key"), "key later");
+    expect(s.run(["restore", dir, "--yes"]).stderr).toBe("");
+    expect(text(path.join(s.home, "tls", "ca.key"))).toBe("key v1");
+    expect(fs.existsSync(path.join(vol, "server-version.json"))).toBe(false);
+  }, "PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman\nPODIUM_DB=mariadb://u:hunter2@db.lan:3306/podium"));
+
+  it("takes the installed version and build from the image", () => container((s) => {
+    const { vol } = fakeEngine(s, { build: "a1b2c3d4" });
+    seedVolume(vol, path.join(s.home, "tls"));
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir]).status).toBe(0);
+    const r = s.run(["restore", dir, "--yes"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("dev build a1b2c3d4");
+    expect(text(path.join(vol, "podium.sqlite"))).toBe("podium.sqlite v1");
+  }));
+
+  it("refuses with no image, and a backup with no volume", async () => {
+    await container((s) => {
+      fakeEngine(s, { image: false });
+      expect(s.run(["backup", path.join(s.root, "b")]).stderr).toContain("podiumctl build");
+      expect(s.run(["restore", path.join(s.root, "b")]).stderr).toContain("podiumctl build");
+    });
+    await container((s) => {
+      const { called } = fakeEngine(s, { volume: false });
+      expect(s.run(["backup", path.join(s.root, "b")]).stderr).toContain("no data volume");
+      expect(called().some((c) => c[0] === "run")).toBe(false);
+    });
+  });
+
+  it("reports the engine's own words when a copy fails", () => container((s) => {
+    fakeEngine(s, { fail: true });
+    const r = s.run(["backup", path.join(s.root, "b")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("the engine broke");
+    expect(r.stderr).not.toContain("    at ");
+  }));
+
+  it("mounts the TLS folder as the server's container does, under each engine", () => {
+    const base = { image: "img", volume: "vol" };
+    expect(dataRunArgs({ ...base, engine: "podman", tlsDir: "/h/tls" })).toEqual(["run", "--rm", "-i", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", "vol:/data", "-v", "/h/tls:/data/tls:U", "img"]);
+    expect(dataRunArgs({ ...base, engine: "docker", tlsDir: "/h/tls" })).toContain("/h/tls:/data/tls");
+    expect(dataRunArgs({ ...base, engine: "docker", tlsDir: null }).join(" ")).not.toContain("/data/tls");
+  });
+});
+
+describe("podiumctl backup and restore help (#1392)", () => {
+  it("says what they take, what a restore checks and what is not checked", () => sandbox(({ run }) => {
+    const out = run(["--help"]).stdout;
+    expect(out).toContain("backup DIR");
+    expect(out).toContain("restore DIR");
+    expect(out).toContain("--dump FILE");
+    expect(out).toContain("--yes");
+    expect(out).toContain("version and build");
+    expect(out).toContain("not checked");
+  }));
+});
+
+describe("podiumctl installed version and build (#1392)", () => {
+  it("reads them as the server does: PODIUM_BUILD first, else build.json, and a release when neither names a build", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-installed-"));
+    const had = process.env.PODIUM_BUILD;
+    delete process.env.PODIUM_BUILD;
+    try {
+      const installed = () => dataFiles(fs, path, crypto).installed(dir) as { version: string; build: string | null };
+      expect(installed()).toEqual({ version: "unknown", build: null });
+      put(path.join(dir, "package.json"), JSON.stringify({ version: "1.8.0" }));
+      expect(installed()).toEqual({ version: "1.8.0", build: null }); // `npm run build` writes no build.json
+      for (const [body, build] of [['{"build":null}', null], ["garbage", null], ['{"build":"not a hash"}', null], ['{"build":"a1b2c3d4-dirty"}', "a1b2c3d4-dirty"]] as const) {
+        put(path.join(dir, "build.json"), body);
+        expect(installed().build).toBe(build);
+      }
+      process.env.PODIUM_BUILD = ""; // a release image sets it empty, and it wins over the file
+      expect(installed().build).toBeNull();
+    } finally {
+      if (had === undefined) delete process.env.PODIUM_BUILD;
+      else process.env.PODIUM_BUILD = had;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("podiumctl copy functions take their target (#1392)", () => {
+  it("works on the data it is given, and names a volume of another name", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-target-")));
+    try {
+      // Another volume, image and TLS folder than the real ones. Nothing here asks an engine.
+      const other = dataTarget(resolveConfig({}, { mode: "container" }, ["podman"]), { image: "img", volume: "other-data", hostTls: path.join(root, "t") }) as { show: (f: string) => string };
+      expect(other.show("/data/podium.sqlite")).toBe("/data/podium.sqlite in the volume other-data");
+
+      const data = path.join(root, "data");
+      const cfg = resolveConfig({ PODIUM_DB: path.join(data, "podium.sqlite"), PODIUM_DATA_DIR: data }, { mode: "standalone" }, []);
+      const target = dataTarget(cfg) as { serverDir: string };
+      seed(data);
+      record(data, dataFiles(fs, path, crypto).installed(target.serverDir) as object);
+      const dir = path.join(root, "backup");
+      backupData(target, dir);
+      put(path.join(data, "podium.sqlite"), "later");
+      restoreData(target, dir, true);
+      expect(text(path.join(data, "podium.sqlite"))).toBe("podium.sqlite v1");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("podiumctl names a database as the server records it (#1392)", () => {
+  // The server writes storageSpec's label into server-version.json, and a backup compares podiumctl's with it.
+  const label = (url: string) => storageSpec({ PODIUM_DB: url }).label;
+  const target = (url: string) => dataTarget(resolveConfig({ PODIUM_DB: url, PODIUM_DATA_DIR: "/srv/data" }, { mode: "standalone" }, [])) as { label: string };
+
+  it.each([
+    "/srv/podium.sqlite",
+    "sqlite:///srv/podium.sqlite",
+    "postgres://podium:s3cret@db.lan:5432/podium",
+    "postgresql://db.lan/podium",
+    "postgres://DB.LAN/Podium",
+    "postgres://db.lan:5432/pod%20ium",
+    "postgres://u:s3cret@[::1]:5432/d",
+    "postgres://u:s3cret@db.lan/d?sslmode=require",
+    "postgres://localhost/podium?host=/tmp",
+    "postgres://db.lan/d?user=u&password=s3cret",
+    "postgres:///podium",
+    "postgresql:///podium",
+    "postgres:///podium?host=/var/run/postgresql",
+    "postgres://%2Fvar%2Frun%2Fpostgresql/podium",
+    "postgres://u:s3cret@%2Ftmp/podium",
+    "postgres://u@/podium?host=/var/run/postgresql",
+    "postgres://u:s3cret@/podium?host=/var/run/postgresql",
+    "postgresql://u:s3cret@/podium",
+    "mariadb://podium:s3cret@db.lan:3306/podium",
+    "mariadb://db/podium?ssl=true",
+    "mariadb:///podium",
+  ])("%s", (url) => {
+    expect(target(url).label).toBe(label(url));
+    expect(target(url).label).not.toContain("s3cret");
+  });
+
+  it.each([
+    "postgres://u:s3/cret@h/d",
+    "postgres://u:s3#cret@h/d",
+    "postgres://u:s3?cret@h/d",
+    "postgres:///u:s3cret@h/d",
+    "postgres:////s3cret@b",
+    "postgres://u:s3/@/cret@h/d",
+    "mariadb://u:s3cret@/d",
+    "postgres://",
+  ])("refuses %s, which could show a password or names no database", (url) => {
+    expect(() => target(url)).toThrow(/cannot name the database/);
+    expect(dbLabel(url)).toContain("(hidden)");
+  });
+
+  it("still shows no credentials for the socket forms in `config`", () => {
+    for (const url of ["postgres://u:s3cret@/podium?host=/tmp", "postgres://u:s3cret@%2Ftmp/podium", "postgres:///podium?password=s3cret"]) {
+      const shown = (maskConfig({ PODIUM_DB: url }) as Record<string, string>).PODIUM_DB;
+      expect(shown).not.toContain("s3cret");
+      expect(shown).not.toContain("(hidden)@postgres:");
+    }
+  });
+});
+
+describe("podiumctl says which folders count as the data (#1392)", () => {
+  it("names the database file's folder in the refusal", () => sandbox(({ root, run, config }) => {
+    const db = path.join(root, "work", "fleet.db");
+    config(`PODIUMCTL_MODE=standalone\nPODIUM_DB=${db}\nPODIUM_DATA_DIR=${path.join(root, "dd")}`);
+    const r = run(["backup", path.join(root, "work", "backup")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`inside ${path.join(root, "work")}`);
+    expect(r.stderr).toContain("the database file's folder");
+  }));
 });

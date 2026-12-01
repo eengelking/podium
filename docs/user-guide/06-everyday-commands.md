@@ -18,6 +18,7 @@ These are the `podiumctl` commands you will use most, for anyone who runs the se
 | `podiumctl token` | Print the admin secret (`--rotate` makes a new one and ends every open Admin session after a restart; people's own tokens keep working) |
 | `podiumctl config` | Show the saved settings (`config set KEY=VALUE ...` changes one or more, `config unset KEY ...` removes them; quote a value that has spaces) |
 | `podiumctl enable` / `disable` | Start on boot or not |
+| `podiumctl backup DIR` / `restore DIR` | Copy the data out with the server stopped, or put it back into the same version ([Back up and restore](12-back-up-and-restore.md)) |
 
 `podiumctl --help` lists the rest.
 

@@ -157,19 +157,26 @@ Where a rule says a mirror's base is kept and another says an old version is pur
 
 ## 13.9 Backup and restore
 
-Podium has no backup or restore command today. [SERVER.md](../../SERVER.md) says what to back up for PostgreSQL and MariaDB,
-including what lives outside the database. This section adds a versioned backup and a checked restore, for the whole database
-and not only the brain.
+`podiumctl backup` and `podiumctl restore` are a versioned backup and a checked restore, for the whole database and not only
+the brain. The steps are in [Back up and restore](../../user-guide/12-back-up-and-restore.md), and
+[SERVER.md](../../SERVER.md#backup-and-restore) says what lives outside the database.
 
-- **Back up with the server stopped.** The user guide says how for each database: copy the SQLite files, or use the database's
-  own dump tool for PostgreSQL and MariaDB.
-- **A backup records the server version** it was taken from.
-- **A restore into a different version is refused.** A server that starts on an older database migrates it and cannot tell that it
-  was restored, so the check lives in a restore command in `podiumctl` that compares the recorded version with the installed one.
+- **Back up with the server stopped.** Both commands refuse while one runs. `podiumctl` copies the SQLite files; for PostgreSQL
+  and MariaDB the person uses the database's own dump tool and gives the file to `backup`, which cannot tell when or from what
+  version it was taken. `podiumctl` never connects to a database.
+- **A backup records the server version and build** it was taken from. The server writes both into its data folder once it has
+  migrated the database, and removes the old record before it migrates, so a backup never trusts a record it cannot rely on.
+- **A restore into a different version or build is refused.** A server that starts on an older database migrates it and cannot
+  tell that it was restored, so the check lives in `podiumctl restore`, which compares the recorded version and build with the
+  installed ones. A release has no build, so a release backup restores into that release only, and never into a development
+  build or the reverse. Two identical `-dirty` builds are accepted with a warning that their trees may differ. An unknown version
+  never matches.
   **A restore made with a database's own tools is not checked,** and the user guide says so. To restore an older backup after an
   upgrade, install that version, restore, then upgrade.
-- A backup includes everything [SERVER.md](../../SERVER.md) lists as living outside the database, the Activity history file and the TLS
-  folder among them.
+- A restore also refuses another kind of database and a file that does not match its recorded checksum, checks everything before
+  it changes anything, and replaces the whole set, keeping what was there.
+- A backup includes everything [SERVER.md](../../SERVER.md#backup-and-restore) lists as living outside the database, the Activity
+  history file and the TLS folder among them.
 - After a restore, mirrors reconcile in full ([13.5](13-05-sync-with-local-memory-files.md)), and the index is rebuilt with its banner
   ([13.4](13-04-search-and-weight.md)).
 
