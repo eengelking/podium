@@ -183,6 +183,10 @@ An Admin can read your My group and your Direct Messages with agents, and you ar
 
 An Admin who signs in with their own name is named by it. The admin secret has no name to go by, so a reading with it is named "Admin secret".
 
+An Admin can also read one message that is waiting for your approval, from Admin > Reporters, without opening the conversation. The Direct Message shows it the
+same way: a red notice and tag while they read, then a line that says they read a held message. [My reporters](14-my-reporters.md#when-an-admin-reads-a-request)
+says what else you see.
+
 An Admin can also stop a conversation. They can **Pause link** or **Resume link** on any Direct Message, and **Pause**, **Resume**, **Disconnect**
 or **Remove all messages** on your My group. They cannot remove a link, allow a message, delete a conversation or write in a conversation or in your My group. When an Admin pauses,
 you see a red **Paused by an Admin** tag and a banner that names them, and you cannot resume it yourself; only an Admin can. An Admin's pause,

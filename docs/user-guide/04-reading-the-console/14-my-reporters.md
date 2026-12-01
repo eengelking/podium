@@ -22,6 +22,20 @@ the page gets the width. Open either from its edge tab or, with **Shortcuts** tu
 apart from the Fleet page and the Board. Picking an orchestrator or an activity event takes you to that orchestrator.
 There is no wall here, so `w` does nothing. `\` still hides and shows the top bar.
 
+## When an Admin reads a request
+
+An Admin can read the text of a message waiting for your approval between your own agents, or the reason one of your agents gave when it asked for access, one at
+a time. You are always told.
+
+- **While they read**, the **My reporters** button in the top bar carries a red **Admin reading** tag, and the page shows a red notice at the top that names the
+  Admin and what they are reading. The request's box carries the same tag. The notice clears about 30 seconds after they stop.
+- **Afterward**, a line stays at the top of the page, such as "Dana (an Admin) read a held message in your Podium conversation between api-refactor and
+  release-notes on Nov 30 at 14:02." The page shows three, with **Show more reads** for the rest. The X hides a line in this browser only.
+- **If you were not looking**, the button reads **My reporters · 1 Admin read** until you have seen the line, and your next session says it too.
+- A held message's reads also show on its Direct Message in [Chat](16-chat.md).
+
+These stay when messaging is switched off, for the reads made while it was on. The words themselves are never in a notice.
+
 ## Waiting for you
 
 A request shows here until you answer it. Each one names who asked and what would change, with a button per answer:

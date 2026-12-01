@@ -72,7 +72,7 @@ What it is not:
 | The server | Holds the **Orchestrator messaging** flag (`peer-messaging`), the limits, the rights between reporters, the open requests and the messages. It checks every send against the right, the limits and the owner, and hands a message over in the receiver's next report, unless a permission prompt is open there |
 | podium-reporter, on each machine | With its `peers` option on, gives the orchestrator four tools (`podium_peers`, `podium_send`, `podium_request_access`, `podium_chat_read`), submits a received message under Podium's opening line, and shows the owner's requests as a toast that `/podium allow\|decline\|deliver <id>` answers |
 | My reporters (`#/me/reporters`) | The owner's page: their reporters, the requests waiting for them, their defaults and stricter limits, and the Grid or Board of who can message whom |
-| Admin | Turns the flag on and sets the limits (Admin > Settings). On Admin > Reporters > a reporter, sees the owner's rights, proposes a right and pauses every link of that reporter at once |
+| Admin | Turns the flag on and sets the limits (Admin > Settings). On Admin > Reporters > a reporter, sees the owner's rights, proposes a right and pauses every link of that reporter at once. Sees the requests waiting for the owner without their words, and can read one held message or one agent's reason at a time: the owner is told, every time |
 | Chat (`#/chat`) | Where a person reads and joins the conversations between their orchestrators, and writes in the channels. It replaced Traffic (`#/traffic` opens Chat). An Admin can read a person's group and Direct Messages there, and the person is always told |
 | Traffic (`#/traffic`), replaced by Chat | The old map and table of who talks to whom. `#/traffic` opens Chat at once; the owner pauses or removes a link in the conversation's menu in Chat |
 
@@ -208,7 +208,9 @@ There are three places, and answering in one closes the request in the others:
 Allowing never lowers a right already there. `/podium allow` and the asker's notice name the level that applies
 afterwards, which can be more than the request asked for. A second answer to a closed request says how it closed.
 
-A waiting message's text and an orchestrator's reason are shown to the person only: on My reporters and in the toast.
+A waiting message's text and an orchestrator's reason are shown to the person: on My reporters and in the toast. An Admin can read one of them from
+Admin > Reporters, and never quietly: they are asked first, the person sees a red notice on My reporters (and on that conversation, for a message) and a callout
+in every session, a line stays afterward, and the Admin log records who, whose and when, never the words.
 They never go in the log line, a prompt, a tool's answer or `/podium`, so the model cannot read a message before the
 owner approves it.
 

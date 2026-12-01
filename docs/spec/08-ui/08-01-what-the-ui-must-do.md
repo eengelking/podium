@@ -604,7 +604,7 @@ menu and the page scroll on their own.
 
 **The lock screen**
 - Admin opens one of four ways. While it checks it says "Checking…". With no server token it says "Admin is off" and how to turn it back on (`podiumctl config unset PODIUM_TOKEN`, then `podiumctl restart`). Otherwise it is locked, or open.
-- Locked: a form headed **Admin** whose lead says to sign in with a name and token, and that an Administrator signed in to respond opens Admin without it unless they locked it with **Lock Admin**. A **Name** field, a **Token** password field (cleared after every try), a primary **Unlock Admin** and a hint: use your own name and token if you are in Administrators, or the name `Admin` with the admin secret, which `podiumctl token` prints on the server's machine; Admin locks again after 10 minutes without activity. A notice line above the form says why it is locked ("Admin is locked.", or "Admin locked after 10 minutes without activity. Sign in with your name and token to continue."). Empty fields say "Enter your name and your token."; a wrong pair says "That name and token do not open Admin."; too many tries says "Too many wrong tries. Try again in N minutes." The rail's footer shows on this screen too.
+- Locked: a form headed **Admin** whose lead says to sign in with a name and token, and that an Administrator signed in to respond opens Admin without it unless they locked it with **Lock Admin**. A **Name** field, a **Token** password field (cleared after every try), a primary **Unlock Admin** and a hint: use your own name and token if you are in Administrators, or the name `Admin` with the admin secret, which `podiumctl token` prints on the server's machine; Admin locks again after 10 minutes without activity. A notice line above the form says why it is locked ("Admin is locked.", or "Admin locked after 10 minutes without activity. Sign in with your name and token to continue."). When the words of someone's request were on screen as it locked (#1389), the line adds "The words you were reading were cleared, and the read has ended." Empty fields say "Enter your name and your token."; a wrong pair says "That name and token do not open Admin."; too many tries says "Too many wrong tries. Try again in N minutes." The rail's footer shows on this screen too.
 
 **Data and Stored activity (#432, `mockup/podium-activity-history.html`)**
 - **Data** (it was Data kept under Reporting, #484, and moved to the Server group because it now holds a setting
@@ -1124,6 +1124,32 @@ like the rest of Admin.
 - A reporter removed while its detail is open shows "That reporter is no longer on the list."
 - Machine names, addresses and refusal reasons are untrusted text and drawn as text nodes.
 
+**Requests waiting for a person** (#1389, `mockup/podium-admin-request-read.html`). While orchestrator messaging is on, a reporter that has a person shows
+**Requests waiting for <person>** between its details and **Messaging**: the open requests between that person's own reporters, newest first, in the Admin pager
+(25, 50 or 100 a page, 50 by default). The server sends no held message's text and no agent's reason with the list.
+- Each row is **Held message** (who sent it to whom, on which machines, how long ago), **Access request** (who asks to see or send to which machine, and "It gave
+  no reason." when it gave none) or **Admin proposal** (which holds no words and has no control). A held message and a reason have **Read message…** or **Read
+  reason…**, whose accessible name starts with those words and adds who and when.
+- **Reading asks first**, in a small dialog, "Read this held message?" or "Read this reason?": a warning callout (the person is told, every time; the Admin log
+  records who, whose and when, never the text), **What they see** (In the console, In their session, If they are away, with the sentence the person gets under
+  the Admin's name, or "Admin secret"), how the read ends, then **Cancel**, focused, and **Read and tell <person>**. With a read already open it says that
+  reading this ends it.
+- **The words** open under their row as text nodes, in a labelled region ("The message, 214 characters. Only <person> can answer the request.") that is capped
+  and scrolls, and takes the focus. A red notice above the list says what is being read, that the person is told and that their notice clears about 30 seconds
+  after the read stops. **Stop reading** is in the notice and again under the words. Stopping says "Stopped reading" and gives the focus back to the row's
+  control. One read is open at a time, and the row being read stays in view if newer requests push it to the next page.
+- The page pings every 15 seconds, hidden or not, and again when the tab comes back. A read ends, and the words leave the page, on Stop reading, a change of page
+  or page size, leaving the reporter's page, closing the tab, Admin locking, and a second read. A ping answered "orchestrator messaging is off" clears the words,
+  takes messaging off the page and says so in a plain note; one answered "no longer waiting" says the request was answered or removed; one refused as too late
+  (409), or 30 seconds with no ping the server took, says "The read ended because Podium did not hear from this page for more than 30 seconds, so the words were
+  cleared. It stays recorded, and <person> still gets the line saying you read it."
+- A request that had gone, or messaging switched off, when the Admin confirmed says nothing was read and the person was not told. Another refusal shows the
+  server's reason as an error.
+- **The Admin's own reporter** (by person id, never by name) has **Requests waiting for you** with **Show message** / **Hide message**: no dialog, notice, ping
+  or record. The admin secret is no person and is always told.
+- A person with no open request shows "No requests between <person>'s reporters", saying what would show and that a person's messages to their agents are not
+  listed here.
+
 ## My reporters page (#347, `mockup/podium-my-reporters.html`)
 
 Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rules are in
@@ -1134,6 +1160,18 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
   with messaging on, and "· N waiting" only while N is above 0: plain **My reporters** at 0 and before the first
   read. On the My reporters page the link is left off, since the pill names it. The page and the count
   share one read, every 10 seconds on the page and every 30 seconds elsewhere.
+- **An Admin's read of a request's words** (#1389, `mockup/podium-admin-request-read.html`; PROJECT.md "An Admin Never Reads in Silence"). While a read is live the
+  top bar button carries a red **Admin reading** tag, on every page that has the bar; otherwise "· N Admin reads" counts the reads whose lines the person has not
+  seen. With messaging off the button shows, for a signed-in person, only while a read is live or unseen. A sign-in needs some feature that offers one: with every
+  one of them off the console has none, and the session callout is what reaches the person.
+  - On the page, above everything and with messaging on or off: a red notice with no X for each thing being read now ("Dana (an Admin) is reading a held message
+    in your Podium conversation between X and Y."; "Dana and Alex (Admins) are reading …" for one thing two Admins read), saying it clears about 30 seconds after
+    they stop. Then a quiet line for each read that ended ("Dana (an Admin) read … on Nov 30 at 14:02.", in local time), newest first, three before **Show N more
+    reads**, each with an X that hides it in that browser only.
+  - A read is marked seen only once its line has been drawn in a visible tab. The red notice alone marks nothing.
+  - The request being read carries the **Admin reading** tag on its box, and a quoted message or reason there is capped, scrolls and is a labelled region.
+  - A held message's reads also show on its Direct Message in Chat (the red notice, the tag on the row and the header, then a line among the messages) and on its
+    conversation in Traffic (the notice and the lines).
 - The page mirrors Admin > Reporters for the person's own reporters only, in the Admin page layout under the top
   bar:
   - **Waiting for you**: one consent box (`.confirm`) per request, naming who asked and what changes, with a
@@ -1306,7 +1344,8 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   red banner above the messages names every Admin reading (one, two, or the first two and a count) and says the notice clears about 30 seconds
   after the last stops, with a tip, **Who is reading**, that lists each Admin with the time they started; a red **Admin reading** tag on the
   row and the header; and a line among the messages (kept at least until the person has seen it) ("Root (an Admin) read this conversation on Nov 6 at 14:20.") that is not a message,
-  so it has nothing to select and no delivery line. An Admin's pause shows a red **Paused by an Admin** tag and a banner that says only an Admin can
+  so it has nothing to select and no delivery line. An Admin's read of one held message from Admin > Reporters shows on its Direct Message the same way, in its
+  own words (see My reporters page, #1389). An Admin's pause shows a red **Paused by an Admin** tag and a banner that says only an Admin can
   resume it; the owner's Resume link is disabled with that reason. An Admin's pause, resume, disconnect, reconnect and remove all leave a line too ("paused this link",
   "resumed this link", "removed all messages"). The open thread of an Admin pings every 15 seconds so the notice stays up. Each is a status with an
   icon and words, never color alone. When the conversation an Admin read has since been deleted, the person's list shows the same quiet line at the top, newest
