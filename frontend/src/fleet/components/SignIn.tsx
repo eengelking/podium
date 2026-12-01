@@ -21,7 +21,7 @@ function SignInLead() {
   const recordingOnly = ctx?.recordingOnly === true;
   return (
     <p className="signlead">
-      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. {ctx?.readsOnly ? "Only you can see the record of an Admin reading your requests." : `Only the session's owner, or an Admin, can ${historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.`}
+      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. {ctx?.readsOnly ? "Signing in shows you each time an Admin read your requests." : `Only the session's owner, or an Admin, can ${historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.`}
     </p>
   );
 }

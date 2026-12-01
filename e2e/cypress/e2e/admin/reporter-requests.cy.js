@@ -196,7 +196,7 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     cy.clearCookies();
     cy.openConsole('#/');
     bar().contains('button', 'Sign in').click();
-    cy.get('[role=dialog]').should('contain.text', 'To see when an Admin read your requests').and('contain.text', 'Only you can see the record of an Admin reading your requests.');
+    cy.get('[role=dialog]').should('contain.text', 'To see when an Admin read your requests').and('contain.text', 'Signing in shows you each time an Admin read your requests.');
     cy.then(() => cy.get('[role=dialog] input[type=password]').type(seeded().people.Ed.token, { log: false }));
     cy.get('[role=dialog] input[type=text]').type('Ed');
     cy.get('[role=dialog]').contains('button', 'Sign in').click();

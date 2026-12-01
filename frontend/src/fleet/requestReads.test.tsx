@@ -249,7 +249,7 @@ describe("sign-in for the records with every feature off (#1389)", () => {
     expect(offered.me).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByText("To see when an Admin read your requests")).toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toHaveTextContent("Only you can see the record of an Admin reading your requests.");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Signing in shows you each time an Admin read your requests.");
     expect(screen.getByRole("dialog")).not.toHaveTextContent("respond");
     cleanup();
     const refused = api([], NONE);
