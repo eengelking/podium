@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkReporter } from "../server/src/fleet/compat";
-import { BRAIN_FLOOR, RELEASE_LINES, lineOf } from "../server/src/fleet/releaseLines";
+import { RELEASE_LINES, lineOf } from "../server/src/fleet/releaseLines";
 
 const ROOT = path.join(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -41,19 +41,18 @@ describe("supported reporter range", () => {
 });
 
 // The brain counts three versions by their place in this list (SPEC 13.7, DECISIONS 84). A minor or major release that is not
-// listed would leave every up-to-date reporter outside the window.
+// listed would leave every up-to-date reporter outside the window, so the list ends at this version's line, on every branch.
 describe("the brain's release lines", () => {
-  it("is a list of major.minor lines, each once and in order, that starts at 1.7 and holds the floor", () => {
+  it("is a list of major.minor lines, each once and in order, that starts at 1.8, the floor", () => {
     expect(RELEASE_LINES.filter((l) => lineOf(`${l}.0`) !== l)).toEqual([]);
     const ordered = [...RELEASE_LINES].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
     expect(RELEASE_LINES).toEqual([...new Set(ordered)]);
-    expect(RELEASE_LINES[0]).toBe("1.7");
-    expect(RELEASE_LINES).toContain(BRAIN_FLOOR);
+    expect(RELEASE_LINES[0]).toBe("1.8");
   });
 
-  it("ends at this version's line or the one after it", () => {
+  it("ends at this version's line", () => {
     const line = lineOf(JSON.parse(read("package.json")).version as string);
-    expect(RELEASE_LINES.slice(-2), `add ${line} to server/src/fleet/releaseLines.ts, or remove the lines past the next one`).toContain(line);
+    expect(RELEASE_LINES.at(-1), `the last entry of server/src/fleet/releaseLines.ts must be ${line}`).toBe(line);
   });
 });
 

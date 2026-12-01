@@ -8,7 +8,7 @@ import type { ReporterCompat, ReporterSupport } from '../fleet/protocol.js';
 import { IDLE_MS } from '../storage/rows.js';
 import { canonicalReporterName } from '../fleet/reporterNames.js';
 import { checkReporter, serverVersion, supportFor } from '../fleet/compat.js';
-import { parseBuild } from '../fleet/parseBuild.js';
+import { serverBuild } from '../fleet/build.js';
 
 export type Runtime = 'container' | 'standalone';
 
@@ -71,7 +71,7 @@ export async function buildAbout(a: { fleet: Pick<FleetStoreApi, 'engineInfo'>; 
   }
   const reporters = [...merged.values()].sort((x, y) => (x.reporterName < y.reporterName ? -1 : x.reporterName > y.reporterName ? 1 : newestFirst(x.version, y.version)));
   return {
-    server: { version: serverVersion(), build: parseBuild(a.env.PODIUM_BUILD), runtime: runtimeOf(a.env), startedAt: a.now - Math.round(a.uptimeMs), system: `${process.platform} ${process.arch}` },
+    server: { version: serverVersion(), build: serverBuild(), runtime: runtimeOf(a.env), startedAt: a.now - Math.round(a.uptimeMs), system: `${process.platform} ${process.arch}` },
     stack: { node: process.versions.node, express: expressVersionOf() },
     database: { engine: info.engine, version: info.version, schemaVersion: info.schemaVersion, sizeBytes: info.sizeBytes },
     reporters,

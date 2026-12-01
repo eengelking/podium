@@ -566,7 +566,7 @@ async function cmdBuild(cfg) {
     if (!fs.existsSync(path.join(REPO_ROOT, 'node_modules'))) run(['install']);
     run(['run', 'build', '-w', 'frontend']);
     run(['run', 'build', '-w', 'server']);
-    // The server reads this at start, where the container reads PODIUM_BUILD; a release writes null.
+    // The server reads this at start, as it reads the one the image holds; a release writes null.
     fs.writeFileSync(path.join(REPO_ROOT, 'server', 'build.json'), `${JSON.stringify({ build: build || null })}\n`);
     say(`Built the app${build ? ` (dev build ${build})` : ''}`);
   }
@@ -1080,7 +1080,7 @@ export function dataFiles(fs, path, crypto) {
         try { return JSON.parse(fs.readFileSync(path.join(serverDir, name), 'utf8')); } catch { return {}; }
       };
       const version = json('package.json').version;
-      const raw = process.env.PODIUM_BUILD ?? json('build.json').build;
+      const raw = json('build.json').build;
       const build = typeof raw === 'string' && /^[0-9a-f]{7,40}(-dirty)?$/.test(raw.trim()) ? raw.trim() : null;
       return { version: typeof version === 'string' && version ? version : 'unknown', build };
     },

@@ -17,26 +17,20 @@ describe("readBuild", () => {
     return d;
   };
 
-  it("reads PODIUM_BUILD first", () => {
-    const d = dir();
-    writeFileSync(path.join(d, "build.json"), JSON.stringify({ build: "11111111" }));
-    expect(readBuild({ PODIUM_BUILD: "a1b2c3d4" }, d)).toBe("a1b2c3d4");
-  });
-
-  it("falls back to build.json, which a standalone build writes", () => {
+  it("reads build.json, which a stand-alone build writes and the container image holds", () => {
     const d = dir();
     writeFileSync(path.join(d, "build.json"), JSON.stringify({ build: "a1b2c3d4-dirty" }));
-    expect(readBuild({}, d)).toBe("a1b2c3d4-dirty");
+    expect(readBuild(d)).toBe("a1b2c3d4-dirty");
   });
 
-  it("is null with neither, with an empty value (a release), and with an unreadable file", () => {
+  // The image of a release, and of a plain `podman build`, holds `{"build":""}`.
+  it("is null with no file, with an empty or null value (a release), with no commit hash and with an unreadable file", () => {
     const d = dir();
-    expect(readBuild({}, d)).toBeNull();
-    expect(readBuild({ PODIUM_BUILD: "" }, d)).toBeNull();
-    writeFileSync(path.join(d, "build.json"), "not json");
-    expect(readBuild({}, d)).toBeNull();
-    writeFileSync(path.join(d, "build.json"), JSON.stringify({ build: null }));
-    expect(readBuild({}, d)).toBeNull();
+    expect(readBuild(d)).toBeNull();
+    for (const body of [JSON.stringify({ build: "" }), JSON.stringify({ build: null }), JSON.stringify({ build: "not a hash" }), "not json"]) {
+      writeFileSync(path.join(d, "build.json"), body);
+      expect(readBuild(d), body).toBeNull();
+    }
   });
 });
 

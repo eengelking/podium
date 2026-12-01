@@ -1,32 +1,29 @@
 // The brain's three-version window (#1394, SPEC 13.7, DECISIONS 84).
 import { describe, expect, it } from "vitest";
 import { brainRefusal } from "./brainWindow.js";
-import { BRAIN_FLOOR, RELEASE_LINES, lineOf } from "./releaseLines.js";
+import { RELEASE_LINES, lineOf } from "./releaseLines.js";
 
 const CLAUDE = "podium-reporter-claudecode";
 const OPENCODE = "podium-reporter-opencode";
-const HASH = "a1b2c3d4";
 
 /** A server on 1.11: its line, 1.10 and 1.9 are inside the window. */
-const FIVE = ["1.7", "1.8", "1.9", "1.10", "1.11"];
+const FOUR = ["1.8", "1.9", "1.10", "1.11"];
 /** A server on 2.1, after a major step from 1.9. */
-const MAJOR = ["1.7", "1.8", "1.9", "2.0", "2.1"];
+const MAJOR = ["1.8", "1.9", "2.0", "2.1"];
 
-const codeOf = (version: string | null | undefined, lines: readonly string[], build?: string | null) =>
-  brainRefusal({ name: CLAUDE, version, build }, lines)?.code ?? "ok";
+const codeOf = (version: string | null | undefined, lines: readonly string[]) => brainRefusal({ name: CLAUDE, version }, lines)?.code ?? "ok";
 
 describe("the window", () => {
   it("accepts the server's line and the two listed before it, whatever the patch", () => {
-    for (const v of ["1.11.0", "1.11.9", "1.10.0", "1.9.0", "1.9.12"]) expect(codeOf(v, FIVE), v).toBe("ok");
+    for (const v of ["1.11.0", "1.11.9", "1.10.0", "1.9.0", "1.9.12"]) expect(codeOf(v, FOUR), v).toBe("ok");
   });
 
   it("refuses the line before the window as too old", () => {
-    expect(codeOf("1.8.99", FIVE)).toBe("reporter-too-old");
-    expect(codeOf("1.7.0", FIVE)).toBe("reporter-too-old");
+    expect(codeOf("1.8.99", FOUR)).toBe("reporter-too-old");
   });
 
   it("refuses a line after the server's as server-too-old", () => {
-    for (const v of ["1.12.0", "2.0.0", "99.0.0"]) expect(codeOf(v, FIVE), v).toBe("server-too-old");
+    for (const v of ["1.12.0", "2.0.0", "99.0.0"]) expect(codeOf(v, FOUR), v).toBe("server-too-old");
   });
 
   it("counts by the list's order across a major step, not by arithmetic on the numbers", () => {
@@ -35,63 +32,38 @@ describe("the window", () => {
     expect(codeOf("1.9.0", MAJOR)).toBe("ok");
     expect(codeOf("1.8.0", MAJOR)).toBe("reporter-too-old");
     expect(codeOf("2.2.0", MAJOR)).toBe("server-too-old");
-    expect(codeOf("1.9.0", ["1.7", "1.8", "1.9", "2.0"])).toBe("ok");
+    expect(codeOf("1.9.0", ["1.8", "1.9", "2.0"])).toBe("ok");
   });
 });
 
+// The list starts at 1.8, the first release with the brain, so a young server has fewer than three lines to accept.
 describe("the floor", () => {
-  it("is 1.8, and the window never reaches below it", () => {
-    expect(BRAIN_FLOOR).toBe("1.8");
-    expect(codeOf("1.8.0", ["1.7", "1.8"])).toBe("ok");
-    expect(codeOf("1.7.2", ["1.7", "1.8"])).toBe("reporter-too-old");
-    expect(codeOf("1.7.2", ["1.7", "1.8", "1.9"])).toBe("reporter-too-old");
-    expect(codeOf("1.8.0", ["1.7", "1.8", "1.9"])).toBe("ok");
+  it("refuses 1.7 on a 1.8 server and on a 1.9 server, whose window would otherwise reach it", () => {
+    expect(codeOf("1.8.0", ["1.8"])).toBe("ok");
+    expect(codeOf("1.7.2", ["1.8"])).toBe("reporter-too-old");
+    expect(codeOf("1.7.2", ["1.8", "1.9"])).toBe("reporter-too-old");
+    expect(codeOf("1.8.0", ["1.8", "1.9"])).toBe("ok");
   });
 });
 
-describe("a development build", () => {
-  const lines = ["1.7", "1.8"];
-
-  it("counts as the listed line after its version's line", () => {
-    expect(codeOf("1.7.2", lines)).toBe("reporter-too-old");
-    expect(codeOf("1.7.2", lines, HASH)).toBe("ok");
-    expect(codeOf("1.7.2", lines, `${HASH}-dirty`)).toBe("ok");
-    expect(codeOf("1.8.0", FIVE, HASH)).toBe("ok");
-    expect(codeOf("1.8.0", FIVE)).toBe("reporter-too-old");
-  });
-
-  it("counts as its own line while no later line is listed", () => {
-    expect(codeOf("1.8.0", lines, HASH)).toBe("ok");
-    expect(codeOf("1.11.0", FIVE, HASH)).toBe("ok");
-  });
-
-  it("takes the next listed line across a major step", () => {
-    expect(codeOf("1.9.0", ["1.7", "1.8", "1.9", "2.0", "2.1", "2.2"], HASH)).toBe("ok");
-    expect(codeOf("1.9.0", ["1.7", "1.8", "1.9", "2.0", "2.1", "2.2"])).toBe("reporter-too-old");
-  });
-
-  it("is still outside the window when the next line is", () => {
-    expect(codeOf("1.7.0", FIVE, HASH)).toBe("reporter-too-old");
-    expect(codeOf("1.6.0", lines, HASH)).toBe("reporter-too-old");
-    expect(codeOf("1.9.0", lines, HASH)).toBe("server-too-old");
-  });
-
-  it("is not made by a build that is no commit hash", () => {
-    for (const build of ["", "v1.8.0", "dev", "a1b2c3d4; rm", null]) expect(codeOf("1.7.2", lines, build), String(build)).toBe("reporter-too-old");
+// A development or nightly build of a cycle carries that cycle's version from its first commit, so it needs no rule of its own.
+describe("a development or nightly build", () => {
+  it("is judged by its version alone, which is the release it precedes", () => {
+    expect(codeOf("1.9.0", ["1.8", "1.9"])).toBe("ok");
+    expect(codeOf("1.9.0", ["1.8", "1.9", "1.10"])).toBe("ok");
   });
 });
 
 describe("edge inputs", () => {
-  it("refuses a missing or unreadable version as too old, a build or not", () => {
+  it("refuses a missing or unreadable version as too old", () => {
     for (const v of [null, undefined, "", "1.8", "0.1.0-sim", "hooks", "1.8.0-rc1", " 1.8.0"]) {
-      expect(codeOf(v, ["1.7", "1.8"]), String(v)).toBe("reporter-too-old");
-      expect(codeOf(v, ["1.7", "1.8"], HASH), String(v)).toBe("reporter-too-old");
+      expect(codeOf(v, ["1.8"]), String(v)).toBe("reporter-too-old");
     }
   });
 
   it("refuses a line below the list as too old", () => {
-    expect(codeOf("1.6.0", FIVE)).toBe("reporter-too-old");
-    expect(codeOf("0.14.0", FIVE)).toBe("reporter-too-old");
+    expect(codeOf("1.6.0", FOUR)).toBe("reporter-too-old");
+    expect(codeOf("0.14.0", FOUR)).toBe("reporter-too-old");
   });
 
   it("judges a reporter of an unknown name too, unlike the report's warning", () => {
@@ -101,7 +73,7 @@ describe("edge inputs", () => {
 });
 
 describe("what the refusal says", () => {
-  const refuse = (name: string | null | undefined, version: string) => brainRefusal({ name, version }, FIVE);
+  const refuse = (name: string | null | undefined, version: string) => brainRefusal({ name, version }, FOUR);
 
   it("is a 403 that names the Claude Code reporter and how to update it", () => {
     for (const name of [CLAUDE, "podium-reporter", null, undefined]) {
