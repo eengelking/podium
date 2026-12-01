@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Probes how a settings hook (`curl`) can authenticate to POST /api/fleet/hook against a throwaway Podium server with TLS on (#686).
 // It makes one person, takes their reporter config as the Admin route hands it out, and runs the same hook call five ways, so the
-// findings on #686 can be repeated. It prints one line per probe. It needs `curl` on the PATH.
+// findings on #686 can be repeated. It prints one line per probe. It uses the system `curl` at /usr/bin/curl.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -49,7 +49,7 @@ if (unlocked.status !== 200) throw new Error(`unlock: ${unlocked.status}`);
 const made = await admin('POST', '/people', { name: `Hook Probe ${Date.now().toString(36)}` });
 if (made.status !== 201 || !made.body.config) throw new Error(`the server did not hand out a reporter config (is PODIUM_TLS=on?): ${made.status}`);
 const config = made.body.config.content;
-const file = path.join(OUT, made.body.config.filename);
+const file = path.join(OUT, 'reporter.config'); // a fixed name: the server's filename is not used to build a path
 writeFileSync(file, config, { mode: 0o600 });
 const server = /^# server: (.+)$/m.exec(config)?.[1];
 if (!server) throw new Error('the config has no server line');
@@ -71,13 +71,14 @@ const certFile = w('cert.pem', leaf);
 const keyFile = w('key.pem', keyBlock);
 const leafFirst = w('leaf-first.pem', `${config.split('\n').filter((l) => l.startsWith('#')).join('\n')}\n${leaf}${keyBlock}${caBlocks.join('')}`);
 
+const CURL = '/usr/bin/curl'; // the system curl (macOS and most Linux), by full path so a PATH entry cannot stand in for it
 const run = Date.now().toString(36);
-const payload = (id) => JSON.stringify({ hook_event_name: 'SessionStart', session_id: `${id}-${run}`, cwd: '/tmp/probe' });
+const payload = (id) => JSON.stringify({ hook_event_name: 'SessionStart', session_id: `${id}-${run}`, cwd: 'probe' });
 function hook(label, url, extra, id) {
   let out = '';
   let code = 0;
   try {
-    out = execFileSync('curl', ['-s', '-m', '5', '-w', ' [%{http_code}]', '-X', 'POST', '-H', 'Content-Type: application/json', ...extra, '--data-binary', payload(id), url], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    out = execFileSync(CURL, ['-s', '-m', '5', '-w', ' [%{http_code}]', '-X', 'POST', '-H', 'Content-Type: application/json', ...extra, '--data-binary', payload(id), url], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (err) {
     code = err.status ?? 1;
     out = String(err.stdout ?? '');
