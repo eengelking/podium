@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: several groups mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/* Mockup for #1390, second round: a person in several groups. Admin > People, Admin > Groups, the lists their buttons open,
+   the Administrators cases and the Admin log entries, inside the Admin shell (frontend/src/fleet/admin/AdminView.tsx,
+   PeopleTab.tsx, GroupsTab.tsx, LogTab.tsx). The viewer is Dana Whitlock, an Administrator. The console's people view and My
+   group chat are #1391 and are not drawn. The demo bar at the top is not part of the page. Example data only, all invented.
+
+   The rule this round draws (approved by the maintainer in review, to go into the standards): where an entry can hold many
+   items, a table cell shows one count control that opens a paged, searchable list, with add where it applies, and a table row
+   is at most two lines.
+
+   The address can open a state, for screenshots: #v=people|groups|log|locked&s=normal|one|errors|loaderr|none|empty
+   &t=dark|light&d=<kind>:<id> (kind g a person's groups, m their machines, gm a group's people, del a group's delete
+   question; ids ana, amir, bea, boris, carmen, cyrus, dana, or a group's name)&c=add|remove|refused&q=<search>&n=narrow.
+
+   Built from the app's parts: .navbtn and .ngroup, .page-h, .asec, .panel, .tool, .f and .field, .btn (.pri, .sm, .dng, .bad),
+   .ptab, .thbtn with .sarrow and aria-sort (ReportersTab.tsx, heldColumns.tsx), .pcell and .who with .isadmin, .badge, .chip,
+   .atag, .hint, .err, .empty, .tip with .tipbox (components/Tip.tsx), .callout with .formacts (the People tab's
+   confirmation), tr.confirmrow, .menu with .menubox (RowMenu), .modal.sm with .mh, .sbody and .sfoot, .apager (Pager.tsx),
+   .pm-note, .lock.
+
+   From accepted mockups, and not yet in the standards:
+   - podium-admin-memories.html: the search-to-pick field (mm-combo, mm-pop: Chat's .ch-ac list under a form input, eight at
+     most, "Showing 8 of 130", greyed with the reason).
+   - podium-my-memories.html: the tag chip with its X (.chip.mm-tag.mm-edit, mm-tagx), with an explicit focus ring on the X
+     added. Only the chip: the picks are not inside the search field here.
+
+   New components or patterns, which the standards would need to name with the feature:
+   - Count cell: one .btn.sm in a column, its text the count ("132 groups", "No group"), opening the list.
+   - List dialog: .modal.sm at 520 px and a fixed height, with an add search at the top (where items can be added), a search
+     of the list, a sortable table, the Admin pager and a footer with a status line and Done.
+   - Fixed columns: a table whose column widths are set in CSS (table-layout: fixed), so no sort, page or search moves them.
+     heldColumns.tsx holds widths from the first click only and sizes them again on a new search.
+   - A button that cannot be used and says why: aria-disabled, so it keeps hover and focus, wrapped in Tip (bare).
+   - One-row chips with the rest counted: the picks under Create user's two fields (sg-chips, sg-chip, sg-chipname,
+     sg-chipline, sg-stacked), one row that never wraps, as many whole chips as fit and one "+N more" .btn.sm (sg-more) that opens the list
+     dialog with Remove. Fitted again on every change of width. A name is cut, with a title, only when it cannot fit the row
+     alone; if the first does not fit beside the button but would alone, the button reads "N groups". Group names hold 24
+     characters, so neither happens at the widths drawn. After an X, focus goes to the next chip's X (or "+N more" if that
+     one is not shown), else the one before, else the search field, and a status line says what was removed.
+   - New CSS, all prefixed sg- or scoped: sg-fixed and its column classes (sg-c-*), sg-name (a name that may take two lines),
+     sg-dlg, sg-top, sg-list, sg-create (the Create user row), the sg- chip row classes above, and
+     .btn[aria-disabled="true"] inside Admin.
+   - The app's Modal is portaled to the body, outside .adminv, so admin.css's table, field, pager and callout rules do not
+     reach it. This mockup draws the dialogs inside .adminv. The app needs those rules to reach the dialog.
+
+   Open decisions, and where this differs from spec 13 or decides what it does not say:
+   1. One group for the places that need one (the wall's band, spend and reports until #1391): the mockup says "the one they
+      have been in longest". Spec 13.3 says nothing.
+   2. A group change applies at once. Only adding to and removing from Administrators asks first.
+   3. Removing the last Administrator is refused (new: today only revoke and delete are). The refusal reads "Add another
+      person to it first." instead of "Add or move another person into it first."
+   4. The confirmation is asked and then the server refuses, as Revoke token does today.
+   5. Create user gets a Groups search field (today a name only). The picks are chips in one row under the fields, the rest
+      behind "+N more". While the button is beside the Groups field the row is drawn under that line, but comes before the
+      button in the tab order.
+   6. Nobody is told of a change here (#1433 does that). Should removal from Administrators be told already?
+   7. The Groups page's dialog adds and removes people too, mirroring the person's dialog. The same two server routes serve
+      both. The issue asks only for Admin > People.
+   8. Machines are read only, with when each was last seen (stored today, not sent to the console). The server keeps at most
+      10 machines a person, seen in the last 30 days, so this pager never has a second page today.
+   9. A revoked person's lists open, and nothing in them can be changed (today their select is disabled).
+   10. Group names are no longer shown in the People table. An administrator is still marked by the name's color, tooltip and
+       screen-reader label, and a search by group finds people without showing which group matched.
+   11. Deleting a group asks in a dialog, not in the row, so the row stays one line and no column moves.
+   12. Revoke token still asks in today's full-width row under the person, which is taller than two lines.
+   13. The admin secret (what podiumctl token prints, signing in as the name Admin) is a credential and not a person. It is
+       no longer drawn as a member: today's Groups page shows it as a dashed "Admin (secret)" chip (GroupsTab.tsx, SPEC 8.1,
+       the components standard, an e2e spec), which goes with this change. The Administrators dialog and the "built in"
+       tooltip say the secret also opens Admin. The Admin log's actor stays "Admin secret", as the app shows it.
+   14. Sorting: People by every column but the checkbox and Actions; certificate sorts by expiry date, none first. Groups by
+       name and by count, not Actions. A person who never reported sorts as the oldest.
+      The People columns are shares of the table's width, with Person a fifth of it.
+   15. Spec 13.3 and DECISIONS 82 and 83 speak of projects through groups. Projects do not exist yet, so no confirmation here
+       names project memories. */
+/* Mockup only. Every color is an app token from tokens.css. */
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); display: flex; flex-direction: column; }
+.podium.demo { flex: none; height: auto; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage > .podium, .stage .app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage .adminv { flex: 1; min-height: 0; }
+.stage iframe { width: 400px; max-width: 100%; height: 100%; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+html.embedded .demo { display: none; }
+@media (max-width: 1040px) {
+  html, body { height: auto; }
+  body { display: block; }
+  .stage, .stage > .podium, .stage .app { display: block; }
+  .stage iframe { height: 900px; }
+}
+.adminv h1:focus { outline: none; }
+.adminv .field[aria-invalid="true"] { border-color: var(--crit-text); }
+/* from podium-my-memories.html: the tag chip with its X */
+.adminv .chip.mm-tag { min-height: 24px; padding: 0 8px; font-size: 12px; }
+.adminv .chip.mm-tag.mm-edit { color: var(--ink); padding: 0 0 0 8px; gap: 2px; background: var(--surface); }
+.adminv .mm-tagx { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; color: var(--ink2); }
+.adminv .mm-tagx:hover { background: var(--sel); color: var(--ink); }
+.adminv .mm-tagx:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; }
+.adminv .mm-tagx svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
+/* The picked groups: one row under the two fields, never two. Its line takes the whole panel width and the row inside is set
+   to the fields' own (fitChips). It is drawn after the button, so the fields keep their size; where the button has dropped
+   under the Groups field (sg-stacked) the row sits between the two. */
+.adminv .sg-chipline { order: 1; flex: 0 0 100%; min-width: 0; }
+.adminv .sg-stacked .sg-chipline { order: 0; }
+.adminv .sg-chips { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
+.adminv .sg-chips .sg-chip { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.adminv .sg-chips .sg-chip:only-child, .adminv .sg-chips .sg-chip:first-child:nth-last-child(2) { flex-shrink: 1; }
+.adminv .sg-chipname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.adminv .sg-chips .mm-tagx { flex: none; }
+.adminv .sg-chips .sg-more { flex: none; }
+/* from podium-admin-memories.html: search to pick */
+.adminv .mm-combo { max-width: 520px; }
+.adminv .mm-combo .field { width: 100%; }
+.adminv .mm-combo .field:disabled { opacity: .5; cursor: not-allowed; }
+.adminv .mm-combo .ch-ac li[aria-disabled="true"] .h { color: var(--muted); }
+.adminv .mm-combo .ch-ac { top: calc(100% + 4px); bottom: auto; max-height: min(300px, 40vh); scroll-padding-bottom: 52px; }
+.adminv .mm-combo .ch-ac li.ft { position: sticky; bottom: -6px; background: var(--raised); padding-bottom: 6px; }
+.adminv .mm-combo .ch-ac li.ft:first-child { margin-top: 0; border-top: 0; }
+.adminv .panel.mm-pop, .adminv .modal.sm.mm-pop { overflow: visible; }
+.adminv .panel .tool .mm-combo { flex: 1 1 240px; max-width: 400px; }
+/* Fixed columns: widths are set here, never by the rows. The first text column takes what is left. */
+.adminv table.sg-fixed { table-layout: fixed; width: 100%; }
+.adminv table.sg-fixed th, .adminv table.sg-fixed td { padding-left: 12px; padding-right: 12px; }
+.adminv table.sg-fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adminv table.sg-fixed th.chk, .adminv table.sg-fixed td.chk { padding-right: 0; }
+.adminv table.sg-people { min-width: 1122px; }
+.adminv table.sg-gpage { min-width: 520px; }
+/* People: shares of the table, so every column grows with a wider window. At 1440 (a 1122 px table) they are, in px: Person
+   224, Groups 122, Machines 148, Certificate 176, Token 144, Last report 164, Actions 104. The minimum width above keeps
+   them there when the table scrolls. */
+.sg-c-chk { width: 40px; }
+.adminv table.sg-people .sg-c-name { width: 19.96%; } .adminv table.sg-people .sg-c-groups { width: 10.87%; }
+.adminv table.sg-people .sg-c-mach { width: 13.19%; } .adminv table.sg-people .sg-c-cert { width: 15.69%; }
+.adminv table.sg-people .sg-c-tok { width: 12.83%; } .adminv table.sg-people .sg-c-last { width: 14.62%; }
+.adminv table.sg-people .sg-c-acts { width: 9.27%; }
+.sg-c-acts { width: 104px; }
+.sg-c-gname { width: 45%; } .sg-c-num { width: 100px; } .sg-c-state { width: 100px; } .sg-c-rm { width: 112px; } .sg-c-seen { width: 140px; }
+.adminv table.sg-fixed .thbtn { text-align: left; white-space: nowrap; }
+/* A name is shown whole while its column can hold it: on one line, or on two. Only then is it cut, with its title. */
+.adminv .ptab td .sg-name, .adminv .ptab td.pcell .who.sg-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.adminv .btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+.adminv .btn[aria-disabled="true"]:hover { background: var(--raised); }
+/* the dialogs: the search stays out of the part that scrolls, and the height holds as pages and searches change */
+.adminv .modal.sm.sg-dlg { width: min(520px, 100%); height: min(82vh, 760px); max-height: min(82vh, 760px); }
+.adminv .modal.sm.sg-dlg.sg-bare { height: auto; }
+.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.adminv .modal.sm.sg-dlg .sbody.sg-list { padding: 0; min-height: 96px; }
+.adminv .sg-top { flex: none; }
+.adminv .sg-top .tool .f.grow, .adminv .sg-top .tool .mm-combo { flex: 1 1 100%; max-width: none; }
+.adminv .modal .ttl h2 { overflow-wrap: anywhere; }
+.adminv .modal.sm .sfoot { border-top: 1px solid var(--grid); }
+.adminv .sg-dlg .apager { flex: none; }
+@media (max-width: 560px) { .adminv .modal.sm.sg-dlg { height: 94vh; max-height: 94vh; } }
+</style>
+</head>
+<body>
+<div class="demo podium">
+  <b>Mockup controls</b>
+  <span>Theme <span id="d-theme" role="group" aria-label="Theme"><button type="button" class="btn" data-v="dark">Dark</button> <button type="button" class="btn" data-v="light">Light</button></span></span>
+  <span>Width <span id="d-width" role="group" aria-label="Width"><button type="button" class="btn" data-v="full">Full</button> <button type="button" class="btn" data-v="narrow">400 px</button></span></span>
+  <label>Show <select class="sel" id="d-state"><option value="normal">Example data</option><option value="one">One Administrator</option><option value="errors">A change fails</option><option value="loaderr">Lists do not load</option><option value="none">No groups made yet</option><option value="empty">Empty</option></select></label>
+  <label>New person's groups <select class="sel" id="d-chips"><option value="0">0</option><option value="1">1</option><option value="3">3</option><option value="20">20</option><option value="long">Long names</option></select></label>
+  <span>Example data only: you are Dana Whitlock, an Administrator, and every person, group and machine is made up. Not connected to a server.</span>
+</div>
+<div class="stage" id="stage">
+<div class="podium"><div class="app" style="grid-template-rows: auto auto 1fr;">
+  <header class="top" id="podium-top">
+    <a class="logo" href="#" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+    <span class="pill">Admin</span>
+    <span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>4 reporters live</span>
+    <span class="spacer"></span>
+    <a class="btn" href="#">Fleet</a><a class="btn" href="#">Board</a><a class="btn" href="#">History</a><a class="btn" href="#">Chat</a>
+    <span class="tb-sep" aria-hidden="true"></span>
+    <span class="tb-me">
+      <span class="tb-who"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"></circle><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"></path></svg>Signed in as <b>Dana Whitlock</b></span>
+      <a class="btn" href="#">My reporters</a>
+      <button type="button" class="btn">Sign out</button>
+    </span>
+  </header>
+  <div class="banner" role="region" aria-label="Display settings"><div class="bt-wrap"><span class="bt">Manage access, settings and reports.</span></div></div>
+  <main class="adminv" id="adminv" aria-label="Admin"></main>
+</div></div>
+</div>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ADM = "Administrators", ME = "dana", CAP = 8, SIZES = [25, 50, 100];
+const WARN = '<svg class="wicon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/></svg>';
+const CHEV = '<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+const cmp = (a, b) => (typeof a === "number" ? a - b : String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" }));
+const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+const people = (k) => plural(k, "person", "people");
+const groupsWord = (k) => (k ? plural(k, "group", "groups") : "No group");
+
+// ---------- example data ----------
+let GROUPS, PEOPLE, LOG, S;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// A time is minutes before Nov 30, 10:00.
+const NOW = Date.UTC(2026, 10, 30, 10, 0);
+const when = (ago) => { if (ago === null) return "never"; const d = new Date(NOW - ago * 60000); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}, ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+const certDay = (d) => { const x = new Date(NOW + d * 864e5); return `${MON[x.getUTCMonth()]} ${x.getUTCDate()}`; };
+function seed(state) {
+  GROUPS = [ADM, "All engineering", "Archive review", "Backend", "Customer Platform Squad", "Data", "Design", "DevOps", "Frontend", "Mobile and Web Clients", "Platform", "Quality and Release Team", "Security Guild", "Support"];
+  const teams = [];
+  for (let i = 1; i <= 128; i++) teams.push(`Delivery team ${String(i).padStart(3, "0")}`);
+  GROUPS.push(...teams);
+  // A person's groups are kept in the order they were added: the first is the one they have been in longest.
+  const person = (id, name, groups, o = {}) => ({ id, name, groups, machines: [], certDays: 94, token: "active", last: 48, made: 128160, ...o });
+  const mach = (names) => names.map((n, i) => ({ name: n, seen: 30 + i * 1730 }));
+  PEOPLE = [
+    person("ana", "Alexandra Featherstonehaugh-Montgomery-Okonkwo", ["Mobile and Web Clients", "Customer Platform Squad", "Quality and Release Team", "All engineering"], { machines: mach(["design-studio-tower (9c1e)", "alexandra-loaner-laptop-from-the-lab (5d20)"]) }),
+    person("amir", "Amir Sato", ["Backend", "DevOps", "Frontend", "Design", "All engineering", ...teams], { machines: mach(["workbench (a44f)"]) }),
+    person("bea", "Bea Nakamura", ["Backend", "Data"], { token: "revoked", certDays: null, last: 67700 }),
+    person("boris", "Boris Lindqvist", ["Platform", "All engineering"], { machines: mach(["build-box (71d0)", "travel-air (0b8c)", "bench-01 (11aa)", "bench-02 (22bb)", "bench-03 (33cc)", "rack-runner-with-a-very-long-host-name-in-the-second-floor-lab (44dd)", "kiosk (55ee)", "demo-unit (66ff)", "spare (7a7a)", "sandbox (8b8b)"]), last: 5 }),
+    person("carmen", "Carmen Bell", [], { last: null, certDays: 120 }),
+    person("cyrus", "Cyrus Raman", ["Platform", ADM], { machines: mach(["studio-two (c0de)"]), last: 610 }),
+    person("dana", "Dana Whitlock", ["Frontend", ADM, "All engineering"], { machines: mach(["studio-mini (3f2a)"]), last: 12 }),
+  ];
+  const firsts = ["Elena", "Farid", "Grace", "Hugo", "Ines", "Jonas", "Kemi", "Luca", "Mira", "Nadia", "Omar", "Pavel", "Rosa"];
+  const lasts = ["Abara", "Brandt", "Costa", "Dlamini", "Eriksen", "Fontaine", "Garcia", "Haddad", "Ivanov"];
+  let i = 0;
+  for (const f of firsts) for (const l of lasts) {
+    i++;
+    const groups = i % 17 === 0 ? [] : ["All engineering", ["Backend", "Frontend", "Data", "Design", "Support"][i % 5]];
+    const machines = i % 6 === 0 ? [] : Array.from({ length: 1 + (i % 3) }, (_, k) => ({ name: `${l.toLowerCase()}-${k + 1} (${(i * 97 + k).toString(16).padStart(4, "0")})`, seen: i * 41 + k * 900 }));
+    const revoked = i % 23 === 0;
+    PEOPLE.push(person(`p${i}`, `${f} ${l}`, groups, { machines, token: revoked ? "revoked" : "active", certDays: revoked ? null : (i * 13) % 180 + 3, last: i % 19 === 0 ? null : (i * 523) % 9000, made: 20000 + i * 600 }));
+  }
+  const p = (id) => PEOPLE.find((x) => x.id === id);
+  if (state === "one") p("cyrus").groups = ["Platform"];
+  if (state === "none") { GROUPS = [ADM]; for (const x of PEOPLE) x.groups = x.groups.includes(ADM) ? [ADM] : []; }
+  if (state === "empty") { GROUPS = [ADM, "Frontend"]; PEOPLE = []; }
+  LOG = [
+    ["Nov 30, 09:41", "Dana Whitlock", "Cyrus Raman added to Administrators"],
+    ["Nov 30, 09:38", "Dana Whitlock", "Amir Sato added to Design"],
+    ["Nov 30, 09:37", "Dana Whitlock", "Amir Sato removed from Platform"],
+    ["Nov 29, 16:02", "Admin secret", "Carmen Bell removed from Research (the group was deleted)"],
+    ["Nov 29, 16:02", "Admin secret", "Deleted the group Research"],
+    ["Nov 28, 11:15", "Cyrus Raman", "Jo Marsh added to Frontend (when created)"],
+    ["Nov 28, 11:15", "Cyrus Raman", "Added Jo Marsh"],
+  ].map(([t, who, what]) => ({ t, who, what }));
+}
+const admins = () => PEOPLE.filter((x) => x.groups.includes(ADM) && x.token === "active");
+const isAdmin = (p) => p.groups.includes(ADM) && p.token === "active";
+const countMembers = () => { const m = new Map(GROUPS.map((g) => [g, 0])); for (const p of PEOPLE) for (const g of p.groups) m.set(g, m.get(g) + 1); return m; };
+const members = (g) => PEOPLE.filter((p) => p.groups.includes(g));
+const person = (id) => PEOPLE.find((x) => x.id === id);
+const record = (what) => LOG.unshift({ t: "Nov 30, 10:04", who: "Dana Whitlock", what });
+const lastAdminText = (p) => `${p.name} is the last person in ${ADM} who can sign in. Add another person to it first.`;
+
+// ---------- sort, page, tables ----------
+// In the app the server sorts the whole list and returns one page. Here the whole list is sorted, then cut.
+const tableState = (key, def) => (S.tables[key] ||= { sort: def, dir: 1, page: 1, size: 50 });
+function listPage(key, def, list, cols) {
+  const t = tableState(key, def);
+  const by = cols.find((c) => c.k === t.sort);
+  const ordered = [...list].sort((a, b) => cmp(by.v(a), by.v(b)) * t.dir || cmp(a.name ?? a, b.name ?? b));
+  const pages = Math.max(1, Math.ceil(ordered.length / t.size));
+  t.page = Math.min(t.page, pages);
+  return { t, pages, total: ordered.length, rows: ordered.slice((t.page - 1) * t.size, t.page * t.size) };
+}
+const SELECT_ALL = (n) => `<input type="checkbox" aria-label="Select all ${n} on this page">`;
+function headRow(key, t, cols) {
+  return cols.map((c) => {
+    if (!c.k) return `<th scope="col" class="${c.th || ""}">${c.head ?? c.t}</th>`;
+    const on = t.sort === c.k;
+    return `<th scope="col" aria-sort="${on ? (t.dir === 1 ? "ascending" : "descending") : "none"}"><button type="button" class="thbtn" data-table="${key}" data-sort="${c.k}">${c.t}<span class="sarrow" aria-hidden="true">${on ? (t.dir === 1 ? "↑" : "↓") : ""}</span></button></th>`;
+  }).join("");
+}
+const table = (key, label, cls, t, cols, body) => `<table class="ptab sg-fixed ${cls}" aria-label="${esc(label)}"><colgroup>${cols.map((c) => `<col class="${c.col || ""}">`).join("")}</colgroup><thead><tr>${headRow(key, t, cols)}</tr></thead><tbody>${body}</tbody></table>`;
+// Pager.tsx, as it is.
+const pager = (key, pg) => `<div class="apager"><span class="hint" role="status">Showing ${pg.total ? (pg.t.page - 1) * pg.t.size + 1 : 0} to ${Math.min(pg.total, pg.t.page * pg.t.size)} of ${pg.total}</span><span class="row2"><label class="hint" for="${key}-size">Rows per page</label><select class="field sm" id="${key}-size" data-size="${key}">${SIZES.map((s) => `<option ${s === pg.t.size ? "selected" : ""}>${s}</option>`).join("")}</select><button type="button" class="btn sm" id="${key}-prev" data-pg="${key}" data-dir="-1" ${pg.t.page <= 1 ? "disabled" : ""}>Previous</button><span class="hint">Page ${pg.t.page} of ${pg.pages}</span><button type="button" class="btn sm" id="${key}-next" data-pg="${key}" data-dir="1" ${pg.t.page >= pg.pages ? "disabled" : ""}>Next</button></span></div>`;
+const errLine = (t) => (t ? `<div class="err" role="alert">${esc(t)}</div>` : "");
+const callout = (title, text, yes, act, danger) => `<div class="callout" role="alert">${WARN}<h3>${title}</h3><p>${text}</p><p class="formacts"><button type="button" class="btn ${danger ? "dng" : ""}" data-act="${act}">${yes}</button><button type="button" class="btn" data-act="cancel">Cancel</button></p></div>`;
+// components/Tip.tsx. bare: the control inside is the trigger and names the tip itself.
+const tip = (id, text, inner, bare) => `<span class="tip" data-tipfor="${id}" ${bare ? "" : `tabindex="0" aria-describedby="${id}"`}>${inner}<span role="tooltip" class="tipbox" id="${id}" hidden>${text}</span></span>`;
+
+// ---------- the shell ----------
+const gi = (d) => `<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const NAV = [["People and access", '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.4 2.2-3.8 4.5-3.8s4.1 1.4 4.5 3.8"/><path d="M11 3.4a2.4 2.4 0 0 1 0 4.4M12.6 10c1.2.5 1.9 1.6 2.1 3.2"/>', ["People", "Groups", "Reporters"]],
+  ["Server", '<rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/>', ["Settings", "Model prices", "Security", "Certificates", "Data", "Stored activity", "About"]],
+  ["Reporting", '<path d="M3 13V8M7 13V4M11 13V6M2 13.5h12"/>', ["Usage", "Spend", "People", "Sessions", "Tools", "Harness updates", "Failures", "Activity"]],
+  ["Activity", '<path d="M1.5 8h3l2-5 3 10 2-5h3"/>', ["Admin log"]]];
+const VIEW_OF = { People: "people", Groups: "groups", "Admin log": "log" };
+const foot = (cls) => `<footer class="rail-foot ${cls}"><span><a href="#">Theme credits</a> · <a href="#">License</a></span><span>Podium v1.8.0</span><span>© 2026 Ed Engelking</span></footer>`;
+function nav() {
+  return NAV.map(([name, icon, items]) => `<div class="ngroup" role="group" aria-label="${name}"><span class="gh" aria-hidden="true">${gi(icon)}<span class="gt">${name}</span></span>${items.map((t) => {
+    const v = name === "Reporting" ? "" : VIEW_OF[t] || "";
+    const count = v === "people" ? PEOPLE.length : v === "groups" ? GROUPS.length : v === "log" ? LOG.length : "";
+    return `<button type="button" class="navbtn" ${v ? `data-go="${v}"` : ""} ${v && S.view === v ? 'aria-current="page"' : ""}>${t}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`;
+  }).join("")}</div>`).join("") + '<div class="navfoot"><button type="button" class="btn">Lock Admin</button><span class="hint">Locks after 10 minutes without activity.</span></div>';
+}
+const head = (title, lead) => `<div class="page-h"><div><h1>${title}</h1><p class="lead">${lead}</p></div></div>`;
+const section = (id, title, help, body) => `<section class="asec" aria-labelledby="${id}"><div class="asec-h"><div><h2 id="${id}">${title}</h2>${help ? `<p class="hint">${help}</p>` : ""}</div></div>${body}</section>`;
+
+// ---------- search to pick (mm-combo) ----------
+function comboItems(id) {
+  if (id === "dlg-person") {
+    return PEOPLE.map((p) => ({ value: p.id, name: p.name, sub: groupsWord(p.groups.length), off: p.groups.includes(S.dlg.id) ? "Already in it" : p.token === "revoked" ? "Token revoked" : "" }));
+  }
+  const chosen = id === "new-g" ? S.newGroups : person(S.dlg.id).groups, has = new Set(chosen), count = countMembers();
+  return GROUPS.map((g) => ({ value: g, name: g, sub: g === ADM ? "Can open Admin with their own token" : count.get(g) ? people(count.get(g)) : "No one", off: has.has(g) ? (id === "new-g" ? "Already chosen" : "Already in it") : "" }));
+}
+const COMBO_WORD = { "dlg-person": ["person", "people", "Search people by name"], "new-g": ["group", "groups", "Search groups by name"], "dlg-add": ["group", "groups", "Search groups by name"] };
+const X_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"></path></svg>';
+function combo(id, label, why = "") {
+  const [, many, hold] = COMBO_WORD[id];
+  return `<div class="f mm-combo"><label for="${id}">${label}</label><div class="cr-wrap"><input id="${id}" class="field" type="text" role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="${hold}" data-combo ${why ? `disabled aria-describedby="${id}-why"` : ""}><ul class="ch-ac" id="${id}-list" role="listbox" aria-label="${many}" hidden></ul></div>${why ? `<span class="hint" id="${id}-why">${why}</span>` : ""}<div class="vh" role="status" id="${id}-st"></div></div>`;
+}
+
+// ---------- the picked groups under Create user: one row of chips ----------
+const chip = (g) => `<span class="chip mm-tag mm-edit sg-chip"><span class="sg-chipname">${esc(g)}</span><button type="button" class="mm-tagx" data-unchoose="${esc(g)}" aria-label="Remove ${esc(g)}">${X_SVG}</button></span>`;
+const moreBtn = (label, all) => `<button type="button" class="btn sm sg-more" data-more aria-haspopup="dialog" aria-label="${label}: show all ${plural(all, "picked group", "picked groups")}">${label}</button>`;
+// Puts as many whole chips in the row as fit, then one "+N more". Run after each draw and on every change of width.
+function fitChips() {
+  const row = $(".sg-chips");
+  if (!row) return;
+  const had = row.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+  // Has the button dropped to a line of its own under the Groups field? Measured with the chips out of its way.
+  const tool = row.closest(".sg-create");
+  tool.classList.remove("sg-stacked");
+  const name = $("#new-name").parentElement.getBoundingClientRect(), groups = $("#new-g").closest(".f").getBoundingClientRect();
+  tool.classList.toggle("sg-stacked", $('[data-act="create"]').getBoundingClientRect().top >= groups.bottom);
+  // The row is as wide as the two fields above it, from the left of Name to the right of Groups.
+  row.style.width = `${Math.max(name.right, groups.right) - Math.min(name.left, groups.left)}px`;
+  const all = S.newGroups, gap = 4;
+  row.innerHTML = all.map(chip).join("");
+  const room = row.getBoundingClientRect().width;
+  const widths = [...row.children].map((c) => c.getBoundingClientRect().width);
+  if (widths.reduce((a, w) => a + w + gap, -gap) > room + 0.5) {
+    row.innerHTML = moreBtn(`+${all.length} more`, all.length);
+    const more = row.firstElementChild.getBoundingClientRect().width;
+    let used = more, k = 0;
+    while (k < all.length - 1 && used + gap + widths[k] <= room + 0.5) used += gap + widths[k++];
+    if (all.length === 1) row.innerHTML = chip(all[0]);
+    else if (k) row.innerHTML = all.slice(0, k).map(chip).join("") + moreBtn(`+${all.length - k} more`, all.length);
+    // Not even the first fits beside the button. Only a name too long for the row itself is cut.
+    else if (widths[0] > room) row.innerHTML = chip(all[0]) + moreBtn(`+${all.length - 1} more`, all.length);
+    else row.innerHTML = moreBtn(`${all.length} groups`, all.length);
+  }
+  for (const c of row.querySelectorAll(".sg-chipname")) {
+    if (c.scrollWidth > c.clientWidth) c.title = c.textContent;
+  }
+  if (had) (row.querySelector(`[aria-label="${had}"]`) ?? row.querySelector("[data-more]"))?.focus();
+}
+// Removes a picked chip. Focus goes to the next chip's X (or "+N more" if that one is not shown), else the one before,
+// else the search box.
+function unchoose(g) {
+  const at = S.newGroups.indexOf(g);
+  S.newGroups.splice(at, 1);
+  S.newAsk = false;
+  render();
+  const x = (name) => name && $(`.sg-chips [data-unchoose="${name}"]`);
+  const next = S.newGroups[at];
+  (x(next) || (next && $("[data-more]")) || x(S.newGroups[at - 1]) || $("[data-more]") || $("#new-g"))?.focus();
+  $("#new-g-st").textContent = `Removed ${g}. ${S.newGroups.length ? `${plural(S.newGroups.length, "group", "groups")} chosen.` : "No group chosen."}`;
+}
+// The same, from the dialog that lists every pick.
+function unpick(g) {
+  const names = () => $$(".sg-list [data-unpick]").map((b) => b.dataset.unpick);
+  const at = names().indexOf(g);
+  S.newGroups = S.newGroups.filter((x) => x !== g);
+  S.newAsk = false;
+  S.note = `Removed ${g}.`;
+  render();
+  const left = names();
+  const next = left[at] ?? left[at - 1];
+  (next ? $(`.sg-list [data-unpick="${next}"]`) : $(".scrim .btn.pri"))?.focus();
+}
+function pickedDialog() {
+  const count = countMembers(), all = S.newGroups;
+  const q = S.find.trim().toLowerCase();
+  const found = all.filter((g) => g.toLowerCase().includes(q));
+  const cols = [{ t: "Group", k: "name", v: (g) => g, col: "" }, { t: "People", k: "count", v: (g) => count.get(g), col: "sg-c-num" }, { t: "Actions", head: '<span class="vh">Actions</span>', col: "sg-c-rm" }];
+  const pg = listPage("ng", "name", found, cols.slice(0, 2));
+  const top = all.length ? finder("Search picked groups", "Part of a group name") : "";
+  const rows = pg.rows.map((g) => `<tr><td class="name"><span class="who sg-name" title="${esc(g)}">${esc(g)}${g === ADM ? '<span class="atag">built in</span>' : ""}</span></td><td>${count.get(g)}</td><td><button type="button" class="btn sm" data-unpick="${esc(g)}" aria-label="Remove ${esc(g)}">Remove</button></td></tr>`).join("");
+  const list = !all.length ? '<div class="empty">No group picked. Close this and search to pick one.</div>' : !found.length ? `<div class="empty">None of the picked groups matches “${esc(S.find)}”. Clear the search to see them all.</div>` : table("ng", "Groups for the new person", "sg-dlgt", pg.t, cols, rows);
+  return dialog("Groups for the new person", all.length ? `${groupsWord(all.length)} picked` : "No group picked", top, list, found.length ? pg : null, "ng", S.note || "They are added when you create the user.", !all.length);
+}
+let AC = null;
+function openCombo(input) {
+  const q = input.value.trim().toLowerCase(), [one, many] = COMBO_WORD[input.id];
+  const starts = (x) => (x.name.toLowerCase().startsWith(q) ? 0 : 1);
+  const found = comboItems(input.id).filter((x) => x.name.toLowerCase().includes(q)).sort((a, b) => !!a.off - !!b.off || starts(a) - starts(b) || cmp(a.name, b.name));
+  const shown = found.slice(0, CAP);
+  AC = { input, shown, at: 0 };
+  const list = $(`#${input.id}-list`);
+  list.innerHTML = shown.map((x, k) => `<li role="option" id="${input.id}-o${k}" data-opt="${k}" ${x.off ? 'aria-disabled="true"' : ""}><span class="t"><b class="h"><bdi>${esc(x.name)}</bdi></b><span class="r">${x.sub}</span>${x.off ? `<span class="off">${x.off}</span>` : ""}</span></li>`).join("")
+    + (shown.length ? `<li class="ft" aria-hidden="true"><span>Showing ${shown.length} of ${found.length}${found.length > shown.length ? ". Type more to narrow." : ""}<br>Up and down to choose, Enter to pick, Esc to close</span></li>` : `<li class="ft" role="presentation">No ${one} matches “${esc(input.value.trim())}”.</li>`);
+  list.hidden = false;
+  input.setAttribute("aria-expanded", String(shown.length > 0));
+  $(`#${input.id}-st`).textContent = shown.length ? `Showing ${shown.length} of ${found.length} ${many}.` : `No ${one} matches.`;
+  markCombo();
+}
+function markCombo() {
+  const { input, shown, at } = AC;
+  $$(`#${input.id}-list [role="option"]`).forEach((li, k) => li.setAttribute("aria-selected", String(k === at)));
+  if (shown.length) input.setAttribute("aria-activedescendant", `${input.id}-o${at}`);
+}
+function closeCombo() {
+  if (!AC) return;
+  const list = $(`#${AC.input.id}-list`); if (list) list.hidden = true;
+  AC.input.setAttribute("aria-expanded", "false"); AC.input.removeAttribute("aria-activedescendant");
+  AC = null;
+}
+function pickCombo(k) {
+  const { input, shown } = AC, x = shown[k];
+  if (!x || x.off) return;
+  const id = input.id;
+  closeCombo();
+  if (id === "new-g") { S.newGroups.push(x.value); S.newAsk = false; render(); return $("#new-g")?.focus(); }
+  const who = id === "dlg-person" ? x.value : S.dlg.id, g = id === "dlg-person" ? S.dlg.id : x.value;
+  if (g === ADM) return ask("add", who);
+  change(true, who, g);
+}
+
+// ---------- People ----------
+const PEOPLE_COLS = [
+  { t: "Select", col: "sg-c-chk", th: "chk" },
+  { t: "Person", k: "name", col: "sg-c-name", v: (p) => p.name },
+  { t: "Groups", k: "groups", col: "sg-c-groups", v: (p) => p.groups.length },
+  { t: "Machines seen", k: "machines", col: "sg-c-mach", v: (p) => p.machines.length },
+  { t: "Reporter certificate", k: "cert", col: "sg-c-cert", v: (p) => p.certDays ?? -1 },
+  { t: "Console token", k: "token", col: "sg-c-tok", v: (p) => p.token },
+  { t: "Last report", k: "last", col: "sg-c-last", v: (p) => (p.last === null ? -1e9 : -p.last) },
+  { t: "Actions", col: "sg-c-acts" },
+];
+const nameCell = (p, admin) => `<span class="who sg-name ${admin ? "isadmin" : ""}" title="${esc(p.name)}${admin ? ". Administrator: can open Admin with their own token" : ""}"><bdi>${esc(p.name)}</bdi></span>${admin ? '<span class="vh"> (administrator)</span>' : ""}`;
+const menu = (p) => `<details class="menu"><summary class="btn sm" aria-label="Actions for ${esc(p.name)}">Actions${CHEV}</summary><div class="menubox" role="menu" tabindex="-1">
+  <div role="group" aria-label="Console token" class="mgroup"><div class="mgh" aria-hidden="true">Console token</div>${p.token === "revoked" ? '<button type="button" role="menuitem" class="mi">Issue new token</button>' : `<button type="button" role="menuitem" class="mi">Rotate token</button><button type="button" role="menuitem" class="mi dng" data-revoke="${p.id}">Revoke token</button>`}</div>
+  <div role="group" aria-label="Person" class="mgroup"><div class="msep" role="separator"></div><div class="mgh" aria-hidden="true">Person</div><button type="button" role="menuitem" class="mi dng" data-del="${p.id}">Delete…</button></div></div></details>`;
+function row(p) {
+  const revoked = p.token === "revoked";
+  const confirm = S.revoke === p.id ? `<tr class="confirmrow"><td colspan="8">${callout(`Revoke ${esc(p.name)}’s token?`, `They can no longer sign in to the console. Their reporter is refused too, because revoking the token revokes the certificate.${p.groups.includes(ADM) ? " Their open Admin session locks." : ""}`, "Revoke token", "do-revoke", true)}</td></tr>` : "";
+  return `<tr class="${revoked ? "revoked" : ""}"><td class="chk"><input type="checkbox" aria-label="Select ${esc(p.name)}"></td>
+    <td class="pcell">${nameCell(p, isAdmin(p))}</td>
+    <td><button type="button" class="btn sm" data-open="g:${p.id}" aria-haspopup="dialog" aria-label="${groupsWord(p.groups.length)}: groups of ${esc(p.name)}">${groupsWord(p.groups.length)}</button></td>
+    <td>${p.machines.length ? `<button type="button" class="btn sm" data-open="m:${p.id}" aria-haspopup="dialog" aria-label="${plural(p.machines.length, "machine", "machines")} seen for ${esc(p.name)}">${plural(p.machines.length, "machine", "machines")}</button>` : '<span class="hint">none yet</span>'}</td>
+    <td>${p.certDays === null ? '<span class="badge off">revoked</span>' : `<span class="badge ok">valid to ${certDay(p.certDays)}</span>`}</td>
+    <td>${revoked ? '<span class="badge off"><span class="dot" aria-hidden="true"></span>revoked</span>' : '<span class="badge ok"><span class="dot running" aria-hidden="true"></span>active</span>'}</td>
+    <td class="nw">${when(p.last)}<span class="hint">created ${when(p.made)}</span></td><td>${menu(p)}</td></tr>${confirm}`;
+}
+function createSection() {
+  const confirm = S.newAsk ? callout(`Create ${esc(S.name.trim())} as an Administrator?`, "They can open Admin with their own name and token, and manage every person, group, reporter and setting there.", "Create Administrator", "do-create", false) : "";
+  return section("h-create", "Create user", "Adds the person and makes their token and, with TLS on, their reporter config. Both are shown once, right after you create them.", `<div class="panel mm-pop">
+    <div class="tool alone sg-create"><div class="f grow"><label for="new-name">Name</label><input class="field" id="new-name" placeholder="Full name, as it should appear" maxlength="48" value="${esc(S.name)}" ${S.addErr ? 'aria-invalid="true"' : ""}></div>${combo("new-g", "Groups (optional)")}${S.newGroups.length ? '<div class="sg-chipline"><div class="sg-chips" role="group" aria-label="Picked groups"></div></div>' : ""}<button type="button" class="btn pri" data-act="create">Create user</button></div>
+    ${confirm}${errLine(S.addErr)}</div>`);
+}
+function peopleView() {
+  const q = S.q.trim().toLowerCase();
+  const found = PEOPLE.filter((p) => !q || p.name.toLowerCase().includes(q) || p.groups.some((g) => g.toLowerCase().includes(q)) || p.machines.some((m) => m.name.toLowerCase().includes(q)));
+  const pg = listPage("people", "name", found, PEOPLE_COLS.filter((c) => c.k));
+  const cols = PEOPLE_COLS.map((c, i) => (i === 0 ? { ...c, head: SELECT_ALL(pg.rows.length) } : c));
+  const body = !PEOPLE.length ? '<div class="empty">No one has a token yet. Add the first person above.</div>'
+    : !found.length ? `<div class="empty">No one matches “${esc(S.q)}”. Check the spelling, or search by group or machine.</div>`
+      : `<div class="tw2 scroll" tabindex="0" aria-label="People">${table("people", "People", "sg-people", pg.t, cols, pg.rows.map(row).join(""))}</div>`;
+  return head("People", "Each person gets a token that only works with their own name. A report is accepted when the two match.") + createSection() +
+    section("h-people", "Reporting people", "Revoking a token stops the person’s console sign-in on the next request, and with it their certificate. Revoking a certificate stops the reporter that uses it and leaves the console; the token still works until it is revoked. Revoke token or Revoke all cuts the person off. People in the Administrators group can also open Admin with their token; removing them from it, or revoking their token, locks their open Admin session.",
+      `<div class="panel"><div class="tool"><div class="f grow inline"><label for="search">Search people</label><input class="field" id="search" type="search" placeholder="Name, group or machine" value="${esc(S.q)}"></div></div>
+      ${errLine(S.rowErr)}${S.state === "loaderr" ? errLine("Could not load people (HTTP 500).") : ""}${body}${found.length ? pager("people", pg) : ""}</div>`);
+}
+
+// ---------- the list dialogs ----------
+// A dialog with items holds one height, so a page or a search never moves its pager. One with none to show is as tall as its words.
+const dialog = (title, sub, top, list, pg, key, note, bare) => `<div class="scrim" data-scrim><div class="modal sm sg-dlg mm-pop ${bare ? "sg-bare" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+  <div class="mh"><div class="ttl"><h2 id="dlg-t">${title}</h2><div class="sub2">${sub}</div></div><button type="button" class="x" data-act="close" aria-label="Close (Esc)">✕</button></div>
+  <div class="sg-top">${top}</div><div class="sbody sg-list" tabindex="0" aria-label="The list">${list}</div>${pg ? pager(key, pg) : ""}
+  <div class="sfoot"><span class="grow" role="status">${esc(note)}</span><button type="button" class="btn pri" data-act="close">Done</button></div></div></div>`;
+const finder = (label, hold) => `<div class="tool"><div class="f grow"><label for="dlg-find">${label}</label><input id="dlg-find" class="field" type="search" value="${esc(S.find)}" placeholder="${hold}"></div></div>`;
+const loadError = (what) => errLine(`Could not load ${what} (HTTP 500). Close this and open it again.`);
+function askText() {
+  const a = S.ask;
+  if (!a) return "";
+  const p = person(a.who);
+  if (a.type === "add") return callout(`Add ${esc(p.name)} to Administrators?`, "They can open Admin with their own name and token, and manage every person, group, reporter and setting there.", "Add to Administrators", "do-add", false);
+  const rest = p.groups.filter((g) => g !== ADM);
+  const other = rest.length === 1 ? `group, ${esc(rest[0])}` : `${rest.length} groups`;
+  if (p.id === ME) return callout("Remove yourself from Administrators?", `You can no longer open Admin with your token, and this Admin session locks as soon as you confirm. Another Administrator or the admin secret can add you again.${rest.length ? ` You stay in your other ${other}.` : " You are then in no group."}`, "Remove from Administrators", "do-remove", true);
+  return callout(`Remove ${esc(p.name)} from Administrators?`, `They can no longer open Admin with their token or act as an Admin in the console. Their open Admin session locks.${rest.length ? ` They stay in their other ${other}.` : " They are then in no group."}`, "Remove from Administrators", "do-remove", true);
+}
+const removeBtn = (who, g, label) => `<button type="button" class="btn sm" data-remove="${esc(g)}" data-who="${who}" aria-label="${esc(label)}">${g === ADM ? "Remove…" : "Remove"}</button>`;
+
+function personGroupsDialog() {
+  const p = person(S.dlg.id), dead = p.token === "revoked", count = countMembers();
+  const title = `Groups of <bdi>${esc(p.name)}</bdi>`, sub = p.groups.length ? `In ${groupsWord(p.groups.length)}` : "In no group";
+  if (S.state === "loaderr") return dialog(title, "", "", loadError("their groups"), null, "pg", "", true);
+  const addAll = GROUPS.every((g) => p.groups.includes(g));
+  const why = dead ? "Their token is revoked. Issue a new token to change their groups." : addAll ? "They are in every group. Create another on the Groups page." : "";
+  const q = S.find.trim().toLowerCase();
+  const found = p.groups.filter((g) => g.toLowerCase().includes(q));
+  const cols = [{ t: "Group", k: "name", v: (g) => g, col: "" }, { t: "People", k: "count", v: (g) => count.get(g), col: "sg-c-num" }, { t: "Actions", head: '<span class="vh">Actions</span>', col: "sg-c-rm" }];
+  const pg = listPage("pg", "name", found, cols.slice(0, 2));
+  const top = `<div class="tool">${combo("dlg-add", "Add a group", why)}</div>${askText()}${errLine(S.dlgErr)}${p.groups.length ? finder("Search existing groups", "Part of a group name") : ""}`;
+  const rows = pg.rows.map((g) => `<tr><td class="name"><span class="who sg-name" title="${esc(g)}">${esc(g)}${g === ADM ? '<span class="atag">built in</span>' : ""}</span></td><td>${count.get(g)}</td><td>${dead ? "" : removeBtn(p.id, g, `Remove ${p.name} from ${g}`)}</td></tr>`).join("");
+  const list = !p.groups.length ? '<div class="empty">No group yet. Search above to add one.</div>' : !found.length ? `<div class="empty">None of their groups matches “${esc(S.find)}”. Clear the search to see them all.</div>` : table("pg", `Groups of ${p.name}`, "sg-dlgt", pg.t, cols, rows);
+  return dialog(title, sub, top, list, found.length ? pg : null, "pg", S.note || (dead ? "" : "Each change is saved as you make it."), !p.groups.length);
+}
+
+function machinesDialog() {
+  const p = person(S.dlg.id), title = `Machines seen for <bdi>${esc(p.name)}</bdi>`;
+  if (S.state === "loaderr") return dialog(title, "", "", loadError("their machines"), null, "pm", "", true);
+  const q = S.find.trim().toLowerCase();
+  const found = p.machines.filter((m) => m.name.toLowerCase().includes(q));
+  const cols = [{ t: "Machine", k: "name", v: (m) => m.name, col: "" }, { t: "Last seen", k: "seen", v: (m) => -m.seen, col: "sg-c-seen" }];
+  const pg = listPage("pm", "name", found, cols);
+  const rows = pg.rows.map((m) => `<tr><td class="name"><span class="sg-name mono" title="${esc(m.name)}"><bdi>${esc(m.name)}</bdi></span></td><td class="mono muted">${when(m.seen)}</td></tr>`).join("");
+  const list = !found.length ? `<div class="empty">No machine matches “${esc(S.find)}”. Clear the search to see them all.</div>` : table("pm", `Machines seen for ${p.name}`, "sg-dlgt", pg.t, cols, rows);
+  return dialog(title, `${plural(p.machines.length, "machine", "machines")} seen in the last 30 days, at most 10`, finder("Search their machines", "Part of a machine name"), list, found.length ? pg : null, "pm", "");
+}
+
+function groupPeopleDialog() {
+  const g = S.dlg.id, all = members(g), built = g === ADM;
+  const title = `People in <bdi>${esc(g)}</bdi>`;
+  if (S.state === "loaderr") return dialog(title, "", "", loadError("its people"), null, "gm", "", true);
+  const k = admins().length;
+  const note = built ? `<div class="pm-note"><p class="hint">${k ? `${people(k)} here can open Admin with their own token. The admin secret also opens it.` : "No one here can open Admin with their own token. The admin secret still opens it."}</p></div>` : "";
+  const q = S.find.trim().toLowerCase();
+  const found = all.filter((p) => p.name.toLowerCase().includes(q));
+  const cols = [{ t: "Person", k: "name", v: (p) => p.name, col: "" }, { t: "Token", k: "token", v: (p) => p.token, col: "sg-c-state" }, { t: "Actions", head: '<span class="vh">Actions</span>', col: "sg-c-rm" }];
+  const pg = listPage("gm", "name", found, cols.slice(0, 2));
+  const top = `${note}<div class="tool">${combo("dlg-person", "Add a person")}</div>${askText()}${errLine(S.dlgErr)}${all.length ? finder("Search people in this group", "Part of a name") : ""}`;
+  const rows = pg.rows.map((p) => `<tr class="${p.token === "revoked" ? "revoked" : ""}"><td class="pcell">${nameCell(p, isAdmin(p))}</td><td>${p.token === "revoked" ? '<span class="badge off"><span class="dot" aria-hidden="true"></span>revoked</span>' : '<span class="badge ok"><span class="dot running" aria-hidden="true"></span>active</span>'}</td><td>${p.token === "revoked" ? "" : removeBtn(p.id, g, `Remove ${p.name} from ${g}`)}</td></tr>`).join("");
+  const list = !all.length ? '<div class="empty">No one yet. Search above to add a person.</div>' : !found.length ? `<div class="empty">No one here matches “${esc(S.find)}”. Clear the search to see them all.</div>` : table("gm", `People in ${g}`, "sg-dlgt", pg.t, cols, rows);
+  return dialog(title, all.length ? people(all.length) : "No one in it", top, list, found.length ? pg : null, "gm", S.note || "Each change is saved as you make it.", !all.length);
+}
+
+// Adding and removing, from either dialog.
+function change(add, who, g) {
+  const p = person(who);
+  const back = S.dlg.kind === "gm" ? "#dlg-person" : "#dlg-add";
+  S.ask = null; S.note = "";
+  if (S.state === "errors") { S.dlgErr = `Could not ${add ? "add" : "remove"} ${p.name} ${add ? "to" : "from"} ${g} (HTTP 500). Nothing was changed.`; return render(back); }
+  if (!add && g === ADM && isAdmin(p) && admins().length === 1) { S.dlgErr = lastAdminText(p); return render(back); }
+  if (add) p.groups.push(g); else p.groups = p.groups.filter((x) => x !== g);
+  record(`${p.name} ${add ? "added to" : "removed from"} ${g}`);
+  S.dlgErr = ""; S.note = `${add ? "Added" : "Removed"} ${S.dlg.kind === "gm" ? p.name : g}. It is in the Admin log.`;
+  if (!add && g === ADM && p.id === ME) { S.dlg = null; S.view = "locked"; return render(); }
+  render(back);
+}
+function ask(type, who) { S.ask = { type, who }; S.dlgErr = ""; S.note = ""; render(".callout .btn"); }
+
+// ---------- the delete dialogs ----------
+const smallDialog = (title, body, yes, act) => `<div class="scrim" data-scrim><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="del-t"><div class="mh"><div class="ttl"><h2 id="del-t">${title}</h2></div><button type="button" class="x" data-act="close" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">${body}${errLine(S.dlgErr)}</div><div class="sfoot"><span class="grow"></span><button type="button" class="btn" data-act="close">Cancel</button><button type="button" class="btn bad" data-act="${act}">${yes}</button></div></div></div>`;
+function deletePersonDialog() {
+  const p = person(S.dlg.id);
+  return smallDialog(`Delete <bdi>${esc(p.name)}</bdi>?`, `<p>Their reporter is refused at once. Their past sessions keep their name.</p><p class="hint">${isAdmin(p) ? "Their open Admin session locks. " : ""}Their group memberships are removed. The name can be used again later.</p>`, "Delete", "do-delete");
+}
+function deleteGroupDialog() {
+  const g = S.dlg.id, m = members(g), alone = m.filter((p) => p.groups.length === 1).length;
+  let words = "No one is in it.", after = "";
+  if (m.length) {
+    words = `${people(m.length)} ${m.length === 1 ? "leaves" : "leave"} it.`;
+    if (!alone) after = `${m.length === 1 ? "They stay in their" : "All stay in their"} other groups.`;
+    else if (alone === m.length) words += ` ${m.length === 1 ? "They are" : "All are"} then in no group.`;
+    else { words += ` ${alone} ${alone === 1 ? "is" : "are"} then in no group.`; after = "The others stay in their other groups."; }
+  }
+  return smallDialog(`Delete the group <bdi>${esc(g)}</bdi>?`, `<p>${words}</p>${m.length ? `<p class="hint">${after} Each removal is recorded in the Admin log.</p>` : ""}`, "Delete group", "do-gdel");
+}
+const DIALOGS = { ng: pickedDialog, g: personGroupsDialog, m: machinesDialog, gm: groupPeopleDialog, del: deletePersonDialog, gdel: deleteGroupDialog };
+
+// ---------- Groups ----------
+function groupsView() {
+  const count = countMembers();
+  const cols = [{ t: "Group", k: "name", v: (g) => g, col: "sg-c-gname" }, { t: "People", k: "count", v: (g) => count.get(g), col: "" }, { t: "Actions", head: '<span class="vh">Actions</span>', col: "sg-c-acts" }];
+  const pg = listPage("groups", "name", GROUPS, cols.slice(0, 2));
+  const rows = pg.rows.map((g) => {
+    const built = g === ADM, k = count.get(g);
+    const name = `<span class="who" title="${esc(g)}">${esc(g)}</span>${built ? tip("tip-built", "A person in this group can open Admin with their own token. The admin secret also opens it.", '<span class="atag">built in</span>') : ""}`;
+    const del = built
+      ? tip("tip-del", "Administrators is built in. It cannot be renamed or deleted.", '<button type="button" class="btn sm" aria-disabled="true" aria-describedby="tip-del" aria-label="Delete the group Administrators">Delete</button>', true)
+      : `<button type="button" class="btn sm dng" data-gdel="${esc(g)}" aria-haspopup="dialog" aria-label="Delete the group ${esc(g)}">Delete</button>`;
+    return `<tr><td>${name}</td><td><button type="button" class="btn sm" data-open="gm:${esc(g)}" aria-haspopup="dialog" aria-label="${k ? people(k) : "No one"} in ${esc(g)}">${k ? people(k) : "No one"}</button></td><td><div class="acts">${del}</div></td></tr>`;
+  }).join("");
+  const body = S.state === "loaderr" ? errLine("Could not load groups (HTTP 500).")
+    : `<div class="tw2 scroll" tabindex="0" aria-label="Groups">${table("groups", "Groups", "sg-gpage", pg.t, cols, rows)}</div><div class="pm-note"><p class="hint">A person in several groups is counted in each. The wall and the reports count them once, in the group they have been in longest.</p></div>${pager("groups", pg)}`;
+  const taken = S.state === "errors";
+  return head("Groups", "Arrange people into groups. The fleet wall shows a band per group.") +
+    section("h-cg", "Create group", "A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.", `<div class="panel"><div class="tool alone"><div class="f grow"><label for="new-group">Name</label><input class="field" id="new-group" maxlength="24" placeholder="For example Frontend, Backend or DevOps" value="${taken ? "Frontend" : ""}" ${taken ? 'aria-invalid="true"' : ""}></div><button type="button" class="btn pri">Create group</button></div>${taken ? errLine("That group already exists") : ""}</div>`) +
+    section("h-mg", "Manage groups", "Deleting a group takes its people out of it. They stay in their other groups.", `<div class="panel">${body}</div>`);
+}
+
+// ---------- Admin log and the sign-in ----------
+function logView() {
+  return head("Admin log", "What happened in Admin, newest first.") + section("h-log", "Recent activity", "Entries are kept for 90 days.",
+    `<div class="panel"><div class="tw2 scroll" tabindex="0" aria-label="Admin log"><table class="ptab"><thead><tr><th>When</th><th>Who</th><th>What happened</th><th>From</th></tr></thead><tbody>${LOG.map((r) => `<tr><td class="mono muted nowrap">${r.t}</td><td class="nowrap">${esc(r.who)}</td><td>${esc(r.what)}</td><td class="mono muted">console</td></tr>`).join("")}</tbody></table></div></div>`);
+}
+function lockedView() {
+  return `<div class="solo"><div class="solo-in"><div class="lock"><div><h1>Admin</h1><p class="lead">Create and revoke the tokens people use to report to this Podium. Sign in with your name and token to continue.</p></div>
+    <div class="hint ink2" role="status">You are no longer in Administrators, so Admin is locked.</div>
+    <label for="an">Name</label><input class="field" id="an" type="text"><label for="at">Token</label><input class="field mono" id="at" type="password">
+    <div class="row2"><button type="button" class="btn pri" data-act="restart">Unlock Admin</button></div>
+    <div class="hint">Use your own name and token if you are in Administrators, or the name <span class="mono">Admin</span> with the admin secret.</div></div></div></div>`;
+}
+
+// ---------- drawing ----------
+function render(focus) {
+  const root = $("#adminv");
+  const a = document.activeElement;
+  const keep = focus || (a?.id ? `#${a.id}` : a?.dataset?.sort ? `[data-table="${a.dataset.table}"][data-sort="${a.dataset.sort}"]` : "");
+  const scroll = $(".apage")?.scrollTop || 0;
+  const across = $$(".tw2").map((t) => t.scrollLeft);
+  if (S.view === "locked") root.innerHTML = lockedView();
+  else {
+    const view = { people: peopleView, groups: groupsView, log: logView }[S.view];
+    root.innerHTML = `<div class="shell"><nav class="nav" aria-label="Admin sections"><div class="navin">${nav()}</div>${foot("")}</nav><div class="apage"><div class="apage-in">${view()}</div>${foot("afoot-narrow")}</div></div>${S.dlg ? DIALOGS[S.dlg.kind]() : ""}`;
+    $(".apage").scrollTop = scroll;
+    $$(".tw2").forEach((t, i) => { t.scrollLeft = across[i] || 0; });
+    $(".shell").inert = Boolean(S.dlg);
+    fitChips();
+  }
+  if (keep) $(keep)?.focus({ preventScroll: true });
+  $$("#d-theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === document.documentElement.dataset.theme)));
+}
+function reset(state = "normal", view = "people") {
+  seed(state);
+  S = { state, view, q: "", find: "", name: "", newGroups: [], newAsk: false, addErr: "", rowErr: "", dlg: null, opener: "", ask: null, dlgErr: "", note: "", revoke: null, tables: {} };
+  if (state === "errors") { S.name = "Amir Sato"; S.addErr = "That name is already taken"; }
+}
+function openDialog(kind, id, opener) {
+  delete S.tables.pg; delete S.tables.pm; delete S.tables.gm; delete S.tables.ng;
+  Object.assign(S, { dlg: { kind, id }, opener, ask: null, dlgErr: "", note: "", find: "", rowErr: "" });
+  render(".mh .x");
+}
+function close() {
+  const back = S.opener;
+  Object.assign(S, { dlg: null, ask: null, dlgErr: "" });
+  render(back);
+  // When every pick fits again there is no "+N more" to go back to.
+  if (back === "[data-more]" && !$(back)) $("#new-g")?.focus();
+}
+function create() {
+  const name = S.name.trim();
+  PEOPLE.push({ id: "n" + PEOPLE.length, name, groups: [...S.newGroups], machines: [], certDays: 365, token: "active", last: null, made: 0 });
+  record(`Added ${name}`);
+  for (const g of S.newGroups) record(`${name} added to ${g} (when created)`);
+  Object.assign(S, { name: "", newGroups: [], newAsk: false, addErr: "" });
+  render("#new-name");
+}
+
+// ---------- tips, as components/Tip.tsx places them ----------
+function showTip(wrap, on) {
+  const box = wrap.querySelector(".tipbox");
+  box.hidden = !on;
+  if (!on) return;
+  const t = wrap.getBoundingClientRect(), b = box.getBoundingClientRect();
+  const below = t.bottom + 6;
+  box.style.top = `${below + b.height > innerHeight - 8 && t.top - 6 - b.height >= 8 ? t.top - 6 - b.height : below}px`;
+  box.style.left = `${Math.max(8, Math.min(t.left, innerWidth - b.width - 8))}px`;
+}
+for (const [ev, on] of [["mouseover", true], ["focusin", true], ["mouseout", false], ["focusout", false]]) {
+  document.addEventListener(ev, (e) => {
+    const wrap = e.target.closest?.(".tip[data-tipfor]");
+    if (!wrap || (e.relatedTarget && wrap.contains(e.relatedTarget))) return;
+    showTip(wrap, on);
+  });
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.matches("[data-combo]")) return openCombo(e.target);
+  const t = e.target.closest("button, a[href]");
+  $$("details.menu[open]").forEach((x) => { if (!x.contains(e.target) || t?.matches(".mi")) x.open = false; });
+  if (e.target.matches("[data-scrim]")) return close();
+  if (!t) return;
+  if (t.matches("a[href]")) e.preventDefault();
+  const d = t.dataset, seg = t.parentElement?.id;
+  if (seg === "d-theme") { setTheme(d.v); return render(); }
+  if (seg === "d-width") return width(d.v);
+  if (t.disabled || t.getAttribute("aria-disabled") === "true") return;
+  if (d.go) { S.view = d.go; S.revoke = null; return render(); }
+  if (d.sort) { const s = S.tables[d.table]; s.dir = s.sort === d.sort ? -s.dir : 1; s.sort = d.sort; s.page = 1; return render(); }
+  if (d.pg) { S.tables[d.pg].page += Number(d.dir); return render(); }
+  if (d.open) { const at = d.open.indexOf(":"); return openDialog(d.open.slice(0, at), d.open.slice(at + 1), `[data-open="${d.open}"]`); }
+  if (d.remove) return d.remove === ADM ? ask("remove", d.who) : change(false, d.who, d.remove);
+  if (d.unchoose) return unchoose(d.unchoose);
+  if (d.more !== undefined) return openDialog("ng", "", "[data-more]");
+  if (d.unpick) return unpick(d.unpick);
+  if (d.revoke) { S.revoke = d.revoke; S.rowErr = ""; return render(".callout .btn"); }
+  if (d.del) return openDialog("del", d.del, "");
+  if (d.gdel) return openDialog("gdel", d.gdel, `[data-gdel="${d.gdel}"]`);
+  switch (d.act) {
+    case "close": return close();
+    case "do-add": return change(true, S.ask.who, ADM);
+    case "do-remove": return change(false, S.ask.who, ADM);
+    case "cancel": S.ask = null; S.newAsk = false; S.revoke = null; return render(S.dlg ? (S.dlg.kind === "gm" ? "#dlg-person" : "#dlg-add") : "");
+    case "create":
+      if (!S.name.trim()) { S.addErr = "Enter a name."; return render("#new-name"); }
+      if (PEOPLE.some((p) => p.name.toLowerCase() === S.name.trim().toLowerCase())) { S.addErr = "That name is already taken"; return render("#new-name"); }
+      S.addErr = "";
+      if (S.newGroups.includes(ADM)) { S.newAsk = true; return render(".callout .btn"); }
+      return create();
+    case "do-create": return create();
+    case "do-revoke": {
+      const p = person(S.revoke); S.revoke = null;
+      if (isAdmin(p) && admins().length === 1) S.rowErr = lastAdminText(p);
+      else { p.token = "revoked"; p.certDays = null; record(`Revoked the token of ${p.name} and their certificate`); }
+      return render();
+    }
+    case "do-delete": {
+      const p = person(S.dlg.id);
+      if (p.id === ME) { S.dlgErr = "You are signed in to Admin as this person, so they cannot be deleted. Nothing was deleted."; return render(); }
+      if (isAdmin(p) && admins().length === 1) { S.dlgErr = `That would remove the last person in ${ADM}. Add another person to it first.`; return render(); }
+      PEOPLE = PEOPLE.filter((x) => x !== p); record(`Deleted ${p.name}`); S.opener = "#search"; return close();
+    }
+    case "do-gdel": {
+      const g = S.dlg.id;
+      if (S.state === "errors") { S.dlgErr = `Could not delete ${g} (HTTP 500). Nothing was changed.`; return render(); }
+      record(`Deleted the group ${g}`);
+      for (const p of members(g)) { record(`${p.name} removed from ${g} (the group was deleted)`); p.groups = p.groups.filter((x) => x !== g); }
+      GROUPS = GROUPS.filter((x) => x !== g); S.opener = "#new-group"; return close();
+    }
+    case "restart": reset($("#d-state").value); return render();
+  }
+});
+const retype = (sel) => { const at = $(sel).selectionStart; render(sel); $(sel)?.setSelectionRange(at, at); };
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.matches("[data-combo]")) return openCombo(el);
+  if (el.id === "search") { S.q = el.value; tableState("people", "name").page = 1; return retype("#search"); }
+  if (el.id === "dlg-find") { S.find = el.value; for (const k of ["pg", "pm", "gm", "ng"]) if (S.tables[k]) S.tables[k].page = 1; return retype("#dlg-find"); }
+  if (el.id === "new-name") S.name = el.value;
+});
+// Example chips for the Create user box, from the demo bar.
+function chips(n) {
+  const some = ["Frontend", "Quality and Release Team", "Customer Platform Squad", "Mobile and Web Clients", "Backend", "Data", "Design", "DevOps", "Platform", "Security Guild", "Support", "All engineering", "Archive review"];
+  // 24 characters is the most a group's name holds.
+  S.newGroups = n === "long" ? ["Quality and Release Team", "Mobile and Web Platforms", "Customer Success Council"] : [...some, ...GROUPS.filter((g) => g.startsWith("Delivery"))].filter((g) => GROUPS.includes(g)).slice(0, Number(n));
+  S.newAsk = false;
+}
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.id === "d-chips") { chips(el.value); S.view = "people"; return render(); }
+  if (el.id === "d-state") { reset(el.value, S.view === "locked" ? "people" : S.view); render(); if ($("#stage iframe")) width("narrow"); return; }
+  if (el.dataset.size) { const s = S.tables[el.dataset.size]; s.size = Number(el.value); s.page = 1; render(); }
+});
+document.addEventListener("mousedown", (e) => {
+  if (!e.target.closest(".mm-combo .ch-ac")) return;
+  e.preventDefault();
+  const li = e.target.closest("[data-opt]"); if (li && AC) pickCombo(+li.dataset.opt);
+});
+document.addEventListener("focusout", (e) => { if (AC?.input === e.target) closeCombo(); });
+document.addEventListener("keydown", (e) => {
+  const el = e.target;
+  if (el.matches?.("[data-combo]")) {
+    const open = AC?.input === el;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) openCombo(el);
+      else if (AC.shown.length) { AC.at = (AC.at + (e.key === "ArrowDown" ? 1 : -1) + AC.shown.length) % AC.shown.length; markCombo(); }
+      return;
+    }
+    if (e.key === "Enter") { e.preventDefault(); if (open) pickCombo(AC.at); return; }
+    if (e.key === "Escape" && open) { e.preventDefault(); return closeCombo(); }
+    if (e.key === "Tab") closeCombo();
+  }
+  if (e.key === "Escape") {
+    const shownTip = $(".tipbox:not([hidden])");
+    if (shownTip) { shownTip.hidden = true; return; }
+    const m = $("details.menu[open]");
+    if (m) { m.open = false; return $("summary", m).focus(); }
+    if (S.ask) { S.ask = null; return render(S.dlg.kind === "gm" ? "#dlg-person" : "#dlg-add"); }
+    if (S.dlg) return close();
+    if (S.revoke || S.newAsk) { S.revoke = null; S.newAsk = false; return render(); }
+  }
+  if (e.key === "Tab" && S.dlg) {
+    const f = $$(".scrim button:not([disabled]), .scrim input:not([disabled]), .scrim select, .scrim [tabindex='0']");
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+// A row menu opens beside its button, as RowMenu.tsx places it.
+document.addEventListener("toggle", (e) => {
+  const det = e.target; if (!det.matches?.("details.menu") || !det.open) return;
+  const b = $(".menubox", det), r = $("summary", det).getBoundingClientRect(), h = b.offsetHeight, w = b.offsetWidth, below = r.bottom + 4;
+  b.style.top = `${Math.max(8, below + h > innerHeight - 8 && r.top - 4 - h >= 8 ? r.top - 4 - h : below)}px`;
+  b.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+}, true);
+
+// ---------- theme, width and the address ----------
+function setTheme(v) {
+  document.documentElement.dataset.theme = v;
+  $("#stage iframe")?.contentDocument?.documentElement.setAttribute("data-theme", v);
+}
+// The 400 px view is the same page in a 400 px frame.
+const source = "<!doctype html>" + document.documentElement.outerHTML;
+function width(v) {
+  const stage = $("#stage"), app = stage.querySelector(":scope > .podium");
+  stage.querySelector("iframe")?.remove();
+  app.style.display = v === "narrow" ? "none" : "";
+  if (v === "narrow") {
+    const f = document.createElement("iframe"); f.title = "Admin at 400 px";
+    const boot = JSON.stringify({ v: S.view, s: S.state, t: document.documentElement.dataset.theme, d: S.dlg ? `${S.dlg.kind}:${S.dlg.id}` : "" });
+    f.srcdoc = source.replace("/*BOOT" + "*/null", boot.replace(/</g, "\\u003c"));
+    stage.append(f);
+  }
+  $$("#d-width button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+}
+const BOOT = /*BOOT*/null;
+function start() {
+  const h = BOOT || Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  if (BOOT) document.documentElement.classList.add("embedded");
+  document.documentElement.dataset.themeName ||= "podium";
+  setTheme(h.t || document.documentElement.dataset.theme || "dark");
+  reset(h.s || "normal", h.v || "people");
+  $("#d-state").value = S.state;
+  S.q = h.q || "";
+  if (h.k) { chips(h.k); $("#d-chips").value = h.k; }
+  render();
+  // The row of picks is fitted again when its room changes, and once the page's fonts are in.
+  new ResizeObserver(fitChips).observe($("#adminv"));
+  document.fonts.ready.then(fitChips);
+  if (h.d) {
+    const at = h.d.indexOf(":"), kind = h.d.slice(0, at), id = h.d.slice(at + 1);
+    openDialog(kind === "del" ? "gdel" : kind, id, "");
+    const who = kind === "gm" ? (h.c === "add" ? "boris" : ME) : id;
+    if (h.c === "add" || h.c === "remove") ask(h.c, who);
+    if (h.c === "refused") change(false, who, ADM);
+  }
+  if (h.n === "narrow" && !BOOT) width("narrow");
+}
+start();
+</script>
+</body>
+</html>

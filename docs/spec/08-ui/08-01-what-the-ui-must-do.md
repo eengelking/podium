@@ -404,6 +404,13 @@ A card has four layers in a fixed order, divided by hairlines, with the content 
 
 Empty states have an instruction, never a blank panel.
 
+## Tables whose entries hold many items (#1390)
+
+- Where an entry can hold many items (a person's groups or machines, a group's people), its table cell does not list
+  them. It shows one control with the count, which opens a list of the items that is paged and searchable, with a way to
+  add where items can be added.
+- A table row is at most two lines.
+
 ## Admin layout (#143, `mockup/podium-admin.html`)
 
 Admin has a grouped side menu on the left that runs the full height and one page at a time on the right. The
