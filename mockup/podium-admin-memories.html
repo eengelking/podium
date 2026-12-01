@@ -1,0 +1,1492 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: Admin &gt; Memories mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/* Mockup for #1388: Admin > Memories (spec 13, the brain: 13.3, 13.8, 13.9, 13.13; DECISIONS 82), inside the Admin shell
+   (frontend/src/fleet/admin/AdminView.tsx). The viewer is Dana, an Admin, who is a member of podium and of no other
+   project. It follows mockup/podium-my-memories.html, the accepted guideline: its mm- classes and their rules are copied
+   from it unchanged, and its choices hold (10,000 character text, lists at 25, 50 or 100, .btn.bad for destructive
+   buttons, links by memory id). The demo bar at the top is not part of the page. Example data only, all invented.
+
+   Where each thing is: a Memories group in the Admin menu with Memory projects (a project's setup, its memories, a memory,
+   the project log), People's memories (counts, then a told read), Memory record and Memory settings. Opening the memories,
+   the log or a memory of a project the viewer is not in, and every person's list or memory, asks first and names who is
+   told. Admin has no page for memory searches, offers, conflicts, import lists, sync state, directory rules or votes.
+
+   Built from the app's parts: .navbtn and .ngroup, .page-h, .asec, .panel, .srow with .field.daysbox (saved on blur or
+   Enter, as PeerLimits does), .sw, .sum, .tool, .seg, .ruleform, .pm-note, .ptab, .apager, .menu with .menubox (RowMenu),
+   .warnbar, .callout, .modal.sm, .toast, .back, .badge, .chip, .kv, the rail footer. New classes: mm-tbox, mm-combo,
+   mm-filter and mm-pop, below.
+
+   The Admin's "you are reading, and they are told" banner (with Stop reading) and the join, read and leave alert (no X) are
+   the app's Admin-read notice: .read-notes with .ch-nav.ro.crit, the eye and .btn.sm (ChatAdmin.tsx, SessionReadNotes.tsx,
+   components.html#chat-reading-banner, #read-notice).
+
+   The join, read and leave alert has no X for anyone. It leaves the page 30 days after it was raised, and that is not a
+   setting. The permanent record line stays: the app's quiet record line (.ch-nav.ro, whose X hides it in this browser only)
+   and the entries in the Memory record, which nothing removes. "30 days later" in the demo bar shows this.
+
+   A change that gives or takes access to a project is told to the project's maintainers (with none, its members and the
+   other Admins) and to each person whose access changes: added to or removed from a group, appointed or removed as a
+   maintainer, created in a group, or in a group a project is assigned to or removed from. A person who is both is told
+   once. The Admin who made the change is not told it. Every confirmation, the toast and the record's Told column say so.
+   When a change alters who the maintainers are, those from before it and those from after it are both told; a side with no
+   maintainer counts its members and the other Admins instead. Removing a project from a group says who loses access and who
+   keeps it through another group; one who keeps it is told they still have it (garden-api, in Storefront and Kitchen, which
+   both hold Sam, shows this).
+   Adding, removing or creating a person happens on Admin > People and Groups, which this mockup does not draw.
+
+   Assigning a group, appointing a maintainer and moving a repository name each use a search box with suggestions, not a
+   dropdown, so that hundreds of groups, people or projects can be picked from. The suggestion list is Chat's @ list (.ch-ac,
+   ChatComposer.tsx). Up and down choose, Enter or a click picks, Escape closes; Tab moves on without picking. Eight results at
+   most, with "Showing 8 of 130". Picking opens the same confirmation as before. Assigned groups and maintainers are filtered
+   and paged past 25, and a cell or sentence names three and counts the rest. "Lots of items" shows this on podium. Both
+   search boxes are always shown: one already assigned or already a maintainer is greyed with the reason, and with no member
+   the maintainer box is disabled with the reason.
+
+   Every table (Memory projects, a project's memories, the project log, a memory's log, People's memories, a person's
+   memories, the Memory record) sorts by its headings (.thbtn, .sarrow, aria-sort). One person's memory list is the
+   exception: it sorts by its date column (Changed) and by State only, and Memory, Project and Type are plain headings.
+   A sort orders the whole list and goes back to page 1. Column widths are set from the table's box, never its rows, so
+   sorting, paging and filtering move nothing. Where a table is stacked (a box of 900 px or less) a Sort by select with both
+   directions takes the headings' place, and lists only the columns that sort. Logs and people are paged at 25, 50 or 100
+   (default 50). A memory's log is a table under History, not a list beside the text.
+
+   New, and would need adding to the standards with the feature (the mm- items of My memories, used in new ways here):
+   - A search-to-pick field outside Chat: .cr-wrap and .ch-ac under a form input, opening downward (mm-combo, mm-pop), with a
+     muted name for a result that cannot be picked, and a disabled box with its reason under it.
+   - A sortable table that stacks, with a Sort by select (both directions) in place of its headings (mm-sortsel).
+   - A Stop reading button inside the .ch-nav.ro.crit banner, at its right.
+   - "a, b, c and 97 more" for a long list of names.
+   - The confirmation before a told read, with the "What they see" quote (console notice, reporter message, no session).
+   - The page of a purged memory (mm-delbar with no text), and the stacking list table (mm-list, mm-fixed) in Admin.
+   - A list table that stacks by its own width (mm-tbox, a container query), because beside the Admin menu the window's
+     720 px rule leaves columns too narrow to read between about 720 and 1040 px.
+
+   Open decisions, and where this differs from spec 13 or decides what it does not say:
+   - The text limit is 10,000 characters and lists page at 25, 50 or 100, as in My memories (spec 13: 8,000 and 12).
+   - Admin pages keep the Admin padding (24/32 px), not the 14/16 px My memories uses.
+   - The Brain switch is here and named as the same one as Admin > Settings (13.1 and 13.8 name different places).
+   - Opening each memory asks again, even inside a list already confirmed.
+   - The Memory record names no memory (only the end of its ID), and keeps the reason the Admin typed.
+   - A reason is required to purge, and to delete when the Admin is not a maintainer; it is refused if it looks like a secret.
+   - A non-maintainer sees no weight or votes. A person's memory shows no log.
+   - A person's deleted memories are listed, so that one holding a secret can still be purged.
+   - An Admin who is a member cannot be removed as a maintainer; a project keeps at least one repository name; memories in
+     Recently deleted count as held, so the project cannot be deleted.
+   - A person can be in several groups here (spec 13.3); today's Groups page says one at most.
+   - The Admin page has no side panes, no Hide top bar and no wall button (AdminView.tsx, StreamTopBar.tsx), so unlike My
+     memories this one draws none.
+   - A project's memories keep search, filters and sort for a non-member Admin; a person's list has no search or filter.
+   - Decided, and not yet in the spec: one person's list sorts by date and State only. Spec 13.3 says an Admin has no sort
+     over another person's memories, so the spec needs the change.
+   - Decided, and not yet in the spec: the person whose access changes is told (13.13 names maintainers, then members and
+     Admins), and the join, read and leave alert leaves the page after 30 days (13.13 says only that it cannot be dismissed).
+   - Decided, and not yet in the spec: the maintainers from before and after a change are both told, and a person who keeps
+     access through another group is told they still have it.
+   - Lists the standard does not page (25 rows or fewer) show no pager. Repository names, History and Resources are lists,
+     not tables, and neither sort nor page.
+   - Admin > Memories is a group of four pages in the Admin menu, not one page with tabs.
+   - Tab does not pick a suggestion here (in Chat it does), because picking opens a confirmation.
+   - A shortened list of names has no way to see all of it (a confirmation, the record's Told column). Is one needed?
+   - People's memories and Memory projects are paged and sorted but have no search of their own. */
+/* Mockup only. Every color is an app token from tokens.css. New classes are prefixed mm-. */
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); display: flex; flex-direction: column; }
+.podium.demo { flex: none; height: auto; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage > .podium, .stage .app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage .adminv { flex: 1; min-height: 0; }
+.stage iframe { width: 400px; max-width: 100%; height: 100%; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+html.embedded .demo { display: none; }
+/* Below 1040 px the app stacks the rail, the page and the Activity panel, and the whole page scrolls (fleet.css). The stage
+   follows it, so the 400 px frame scrolls as the app does rather than inside the page. */
+@media (max-width: 1040px) {
+  html, body { height: auto; }
+  body { display: block; }
+  .stage, .stage > .podium, .stage .app { display: block; }
+}
+/* The fleet's .kpis go to two columns there; an odd last tile takes the whole row, so no empty cell is left beside it. */
+.podium textarea:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+/* page */
+.adminv h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.adminv h1:focus { outline: none; }
+.adminv .mm-backrow .back { padding: 0; }
+.adminv .mm-open { font: inherit; font-weight: 600; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.adminv .mm-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.adminv .mm-open.mono { font-family: var(--font-mono); font-size: 12.5px; }
+.adminv .mono { font-family: var(--font-mono); }
+.adminv .mm-gap { margin-top: 12px; }
+.adminv .mm-pad { padding: 12px 16px; }
+.adminv textarea.field { min-height: 120px; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+.adminv textarea.field.mm-tall { min-height: 320px; font-family: var(--font-mono); font-size: 12px; }
+.adminv textarea.field.mm-mid { min-height: 160px; font-family: var(--font-mono); font-size: 12px; }
+.adminv .field[aria-invalid="true"] { border-color: var(--crit-text); }
+.adminv .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.adminv .mm-ferr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12px; }
+.adminv .mm-ferr svg.i { margin-top: 1px; }
+.adminv .mm-warnline { display: flex; gap: 6px; align-items: center; margin: 12px 0 0; color: var(--warn-text); font-size: 12.5px; }
+.adminv .mm-id { font: 11.5px var(--font-mono); color: var(--ink2); overflow-wrap: anywhere; }
+.adminv .mm-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 16px; border-top: 1px solid var(--grid); }
+.adminv .mm-meta { justify-content: space-between; }
+.adminv .mm-text { margin: 0; padding: 12px 16px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.adminv .mm-quote { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; margin: 0 16px 12px; }
+.adminv .modal .mm-quote { margin: 0; }
+.adminv .modal .mm-quote.mm-gap { margin-top: 12px; }
+.adminv .mm-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+/* weight and the character count: one neutral bar, the number beside it carries the meaning */
+.mm-weight, .mm-count { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.mm-weight i, .mm-count i { display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; flex: none; }
+.mm-weight i::after, .mm-count i::after { content: ""; display: block; height: 100%; width: var(--w); background: var(--ink2); border-radius: 0 3px 3px 0; }
+.mm-count { font-size: 12px; color: var(--muted); }
+.mm-count.mm-near { color: var(--warn-text); }
+.mm-count.mm-near i::after { background: var(--warn); }
+.mm-count.mm-over { color: var(--crit-text); font-weight: 600; }
+.mm-count.mm-over i::after { background: var(--crit); }
+.adminv .hint .mm-count i { width: 40px; height: 4px; }
+/* the list */
+.adminv .f.mm-search { flex: 2 1 280px; max-width: 520px; }
+.adminv .mm-list td.name { width: 100%; min-width: 280px; }
+.adminv .mm-cell { display: grid; gap: 4px; min-width: 0; }
+.adminv .mm-titleline { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+.adminv .mm-desc { color: var(--ink2); font-size: 12.5px; overflow-wrap: anywhere; }
+.adminv .mm-rowtags { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 2px; }
+.adminv .mm-list td.n .row2 { flex-wrap: nowrap; justify-content: flex-end; }
+/* the tag component */
+.adminv .chip.mm-tag { min-height: 24px; padding: 0 8px; font-size: 12px; background: none; color: var(--ink2); }
+.adminv button.chip.mm-tag:hover { border-color: var(--axis); color: var(--ink); background: var(--hover); }
+/* one memory */
+.adminv .mm-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 16px; align-items: start; }
+.adminv .mm-stack { display: grid; gap: 16px; min-width: 0; }
+.adminv .mm-actrow { row-gap: 8px; }
+.adminv .mm-actrow .btn svg.i { width: 13px; height: 13px; }
+.adminv .mm-body { overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; }
+.adminv .mm-body p { margin: 0 0 10px; }
+.adminv .mm-body > :last-child { margin-bottom: 0; }
+.adminv .mm-body p.mm-h { font-weight: 650; color: var(--ink); margin-top: 14px; }
+.adminv .mm-body ul, .adminv .mm-body ol { margin: 0 0 10px; padding-left: 22px; }
+.adminv .mm-body li { margin: 2px 0; }
+.adminv .mm-body li.mm-sub { margin-left: 20px; list-style: circle; }
+.adminv .mm-body code { font: 12px var(--font-mono); background: var(--bg); border: 1px solid var(--grid); border-radius: 4px; padding: 1px 5px; }
+.adminv .mm-body .mm-link { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; display: inline; }
+.adminv .mm-aside .kv .kvrow { grid-template-columns: minmax(90px, 36%) minmax(0, 1fr); }
+.adminv .mm-rows { list-style: none; margin: 0; padding: 0; }
+.adminv .mm-rows > li { display: flex; gap: 8px 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.adminv .mm-rows > li:last-child { border-bottom: 0; }
+.adminv .mm-rows > li > div { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.adminv .mm-rows .sub { display: block; color: var(--muted); font-size: 12px; }
+.adminv .mm-rmain { display: grid; gap: 2px; }
+.adminv .mm-rname { font: 600 12.5px var(--font-mono); color: var(--ink); }
+.adminv .mm-rows > li > .mm-rbody { flex: 1 1 100%; min-width: 0; }
+.adminv .mm-rbody { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
+/* The Admin-read notice is the app's (.read-notes, .ch-nav.ro.crit). Placement only: the words take the room, Stop reading sits
+   at the right as the app's X does, and goes under the words when there is no room beside them. */
+.adminv .read-notes.above .ch-nav.ro { flex-wrap: wrap; margin-bottom: 0; }
+.adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.adminv .read-notes .ch-nav > .btn { flex: none; margin-left: auto; }
+/* search to pick: Chat's suggestion list (.ch-ac) under a form field. Placement only; it opens downward, and the panel or dialog
+   that holds it (mm-pop) does not clip it. */
+.adminv .mm-combo { max-width: 520px; }
+.adminv .mm-combo .field { width: 100%; }
+/* a box that cannot be used (the sign-in form's disabled input), and a name that cannot be picked */
+.adminv .mm-combo .field:disabled { opacity: .5; cursor: not-allowed; }
+.adminv .mm-combo .ch-ac li[aria-disabled="true"] .h { color: var(--muted); }
+.adminv .mm-combo .ch-ac { top: calc(100% + 4px); bottom: auto; max-height: min(450px, 55vh); scroll-padding-bottom: 52px; }
+/* "Showing 8 of 130" stays in view while the results scroll */
+.adminv .mm-combo .ch-ac li.ft { position: sticky; bottom: -6px; background: var(--raised); padding-bottom: 6px; }
+.adminv .mm-combo .ch-ac li.ft:first-child { margin-top: 0; border-top: 0; }
+.adminv .panel.mm-pop, .adminv .modal.sm.mm-pop, .adminv .modal.sm.mm-pop .sbody { overflow: visible; }
+.adminv .panel .tool .mm-combo, .adminv .panel .tool .mm-filter { flex: 1 1 240px; max-width: 400px; }
+.adminv .mm-rows .sub { overflow-wrap: anywhere; }
+/* dialogs */
+.adminv .modal.sm.mm-wide { width: min(820px, 100%); }
+.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.adminv .modal .kv { margin-bottom: 4px; }
+.adminv .callout.mm-ask { margin: 0; }
+.adminv .callout.mm-ask.mm-gap { margin-top: 12px; }
+/* the page keeps room for its scrollbar, so a short list (one that does not scroll) does not widen the page and move the columns */
+.adminv .apage { scrollbar-gutter: stable; position: relative; }
+/* fixed columns: widths come from the container (sizeTables in core.js), never from the rows, so nothing moves on sort, search or paging */
+.adminv table.mm-fixed { table-layout: fixed; width: 100%; }
+.adminv table.mm-fixed th { white-space: normal; }
+.adminv table.mm-fixed td { overflow-wrap: anywhere; }
+.adminv table.mm-fixed td.name { width: auto; min-width: 0; }
+.adminv table.mm-fixed .badge { white-space: normal; align-items: flex-start; }
+.adminv table.mm-fixed .badge svg.i { margin-top: 2px; }
+.adminv .ptab th.mm-num, .adminv .ptab td.mm-num { text-align: right; font-variant-numeric: tabular-nums; }
+/* a deleted memory's page */
+.adminv .mm-delbar { border: 1px solid var(--crit-text); background: color-mix(in srgb, var(--crit) 10%, var(--surface)); border-radius: 8px; padding: 14px 16px; display: grid; gap: 12px; }
+.adminv .mm-delh { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.adminv .mm-delh h2 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; color: var(--ink); }
+.adminv .mm-delh h2 svg.i { color: var(--crit-text); }
+.adminv .mm-delbar .kv .kvrow { grid-template-columns: 140px minmax(0, 1fr); gap: 4px 12px; }
+/* the overview: stat tiles (dataviz stat-tile contract), a per-day column chart, and a health table with inline bars */
+.adminv .ptab tfoot th { text-align: left; }
+/* tips on buttons: the app's .tipbox, placed by showTip() */
+.adminv .tipbox b { font-weight: 600; }
+.adminv .mm-delline { margin: 0; color: var(--ink); }
+.adminv .mm-delline.hint { color: var(--muted); }
+/* the vote acknowledgment: up is a promotion, down is a small sigh. Durations are ones the app already uses (.9s, .6s). */
+@media (max-width: 1040px) {
+  .adminv .mm-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .adminv .mm-delbar .kv .kvrow { grid-template-columns: minmax(0, 1fr); }
+  .adminv .mm-list thead { display: none; }
+  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv .mm-list tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
+  .adminv .mm-list td.name { display: block; padding-right: 0; }
+  .adminv .mm-list td.chk { display: inline-block; width: auto; }
+  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv .mm-list td.n { display: block; padding-top: 6px; }
+  .adminv .kvrow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .adminv .mm-quote { margin: 0 12px 12px; }
+  .adminv .modal.sm .sfoot .grow { flex-basis: 100%; order: 9; }
+}
+/* Round 4: use the width the way the fleet page does (fleet.css .main 14/16 px, .kpis, .wall gap 12, .card padding 12). */
+.adminv .kpi .k { display: block; }
+.adminv .kpi svg.sp { display: block; }
+/* a row of cards that wraps, and whose last row still fills the width: the wall's 360 px card as the basis */
+.adminv .card .mm-rows > li { padding: 8px 12px; }
+/* the memory page's Details column grows with the page instead of staying 320 px */
+.adminv .mm-split { grid-template-columns: minmax(0, 1fr) clamp(280px, 24%, 440px); }
+/* a footnote spans its panel */
+.adminv .pm-note .hint { max-width: none; }
+/* wide dialogs (version, compare, import review) use more of a wide window */
+.adminv .modal.sm.mm-wide { width: min(1100px, 100%); }
+@media (max-width: 1040px) {
+  .adminv .mm-split { grid-template-columns: minmax(0, 1fr); }
+}
+/* The wall type exactly (fleet.css .kpi .k 12px, .v 22px mono, .kpi-cap 11.5px): the overrides below only undo what a button and the Admin page add. */
+.adminv .kpi .k { font-size: 12px; font-weight: 400; color: var(--muted); }
+/* New here. The Admin menu takes the rail's width from the page, so an Admin table stacks by its own width and not only by
+   the window's: these are the 720 px list rules of My memories again, for a box of 900 px or less. */
+.adminv .mm-tbox { container-type: inline-size; }
+@container (max-width: 900px) {
+  .adminv .mm-list thead { display: none; }
+  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv .mm-list tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv .mm-list tr:last-child { border-bottom: 0; }
+  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
+  .adminv .mm-list td.name { display: block; padding-right: 0; }
+  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv .mm-list td.n { display: block; padding-top: 6px; }
+  .adminv .mm-list td .acts { justify-content: flex-start; }
+}
+/* Where a table is stacked its headings are hidden, and this select sorts it (My memories' mm-sortsel). */
+.adminv .tool.mm-sortsel { display: none; }
+@container (max-width: 900px) { .adminv .tool.mm-sortsel { display: flex; } }
+/* the heading button wraps with its heading, and the arrow stays beside the last word */
+.adminv .mm-fixed .thbtn { text-align: left; }
+.adminv .mm-fixed th.mm-num .thbtn { text-align: right; }
+</style>
+</head>
+<body>
+<div class="demo podium">
+  <b>Mockup controls</b>
+  <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
+  <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
+  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="long">Long text</button><button type="button" data-v="off">Brain off</button><button type="button" data-v="later">30 days later</button></span></span>
+  <span>Example data only: you are Dana, an Admin, and every project, person, group and memory is made up. Not connected to a server.</span>
+</div>
+<div class="stage" id="stage">
+<div class="podium"><div class="app" style="grid-template-rows: auto auto 1fr;">
+  <!-- The top bar as the Admin page has it (components/StreamTopBar.tsx): no Hide top bar, no wall button, no side panes. -->
+  <header class="top" id="podium-top">
+    <a class="logo" href="#/" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+    <span class="pill" data-testid="page-pill">Admin</span>
+    <span class="pill" role="status" data-testid="connection-pill" data-state="live"><span class="dot running" aria-hidden="true"></span>4 reporters live</span>
+    <span class="spacer"></span>
+    <a class="btn" href="#/" data-leave="the wall">Fleet</a><a class="btn" href="#/board" data-leave="the Board">Board</a><a class="btn" href="#/history" data-leave="History">History</a><a class="btn" href="#/chat" data-leave="Chat">Chat</a>
+    <span class="tb-sep" aria-hidden="true"></span>
+    <span class="tb-me">
+      <span class="tb-who" tabindex="-1"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"></circle><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"></path></svg>Signed in as <b>Dana</b></span>
+      <a class="btn" href="#/me/reporters" data-leave="My reporters">My reporters</a>
+      <button type="button" class="btn" data-leave="the sign-in">Sign out</button>
+    </span>
+  </header>
+  <div class="banner has-picker" role="region" aria-label="Display settings" id="banner">
+    <div class="bt-wrap"><span class="bt" id="banner-text"></span></div>
+    <div class="wallopts" id="wallopts">
+      <button type="button" class="edge-tab edge-tab-opts edge-tab-shut" aria-expanded="false" aria-controls="wallopts-body" aria-label="Wall options" data-tip="Wall options"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h9M1.5 8.5h9"></path><circle class="knob" cx="4" cy="3.5" r="1.7"></circle><circle class="knob" cx="8" cy="8.5" r="1.7"></circle></svg></button>
+      <div class="wallopts-body" id="wallopts-body" hidden>
+        <label class="field"><span>Refresh every</span><select class="sel" title="How often the console redraws from new data"><option value="2">2s</option><option value="5" selected>5s</option><option value="10">10s</option><option value="20">20s</option><option value="30">30s</option><option value="60">60s</option></select></label>
+        <span class="field"><span id="wo-sc-n">Shortcuts</span><span class="sw"><button type="button" role="switch" aria-checked="false" aria-labelledby="wo-sc-n wo-sc-s" aria-describedby="wo-sc-d" title="Press \ for the top bar, [ and ] for the side panes, and w for wall mode. Esc leaves wall mode." id="wo-sc"></button><span id="wo-sc-s">Off</span></span><span id="wo-sc-d" class="vh">Press \ for the top bar, [ and ] for the side panes, and w for wall mode. Esc leaves wall mode.</span></span>
+        <div class="themepick"><label class="field"><span>Theme</span><select class="sel" title="Podium's own palette" id="wo-theme"><option value="podium">Podium</option><option value="solarized">Solarized</option><option value="nord">Nord</option><option value="gruvbox">Gruvbox</option><option value="catppuccin">Catppuccin (Latte, Mocha)</option><option value="github">GitHub</option></select></label>
+          <div class="modeseg" role="radiogroup" aria-label="Mode" id="wo-mode"><button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="light">Light</button><button type="button" role="radio" aria-checked="true" tabindex="0" data-mode="dark">Dark</button><button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="system">System</button></div></div>
+      </div>
+    </div>
+  </div>
+  <main class="adminv" id="adminv" aria-label="Admin"><div class="shell">
+    <nav class="nav" aria-label="Admin sections"><div class="navin" id="navin"></div>
+      <footer class="rail-foot"><span><a href="#credits" data-leave="Theme credits, in a new tab">Theme credits</a> · <a href="#license" data-leave="the License, in a new tab">License</a></span><span>Podium v1.7.2</span><span>© 2026 Ed Engelking</span></footer>
+    </nav>
+    <div class="apage"><div class="apage-in" id="page"></div>
+      <footer class="rail-foot afoot-narrow"><span><a href="#credits" data-leave="Theme credits, in a new tab">Theme credits</a> · <a href="#license" data-leave="the License, in a new tab">License</a></span><span>Podium v1.7.2</span><span>© 2026 Ed Engelking</span></footer>
+    </div>
+  </div>
+  <div class="vh" id="live" aria-live="polite"></div>
+  </main>
+</div></div>
+</div>
+<script>
+"use strict";
+const fakeId = (s) => { let h = 2166136261; let out = ""; for (let k = 0; k < 4; k++) { for (const c of s + k) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } out += h.toString(16).padStart(8, "0"); } return `${out.slice(0, 8)}-${out.slice(8, 12)}-4${out.slice(13, 16)}-a${out.slice(17, 20)}-${out.slice(20, 32)}`; };
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = (x) => Number(x).toLocaleString("en-US");
+const DANGER = "bad";
+// Icons: the app's own line icons (frontend/src/fleet/components/Icons.tsx) where one exists, on a 16 px box.
+const P = {
+  back: '<path d="M10 3L5 8l5 5"/>',
+  pin: '<path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z"/>',
+  up: '<path d="M8 13V3M4 7l4-4 4 4"/>', down: '<path d="M8 3v10M4 9l4 4 4-4"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>', plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/>', check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  ok: '<path d="M3 8.5 6.5 12 13 4.5"/>', soon: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.5l2 1.5"/>',
+  serious: '<path d="M8 2.5 14.5 13.5h-13Z"/><path d="M8 7v2.5M8 11.5v.1"/>', bad: '<path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/>',
+  off: '<circle cx="8" cy="8" r="5.5"/>', eye: '<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  shared: '<circle cx="5.5" cy="6" r="2.5"/><circle cx="11" cy="7" r="2"/><path d="M1.5 13c.5-4 7.5-4 8 0M10 11c1.5-1.5 4-.5 4.5 1.5"/>',
+  own: '<circle cx="8" cy="5.5" r="2.8"/><path d="M3 14c.5-5 9.5-5 10 0"/>',
+};
+const I = (k) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${P[k]}</svg>`;
+const X_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"></path></svg>';
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (iso) => { const d = new Date(iso); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+const stamp = (iso) => { const d = new Date(iso); const h = d.getUTCHours(), mm = String(d.getUTCMinutes()).padStart(2, "0"); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}, ${(h % 12) || 12}:${mm} ${h < 12 ? "AM" : "PM"} UTC`; };
+const daysAhead = (n) => { const d = new Date(new Date(NOW).getTime() + n * 864e5); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+const badge = (kind, text, extra = "") => `<span class="badge ${["shared", "own"].includes(kind) ? "" : kind}" ${extra}>${I(kind)}${esc(text)}</span>`;
+// aria-* attributes always carry "true" or "false" (a bare or missing aria-pressed is not a toggle). Other booleans are present or absent.
+const attrs = (o) => Object.entries(o).filter(([k, v]) => v !== undefined && v !== null && (k.startsWith("aria-") || v !== false)).map(([k, v]) => k.startsWith("aria-") ? `${k}="${esc(String(v))}"` : v === true ? k : `${k}="${esc(v)}"`).join(" ");
+const btn = (label, act, cls = "", extra = {}) => `<button type="button" class="btn ${cls}" data-act="${act}" ${attrs(extra)}>${label}</button>`;
+const head = (title, lead, actions = "") => `<div class="page-h"><div><h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>${actions ? `<div class="row2">${actions}</div>` : ""}</div>`;
+const section = (title, help, body, id = "", tools = "") => `<section class="asec" ${id ? `aria-labelledby="${id}"` : ""}><div class="asec-h"><div><h2 ${id ? `id="${id}"` : ""}>${title}</h2>${help ? `<p class="hint">${help}</p>` : ""}</div>${tools ? `<div class="row2">${tools}</div>` : ""}</div>${body}</section>`;
+const panel = (body, cls = "") => `<div class="panel ${cls}">${body}</div>`;
+const blank = (title, text, act = "") => panel(`<div class="none"><b>${title}</b><p class="hint">${text}</p>${act ? `<div class="row2 mm-gap">${act}</div>` : ""}</div>`);
+const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div class="kvrow"><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+const pl = (k, one, many) => `${n(k)} ${k === 1 ? one : many}`;
+const counter = (len, max, what = "characters") => {
+  const pct = Math.min(100, len / max * 100), over = len > max, near = !over && pct >= 90;
+  return `<span class="mm-count ${over ? "mm-over" : near ? "mm-near" : ""}"><i style="--w:${pct}%" aria-hidden="true"></i>${n(len)} of ${n(max)} ${what}${over ? ". Over the limit" : near ? ". Near the limit" : ""}</span>`;
+};
+
+const inline = (s) => s.split(/(`[^`]*`)/).map((part) => part.length > 1 && part.startsWith("`") && part.endsWith("`") ? `<code>${esc(part.slice(1, -1))}</code>`
+  : esc(part).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[\[id:([0-9a-f-]+)\]\]/g, (_, id) => byId(id) ? `<button type="button" class="mm-open mm-link" data-open="${id}">${esc(linkName(id))}</button>` : esc(linkName(id)))).join("");
+// Enough Markdown for these files: paragraphs, headings, lists (one level of nesting), bold, code and links stored by id. Text nodes only.
+function md(text) {
+  const out = []; let list = null;
+  const close = () => { if (list) out.push(`</${list}>`); list = null; };
+  for (const line of String(text).split("\n")) {
+    const li = line.match(/^(\s*)(?:(-)|\d+\.)\s+(.*)$/);
+    if (li) { const tag = li[2] ? "ul" : "ol"; const sub = li[1].length >= 2; if (!sub && list !== tag) { close(); out.push(`<${tag}>`); list = tag; } out.push(`<li${sub ? ' class="mm-sub"' : ""}>${inline(li[3])}</li>`); continue; }
+    close();
+    const h = line.match(/^#+\s*(.*)$/);
+    if (h) out.push(`<p class="mm-h">${inline(h[1])}</p>`);
+    else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  close();
+  return out.join("");
+}
+// ---------- the app's pager (components.html#admin-pager, patterns.html#paging) ----------
+const SIZES = [25, 50, 100]; // components.html#admin-pager: 25, 50 or 100, default 50
+function pager(key, total, label) {
+  const size = S.size[key] || 50, pages = Math.max(1, Math.ceil(total / size));
+  const p = S.pg[key] = Math.min(S.pg[key] || 0, pages - 1);
+  const from = p * size, to = Math.min(total, from + size);
+  const html = `<div class="apager" aria-label="${esc(label || "Pages")}"><span class="hint" role="status">Showing ${total ? from + 1 : 0} to ${to} of ${total}</span><span class="row2">
+    <label class="hint" for="size-${key}">Rows per page</label><select class="field sm" id="size-${key}" data-size="${key}">${SIZES.map((s) => `<option value="${s}" ${s === size ? "selected" : ""}>${s}</option>`).join("")}</select>
+    ${btn("Previous", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
+  // The standard uses the pager for a list longer than one page; it stays while the list is longer than the smallest page size.
+  return { from, to, html: total > SIZES[0] ? html : "" };
+}
+
+// ---------- fixed column widths ----------
+// A table's columns are set from its container's width once per draw, never from its content, so sorting, searching or paging
+// never moves them. A col with data-w is a width share. The one col with data-flex takes 0.8 of what v4's Memory column took.
+function sizeTables(root = document) {
+  for (const t of root.querySelectorAll("table[data-fixed]")) {
+    const W = t.parentElement.clientWidth; if (!W || getComputedStyle(t).display !== "table") continue;
+    // data-px: a column that always keeps that width (one holding a button). data-w: a share of what is left.
+    const cols = [...t.querySelectorAll("col")], fixed = cols.filter((c) => c.dataset.w), flex = cols.find((c) => c.dataset.flex), px = cols.filter((c) => c.dataset.px);
+    const sum = fixed.reduce((a, c) => a + +c.dataset.w, 0), pxSum = px.reduce((a, c) => a + +c.dataset.px, 0);
+    px.forEach((c) => { c.style.width = c.dataset.px + "px"; });
+    if (!flex) { fixed.forEach((c) => { c.style.width = ((W - pxSum) * c.dataset.w / sum).toFixed(1) + "px"; }); continue; }
+    const v4 = Math.max(0, W - sum - +(flex.dataset.v4px || 0)); // v4: the Memory column took what the others left
+    const fw = Math.max(+flex.dataset.min, v4 * +flex.dataset.flex);
+    const rest = W - fw - pxSum;
+    flex.style.width = fw.toFixed(1) + "px";
+    fixed.forEach((c) => { c.style.width = (rest * c.dataset.w / sum).toFixed(1) + "px"; });
+  }
+}
+// ---------- announcements, toast, dialogs ----------
+const say = (t) => { const l = $("#live"); if (l) { l.textContent = ""; setTimeout(() => { l.textContent = t; }, 30); } };
+let toastTimer = 0;
+// The app's toast (fleet.css .toast, components.html#notices): a title, a line, an optional action, its own X, gone after about 9 s.
+function toast(title, text, go) {
+  $(".adminv > .toast")?.remove(); clearTimeout(toastTimer);
+  const el = document.createElement("div");
+  el.className = "toast"; el.setAttribute("role", "status");
+  el.innerHTML = `<div class="t"><b>${esc(title)}</b><span>${esc(text)}</span>${go ? `<br><button type="button" class="go" data-toastgo="${esc(go[1])}" ${go[2] ? `data-toastid="${esc(go[2])}"` : ""}>${esc(go[0])}</button>` : ""}</div><button type="button" class="x" data-act="toast-x" aria-label="Close this message">${X_SVG}</button>`;
+  $("#adminv").append(el);
+  toastTimer = setTimeout(() => el.remove(), 9000);
+}
+let DLG = null;
+// An in-page modal (fleet.css .modal.sm, components.html#sign-in-dialog). Focus goes to its X, Tab stays inside, Escape, the X or a
+// press outside closes it, and focus goes back to what opened it.
+function dialog(build, opts = {}) {
+  const opener = DLG ? DLG.opener : focusKey(document.activeElement);
+  closeDialog(false);
+  const root = document.createElement("div");
+  root.className = "mm-dlg";
+  DLG = { root, build, opener, opts };
+  $("#adminv").append(root);
+  $(".adminv .shell").inert = true; chromeInert(true);
+  drawDialog(true);
+}
+function drawDialog(first) {
+  if (!DLG) return;
+  const keep = first ? null : focusKey(document.activeElement);
+  DLG.root.innerHTML = `<div class="scrim" data-scrim="1">${DLG.build()}</div>`;
+  if (first) DLG.root.querySelector(".mh .x")?.focus(); // accessibility.html: a modal moves focus to its X
+  else refocus(keep, DLG.root);
+  DLG.opts.after?.(DLG.root);
+}
+function closeDialog(restore = true) {
+  if (!DLG) return;
+  const { root, opener, opts } = DLG; DLG = null; root.remove();
+  $(".adminv .shell").inert = false; chromeInert(false);
+  opts.onClose?.();
+  if (restore) { render(); refocus(opener); }
+}
+const modal = (title, sub, body, foot, wide = false) => `<div class="modal sm ${wide ? "mm-wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlg-t" ${sub ? 'aria-describedby="dlg-s"' : ""}>
+  <div class="mh"><div class="ttl"><h2 id="dlg-t">${title}</h2>${sub ? `<div class="sub2" id="dlg-s">${sub}</div>` : ""}</div><button type="button" class="x" data-act="dlg-close" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">${body}</div>${foot ? `<div class="sfoot">${foot}</div>` : ""}</div>`;
+// A question that needs a yes (patterns.html#consent): a warning-bordered box that says what will happen, and a button for each answer.
+function confirmBox({ title, text, yes, bad = false, onYes, note = "" }) {
+  dialog(() => modal(esc(title), "", `<div class="callout mm-ask">${I("warn").replace('class="i"', 'class="i wicon"')}<p>${text}</p>${note ? `<p class="hint">${note}</p>` : ""}</div>`,
+    `${btn(esc(yes), "dlg-yes", bad ? DANGER : "pri")}${btn("Cancel", "dlg-close")}`), { focus: ".sfoot .btn", onYes });
+}
+
+// ---------- focus keeping across a redraw ----------
+const KEYS = ["act", "id", "pg", "dir", "pick", "write", "size", "v", "qf", "to", "pickrow", "pickall", "open", "go", "project", "res", "ver", "tagopen", "tagfilter", "table", "sort","hunk", "pick", "file", "ctx", "tag", "offer", "del"];
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const d = KEYS.filter((k) => el.dataset?.[k] !== undefined).map((k) => `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(el.dataset[k])}"]`).join("");
+  return d ? el.tagName.toLowerCase() + d : null;
+}
+function refocus(key, root = document) {
+  if (!key) return;
+  const el = root.querySelector(key);
+  if (el) el.focus({ preventScroll: true });
+}
+
+
+// The theme lives on <html> as in the app. A published copy of this file loses the <html> attributes, so set them here.
+document.documentElement.dataset.themeName ||= "podium";
+document.documentElement.dataset.theme ||= "dark";
+
+const sentencesOf = (text) => text.split(/(?<=[.!?])\s+/).filter((s) => s !== "");
+// PageBanner's fit: the most whole sentences that fit, never cut inside one; (i) appears when some are left out.
+function fitBanner() {
+  const el = $("#banner-text"), wrap = el?.parentElement;
+  if (!el || $("#banner").hidden) return;
+  wrap.classList.remove("full");
+  const fits = (s) => { el.textContent = s; return el.scrollWidth <= el.clientWidth + 1; };
+  const all = sentencesOf(DESCRIPTION);
+  let n = all.length;
+  while (n > 1 && !fits(all.slice(0, n).join(" "))) n--;
+  el.textContent = all.slice(0, n).join(" ");
+  if (!fits(el.textContent)) wrap.classList.add("full");
+  const clipped = n < all.length, info = $("#banner .info");
+  if (clipped && !info) wrap.insertAdjacentHTML("afterbegin", `<button type="button" class="info" data-act="about" aria-haspopup="dialog" aria-expanded="false" aria-label="Read the full description"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg><span class="tip" aria-hidden="true">Click to read the full description</span></button>`);
+  if (!clipped && info) info.remove();
+}
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => fitBanner()).observe($("#banner"));
+
+// While a dialog is open, the top bar, the banner and the panes are inert too, as the app's Modal makes the whole console.
+function chromeInert(on) {
+  for (const el of $$("#podium-top, #top-strip, #banner, .cols > .rail, .cols > .side, .cols > .edge-tab")) el.inert = on;
+}
+
+// Theme: the demo bar's switch and the Wall options drawer set the same attribute. "system" follows the operating system.
+const dark = matchMedia("(prefers-color-scheme: dark)");
+let themeMode = document.documentElement.dataset.theme;
+function setTheme(mode) {
+  themeMode = mode;
+  const v = mode === "system" ? (dark.matches ? "dark" : "light") : mode;
+  document.documentElement.dataset.theme = v;
+  $("#stage iframe")?.contentDocument?.documentElement.setAttribute("data-theme", v);
+  $$("#wo-mode button").forEach((b) => { const on = b.dataset.mode === mode; b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; });
+}
+dark.addEventListener("change", () => themeMode === "system" && setTheme("system"));
+function setThemeName(name) {
+  document.documentElement.dataset.themeName = name;
+  $("#stage iframe")?.contentDocument?.documentElement.setAttribute("data-theme-name", name);
+  $("#wo-theme").value = name;
+}
+
+// The Wall options drawer: shut, one pill with the sliders glyph; open, the pill is the drawer's collapse button.
+function wallOptions(open) {
+  const root = $("#wallopts"), pill = $(".edge-tab-opts", root);
+  root.classList.toggle("open", open);
+  $("#wallopts-body").hidden = !open;
+  pill.classList.toggle("edge-tab-shut", !open);
+  pill.setAttribute("aria-expanded", open);
+  const name = open ? "Hide wall options" : "Wall options";
+  pill.setAttribute("aria-label", name); pill.dataset.tip = name;
+  pill.innerHTML = open ? '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg>'
+    : '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h9M1.5 8.5h9"></path><circle class="knob" cx="4" cy="3.5" r="1.7"></circle><circle class="knob" cx="8" cy="8.5" r="1.7"></circle></svg>';
+  fitBanner();
+}
+
+const DESCRIPTION = "Manage access, settings and reports. People, groups and reporters decide who can report here. Settings, model prices, security, certificates and stored data decide how the server runs. Reports cover usage, spend, sessions, tools and failures, and the Admin log lists what happened in Admin.";
+
+// ---------- Admin > Memories: example data ----------
+// Every person, group, project, memory and secret here is invented: an online shop. Not connected to a server.
+const NOW = "2026-11-26T15:00:00Z";
+const ME = "Dana";
+const ADMINS = ["Dana", "Priya"];
+const LONGMEM = "feedback_a-very-long-memory-name-that-keeps-going-so-you-can-see-how-a-row-and-a-page-header-hold-it-without-scrolling-sideways";
+const LONGPROJ = "a-project-display-name-that-keeps-going-for-sixty-chars-1234";
+const LONGGROUP = "the-mobile-checkout-and-payments-platform-group-for-both-apps-in-every-region";
+const LONGPERSON = "Samantha-Alexandrina Featherstonehaugh-Worthington";
+const daysAgo = (d) => new Date(new Date(NOW).getTime() - d * 864e5).toISOString();
+
+// Invented colleagues who are in no group, so they change no project's members. Each keeps a few memories, or none.
+const MORE = "Amir Anya Arturo Bela Benito Birgit Carla Casper Celine Daria Dmitri Dora Elif Emil Esme Farid Fiona Gemma Goran Greta Hamid Helga Hugo Ines Isak Ivy Jonas Jorge Julia Kai Katya Kofi Lars Leila Luca Maeve Marek Mina Nadia Nils Nuria Olga Omar Otto Paolo Petra Quinn Rafa Rhea Rosa Sven Tara Teo Uma Viktor Wanda Yusuf Zofia".split(" ");
+const SMALL = [
+  ["user_prefers-plain-answers", null, "user", "Prefers a short answer before the detail."],
+  ["feedback_ask-before-deleting-files", null, "feedback", "Ask before deleting a file that git does not track."],
+  ["feedback_use-the-shared-date-helper", "p1", "feedback", "Format dates with the shared helper."],
+  ["reference_where-the-runbook-is", "p1", "reference", "Where the checkout runbook is kept."],
+];
+// Ed's: [name, project, type, description, tag]
+const EDMORE = [
+  ["feedback_small-commits", null, "feedback", "One change to a commit.", "git"],
+  ["user_works-mornings", null, "user", "Reviews pull requests in the morning.", "workflow"],
+  ["feedback_explain-before-refactoring", null, "feedback", "Say why before moving code around.", "workflow"],
+  ["feedback_no-new-dependencies-unasked", null, "feedback", "Ask before adding a package.", "dependencies"],
+  ["reference_cart-totals-module", "p1", "reference", "Where cart totals are worked out.", "cart"],
+  ["feedback_prices-in-cents", "p1", "feedback", "Keep money as whole cents.", "data"],
+  ["project_checkout-redesign", "p1", "project", "The checkout page is being redesigned.", "ui"],
+  ["feedback_test-the-empty-cart", "p1", "feedback", "Every cart change is tried with an empty cart.", "testing"],
+  ["reference_payment-sandbox", "p1", "reference", "How the payment sandbox is reset.", "payments"],
+  ["feedback_log-order-ids-not-names", "p1", "feedback", "Log an order's ID, never the shopper's name.", "logging"],
+  ["project_returns-form-v2", "p1", "project", "The second returns form replaces the first.", "returns"],
+  ["feedback_screenshots-for-ui", "p1", "feedback", "Show a screenshot with a change to a page.", "ui"],
+  ["reference_email-templates", "p1", "reference", "Where the order email templates are.", "email"],
+  ["feedback_keep-api-names-stable", "p1", "feedback", "Do not rename a field the app reads.", "api"],
+  ["project_gift-wrap-option", "p1", "project", "Gift wrap is offered at checkout.", "cart"],
+  ["feedback_run-the-seed-script", "p1", "feedback", "Seed the local database before testing search.", "testing"],
+  ["reference_feature-switches", "p1", "reference", "Where feature switches are listed.", "config"],
+  ["feedback_errors-in-plain-words", "p1", "feedback", "An error a shopper sees uses plain words.", "errors"],
+  ["feedback_check-the-narrow-layout", "p1", "feedback", "Try each page at phone width.", "ui"],
+  ["project_tax-rules-by-region", "p1", "project", "Tax is worked out by the delivery region.", "tax"],
+  ["reference_image-sizes", "p1", "reference", "The sizes product photos are cut to.", "images"],
+  ["feedback_no-magic-numbers", null, "feedback", "Name a constant before using it twice.", "style"],
+  ["user_likes-tables", null, "user", "Likes comparisons set out as a table.", "writing"],
+  ["feedback_docs-with-the-change", null, "feedback", "Update the doc in the same pull request.", "docs"],
+  ["feedback_reproduce-first", null, "feedback", "Write a failing test before a fix.", "testing"],
+  ["reference_release-checklist", "p1", "reference", "The steps before a release.", "release"],
+  ["project_stock-count-nightly", "p1", "project", "Stock is counted by a nightly job.", "jobs"],
+  ["feedback_retry-webhooks", "p1", "feedback", "A webhook is retried with a growing wait.", "api"],
+  ["feedback_validate-on-the-server", "p1", "feedback", "Check a form on the server too.", "security"],
+  ["reference_style-guide", "p1", "reference", "Where the shop's style guide is.", "style"],
+  ["feedback_one-primary-button", "p1", "feedback", "A page has one main button.", "ui"],
+  ["project_wishlist-sharing", "p1", "project", "A wishlist can be shared by link.", "wishlist"],
+  ["feedback_paginate-long-lists", "p1", "feedback", "Page any list that can grow.", "ui"],
+  ["feedback_cache-product-pages", "p1", "feedback", "Product pages are cached for five minutes.", "speed"],
+  ["reference_search-synonyms", "p1", "reference", "The list of search synonyms.", "search"],
+  ["feedback_never-log-card-numbers", "p1", "feedback", "No part of a card number is logged.", "security"],
+  ["project_loyalty-points", "p1", "project", "Points are earned on shipped orders only.", "loyalty"],
+  ["feedback_alt-text-on-photos", "p1", "feedback", "Every product photo has alt text.", "accessibility"],
+  ["feedback_dry-run-bulk-edits", "p1", "feedback", "Show what a bulk edit would change first.", "safety"],
+  ["reference_shipping-rate-table", "p1", "reference", "Where shipping rates are kept.", "shipping"],
+  ["feedback_prefer-named-exports", null, "feedback", "Export by name, not by default.", "style"],
+  ["feedback_short-function-names", null, "feedback", "A name is as short as it can be and still clear.", "style"],
+  ["user_uses-a-dark-terminal", null, "user", "Works in a dark terminal.", "workflow"],
+  ["project_blog-moves-in-spring", "p1", "project", "The shop blog moves in spring.", "content"],
+  ["feedback_check-links-before-publish", "p1", "feedback", "Follow each link in a new page.", "content"],
+  ["reference_oncall-notes", "p1", "reference", "Notes for whoever is on call.", "ops"],
+  ["feedback_roll-back-first", "p1", "feedback", "In an outage, roll back before looking for the cause.", "ops"],
+  ["feedback_fixtures-have-fake-people", "p1", "feedback", "Test data names no real person.", "testing"],
+  ["project_guest-checkout", "p1", "project", "A shopper can buy with no account.", "cart"],
+  ["feedback_time-zones-in-tests", "p1", "feedback", "Run date tests in two time zones.", "testing"],
+  ["reference_barcode-formats", "p1", "reference", "The barcode formats the shop reads.", "stock"],
+  ["feedback_confirm-bulk-email", null, "feedback", "Wait for a yes before mailing a list.", "safety"],
+  ["feedback_write-the-why", null, "feedback", "A comment says why, not what.", "style"],
+  ["project_size-guide-page", "p1", "project", "The size guide gets its own page.", "content"],
+  ["feedback_round-totals-once", "p1", "feedback", "Round an order total once, at the end.", "data"],
+  ["reference_supplier-file-layout", "p1", "reference", "The columns of a supplier's stock file.", "stock"],
+  ["feedback_keep-the-health-check-cheap", "p1", "feedback", "A health check does not query orders.", "ops"],
+  ["project_holiday-banner", "p1", "project", "A holiday banner runs through December.", "content"],
+  ["feedback_undo-for-removals", "p1", "feedback", "Removing a cart item can be undone.", "ui"],
+];
+let GROUPS, PEOPLE, PROJECTS, MEMS, RECORD, SET, S;
+const mem = (o) => {
+  const m = { id: fakeId((o.proj || "global") + (o.owner || "") + o.name), kind: o.owner ? "personal" : "project", proj: null, owner: null, type: "feedback", tags: [], state: "active", w: 2, days: 6, by: "Ed's agent main", resources: [], ...o };
+  m.body ||= `${m.desc}\n\n**Why:** the team ran into this once.\n\n**How to apply:** check it before you change the code it names.`;
+  MEMS.push(m);
+  return m;
+};
+function seed() {
+  GROUPS = { Platform: ["Dana", "Ed", "Priya"], Storefront: ["Priya", "Sam"], Kitchen: ["Ed", "Sam"] };
+  PEOPLE = ["Dana", "Ed", "Priya", "Sam"];
+  PROJECTS = [
+    { id: "p1", name: "podium", repos: ["podium"], groups: ["Platform"], appointed: ["Ed"], requests: 2, by: { Ed: "Appointed by Priya on Nov 3" } },
+    { id: "p2", name: "garden-api", repos: ["garden-api", "garden-api-v2"], groups: ["Storefront", "Kitchen"], appointed: ["Priya"], requests: 1, by: { Priya: "Appointed by you on Nov 10" } },
+    { id: "p3", name: "recipe-box", repos: ["recipe-box"], groups: ["Kitchen"], appointed: [], requests: 3, by: {} },
+    { id: "p4", name: "gift-cards", repos: ["gift-cards"], groups: [], appointed: [], requests: 0, by: {} },
+  ];
+  MEMS = [];
+  const rows = (proj, list) => list.forEach(([name, type, desc, tags, w, days, extra]) => mem({ proj, name, type, desc, tags, w, days, ...extra }));
+  rows("p1", [
+    ["feedback_api-errors-say-what-to-do", "feedback", "An API error names what went wrong and what the caller can do next.", ["api", "errors"], 9.4, 2, { featured: true, body:"Every error the API returns says what went wrong and what to do next, in the shopper's words.\n\n**Why:** support got the same question again and again.\n\n**How to apply:**\n\n- Return `code` and `message` in the body.\n- Keep the code stable; the message may change.", resources: [{ name: "error-codes.md", desc: "The list of codes and what the web app does for each.", content: "cart_empty 409: show the cart page.\ncoupon_expired 422: drop the coupon, keep the order." }] }],
+    ["project_staging-database-password", "project", "How to connect to the staging database.", ["staging", "database"], 5.2, 1, { by: "Sam's agent main", body: "Connect with the shop role. The password is written below.\n\nPassword: [an exposed password was pasted here]" }],
+    ["feedback_run-make-check-before-commit", "feedback", "Run make check before every commit.", ["workflow", "ci"], 7.1, 4],
+    ["project_invoice-pdfs-render-in-a-worker", "project", "Invoice PDFs are made by a worker, never in the request.", ["jobs"], 4.8, 9],
+    ["feedback_dates-are-stored-in-utc", "feedback", "Store every time in UTC and format it in the browser.", ["data"], 4.1, 12, { state: "flagged" }],
+    ["reference_sample-orders-fixture", "reference", "Where the sample orders for local testing live.", ["testing"], 2.7, 20],
+    ["feedback_keep-migrations-reversible", "feedback", "Every migration has a way back.", ["data", "workflow"], 2.2, 30],
+    ["project_old-coupon-rules", "project", "The coupon rules from before the spring sale.", ["coupons"], 0.4, 70, { state: "trashed", gone: "Dec 14", who: "Ed", why: "The rules changed with the spring sale." }],
+  ]);
+  rows("p2", [
+    ["project_plots-are-booked-by-the-week", "project", "A garden plot is booked by the week, Monday to Sunday.", ["booking"], 6.1, 4, { by: "Priya" }],
+    ["feedback_resize-photos-on-upload", "feedback", "Resize plot photos when uploaded, not each time shown.", ["images"], 4.4, 8, { by: "Sam's agent main" }],
+    ["reference_weather-feed-sign-in", "reference", "How the app signs in to the weather feed.", ["weather"], 3.0, 3, { by: "Sam's agent main", body: "The feed takes a key in a header.\n\nKey: [an exposed key was pasted here]" }],
+    ["feedback_no-reminders-before-8am", "feedback", "Reminder emails go out after 8 AM in the gardener's time zone.", ["email"], 2.2, 24, { by: "Priya" }],
+    ["project_season-opens-in-march", "project", "The booking season opens on March 1.", ["season"], 1.4, 37, { by: "Priya" }],
+  ]);
+  rows("p3", [
+    ["reference_unit-conversions", "reference", "The table for cups, grams and ounces, and where it lives.", ["units"], 3.5, 2, { by: "Sam" }],
+    ["feedback_round-scaled-amounts", "feedback", "Round a scaled recipe to amounts a cook can measure.", ["math"], 2.0, 15, { by: "Sam's agent main" }],
+    ["project_imports-from-two-sites", "project", "Recipes are imported from two partner sites only.", ["import"], 1.1, 41, { by: "Ed" }],
+  ]);
+  const own = (owner, list) => list.forEach(([name, proj, type, desc, tags, days, extra]) => mem({ owner, proj, name, type, desc, tags, days, by: `${owner}'s agent main`, ...extra }));
+  own("Ed", [
+    ["feedback_name-tests-after-behavior", "p1", "feedback", "A test name says the behavior, not the function.", ["testing"], 3],
+    ["project_search-moves-to-postgres", "p1", "project", "The shop's search is moving to PostgreSQL.", ["search"], 8],
+    ["feedback_confirm-before-sending-email", null, "feedback", "Show the text of an email and wait for a yes before sending it.", ["safety", "email"], 14],
+    ["user_writes-in-british-english", null, "user", "Writes in British English.", ["writing"], 22],
+    ["reference_staging-sign-in-notes", "p1", "reference", "How to sign in to staging as staff.", ["staging"], 31, { state: "trashed", gone: "Dec 5", who: "Ed", why: "Held a password hint." }],
+  ]);
+  own("Priya", [
+    ["feedback_review-copy-with-support", "p2", "feedback", "Support reads new shopper-facing copy before it ships.", ["copy"], 5],
+    ["user_prefers-short-pull-requests", null, "user", "Prefers pull requests under 300 lines.", ["git"], 19],
+  ]);
+  own("Sam", [
+    ["feedback_test-on-a-real-phone", "p3", "feedback", "Check the recipe page on a real phone, not only the emulator.", ["testing", "ui"], 6],
+  ]);
+  // More of the shop's people and more of Ed's memories, so People's memories and one person's list are longer than a page.
+  MORE.forEach((x, k) => {
+    PEOPLE.push(x);
+    own(x, SMALL.slice(0, k % 5).map(([name, proj, type, desc], j) => [name, proj, type, desc, [type === "user" ? "writing" : "workflow"], 4 + ((k * 7 + j * 11) % 80),
+      (k + j) % 9 === 4 ? { state: "trashed", gone: "Dec 9", who: x, why: "No longer true." } : {}]));
+  });
+  own("Ed", EDMORE.map(([name, proj, type, desc, tag], k) => [name, proj, type, desc, [tag], 2 + ((k * 13) % 90),
+    k % 17 === 5 ? { state: "trashed", gone: "Dec 11", who: "Ed", why: "The shop no longer does this." } : {}]));
+  const rec = (days, who, kind, what, about, told) => ({ at: daysAgo(days), who, kind, what, about, told });
+  RECORD = [
+    rec(0.1, "Priya", "access", "Removed Ed as a maintainer of garden-api", "garden-api", "Ed"),
+    rec(1, "Priya", "access", "Removed themselves from the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
+    rec(1.008, "Priya", "read", "Read 4 memories in recipe-box", "recipe-box", "Sam, Ed, Dana"),
+    rec(1.011, "Priya", "access", "Added themselves to the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
+    rec(2, "Dana", "read", "Read Ed's memory list", "Ed", "Ed"),
+    rec(3, "Dana", "delete", "Deleted a memory of Ed's. Reason: held a password hint.", "Ed", "Ed"),
+    rec(5, "Dana", "read", "Read garden-api's memories, opened 2", "garden-api", "Priya"),
+    rec(9, "Priya", "access", "Assigned recipe-box to the Kitchen group", "recipe-box", "Sam, Ed, Dana"),
+    rec(16, "Dana", "access", "Appointed Priya a maintainer of garden-api", "garden-api", "Priya"),
+    rec(23, "Priya", "access", "Appointed Ed a maintainer of podium", "podium", "Ed, Dana"),
+    rec(24, "Admin (secret)", "access", "Added Sam to the Storefront group", "garden-api", "Sam, Priya"),
+  ];
+  // Older entries: reads and deletes only, so no access entry here contradicts who is a member today.
+  const older = [
+    ["Dana", "read", "Read Sam's memory list", "Sam", "Sam"],
+    ["Priya", "read", "Read recipe-box's memories, opened 1", "recipe-box", "Sam, Ed, Dana"],
+    ["Dana", "read", "Opened a memory of Priya's", "Priya", "Priya"],
+    ["Dana", "read", "Read garden-api's memory log", "garden-api", "Priya"],
+    ["Priya", "read", "Read Ed's memory list", "Ed", "Ed"],
+    ["Dana", "delete", "Deleted a memory in recipe-box. Reason: named a supplier's private price.", "recipe-box", "Sam, Ed, Priya"],
+    ["Priya", "read", "Read Sam's memory list", "Sam", "Sam"],
+    ["Dana", "read", "Read recipe-box's memories", "recipe-box", "Sam, Ed, Priya"],
+    ["Priya", "delete", "Purged for an exposed secret a memory of Sam's. Reason: a test card key was pasted in.", "Sam", "Sam"],
+    ["Dana", "read", "Opened a memory in garden-api", "garden-api", "Priya"],
+    ["Priya", "delete", "Deleted a memory of Ed's. Reason: held a customer's order number.", "Ed", "Ed"],
+  ];
+  for (let k = 0; k < 55; k++) RECORD.push(rec(25 + k * 1.37 + (k % 3) * 0.21, ...older[k % older.length]));
+  SET = { brain: true, use: 1, up: 3, notrel: -1, wrong: -4, cap: 10, half: 90, flags: 3,
+    body: 10000, res: 10, resBody: 8000, name: 120, desc: 300, tags: 10, typed: 60, repo: 100, perPerson: 5000, perProject: 20000, requests: 100, offers: 20, calls: 60, saves: 20, savesHour: 200, flagsDay: 20, page: 10, review: 500, proposals: 200, hours: 2,
+    trash: 30, tomb: 180, offerDays: 30 };
+}
+seed();
+
+function reset() {
+  S = { view: "projects", proj: "p1", person: "Ed", id: null, state: "normal", reading: null, pg: {}, size: {}, q: "", type: "", st: "", sorts: {}, rec: "all", edit: null, err: {}, setErr: {}, typed: {}, fg: "", fm: "", mv: null };
+}
+reset();
+
+// "Lots of items": more than 50 rows on every list that grows, and hundreds of groups and people. podium gets 150 of the groups
+// (so 300 members, 140 of them appointed); the other 150 groups and 160 members are left to search for.
+let lotsMade = false;
+const LOTSP = new Set();
+function makeLots() {
+  if (lotsMade) return; lotsMade = true;
+  const areas = ["checkout", "catalog", "shipping", "search", "payments", "support", "returns", "design", "mobile", "data"];
+  const firsts = ["Alex", "Bea", "Chen", "Devi", "Eli", "Fran", "Gus", "Hana", "Ivo", "Jun", "Kim", "Lee", "Mara", "Noor", "Oli", "Pia"];
+  const gnames = Array.from({ length: 300 }, (_, k) => `${areas[k % areas.length]}-${Math.floor(k / areas.length) + 1}`);
+  const people = Array.from({ length: 300 }, (_, k) => `${firsts[k % firsts.length]}-${Math.floor(k / firsts.length) + 1}`);
+  gnames.forEach((g) => { GROUPS[g] = []; });
+  people.forEach((x, k) => { LOTSP.add(x); PEOPLE.push(x); GROUPS[gnames[k % 150]].push(x); GROUPS[gnames[150 + (k % 150)]].push(x); if (k % 3 === 0) GROUPS[gnames[(k + 7) % 150]].push(x); });
+  PROJECTS[0].groups.push(...gnames.slice(0, 150));
+  people.slice(0, 140).forEach((x) => { PROJECTS[0].appointed.push(x); PROJECTS[0].by[x] = "Appointed by Priya on Nov 12"; });
+  RECORD.unshift({ at: daysAgo(0.02), who: "Priya", kind: "access", what: "Assigned podium to the checkout-1 group", about: "podium", told: and(["Dana", "Ed", ...people.slice(0, 140)]), lots: true });
+  for (let k = 0; k < 60; k++) {
+    mem({ proj: "p1", name: `feedback_example-shared-rule-${k + 1}`, desc: `Example project memory ${k + 1} for the long-list view.`, tags: ["example"], days: 40 + k, w: 0.3, lots: true });
+    mem({ proj: "p2", name: `project_example-booking-note-${k + 1}`, type: "project", desc: `Example project memory ${k + 1} for the long-list view.`, tags: ["example"], days: 40 + k, w: 0.3, lots: true });
+    mem({ owner: "Ed", proj: "p1", name: `reference_example-note-${k + 1}`, type: "reference", desc: `Example memory ${k + 1} for the long-list view.`, tags: ["example"], days: 40 + k, lots: true });
+    PROJECTS.push({ id: "lp" + k, name: `example-service-${k + 1}`, repos: [`example-service-${k + 1}`], groups: ["Platform"], appointed: [], requests: 0, by: {}, lots: true });
+    RECORD.push({ at: daysAgo(25 + k * 0.5), who: "Dana", kind: ["read", "delete", "access"][k % 3], what: "Example entry for the long-list view", about: "Ed", told: "Ed", lots: true });
+  }
+}
+
+// ---------- reading the data ----------
+const lotsOn = () => S.state === "lots";
+const empty = () => S.state === "empty";
+const projects = () => (empty() ? [] : PROJECTS.filter((p) => !p.lots || lotsOn()));
+const proj = (id) => PROJECTS.find((p) => p.id === id);
+const pname = (p) => (S.state === "long" && p.id === "p1" ? LONGPROJ : p.name);
+const mname = (m) => (S.state === "long" && m.name === "feedback_api-errors-say-what-to-do" ? LONGMEM : m.name);
+const byId = (id) => MEMS.find((m) => m.id === id);
+const linkName = (id) => byId(id)?.name || "a memory";
+const nameOf = mname;
+const mems = () => (empty() ? [] : MEMS.filter((m) => !m.lots || lotsOn()));
+const projMems = (id) => mems().filter((m) => m.kind === "project" && m.proj === id);
+const kept = (m) => m.state !== "trashed" && m.state !== "purged";
+const personMems = (who) => mems().filter((m) => m.owner === who);
+const members = (p) => PEOPLE.filter((x) => p.groups.some((g) => GROUPS[g].includes(x)));
+const maintainers = (p) => members(p).filter((x) => p.appointed.includes(x) || ADMINS.includes(x));
+const isMember = (p) => members(p).includes(ME);
+// Who is told about a project: its maintainers; with none, its members and the other Admins (spec 13.3).
+const toldList = (p) => (maintainers(p).length ? maintainers(p) : [...new Set([...members(p), ...ADMINS])]).filter((x) => x !== ME);
+// Names in a sentence, and in a cell: past a few, three of them and a count.
+const and = (a) => (a.length > 4 ? `${a.slice(0, 3).join(", ")} and ${n(a.length - 3)} more` : a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+const few = (a) => (a.length > 4 ? and(a) : a.join(", "));
+const groupsOf = (x) => Object.keys(GROUPS).filter((g) => GROUPS[g].includes(x));
+const toldWords = (p) => {
+  const t = toldList(p);
+  if (!t.length) return "Nobody else is on this project to tell. The Admin log still records it";
+  if (maintainers(p).length) return `${and(t)}, ${t.length > 1 ? "its maintainers" : "its maintainer"}`;
+  return `${and(t)} (no maintainer, so its members and the other Admins)`;
+};
+const verb = (a) => (a.length > 1 ? "are" : "is");
+
+// ---------- small builders ----------
+const sum = (items) => `<div class="sum left">${items.map(([v, c]) => `<div><b class="big mono">${v}</b><span class="cap">${c}</span></div>`).join("")}</div>`;
+const note = (html) => `<div class="pm-note">${html}</div>`;
+const warn = (html, act = "") => panel(`<div class="warnbar" role="status"><span class="tx">${html}</span>${act}</div>`);
+const back = (view, label) => `<div class="mm-backrow"><button type="button" class="back" data-go="${view}">${I("back")}${label}</button></div>`;
+// ---------- a table that sorts by its headings and is paged (ReportParts.tsx, heldColumns.tsx: .thbtn, .sarrow, aria-sort) ----------
+// A column: t its heading; w a share of the width, or px a fixed one; k its sort key and v the value sorted by; kind "text",
+// "num" or "date", which says the first direction (text A to Z, numbers and dates largest and newest first) and the words.
+// A click sorts the whole list, not the page shown, and goes back to page 1. Rows that tie keep the list's own order.
+const cmp = (a, b) => (typeof a === "number" ? a - b : String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" }));
+const firstDir = (c) => (c.kind && c.kind !== "text" ? -1 : 1);
+const WORDS = { text: ["A to Z", "Z to A"], num: ["least first", "most first"], date: ["oldest first", "newest first"] };
+// list: the whole list, already filtered, in its own order. row: one item's <tr>. cls "mm-list" stacks in a narrow box, where
+// the headings are hidden and a Sort by select takes their place (mm-sortsel, as in My memories, here with the direction).
+function dataTable({ key, caption, cols, def, list, row, pages, stack = true }) {
+  const s = S.sorts[key] && cols.some((c) => c.k === S.sorts[key].k) ? S.sorts[key] : def;
+  const by = cols.find((c) => c.k === s.k);
+  const ordered = [...list].sort((a, b) => cmp(by.v(a), by.v(b)) * s.dir);
+  const pg = pager(key, ordered.length, pages);
+  const th = (c) => {
+    const cls = c.kind === "num" ? ' class="mm-num"' : "";
+    // No sort key: the Actions column's heading is for a screen reader only; any other is plain words.
+    if (!c.k) return c.px ? `<th scope="col"><span class="vh">${c.t}</span></th>` : `<th scope="col"${cls}>${c.t}</th>`;
+    const on = s.k === c.k;
+    return `<th scope="col"${cls} aria-sort="${on ? (s.dir === 1 ? "ascending" : "descending") : "none"}"><button type="button" class="thbtn" data-table="${key}" data-sort="${c.k}" data-next="${on ? -s.dir : firstDir(c)}">${c.t}<span class="sarrow" aria-hidden="true">${on ? (s.dir === 1 ? "↑" : "↓") : ""}</span></button></th>`;
+  };
+  const opts = cols.filter((c) => c.k).flatMap((c) => [firstDir(c), -firstDir(c)].map((d) => [`${c.k}:${d}`, `${c.t}, ${WORDS[c.kind || "text"][d === 1 ? 0 : 1]}`]));
+  const narrow = stack ? `<div class="tool mm-sortsel"><div class="f"><label for="sort-${key}">Sort by</label><select id="sort-${key}" class="field" data-sortsel="${key}">${options(opts, `${s.k}:${s.dir}`)}</select></div></div>` : "";
+  return `<div class="${stack ? "mm-tbox" : ""}">${narrow}<div class="tw2"><table class="ptab ${stack ? "mm-list" : ""} mm-fixed" data-fixed data-name="${key}"><caption class="vh">${caption}, sorted by ${by.t.toLowerCase()}</caption><colgroup>${cols.map((c) => (c.px ? `<col data-px="${c.px}">` : `<col data-w="${c.w}">`)).join("")}</colgroup><thead><tr>${cols.map(th).join("")}</tr></thead><tbody>${ordered.slice(pg.from, pg.to).map(row).join("")}</tbody></table></div></div>${pg.html}`;
+}
+const td = (label, html, cls = "") => `<td class="mm-c ${cls}" data-l="${label}">${html}</td>`;
+const rows2 = (list) => `<ul class="mm-rows">${list.join("")}</ul>`;
+const options = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}" ${sel === v ? "selected" : ""}>${esc(t)}</option>`).join("");
+const none = (title, text) => `<div class="none"><b>${title}</b><p class="hint">${text}</p></div>`;
+const stateBadge = (m) => m.state === "flagged" ? badge("bad", "Flagged") : m.state === "trashed" ? badge("off", "Deleted").replace(I("off"), I("bad")) : m.state === "purged" ? badge("bad", "Purged") : badge("off", "Active").replace(I("off"), I("ok"));
+const projName = (m) => (m.proj ? esc(pname(proj(m.proj))) : "Global");
+const weight = (w) => `<span class="mm-weight"><i style="--w:${Math.min(100, w / 15 * 100)}%" aria-hidden="true"></i>${w.toFixed(1)}</span>`;
+const record = (kind, what, about, told) => RECORD.unshift({ at: NOW, who: ME, kind, what, about, told });
+
+// ---------- the app's Admin-read notice (ChatAdmin.tsx, SessionReadNotes.tsx): the eye, words, no X ----------
+const EYE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle></svg>';
+const readNote = (words, action = "") => `<div class="read-notes above"><div class="ch-nav ro crit" role="status">${EYE}<span>${words}</span>${action}</div></div>`;
+// The Admin's own banner while a told read is open.
+function readBanner() {
+  const r = S.reading; if (!r) return "";
+  const stop = btn("Stop reading", "stop", "sm");
+  if (r.kind === "person") return readNote(`<b>Reading ${esc(r.key)}'s memories as an Admin. You cannot add or edit.</b> ${esc(r.key)} is told while you read, in the console and in their session, and a line stays afterward.`, stop);
+  const p = proj(r.key), t = toldList(p);
+  return readNote(`<b>Reading ${esc(pname(p))}'s ${S.view === "plog" ? "memory log" : "memories"} as an Admin who is not a member. You cannot add or edit.</b> ${t.length ? `${esc(and(t))} ${verb(t)} told while you read, in the console and in their session, and a line stays in the project's record.` : "The Admin log records it."}`, stop);
+}
+// What the people who are told will see, shown before the read starts.
+const theySee = (line) => `<h3 class="mm-h3">What they see</h3><div class="mm-quote">${kv([
+  ["In the console", `A red notice while you read: <b>${line}</b> A record line stays afterward, with no memory text.`],
+  ["In their session", `podium-reporter shows them: <b>${line}</b> The agent never gets this message.`],
+  ["With no session", "They see it the next time they open the console or start a session."],
+])}</div>`;
+const ask = (text, cls = "") => `<div class="callout mm-ask ${cls}">${I("warn").replace('class="i"', 'class="i wicon"')}<p>${text}</p></div>`;
+function confirmRead({ title, text, line, yes, onYes }) {
+  dialog(() => modal(esc(title), "", ask(text) + theySee(line), `${btn(esc(yes), "dlg-yes", "pri")}${btn("Cancel", "dlg-close")}`), { onYes });
+}
+
+// ---------- 1. projects ----------
+function projectsView() {
+  const h = head("Memory projects", "Each project has its own memories. Podium finds a project by its repository's name. You decide which groups are its members and who maintains it.");
+  const list = projects();
+  const counts = (p) => projMems(p.id).filter(kept).length;
+  const create = section("Add a project", "A project appears on its own when a session reports its repository. Add one here for a directory with no git remote, or to set it up first.", panel(`<div class="tool alone"><div class="f grow"><label for="new-p">Repository name</label><input class="field" id="new-p" maxlength="60" placeholder="For example shop-web" aria-describedby="${S.err.newp ? "new-p-e" : "new-p-h"}"${S.err.newp ? ' aria-invalid="true"' : ""}></div>${btn("Add project", "add-project", "pri")}</div>${S.err.newp ? `<div class="err" role="alert" id="new-p-e">${S.err.newp}</div>` : note('<p class="hint" id="new-p-h">Letters, digits and hyphens, at most 60. Names are compared without regard to case.</p>')}`), "h-new");
+  if (!list.length) return h + create + section("Projects", "", panel(none("No projects yet", "A project appears here when a session in a git repository reports to this Podium, or when you add one above.")), "h-list");
+  const row = (p) => {
+    const mt = maintainers(p);
+    return `<tr><td class="name"><div class="mm-cell"><span class="mm-titleline"><button type="button" class="mm-open" data-project="${p.id}">${esc(pname(p))}</button>${isMember(p) ? '<span class="chip">You are a member</span>' : ""}</span><span class="mm-desc">${p.repos.map((r) => `<span class="mono">${esc(r)}</span>`).join(", ")}</span></div></td>
+      ${td("Groups", p.groups.length ? esc(few(p.groups)) : '<span class="muted">None, so no members</span>')}
+      ${td("Maintainers", mt.length ? esc(few(mt)) : badge("serious", "No maintainer"))}
+      ${td("Memories", `<span class="mono">${n(counts(p))}</span>`, "mm-num")}${td("Requests", `<span class="mono">${p.requests}</span>`, "mm-num")}
+      <td class="n mm-c"><span class="row2">${btn("Manage", "manage", "sm", { "data-id": p.id, "aria-label": `Manage ${pname(p)}` })}${btn("Memories", "open-mems", "sm", { "data-id": p.id, "aria-label": `Open ${pname(p)}'s memories`, "aria-haspopup": isMember(p) ? false : "dialog" })}</span></td></tr>`;
+  };
+  const cols = [{ t: "Project", w: 24, k: "name", v: pname }, { t: "Groups", w: 14, k: "groups", v: (p) => p.groups.join(", ") }, { t: "Maintainers", w: 20, k: "maint", v: (p) => maintainers(p).join(", ") },
+    { t: "Memories", w: 14, k: "count", v: counts, kind: "num" }, { t: "Requests", w: 13, k: "requests", v: (p) => p.requests, kind: "num" }, { t: "Actions", px: 184 }];
+  return h + create + section("Projects", "A project's name and its counts are not private. Its memories are: if you are not a member, opening them tells the maintainers.", panel(dataTable({ key: "projects", caption: "Memory projects", cols, def: { k: "name", dir: 1 }, list, row, pages: "Pages of projects" })), "h-list");
+}
+
+// ---------- the join, read and leave alert (spec 13.13): no X for anyone; on the page for 30 days ----------
+// After 30 days the alert is gone and the quiet record line is left, whose X hides it in this browser only.
+const ALERT_DAYS = 30;
+const alertLine = (p) => {
+  if (p.id !== "p3" || empty()) return "";
+  const later = S.state === "later";
+  if (later && S.hidLine) return "";
+  const at = daysAgo(1.011 + (later ? ALERT_DAYS + 1 : 0));
+  const words = `Priya (an Admin) added themselves to the Kitchen group, read 4 memories in ${esc(pname(p))}, and left 11 minutes later.`;
+  const rest = `This sequence avoids the normal read notice. ${stamp(at)}.`;
+  if (!later) return readNote(`<b>${words}</b> ${rest}`);
+  return `<div class="read-notes above"><div class="ch-nav ro" role="status">${EYE}<span>${words} ${rest}</span><button type="button" class="x" data-act="hide-line" aria-label="Close notice: Priya (an Admin) joined, read and left">${X_SVG}</button></div></div>`;
+};
+
+// ---------- a list that can be long: filtered by name and paged, once it is longer than one smallest page ----------
+function longList(key, field, all, what) {
+  const long = all.length > SIZES[0], q = long ? S[field].trim().toLowerCase() : "";
+  const list = [...all].filter((x) => x.toLowerCase().includes(q));
+  const pg = pager(key, list.length, `Pages of ${what}`);
+  const filter = long ? `<div class="tool"><div class="f mm-filter"><label for="f-${key}">Filter ${what}</label><input id="f-${key}" class="field" type="search" data-list="${field}" value="${esc(S[field])}" placeholder="Part of a name"></div><span class="hint" role="status">${q ? `${n(list.length)} of ${n(all.length)} match` : `${n(all.length)} ${what}`}</span></div>` : "";
+  return { filter, shown: list.slice(pg.from, pg.to), pager: pg.html };
+}
+
+// ---------- search to pick: Chat's suggestion list (ChatComposer.tsx, .ch-ac) under a form field ----------
+const CAP = 8; // results shown at once; the rest are reached by typing more
+const COMBO = {
+  "new-g": {
+    label: "Assign a group", placeholder: "Search groups by name", one: "group", many: "groups",
+    items: () => Object.keys(GROUPS).map((g) => ({ value: g, name: g, sub: pl(GROUPS[g].length, "person", "people"), off: proj(S.proj).groups.includes(g) ? "Already assigned" : "" })),
+    none: (q) => `No group matches “${q}”.`,
+    pick: (v) => act("assign", null, { tag: v }),
+  },
+  "new-m": {
+    label: "Appoint a maintainer", placeholder: "Search members by name", one: "member", many: "members",
+    items: () => { const p = proj(S.proj), mt = maintainers(p); return members(p).map((x) => ({ value: x, name: x, sub: `In ${few(groupsOf(x))}`, off: mt.includes(x) ? "Already a maintainer" : "" })); },
+    none: (q) => `No member matches “${q}”. Only a member can be a maintainer.`,
+    pick: (v) => act("appoint", null, { tag: v }),
+  },
+  mv: {
+    label: "Move it to", placeholder: "Search projects by name or repository", one: "project", many: "projects",
+    items: () => projects().filter((x) => x.id !== S.proj).map((x) => ({ value: x.id, name: pname(x), also: x.repos.join(" "), sub: `${few(x.repos)} · ${x.groups.length ? pl(x.groups.length, "group", "groups") : "no group"}`, off: "" })),
+    none: (q) => `No project matches “${q}”.`,
+    pick: (v) => { S.mv = v; $("#mv").value = pname(proj(v)); closeCombo($("#mv")); $("#mv-go").disabled = false; $("#mv-st").textContent = `Picked ${pname(proj(v))}.`; },
+  },
+};
+// why: the reason the box cannot be used. The box is then still shown, disabled, with the reason under it.
+function combo(id, why = "") {
+  const c = COMBO[id];
+  return `<div class="f mm-combo"><label for="${id}">${c.label}</label><div class="cr-wrap"><input id="${id}" class="field" type="text" role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="${c.placeholder}" data-combo ${why ? `disabled aria-describedby="${id}-why"` : ""}><ul class="ch-ac" id="${id}-list" role="listbox" aria-label="${c.many}" hidden></ul></div>${why ? `<span class="hint" id="${id}-why">${why}</span>` : ""}<div class="vh" role="status" id="${id}-st"></div></div>`;
+}
+let AC = null; // the open list: { input, shown, at }
+function openCombo(input) {
+  const c = COMBO[input.id], q = input.value.trim().toLowerCase();
+  const starts = (x) => (x.name.toLowerCase().startsWith(q) ? 0 : 1);
+  const found = c.items().filter((x) => `${x.name} ${x.also || ""}`.toLowerCase().includes(q))
+    .sort((a, b) => !!a.off - !!b.off || starts(a) - starts(b) || a.name.localeCompare(b.name, "en", { numeric: true }));
+  const shown = found.slice(0, CAP);
+  AC = { input, shown, at: 0, total: found.length };
+  const list = $(`#${input.id}-list`);
+  list.innerHTML = shown.map((x, k) => `<li role="option" id="${input.id}-o${k}" data-opt="${k}" ${x.off ? 'aria-disabled="true"' : ""}><span class="t"><b class="h"><bdi>${esc(x.name)}</bdi></b><span class="r">${esc(x.sub)}</span>${x.off ? `<span class="off">${x.off}</span>` : ""}</span></li>`).join("")
+    + (shown.length ? `<li class="ft" aria-hidden="true"><span>Showing ${shown.length} of ${n(found.length)}${found.length > shown.length ? ". Type more to narrow." : ""}<br>Up and down to choose, Enter to pick, Esc to close</span></li>` : `<li class="ft" role="presentation">${esc(c.none(input.value.trim()))}</li>`);
+  list.hidden = false;
+  input.setAttribute("aria-expanded", shown.length > 0);
+  $(`#${input.id}-st`).textContent = shown.length ? `Showing ${shown.length} of ${pl(found.length, c.one, c.many)}.` : c.none(input.value.trim());
+  markCombo();
+  list.scrollIntoView({ block: "nearest" });
+}
+function markCombo() {
+  const { input, shown, at } = AC;
+  $$(`#${input.id}-list [role="option"]`).forEach((li, k) => li.setAttribute("aria-selected", k === at));
+  if (shown.length) { input.setAttribute("aria-activedescendant", `${input.id}-o${at}`); $(`#${input.id}-o${at}`).scrollIntoView({ block: "nearest" }); }
+  else input.removeAttribute("aria-activedescendant");
+}
+function closeCombo(input = AC?.input) {
+  if (!input) return;
+  const list = $(`#${input.id}-list`); if (list) list.hidden = true;
+  input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
+  AC = null;
+}
+function pickCombo(k) {
+  const { input, shown } = AC, x = shown[k];
+  if (!x || x.off) return;
+  const c = COMBO[input.id];
+  closeCombo(input);
+  if (input.id !== "mv") { input.value = ""; input.focus(); }
+  c.pick(x.value);
+}
+// Returns true when the key was the list's.
+function comboKey(e) {
+  const input = e.target, open = AC?.input === input;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!open) openCombo(input);
+    else if (AC.shown.length) { AC.at = (AC.at + (e.key === "ArrowDown" ? 1 : -1) + AC.shown.length) % AC.shown.length; markCombo(); }
+    return true;
+  }
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (open) pickCombo(AC.at); return true; }
+  if (e.key === "Escape") {
+    if (open) closeCombo(input); else if (input.value) { input.value = ""; if (input.id === "mv") { S.mv = null; $("#mv-go").disabled = true; } } else return false;
+    e.preventDefault(); return true;
+  }
+  if (e.key === "Tab") closeCombo(input);
+  return false;
+}
+
+// ---------- 2. one project ----------
+function projectView() {
+  const p = proj(S.proj), ms = projMems(p.id), live = ms.filter(kept), mt = maintainers(p), mb = members(p);
+  const h = head(esc(pname(p)), isMember(p) ? "You are a member, so you are one of its maintainers." : "You are not a member of this project.", `${btn("Open memories", "open-mems", "pri", { "data-id": p.id, "aria-haspopup": isMember(p) ? false : "dialog" })}${btn("Project log", "open-plog", "", { "data-id": p.id, "aria-haspopup": isMember(p) ? false : "dialog" })}${btn("Rename…", "rename", "", { "aria-haspopup": "dialog" })}`);
+  const counts = sum([[n(live.length), "Memories"], [p.requests, "Requests waiting"], [live.filter((m) => m.state === "flagged").length, "Flagged"], [ms.filter((m) => m.state === "trashed").length, "Recently deleted"], [mb.length, "Members"]]);
+  const names = section("Repository names", "Sessions in a repository with one of these names belong to this project. A fork has the same name, so it is the same project. A name belongs to one project.", panel(rows2(p.repos.map((r) => `<li><div><span class="mm-rname">${esc(r)}</span></div><span class="row2">${btn("Move…", "move-name", "sm", { "data-tag": r, "aria-haspopup": "dialog", "aria-label": `Move ${r} to another project`, disabled: p.repos.length === 1 })}${btn("Remove", "del-name", "sm", { "data-tag": r, "aria-haspopup": "dialog", "aria-label": `Remove the name ${r}`, disabled: p.repos.length === 1 })}</span></li>`)) + (p.repos.length === 1 ? note('<p class="hint">A project keeps at least one name, so this one cannot be moved or removed.</p>') : "") + `<div class="ruleform"><label class="vh" for="new-n">Another repository name</label><input class="field" id="new-n" maxlength="100" placeholder="Another repository name"${S.err.name ? ' aria-invalid="true" aria-describedby="new-n-e"' : ""}>${btn("Add name", "add-name")}</div>${S.err.name ? `<div class="err" role="alert" id="new-n-e">${S.err.name}</div>` : ""}`), "h-names");
+  const gl = longList("pgroups", "fg", p.groups, "assigned groups");
+  const groups = section("Groups", "A person is a member when one of their groups is assigned. Members read the project's memories and send requests. Every change here is recorded, and told to the maintainers and to each person in the group.", panel(
+    `<div class="tool">${combo("new-g")}</div>` +
+    (p.groups.length ? gl.filter + (gl.shown.length ? rows2(gl.shown.map((g) => `<li><div><b>${esc(g)}</b><span class="sub">${pl(GROUPS[g].length, "person", "people")}${GROUPS[g].length ? `: ${esc(few(GROUPS[g]))}` : ""}</span></div>${btn("Remove…", "unassign", "sm", { "data-tag": g, "aria-haspopup": "dialog", "aria-label": `Remove the ${g} group` })}</li>`)) + gl.pager : none("No assigned group matches", "Clear the filter to see them all.")) : none("No group assigned", "Nobody is a member, so no agent gets this project's memories. People keep their own memories of the repository.")), "mm-pop"), "h-groups");
+  const ml = longList("pmaint", "fm", mt, "maintainers");
+  const maint = section("Maintainers", "Maintainers add, change, link and remove the project's memories, and decide requests. An Admin who is a member is always one. Appointing or removing one is told to that person and to the maintainers.", panel(
+    `<div class="tool">${combo("new-m", mb.length ? "" : "Assign a group first. A maintainer is a member.")}</div>` +
+    (mt.length ? ml.filter + (ml.shown.length ? rows2(ml.shown.map((x) => `<li><div><b>${esc(x)}</b>${x === ME ? ' <span class="chip">You</span>' : ""}<span class="sub">${ADMINS.includes(x) ? "An Admin and a member, so a maintainer" : esc(p.by[x] || "Appointed")}. In ${esc(few(groupsOf(x).filter((g) => p.groups.includes(g))))}</span></div>${ADMINS.includes(x) ? "" : btn("Remove…", "unappoint", "sm", { "data-tag": x, "aria-haspopup": "dialog", "aria-label": `Remove ${x} as a maintainer` })}</li>`)) + ml.pager : none("No maintainer matches", "Clear the filter to see them all."))
+      : `<div class="warnbar" role="status"><span class="tx"><b>No maintainer.</b> ${p.requests ? `${p.requests} requests wait until you appoint one.` : "A request would wait until you appoint one."} Notices about this project go to its members and the other Admins.</span></div>${note('<p class="hint">Members see: “This project has no maintainer. Your requests wait until an Admin appoints one.”</p>')}`), "mm-pop"), "h-maint");
+  const held = ms.filter((m) => m.state !== "purged").length;
+  const del = section("Delete project", "", panel(`<div class="srow"><div class="setname"><b>Delete ${esc(pname(p))}</b><p class="hint ink2" id="del-why">${held ? `It holds ${n(held)} memories, counting Recently deleted, so it cannot be deleted. Move a repository name to point sessions at another project.` : "It holds no memory. Its names, groups and maintainers go with it."}</p></div>${btn("Delete project…", "del-project", "bad", { disabled: held > 0, "aria-describedby": "del-why", "aria-haspopup": "dialog" })}</div>`), "h-del");
+  return back("projects", "All projects") + h + alertLine(p) + counts + names + groups + maint + del;
+}
+
+// ---------- 3. a project's memories ----------
+const newest = (list) => [...list].sort((a, b) => a.days - b.days);
+const stateWord = (m) => ({ flagged: "Flagged", trashed: "Deleted", purged: "Purged" })[m.state] || "Active";
+const memCols = {
+  name: (w) => ({ t: "Memory", w, k: "name", v: mname }),
+  type: (w) => ({ t: "Type", w, k: "type", v: (m) => m.type }),
+  state: (w) => ({ t: "State", w, k: "state", v: stateWord }),
+  weight: (w) => ({ t: "Weight", w, k: "w", v: (m) => m.w, kind: "num" }),
+  changed: (w) => ({ t: "Changed", w, k: "changed", v: (m) => -m.days, kind: "date" }),
+};
+function memCell(m) {
+  return `<td class="name"><div class="mm-cell"><span class="mm-titleline"><button type="button" class="mm-open" data-open="${m.id}">${esc(mname(m))}</button></span><span class="mm-desc">${esc(m.desc)}</span><span class="mm-rowtags">${m.tags.map((t) => `<span class="chip mm-tag">${esc(t)}</span>`).join("")}</span></div></td>`;
+}
+const MENU = (label, groups, id) => `<details class="menu"><summary class="btn sm" aria-label="${esc(label)}">Actions<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="menubox" role="menu" tabindex="-1">${groups.filter((g) => g[1].length).map(([hd, items], k) => `<div role="group" aria-label="${hd}" class="mgroup">${k ? '<div class="msep" role="separator"></div>' : ""}<div class="mgh" aria-hidden="true">${hd}</div>${items.map(([t, a, d]) => `<button type="button" role="menuitem" class="mi${d ? " dng" : ""}" data-act="${a}" data-id="${id}">${t}</button>`).join("")}</div>`).join("")}</div></details>`;
+function rowActions(m, full) {
+  if (m.state === "purged") return '<span class="muted">Nothing to do</span>';
+  const remove = [...(m.state === "trashed" ? [] : [["Delete…", "delete", true]]), ["Purge: exposed secret…", "purge", true]];
+  const these = [["Open", "open-m"]];
+  if (full && m.state === "trashed") these.push(["Restore", "restore"]);
+  else if (full) these.push(["Edit", "edit"], [m.pinned ? "Unpin" : "Pin", "pin"], ["Mark as checked", "check"], ...(m.state === "flagged" ? [["Clear flag", "unflag"]] : []));
+  return MENU(`Actions for ${mname(m)}`, [["This memory", these], ["Remove", remove]], m.id);
+}
+function memoriesView() {
+  const p = proj(S.proj), member = isMember(p), idx = S.state === "index";
+  const all = projMems(p.id);
+  const words = idx ? [] : S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = newest(all.filter((m) => (!S.type || m.type === S.type) && (!S.st || m.state === S.st) && words.every((w) => (w.startsWith("#") ? m.tags.includes(w.slice(1)) : `${m.name} ${m.desc} ${m.body}`.toLowerCase().includes(w)))));
+  const sel = (key, label, opts) => `<div class="f"><label for="f-${key}">${label}</label><select id="f-${key}" class="field" data-filter="${key}">${options(opts, S[key])}</select></div>`;
+  const tool = `<div class="tool"><div class="f grow mm-search"><label for="f-q">Search</label><input id="f-q" class="field" type="search" data-filter="q" value="${esc(S.q)}" ${idx ? "disabled" : ""} placeholder="Words, or #tag for one tag">${idx ? '<span class="hint">Search is back when the index is rebuilt.</span>' : ""}</div>${sel("type", "Type", [["", "All"], ["user", "user"], ["feedback", "feedback"], ["project", "project"], ["reference", "reference"]])}${sel("st", "State", [["", "All"], ["active", "Active"], ["flagged", "Flagged"], ["trashed", "Deleted"]])}</div>`;
+  const row = (m) => `<tr>${memCell(m)}${td("Type", m.type)}${td("State", stateBadge(m))}${member ? td("Weight", weight(m.w)) : ""}${td("Changed", `<time datetime="${daysAgo(m.days)}">${day(daysAgo(m.days))}</time>`, "muted")}<td class="mm-c"><div class="acts">${rowActions(m, member)}</div></td></tr>`;
+  const cols = [memCols.name(43), memCols.type(13), memCols.state(13), ...(member ? [memCols.weight(16)] : []), memCols.changed(15), { t: "Actions", px: 112 }];
+  const body = list.length ? dataTable({ key: "mems", caption: `Memories of ${esc(pname(p))}`, cols, def: { k: "changed", dir: -1 }, list, row, pages: "Pages of memories" }) : all.length ? none("No memory matches", "Clear the search, or set a filter back to All.") : none("No memories yet", "Memories appear here when a maintainer adds one or approves a request.");
+  const head2 = head(`${esc(pname(p))}: memories`, member ? "You maintain these. What you do is recorded in the memory log, and nobody gets a read notice." : "You can read, delete and purge. Only a maintainer can add or edit.",
+    member ? `${btn("Add a memory", "leave-add", "pri")}${p.requests && !empty() ? btn(`Decide ${p.requests} requests`, "leave-req") : ""}${btn("Project log", "open-plog", "", { "data-id": p.id })}` : btn("Project log", "open-plog", "", { "data-id": p.id, "aria-haspopup": "dialog" }));
+  return back("project", `${esc(pname(p))} settings`) + head2 + readBanner() + panel(tool + body);
+}
+
+// ---------- 4. one memory (a project's, or a person's) ----------
+function memoryView() {
+  const m = byId(S.id), person = m.owner, p = m.proj && proj(m.proj), member = !person && isMember(p);
+  const backTo = person ? back("person", `All of ${esc(person)}'s memories`) : back("memories", `All memories of ${esc(pname(p))}`);
+  const chips = `<div class="row2">${person ? badge("own", m.proj ? `${person}'s, ${p.name}` : `${person}'s, Global`) : badge("shared", "Project memory")} ${stateBadge(m)} <span class="chip">${m.type}</span>${m.pinned ? `<span class="badge">${I("pin")}Pinned</span>` : ""}</div>`;
+  if (m.state === "purged") {
+    return backTo + head("Purged memory", "Only a record is left. It has no text and cannot be restored.") + readBanner() + chips +
+      `<div class="mm-delbar" role="region" aria-labelledby="del-h"><div class="mm-delh"><h2 id="del-h">${I("bad")}Purged for an exposed secret</h2></div>${kv([["Purged by", `${ME}, ${stamp(NOW)}`], ["Told", esc(m.told)], ["ID", `<span class="mm-id">${m.id}</span>`]])}<p class="mm-delline"><b>Rotate the secret.</b> Podium cannot reach files already on a person's machine.</p></div>`;
+  }
+  const trashed = m.state === "trashed";
+  const delBar = trashed ? `<div class="mm-delbar" role="region" aria-labelledby="del-h"><div class="mm-delh"><h2 id="del-h">${I("bad")}Deleted. Gone for good on ${m.gone}.</h2>${member ? btn("Restore", "restore", "pri", { "data-id": m.id }) : ""}</div><p class="mm-delline">${esc(m.who)} deleted it. <b>Why:</b> ${esc(m.why)}</p><p class="hint mm-delline">${person ? `Only ${esc(person)} can restore it.` : member ? "Until then agents do not get it and search does not find it." : "A maintainer can restore it. You are not one."}</p></div>` : "";
+  const acts = (trashed ? [] : member ? [btn("Edit", "edit", S.edit ? "" : "pri", { disabled: !!S.edit }), btn("Mark as checked", "check"), btn(m.pinned ? "Unpin" : "Pin", "pin", "", { "aria-pressed": !!m.pinned }), m.state === "flagged" ? btn("Clear flag", "unflag") : "", btn("Delete…", "delete", DANGER, { "aria-haspopup": "dialog" })] : [btn("Delete…", "delete", DANGER, { "aria-haspopup": "dialog" })]);
+  acts.push(btn("Purge: exposed secret…", "purge", DANGER, { "aria-haspopup": "dialog" }));
+  const flag = m.state === "flagged" ? panel('<div class="warnbar"><span class="tx"><b>Flagged.</b> A member reported it as wrong. Agents still get it, marked as flagged, until 3 people flag it or a maintainer clears it.</span></div>') : "";
+  const body = md(m.body) + (S.state === "long" && m.name === "feedback_api-errors-say-what-to-do" ? "<p><code>api/reports/sql/a-very-long-file-name-for-a-monthly-report-that-never-breaks-by-itself-at-all.sql</code></p>" : "");
+  const e = S.edit;
+  const form = e ? `<div class="mm-pad mm-stack"><div class="f"><label for="e-name">Title</label><input id="e-name" class="field" data-bind="name" value="${esc(e.name)}"></div><div class="f"><label for="e-desc">Description</label><input id="e-desc" class="field" data-bind="desc" value="${esc(e.desc)}"></div><div class="f"><label for="e-body">Text</label><textarea id="e-body" class="field mm-tall" data-bind="body" aria-describedby="e-c">${esc(e.body)}</textarea><span class="hint" id="e-c">${counter(e.body.length, SET.body)}</span>${S.err.body ? `<p class="mm-ferr" role="alert">${I("warn")}${S.err.body}</p>` : ""}</div><div class="row2">${btn("Save", "save", "pri")}${btn("Cancel", "cancel")}</div></div>` : "";
+  const text = section("Text", "", panel((form || `<div class="mm-pad mm-body">${body}</div>`) + (e ? "" : `<div class="mm-acts mm-meta">${counter(m.body.length, SET.body)}<span class="hint">Changed ${day(daysAgo(m.days))}</span></div>`)), "sec-text");
+  const res = section("Resources", m.resources.length ? "" : "None.", m.resources.length ? panel(rows2(m.resources.map((r) => `<li><div class="mm-rmain"><span class="mm-rname">${esc(r.name)}</span><span class="sub">${esc(r.desc)}</span></div><div class="mm-rbody mm-text">${esc(r.content)}</div></li>`))) : "", "sec-res");
+  const hist = section("History", "Each change is a version. An older version is part of the same read.", panel(rows2([["Current version", m.by, daysAgo(m.days)], ["First version", m.by, daysAgo(m.days + 20)]].map(([l, who, at], k) => `<li><div><b>${l}</b><span class="sub">${esc(who)}, ${stamp(at)}</span></div>${k ? btn("View", "version", "sm", { "data-id": m.id, "aria-haspopup": "dialog" }) : ""}</li>`))), "sec-hist");
+  const details = section("Details", "", panel(`<div class="mm-pad">${kv([
+    person ? ["Owner", esc(person)] : ["Project", esc(pname(p))], person ? ["Project", projName(m)] : null, ["Type", m.type], ["Written by", esc(m.by)],
+    person || !member ? null : ["Weight", weight(m.w)], person ? null : ["Approved by", "Ed, Nov 20"], ["Tags", m.tags.map((t) => `<span class="chip mm-tag">${esc(t)}</span>`).join(" ") || "None"], ["Changed", day(daysAgo(m.days))], ["ID", `<span class="mm-id">${m.id}</span>`],
+  ])}</div>`), "sec-det");
+  // The log is a sortable, paged table under History: three columns that stay a table, headings and all, at every width.
+  const logRow = (x) => `<tr><td><span class="mono muted">${stamp(daysAgo(x.d))}</span></td><td>${esc(whoAgent(x))}</td><td>${x.act}</td></tr>`;
+  const logCols = [{ t: "When", w: 34, k: "when", v: (x) => -x.d, kind: "date" }, { t: "Who", w: 33, k: "who", v: whoAgent }, { t: "Act", w: 33, k: "act", v: (x) => x.act }];
+  const log = person ? "" : section("Log", member ? "Every touch of this memory, never its text." : "Reading the log is a told read of its own.", panel(member || S.logOpen === m.id ? dataTable({ key: "mlog", caption: "Log of this memory", cols: logCols, def: { k: "when", dir: -1 }, list: logOf(m), row: logRow, pages: "Pages of log entries", stack: false }) : `<div class="mm-pad">${btn("Open the log…", "open-log", "sm", { "data-id": m.id, "aria-haspopup": "dialog" })}</div>`), "sec-log");
+  return backTo + head(esc(mname(m)), esc(m.desc)) + readBanner() + (member ? panel(note('<p class="hint">You are a member, so this is a maintainer’s view. It is logged, with no read notice.</p>')) : "") + chips + delBar + flag +
+    `<div class="row2 mm-actrow" role="group" aria-label="Actions on this memory">${acts.join("")}</div>` + (person || !member ? `<p class="hint">${person ? `This is ${esc(person)}'s memory. You cannot edit it, vote on it or share it.` : "You are not a member, so you cannot add or edit."}</p>` : "") +
+    `<div class="mm-split"><div class="mm-stack">${text}${res}${hist}${log}</div><div class="mm-stack mm-aside">${details}</div></div>`;
+}
+
+// ---------- the memory log: one list per memory; a project's log is all of its memories' lists together ----------
+const hash = (s) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+const whoAgent = (x) => (x.agent === "console" ? `${x.who}, in the console` : `${x.who}'s ${x.agent}`);
+function logOf(m) {
+  const p = proj(m.proj), mb = members(p).filter((x) => !LOTSP.has(x)), people = mb.length ? mb : ADMINS;
+  const born = m.days + 20, h = hash(m.id); // born matches the first version in History
+  const count = m.featured ? 62 : 2 + (h % 6);
+  const acts = ["Opened", "Loaded at session start", "Opened", "Vote", "Loaded at session start", "Request: update", "Link"];
+  const agents = ["agent main", "agent main", "console", "agent tidy-errors"];
+  const entry = (d, k, act) => ({ d, who: people[(h + k) % people.length], agent: agents[(h + k * 3) % agents.length], act, m });
+  const touched = Array.from({ length: count }, (_, k) => entry(0.05 + (((k + 1) * 0.618 + (h % 97) / 97) % 1) * (born - 0.3), k, acts[(h + k) % acts.length]));
+  return [...touched, { ...entry(m.days, 0, "Approved"), who: maintainers(p)[0] || ADMINS[0], agent: "console" }, entry(born, 1, "Created")].sort((a, b) => a.d - b.d);
+}
+
+// ---------- 5. a project's log ----------
+function plogView() {
+  const p = proj(S.proj);
+  const entries = projMems(p.id).flatMap(logOf).sort((a, b) => a.d - b.d);
+  const memory = (x) => (x.m.state === "purged" ? "A purged memory" : mname(x.m));
+  const row = (x) => `<tr>${td("When", `<span class="mono muted">${stamp(daysAgo(x.d))}</span>`)}${td("Person", esc(x.who))}${td("Agent", esc(x.agent))}${td("Act", x.act)}<td class="name">${x.m.state === "purged" ? '<span class="muted">A purged memory</span>' : `<button type="button" class="mm-open mono" data-open="${x.m.id}">${esc(mname(x.m))}</button>`}</td></tr>`;
+  const cols = [{ t: "When", w: 20, k: "when", v: (x) => -x.d, kind: "date" }, { t: "Person", w: 12, k: "person", v: (x) => x.who }, { t: "Agent", w: 16, k: "agent", v: (x) => x.agent }, { t: "Act", w: 18, k: "act", v: (x) => x.act }, { t: "Memory", w: 34, k: "memory", v: memory }];
+  return back("project", `${esc(pname(p))} settings`) + head(`${esc(pname(p))}: log`, "Every touch of a memory, with who, which agent and when. Never the text. Nothing here can be removed.") + readBanner() +
+    panel(entries.length ? dataTable({ key: "plog", caption: `Log of ${esc(pname(p))}`, cols, def: { k: "when", dir: -1 }, list: entries, row, pages: "Pages of log entries" }) : none("Nothing logged yet", "An entry appears when a memory is made or touched."));
+}
+
+// ---------- 6. people, with counts only ----------
+function peopleView() {
+  const h = head("People's memories", "How many memories each person holds. Opening a person's list or a memory reads their content, and they are told every time.");
+  const list = empty() ? [] : PEOPLE.filter((x) => x !== LONGPERSON && (lotsOn() || !LOTSP.has(x)));
+  const shownName = (x) => (S.state === "long" && x === "Sam" ? LONGPERSON : x);
+  // One pass over the memories, so sorting by a count does not look through them again for each comparison.
+  const held = new Map(list.map((x) => [x, { all: 0, proj: 0, global: 0, trash: 0 }]));
+  for (const m of mems()) {
+    const c = m.owner && held.get(m.owner); if (!c) continue;
+    c.all++; if (m.state === "trashed") c.trash++; else if (kept(m)) c[m.proj ? "proj" : "global"]++;
+  }
+  const row = (x) => {
+    const c = held.get(x);
+    return `<tr><td class="name"><b>${esc(shownName(x))}</b>${x === ME ? ' <span class="chip">You</span>' : ""}</td>${td("In a project", `<span class="mono">${c.proj}</span>`, "mm-num")}${td("Global", `<span class="mono">${c.global}</span>`, "mm-num")}${td("Recently deleted", `<span class="mono">${c.trash}</span>`, "mm-num")}<td class="n mm-c">${x === ME ? '<span class="muted">Read yours in My memories</span>' : btn("Read memories…", "read-person", "sm", { "data-tag": x, "aria-haspopup": "dialog", "aria-label": `Read ${x}'s memories`, disabled: !c.all })}</td></tr>`;
+  };
+  const cols = [{ t: "Person", w: 34, k: "name", v: shownName }, { t: "In a project", w: 14, k: "proj", v: (x) => held.get(x).proj, kind: "num" }, { t: "Global", w: 14, k: "global", v: (x) => held.get(x).global, kind: "num" }, { t: "Recently deleted", w: 16, k: "trash", v: (x) => held.get(x).trash, kind: "num" }, { t: "Actions", px: 220 }];
+  const byName = [...list].sort((a, b) => cmp(shownName(a), shownName(b)));
+  return h + panel((list.length ? dataTable({ key: "people", caption: "People and how many memories each holds", cols, def: { k: "name", dir: 1 }, list: byName, row, pages: "Pages of people" }) : none("No people yet", "Create a person on the People page.")) +
+    note('<p class="hint">A person’s memory searches, offers, conflicts, import lists, sync state, directory rules and votes are theirs alone. Admin has no page that shows them.</p>'));
+}
+
+// ---------- 7. one person's memories: sorted by Changed and State only; no search, filter or edit ----------
+function personView() {
+  const who = S.person, list = newest(personMems(who));
+  const row = (m) => `<tr>${memCell(m)}${td("Project", projName(m))}${td("Type", m.type)}${td("State", stateBadge(m))}${td("Changed", day(daysAgo(m.days)), "muted")}<td class="mm-c"><div class="acts">${rowActions(m, false)}</div></td></tr>`;
+  // A column with no k does not sort: a plain heading, and nothing in the Sort by list.
+  const cols = [{ t: "Memory", w: 45 }, { t: "Project", w: 14 }, { t: "Type", w: 13 }, memCols.state(12), memCols.changed(12), { t: "Actions", px: 112 }];
+  return back("people", "All people") + head(`${esc(who)}'s memories`, "You can read, delete and purge. There is no search or filter, and no edit.") + readBanner() +
+    panel(list.length ? dataTable({ key: "person", caption: `Memories of ${esc(who)}`, cols, def: { k: "changed", dir: -1 }, list, row, pages: "Pages of memories" }) : none("No memories", `${esc(who)} has none.`));
+}
+
+// ---------- 8. the record ----------
+function recordView() {
+  const h = head("Memory record", "Admin reads and deletes of memories, and every change that gives or takes access to a project. It never holds memory text. Each entry is also in the Admin log.");
+  const all = empty() ? [] : RECORD.filter((r) => !r.lots || lotsOn());
+  const list = all.filter((r) => S.rec === "all" || r.kind === S.rec);
+  const alert = all.length ? alertLine(proj("p3")) : "";
+  const filter = `<div class="tool"><div class="f"><span class="lab" aria-hidden="true">Show</span><span class="seg" role="group" aria-label="Show">${[["all", "All"], ["read", "Reads"], ["delete", "Deletes and purges"], ["access", "Access changes"]].map(([k, t]) => `<button type="button" aria-pressed="${S.rec === k}" data-act="rec" data-v="${k}">${t}</button>`).join("")}</span></div></div>`;
+  const row = (r) => `<tr>${td("When", `<span class="mono muted">${stamp(r.at)}</span>`)}${td("Who", esc(r.who))}<td class="name">${esc(r.what)}</td>${td("About", esc(r.about))}${td("Told", esc(r.told))}</tr>`;
+  const cols = [{ t: "When", w: 17, k: "when", v: (r) => Date.parse(r.at), kind: "date" }, { t: "Who", w: 11, k: "who", v: (r) => r.who }, { t: "What happened", w: 40, k: "what", v: (r) => r.what }, { t: "About", w: 13, k: "about", v: (r) => r.about }, { t: "Told", w: 19, k: "told", v: (r) => r.told }];
+  const inOrder = [...list].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return h + alert + panel(filter + (list.length ? dataTable({ key: "record", caption: "Memory record", cols, def: { k: "when", dir: -1 }, list: inOrder, row, pages: "Pages of the record" }) : none("Nothing has happened yet", "An Admin's read or delete, and each access change, appears here.")));
+}
+
+// ---------- 9. settings ----------
+// [key, label, hint, min, max]
+const WEIGHTS = [["use", "A use", "An agent opens the memory's text. Once for a person and memory in a day.", 0, 100], ["up", "An upvote", "A person, or an agent for its person, votes up.", 0, 100], ["notrel", "Not relevant, after opening it", "Zero or less. From a search summary it always counts nothing.", -100, 0], ["wrong", "Wrong, outdated or unsafe", "Zero or less. Unsafe also flags the memory.", -100, 0], ["cap", "Most that uses alone can add", "Votes are not capped, so a much used memory can still be voted down.", 0, 1000], ["half", "Weight half-life, in days", "Weights fade by half over this long. A change first fades every weight under the old value.", 1, 3650], ["flags", "Flags that hide a project memory", "This many different people flagging hides it until a maintainer clears it.", 1, 100]];
+const LIMITS = [["body", "Longest memory text, in characters"], ["res", "Resources on one memory"], ["resBody", "Longest resource, in characters"], ["name", "Longest title, in characters"], ["desc", "Longest description, in characters"], ["tags", "Tags on one memory"], ["typed", "Longest typed project name, in characters"], ["repo", "Longest repository name, in characters"], ["perPerson", "Memories for one person"], ["perProject", "Memories in one project"], ["requests", "Open requests from one person"], ["offers", "Open offers from one sender"], ["calls", "Tool calls a session, each minute"], ["saves", "Saves a session, each minute"], ["savesHour", "Saves a session, each hour"], ["flagsDay", "Flags from one person, each day"], ["page", "Search results on a page (at most 50)", 50], ["review", "Memories a review run reads"], ["proposals", "Proposals in a review run"], ["hours", "Longest review run, in hours"]];
+const RETAIN = [["trash", "Days a deleted memory can be restored", "Then its text and versions are purged, and a record without text stays."], ["tomb", "Days the record of a purged memory is kept", "So that a sync on another machine can still delete its file."], ["offerDays", "Days until an offer expires", "An offer holds a copy of the text until then."]];
+// Example data over a lowered limit: how many existing memories are longer or have more than the value.
+const over = (k, v) => (k === "body" && v < 10000 ? 3 : k === "perPerson" && v < 65 ? 1 : k === "resBody" && v < 8000 ? 2 : 0);
+function setRow([key, label, hint, min = 1, max = 1000000]) {
+  const err = S.setErr[key], o = over(key, SET[key]);
+  const state = o ? `<span class="mm-warnline" id="set-${key}-s">${I("warn")}${o === 1 ? (key === "perPerson" ? "1 person has more than this. What they have keeps" : "1 memory is longer than this. It keeps") : `${o} memories are longer than this. They keep`} working. A new write over the limit is refused and told the limit.</span>` : "";
+  return `<div class="srow"><div class="setname"><label for="set-${key}"><b>${label}</b></label>${hint ? `<p class="hint ink2">${hint}</p>` : ""}${state}${err ? `<p class="mm-ferr" role="alert" id="set-${key}-e">${I("warn")}${err}</p>` : ""}</div><input class="field mono daysbox" id="set-${key}" type="number" min="${min}" max="${max}" step="1" value="${esc(err ? S.typed[key] : SET[key])}" data-set="${key}" ${err ? `aria-invalid="true" aria-describedby="set-${key}-e"` : ""}></div>`;
+}
+function settingsView() {
+  const h = head("Memory settings", "Server-wide choices for the brain. A number saves when you leave its box or press Enter.");
+  const flag = section("Brain", "The same switch as Admin > Settings > Feature flags.", panel(`<div class="srow"><div class="setname"><b id="brain-n">Brain</b><span class="fid">brain</span><p class="hint ink2">Agents can keep and find memories. Nothing happens until a person turns a mode on in My reporters. While it is on, the console asks everyone to sign in.</p></div><div class="sw"><button type="button" role="switch" aria-checked="${SET.brain}" aria-labelledby="brain-n brain-s" data-act="brain"></button><span id="brain-s">${SET.brain ? "On" : "Off"}</span></div></div>`), "h-brain");
+  const w = section("Weight", "A higher weight comes first in searches. A new amount counts from now on; stored weights are not worked out again.", panel(WEIGHTS.map(setRow).join("")), "h-weight");
+  const lim = section("Limits", "Lowering a limit never cuts what exists. A new write over the limit is refused and told which one.", panel(LIMITS.map(([k, l, m]) => setRow([k, l, "", 1, m])).join("")), "h-lim");
+  const ret = section("Retention", "", panel(RETAIN.map(setRow).join("")), "h-ret");
+  const fixed = section("Fixed", "These are not settings.", panel(`<div class="mm-pad">${kv([["Stored search queries", "30 days, then deleted"], ["Offline copy without contact", "Expires after 3 days"], ["Loaded at session start", "About 25 KB of summaries"], ["Attached to a prompt", "At most 5 summaries"], ["Search before a prompt", "Gives up after 2 seconds"], ["Join, read and leave window", "24 hours"], ["Join, read and leave alert", "On the page for 30 days, with no X; its record line stays"],["Requests, proposals", "90 days; their proposed text only while open"], ["Memory log", "As long as the memory and the record of its purge"]])}</div>`), "h-fix");
+  return h + flag + w + lim + ret + fixed;
+}
+
+// ---------- nav: the real Admin menu with the Memories group added ----------
+const gi = (d) => `<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const OTHER = [["People and access", '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.4 2.2-3.8 4.5-3.8s4.1 1.4 4.5 3.8"/><path d="M11 3.4a2.4 2.4 0 0 1 0 4.4M12.6 10c1.2.5 1.9 1.6 2.1 3.2"/>', ["People", "Groups", "Reporters"]],
+  ["Server", '<rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/>', ["Settings", "Model prices", "Security", "Certificates", "Data", "Stored activity", "About"]],
+  ["Reporting", '<path d="M3 13V8M7 13V4M11 13V6M2 13.5h12"/>', ["Usage", "Spend", "People", "Sessions", "Tools", "Harness updates", "Failures", "Activity"]],
+  ["Activity", '<path d="M1.5 8h3l2-5 3 10 2-5h3"/>', ["Admin log"]]];
+const BRAIN_ICON = '<path d="M3 3.5h7a3 3 0 0 1 3 3v6H6a3 3 0 0 1-3-3z"/><path d="M5.5 6.5h5M5.5 9h3"/>';
+const NAVMINE = [["projects", "Memory projects", () => projects().length], ["people", "People's memories", () => ""], ["record", "Memory record", () => ""], ["settings", "Memory settings", () => ""]];
+function nav() {
+  const group = (name, icon, body) => `<div class="ngroup" role="group" aria-label="${name}"><span class="gh" aria-hidden="true">${gi(icon)}<span class="gt">${name}</span></span>${body}</div>`;
+  const section = S.view === "memory" ? (byId(S.id).owner ? "people" : "projects") : ["project", "memories", "plog"].includes(S.view) ? "projects" : S.view === "person" ? "people" : S.view;
+  const mine = group("Memories", BRAIN_ICON, NAVMINE.map(([v, t, c]) => `<button type="button" class="navbtn" data-go="${v}" ${section === v ? 'aria-current="page"' : ""}>${t}${c() !== "" ? `<span class="n">${c()}</span>` : ""}</button>`).join(""));
+  const others = OTHER.map(([name, icon, items]) => group(name, icon, items.map((t) => `<button type="button" class="navbtn" data-leave="Admin > ${t}">${t}</button>`).join("")));
+  others.splice(3, 0, mine);
+  $("#navin").innerHTML = others.join("") + '<div class="navfoot"><button type="button" class="btn" data-leave="the Admin sign-in">Lock Admin</button><span class="hint">Locks after 10 minutes without activity.</span></div>';
+}
+
+// ---------- rendering ----------
+const VIEWS = { projects: projectsView, project: projectView, memories: memoriesView, memory: memoryView, plog: plogView, people: peopleView, person: personView, record: recordView, settings: settingsView };
+let lastNav = "";
+function render() {
+  if (lotsOn()) makeLots();
+  nav();
+  const idx = S.state === "index" ? warn("<b>The brain is being re-indexed.</b> Search is back shortly. Every list still shows all its memories.") : "";
+  const off = !SET.brain && S.view !== "settings" ? warn("<b>The brain is off.</b> Agents cannot save or find memories. What is stored stays, and you can still read, delete and purge it here.", '<button type="button" class="btn sm" data-go="settings">Memory settings</button>') : "";
+  $("#page").innerHTML = idx + off + VIEWS[S.view]();
+  sizeTables($("#page"));
+  const seg = [["#d-theme", document.documentElement.dataset.theme], ["#d-width", $("#stage iframe") ? "narrow" : "full"], ["#d-state", S.state]];
+  for (const [id, v] of seg) $$(id + " button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v));
+  const key = S.view + S.proj + S.person + S.id;
+  if (key !== lastNav) { lastNav = key; const a = $(".apage"); if (a) a.scrollTop = 0; scrollTo(0, 0); const h = $("#page h1"); if (h) { h.tabIndex = -1; if (document.activeElement === document.body) h.focus({ preventScroll: true }); } }
+}
+// A told read ends when the Admin leaves what they opened, or presses Stop reading.
+const within = (view, id, pid) => { const r = S.reading; if (!r) return true; if (r.kind === "person") return view === "person" || (view === "memory" && byId(id)?.owner === r.key); return (["memories", "plog"].includes(view) && pid === r.key) || (view === "memory" && byId(id)?.proj === r.key && !byId(id).owner); };
+function go(view, extra = {}) {
+  const next = { ...S, ...extra, mlogFor: S.mlogFor };
+  const ending = S.reading && !within(view, next.id, next.proj);
+  Object.assign(S, extra, { view, edit: null, err: {} });
+  if (ending) S.reading = null;
+  if (view === "project" && extra.proj) { S.fg = ""; S.fm = ""; S.pg.pgroups = 0; S.pg.pmaint = 0; }
+  if (view !== "memory") S.logOpen = null;
+  if (view === "memories" || view === "person") { if (!extra.keep) { S.pg.mems = 0; S.pg.person = 0; } }
+  if (view === "memory" && extra.id !== next.mlogFor) { S.mlogFor = extra.id; S.pg.mlog = 0; delete S.sorts.mlog; }
+  render();
+  if (ending) toast("You stopped reading", "The notice clears for them in about 30 seconds. The record line stays.");
+}
+
+// ---------- told reads ----------
+function openProjectMemories(id, view = "memories") {
+  const p = proj(id), to = () => { delete S.sorts[view === "plog" ? "plog" : "mems"]; S.pg.plog = 0; go(view, { proj: id, q: "", type: "", st: "" }); };
+  if (isMember(p) || (S.reading?.kind === "project" && S.reading.key === id && view === "memories")) return to();
+  confirmRead({ title: `Read ${pname(p)}'s ${view === "plog" ? "log" : "memories"}?`, text: `You are not a member of ${esc(pname(p))}. <b>${esc(toldWords(p))}</b>${toldList(p).length ? `, ${verb(toldList(p))} told` : ""}. The Admin log records your name, the project and the time, never the text.`,
+    line: `${ME} (an Admin, not a member) is reading ${view === "plog" ? `${esc(pname(p))}'s memory log` : `the list of ${esc(pname(p))}'s memories`}.`, yes: view === "plog" ? "Read the log and tell them" : "Read and tell them",
+    onYes: () => { closeDialog(false); S.reading = { kind: "project", key: id }; record("read", `Read ${pname(p)}'s ${view === "plog" ? "memory log" : "memories"}`, pname(p), and(toldList(p))); to(); } });
+}
+function openMemory(id) {
+  const m = byId(id); if (!m) return;
+  const p = m.proj && proj(m.proj);
+  const to = () => go("memory", { id, ...(m.owner ? { person: m.owner } : { proj: m.proj }) });
+  if (!m.owner && isMember(p)) return to();
+  const who = m.owner ? m.owner : toldWords(p);
+  confirmRead({ title: `Open ${mname(m)}?`, text: m.owner ? `This is ${esc(m.owner)}'s memory. <b>${esc(m.owner)} is told</b> that you opened it. The Admin log records it, never the text.` : `<b>${esc(who)}</b>, ${verb(toldList(p))} told that you opened this memory. The Admin log records it, never the text.`,
+    line: m.owner ? `${ME} (an Admin) is reading your memory “${esc(mname(m))}”.` : `${ME} (an Admin, not a member) is reading ${esc(pname(p))}'s memory “${esc(mname(m))}”.`, yes: m.owner ? `Open and tell ${m.owner}` : "Open and tell them",
+    onYes: () => { closeDialog(false); S.reading = m.owner ? { kind: "person", key: m.owner } : { kind: "project", key: m.proj }; record("read", `Opened a memory${m.owner ? ` of ${m.owner}'s` : ` in ${pname(p)}`} (ID ending ${m.id.slice(-6)})`, m.owner || pname(p), m.owner || and(toldList(p))); to(); } });
+}
+
+// ---------- delete and purge ----------
+const SECRET = /(AKIA[0-9A-Z]{8,}|(password|token|key|secret)\s*[=:]\s*\S{4,}|BEGIN [A-Z ]*PRIVATE KEY)/i;
+const gone = (m) => { const p = m.proj && proj(m.proj); const member = !m.owner && isMember(p); return { p, member, told: m.owner ? [m.owner] : member ? [] : toldList(p) }; };
+function removeView(m, purge) {
+  const { p, member, told } = gone(m), needs = purge || !member;
+  const who = told.length ? `<b>${esc(m.owner ? m.owner : toldWords(p))}</b> ${m.owner ? "is" : verb(told)} told, with your name and your reason.` : "This is a maintainer's act. It is logged, and nobody gets a notice.";
+  const text = purge
+    ? `Every copy is removed at once and cannot be restored: the text, every version, requests, offers, uploads, the search index, and offline copies at their next contact. ${who}`
+    : `It moves to Recently deleted for ${SET.trash} days. Agents stop getting it now. ${m.owner ? `${esc(m.owner)} can restore it.` : "A maintainer can restore it."} ${member ? "" : "Podium never deletes a file on a person's machine. "}${who}`;
+  const reason = needs ? `<div class="f mm-gap"><label for="why">Reason</label><textarea id="why" class="field mm-mid" maxlength="300" data-why="1" aria-describedby="why-h${S.err.why ? " why-e" : ""}"${S.err.why ? ' aria-invalid="true"' : ""}>${esc(S.why)}</textarea><span class="hint" id="why-h">${purge ? "Say what leaked and where, never the value itself." : "Do not repeat the memory's text."}</span>${S.err.why ? `<p class="mm-ferr" role="alert" id="why-e">${I("warn")}${S.err.why}</p>` : ""}</div>` : "";
+  const files = purge ? `<div class="mm-quote mm-gap"><b>Rotate the secret.</b> A purge does not reach files already on a person's machine, and an agent may have read it. Purging is not enough.</div>` : "";
+  const yes = purge ? "Purge" : told.length === 1 ? `Delete and tell ${told[0]}` : told.length ? "Delete and tell them" : "Delete";
+  return modal(purge ? `Purge ${esc(mname(m))}: exposed secret` : `Delete ${esc(mname(m))}?`, "", ask(text) + files + reason, `${btn(yes, "dlg-yes", DANGER)}${btn("Cancel", "dlg-close")}`);
+}
+function askRemove(id, purge) {
+  const m = byId(id); S.why = ""; S.err = {};
+  const { p, member, told } = gone(m);
+  const onYes = () => {
+    const why = S.why.trim();
+    if ((purge || !member) && !why) { S.err.why = "Write a reason."; drawDialog(false); $("#why").focus(); return; }
+    if (SECRET.test(why)) { S.err.why = "This reason looks like it holds a secret. Write what leaked without the value."; drawDialog(false); $("#why").focus(); return; }
+    const where = m.owner ? `a memory of ${m.owner}'s` : `a memory in ${pname(p)}`, to = told.length ? and(told) : "Nobody: a maintainer's act";
+    record("delete", `${purge ? "Purged for an exposed secret" : "Deleted"} ${where} (ID ending ${m.id.slice(-6)})${why ? `. Reason: ${why}` : ""}`, m.owner || pname(p), to);
+    const label = mname(m);
+    if (purge) { Object.assign(m, { state: "purged", body: "", desc: "The text is purged.", name: "Purged memory", tags: [], resources: [], told: to }); }
+    else Object.assign(m, { state: "trashed", who: `An Admin, ${ME},`, why: why || "Deleted in the console", gone: daysAhead(SET.trash) });
+    S.err = {}; closeDialog(false); render();
+    toast(purge ? "Purged. Now rotate the secret" : "Deleted", `${purge ? "Every copy Podium holds is gone." : `${label} is in Recently deleted until ${m.gone}.`} ${told.length ? `${and(told)} ${verb(told)} told.` : ""}`);
+  };
+  dialog(() => removeView(m, purge), { onYes });
+}
+
+// ---------- access changes ----------
+// whom: the people the change is about. They are told, worded to them, and so are the maintainers from before the change (p)
+// and from after it (q). A side with no maintainer counts its members and the other Admins (toldList). Nobody is told twice,
+// and the Admin who makes the change is not told it.
+const theirs = (whom) => [...new Set(whom)].filter((x) => x !== ME);
+const bothSides = (p, q) => [...new Set([...toldList(p), ...toldList(q)])];
+const accessTold = (p, q, whom) => [...new Set([...theirs(whom), ...bothSides(p, q)])];
+// The project as it will be once the change is applied, without applying it.
+const afterwards = (p, apply) => { const q = { ...p, groups: [...p.groups], appointed: [...p.appointed], by: { ...p.by } }; apply(q); return q; };
+const alsoTold = (p, q, whom) => {
+  const own = theirs(whom), rest = bothSides(p, q).filter((x) => !own.includes(x));
+  const had = maintainers(p).length, has = maintainers(q).length;
+  const both = [...new Set([...maintainers(p), ...maintainers(q)])].filter((x) => own.includes(x));
+  const was = had && rest.some((x) => maintainers(p).includes(x)), will = has && rest.some((x) => maintainers(q).includes(x));
+  const why = had && has ? "" : !had && !has ? "no maintainer, so its members and the other Admins"
+    : had ? `${was ? "its maintainers until now, and, as " : ""}the project then has no maintainer, ${was ? "" : "so "}its members and the other Admins`
+      : `no maintainer until now, so its members and the other Admins${will ? ", and its maintainers from now" : ""}`;
+  const others = !rest.length ? "" : why ? `<b>${esc(and(rest))}</b> (${why})` : `<b>${esc(and(rest))}</b>, ${rest.length > 1 ? "maintainers" : "a maintainer"} of the project,`;
+  if (!own.length) return others ? `The change is recorded, and ${others} ${verb(rest)} told.` : "The change is recorded.";
+  return `The change is recorded. <b>${esc(and(own))}</b> ${verb(own)} told what it means for them.${others ? ` ${others} ${verb(rest)} told too.` : ""}${own.length > 1 && both.length ? " Someone who is also a maintainer is told once." : ""}`;
+};
+function access(title, text, yes, apply, said, whom, bad = false) {
+  confirmBox({ title: esc(title), text, yes, bad, onYes: () => {
+    const opener = DLG.opener, p = proj(S.proj);
+    const told = accessTold(p, afterwards(p, apply), whom), names = and(told); // worked out before the change is applied
+    apply(p);
+    record("access", said, pname(p), names || "Nobody else"); closeDialog(false); render(); refocus(opener);
+    toast("Access changed", `${said}. It is recorded${told.length ? `, and ${names} ${verb(told)} told` : ""}.`);
+  } });
+}
+
+// Who stays a member after the group g is removed from p, each named with a group they keep access through. With more than
+// three such groups the names are given and the groups counted as "other groups".
+function keptWords(p, g, keep) {
+  const via = new Map();
+  for (const x of keep) { const y = p.groups.find((o) => o !== g && GROUPS[o].includes(x)); via.set(y, [...(via.get(y) || []), x]); }
+  const one = (names, where) => ` ${esc(and(names))} ${names.length > 1 ? "keep" : "keeps"} access through ${where}, and ${names.length > 1 ? "are" : "is"} told so.`;
+  return via.size > 3 ? one(keep, "other groups") : [...via].map(([y, names]) => one(names, `the ${esc(y)} group`)).join("");
+}
+
+// ---------- actions ----------
+function act(a, t, d) {
+  const p = proj(S.proj), m = byId(d.id || S.id);
+  switch (a) {
+    case "manage": return go("project", { proj: d.id });
+    case "open-mems": return openProjectMemories(d.id);
+    case "open-plog": return openProjectMemories(d.id, "plog");
+    case "open-m": return openMemory(d.id);
+    case "open-log": return confirmRead({ title: "Read this memory's log?", text: `<b>${esc(toldWords(proj(m.proj)))}</b>: told that you read the log.`, line: `${ME} (an Admin, not a member) is reading a memory's log in ${esc(pname(proj(m.proj)))}.`, yes: "Read the log and tell them", onYes: () => { S.logOpen = m.id; record("read", `Read a memory's log in ${pname(proj(m.proj))}`, pname(proj(m.proj)), and(toldList(proj(m.proj)))); closeDialog(false); render(); } });
+    case "read-person": return confirmRead({ title: `Read ${d.tag}'s memories?`, text: `<b>${esc(d.tag)} is told.</b> You can read, delete and purge. You cannot add, edit, search or filter. The Admin log records your name, ${esc(d.tag)}'s and the time, never the text.`, line: `${ME} (an Admin) is reading the list of your memories.`, yes: `Read and tell ${d.tag}`,
+      onYes: () => { closeDialog(false); S.reading = { kind: "person", key: d.tag }; record("read", `Read ${d.tag}'s memory list`, d.tag, d.tag); go("person", { person: d.tag }); } });
+    case "stop": return go(S.reading.kind === "person" ? "people" : "project");
+    case "version": return dialog(() => modal("First version", esc(mname(m)), `<div class="mm-body">${md(m.body.split("\n\n")[0])}</div>`, btn("Close", "dlg-close", "pri"), true));
+    case "delete": return askRemove(m.id, false);
+    case "purge": return askRemove(m.id, true);
+    case "restore": m.state = "active"; render(); return toast("Restored", `${mname(m)} is back in the project. It is logged.`);
+    case "check": return toast("Marked as checked", `${mname(m)} is confirmed as still true today. It is logged.`);
+    case "pin": m.pinned = !m.pinned; render(); return toast(m.pinned ? "Pinned" : "Unpinned", `${mname(m)}. It is logged.`);
+    case "unflag": m.state = "active"; render(); return toast("Flag cleared", `${mname(m)} is in searches again. It is logged.`);
+    case "edit": if (S.view !== "memory") go("memory", { id: m.id }); S.edit = { name: m.name, desc: m.desc, body: m.body }; S.err = {}; render(); return $("#e-name")?.focus();
+    case "cancel": S.edit = null; S.err = {}; render(); return $('[data-act="edit"]')?.focus();
+    case "save": if (S.edit.body.length > SET.body) { S.err.body = `The text has ${n(S.edit.body.length)} characters. The most is ${n(SET.body)}.`; render(); return $("#e-body").focus(); }
+      Object.assign(m, S.edit, { days: 0 }); S.edit = null; render(); $('[data-act="edit"]')?.focus(); return toast("Saved", "A new version. Members see it now, and it is logged.");
+    case "leave-add": return toast("Leaves this mockup", "In the console this opens My memories, where a maintainer adds a project memory.");
+    case "leave-req": return toast("Leaves this mockup", "In the console this opens the request queue in My memories.");
+    case "rec": S.rec = d.v; S.pg.record = 0; render(); return $(`[data-act="rec"][data-v="${d.v}"]`).focus();
+    case "add-project": { const v = $("#new-p").value.trim(), hit = PROJECTS.find((x) => x.repos.some((r) => r.toLowerCase() === v.toLowerCase()));
+      if (!/^[A-Za-z0-9-]{1,60}$/.test(v)) S.err.newp = "Use letters, digits and hyphens only, 1 to 60 of them."; else if (hit) S.err.newp = `The name ${esc(v)} already belongs to ${esc(hit.name)}.`;
+      else { PROJECTS.push({ id: "n" + PROJECTS.length, name: v, repos: [v], groups: [], appointed: [], requests: 0, by: {} }); S.err = {}; render(); return toast("Project added", `${v} has no members until you assign a group.`); }
+      render(); $("#new-p").value = v; return $("#new-p").focus(); }
+    case "rename": return dialog(() => modal(`Rename ${esc(pname(p))}`, "", `<div class="f"><label for="pn">Display name</label><input id="pn" class="field" maxlength="60" value="${esc(pname(p))}" aria-describedby="pn-h"><span class="hint" id="pn-h">Letters, digits and hyphens, at most 60. Members see the new name. The repository names still find the project.</span></div>${S.err.pn ? `<p class="mm-ferr" role="alert">${I("warn")}${S.err.pn}</p>` : ""}`, `${btn("Rename", "dlg-yes", "pri")}${btn("Cancel", "dlg-close")}`), { onYes: () => { const v = $("#pn").value.trim(); if (!/^[A-Za-z0-9-]{1,60}$/.test(v)) { S.err.pn = "Use letters, digits and hyphens only, 1 to 60 of them."; drawDialog(false); return $("#pn").focus(); } const old = p.name; p.name = v; S.err = {}; closeDialog(false); render(); toast("Project renamed", `${old} is now ${v}.`); } });
+    case "add-name": { const v = $("#new-n").value.trim(), hit = PROJECTS.find((x) => x.repos.some((r) => r.toLowerCase() === v.toLowerCase()));
+      if (!/^[\x21-\x7e]{1,100}$/.test(v) || v.includes("/")) S.err.name = "A repository name is plain ASCII with no spaces or slashes, at most 100 characters.";
+      else if (hit === p) S.err.name = `${esc(pname(p))} already has that name.`;
+      else if (hit) { S.err = {}; render(); $("#new-n").value = v; return moveName(hit, v, p); }
+      else { p.repos.push(v); S.err = {}; render(); return toast("Name added", `Sessions that start in ${v} belong to ${pname(p)}.`); }
+      render(); $("#new-n").value = v; return $("#new-n").focus(); }
+    case "move-name": S.mv = null; dialog(() => modal(`Move the name ${esc(d.tag)}`, `Now on ${esc(pname(p))}`, `${combo("mv")}${ask(`Sessions that start in ${esc(d.tag)} after this belong to the other project. A running session keeps its project. Memories stay where they are. People who are members of only one of the two see a different set.`, "mm-gap")}`, `${btn("Move name", "dlg-yes", "pri", { id: "mv-go", disabled: true })}${btn("Cancel", "dlg-close")}`), { onYes: () => { const to = proj(S.mv); if (!to) return; p.repos = p.repos.filter((r) => r !== d.tag); to.repos.push(d.tag); closeDialog(false); render(); toast("Name moved", `${d.tag} now finds ${pname(to)}.`); }, after: (root) => root.querySelector(".modal").classList.add("mm-pop") }); return;
+    case "del-name": return confirmBox({ title: `Remove the name ${esc(d.tag)}?`, text: `Sessions that start in ${esc(d.tag)} no longer belong to ${esc(pname(p))}. Its memories stay. A repository of that name becomes its own project.`, yes: "Remove name", bad: true, onYes: () => { p.repos = p.repos.filter((r) => r !== d.tag); closeDialog(false); render(); toast("Name removed", `${d.tag} no longer finds this project.`); } });
+    case "assign": { const g = d.tag, joins = GROUPS[g].filter((x) => !members(p).includes(x)), self = joins.includes(ME), apply = (q) => q.groups.push(g);
+      return access(`Assign ${g} to ${pname(p)}?`, `${joins.length ? `${esc(and(joins))} can read ${esc(pname(p))}'s memories, and their agents get them.` : "Everyone in it is a member already."}${self ? ` <b>This makes you a member.</b> You would read with no notice, so the change itself is told. If you read and then give up the access within 24 hours, a second alert is shown to the maintainers and the other Admins. Nobody can dismiss it: it stays for 30 days, and its record line stays after that.` : ""} ${alsoTold(p, afterwards(p, apply), GROUPS[g])}`, "Assign group", apply, `Assigned ${pname(p)} to the ${g} group`, GROUPS[g]); }
+    case "unassign": { const g = d.tag, left = members(p).filter((x) => !p.groups.some((y) => y !== g && GROUPS[y].includes(x))), ends = maintainers(p).filter((x) => left.includes(x));
+      const apply = (q) => { q.groups = q.groups.filter((y) => y !== g); q.appointed = q.appointed.filter((x) => !left.includes(x)); };
+      const lost = left.length ? `${esc(and(left))} ${left.length > 1 ? "stop" : "stops"} being a member and no longer ${left.length > 1 ? "read" : "reads"} its memories. What they contributed stays.` : "Nobody loses access.";
+      return access(`Remove ${g} from ${pname(p)}?`, `${lost}${keptWords(p, g, GROUPS[g].filter((x) => !left.includes(x)))}${ends.length ? ` <b>${esc(and(ends))} ${ends.length > 1 ? "are" : "is"} no longer a maintainer</b>, and agent permission ends with it.` : ""} ${alsoTold(p, afterwards(p, apply), GROUPS[g])}`, "Remove group", apply, `Removed ${pname(p)} from the ${g} group`, GROUPS[g], true); }
+    case "appoint": { const x = d.tag, apply = (q) => { q.appointed.push(x); q.by[x] = "Appointed by you today"; }; return access(`Appoint ${x} a maintainer?`, `${esc(x)} can add, change, link and remove ${esc(pname(p))}'s memories and decide requests. Their agents cannot until ${esc(x)} allows it in My reporters. ${alsoTold(p, afterwards(p, apply), [x])}`, `Appoint ${x}`, apply, `Appointed ${x} a maintainer of ${pname(p)}`, [x]); }
+    case "unappoint": { const x = d.tag, last = maintainers(p).length === 1, apply = (q) => { q.appointed = q.appointed.filter((y) => y !== x); }; return access(`Remove ${x} as a maintainer?`, `${esc(x)} stays a member. Their agents lose the permission to act as maintainer.${last ? " <b>The project then has no maintainer:</b> its requests wait, and notices go to its members and the other Admins." : ""} ${alsoTold(p, afterwards(p, apply), [x])}`, "Remove maintainer", apply, `Removed ${x} as a maintainer of ${pname(p)}`, [x], true); }
+    case "del-project": return confirmBox({ title: `Delete the project ${esc(pname(p))}?`, text: "It holds no memory. Its repository names, groups and maintainers are removed. A session in that repository makes it again, with no members.", yes: "Delete project", bad: true, onYes: () => { PROJECTS.splice(PROJECTS.indexOf(p), 1); closeDialog(false); go("projects", { proj: "p1" }); toast("Project deleted", `${p.name} is gone.`); } });
+    case "brain": return confirmBox(SET.brain
+      ? { title: "Turn the brain off?", text: "Every agent call and every sync stops at once. Stored memories are kept, and you can still read, delete and purge them here.", yes: "Turn off", bad: true, onYes: () => { SET.brain = false; closeDialog(false); render(); } }
+      : { title: "Turn the brain on?", text: "The console asks everyone to sign in. No agent keeps or finds a memory until its person turns a mode on in My reporters.", yes: "Turn on", onYes: () => { SET.brain = true; closeDialog(false); render(); } });
+    case "dlg-close": S.err = {}; return closeDialog();
+    case "dlg-yes": return DLG?.opts.onYes?.();
+    case "toast-x": return t.closest(".toast")?.remove();
+    case "hide-line": S.hidLine = true; render(); return toast("Notice hidden in this browser", "The record stays in the Memory record.");
+  }
+}
+function moveName(from, v, to) {
+  const last = from.repos.length === 1;
+  confirmBox({ title: `The name ${esc(v)} belongs to the project ${esc(from.name)}`, text: last ? `It is ${esc(from.name)}'s only name, so it cannot be moved.` : `Move it to ${esc(pname(to))}? Sessions that start after this belong to ${esc(pname(to))}. Memories stay where they are.`, yes: last ? "OK" : "Move name", onYes: () => { if (!last) { from.repos = from.repos.filter((r) => r !== v); to.repos.push(v); toast("Name moved", `${v} now finds ${to.name}.`); } closeDialog(false); render(); } });
+}
+function saveSetting(el) {
+  const k = el.dataset.set, v = Number(el.value), min = Number(el.min), max = Number(el.max);
+  S.typed[k] = el.value;
+  if (el.value === "" || !Number.isInteger(v) || v < min || v > max) S.setErr[k] = `Enter a whole number from ${n(min)} to ${n(max)}. Nothing was saved. The saved value, ${n(SET[k])}, still applies.`;
+  else { delete S.setErr[k]; if (SET[k] !== v) { SET[k] = v; say("Saved."); } }
+  // The redraw waits a tick, so focus has reached the next box and can be put back there.
+  setTimeout(() => { const keep = focusKey(document.activeElement); render(); refocus(keep); }, 0);
+}
+
+// ---------- console around the page ----------
+const PAGE_TITLE = "Admin";
+document.addEventListener("click", (e) => {
+  if ($("#wallopts.open") && !e.target.closest("#wallopts")) wallOptions(false);
+  if (e.target.matches("[data-combo]")) return openCombo(e.target);
+  const t = e.target.closest("button, a[href]");
+  // An open row menu closes on a click outside it (RowMenu.tsx).
+  $$("details.menu[open]").forEach((x) => { if (!x.contains(e.target) || (t && t.matches(".mi"))) x.open = false; });
+  if (e.target.dataset?.scrim && DLG) return closeDialog();
+  if (!t) return;
+  if (t.matches("a[href]")) e.preventDefault();
+  if (t.closest("#wallopts")) {
+    if (t.classList.contains("edge-tab-opts")) wallOptions(!$("#wallopts").classList.contains("open"));
+    else if (t.dataset.mode) { setTheme(t.dataset.mode); render(); }
+    else if (t.id === "wo-sc") { const on = t.getAttribute("aria-checked") !== "true"; t.setAttribute("aria-checked", on); $("#wo-sc-s").textContent = on ? "On" : "Off"; }
+    return;
+  }
+  const seg = t.parentElement?.id, d = t.dataset;
+  if (seg === "d-theme") { setTheme(d.v); return render(); }
+  if (seg === "d-width") return width(d.v);
+  if (seg === "d-state") { setState(d.v); if ($("#stage iframe")) width("narrow"); return; }
+  if (d.act === "about") return dialog(() => modal("About Admin", "", `<p>${esc(DESCRIPTION)}</p>`, ""));
+  if (t.matches("a[href]") || d.leave) { const where = d.leave || "that page"; return toast("Leaves this mockup", `In the console this opens ${where}.`); }
+  if (t.disabled) return;
+  if (d.go) { closeDialog(false); return go(d.go); }
+  if (d.project) return go("project", { proj: d.project });
+  if (d.open) return openMemory(d.open);
+  if (d.pg) { S.pg[d.pg] = (S.pg[d.pg] || 0) + +d.dir; const k = focusKey(t); render(); return refocus(k); }
+  if (d.sort) { S.sorts[d.table] = { k: d.sort, dir: +d.next }; S.pg[d.table] = 0; render(); return $(`[data-table="${d.table}"][data-sort="${d.sort}"]`)?.focus(); }
+  if (d.act) act(d.act, t, d);
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.id === "wo-theme") return setThemeName(el.value);
+  if (el.dataset.size) { S.size[el.dataset.size] = +el.value; S.pg[el.dataset.size] = 0; render(); return $(`#size-${el.dataset.size}`)?.focus(); }
+  if (el.dataset.sortsel) { const [k, dir] = el.value.split(":"), t = el.dataset.sortsel; S.sorts[t] = { k, dir: +dir }; S.pg[t] = 0; render(); return $(`#sort-${t}`)?.focus(); }
+  if (el.dataset.set) return saveSetting(el);
+  if (el.dataset.filter && el.tagName === "SELECT") { S[el.dataset.filter] = el.value; S.pg.mems = 0; render(); return $("#f-" + el.dataset.filter)?.focus(); }
+});
+// A press in the suggestion list keeps focus in the box; leaving the box closes the list.
+document.addEventListener("mousedown", (e) => {
+  const list = e.target.closest(".mm-combo .ch-ac"); if (!list) return;
+  e.preventDefault();
+  const li = e.target.closest("[data-opt]"); if (li && AC) pickCombo(+li.dataset.opt);
+});
+document.addEventListener("focusout", (e) => { if (e.target.matches?.("[data-combo]") && AC?.input === e.target) closeCombo(); });
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.matches("[data-combo]")) { if (el.id === "mv") { S.mv = null; $("#mv-go").disabled = true; } return openCombo(el); }
+  if (el.dataset.list) { S[el.dataset.list] = el.value; S.pg[el.id.slice(2)] = 0; const at = el.selectionStart; render(); const f = $("#" + el.id); f?.focus(); return f?.setSelectionRange(at, at); }
+  if (el.dataset.filter === "q") { S.q = el.value; S.pg.mems = 0; const at = el.selectionStart; render(); const f = $("#f-q"); f.focus(); f.setSelectionRange(at, at); }
+  if (el.dataset.why) S.why = el.value;
+  if (el.dataset.bind) { S.edit[el.dataset.bind] = el.value; if (el.dataset.bind === "body") $("#e-c").innerHTML = counter(el.value.length, SET.body); }
+});
+document.addEventListener("toggle", (e) => {
+  const det = e.target; if (!det.matches?.("details.menu") || !det.open) return;
+  const b = $(".menubox", det), r = $("summary", det).getBoundingClientRect(), h = b.offsetHeight, w = b.offsetWidth, below = r.bottom + 4;
+  b.style.top = `${Math.max(8, below + h > innerHeight - 8 && r.top - 4 - h >= 8 ? r.top - 4 - h : below)}px`;
+  b.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+  $(".mi", b)?.focus({ preventScroll: true });
+}, true);
+document.addEventListener("keydown", (e) => {
+  const el = e.target;
+  const menu = $("details.menu[open]");
+  if (el.matches?.("[data-combo]") && comboKey(e)) return;
+  if (e.key === "Escape") {
+    if (menu) { menu.open = false; $("summary", menu).focus(); return; }
+    if (DLG) return closeDialog();
+    if ($("#wallopts.open")) { wallOptions(false); return $(".edge-tab-opts").focus(); }
+    $(".adminv > .toast")?.remove();
+  }
+  if (menu && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) { e.preventDefault(); const it = $$(".mi", menu), i = it.indexOf(el); it[e.key === "Home" ? 0 : e.key === "End" ? it.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + it.length) % it.length].focus({ preventScroll: true }); }
+  if (e.key === "Enter" && el.dataset?.set) { e.preventDefault(); saveSetting(el); }
+  if (e.key === "Enter" && el.id === "new-p") act("add-project", el, {});
+  if (e.key === "Enter" && el.id === "new-n") act("add-name", el, {});
+  if (e.key === "Enter" && el.id === "pn") { e.preventDefault(); DLG.opts.onYes(); }
+  if (e.key === "Tab" && DLG) {
+    const f = $$('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea', DLG.root);
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+addEventListener("resize", () => sizeTables($("#page")));
+
+// ---------- demo states ----------
+function setState(v) {
+  closeDialog(false); $(".adminv > .toast")?.remove();
+  const view = ["memories", "memory", "person", "plog"].includes(S.view) || v === "empty" && S.view === "project" ? "projects" : S.view;
+  seed(); lotsMade = false; LOTSP.clear(); AC = null; reset(); S.state = v; S.view = view; lastNav = "";
+  if (v === "long") { GROUPS[LONGGROUP] = [LONGPERSON, "Sam"]; PEOPLE.push(LONGPERSON); PROJECTS[0].groups.push(LONGGROUP); }
+  if (v === "long") { S.view = "memories"; S.sorts.mems = { k: "w", dir: -1 }; }
+  if (v === "off") { SET.brain = false; S.view = "settings"; }
+  if (v === "index") S.view = "memories";
+  // 31 days after the join, read and leave: its three entries are that much older, and the alert has left the page.
+  if (v === "later") { RECORD.slice(1, 4).forEach((r) => { r.at = new Date(new Date(r.at).getTime() - (ALERT_DAYS + 1) * 864e5).toISOString(); }); S.view = "record"; }
+  render();
+}
+
+// ---------- width: the 400 px view is the same page in a 400 px frame, because a window cannot be resized here ----------
+const source = "<!doctype html>" + document.documentElement.outerHTML;
+function width(v) {
+  const stage = $("#stage"), old = stage.querySelector("iframe"), app = stage.querySelector(":scope > .podium");
+  old?.remove(); app.style.display = v === "narrow" ? "none" : "";
+  if (v === "narrow") {
+    const f = document.createElement("iframe"); f.title = "Admin > Memories at 400 px";
+    const boot = JSON.stringify({ view: S.view, state: S.state, id: S.id, proj: S.proj, person: S.person, reading: S.reading, theme: themeMode, themeName: document.documentElement.dataset.themeName });
+    f.srcdoc = source.replace("/*BOOT" + "*/null", boot.replace(/</g, "\\u003c"));
+    stage.append(f);
+  }
+  $$("#d-width button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v));
+}
+const BOOT = /*BOOT*/null;
+if (BOOT) {
+  document.documentElement.classList.add("embedded"); setThemeName(BOOT.themeName); setTheme(BOOT.theme);
+  if (BOOT.state !== "normal") setState(BOOT.state);
+  Object.assign(S, { view: BOOT.view, state: BOOT.state, id: BOOT.id, proj: BOOT.proj, person: BOOT.person, reading: BOOT.reading });
+}
+render();
+</script>
+</body>
+</html>

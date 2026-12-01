@@ -1,0 +1,1239 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: My reporters and the brain mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<style>
+/* Mockup for #1388: My reporters with the brain added (spec 13.1, 13.5, 13.8, 13.12; DECISIONS 82). The page today is
+   frontend/src/fleet/MyReporters.tsx; this file keeps it and adds the brain. The guideline is podium-my-memories.html.
+
+   The page sits in the console as My reporters does: the app's own top bar, the banner with Wall options, the orchestrator
+   rail and the Activity panel collapsed to their edge tabs, then the Admin page layout with no side nav (the real page has
+   none). Links that would leave the page show a toast, since this file has only the one page.
+
+   New on the page:
+   - Your reporters gains a Brain column (Off, Sync or Memory, the one a session on that machine really does, with its
+     access and any problem under it, among them a folder that moved or a first sync that waits) and a Memories button on
+     each row. Everything about one machine's brain is behind that button; the page has no other brain section.
+   - The button opens one modal for that machine, with six tabs that are always there. A tab with nothing to do says why in
+     one sentence. Settings (Brain: Off, Read, Read and write; Mode: Sync, Memory; Sync its memory folders: Off, Pull,
+     Both ways; each says in plain words what the choice does); Status (connection, offline copy, outbox, the session status
+     line); Folders (that machine's memory folders: project, Include Global memories, Everything or Pinned only with the
+     index size, the warning before a first sync, state, Re-link); No git remote (that machine's directories with no git
+     remote, and naming their project; spec 13.3 and 13.8 call these directory rules); Harness memory (memory mode: turn
+     the harness's own memory off, and the one-time import); Maintainer (Agent may act as maintainer, per project).
+     Switches save as they are pressed; a question that needs a yes is asked inside the modal, under the control or row.
+   - The tab's count is what waits there: folders that moved or wait for a first sync, and unsent changes on Status.
+   - The two tables sort by their headers (a Sort by list below 720px) and page at 25, 50 or 100. Folders opens sorted by
+     State, what needs the person first.
+   - The directory list's place is settled: kept, as the No git remote tab.
+
+   Built from the app's parts: .btn, .badge, .warnbar, .callout, .modal.sm with .tabs (as the Activity modal, at its 820px
+   size), .toast, .seg, .sw, .srow, .kv, .code, .ruleform, .ptab and .tw2 tables with .thbtn and .confirmrow, .apager, the
+   standard tip and the app's line icons. mm- classes are copied from My memories unchanged, except the new ones noted in
+   the style block. Colors and fonts come from tokens.css through fleet.css; this file has no :root block and no color of
+   its own. Example data only: invented people, machines and projects.
+
+   New, and would need adding to the standards with the feature:
+   - A settings modal opened from a table row, with tabs and a fixed height, so a tab change does not move it. It holds
+     tables that sort and page.
+   - A confirmation box inside a modal, under the control that asked (or in a row under the table row, with its choices
+     for Re-link). Esc closes the question first, then the modal.
+   - A dependent switch row: Mode and Sync stay in place and are disabled with the reason under them.
+   - A saved line in the modal's footer in place of a toast, which would sit under the dimmed area.
+   - A status line sample (.code) that quotes what a session's status line says.
+
+   Demo controls (not part of the page): Theme, Width (400 px draws the page in a 400 px frame), Show (Example data;
+   All off; Lots of items; Empty; Offline copy; Copy expired; Re-indexing; Not allowed on machine; Older reporter; Cut off
+   reporter; Admin off; Long text)
+   Older reporter and Cut off reporter show the same data, with two machines from before 1.8; they differ only in which
+   machine the Memories window opens on.
+   - build-pi connects with a reporter config (a certificate) and has no brain code. It is Live, its row says Needs update,
+     and every tab says why instead of offering a switch. Messaging and the rest of the reporter keep working. OPEN: spec
+     13.7's three-version window would count 1.7 and 1.6 as inside it, though neither has any brain code; the mockup takes
+     1.8 as the lowest reporter that can use it.
+   - office-pc signs in with a token over plain HTTP, which the server refuses from 1.8 (docs/DEPRECATIONS.md, #683, #684).
+     Its row says Cut off, its last report is from before the server was updated, Messaging is Stopped, Brain is Refused
+     (the popover says to update the reporter and install a reporter config), the Admin may respond switch cannot be turned
+     on, and no tab of its window offers anything that needs the machine. The connection pill does not count it.
+     NEW, and no spec or issue says it yet: to show this row, the server has to remember that it refused a token reporter,
+     which machine it was and whose (the token names the person), across restarts and in every storage adapter. Today's
+     refusal (server/src/tlsHttp.ts) hands on only the source address and a reason. When the row is cleared (the machine
+     connects with a config, the person removes it, or after a time) is not said either.
+     Several machines on one certificate is not settled (#684): the steps say to copy the file the other machines use, or to
+     ask an Admin, and that Reissue config stops the old file wherever it is.
+     Whether a config alone reconnects a 1.7 reporter (it would unless the supported minimum version moves) is not settled;
+     the page asks for both and claims neither is enough alone.
+   Cut off is also new wording for a reporter's state, and would need adding to the standards.
+   and Memories window (Closed; Open, on the machine the state is about). The bar stays usable while the window is open.
+   Lots of items: dev-laptop has many folders and directories, build-box a long outbox and many maintained projects.
+   build-pi runs only OpenCode and has the brain off; build-box is in memory mode.
+
+   No Admin-read notice here: everything on this page is the owner's alone (directory rules, folders, outbox), and an
+   Admin is refused it (spec 13.3).
+
+   Open decisions, and where this differs from spec 13 or from My memories:
+   - Mode (Sync, Memory) is new to the switches. My memories > Memories needs the same control.
+   - On a machine that runs only OpenCode, Pull and Both ways are disabled, since it has no memory folder.
+   - Spec 13.1 has one machine option, brain (off, sync, memory). My memories speaks of brain and brainSync options.
+   - Sync mode with "Sync its memory folders: Off" (tools only) comes from My memories; spec 13.1 has pull or both.
+   - My memories says "shared memories"; this page uses the spec's "project memories" and requests.
+   - The console cannot see a machine it has not heard from. Offline status and the outbox are what it last reported.
+   - Turning memory mode off while the outbox holds changes: the spec does not say what happens to them. Shown: not sent.
+   - How to turn a harness's own memory off follows the #1386 spike, which is still testing and is not merged.
+   - OpenCode has no memory folder (same spike), so sync has nothing to do there.
+   - Today My reporters is blank when messaging is off. With the brain on, it must still show.
+   - Lists page at 25, 50 or 100; spec 13.8 says 12 at a time.
+   - A directory rule is picked from directories the reporter saw with no git remote, not typed as a path. */
+/* Every color is an app token from tokens.css. These rules are copied from podium-my-memories.html; only the ones used here. */
+/* New: a select holding a long project name stays inside its cell. */
+.adminv select.field.mm-projsel { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.adminv .mm-list td:has(> .mm-projsel) { max-width: 100%; }
+/* New: the reporter's Memories modal, at the size of the Activity modal (.modal.modal-feed). A fixed height, so changing
+   tab does not move it; rows line up with the header. */
+.adminv .modal.sm.mm-rm { width: min(820px, 100%); height: min(78vh, 760px); max-height: 100%; }
+/* New: the modal's tables line up with its text, and a question sits in a row of its own under the row that asked. */
+.adminv .modal.mm-rm .ptab tr.confirmrow .callout { margin: 8px 0; }
+.adminv .modal.mm-rm .mm-ask > .mm-askbody { grid-column: 2; display: grid; gap: 8px; }
+.adminv .modal.mm-rm .ruleform { padding-inline: 0; }
+.adminv .modal.mm-rm .pm-note { padding: 10px 0 0; border-top: 0; }
+.adminv .modal.mm-rm .ruleform + .pm-note { padding-top: 0; }
+.adminv .modal.mm-rm .mm-first { margin-bottom: 12px; }
+.adminv .mm-sortsel { display: none; }
+@media (min-width: 721px) {
+  .adminv .modal.mm-rm .ptab th, .adminv .modal.mm-rm .ptab td { padding-inline: 8px; }
+  .adminv .modal.mm-rm .ptab th:first-child, .adminv .modal.mm-rm .ptab td:first-child { padding-left: 0; }
+  .adminv .modal.mm-rm .ptab th:last-child, .adminv .modal.mm-rm .ptab td:last-child { padding-right: 0; }
+}
+@media (max-width: 720px) {
+  .adminv .mm-sortsel { display: grid; margin-bottom: 8px; }
+  .adminv .modal.mm-rm .mm-list tr { padding-inline: 0; }
+  .adminv .modal.mm-rm .mm-list tr.confirmrow td { display: block; padding: 0; }
+}
+.adminv .modal.mm-rm .mh h2 { overflow-wrap: anywhere; }
+.adminv .modal.mm-rm .tabs { margin: 0; padding: 0 8px; flex: none; }
+.adminv .modal.mm-rm .mh, .adminv .modal.mm-rm .sfoot { flex: none; }
+.adminv .modal.mm-rm .sfoot { border-top: 1px solid var(--grid); }
+.adminv .modal.mm-rm .srow { padding: 12px 0; flex-wrap: wrap; gap: 8px 24px; }
+.adminv .modal.mm-rm .srow:last-child { border-bottom: 0; }
+.adminv .modal.mm-rm .srow .setname { flex: 1 1 260px; }
+.adminv .modal.mm-rm .srow .setname p { margin: 2px 0 0; }
+.adminv .modal.mm-rm .warnbar { margin: 0 -18px 4px; padding: 10px 18px; }
+.adminv .modal.mm-rm .sbody > .warnbar:first-child { margin-top: -14px; }
+.adminv .modal.mm-rm .mm-rows > li { padding: 10px 0; }
+.adminv .modal.mm-rm .apager { padding-left: 0; padding-right: 0; }
+.adminv .modal.mm-rm .mm-ask { margin: 8px 0 12px; }
+.adminv .modal.mm-rm .callout h3 { grid-column: 2; }
+.adminv .modal.mm-rm .callout p.row2 { margin-top: 4px; }
+.adminv .modal.mm-rm .warnbar { flex-wrap: nowrap; }
+.adminv .modal.mm-rm .warnbar .tx { flex: 1 1 0; overflow-wrap: anywhere; }
+/* A row that is only a name and a switch keeps them on one line. */
+.adminv .modal.mm-rm .srow .setname:has(> b:only-child) { flex: 1 1 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  /* The tabs wrap onto more lines, never sideways; the saved line sits above Close. */
+  .adminv .modal.mm-rm .tabs { gap: 0; padding: 0 4px; }
+  .adminv .modal.mm-rm .tabs [role="tab"] { padding-inline: 7px; }
+  .adminv .modal.sm.mm-rm .sfoot .grow { order: 0; }
+  .adminv .modal.sm.mm-rm .sfoot .btn { margin-left: auto; }
+}
+@media (max-width: 720px) { .adminv .mm-list td.mm-c.mm-br { display: block; } .adminv .mm-br .mm-stcell { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; vertical-align: top; } }
+/* The demo bar stays usable above the dimmed area. */
+.demo { position: relative; z-index: 60; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); display: flex; flex-direction: column; }
+.podium.demo { flex: none; height: auto; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage > .podium, .stage .app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage .adminv { flex: 1; min-height: 0; }
+.stage iframe { width: 400px; max-width: 100%; height: 100%; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+html.embedded .demo { display: none; }
+@media (max-width: 1040px) {
+  html, body { height: auto; }
+  body { display: block; }
+  .stage, .stage > .podium, .stage .app { display: block; }
+}
+.podium textarea:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+.adminv h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.adminv h1:focus { outline: none; }
+.adminv .mono { font-family: var(--font-mono); }
+.adminv .mm-gap { margin-top: 12px; }
+.adminv .mm-gap0 { margin-bottom: 12px; }
+.adminv .mm-pad { padding: 12px 16px; }
+.adminv .mm-pad0 { padding: 0; margin: 0; }
+.adminv .mm-flabel { font-size: 12px; color: var(--ink2); font-weight: 500; }
+.adminv textarea.field { min-height: 120px; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+.adminv .field[aria-invalid="true"] { border-color: var(--crit-text); }
+.adminv .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.adminv .mm-ferr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12px; }
+.adminv .mm-ferr svg.i { margin-top: 1px; }
+.adminv .mm-warnline { display: flex; gap: 6px; align-items: center; margin: 12px 0 0; color: var(--warn-text); font-size: 12.5px; }
+.adminv .mm-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+.adminv .mm-list td.name { width: 100%; min-width: 280px; }
+.adminv .mm-list td.n .row2 { flex-wrap: nowrap; justify-content: flex-end; }
+.adminv .mm-rows { list-style: none; margin: 0; padding: 0; }
+.adminv .mm-rows > li { display: flex; gap: 8px 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.adminv .mm-rows > li:last-child { border-bottom: 0; }
+.adminv .mm-rows > li > div { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.adminv .mm-rows .sub { display: block; color: var(--muted); font-size: 12px; }
+.adminv .mm-rmain { display: grid; gap: 2px; }
+.adminv .mm-rname { font: 600 12.5px var(--font-mono); color: var(--ink); }
+.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.adminv .modal .kv { margin-bottom: 4px; }
+.adminv .callout.mm-ask { margin: 0; }
+.adminv .callout.mm-ask.mm-gap { margin-top: 12px; }
+.adminv .apage { scrollbar-gutter: stable; position: relative; }
+.adminv table.mm-fixed { table-layout: fixed; width: 100%; }
+.adminv table.mm-fixed th { white-space: normal; }
+.adminv table.mm-fixed td { overflow-wrap: anywhere; }
+.adminv table.mm-fixed td.name { width: auto; min-width: 0; }
+.adminv table.mm-fixed .badge { white-space: normal; align-items: flex-start; }
+.adminv table.mm-fixed .badge svg.i { margin-top: 2px; }
+.adminv .mm-dd { display: block; margin-top: 2px; }
+.adminv .mm-what { margin: 0; color: var(--ink); }
+.adminv .mm-what.mm-gap0 { margin-bottom: 12px; }
+.adminv .ptab tfoot th { text-align: left; }
+.adminv .mm-intro { display: grid; gap: 8px; }
+.adminv .mm-intro h2 { margin: 0; font-size: 16px; }
+.adminv .mm-intro p, .adminv .mm-intro ul { margin: 0; color: var(--ink2); max-width: 75ch; }
+.adminv .mm-intro ul { padding-left: 20px; display: grid; gap: 2px; }
+.adminv .tip.mm-tipw { display: inline-flex; }
+.adminv .tipbox .mm-thead { display: block; }
+.adminv .tipbox .mm-titem { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid); }
+.adminv .tipbox .mm-titem .badge { display: flex; white-space: normal; }
+.adminv .tipbox .mm-ttext, .adminv .tipbox .mm-tgo { display: block; color: var(--ink2); margin: 2px 0 0 20px; }
+.adminv .tipbox .mm-tgo { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+/* The popover: the tip's box, but it takes the pointer and holds buttons. */
+.adminv .mm-pop .tipbox { pointer-events: auto; min-width: 220px; }
+.adminv .mm-pop button.mm-word { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px dotted var(--muted); border-radius: 0; padding: 0; cursor: pointer; }
+.adminv .mm-pop button.mm-titem { width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 8px 0 0; cursor: pointer; }
+.adminv .mm-pop button.mm-titem:hover .mm-tgo { text-decoration-thickness: 2px; }
+.adminv .mm-pop button:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+tr.mm-target > td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+.adminv .tipbox b { font-weight: 600; }
+.adminv .mm-segw { flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .adminv .mm-list thead { display: none; }
+  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv .mm-list tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
+  .adminv .mm-list td.name { display: block; padding-right: 0; }
+  .adminv .mm-list td.chk { display: inline-block; width: auto; }
+  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv .mm-list td.n { display: block; padding-top: 6px; }
+  .adminv .kvrow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .adminv .modal.sm .sfoot .grow { flex-basis: 100%; order: 9; }
+}
+.adminv .mm-stcell { display: grid; gap: 4px; justify-items: start; }
+.adminv .mm-stcell .mm-dd { margin-top: 0; }
+.adminv .apage { padding: 14px 16px 0; }
+.adminv .apage-in { gap: 16px; padding-bottom: 24px; }
+.adminv .kpi .k { display: block; }
+.adminv .kpi svg.sp { display: block; }
+.adminv .card .mm-rows > li { padding: 8px 12px; }
+.adminv .pm-note .hint { max-width: none; }
+.adminv .kpi .k { font-size: 12px; font-weight: 400; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="demo podium">
+  <b>Mockup controls</b>
+  <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
+  <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
+  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="alloff">All off</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="offline">Offline copy</button><button type="button" data-v="expired">Copy expired</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="option">Not allowed on machine</button><button type="button" data-v="old">Older reporter</button><button type="button" data-v="cut">Cut off reporter</button><button type="button" data-v="adminoff">Admin off</button><button type="button" data-v="long">Long text</button></span></span>
+  <span>Memories window <span class="seg" id="d-win" role="group" aria-label="Memories window"><button type="button" data-v="closed">Closed</button><button type="button" data-v="open">Open</button></span></span>
+  <span>Example data only: an invented online shop, and every project, person and machine is made up. Not connected to a server.</span>
+</div>
+<div class="stage" id="stage">
+<div class="podium"><div class="app">
+  <!-- The console's own top bar (components/TopBar.tsx) as a signed-in person sees it on this page. The page's name is the pill;
+       My reporters is left off the person's own buttons while it is the page shown. -->
+  <header class="top" id="podium-top">
+    <a class="logo" href="#/" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+    <span class="pill" data-testid="page-pill">My reporters</span>
+    <span class="pill" role="status" data-testid="connection-pill" data-state="live"><span class="dot running" aria-hidden="true"></span>4 reporters live</span>
+    <span class="spacer"></span>
+    <a class="btn" href="#/" data-leave="the wall">Fleet</a><a class="btn" href="#/board" data-leave="the Board">Board</a><a class="btn" href="#/history" data-leave="History">History</a><a class="btn" href="#/chat" data-leave="Chat">Chat</a>
+    <span class="tb-sep" aria-hidden="true"></span>
+    <span class="tb-me">
+      <span class="tb-who" tabindex="-1"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"></circle><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"></path></svg>Signed in as <b>Ed</b></span>
+      <a class="btn" href="#/me/memories" data-leave="My memories">My memories</a>
+      <button type="button" class="btn" data-leave="sign-out">Sign out</button>
+    </span>
+    <button type="button" class="edge-tab edge-tab-top" aria-expanded="true" aria-controls="podium-top" aria-label="Hide top bar" data-tip="Hide top bar" data-pane="top"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 6.5 5 3l3.5 3.5"></path></svg></button>
+  </header>
+  <!-- Shown in place of the top bar and the banner while the top bar is hidden (FleetApp's .strip). -->
+  <div class="strip" id="top-strip" hidden><button type="button" class="edge-tab edge-tab-top edge-tab-shut" aria-expanded="false" aria-controls="podium-top" aria-label="Show top bar" data-tip="Show top bar" data-pane="top"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5"></path></svg></button></div>
+  <!-- The banner (components/PageBanner.tsx): the page's description on one line, whole sentences only, with (i) for the rest,
+       and the Wall options drawer (components/WallOptions.tsx) at its right. -->
+  <div class="banner has-picker" role="region" aria-label="Display settings" id="banner">
+    <div class="bt-wrap"><span class="bt" id="banner-text"></span></div>
+    <div class="wallopts" id="wallopts">
+      <button type="button" class="edge-tab edge-tab-opts edge-tab-shut" aria-expanded="false" aria-controls="wallopts-body" aria-label="Wall options" data-tip="Wall options"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h9M1.5 8.5h9"></path><circle class="knob" cx="4" cy="3.5" r="1.7"></circle><circle class="knob" cx="8" cy="8.5" r="1.7"></circle></svg></button>
+      <div class="wallopts-body" id="wallopts-body" hidden>
+        <label class="field"><span>Refresh every</span><select class="sel" title="How often the console redraws from new data"><option value="2">2s</option><option value="5" selected>5s</option><option value="10">10s</option><option value="20">20s</option><option value="30">30s</option><option value="60">60s</option></select></label>
+        <span class="field"><span id="wo-sc-n">Shortcuts</span><span class="sw"><button type="button" role="switch" aria-checked="false" aria-labelledby="wo-sc-n wo-sc-s" aria-describedby="wo-sc-d" title="Press \ for the top bar, [ and ] for the side panes, and w for wall mode. Esc leaves wall mode." id="wo-sc"></button><span id="wo-sc-s">Off</span></span><span id="wo-sc-d" class="vh">Press \ for the top bar, [ and ] for the side panes, and w for wall mode. Esc leaves wall mode.</span></span>
+        <div class="themepick"><label class="field"><span>Theme</span><select class="sel" title="Podium's own palette" id="wo-theme"><option value="podium">Podium</option><option value="solarized">Solarized</option><option value="nord">Nord</option><option value="gruvbox">Gruvbox</option><option value="catppuccin">Catppuccin (Latte, Mocha)</option><option value="github">GitHub</option></select></label>
+          <div class="modeseg" role="radiogroup" aria-label="Mode" id="wo-mode"><button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="light">Light</button><button type="button" role="radio" aria-checked="true" tabindex="0" data-mode="dark">Dark</button><button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="system">System</button></div></div>
+      </div>
+    </div>
+  </div>
+  <!-- The console around the page, as My reporters has it (#446): the orchestrator rail with its footer on the left and the
+       Activity panel on the right, both collapsed to their 24 px edge tabs when the page opens, and no legend. -->
+  <div class="cols" id="cols" style="--rail-w: 24px; --side-w: 24px;">
+    <nav class="rail collapsed" aria-label="Orchestrators"><div id="podium-rail-body" hidden>
+      <div class="rail-head"><h2>Orchestrators</h2><span class="mono" style="color: var(--muted);">3</span></div>
+      <button type="button" class="ritem all" aria-current="true" data-leave="the wall"><div class="l1"><span class="nm">All orchestrators</span></div><div class="l2"><span>2 running · 1 waiting · 0 stale</span></div></button>
+      <div class="ritem-slot"><button type="button" class="ritem" aria-current="false" data-leave="shop-api"><div class="l1"><i class="dot running" aria-hidden="true"></i><span class="nm">shop-api</span><span class="vh">running</span><span class="chip model" style="--c: var(--opus);" title="claude-opus-5-5"><i></i><span>Opus 5.5</span></span></div><div class="l2"><div class="bar plan" aria-hidden="true"><i style="width: 60%;"></i></div><span class="mono">3/5</span><span class="mono" title="running / total agents">2/4</span></div></button></div>
+      <div class="ritem-slot"><button type="button" class="ritem" aria-current="false" data-leave="search-move"><div class="l1"><i class="dot waiting" aria-hidden="true"></i><span class="nm">search-move</span><span class="vh">waiting</span><span class="chip model" style="--c: var(--sonnet);" title="claude-sonnet-4-6"><i></i><span>Sonnet 4.6</span></span></div><div class="l2"><div class="bar plan" aria-hidden="true"><i style="width: 25%;"></i></div><span class="mono">1/4</span><span class="mono" title="running / total agents">0/1</span></div></button></div>
+      <div class="ritem-slot"><button type="button" class="ritem" aria-current="false" data-leave="garden-map"><div class="l1"><i class="dot running" aria-hidden="true"></i><span class="nm">garden-map</span><span class="vh">running</span><span class="chip model" style="--c: var(--opus);" title="claude-opus-5-5"><i></i><span>Opus 5.5</span></span></div><div class="l2"><div class="bar plan" aria-hidden="true"><i style="width: 80%;"></i></div><span class="mono">4/5</span><span class="mono" title="running / total agents">1/2</span></div></button></div>
+      <footer class="rail-foot"><span><a href="#credits" data-leave="Theme credits (docs/THIRD_PARTY_NOTICES.md on GitHub, in a new tab)">Theme credits</a> · <a href="#license" data-leave="the License (LICENSE on GitHub, in a new tab)">License</a></span><span>Podium v1.7.1</span><span>© 2026 Ed Engelking</span></footer>
+    </div></nav>
+    <button type="button" class="edge-tab edge-tab-left edge-tab-shut" aria-expanded="false" aria-controls="podium-rail-body" aria-label="Expand the left pane" data-tip="Expand the left pane" data-pane="left"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg></button>
+    <div class="mid">
+      <main class="adminv" id="adminv" aria-label="My reporters">
+        <div class="apage"><div class="apage-in" id="page"></div></div>
+      <div class="vh" id="live" aria-live="polite"></div>
+      </main>
+    </div>
+    <button type="button" class="edge-tab edge-tab-right edge-tab-shut" aria-expanded="false" aria-controls="podium-side-body" aria-label="Expand the right pane" data-tip="Expand the right pane" data-pane="right"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6.5 1.5 3 5l3.5 3.5"></path></svg></button>
+    <aside class="side collapsed" aria-label="Activity and agent detail"><div id="podium-side-body" hidden>
+      <div class="sh"><h2>Activity · all orchestrators</h2><span class="kpi-cap">newest first</span></div>
+      <ul class="ev">
+        <li><button type="button" class="evb" data-leave="shop-api"><time class="mono">14:58:12</time><i class="ed" style="--c: var(--opus);" aria-hidden="true"></i><div class="tt"><b>shop-api </b>ran the tests<span class="go"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3h7v7M13 3L5 11"></path></svg>Open orchestrator</span></div></button></li>
+        <li><button type="button" class="evb" data-leave="search-move"><time class="mono">14:51:40</time><i class="ed" style="--c: var(--sonnet);" aria-hidden="true"></i><div class="tt"><b>search-move </b>is waiting for an answer<span class="go"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3h7v7M13 3L5 11"></path></svg>Open orchestrator</span></div></button></li>
+        <li><button type="button" class="evb" data-leave="garden-map"><time class="mono">14:47:05</time><i class="ed" style="--c: var(--opus);" aria-hidden="true"></i><div class="tt"><b>garden-map </b>finished plan step 4 of 5<span class="go"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3h7v7M13 3L5 11"></path></svg>Open orchestrator</span></div></button></li>
+        <li><button type="button" class="evb" data-leave="shop-api"><time class="mono">14:39:22</time><i class="ed" style="--c: var(--opus);" aria-hidden="true"></i><div class="tt"><b>shop-api </b>started agent tidy-errors<span class="go"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3h7v7M13 3L5 11"></path></svg>Open orchestrator</span></div></button></li>
+      </ul>
+      <div class="more"><span>Showing 4 of 4</span></div>
+      <div class="foot-note">Only the latest 150 events are kept in memory.</div>
+    </div></aside>
+  </div>
+</div></div>
+</div>
+<script>
+// My reporters with the brain. Helpers, the pager, tips, dialogs, the toast and the console around the page are copied from podium-my-memories.html.
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = (x) => Number(x).toLocaleString("en-US");
+const DANGER = "bad";
+// The tag field of My memories is not on this page; the shared focus helper still names it.
+
+const P = {
+  back: '<path d="M10 3L5 8l5 5"/>',
+  pin: '<path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z"/>',
+  up: '<path d="M8 13V3M4 7l4-4 4 4"/>', down: '<path d="M8 3v10M4 9l4 4 4-4"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>', plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/>', check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  ok: '<path d="M3 8.5 6.5 12 13 4.5"/>', soon: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.5l2 1.5"/>',
+  serious: '<path d="M8 2.5 14.5 13.5h-13Z"/><path d="M8 7v2.5M8 11.5v.1"/>', bad: '<path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/>',
+  off: '<circle cx="8" cy="8" r="5.5"/>', eye: '<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  shared: '<circle cx="5.5" cy="6" r="2.5"/><circle cx="11" cy="7" r="2"/><path d="M1.5 13c.5-4 7.5-4 8 0M10 11c1.5-1.5 4-.5 4.5 1.5"/>',
+  own: '<circle cx="8" cy="5.5" r="2.8"/><path d="M3 14c.5-5 9.5-5 10 0"/>',
+};
+const I = (k) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${P[k]}</svg>`;
+const X_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"></path></svg>';
+const SIZES = [25, 50, 100]; // components.html#admin-pager: 25, 50 or 100, default 50
+function pager(key, total, label) {
+  const size = S.size[key] || 50, pages = Math.max(1, Math.ceil(total / size));
+  const p = S.pg[key] = Math.min(S.pg[key] || 0, pages - 1);
+  const from = p * size, to = Math.min(total, from + size);
+  const html = `<div class="apager" aria-label="${esc(label || "Pages")}"><span class="hint" role="status">Showing ${total ? from + 1 : 0} to ${to} of ${total}</span><span class="row2">
+    <label class="hint" for="size-${key}">Rows per page</label><select class="field sm" id="size-${key}" data-size="${key}">${SIZES.map((s) => `<option value="${s}" ${s === size ? "selected" : ""}>${s}</option>`).join("")}</select>
+    ${btn("Previous", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
+  // The standard uses the pager for a list longer than one page; it stays while the list is longer than the smallest page size.
+  return { from, to, html: total > SIZES[0] ? html : "" };
+}
+
+// ---------- the app's tip on a button (Tip.tsx in bare mode, fleet.css .tipbox) ----------
+// The text says what pressing the button does. It is always in the page as a role="tooltip" the button names with
+// aria-describedby, opens on hover and on keyboard focus, closes on Escape, and is placed fixed inside the window.
+// It is never the only place a consequence is said: anything that cannot be undone also asks in a dialog.
+let tipN = 0;
+const tipBtn = (label, act, cls, extra, tip) => { const id = `tip-${++tipN}`; return `<span class="tip mm-tipw">${btn(label, act, cls, { ...extra, "aria-describedby": id })}<span id="${id}" role="tooltip" class="tipbox" hidden>${tip}</span></span>`; };
+function showTip(w) {
+  const box = w.querySelector(".tipbox"); if (!box || !box.hidden && box.dataset.on) return;
+  hideTips(); box.hidden = false; box.dataset.on = "1"; box.style.visibility = "hidden";
+  const t = w.getBoundingClientRect(), b = box.getBoundingClientRect(), G = 8;
+  const below = t.bottom + 6, top = below + b.height > innerHeight - G && t.top - 6 - b.height >= G ? t.top - 6 - b.height : below;
+  box.style.top = `${Math.max(G, top)}px`; box.style.left = `${Math.max(G, Math.min(t.left, innerWidth - b.width - G))}px`; box.style.visibility = "";
+  w.querySelector(".mm-word")?.setAttribute("aria-expanded", "true");
+}
+function hideTips() { for (const b of $$(".tipbox[data-on]")) { b.hidden = true; delete b.dataset.on; b.closest(".mm-pop")?.querySelector(".mm-word")?.setAttribute("aria-expanded", "false"); } }
+
+function sizeTables(root = document) {
+  for (const t of root.querySelectorAll("table[data-fixed]")) {
+    const W = t.parentElement.clientWidth; if (!W || getComputedStyle(t).display !== "table") continue;
+    // data-px: a column that always keeps that width (one holding a button). data-w: a share of what is left.
+    const cols = [...t.querySelectorAll("col")], fixed = cols.filter((c) => c.dataset.w), flex = cols.find((c) => c.dataset.flex), px = cols.filter((c) => c.dataset.px);
+    const sum = fixed.reduce((a, c) => a + +c.dataset.w, 0), pxSum = px.reduce((a, c) => a + +c.dataset.px, 0);
+    px.forEach((c) => { c.style.width = c.dataset.px + "px"; });
+    if (!flex) { fixed.forEach((c) => { c.style.width = ((W - pxSum) * c.dataset.w / sum).toFixed(1) + "px"; }); continue; }
+    const v4 = Math.max(0, W - sum - +(flex.dataset.v4px || 0)); // v4: the Memory column took what the others left
+    const fw = Math.max(+flex.dataset.min, v4 * +flex.dataset.flex);
+    const rest = W - fw - pxSum;
+    flex.style.width = fw.toFixed(1) + "px";
+    fixed.forEach((c) => { c.style.width = (rest * c.dataset.w / sum).toFixed(1) + "px"; });
+  }
+}
+const say = (t) => { const l = $("#live"); if (l) { l.textContent = ""; setTimeout(() => { l.textContent = t; }, 30); } };
+let toastTimer = 0;
+// The app's toast (fleet.css .toast, components.html#notices): a title, a line, an optional action, its own X, gone after about 9 s.
+function toast(title, text, go) {
+  $(".adminv > .toast")?.remove(); clearTimeout(toastTimer);
+  const el = document.createElement("div");
+  el.className = "toast"; el.setAttribute("role", "status");
+  el.innerHTML = `<div class="t"><b>${esc(title)}</b><span>${esc(text)}</span>${go ? `<br><button type="button" class="go" data-toastgo="${esc(go[1])}" ${go[2] ? `data-toastid="${esc(go[2])}"` : ""}>${esc(go[0])}</button>` : ""}</div><button type="button" class="x" data-act="toast-x" aria-label="Close this message">${X_SVG}</button>`;
+  $("#adminv").append(el);
+  toastTimer = setTimeout(() => el.remove(), 9000);
+}
+let DLG = null;
+// An in-page modal (fleet.css .modal.sm, components.html#sign-in-dialog). Focus goes to its X, Tab stays inside, Escape, the X or a
+// press outside closes it, and focus goes back to what opened it.
+function dialog(build, opts = {}) {
+  const opener = DLG ? DLG.opener : focusKey(document.activeElement);
+  closeDialog(false);
+  const root = document.createElement("div");
+  root.className = "mm-dlg";
+  DLG = { root, build, opener, opts };
+  $("#adminv").append(root);
+  $(".adminv .apage").inert = true; chromeInert(true);
+  drawDialog(true);
+}
+function drawDialog(first) {
+  if (!DLG) return;
+  const keep = first ? null : focusKey(document.activeElement);
+  DLG.root.innerHTML = `<div class="scrim" data-scrim="1">${DLG.build()}</div>`;
+  DLG.root.firstElementChild.style.top = `${Math.max(0, $(".demo").getBoundingClientRect().bottom)}px`; // mockup only: the demo bar stays usable
+  if (first) DLG.root.querySelector(".mh .x")?.focus(); // accessibility.html: a modal moves focus to its X
+  else refocus(keep, DLG.root);
+  DLG.opts.after?.(DLG.root);
+}
+function closeDialog(restore = true) {
+  if (!DLG) return;
+  const { root, opener, opts } = DLG; DLG = null; root.remove();
+  $(".adminv .apage").inert = false; chromeInert(false);
+  opts.onClose?.();
+  if (restore) { render(); refocus(opener); }
+}
+const modal = (title, sub, body, foot) => `<div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="dlg-t" ${sub ? 'aria-describedby="dlg-s"' : ""}>
+  <div class="mh"><div class="ttl"><h2 id="dlg-t">${title}</h2>${sub ? `<div class="sub2" id="dlg-s">${sub}</div>` : ""}</div><button type="button" class="x" data-act="dlg-close" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">${body}</div>${foot ? `<div class="sfoot">${foot}</div>` : ""}</div>`;
+
+// ---------- focus keeping across a redraw ----------
+const KEYS = ["act", "id", "pg", "dir", "pick", "write", "size", "v", "qf", "to", "pickrow", "pickall", "open", "go", "project", "res", "ver", "tagopen", "tagfilter", "sort", "hunk", "pick", "file", "ctx", "tag", "offer", "del"];
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const d = KEYS.filter((k) => el.dataset?.[k] !== undefined).map((k) => `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(el.dataset[k])}"]`).join("");
+  return d ? el.tagName.toLowerCase() + d : null;
+}
+function refocus(key, root = document) {
+  if (!key) return;
+  const el = root.querySelector(key);
+  if (el) el.focus({ preventScroll: true });
+}
+
+// ---------- the console around the page: top bar, banner, Wall options, side panes ----------
+// They behave as the app's do (TopBar.tsx, PageBanner.tsx, WallOptions.tsx, EdgeTab.tsx, FleetApp.tsx). A link that would
+// leave My reporters shows a toast instead, since this file has only the one page.
+
+// The theme lives on <html> as in the app. A published copy of this file loses the <html> attributes, so set them here.
+document.documentElement.dataset.themeName ||= "podium";
+document.documentElement.dataset.theme ||= "dark";
+
+// The page's description (pageInfo.ts). Its first sentence stays within the 36 characters the banner keeps at 400 px.
+const DESCRIPTION = "Your reporters and who may message. This is which of your machines report to this server, which of them may message each other, and what each may do with the brain. Only your own reporters are here.";
+const sentencesOf = (text) => text.split(/(?<=[.!?])\s+/).filter((s) => s !== "");
+// PageBanner's fit: the most whole sentences that fit, never cut inside one; (i) appears when some are left out.
+function fitBanner() {
+  const el = $("#banner-text"), wrap = el?.parentElement;
+  if (!el || $("#banner").hidden) return;
+  wrap.classList.remove("full");
+  const fits = (s) => { el.textContent = s; return el.scrollWidth <= el.clientWidth + 1; };
+  const all = sentencesOf(DESCRIPTION);
+  let n = all.length;
+  while (n > 1 && !fits(all.slice(0, n).join(" "))) n--;
+  el.textContent = all.slice(0, n).join(" ");
+  if (!fits(el.textContent)) wrap.classList.add("full");
+  const clipped = n < all.length, info = $("#banner .info");
+  if (clipped && !info) wrap.insertAdjacentHTML("afterbegin", `<button type="button" class="info" data-act="about" aria-haspopup="dialog" aria-expanded="false" aria-label="Read the full description"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg><span class="tip" aria-hidden="true">Click to read the full description</span></button>`);
+  if (!clipped && info) info.remove();
+}
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => fitBanner()).observe($("#banner"));
+
+// While a dialog is open, the top bar, the banner and the panes are inert too, as the app's Modal makes the whole console.
+function chromeInert(on) {
+  for (const el of $$("#podium-top, #top-strip, #banner, .cols > .rail, .cols > .side, .cols > .edge-tab")) el.inert = on;
+}
+
+// Theme: the demo bar's switch and the Wall options drawer set the same attribute. "system" follows the operating system.
+const dark = matchMedia("(prefers-color-scheme: dark)");
+let themeMode = document.documentElement.dataset.theme;
+function setTheme(mode) {
+  themeMode = mode;
+  const v = mode === "system" ? (dark.matches ? "dark" : "light") : mode;
+  document.documentElement.dataset.theme = v;
+  $("#stage iframe")?.contentDocument?.documentElement.setAttribute("data-theme", v);
+  $$("#wo-mode button").forEach((b) => { const on = b.dataset.mode === mode; b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; });
+}
+dark.addEventListener("change", () => themeMode === "system" && setTheme("system"));
+function setThemeName(name) {
+  document.documentElement.dataset.themeName = name;
+  $("#stage iframe")?.contentDocument?.documentElement.setAttribute("data-theme-name", name);
+  $("#wo-theme").value = name;
+}
+
+// The Wall options drawer: shut, one pill with the sliders glyph; open, the pill is the drawer's collapse button.
+function wallOptions(open) {
+  const root = $("#wallopts"), pill = $(".edge-tab-opts", root);
+  root.classList.toggle("open", open);
+  $("#wallopts-body").hidden = !open;
+  pill.classList.toggle("edge-tab-shut", !open);
+  pill.setAttribute("aria-expanded", open);
+  const name = open ? "Hide wall options" : "Wall options";
+  pill.setAttribute("aria-label", name); pill.dataset.tip = name;
+  pill.innerHTML = open ? '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg>'
+    : '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h9M1.5 8.5h9"></path><circle class="knob" cx="4" cy="3.5" r="1.7"></circle><circle class="knob" cx="8" cy="8.5" r="1.7"></circle></svg>';
+  fitBanner();
+}
+
+// The panes: the top bar (with the banner) and the two side panes. A collapsed side pane keeps a 24 px strip with its tab.
+const PANES = { top: true, left: false, right: false };
+const CHEV = { up: "M1.5 6.5 5 3l3.5 3.5", down: "M1.5 3.5 5 7l3.5-3.5", left: "M6.5 1.5 3 5l3.5 3.5", right: "M3.5 1.5 7 5 3.5 8.5" };
+function pane(which, open) {
+  PANES[which] = open;
+  if (which === "top") {
+    $("#podium-top").hidden = !open; $("#banner").hidden = !open; $("#top-strip").hidden = open;
+    (open ? $("#podium-top .edge-tab-top") : $("#top-strip .edge-tab-top")).focus();
+    fitBanner();
+    return;
+  }
+  const left = which === "left", box = $(left ? ".cols > .rail" : ".cols > .side"), tab = $(`.cols > .edge-tab-${which}`);
+  box.classList.toggle("collapsed", !open);
+  $(left ? "#podium-rail-body" : "#podium-side-body").hidden = !open;
+  $("#cols").style.setProperty(left ? "--rail-w" : "--side-w", open ? (left ? "var(--rail-base)" : "340px") : "24px");
+  const name = `${open ? "Collapse" : "Expand"} the ${which} pane`, tip = SHORTCUTS ? `${name} (${left ? "[" : "]"})` : name;
+  tab.classList.toggle("edge-tab-shut", !open);
+  tab.setAttribute("aria-expanded", open); tab.setAttribute("aria-label", name); tab.dataset.tip = tip;
+  $("path", tab).setAttribute("d", CHEV[left === open ? "left" : "right"]);
+}
+let SHORTCUTS = false;
+
+document.addEventListener("click", (e) => {
+  // A press outside the open drawer closes it.
+  if ($("#wallopts.open") && !e.target.closest("#wallopts")) wallOptions(false);
+  const t = e.target.closest("button, a[href]");
+  if (!t || !t.closest("#podium-top, #top-strip, #banner, .cols > .rail, .cols > .side, .cols > .edge-tab")) return;
+  e.stopPropagation();
+  if (t.closest("#wallopts")) {
+    if (t.classList.contains("edge-tab-opts")) wallOptions(!$("#wallopts").classList.contains("open"));
+    else if (t.dataset.mode) setTheme(t.dataset.mode);
+    else if (t.id === "wo-sc") { SHORTCUTS = !SHORTCUTS; t.setAttribute("aria-checked", SHORTCUTS); $("#wo-sc-s").textContent = SHORTCUTS ? "On" : "Off"; pane("left", PANES.left); pane("right", PANES.right); }
+    return;
+  }
+  if (t.dataset.act === "about") {
+    t.setAttribute("aria-expanded", "true");
+    dialog(() => modal("About My reporters", "", `<p>${esc(DESCRIPTION)}</p>`), { onClose: () => t.setAttribute("aria-expanded", "false") });
+    return;
+  }
+  if (t.dataset.pane) { pane(t.dataset.pane, !PANES[t.dataset.pane]); return; }
+  if (t.dataset.leave || t.matches("a[href]")) {
+    e.preventDefault();
+    const where = t.dataset.leave;
+    if (where === "sign-out") toast("Sign out", "In the console this signs you out and leaves My reporters.");
+    else if (t.closest(".rail, .side") && where !== "the wall") toast("Leaves My reporters", `In the console this opens the orchestrator ${where}.`);
+    else toast("Leaves My reporters", `In the console this opens ${where || "that page"}.`);
+  }
+}, true);
+document.addEventListener("change", (e) => { if (e.target.id === "wo-theme") { e.stopPropagation(); setThemeName(e.target.value); } }, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#wallopts.open") && !DLG) { e.stopPropagation(); wallOptions(false); $(".edge-tab-opts").focus(); return; }
+  // The mode radios move with the arrow keys, as a radio group does.
+  const r = e.target.closest?.("#wo-mode button");
+  if (r && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+    e.preventDefault(); e.stopPropagation();
+    const b = $$("#wo-mode button"), k = (b.indexOf(r) + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + b.length) % b.length;
+    setTheme(b[k].dataset.mode); b[k].focus();
+    return;
+  }
+  // With Shortcuts on: \ for the top bar, [ and ] for the side panes. Not while typing.
+  if (!SHORTCUTS || DLG || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  const which = { "\\": "top", "[": "left", "]": "right" }[e.key];
+  if (which) { e.preventDefault(); e.stopPropagation(); pane(which, !PANES[which]); }
+}, true);
+
+// ---------- data (invented) ----------
+const NOW = "2026-11-26T15:00:00Z";
+const V = "v1.8.0";
+const HNAME = { claude: "Claude Code", opencode: "OpenCode" };
+const BRAIN = [["off", "Off"], ["read", "Read"], ["readwrite", "Read and write"]];
+const MODE = [["sync", "Sync"], ["memory", "Memory"]];
+const SYNC = [["off", "Off"], ["pull", "Pull"], ["both", "Both ways"]];
+const LONG_M = "priyas-and-eds-shared-integration-test-build-machine-in-the-back-office";
+const LONG_P = "recipe-box-recommendation-engine-experiments-for-the-winter-sale";
+const LONG_D = "spreadsheets-and-notes-for-the-quarterly-stock-count-and-supplier-follow-ups";
+
+// brain, mode, dir: the console's switches. option: the machine's own brain option (off, sync, memory), which a browser cannot raise.
+function baseData() {
+  return {
+    reporters: [
+      { id: "dev-laptop", os: "macOS", harnesses: ["claude", "opencode"], option: "memory", brain: "readwrite", mode: "sync", dir: "both", contact: "live", seen: "4s", own: "on", imported: true, outbox: [] },
+      { id: "build-box", os: "Linux", harnesses: ["claude"], option: "memory", brain: "readwrite", mode: "memory", dir: "off", contact: "live", seen: "6s", own: "off", imported: false, outbox: [] },
+      { id: "build-pi", os: "Linux", harnesses: ["opencode"], option: "sync", brain: "off", mode: "sync", dir: "off", contact: "live", seen: "9s", own: "none", imported: false, outbox: [] },
+    ],
+    folders: [
+      { id: "f1", m: "dev-laptop", name: "The podium memory folder", project: "podium", global: false, pinned: false, state: "first", all: [142, 19.4], pin: [12, 1.6] },
+      { id: "f2", m: "dev-laptop", name: "The garden-api memory folder", project: "garden-api", global: true, pinned: true, state: "ok", all: [63, 8.1], pin: [7, 0.9], last: "10 minutes ago" },
+      { id: "f3", m: "dev-laptop", name: "A folder that moved", project: "recipe-box", global: false, pinned: false, state: "moved", all: [21, 2.7], pin: [3, 0.4] },
+      { id: "f4", m: "dev-laptop", name: "The scratch-scripts memory folder", project: "", global: false, pinned: false, state: "noproject", all: [4, 0.5], pin: [0, 0] },
+      { id: "f5", m: "build-box", name: "The garden-api memory folder", project: "garden-api", global: false, pinned: false, state: "ok", all: [41, 5.2], pin: [5, 0.7], last: "3 days ago" },
+    ],
+    rules: [
+      { id: "r1", m: "dev-laptop", dir: "design-notes", project: "podium" },
+      { id: "r2", m: "build-box", dir: "nightly-scripts", project: "garden-api" },
+    ],
+    seenDirs: [{ m: "dev-laptop", dir: "scratch-scripts" }, { m: "dev-laptop", dir: "load-test-notes" }, { m: "build-box", dir: "shop-spreadsheets" }],
+    maint: [
+      { project: "podium", maintainer: true },
+      { project: "recipe-box", maintainer: true },
+      { project: "garden-api", maintainer: false },
+    ],
+    agent: {}, // "<machine>:<project>": true
+    mine: { "build-box": [38, 214] },
+  };
+}
+// sel: the machine the Memories modal is about. rm: the open modal (its tab, the question asked in it, the last saved line).
+// sort: the two tables in the modal, [column, direction].
+const S = { state: "normal", sel: "dev-laptop", rm: null, pg: {}, size: {}, sort: { fold: ["state", 1], rule: ["dir", 1] }, ruleErr: "", ruleName: "", ruleDir: "", data: baseData() };
+let WIN = false; // the demo bar's Memories window
+const D = () => S.data;
+const adminOff = () => S.state === "adminoff";
+// The cut off machine of the demo: the last report the server accepted, from before it was updated to 1.8.
+const CUT_ID = "office-pc", CUT_LAST = "Nov 24, 4:12 PM UTC";
+const rep = (id) => D().reporters.find((r) => r.id === id);
+const RANK = { off: 0, sync: 1, memory: 2 };
+// What a session on this machine really does: the lower of the console's switches and the machine's own option, and off while the Admin's flag is off.
+const consoleMode = (r) => (r.brain === "off" ? "off" : r.mode);
+// A reporter from before the brain (it carries its own version here). How to update each harness is reporterUpdate.ts's wording.
+const tooOld = (r) => !!r.version;
+const updateHow = (r) => (r.harnesses.includes("claude") ? "Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins." : "Run opencode plugin update, then opencode service restart.");
+const effective = (r) => { if (adminOff() || tooOld(r)) return "off"; const c = consoleMode(r); return RANK[c] <= RANK[r.option] ? c : r.option; };
+const projects = () => (S.state === "long" ? ["podium", "garden-api", "recipe-box", LONG_P] : ["podium", "garden-api", "recipe-box"]);
+
+function setState(v) {
+  closeDialog(false); S.state = v; S.pg = {}; S.ruleErr = ""; S.ruleName = ""; S.data = baseData(); S.sel = "dev-laptop";
+  const d = D();
+  if (v === "alloff") { d.reporters.forEach((r) => { r.brain = "off"; r.dir = "off"; r.mode = "sync"; r.own = r.harnesses.includes("claude") ? "on" : "none"; }); d.folders = []; d.rules = []; }
+  if (v === "empty") { d.reporters = []; d.folders = []; d.rules = []; }
+  if (v === "offline" || v === "expired") {
+    const r = rep("build-box"); S.sel = r.id;
+    r.contact = v === "offline" ? "offline" : "expired"; r.seen = v === "offline" ? "17h" : "4d";
+    r.outbox = [
+      { what: "A new memory", name: "feedback_run-migrations-before-tests", when: "Nov 25, 10:02 PM UTC" },
+      { what: "A change to your memory", name: "project_checkout-retries-are-idempotent", when: "Nov 25, 10:40 PM UTC" },
+      { what: "A change request in podium", name: "reference_staging-database-reset", when: "Nov 26, 12:15 AM UTC" },
+    ];
+    if (v === "expired") r.outbox.forEach((x, i) => { x.when = `Nov 22, ${9 + i}:15 AM UTC`; });
+  }
+  if (v === "index") S.sel = "build-box";
+  if (v === "old" || v === "cut") {
+    // build-pi has a reporter config and only lacks the brain; office-pc still uses a token over plain HTTP, so 1.8 refuses it.
+    const c = d.reporters[2]; c.version = "1.7.2"; c.brain = "off";
+    d.reporters.push({ id: CUT_ID, os: "Linux", harnesses: ["claude"], version: "1.7.2", refused: true, option: "off", brain: "off", mode: "sync", dir: "off", contact: "cut", seen: "2d", own: "on", imported: false, outbox: [] });
+    S.sel = v === "cut" ? CUT_ID : c.id;
+  }
+  if (v === "option") { const [a, b, c] = d.reporters; a.option = "off"; b.option = "sync"; c.option = "off"; S.sel = "build-box"; }
+  if (v === "lots") {
+    for (let k = 1; k <= 58; k++) d.reporters.push({ id: `build-agent-${String(k).padStart(2, "0")}`, os: "Linux", harnesses: [k % 3 ? "claude" : "opencode"], option: "memory", brain: ["off", "read", "readwrite"][k % 3], mode: k % 2 ? "sync" : "memory", dir: k % 3 && k % 2 ? "pull" : "off", contact: k % 7 ? "live" : "offline", seen: k % 7 ? "8s" : "2d", own: "off", imported: false, outbox: [] });
+    for (let k = 1; k <= 56; k++) d.folders.push({ id: `fl${k}`, m: "dev-laptop", name: `The shop-service-${k} memory folder`, project: projects()[k % 3], global: false, pinned: k % 2 === 0, state: "ok", all: [20 + k, 3.1], pin: [3, 0.4], last: `${k} hours ago` });
+    for (let k = 1; k <= 56; k++) d.rules.push({ id: `rl${k}`, m: "dev-laptop", dir: `notes-${String(k).padStart(2, "0")}`, project: projects()[k % 3] });
+    // Many waiting saves and many maintained projects, so the lists inside the modal page too.
+    const r = rep("build-box");
+    r.outbox = Array.from({ length: 31 }, (_, k) => ({ what: "A new memory", name: `feedback_shop-note-${String(k + 1).padStart(2, "0")}`, when: "Nov 26, 2:41 PM UTC" }));
+    for (let k = 1; k <= 30; k++) d.maint.push({ project: `shop-service-${k}`, maintainer: true });
+  }
+  if (v === "long") {
+    const a = d.reporters[0]; a.id = LONG_M; S.sel = a.id;
+    d.folders.forEach((f) => { if (f.m === "dev-laptop") f.m = LONG_M; if (f.id === "f2") { f.name = `The ${LONG_P} memory folder`; f.project = LONG_P; } });
+    d.rules[0] = { id: "r1", m: LONG_M, dir: LONG_D, project: LONG_P };
+    d.seenDirs.forEach((x) => { if (x.m === "dev-laptop") x.m = LONG_M; });
+    d.maint.unshift({ project: LONG_P, maintainer: true });
+  }
+  render();
+  if (WIN && !$("#stage iframe")) openMemories(S.sel, stateTab());
+}
+// The tab the state is about, when the demo bar opens the window.
+const stateTab = () => (["offline", "expired", "index"].includes(S.state) ? "status" : S.state === "lots" ? "fold" : "set");
+
+// ---------- small builders ----------
+const attrs = (o) => Object.entries(o).filter(([k, v]) => v !== undefined && v !== null && (k.startsWith("aria-") || v !== false)).map(([k, v]) => k.startsWith("aria-") ? `${k}="${esc(String(v))}"` : v === true ? k : `${k}="${esc(v)}"`).join(" ");
+const btn = (label, act, cls = "", extra = {}) => `<button type="button" class="btn ${cls}" data-act="${act}" ${attrs(extra)}>${label}</button>`;
+const section = (title, help, body, id, tools = "") => `<section class="asec" aria-labelledby="${id}"><div class="asec-h"><div><h2 id="${id}">${title}</h2>${help ? `<p class="hint">${help}</p>` : ""}</div>${tools}</div>${body}</section>`;
+const panel = (body, cls = "") => `<div class="panel ${cls}">${body}</div>`;
+const blank = (title, text, act = "") => panel(`<div class="none"><b>${title}</b><p class="hint">${text}</p>${act ? `<div class="row2 mm-gap">${act}</div>` : ""}</div>`);
+const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div class="kvrow"><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+const badge = (kind, text) => `<span class="badge ${kind}">${I(kind)}${esc(text)}</span>`;
+const modeBadge = (r) => { const e = effective(r); return e === "off" ? badge("off", "Off") : badge("ok", e === "sync" ? "Sync" : "Memory"); };
+const warnIcon = () => I("warn").replace('class="i"', 'class="i wicon"');
+const warnbar = (html) => `<div class="warnbar" role="status">${warnIcon()}<div class="tx">${html}</div></div>`;
+const note = (text) => `<div class="pm-note"><p class="hint">${text}</p></div>`;
+const seg = (label, opts, value, act, id, disabled) => `<span class="seg mm-segw" role="group" aria-label="${esc(label)}">${opts.map(([v, t, dis]) => `<button type="button" data-act="${act}" data-id="${esc(id)}" data-v="${v}" aria-pressed="${value === v}" ${disabled || dis ? "disabled" : ""}>${t}</button>`).join("")}</span>`;
+const why = (t) => (t ? `<span class="hint mm-dd">${t}</span>` : "");
+const sw = (on, label, act, extra = {}) => `<span class="sw"><button type="button" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${act}" ${attrs(extra)}></button><span>${on ? "On" : "Off"}</span></span>`;
+
+// A cell that is one word with a popover. An item with a tab to open is a button.
+function popCell(r, what, kind, shown, head, items) {
+  const id = `br-tip-${++tipN}`;
+  const inner = (i) => `<span class="badge ${i.kind}">${I(i.kind)}${i.title}</span>${i.text ? `<span class="mm-ttext">${i.text}</span>` : ""}${i.go ? `<span class="mm-tgo">${i.go}</span>` : ""}`;
+  const body = items.map((i) => (i.go ? `<button type="button" class="mm-titem" data-act="br-go" data-id="${esc(r.id)}" data-tab="${i.tab}" data-target="${i.target || ""}">${inner(i)}</button>` : `<span class="mm-titem">${inner(i)}</span>`)).join("");
+  return `<span class="badge ${kind}">${I(kind)}<span class="tip mm-pop"><button type="button" class="tt mm-word" data-act="br-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="${id}" aria-label="${what} on ${esc(r.id)}: ${shown}">${shown}</button><span id="${id}" role="dialog" aria-label="${what} on ${esc(r.id)}" class="tipbox" hidden><b class="mm-thead">${head}</b>${body}</span></span></span>`;
+}
+// A machine the server refuses cannot send or receive, so Messaging does not say On for it.
+function messagingCell(r) {
+  if (!r.refused) return badge("ok", "On");
+  return popCell(r, "Messaging", "bad", "Stopped", "Podium refuses this reporter", [
+    { kind: "bad", title: "Nothing is sent or received", text: "None of its sessions is listed for others to send to. Your links and rights for it are kept." },
+    { kind: "serious", title: "Connect it again", go: "See how in Settings", tab: "set" },
+  ]);
+}
+function contactBadge(r) {
+  if (r.refused) return badge("bad", "Cut off");
+  if (r.contact === "offline") return badge("serious", "Offline");
+  if (r.contact === "expired") return badge("bad", "Offline");
+  return badge("ok", "Live");
+}
+// The Brain cell is one word, the mode a session really runs, in the mode's own color, with the dotted underline of a tip
+// (.tt). It opens a small popover, on hover, click or Enter: the mode and access as a heading, then each thing worth knowing
+// as a badge (shape, word and color). An item with something to open is a button that opens the Memories window on the tab
+// that holds it, with the row in question marked and focused. An Off with nothing to explain has no popover.
+function brainCell(r) {
+  const e = effective(r), items = [];
+  const item = (kind, title, text, go, tab, target) => items.push({ kind, title, text, go, tab, target });
+  const first = (state) => foldersOf(r).find((f) => (state === "noproject" ? f.state !== "moved" && !f.project : f.state === state))?.id;
+  const word = e === "off" ? "Off" : e === "sync" ? "Sync" : "Memory";
+  let head = "Off";
+  if (r.refused) {
+    head = "Podium refuses this reporter";
+    item("bad", "Needs a certificate", "It signs in with a token over plain HTTP. Podium refuses that from 1.8.");
+    item("serious", "Update, and install a reporter config", `${updateHow(r)} Save a reporter config in <span class="mono">~/.podium/</span>, then start a new Claude Code session.`, "See how in Settings", "set");
+  }
+  else if (tooOld(r)) { head = `Reporter ${r.version} is older than the brain`; item("serious", "Update to 1.8 or later", `${updateHow(r)} It has a reporter config, so the rest keeps working.`, "See Settings", "set"); }
+  else if (adminOff()) item("serious", "Turned off by your Admin", "Agents on this machine have no memory tools.");
+  else if (r.option === "off") item("serious", "Not allowed on this machine", "", "See how in Settings", "set");
+  else if (e !== "off") {
+    head = `${word} mode, ${r.brain === "readwrite" ? "read and write" : "read only"}`;
+    if (r.mode === "memory" && e === "sync") item("serious", "Memory not allowed there", "It runs in Sync until then.", "See Harness memory", "own");
+    if (r.contact === "offline") item("serious", e === "memory" ? "Offline copy, Nov 25" : "Offline", e === "memory" ? "It expires after 3 days without contact." : "No memories until the machine reconnects.", "See Status", "status");
+    else if (r.contact === "expired") item("bad", e === "memory" ? "Offline copy expired Nov 25" : "Offline", "No memories until the machine reconnects.", "See Status", "status");
+    else if (S.state === "index") item("soon", e === "memory" ? "Offline copy, Nov 26" : "Search is back shortly", "Podium is rebuilding its search index.", "See Status", "status");
+    if (r.outbox.length) item("soon", `${r.outbox.length} waiting to be sent`, "", "See what is waiting", "status");
+    const c = folderNeeds(r);
+    if (c.moved) item("bad", `${c.moved} ${c.moved === 1 ? "folder" : "folders"} moved`, "", "Re-link in Folders", "fold", first("moved"));
+    if (c.first) item("soon", `${c.first} first ${c.first === 1 ? "sync waits" : "syncs wait"}`, "", "Open it in Folders", "fold", first("first"));
+    if (c.noproject) item("off", `${c.noproject} ${c.noproject === 1 ? "folder has" : "folders have"} no project`, "", "Name its project in Folders", "fold", first("noproject"));
+    if (!items.length) item("ok", "Live", "Nothing needs you.");
+  }
+  if (!items.length) return modeBadge(r);
+  // An older reporter is not a mode that was chosen, so the row says so, as Messaging does for a reporter that cannot message.
+  const kind = r.refused ? "bad" : tooOld(r) ? "serious" : e === "off" ? "off" : "ok", shown = r.refused ? "Refused" : tooOld(r) ? "Needs update" : word;
+  return popCell(r, "Brain", kind, shown, head, items);
+}
+
+// ---------- your reporters (the page's own table, with a Brain column and each machine's Memories button) ----------
+function reportersTable() {
+  const all = D().reporters, pg = pager("rep", all.length, "Pages of your reporters");
+  const rows = all.slice(pg.from, pg.to).map((r) => `<tr><td class="name"><span class="pm-name strong" title="${esc(r.id)}">${esc(r.id)}</span></td>
+    <td class="mm-c" data-l="State">${contactBadge(r)}</td><td class="mm-c" data-l="System">${r.os}</td>
+    <td class="mm-c" data-l="Messaging">${messagingCell(r)}</td><td class="mm-c mm-br" data-l="Brain">${brainCell(r)}</td>
+    <td class="mm-c mono" data-l="Reporter version">${r.version || V.slice(1)}</td><td class="mm-c mono muted" data-l="Last report"${r.refused ? ` title="${CUT_LAST}, before this server was updated to 1.8"` : ""}>${r.seen}</td>
+    <td class="mm-c" data-l="Admin may respond">${sw(!!r.adminRespond, `Admin may respond on ${r.id}`, "admresp", { "data-id": r.id, disabled: r.refused && !r.adminRespond })}</td>
+    <td class="n">${btn("Memories", "mem-open", "sm", { "data-id": r.id, "aria-haspopup": "dialog", "aria-label": `Memories on ${r.id}` })}</td></tr>`).join("");
+  const cut = all.filter((r) => r.refused).map((r) => esc(r.id));
+  return section("Your reporters", `Every machine that reports with your name and token. Memories sets what each may do with the brain.${cut.length ? " A machine Podium refuses stays listed." : ""}`,panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your reporters</caption><colgroup><col data-w="18"><col data-w="10"><col data-w="10"><col data-w="10"><col data-w="18"><col data-w="9"><col data-w="9"><col data-w="12"><col data-px="116"></colgroup>
+    <thead><tr>${["Machine", "State", "System", "Messaging", "Brain", "Reporter version", "Last report", "Admin may respond"].map((h) => `<th scope="col">${h}</th>`).join("")}<th scope="col"><span class="vh">Memories</span></th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${note("Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each." + (cut.length ? ` ${cut.join(", ")} is cut off, so nothing an Admin sends can reach it and the switch cannot be turned on.` : ""))}${pg.html}`), "pm-mine-h");
+}
+// Said once, while no machine uses the brain.
+function offIntro() {
+  const all = D().reporters;
+  return all.every((r) => r.brain === "off") && !adminOff() && all.some((r) => r.option !== "off")
+    ? panel(`<div class="mm-pad mm-intro"><h2>The brain is off on all your machines</h2><p>Turn it on for one machine with its Memories button. Its agents can then find memories (Read), or find and save them (Read and write). Nothing is shared with anyone until you share it. The machine's own brain option must allow it too.</p></div>`) : "";
+}
+
+// ---------- the switches ----------
+const optionHow = (r, want) => r.harnesses.map((h) => (h === "claude" ? `In Claude Code there, run <span class="mono">/plugin configure podium-reporter@eengelking-marketplace</span> and set brain to ${want}.` : `In OpenCode there, add <span class="mono">PODIUM_BRAIN=${want}</span> to <span class="mono">~/.podium/config.env</span>, then run <span class="mono">opencode service restart</span>.`)).join(" ");
+// ---------- the Memories modal of one reporter ----------
+// A question that needs a yes is a box inside the modal, under the control that asked (patterns.html#consent).
+function askBox(slot) {
+  const a = S.rm.ask;
+  if (!a || a.slot !== slot) return "";
+  return `<div class="callout mm-ask" role="group" aria-labelledby="ask-t">${warnIcon()}<h3 id="ask-t">${esc(a.title)}</h3><p>${a.text}</p>${a.body ? `<div class="mm-askbody">${a.body}</div>` : ""}${a.note ? `<p><b>${a.note}</b></p>` : ""}<p class="row2">${btn(esc(a.yes), "ask-yes", a.bad ? DANGER : "pri")}${btn("Cancel", "ask-no")}</p></div>`;
+}
+const setRow = (name, text, control, reason = "") => `<div class="srow"><div class="setname"><b>${name}</b><p class="hint ink2">${text}</p></div><div>${control}${why(reason)}</div></div>`;
+
+// What a session there has to know first: why it cannot use the brain, or why what it uses is not live.
+function alerts(r) {
+  const e = effective(r), mem = e === "memory";
+  if (r.refused) return warnbar(`<b>Podium refuses this reporter.</b> Nothing accepted since ${CUT_LAST}. It signs in with a token over plain HTTP, refused from 1.8, so this machine shows no sessions, sends no messages and cannot use the brain.`);
+  if (tooOld(r)) return warnbar(`<b>This machine's reporter, ${r.version}, is older than the brain.</b> It needs 1.8 or later; everything else it does keeps working. ${updateHow(r)}`);
+  if (adminOff()) return warnbar("<b>Your Admin has turned the brain off.</b> Nothing is deleted, and your choices are kept.");
+  if (r.option === "off") return warnbar(`<b>This machine has not allowed the brain.</b> Only the machine can allow it: a browser cannot. ${optionHow(r, "sync or memory")}`);
+  let out = r.option === "sync" && r.mode === "memory" && r.brain !== "off" ? warnbar(`<b>Sessions there do Sync.</b> You chose Memory, and this machine allows only Sync. ${optionHow(r, "memory")}`) : "";
+  if (e === "off") return out;
+  if (r.contact === "offline") out += warnbar(mem ? "<b>Not heard from since Nov 25, 9:10 PM UTC.</b> If it cannot reach Podium, its sessions use the offline copy of that time, until Nov 28, 9:10 PM UTC." : "<b>Not heard from since Nov 25, 9:10 PM UTC.</b> Agents there cannot reach memories. Nothing is lost: the next sync compares both sides.");
+  else if (r.contact === "expired") out += warnbar(mem ? "<b>The offline copy expired on Nov 25.</b> Sessions on this machine have no memories until it reaches Podium again." : "<b>Not heard from since Nov 22.</b> Agents there cannot reach memories.");
+  else if (S.state === "index") out += warnbar("<b>The brain is being re-indexed.</b> Search is back shortly. Your settings can still be changed.");
+  return out;
+}
+
+// Each row says in plain words what the choice that is on does.
+function settingsTab(r) {
+  const ao = adminOff(), no = r.option === "off" || tooOld(r), off = r.brain === "off", mem = !off && r.mode === "memory", folders = r.harnesses.includes("claude");
+  const brainText = off ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
+    : r.brain === "read" ? "Agents search and open your memories and the project's. They cannot save, vote or ask for a change."
+      : "Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.";
+  const modeText = off ? "Sync or Memory, once Brain is on."
+    : mem ? "The brain is the harness's memory. Names and descriptions load when a session starts, up to about 25 KB. Every prompt is searched and up to 5 matches attached; the search text is kept 30 days, for you only. A dated copy covers outages."
+      : "Agents ask for memories with a tool. The harness keeps its own memory.";
+  const dir = off || mem ? "off" : r.dir;
+  const dirText = dir === "off" ? "No memory file is read or written."
+    : dir === "pull" ? "Memories are written into the memory folders, where the harness may load them into every session. Nothing is uploaded."
+      : "Memories are written into the memory folders, and the folders' own changes and deletes are uploaded.";
+  const modeOpts = MODE.map(([v, t]) => [v, t, v === "memory" && r.option === "sync"]);
+  const dirOpts = SYNC.map(([v, t]) => [v, t, v !== "off" && !folders]);
+  const todo = [folders && r.own !== "off" ? "Turn the harness's own memory off on the machine." : "", r.imported ? "" : "Bring its memory files in once, if you want them."].filter(Boolean);
+  const next = effective(r) === "memory" && todo.length && !S.rm.ask
+    ? `<div class="callout mm-ask">${warnIcon()}<h3>Left to do for memory mode</h3><p>${todo.join(" ")}</p><p class="row2">${btn("Open Harness memory", "rm-tab", "", { "data-v": "own" })}</p></div>` : "";
+  // A cut off machine: what connects it again comes before the switches, which wait for it.
+  const reconnect = r.refused ? `<div class="callout mm-ask">${warnIcon()}<h3>To connect this machine again</h3><ol>
+      <li><b>Update podium-reporter there.</b> ${updateHow(r)}</li>
+      <li><b>Install a reporter config.</b> Save the file in <span class="mono">~/.podium/</span> on that machine and make it readable by you only (<span class="mono">chmod 600</span>). Copy the file your other machines use, or ask an Admin for a new one. Admin &gt; People &gt; Reissue config stops the old file on every machine that has it, so each then needs the new one.</li>
+      <li><b>Start a new Claude Code session there.</b> A session already running does not pick the file up. podium-reporter needs Node.js on the machine's PATH.</li></ol></div>` : "";
+  return `${reconnect}<div class="pm-defs">
+      ${setRow("Brain",brainText, seg(`Brain on ${r.id}`, BRAIN, r.brain, "set-brain", r.id, ao || no))}${askBox("brain")}
+      ${setRow("Mode", modeText, seg(`Mode on ${r.id}`, modeOpts, off ? "" : r.mode, "set-mode", r.id, ao || no || off), ao || no ? "" : off ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "")}${askBox("mode")}
+      ${setRow("Sync its memory folders", dirText, seg(`Sync its memory folders, on ${r.id}`, dirOpts, dir, "set-sync", r.id, ao || no || off || mem), ao || no || off ? "" : mem ? "Memory mode does not sync." : !folders ? "OpenCode has no memory folder." : "")}${askBox("sync")}
+    </div>${next}
+    ${off || no || ao ? "" : '<p class="hint">Agents see your memories of the project being worked on, your Global memories, and the project\'s memories if you are a member.</p>'}
+    <p class="hint mm-dd">A session does the lower of these switches and the machine's own brain option.</p>`;
+}
+function statusLine(r) {
+  const base = `podium ${V}`, e = effective(r), on = `● ${r.id === "dev-laptop" ? 2 : 1} live`;
+  if (e === "off") return `${base} ${on}`;
+  const n = r.outbox.length ? ` · ${r.outbox.length} waiting` : "";
+  if (r.contact === "offline") return `${base} ○ offline · ${e === "memory" ? "brain offline copy Nov 25" : "brain offline"}${n}`;
+  if (r.contact === "expired") return `${base} ○ offline · ${e === "memory" ? "brain copy expired Nov 25" : "brain offline"}${n}`;
+  if (S.state === "index") return `${base} ${on} · ${e === "memory" ? "brain offline copy Nov 26" : "brain indexing"}`;
+  return `${base} ${on} · brain live${e === "memory" && r.own === "on" && r.harnesses.includes("claude") ? " · own memory on" : ""}`;
+}
+// A tab with nothing to do on this machine says why, in one sentence.
+const nothing = (text) => `<p class="mm-what">${text}</p>`;
+function statusTab(r) {
+  const e = effective(r), mem = e === "memory";
+  // No status line sample here: what an old reporter's status line says when refused is its own, and is not quoted.
+  if (r.refused) return kv([
+    ["Connection", `${badge("bad", "Cut off")} <span class="hint">Podium refuses what it sends.</span>`],
+    ["Last report", `${CUT_LAST}, before this server was updated to 1.8. Reporter ${r.version}.`],
+    ["Sign-in", "A token over plain HTTP, refused from 1.8. It needs a reporter config."],
+    ["Sessions", "Not shown on the wall. Podium only watches, so they are not stopped."],
+    ["Messaging", "Nothing is sent or received. Your links and rights are kept."],
+    ["Brain", "It never had the brain, so it holds no offline copy and nothing waits to be sent."],
+  ]);
+  if (e === "off") return nothing(tooOld(r) ? "There is no brain status until this reporter is updated." : "The brain is off on this machine, so there is no connection or offline copy to show.");
+  let rows;
+  if (r.contact === "live" && S.state !== "index") rows = [["Connection", `${badge("ok", "Live")} <span class="hint">Last report ${r.seen} ago.</span>`], mem ? ["Offline copy", "Kept on this machine, refreshed Nov 26, 2:59 PM UTC. Used only if Podium cannot be reached. It expires after 3 days without contact."] : ["Offline", "Sync mode keeps no copy. A sync missed now happens when the next session starts."]];
+  else if (S.state === "index") rows = [["Connection", `${badge("soon", "Re-indexing")} <span class="hint">The server answers that search is back shortly.</span>`], mem ? ["In use", "The offline copy from Nov 26, 2:59 PM UTC, until the index is built."] : ["In use", "Memory tools answer that search is back shortly."]];
+  else if (r.contact === "offline") rows = [["Connection", badge("serious", "Offline")], mem ? ["Offline copy", "Dated Nov 25, 9:10 PM UTC. Expires Nov 28, 9:10 PM UTC, 3 days after the last contact. It holds names, descriptions and texts of your memories and the project's, not resources."] : null];
+  else rows = [["Connection", badge("bad", "Offline")], mem ? ["Offline copy", "Dated Nov 22, 11:30 AM UTC. Expired Nov 25, 11:30 AM UTC."] : null];
+  let outbox = "";
+  if (mem) {
+    const pg = pager("out", r.outbox.length, "Pages of the outbox");
+    outbox = r.outbox.length
+      ? `<h3 class="mm-h3">Outbox: ${r.outbox.length} waiting to be sent</h3><ul class="mm-rows">${r.outbox.slice(pg.from, pg.to).map((x) => `<li><div class="mm-rmain"><span class="mm-rname">${esc(x.name)}</span><span class="sub">${x.what}. Saved ${x.when}.</span></div>${badge("soon", "Waiting")}</li>`).join("")}</ul>${pg.html}<p class="hint">As this machine last reported it. Each is sent when it reaches Podium. If the memory changed in the meantime, yours is kept as a conflict in My memories, never dropped. Votes, flags and checked marks are not queued.</p>`
+      : '<p class="hint mm-gap">Outbox: nothing waits to be sent.</p>';
+  }
+  return `${kv(rows)}${outbox}<h3 class="mm-h3" id="sl-l">The session's status line</h3><p class="code" aria-labelledby="sl-l">${esc(statusLine(r))}</p>`;
+}
+
+// ---------- memory mode: the harness's own memory, and the import ----------
+function seenCell(r, h) {
+  if (h === "opencode") return `${badge("off", "No memory of its own")}`;
+  if (r.contact !== "live") return `${badge("off", "Not known now")}${why("As of its last report: off.")}`;
+  if (r.own === "off") return `${badge("ok", "Off")}${why("The reporter sees that it is off.")}`;
+  if (r.own === "unknown") return `${badge("off", "Not seen yet")}${why("It shows after the next session starts.")}`;
+  return `${badge("serious", "Still on")}${why("The reporter holds it back as a backup. If that fails, it stays on.")}`;
+}
+function ownTab(r) {
+  if (r.refused) return nothing("This machine has never used memory mode, so its harness keeps its own memory. No import can be asked for while Podium refuses its reporter.");
+  if(effective(r) !== "memory") return nothing("Only memory mode replaces the harness's own memory, and sessions on this machine do not use it.");
+  const rows = [];
+  if (r.harnesses.includes("claude")) {
+    rows.push(["Claude Code, terminal", `Set <span class="mono">autoMemoryEnabled</span> to <span class="mono">false</span> in its <span class="mono">settings.json</span>, or set <span class="mono">CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</span>.`, seenCell(r, "claude")]);
+    rows.push(["Claude Code, desktop app", "The same setting is expected to work. It has not been tried in the desktop app.", badge("off", "Not proven yet")]);
+  }
+  if (r.harnesses.includes("opencode")) rows.push(["OpenCode", "Nothing to turn off. It has no memory of its own, and still loads AGENTS.md as instructions.", seenCell(r, "opencode")]);
+  const offer = !r.imported && !S.rm.ask ? `<div class="callout mm-ask">${warnIcon()}<h3>Bring this machine's memory files into the brain?</h3><p>Once, upload only. You check the list in My memories &gt; Import first, and nothing goes up until you approve. The files stay where they are.</p><p class="row2">${btn("Import once…", "import", "pri", { disabled: r.brain !== "readwrite" })}${btn("Not now", "noimport")}</p>${r.brain !== "readwrite" ? "<p>Needs Brain: Read and write.</p>" : ""}</div>` : "";
+  return `${offer}${askBox("import")}<p class="mm-what">Turn the harness's own memory off so there is one memory, not two. You do that on the machine.</p>
+    <ul class="mm-rows">${rows.map(([h, how, seen]) => `<li><div class="mm-rmain"><b>${h}</b><span class="sub">${how}</span></div><div class="mm-stcell">${seen}</div></li>`).join("")}</ul>
+    <p class="hint">A session you resume keeps what it loaded before until /clear or a compaction. Testing of each harness is not finished, so treat a row without a result as unknown.</p>`;
+}
+
+// ---------- sync mode: folders ----------
+const size = ([count, kb]) => `${n(count)} ${count === 1 ? "memory" : "memories"}, about ${kb} KB`;
+const syncs = (r) => effective(r) === "sync" && r.dir !== "off";
+function folderState(f, r) {
+  if (r.contact !== "live") return `${badge("serious", "Offline")}${why("Both sides are compared at the next sync.")}`;
+  if (f.state === "first") return `${badge("soon", "First sync waits for you")}${btn("Open Import", "leave", "sm mm-dd", { "data-where": "My memories > Import" })}`;
+  if (f.state === "moved") return `${badge("bad", "Not found where it was")}${tipBtn("Re-link…", "relink", "sm mm-dd", { "data-id": f.id }, "Tell the sync where the folder is now, so it does not treat its files as new.")}`;
+  if (f.state === "noproject" || !f.project) return `${badge("off", "No project")}${why("It does not sync until you name one.")}`;
+  return `${badge("ok", "Up to date")}${why(`Synced ${f.last || "just now"}.`)}${r.own === "off" ? why("Claude Code's own memory is off there, so it does not load these files.") : ""}`;
+}
+// ---------- the two tables of the modal: headers sort, a Sort by list does it below 720px, widths never move ----------
+const foldersOf = (r) => D().folders.filter((f) => f.m === r.id);
+// What needs the person: counted on the row of the page and on the Folders tab.
+function folderNeeds(r) {
+  const all = syncs(r) && r.contact === "live" ? foldersOf(r) : [];
+  return { moved: all.filter((f) => f.state === "moved").length, first: all.filter((f) => f.state === "first").length, noproject: all.filter((f) => f.state !== "moved" && !f.project).length };
+}
+const STATE_ORDER = (f) => (f.state === "moved" ? 0 : f.state === "first" ? 1 : !f.project ? 2 : 3);
+const SORTS = {
+  fold: [["name", "Folder", (f) => f.name], ["project", "Project", (f) => f.project], ["global", "Include Global memories", (f) => (f.global ? 0 : 1)], ["write", "Write to it", (f) => (f.pinned ? f.pin : f.all)[1]], ["state", "State", STATE_ORDER]],
+  rule: [["dir", "Directory", (x) => x.dir], ["project", "Its project", (x) => x.project]],
+};
+function sorted(key, rows) {
+  const [k, dir] = S.sort[key], val = SORTS[key].find((c) => c[0] === k)[2];
+  return [...rows].sort((a, b) => dir * String(val(a)).localeCompare(String(val(b)), "en", { numeric: true }));
+}
+function table(key, caption, widths, rows, actions = false) {
+  const [k, dir] = S.sort[key], cols = SORTS[key];
+  const th = ([c, t]) => `<th scope="col" aria-sort="${k === c ? (dir === 1 ? "ascending" : "descending") : "none"}"><button type="button" class="thbtn" data-sort="${key}:${c}">${t}<span class="sarrow" aria-hidden="true">${k === c ? (dir === 1 ? "↑" : "↓") : ""}</span></button></th>`;
+  return `<div class="f mm-sortsel"><label for="sort-${key}">Sort by</label><select id="sort-${key}" class="field" data-sortsel="${key}">${cols.map(([c, t]) => `<option value="${c}" ${k === c ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+    <div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">${esc(caption)}, sorted by ${cols.find((c) => c[0] === k)[1].toLowerCase()}</caption><colgroup>${widths}</colgroup>
+    <thead><tr>${cols.map(th).join("")}${actions ? '<th scope="col"><span class="vh">Actions</span></th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+const askRow = (slot, span) => (S.rm.ask?.slot === slot ? `<tr class="confirmrow"><td colspan="${span}">${askBox(slot)}</td></tr>` : "");
+
+// ---------- the Folders tab: this machine's memory folders (spec 13.5) ----------
+// Why no folder syncs here, in one sentence, or "" when they do.
+function noSync(r) {
+  if (r.refused) return "Nothing syncs: Podium refuses this reporter, and it has never had the brain.";
+  if(tooOld(r)) return "No folder syncs until this reporter is updated.";
+  if (!r.harnesses.includes("claude")) return "OpenCode has no memory folder, so there is nothing to sync on this machine.";
+  if (adminOff()) return "No folder syncs while the brain is turned off for this server.";
+  if (r.option === "off") return "No folder syncs until this machine allows the brain.";
+  if (r.brain === "off") return "Brain is off on this machine, so no folder syncs.";
+  if (effective(r) === "memory") return "Memory mode does not sync folders.";
+  if (r.dir === "off") return "Sync its memory folders is Off on the Settings tab, so no memory file is read or written.";
+  return "";
+}
+function foldersTab(r) {
+  const reason = noSync(r);
+  if (reason) return nothing(reason);
+  const all = sorted("fold", foldersOf(r));
+  if (!all.length) return `<div class="none"><b>No folders yet</b><p class="hint">A folder shows here after the next session on this machine.</p></div>`;
+  const pg = pager("fold", all.length, "Pages of folders");
+  const first = all.filter((f) => f.state === "first").map((f) => `<div class="mm-first"><h3 class="mm-h3 mm-pad0">Before the first sync of ${esc(f.name.replace(/^The /, "the "))}</h3>
+      <p class="mm-warnline">${I("warn")}What is written there may be loaded by the harness into every session.</p>
+      <p class="mm-what">Nothing is written or uploaded until you approve it in Import. <b>Everything:</b> ${size(f.all)} of index. <b>Pinned only:</b> ${size(f.pin)} of index. Claude Code documents a limit of 200 lines or 25 KB for its index. Memories left off disk are still found by search.</p></div>`).join("");
+  const rows = all.slice(pg.from, pg.to).map((f) => { const dis = f.state === "moved"; return `<tr><td class="name"><b>${esc(f.name)}</b></td>
+    <td class="mm-c" data-l="Project"><label class="vh" for="fp-${f.id}">Project for ${esc(f.name)}</label><select id="fp-${f.id}" class="field sm mm-projsel" data-folder="${f.id}" ${dis ? "disabled" : ""}>${["", ...projects()].map((p) => `<option value="${esc(p)}" ${f.project === p ? "selected" : ""}>${p ? esc(p) : "Not set"}</option>`).join("")}</select></td>
+    <td class="mm-c" data-l="Include Global memories">${sw(f.global, `Include Global memories in ${f.name}`, "f-global", { "data-id": f.id, disabled: dis })}</td>
+    <td class="mm-c" data-l="Write to it">${seg(`What to write to ${f.name}`, [["all", "Everything"], ["pinned", "Pinned only"]], f.pinned ? "pinned" : "all", "f-pin", f.id, dis)}${why(`Index: ${size(f.pinned ? f.pin : f.all)}.`)}</td>
+    <td class="mm-c" data-l="State"><div class="mm-stcell">${folderState(f, r)}</div></td></tr>${askRow(`relink:${f.id}`, 5)}`; }).join("");
+  return `<p class="mm-what mm-gap0">Each memory folder on this machine, mapped to the project of its repository. Only your own memories are written; a project memory never is.</p>
+    ${first}${table("fold", "Memory folders on this machine", '<col data-w="21"><col data-w="19"><col data-w="13"><col data-w="29"><col data-w="18">', rows)}${pg.html}
+    <p class="hint mm-gap">Include Global memories writes your Global memories into that folder too. Off by default.</p>`;
+}
+
+// ---------- the No git remote tab (spec 13.3 and 13.8, "directory rules") ----------
+function dirsTab(r) {
+  if (r.refused) return nothing("No directory is listed: this machine has never had the brain, and Podium refuses its reporter.");
+  if(adminOff()) return nothing("No directory's project is used while the brain is turned off for this server.");
+  if (tooOld(r)) return nothing("No directory needs a project until this reporter is updated.");
+  if (effective(r) === "off") return nothing(r.option === "off" ?"No directory needs a project until this machine allows the brain." : "Brain is off on this machine, so no directory needs a project.");
+  const all = sorted("rule", D().rules.filter((x) => x.m === r.id)), pg = pager("rule", all.length, "Pages of directories");
+  const dirs = D().seenDirs.filter((d) => d.m === r.id && !all.some((x) => x.dir === d.dir));
+  const rows = all.slice(pg.from, pg.to).map((x) => `<tr><td class="name mono">${esc(x.dir)}</td><td class="mm-c" data-l="Its project">${esc(x.project)}</td><td class="n">${btn("Remove…", "rule-del", `sm ${DANGER}`, { "data-id": x.id, "aria-label": `Remove the project of ${x.dir}` })}</td></tr>${askRow(`rule:${x.id}`, 3)}`).join("");
+  const list = all.length ? table("rule", "Directories you have given a project", '<col data-w="55"><col data-w="45"><col data-px="104">', rows, true)
+    : `<div class="none"><b>No directory has been given a project</b><p class="hint">A directory with a git remote needs nothing here: its project is the repository's name.</p></div>`;
+  const form = dirs.length ? `<div class="ruleform"><label class="mm-flabel" for="rule-dir">Directory</label><select id="rule-dir" class="field sm mm-projsel" data-ruledir>${dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === S.ruleDir ? "selected" : ""}>${esc(d.dir)}</option>`).join("")}</select>
+    <label class="mm-flabel" for="rule-p">Its project</label><input id="rule-p" class="field" maxlength="61" list="rule-ps" value="${esc(S.ruleName)}" data-rulename aria-describedby="rule-h" aria-invalid="${!!S.ruleErr}"><datalist id="rule-ps">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>${btn("Name project", "rule-add")}</div>
+    <div class="pm-note">${S.ruleErr ? `<p class="mm-ferr" role="alert">${I("warn")}${esc(S.ruleErr)}</p>` : ""}<p class="hint" id="rule-h">Letters, digits and hyphens, at most 60. A session already running keeps the project it started in.</p></div>`
+    : '<p class="hint mm-gap">No other directory without a git remote has been seen on this machine. One shows here after a session runs in it.</p>';
+  return `<p class="mm-what mm-gap0">A directory with no git remote has no project, so agents working there get only your Global memories. Name its project here to give them that project's memories too.</p>${list}${pg.html}${form}`;
+}
+
+// ---------- maintainer ----------
+function maintTab(r) {
+  const mine = D().maint.filter((m) => m.maintainer), others = D().maint.filter((m) => !m.maintainer);
+  if (!mine.length) return nothing("You are not a maintainer of any project, so there is nothing to allow.");
+  const ro = adminOff() || effective(r) === "off" || r.brain !== "readwrite";
+  const pg = pager("maint", mine.length, "Pages of projects");
+  const rows = mine.slice(pg.from, pg.to).map((m) => `<div class="srow"><div class="setname"><b>${esc(m.project)}</b></div>${sw(!!D().agent[`${r.id}:${m.project}`], `Agent may act as maintainer of ${m.project} on ${r.id}`, "maint", { "data-id": m.project, disabled: ro })}</div>${askBox(`maint:${m.project}`)}`).join("");
+  return `<h3 class="mm-h3 mm-pad0">Agent may act as maintainer</h3>
+    <p class="mm-what mm-gap0">Off by default. Where on, agents on this machine change that project's memories at once and decide other people's requests, never one from your own sessions. Each act is logged with the agent and you.</p>
+    ${ro ? `<p class="mm-warnline">${I("warn")}${r.refused ? "Needs reporter 1.8 or later and a reporter config." :tooOld(r) ? "Needs reporter 1.8 or later." :adminOff() ? "Your Admin has turned the brain off." : "Needs Brain: Read and write on this machine."} What you chose here is kept.</p>` : ""}
+    <div class="pm-defs">${rows}</div>${pg.html}${others.length ? `<p class="hint">You are not a maintainer of ${others.map((m) => esc(m.project)).join(", ")}, so there is nothing to allow there.</p>` : ""}`;
+}
+
+// ---------- the modal itself ----------
+// Every tab is always there. A count says what waits in it.
+function tabsFor(r) {
+  const c = folderNeeds(r);
+  return [["set", "Settings"], ["status", "Status", effective(r) === "off" ? 0 : r.outbox.length], ["fold", "Folders", c.moved + c.first], ["dirs", "No git remote"], ["own", "Harness memory"], ["maint", "Maintainer"]];
+}
+const TAB_BODY = { set: settingsTab, status: statusTab, fold: foldersTab, dirs: dirsTab, own: ownTab, maint: maintTab };
+function memModal() {
+  const r = rep(S.sel), tabs = tabsFor(r);
+  if (!TAB_BODY[S.rm.tab]) S.rm.tab = "set";
+  const k = S.rm.tab, body = TAB_BODY[k](r);
+  return `<div class="modal sm mm-rm" role="dialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-s">
+    <div class="mh"><div class="ttl"><h2 id="dlg-t">Memories on ${esc(r.id)}</h2><div class="sub2" id="dlg-s">${r.os}, ${r.harnesses.map((h) => HNAME[h]).join(" and ")}</div></div><button type="button" class="x" data-act="dlg-close" aria-label="Close (Esc)">✕</button></div>
+    <div class="tabs" role="tablist" aria-label="Memories on ${esc(r.id)}">${tabs.map(([v, t, ct]) => `<button type="button" role="tab" id="rm-tab-${v}" aria-selected="${v === k}" aria-controls="rm-panel" tabindex="${v === k ? 0 : -1}" data-act="rm-tab" data-v="${v}">${t}${ct ? `<span class="ct">${ct}</span>` : ""}</button>`).join("")}</div>
+    <div class="sbody" id="rm-panel" role="tabpanel" aria-labelledby="rm-tab-${k}">${alerts(r)}${body}</div>
+    <div class="sfoot"><span class="grow">${esc(S.rm.msg || (r.refused ? "Nothing here can be changed until this machine connects again." : "Changes save as you make them and take effect at the next session."))}</span>${btn("Close", "dlg-close")}</div></div>`;
+}
+function openMemories(id, tab = "set") {
+  if (!rep(id)) return;
+  closeDialog(false);
+  S.sel = id; S.rm = { tab, ask: null, msg: "" }; S.pg.out = S.pg.maint = S.pg.fold = S.pg.rule = 0; S.ruleErr = S.ruleName = S.ruleDir = ""; WIN = true;
+  dialog(memModal, { onClose: () => { S.rm = null; }, after: sizeTables });
+  render();
+}
+// Redraws the modal and the page behind it, keeping the scroll and the focus.
+function redraw() {
+  const at = $("#rm-panel")?.scrollTop || 0;
+  render(); drawDialog();
+  const p = $("#rm-panel"); if (p) p.scrollTop = at;
+}
+const saved = (text) => { S.rm.msg = `Saved. ${text} It takes effect at the next session.`; say(S.rm.msg); };
+const note2 = (text) => { S.rm.msg = `Saved. ${text}`; say(S.rm.msg); }; // for a line that says itself when it applies
+function sortBy(key, col, flip) {
+  const [k, dir] = S.sort[key];
+  S.sort[key] = [col, flip && k === col ? -dir : 1]; S.pg[key] = 0; S.rm.ask = null;
+  redraw();
+}
+function ask(slot, q) {
+  S.rm.ask = { slot, ...q, from: focusKey(document.activeElement) };
+  redraw();
+  const no = $('[data-act="ask-no"]', DLG.root); no?.closest(".callout").scrollIntoView({ block: "nearest" }); no?.focus(); // the safe answer
+}
+function answer(yes) {
+  const a = S.rm.ask; if (!a) return;
+  S.rm.ask = null;
+  if (yes) a.onYes(); else say("Nothing changed.");
+  redraw();
+  refocus(a.from, DLG.root);
+  if (!DLG.root.contains(document.activeElement)) $(`#rm-tab-${S.rm.tab}`)?.focus();
+}
+
+function restOfPage() {
+  const cut = D().reporters.filter((r) => r.refused).map((r) => `${esc(r.id)} is cut off, so nothing is sent or received on its links.`).join(" ");
+  return section("Defaults", "What applies to all your reporters, and the limits on your links. The Admin sets the most each limit can be on this server, and yours can only be lower.", panel(note("Unchanged by the brain. The page's messaging settings follow here as they are today.")), "pm-def-h")
+    + section("Who can message whom", "Messages go from orchestrator to orchestrator, never to an agent they launched. An orchestrator receives one when its turn has ended.", panel(note(`Unchanged by the brain. The Grid and Board follow here as they are today.${cut ? " " + cut : ""}`)), "pm-rights-h");
+}
+
+// ---------- the page ----------
+function page() {
+  const h = '<h1 class="vh">My reporters</h1>';
+  if (!D().reporters.length) return h + blank("No reporters yet", "A machine shows here once it reports with your name and token. Set both in its podium-reporter options.");
+  const ao = adminOff() ? panel(warnbar("<b>Your Admin has turned the brain off for this server.</b> No agent can save or find memories, and no folder syncs. Your choices and memories are kept.")) : "";
+  const ix = S.state === "index" ? panel(warnbar("<b>The brain is being re-indexed.</b> Search is back shortly. Your settings can still be changed.")) : "";
+  return h + ix + ao + offIntro() + reportersTable() + restOfPage();
+}
+function render() {
+  hideTips();
+  const box = $(".adminv .apage"), at = box.scrollTop;
+  $("#page").innerHTML = page();
+  sizeTables($("#page"));
+  box.scrollTop = at;
+  // A refused reporter is not a live one, so the top bar's pill does not count it.
+  $('[data-testid="connection-pill"]').lastChild.textContent = `${D().reporters.some((r) => r.refused) ? 3 : 4} reporters live`;
+  for (const [id, v] of [["#d-theme", document.documentElement.dataset.theme], ["#d-width", $("#stage iframe") ? "narrow" : "full"], ["#d-state", S.state], ["#d-win", ($("#stage iframe") ? WIN : !!S.rm) ? "open" : "closed"]])
+    $$(id + " button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v));
+}
+
+// ---------- turning things on ----------
+// What turning a switch on allows, said before it happens (spec 13.8). The first four are the words of My memories.
+const SWITCH_WORDS = {
+  "brain:read": ["Let agents on {m} read memories?", "Agents there can search your memories and the project memories of the project they work in, and open them. They cannot save new ones."],
+  "brain:readwrite": ["Let agents on {m} read and write memories?", "Agents there can also save what they learn as your personal memories, and change your memories. A change to a project memory is a request that a maintainer decides."],
+  "sync:pull": ["Sync {m}'s memory folders from the brain?", "The machine writes your memories into its memory folders, where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import."],
+  "sync:both": ["Sync {m}'s memory folders both ways?", "The machine also uploads its folders' own changes and deletes, which count as your agents' changes. The first sync of each folder waits for you in Import, and a sync that would delete a lot stops in Paused syncs."],
+  "mode:memory": ["Use the brain as the memory on {m}?", "When a session starts, memory names and descriptions load into it. Every prompt you send there is searched and the search text is stored for you for 30 days. The machine keeps a dated copy for outages. Folders stop syncing. Turn the harness's own memory off on the machine: the Harness memory tab says how, and whether it is off. You are offered a one-time import."],
+  "mode:sync": ["Use Sync on {m} instead of Memory?", "Memories no longer load at session start and prompts are no longer searched. The offline copy on the machine is removed. If you turned the harness's own memory off, turn it back on, or it will not load synced files."],
+};
+function setSwitch(r, key, v) {
+  const cur = key === "brain" ? r.brain : key === "mode" ? r.mode : r.dir;
+  S.rm.ask = null;
+  if (cur === v) { redraw(); return; }
+  const leavesMemory = consoleMode(r) === "memory" && ((key === "brain" && v === "off") || (key === "mode" && v === "sync"));
+  const apply = () => {
+    if (key === "brain") r.brain = v; else if (key === "mode") r.mode = v; else r.dir = v;
+    if (key === "mode" && v === "memory") { r.own = r.harnesses.includes("claude") ? "unknown" : "none"; r.imported = false; }
+    if (leavesMemory) r.outbox = [];
+    saved(key === "brain" ? (v === "off" ? "Its agents no longer use the brain." : `Brain: ${v === "read" ? "read" : "read and write"}.`) : key === "mode" ? `Mode: ${v === "memory" ? "Memory" : "Sync"}.` : v === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${v === "pull" ? "pull" : "both ways"}.`);
+  };
+  const now = () => { const k = focusKey(document.activeElement); apply(); redraw(); refocus(k, DLG.root); };
+  const waiting = leavesMemory && r.outbox.length ? `${r.outbox.length} saved changes still wait in its outbox. They are not sent.` : "";
+  if (key === "brain" && v === "off") {
+    if (!waiting) return now();
+    return ask(key, { title: `Turn the brain off on ${r.id}?`, text: "Its offline copy is removed.", note: waiting, yes: "Turn it off", onYes: apply });
+  }
+  // Lowering access needs no question.
+  if (key === "brain" && v === "read" && r.brain === "readwrite") return now();
+  const w = SWITCH_WORDS[`${key}:${v}`];
+  if (!w) return now();
+  ask(key, { title: w[0].replace("{m}", r.id), text: w[1], note: waiting, yes: key === "mode" && v === "sync" ? "Use Sync" : "Turn it on", onYes: apply });
+}
+
+function act(a, t, d) {
+  const r = rep(S.sel);
+  switch (a) {
+    case "set-brain": return setSwitch(rep(d.id), "brain", d.v);
+    case "set-mode": return setSwitch(rep(d.id), "mode", d.v);
+    case "set-sync": return setSwitch(rep(d.id), "sync", d.v);
+    case "mem-open": openMemories(d.id); return;
+    case "br-open": showTip(t.closest(".tip")); t.setAttribute("aria-expanded", "true"); return;
+    case "br-go": {
+      openMemories(d.id, d.tab);
+      // After the window has taken its own focus, go on to the row the person clicked about.
+      setTimeout(() => {
+        const row = d.target && DLG ? DLG.root.querySelector(`#fp-${CSS.escape(d.target)}`)?.closest("tr") : null;
+        if (!row) { $(`#rm-tab-${d.tab}`)?.focus(); return; }
+        row.classList.add("mm-target"); row.scrollIntoView({ block: "center" });
+        (row.querySelector('[data-l="State"] button') || row.querySelector("select:not([disabled])"))?.focus();
+      }, 50);
+      return;
+    }
+    case "rm-tab": S.rm.tab = d.v; S.rm.ask = null; S.ruleErr = ""; redraw(); $("#rm-panel").scrollTop = 0; $(`#rm-tab-${d.v}`)?.focus(); return;
+    case "ask-yes": answer(true); return;
+    case "ask-no": answer(false); return;
+    case "admresp": { const x = rep(d.id); x.adminRespond = !x.adminRespond; break; }
+    case "leave": WIN = false; closeDialog(false); render(); toast("Leaves My reporters", `In the console this opens ${d.where}.`); return;
+    case "noimport": r.imported = true; S.rm.msg = "Import skipped. You can import this machine's files later from My memories > Import."; say(S.rm.msg); redraw(); $(`#rm-tab-${S.rm.tab}`)?.focus(); return;
+    case "import": ask("import", { title: `Import ${r.id}'s memory files once?`, text: "The machine reads its memory files at its next session and lists them in My memories &gt; Import, with each file's secret check. Nothing becomes a memory until you approve it. Nothing is written to the machine.", yes: "List the files", onYes: () => { r.imported = true; S.rm.msg = "Import requested. The list shows in My memories > Import after the next session."; say(S.rm.msg); } }); return;
+    case "f-global": case "f-pin": {
+      const f = D().folders.find((x) => x.id === d.id), k = focusKey(t);
+      if (a === "f-global") f.global = !f.global; else f.pinned = d.v === "pinned";
+      note2(a === "f-pin" ? `${f.pinned ? "Pinned memories only are" : "Everything is"} written at the next sync.` : f.global ? "Your Global memories are written there too, at the next sync." : "Your Global memories stop being written there. Files already there stay.");
+      redraw(); refocus(k, DLG.root); return; }
+    case "relink": { const f = D().folders.find((x) => x.id === d.id);
+      ask(`relink:${f.id}`, { title: "Re-link a folder that moved", text: "The sync no longer finds this folder where it was, so it deletes nothing and waits. Choose where it is now. Its memories stay as they are.",
+        body: `<div class="f"><label for="rl">The folder now</label><select id="rl" class="field"><option value="The recipe-box-new memory folder">recipe-box-new (21 files)</option><option value="The recipe-box-docs memory folder">recipe-box-docs (3 files)</option></select></div><div class="f"><label for="rl-p">Project</label><select id="rl-p" class="field">${projects().map((p) => `<option ${p === f.project ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>`,
+        yes: "Re-link", onYes: () => { f.state = "ok"; f.name = $("#rl").value; f.project = $("#rl-p").value; note2("Folder re-linked. Its next sync compares it with the brain as before."); } }); return; }
+    case "rule-add": {
+      const name = S.ruleName.trim(), dir = $("#rule-dir").value;
+      S.ruleErr = !name ? "Enter a project name. Nothing was saved." : name.length > 60 ? "The name is longer than 60 characters. Nothing was saved." : !/^[A-Za-z0-9-]+$/.test(name) ? "Use letters, digits and hyphens only. Nothing was saved." : "";
+      if (S.ruleErr) { redraw(); $("#rule-p")?.focus(); return; }
+      D().rules.unshift({ id: "r" + Date.now(), m: r.id, dir, project: name }); S.ruleName = ""; S.ruleDir = ""; S.pg.rule = 0;
+      note2(`Sessions that start in ${dir} work in ${name}.`);
+      redraw(); ($("#rule-dir") || $(`#rm-tab-dirs`))?.focus(); return; }
+    case "rule-del": { const x = D().rules.find((y) => y.id === d.id);
+      ask(`rule:${x.id}`, { title: `Remove the project of ${x.dir}?`, text: `New sessions there no longer work in ${esc(x.project)}. Memories are not deleted.`, yes: "Remove", bad: true, onYes: () => { D().rules = D().rules.filter((y) => y !== x); note2(`${x.dir} has no project now.`); } }); return; }
+    case "maint": { const key = `${r.id}:${d.id}`;
+      S.rm.ask = null;
+      if (D().agent[key]) { delete D().agent[key]; saved(`Its agents no longer act as maintainer of ${d.id}.`); const k = focusKey(t); redraw(); refocus(k, DLG.root); return; }
+      ask(`maint:${d.id}`, { title: `Let agents on ${r.id} act as maintainer of ${d.id}?`, text: "They can add, change, remove and link project memories at once, and approve or reject other people's requests. What they write reaches other members' agents. They never decide a request from your own sessions.", yes: "Turn it on", onYes: () => { D().agent[key] = true; saved(`Agent may act as maintainer: on for ${esc(d.id)}.`); } }); return; }
+    case "pg": if (S.rm) S.rm.ask = null; S.pg[d.pg] = (S.pg[d.pg] || 0) + +d.dir; { const k = focusKey(t); if (DLG) redraw(); else render(); refocus(k, DLG?.root); if (!document.activeElement || document.activeElement === document.body) $(`[data-pg="${d.pg}"]:not([disabled])`)?.focus(); } return;
+    case "dlg-close": WIN = false; closeDialog(); return;
+    case "toast-x": t.closest(".toast")?.remove(); return;
+    default: return;
+  }
+  const key = t && document.contains(t) ? focusKey(t) : null;
+  render(); refocus(key);
+}
+
+// ---------- events ----------
+document.addEventListener("click", (e) => {
+  if (e.target.dataset?.scrim && DLG) { WIN = false; closeDialog(); return; }
+  const t = e.target.closest("button"); if (!t || t.disabled) return;
+  hideTips();
+  const d = t.dataset, bar = t.parentElement?.id;
+  if (bar === "d-theme") { setTheme(d.v); render(); return; }
+  if (bar === "d-width") { width(d.v); return; }
+  if (bar === "d-state") { setState(d.v); if ($("#stage iframe")) width("narrow", { open: WIN, sel: S.sel, tab: stateTab() }); return; }
+  if (bar === "d-win") {
+    WIN = d.v === "open" && D().reporters.length > 0;
+    if ($("#stage iframe")) width("narrow", { open: WIN, sel: S.sel, tab: stateTab() });
+    else if (WIN) openMemories(S.sel, stateTab()); else { closeDialog(false); render(); }
+    return;
+  }
+  if (d.sort) { const [key, col] = d.sort.split(":"); sortBy(key, col, true); $(`[data-sort="${d.sort}"]`)?.focus(); return; }
+  if (d.act) act(d.act, t, d);
+});
+addEventListener("resize", () => { sizeTables($("#page")); if (DLG) sizeTables(DLG.root); hideTips(); });
+document.addEventListener("input", (e) => { if (e.target.dataset.rulename !== undefined) S.ruleName = e.target.value; });
+document.addEventListener("change", (e) => {
+  const el = e.target, d = el.dataset;
+  if (d.size) { S.size[d.size] = +el.value; S.pg[d.size] = 0; if (DLG) redraw(); else render(); $(`#size-${CSS.escape(d.size)}`)?.focus(); say(`Showing ${el.value} rows per page.`); return; }
+  if (d.sortsel) { sortBy(d.sortsel, el.value, false); $(`#sort-${d.sortsel}`)?.focus(); return; }
+  if (d.ruledir !== undefined) { S.ruleDir = el.value; return; }
+  if (d.folder) { const f = D().folders.find((x) => x.id === d.folder); f.project = el.value; f.state = !el.value ? "noproject" : f.state === "noproject" ? "first" : f.state; note2(el.value ? `The folder maps to ${el.value} from its next sync.` : "The folder has no project, so it does not sync."); redraw(); $(`#fp-${d.folder}`)?.focus(); }
+});
+// A popover waits a moment before closing, so the pointer can cross the gap from the word into it.
+let popTimer = 0, popQuiet = false;
+document.addEventListener("mouseover", (e) => { const w = e.target.closest?.(".tip"); if (!w) return; clearTimeout(popTimer); if (!w.contains(e.relatedTarget)) showTip(w); });
+document.addEventListener("mouseout", (e) => { const w = e.target.closest?.(".tip"); if (!w || w.contains(e.relatedTarget) || w.contains(document.activeElement)) return; if (w.classList.contains("mm-pop")) popTimer = setTimeout(hideTips, 200); else hideTips(); });
+document.addEventListener("focusin", (e) => { const w = e.target.closest?.(".tip"); if (w && !popQuiet) showTip(w); else if (!w) hideTips(); });
+addEventListener("scroll", hideTips, true);
+document.addEventListener("keydown", (e) => {
+  const el = e.target;
+  if (e.key === "Escape" && $(".tipbox[data-on]")) {
+    const word = $(".tipbox[data-on]").closest(".mm-pop")?.querySelector(".mm-word");
+    hideTips(); popQuiet = true; word?.focus(); popQuiet = false; e.stopPropagation(); return;
+  }
+  if (e.key === "Enter" && el.id === "rule-p") { e.preventDefault(); act("rule-add", el, {}); return; }
+  // Arrow keys move between the modal's tabs, as a tab list does.
+  if (S.rm && el.closest?.('[role="tablist"]') && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    const t = tabsFor(rep(S.sel)), k = (t.findIndex(([v]) => v === S.rm.tab) + (e.key === "ArrowLeft" ? -1 : 1) + t.length) % t.length;
+    act("rm-tab", el, { v: t[k][0] }); return;
+  }
+  // Esc closes the question first, then the modal.
+  if (e.key === "Escape") { if (S.rm?.ask) { answer(false); return; } if (DLG) { WIN = false; closeDialog(); return; } $(".adminv > .toast")?.remove(); }
+  if (e.key === "Tab" && DLG) {
+    const f = $$('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, a[href], [tabindex="0"]', DLG.root).filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+
+// ---------- width: the 400 px view is the same page in a 400 px frame, because a window cannot be resized here ----------
+const source = "<!doctype html>" + document.documentElement.outerHTML;
+// What the frame carries across: the window, its machine and its tab.
+function demoView() { return { open: !!S.rm, sel: S.sel, tab: S.rm?.tab || "set" }; }
+function width(v, want) {
+  const stage = $("#stage"), old = stage.querySelector("iframe"), app = stage.querySelector(":scope > .podium");
+  const view = want || (old ? old.contentWindow.demoView?.() : null) || demoView();
+  WIN = view.open; if (rep(view.sel)) S.sel = view.sel;
+  closeDialog(false); old?.remove(); app.style.display = v === "narrow" ? "none" : "";
+  if (v === "narrow") {
+    const f = document.createElement("iframe"); f.title = "My reporters at 400 px";
+    const boot = JSON.stringify({ state: S.state, sel: S.sel, open: view.open, tab: view.tab, theme: themeMode, themeName: document.documentElement.dataset.themeName });
+    f.srcdoc = source.replace("/*BOOT" + "*/null", boot.replace(/</g, "\\u003c"));
+    stage.append(f);
+  }
+  render();
+  if (v === "full") { sizeTables($("#page")); if (view.open) openMemories(S.sel, view.tab); }
+}
+const BOOT = /*BOOT*/null;
+if (BOOT) {
+  document.documentElement.classList.add("embedded"); setThemeName(BOOT.themeName); setTheme(BOOT.theme);
+  setState(BOOT.state); if (rep(BOOT.sel)) S.sel = BOOT.sel;
+}
+render();
+if (BOOT?.open) openMemories(S.sel, BOOT.tab);
+</script>
+</body>
+</html>

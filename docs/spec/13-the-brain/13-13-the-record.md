@@ -34,9 +34,12 @@ A prompt is still a prompt: where an Admin can read a person's prompts today, th
 
 ## 13.13 Access changes
 
-**Every change that gives or takes access to a project is logged and told to its maintainers:** a person added to or removed from a
-group, a project assigned to or removed from a group, and a maintainer appointed or removed, whoever makes it. With no maintainer
-the members and the other Admins are told.
+**Every change that gives or takes access to a project is logged and told to its maintainers and to the person whose access
+changed:** a person added to or removed from a group, a project assigned to or removed from a group, and a maintainer appointed
+or removed, whoever makes it. With no maintainer the members and the other Admins are told in the maintainers' place. A person
+who is also a maintainer is told once. A change that alters who the maintainers are is told to those from before it and those
+from after it. A person who loses one way into a project and keeps another is told that they left it and still have access
+([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
 
 **An Admin who gains access, reads and gives it up within 24 hours raises a second alert,** shown to the maintainers and the other
 Admins, which that Admin cannot dismiss:
@@ -44,7 +47,8 @@ Admins, which that Admin cannot dismiss:
 > Dana, an Admin, added themselves to the Platform group, read 4 memories in podium, and left 11 minutes later. This sequence
 > avoids the normal read notice.
 
-The 24 hours is not a setting. Every way in is covered, a newly created person included. A change made outside the 24 hours still raises its own notice.
+Nobody dismisses it. It shows for 30 days and then leaves the page, and its permanent record line stays. Neither the 24 hours
+nor the 30 days is a setting. Every way in is covered, a newly created person included. A change made outside the 24 hours still raises its own notice.
 
 ## 13.13 Sessions shown project memory
 

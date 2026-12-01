@@ -12,6 +12,8 @@ order: 82
 
 *Amends 79 (ownership, sharing, approval, the Admin, and putting memories into a session), 80 (what is mirrored) and 81 (one index). Builds on 63 (the Admin read registry), 69 (owed notices) and 77 (binding by id). Relies on the certificate-only reporter of #683 and #684.*
 
+*Amended by [83](83-the-brains-console-as-settled-with-the-mockups.md) (#1388): an access change is also told to the person it is about, the join, read and leave alert shows for 30 days, and the version window starts at 1.8. The text below is what was decided on 2026-11-29.*
+
 ## Context
 
 Decision 79 gave every shared memory one owner. Only that person could change it, an agent's change waited for them, and a person who left froze what they had shared. What a team learns about a project should belong to the project and be looked after by the people responsible for it.
@@ -102,5 +104,5 @@ A review of spec section 13 and the code on 2026-11-29 also found ways around th
 <!-- nav:start -->
 ---
 
-Previous: [81. Memory search is an in-process index behind an interface, fed from Storage and checked against it](81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md) · Up: [Decisions](README.md)
+Previous: [81. Memory search is an in-process index behind an interface, fed from Storage and checked against it](81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md) · Up: [Decisions](README.md) · Next: [83. The brain's console, as settled with the mockups](83-the-brains-console-as-settled-with-the-mockups.md)
 <!-- nav:end -->

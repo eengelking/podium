@@ -25,7 +25,7 @@ column names are the adapters' business.
 | `resources` | At most 10 attached references, each an `id`, a `name` (120, unique within the memory), a one-line `description` (300) and `content` (8,000). Routes and merges use the id, so a rename is a change to one resource and not a delete and an add. They are read one at a time ([13.4](13-04-search-and-weight.md)). Part of a version's content. |
 | `checked_at`, `checked_by` | When someone last confirmed the memory is still true, and who. Set by the owner, or the owner's agent after it checked. It is not part of a version's content, and a change to the body does not set it. |
 | `pinned` | Set by the owner of a personal memory, or a maintainer. Pinned memories load first, and a folder set to sync "pinned only" holds just the person's. |
-| `body` | The text, at most 8,000 characters, stripped of control characters on intake. Never interpreted: it is not HTML, a path or a command, and the console renders it as text nodes through the Markdown component. |
+| `body` | The text, at most 10,000 characters, stripped of control characters on intake. Never interpreted: it is not HTML, a path or a command, and the console renders it as text nodes through the Markdown component. |
 | `tags` | At most 10, each 1 to 40 characters of `a-z`, `0-9` and `-`. Free-form, lowercased on intake. Tags are the memory's categories, a first-class field that a search can require ([13.4](13-04-search-and-weight.md)). `type` and `project` are fields, not tags. |
 | `state` | `active`, `flagged`, `trashed` or `deleted` ([13.2 States](#132-states)). |
 | `version` | The id of the current version ([13.2 Versions](#132-versions)). |
