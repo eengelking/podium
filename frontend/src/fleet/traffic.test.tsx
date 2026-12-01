@@ -1,3 +1,4 @@
+import type { RequestReadRecord } from "./respondApi";
 // Traffic (#417, mockup/podium-traffic.html): the top bar link, the map, the conversation with Pause link and Remove
 // link, the Table and the Show range, and what a signed-out browser gets, against a fake server that keeps what it is told.
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
@@ -145,7 +146,7 @@ const flush = () =>
     for (let i = 0; i < 12; i++) await Promise.resolve();
   });
 
-function page(opts: { traffic?: ReturnType<typeof fakeTraffic>; me?: RespondMe; peersFlag?: boolean; on?: boolean; more?: ReturnType<typeof makeSession>[]; rights?: PeersRead["rights"] } = {}) {
+function page(opts: { traffic?: ReturnType<typeof fakeTraffic>; me?: RespondMe; peersFlag?: boolean; on?: boolean; more?: ReturnType<typeof makeSession>[]; rights?: PeersRead["rights"]; requestReads?: RequestReadRecord[] } = {}) {
   const traffic = opts.traffic ?? fakeTraffic();
   const sessions = [
     makeSession({ id: "s-dev", name: "claude-dashboard", status: "running", lastSeenAt: T0, owner: "Ed", ownerId: 1, machine: { name: "ed-mbp", id: "m1", os: "macOS 26.1" } }),
@@ -153,7 +154,7 @@ function page(opts: { traffic?: ReturnType<typeof fakeTraffic>; me?: RespondMe; 
     ...(opts.more ?? []),
   ];
   const state = stateFrom({ sessions, features: { "activity-feed": true, "peer-messaging": opts.peersFlag ?? true } });
-  const view = render(<FleetView traffic={opts.on ?? true} state={state} respondApi={respondApi(opts.me ?? ED)} peersApi={peersApi(opts.rights)} trafficApi={traffic.api} />);
+  const view = render(<FleetView traffic={opts.on ?? true} state={state} respondApi={{ ...respondApi(opts.me ?? ED), requestReads: async () => ({ ok: true, serverTime: T0, records: opts.requestReads ?? [] }), requestReadsSeen: async () => ({ ok: true, seen: 1 }) }} peersApi={peersApi(opts.rights)} trafficApi={traffic.api} />);
   return { traffic, ...view };
 }
 
@@ -807,5 +808,19 @@ describe("the empty, off and error cases", () => {
     expect(screen.getAllByText(PAGE_INFO.traffic.description)).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1, name: "Traffic" })).toHaveClass("vh");
     expect(document.querySelector(".apage .page-h")).toBeNull();
+  });
+});
+
+describe("an Admin's read of a held message on its conversation (#1389)", () => {
+  const held = (live: boolean, id: string): RequestReadRecord => ({ id, requestId: "m1", admin: "Root", startedAt: T0, lastSeenAt: T0, live, until: T0 + 30_000, unseen: false, what: "message", from: "claude-dashboard", to: "Tester", level: null, sessions: ["s-dev", "s-tester"], doing: "reading a held message in your Podium conversation between claude-dashboard and Tester", did: "read a held message in your Podium conversation between claude-dashboard and Tester" });
+
+  it("shows the red notice while it is live and the line of an earlier one, on that conversation only", async () => {
+    page({ requestReads: [held(true, "rq-2"), held(false, "rq-1")] });
+    await flush();
+    fireEvent.click(line(/claude-dashboard and Tester/));
+    await flush();
+    const conversation = screen.getByRole("region", { name: /claude-dashboard.*Tester/ });
+    expect(within(conversation).getByTestId("request-read-notice")).toHaveTextContent("Root (an Admin) is reading a held message");
+    expect(within(conversation).getByTestId("request-read-record")).toHaveTextContent("Root (an Admin) read a held message");
   });
 });

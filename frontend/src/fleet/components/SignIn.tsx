@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useRespond, type SignInResult } from "../useRespond";
+import { AdminReadingTag, useRequestReads } from "../requestReads";
 import { Modal } from "./Modal";
 
 // Signing in to respond (#206, mockup/podium-respond.html section 6): a name and a token, the same pair as the
@@ -155,6 +156,8 @@ function SignInDialog(props: { onClose: () => void; onSignedIn: () => void }) {
 export interface MyReportersLink {
   count: number | null;
   current: boolean;
+  /** Orchestrator messaging is off, so the link shows only while an Admin's read is live or not yet seen (#1389). */
+  off?: boolean;
 }
 
 /**
@@ -163,6 +166,10 @@ export interface MyReportersLink {
  */
 export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReportersLink; myUsage?: { current: boolean } }) {
   const ctx = useRespond();
+  // An Admin's read of the words of the person's requests (#1389): tagged while live, counted while not seen.
+  const reads = useRequestReads()?.records ?? [];
+  const reading = reads.some((r) => r.live);
+  const unseen = reading ? 0 : reads.filter((r) => r.unseen).length;
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const who = useRef<HTMLSpanElement>(null);
@@ -186,7 +193,7 @@ export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReporte
     <>
       <span className="tb-sep" aria-hidden="true" />
       {ctx.me.signedIn ? (
-        <span className="tb-me">
+        <span className={`tb-me${reading ? " ar-wrap" : ""}`}>
           <span className="tb-who" ref={who} tabIndex={-1}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
               <circle cx="8" cy="5.5" r="2.7" />
@@ -200,10 +207,14 @@ export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReporte
               My usage
             </a>
           )}
-          {myReporters && !myReporters.current && (
-            <a className="btn" href="#/me/reporters">
+          {myReporters && !myReporters.current && (!myReporters.off || reading || unseen > 0) && (
+            <a className={`btn${reading ? " ar-marked" : ""}`} href="#/me/reporters">
               {/* The count only while something waits: plain "My reporters" at 0 and before the first read (#415). */}
-              My reporters{myReporters.count ? ` · ${myReporters.count} waiting` : ""}
+              <span>
+                My reporters{!myReporters.off && myReporters.count ? ` · ${myReporters.count} waiting` : ""}
+                {unseen > 0 ? ` · ${unseen} Admin ${unseen === 1 ? "read" : "reads"}` : ""}
+              </span>
+              {reading && <AdminReadingTag />}
             </a>
           )}
           <button type="button" className="btn" onClick={() => void ctx.signOut()}>

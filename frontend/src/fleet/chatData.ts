@@ -40,6 +40,8 @@ export interface AdminRead {
   startedAt: number;
   lastSeenAt: number;
   kind?: AdminReadKind;
+  /** The record's own sentence, for a read the words below do not cover (an Admin reading a held message, #1389). */
+  line?: string;
 }
 
 /** A channel as the overview lists it. `can` says what the viewer may do to it; the page offers nothing else. */

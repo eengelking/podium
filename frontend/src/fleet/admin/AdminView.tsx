@@ -178,19 +178,33 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     };
   }, [api, openFromRespond]);
 
+  // Whether the words of someone's request are on screen (#1389): a lock drops them, and the lock screen says the read ended.
+  const wordsOpen = useRef(false);
+  const onWords = useCallback((open: boolean) => {
+    wordsOpen.current = open;
+  }, []);
+  const wordsDropped = useRef(false);
   // Back to the lock screen: forget any token still on screen.
   const lockedOut = useCallback((why = "Admin locked after 10 minutes without activity. Sign in with your name and token to continue.") => {
     setCreated(null);
-    setNotice(why);
+    setNotice(wordsDropped.current ? `${why} The words you were reading were cleared, and the read has ended.` : why);
+    wordsDropped.current = false;
     setStatus("locked");
   }, []);
   // The idle lock: an Administrator still signed in to respond is let back in; anyone else gets the sign-in.
   const onLocked = useCallback(() => {
+    // Noted before the page is taken down, which forgets it.
+    if (wordsOpen.current) wordsDropped.current = true;
     setCreated(null);
     setStatus("checking");
-    void openFromRespond().then((ok) => (ok ? setStatus("open") : lockedOut()));
+    void openFromRespond().then((ok) => {
+      if (!ok) return lockedOut();
+      wordsDropped.current = false;
+      setStatus("open");
+    });
   }, [lockedOut, openFromRespond]);
   const lockNow = () => {
+    wordsDropped.current = wordsOpen.current;
     void api("POST", "/lock").catch(() => undefined);
     lockedOut("Admin is locked.");
   };
@@ -279,7 +293,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
                   {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} />}
                   {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} />}
-                  {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} fleetOptions={fleetOptions} />}
+                  {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} onWords={onWords} fleetOptions={fleetOptions} />}
                   {tab === "reporting" && <ReportingTab api={api} onLocked={onLocked} />}
                   {tab === "settings" && <SettingsTab api={api} onLocked={onLocked} />}
                   {tab === "certs" && <CertificatesTab api={api} onLocked={onLocked} />}

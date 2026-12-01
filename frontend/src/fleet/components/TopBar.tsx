@@ -20,7 +20,7 @@ export function TopBar(props: {
   onCollapse?: () => void;
   wall?: ReactNode;
   onFleet?: () => void;
-  /** The My reporters link (#415), while orchestrator messaging is on and a person is signed in; left off on its own page. */
+  /** The My reporters link (#415), while a person is signed in; with messaging off it shows only for an Admin's read (#1389). Left off on its own page. */
   myReporters?: MyReportersLink;
   /** The Chat link (#1034, it replaces Traffic's #417), while orchestrator messaging is on; `current` on the Chat page, where the link is left off. */
   chat?: { current: boolean };

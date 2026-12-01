@@ -18,6 +18,7 @@ import { Blank } from "./components/Blank";
 import { reporterKind } from "./reporterUpdate";
 import { harnessesOnMachine, harnessesToShow, turnOnTexts } from "./pluginOptions";
 import { Tip } from "./components/Tip";
+import { AdminReadingTag, RequestReadNotes, useRequestReads } from "./requestReads";
 
 /** The part of a session this page reads: its harness and the machine it runs on. */
 type SessionHarness = { harness?: string | null; machine?: { id: string } | null };
@@ -68,6 +69,8 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
 export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness> }) {
   const { me, peers } = props;
+  // An Admin's reads of these requests' words (#1389), above everything else, with messaging on or off.
+  const reads = useRequestReads()?.records ?? [];
   let body: React.ReactNode;
   if (!props.peersOn || me?.enabled === false) {
     body = <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>;
@@ -106,6 +109,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
             </div>
           )}
           <h1 className="vh">My reporters</h1>
+          <RequestReadNotes records={reads} />
           {body}
         </div>
       </div>
@@ -119,6 +123,8 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
   const [err, setErr] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // The requests an Admin is reading now (#1389), tagged on their boxes.
+  const read = new Set((useRequestReads()?.records ?? []).filter((r) => r.live).map((r) => r.requestId));
   const [back, setBack] = useState<{ a: string; b: string; control: string } | null>(null);
   const [layout, setLayout] = useRightsLayout();
   const [boardOf, setBoardOf] = useState<string | null>(null);
@@ -218,7 +224,7 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
           <Panel>
             <div className="pm-reqs">
               {data.requests.map((r) => (
-                <Request key={r.id} r={r} model={model} now={now} busy={busy === r.id} onAnswer={(how) => void answer(r, how)} />
+                <Request key={r.id} r={r} model={model} now={now} busy={busy === r.id} adminReading={read.has(r.id)} onAnswer={(how) => void answer(r, how)} />
               ))}
             </div>
           </Panel>
@@ -418,7 +424,7 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
 }
 
 /** One open request as a consent box: who asked, what changes, and a button per answer. */
-function Request({ r, model, now, busy, onAnswer }: { r: PeerRequestView; model: RightsModel; now: number; busy: boolean; onAnswer: (how: "allow" | "decline" | "deliver") => void }) {
+function Request({ r, model, now, busy, adminReading, onAnswer }: { r: PeerRequestView; model: RightsModel; now: number; busy: boolean; adminReading: boolean; onAnswer: (how: "allow" | "decline" | "deliver") => void }) {
   const when = ago(now, r.at);
   let lead: React.ReactNode;
   let hint: React.ReactNode;
@@ -472,12 +478,23 @@ function Request({ r, model, now, busy, onAnswer }: { r: PeerRequestView; model:
     yes = { how: "allow", label: "Accept change" };
   }
   const quote = r.kind === "message" ? r.text : r.kind === "access" ? r.reason : null;
+  let label = "A change an Admin proposes";
+  if (r.kind === "message") label = r.fromPerson ? "A person's message waiting for approval" : "A message waiting for approval";
+  else if (r.kind === "access") label = "A request for access";
   return (
-    <div className="confirm" role="group" aria-label={r.kind === "message" ? (r.fromPerson ? "A person's message waiting for approval" : "A message waiting for approval") : r.kind === "access" ? "A request for access" : "A change an Admin proposes"}>
+    <div className="confirm" role="group" aria-label={label}>
       <div className="q">
-        <span>{lead}</span>
+        <span>
+          {lead}
+          {adminReading && (
+            <>
+              {" "}
+              <AdminReadingTag />
+            </>
+          )}
+        </span>
         <span className="hint">{hint}</span>
-        {quote && <QuotedText text={quote} />}
+        {quote && <QuotedText text={quote} label={`${label}: its words`} />}
       </div>
       <button type="button" className="btn sm" disabled={busy} onClick={() => onAnswer("decline")}>
         Decline

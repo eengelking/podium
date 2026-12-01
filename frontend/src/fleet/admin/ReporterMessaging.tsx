@@ -3,7 +3,9 @@
 // in a session, and only Pause all links applies at once. It draws the owner's reporters with the same Grid | Board as My
 // reporters. Nothing of it shows while the peer-messaging flag is off.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AdminError, type AdminApi } from "./adminApi";
+import { AdminError, query, type AdminApi, type Paged } from "./adminApi";
+import { PlainNote, ReporterRequests, switchedOffWords, type AdminRequestRow, type SwitchedOff } from "./ReporterRequests";
+import { Panel, Section } from "./Page";
 import { failText, useList } from "./useList";
 import { LayoutSwitch, PausedTag, RightsBoard, RightsGrid, SystemTag, useRightsLayout } from "../components/PeerRights";
 import { LEVEL_LABEL, LEVELS, pairKey, rightsModel, type PeerLevel, type PeerReporter, type PeerRequestView, type PeerRight } from "../peers";
@@ -37,12 +39,18 @@ interface AdminPeers {
   proposals: Pick<PeerRequestView, "kind" | "level" | "fromKey" | "toKey">[];
   /** The owner's Trust my own reporters. */
   trust: boolean;
+  /** One page of the open requests, newest first, without their words (#1389). */
+  requests: Paged<AdminRequestRow>;
+  /** The reporter is the signed-in Administrator's own. */
+  own: boolean;
+  /** The name an Admin's read would be told under. */
+  viewer: string;
 }
 
 /** Whether a reporter can take part at all, as the server decides it: a person's token, and not the admin secret. */
 export const eligible = (r: Pick<PeerRef, "adminSecret" | "owner">): boolean => !r.adminSecret && r.owner !== null && r.owner.toLowerCase() !== ADMIN.toLowerCase();
 
-const loadAdminPeers = (api: AdminApi, key: string): Promise<AdminPeers> => api<AdminPeers>("GET", `/reporters/${encodeURIComponent(key)}/peers`);
+const loadAdminPeers = (api: AdminApi, key: string, page: number, pageSize: number): Promise<AdminPeers> => api<AdminPeers>("GET", `/reporters/${encodeURIComponent(key)}/peers${query({ page, pageSize })}`);
 
 /** Asks again while the page is visible, as the rest of the reporter's detail does. */
 function useEvery(ms: number, run: () => void, enabled: boolean) {
@@ -142,7 +150,7 @@ export interface ReporterMessaging {
 const NONE: ReporterMessaging = { pause: null, rows: [], section: null };
 
 /** Everything the reporter's detail shows of messaging. With the flag off, nothing. */
-export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocked: () => void, every = 10_000, harnesses: readonly SetupHarness[] = ["claude-code", "opencode"]): ReporterMessaging {
+export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocked: () => void, every = 10_000, harnesses: readonly SetupHarness[] = ["claude-code", "opencode"], reads: { now?: number; onWords?: (open: boolean) => void } = {}): ReporterMessaging {
   const settings = useList<{ features?: { id: string; on: boolean }[] }>(api, "/settings", onLocked);
   const on = settings.data?.features?.some((f) => f.id === PEER_FLAG && f.on) ?? false;
   const [data, setData] = useState<AdminPeers | null>(null);
@@ -153,6 +161,9 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
   // A proposal sent and not yet in a read, so its select keeps the new level meanwhile.
   const [sent, setSent] = useState<Record<string, PeerLevel>>({});
   const [layout, setLayout] = useRightsLayout();
+  const [paged, setPaged] = useState({ page: 1, pageSize: 50 });
+  // Set when a read or its ping said messaging is off (#1389): messaging leaves the page and a plain note says what happened to the read.
+  const [switched, setSwitched] = useState<{ why: SwitchedOff; owner: string } | null>(null);
   const [boardOf, setBoardOf] = useState<string | null>(reporterKey);
   const lock = useRef(onLocked);
   lock.current = onLocked;
@@ -164,7 +175,7 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
     async (at: number | null) => {
       if (at === null) return;
       try {
-        const d = await loadAdminPeers(api, reporterKey);
+        const d = await loadAdminPeers(api, reporterKey, paged.page, paged.pageSize);
         if (!gate.land(at)) return;
         setData(d);
         setLoadErr(null);
@@ -174,7 +185,7 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
         else setLoadErr(failText(e));
       }
     },
-    [api, reporterKey, gate],
+    [api, reporterKey, gate, paged],
   );
   const reload = useCallback(() => read(gate.fresh()), [read, gate]);
   useEffect(() => {
@@ -182,7 +193,22 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
   }, [on, reload]);
   const tick = useCallback(() => void read(gate.poll()), [read, gate]);
   useEvery(every, tick, on);
+  // Requests answered since the page was asked for can leave it past the end.
+  const requests = data?.requests;
+  useEffect(() => {
+    if (requests && requests.total > 0 && requests.rows.length === 0 && requests.page > 1) setPaged((p) => ({ ...p, page: Math.ceil(requests.total / requests.pageSize) }));
+  }, [requests]);
 
+  if (switched) {
+    const section = (
+      <Section id="ar-req-h" title={`Requests waiting for ${data?.own ? "you" : switched.owner}`}>
+        <Panel>
+          <PlainNote>{switchedOffWords(switched.why, switched.owner)}</PlainNote>
+        </Panel>
+      </Section>
+    );
+    return { pause: null, rows: [], section };
+  }
   if (!on) return NONE;
   if (!data) {
     const body = loadErr ? (
@@ -192,7 +218,17 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
     ) : (
       <div className="hint">Loading…</div>
     );
-    return { pause: null, rows: [], section: <MessagingShell help={null}>{body}</MessagingShell> };
+    // The same shape as once loaded, a place for the requests and then Messaging, so React keeps the section's node when the read lands.
+    return {
+      pause: null,
+      rows: [],
+      section: (
+        <>
+          {null}
+          <MessagingShell help={null}>{body}</MessagingShell>
+        </>
+      ),
+    };
   }
 
   const ref = data.reporter;
@@ -262,7 +298,7 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
   ];
 
   const view = { model, waitingFor: owner, shown, onSet: (a: string, b: string, l: PeerLevel) => void propose(a, b, l), showLive: false, disabledLevels: below };
-  const section = (
+  const messagingSection = (
     <MessagingShell help={eligible(ref) ? `What ${owner}'s reporters may do with each other. Only one person's own reporters can be linked.` : null} switcher={why ? null : <LayoutSwitch layout={layout} onLayout={setLayout} />}>
       {err && (
         <div className="errbox" role="alert">
@@ -300,6 +336,32 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
         </div>
       )}
     </MessagingShell>
+  );
+  const section = (
+    <>
+      {eligible(ref) && (
+        <ReporterRequests
+          api={api}
+          reporterKey={reporterKey}
+          owner={owner}
+          own={data.own}
+          viewer={data.viewer}
+          requests={data.requests}
+          now={reads.now ?? Date.now()}
+          onPage={(page) => setPaged((p) => ({ ...p, page }))}
+          onSize={(pageSize) => setPaged({ page: 1, pageSize })}
+          onReload={() => void reload()}
+          onLocked={onLocked}
+          onSwitchedOff={(why) => {
+            setSwitched({ why, owner });
+            // The page read the flag when it was opened; this reads it again.
+            settings.reload();
+          }}
+          onWords={reads.onWords}
+        />
+      )}
+      {messagingSection}
+    </>
   );
   return { pause, rows, section };
 }

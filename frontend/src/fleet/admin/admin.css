@@ -414,3 +414,21 @@
 .adminv .rowbtn .srvnote { color: var(--ink2); }
 .adminv .ptab tr.mtool { background: var(--raised); }
 .adminv .ptab tr.mtool td:first-child { padding-left: 28px; }
+
+/* An Admin's read of the words of a request (#1389, mockup/podium-admin-request-read.html). Placement only: the notices, rows, quote and dialog parts are the app's. */
+.adminv .callout.ar-ask { margin: 0; }
+.podium.podium-modal.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; overflow-wrap: anywhere; }
+.adminv .ar-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+.adminv .ar-box { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
+.adminv .ar-gap { margin-top: 10px; }
+.adminv .srow.ar-req { flex-wrap: wrap; gap: 8px 24px; }
+.adminv .ar-req .setname { flex: 1 1 280px; overflow-wrap: anywhere; }
+.adminv .ar-words { flex: 1 1 100%; min-width: 0; display: grid; gap: 4px; }
+.adminv .pm-quote.ar-scroll, .adminv .pm-reqs .pm-quote { max-height: min(40vh, 280px); overflow: auto; }
+.adminv .pm-reqs .confirm > .q { overflow-wrap: anywhere; }
+.adminv .ar-scroll:focus-visible, .adminv .pm-reqs .pm-quote:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+.podium .adminv .read-notes.above { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.podium .adminv .read-notes.above .ch-nav.ro { flex-wrap: wrap; margin: 0; }
+.adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.adminv .read-notes .ch-nav > .btn, .adminv .read-notes .ch-nav > .x { flex: none; margin-left: auto; }
+.adminv .ar-more { justify-self: start; }

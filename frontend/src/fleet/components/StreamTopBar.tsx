@@ -4,6 +4,7 @@ import { useFleet, type UseFleetOptions } from "../useFleet";
 import { useMyPeers } from "../useMyPeers";
 import { peersApi as livePeersApi, type PeersApi, type RespondApi } from "../respondApi";
 import { ADMIN } from "../people";
+import { RequestReadsProvider } from "../requestReads";
 import { reportersLive } from "../store";
 import { TopBar } from "./TopBar";
 
@@ -18,7 +19,9 @@ export function StreamTopBar({ page, base, fleetOptions, respondApi, peersApi, o
   const flagsOn = fleet.features.respond === true && fleet.features["activity-feed"] !== false;
   return (
     <RespondProvider flagsOn={flagsOn} diffOn={fleet.features["file-diff"] === true} historyOn={fleet.features["activity-history"] === true} recordingOn={fleet.features["session-recording"] === true} peersOn={fleet.features["peer-messaging"] === true} myUsageOn={fleet.features["my-usage"] === true} api={respondApi}>
-      <Bar page={page} fleet={fleet} peersApi={peersApi} onSignInChange={onSignInChange} />
+      <RequestReadsProvider rev={fleet.readsRev}>
+        <Bar page={page} fleet={fleet} peersApi={peersApi} onSignInChange={onSignInChange} />
+      </RequestReadsProvider>
     </RespondProvider>
   );
 }
@@ -38,7 +41,7 @@ function Bar({ page, fleet, peersApi = livePeersApi, onSignInChange }: { page: s
       page={page}
       phase={fleet.phase}
       reporters={reportersLive(fleet.sessions, fleet.leaving)}
-      myReporters={peersOn && me !== null ? { count: peers.data ? peers.data.requests.length : null, current: false } : undefined}
+      myReporters={me !== null ? { count: peers.data ? peers.data.requests.length : null, current: false, off: !peersOn } : undefined}
       chat={peersOn ? { current: false } : undefined}
     />
   );

@@ -128,6 +128,8 @@ export function Version({ r }: { r: Pick<ReporterRow, "version" | "compat" | "re
 }
 
 export function ReportersTab(props: {
+  /** Whether the words of someone's request are on screen (#1389). */
+  onWords?: (open: boolean) => void;
   api: AdminApi;
   paging: ReporterPaging;
   onPaging: (p: Partial<ReporterPaging>) => void;
@@ -164,7 +166,7 @@ export function ReportersTab(props: {
     return () => clearTimeout(t);
   }, [search, paging.q, onPaging]);
 
-  if (open !== null) return <Detail api={api} id={open} onBack={() => (setOpen(null), list.reload())} onLocked={props.onLocked} fleetOptions={props.fleetOptions} />;
+  if (open !== null) return <Detail api={api} id={open} onBack={() => (setOpen(null), list.reload())} onLocked={props.onLocked} onWords={props.onWords} fleetOptions={props.fleetOptions} />;
 
   const data = list.data;
   const filterOf = () => ({ ...(paging.q ? { q: paging.q } : {}), ...(paging.state ? { state: paging.state } : {}), ...(paging.admin ? { admin: true } : {}) });
@@ -506,7 +508,7 @@ function FixSteps({ source, known }: { source: string | null; known: readonly Se
   );
 }
 
-function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked: () => void; fleetOptions?: UseFleetOptions }) {
+function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked: () => void; onWords?: (open: boolean) => void; fleetOptions?: UseFleetOptions }) {
   const { api, id } = props;
   const path = `/reporters/${encodeURIComponent(id)}`;
   const [page, setPage] = useState(1);
@@ -517,7 +519,7 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
   // The sessions the console holds on this reporter's machine say which harness it runs (#857); the stream is the one the Spend tab opens the same way.
   const fleet = useFleet(props.fleetOptions);
   const known = harnessesOnMachine(Object.values(fleet.sessions), id);
-  const messaging = useReporterMessaging(api, id, props.onLocked, REFRESH_MS, harnessesToShow(known));
+  const messaging = useReporterMessaging(api, id, props.onLocked, REFRESH_MS, harnessesToShow(known), { now: one.data?.serverTime, onWords: props.onWords });
   const [confirm, setConfirm] = useState(false);
   const [ignoring, setIgnoring] = useState(false);
   const [ignoreKind, setIgnoreKind] = useState<IgnoreRule["kind"]>("key");

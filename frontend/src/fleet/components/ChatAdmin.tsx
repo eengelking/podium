@@ -141,7 +141,7 @@ export function RecordLine({ r }: { r: AdminRead }) {
   return (
     <li className="ch-rec" data-testid="chat-record" title={onDay(r.startedAt)}>
       <ChEye />
-      <span>{recordLine(r)}</span>
+      <span>{r.line ?? recordLine(r)}</span>
     </li>
   );
 }

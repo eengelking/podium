@@ -64,6 +64,7 @@ import { familyName } from "../logic";
 import { hm } from "../trafficData";
 import { ChatIntro } from "./ChatIntro";
 import { channelTag, dmTag } from "../chatData";
+import { RequestReadingNotices, requestRecordLine, useConversationReads, useSeenLines } from "../requestReads";
 
 /** The messages and the Admin's records in time order: a record comes after every message sent before it. Earlier pages not loaded hide the records older than the oldest message shown. */
 function recordsAmong(
@@ -726,9 +727,15 @@ export function ChatThread(p: ThreadProps) {
         ? (t.messages[t.messages.length - unreadNow]?.id ?? null)
         : null;
   }
+  // An Admin's reads of a held message of this Direct Message (#1389): only the person's own are ever here.
+  const requestReads = useConversationReads(p.sel.kind === "dm" ? p.sel.a : null, p.sel.kind === "dm" ? p.sel.b : null);
+  const requestReaders = requestReads.filter((r) => r.live).map((r) => ({ admin: r.admin, since: r.startedAt, until: r.until }));
+  const done = requestReads.filter((r) => !r.live);
+  // A line drawn among the messages is seen; one older than the oldest message loaded is not drawn yet.
+  useSeenLines(t.loaded && !p.concluded ? done.filter((r) => t.older === null || r.startedAt >= (t.messages[0]?.at ?? 0)) : [], section);
   // The live region: a message that arrives while the thread is open is announced. The first read, the earlier pages a person asks for, a
   // message they sent and a record line are not, so the list says "off" for the commit that draws them and "polite" again right after.
-  const sig = `${threadKey}|${t.loaded}|${t.messages.length}|${oldest}|${newest}|${t.reads.length}`;
+  const sig = `${threadKey}|${t.loaded}|${t.messages.length}|${oldest}|${newest}|${t.reads.length}|${done.length}`;
   const seen = useRef<{
     sig: string;
     key: string;
@@ -912,8 +919,10 @@ export function ChatThread(p: ThreadProps) {
           : []),
     ]),
   ];
+  // The reads of a held message of this conversation (#1389) stand beside the Admin's other records: tagged and in red while live, a line among the messages after.
+  const held = done.map((r) => ({ admin: r.admin, startedAt: r.startedAt, lastSeenAt: r.lastSeenAt, line: requestRecordLine(r) }));
   const rows = rowsOf(
-    recordsAmong(t.messages, t.reads, t.older !== null),
+    recordsAmong(t.messages, [...t.reads, ...held], t.older !== null),
     newLine.current.id,
   );
   const conts = continuesRun(
@@ -1024,7 +1033,7 @@ export function ChatThread(p: ThreadProps) {
               <TagGlyph icon={tag.icon} /> {tag.text}
             </span>
           )}
-          <AdminTags readers={readers} pause={pause} />
+          <AdminTags readers={[...readers, ...requestReaders]} pause={pause} />
         </div>
         {p.channel?.kind === "public" && p.channel.description && (
           <div className="ch-desc" data-testid="chat-desc">
@@ -1055,6 +1064,7 @@ export function ChatThread(p: ThreadProps) {
         />
       )}
       <ReadingBanner readers={readers} also={also} now={p.now} />
+      <RequestReadingNotices records={requestReads} />
       {pause && (
         <AdminPauseBanner
           name={pause.name}
@@ -1119,7 +1129,7 @@ export function ChatThread(p: ThreadProps) {
                 {rows.map((r, i) =>
                   r.k === "rec" ? (
                     <RecordLine
-                      key={`rec-${r.rec.admin}-${r.rec.startedAt}-${r.rec.kind ?? "read"}`}
+                      key={`rec-${r.rec.admin}-${r.rec.startedAt}-${r.rec.line ?? r.rec.kind ?? "read"}`}
                       r={r.rec}
                     />
                   ) : r.k === "day" ? (
