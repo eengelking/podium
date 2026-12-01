@@ -45,9 +45,9 @@ const held = (s: RequestSubject): string => `a held message in your Podium conve
 const levelWords = { see: 'see', send: 'send to' } as const;
 
 /** "reading ...": after "Dana (an Admin) is " or "Dana and Alex (Admins) are ". */
-const doingWords =(s: RequestSubject): string => (s.what === 'message' ? `reading ${held(s)}` : `reading why ${s.from} asks to ${levelWords[s.level]} ${s.to}`);
+const doingWords = (s: RequestSubject): string => (s.what === 'message' ? `reading ${held(s)}` : `reading why ${s.from} asks to ${levelWords[s.level]} ${s.to}`);
 /** "read ...": after "Dana (an Admin) ", before the date. */
-const didWords =(s: RequestSubject): string => (s.what === 'message' ? `read ${held(s)}` : `read why ${s.from} asked to ${levelWords[s.level]} ${s.to}`);
+const didWords = (s: RequestSubject): string => (s.what === 'message' ? `read ${held(s)}` : `read why ${s.from} asked to ${levelWords[s.level]} ${s.to}`);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const two = (n: number): string => String(n).padStart(2, '0');

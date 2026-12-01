@@ -79,7 +79,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/requestReadNotice.test.ts',
     'tells the owner in the console and in every reporter session when an Admin reads a held message, with messaging on or off in the session',
   ]),
-  ownerOnly({ call: 'diffs.ask',files: ['fleet/respondRoutes.ts'], what: "a file's diff, which is source code (DECISIONS 36)" }, [
+  ownerOnly({ call: 'diffs.ask', files: ['fleet/respondRoutes.ts'], what: "a file's diff, which is source code (DECISIONS 36)" }, [
     'fleet/fileDiffRoutes.test.ts',
     'lets only the owner: not another person, not an Administrator, not the admin secret',
   ]),

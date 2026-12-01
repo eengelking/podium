@@ -30,7 +30,7 @@ a time. You are always told.
 - **While they read**, the **My reporters** button in the top bar carries a red **Admin reading** tag, and the page shows a red notice at the top that names the
   Admin and what they are reading. The request's box carries the same tag. The notice clears about 30 seconds after they stop.
 - **Afterward**, a line stays at the top of the page, such as "Dana (an Admin) read a held message in your Podium conversation between api-refactor and
-  release-notes on Nov 30 at 14:02." The page shows three, with **Show more reads** for the rest. The X hides a line in this browser only.
+  release-notes on Nov 30 at 14:02." The page shows three, with **Show N more reads** for the rest. The X hides a line in this browser only.
 - **If you were not looking**, the button reads **My reporters · 1 Admin read** until you have seen the line, and your next session says it too.
 - A held message's reads also show on its Direct Message in [Chat](16-chat.md).
 

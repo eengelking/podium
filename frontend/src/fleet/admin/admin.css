@@ -501,7 +501,7 @@
 /* An Admin's read of the words of a request (#1389, mockup/podium-admin-request-read.html). Placement only: the notices, rows, quote and dialog parts are the app's. */
 .adminv .callout.ar-ask { margin: 0; }
 .podium.podium-modal.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; overflow-wrap: anywhere; }
-.adminv .ar-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+.adminv .ar-h3 { margin: 16px 0 8px; font-size: 13px; }
 .adminv .ar-box { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
 .adminv .ar-gap { margin-top: 10px; }
 .adminv .srow.ar-req { flex-wrap: wrap; gap: 8px 24px; }

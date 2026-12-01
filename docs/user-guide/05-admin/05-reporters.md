@@ -67,7 +67,7 @@ pauses fit together is in [MESSAGING.md](../../MESSAGING.md#rights-and-approval)
   and offers no choices.
 
 **Requests waiting for a person.** While **Orchestrator messaging** is on, a reporter's details also list the open requests between its person's own reporters:
-held messages, access requests and your own proposals, newest first, without their words.
+held messages, access requests and Admin proposals (any Admin's), newest first, without their words.
 
 - To read one held message or one agent's reason, choose **Read message…** or **Read reason…**. Podium shows what the person will be told and asks first.
   **Read and tell** the person shows you the words and tells them, every time.
