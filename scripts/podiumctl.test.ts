@@ -10,8 +10,9 @@ import { describe, expect, it } from "vitest";
 import * as modContexts from "../plugin/core/tls/contexts.ts";
 import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
+import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
-  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData,
+  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -707,6 +708,8 @@ describe("a nightly's source tarball names its commit and day (#1394)", () => {
     const root = tree(good);
     try {
       fs.mkdirSync(path.join(root, "bin"));
+      fs.mkdirSync(path.join(root, "server"));
+      fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ version: "1.8.0" }));
       fs.copyFileSync(BIN, path.join(root, "bin", "podiumctl"));
       fs.writeFileSync(path.join(root, "Containerfile"), "FROM scratch\n");
       const home = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-"));
@@ -717,7 +720,7 @@ describe("a nightly's source tarball names its commit and day (#1394)", () => {
       expect(r.status, r.stderr + r.stdout).toBe(0);
       const calls = fs.readFileSync(path.join(home, "calls"), "utf8");
       expect(calls).toContain("--build-arg PODIUM_BUILD=a1b2c3d4 --build-arg PODIUM_NIGHTLY=20261201");
-      expect(r.stdout).toContain("nightly 20261201");
+      expect(r.stdout).toContain("(Podium 1.8.0-nightly.20261201+a1b2c3d4)");
       fs.rmSync(home, { recursive: true, force: true });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -1080,7 +1083,7 @@ describe("podiumctl release check (#1392)", () => {
     const { refusal } = check(["1.7.0", null], ["1.8.0", null]);
     expect(refusal).toContain("1.7.0");
     expect(refusal).toContain("1.8.0");
-    expect(refusal).toMatch(/Install 1\.7\.0.*restore.*upgrade/);
+    expect(refusal).toMatch(/Install Podium 1\.7\.0.*restore.*upgrade/);
   });
 
   it.each([
@@ -1090,8 +1093,8 @@ describe("podiumctl release check (#1392)", () => {
     ["a clean build and a dirty one of the same commit", "a1b2c3d4", "a1b2c3d4-dirty"],
   ])("refuses %s, naming both builds", (_name, backup, installed) => {
     const { refusal } = check(["1.8.0", backup], ["1.8.0", installed]);
-    expect(refusal).toContain(backup ? `1.8.0 (dev build ${backup})` : "1.8.0 (release)");
-    expect(refusal).toContain(installed ? `1.8.0 (dev build ${installed})` : "1.8.0 (release)");
+    const named = (b: string | null) => (b ? `1.8.0-dev+${b.replace("-dirty", ".dirty")}` : "1.8.0");
+    expect(refusal).toContain(`taken from Podium ${named(backup)}, and the installed one is ${named(installed)}`);
     expect(refusal).toContain("Install");
   });
 
@@ -1130,7 +1133,7 @@ describe("podiumctl backup (#1392)", () => {
     record(data, { build: "a1b2c3d4" });
     const r = run(["backup", path.join(root, "b")]);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`${VERSION} (dev build a1b2c3d4)`);
+    expect(r.stdout).toContain(`Backed up Podium ${VERSION}-dev+a1b2c3d4 to`);
     expect(manifestOf(path.join(root, "b")).build).toBe("a1b2c3d4");
   }));
 
@@ -1343,11 +1346,11 @@ describe("podiumctl restore (#1392)", () => {
   it("refuses a release backup into a dev build, and the reverse", async () => {
     await backedUp((s) => {
       s.installBuild("a1b2c3d4");
-      refused(s, "dev build a1b2c3d4");
+      refused(s, "-dev+a1b2c3d4");
     });
     await backedUp((s) => {
       editManifest(s.dir, (m) => { m.build = "a1b2c3d4"; });
-      refused(s, "dev build a1b2c3d4");
+      refused(s, "-dev+a1b2c3d4");
     });
   });
 
@@ -1629,7 +1632,7 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapp
     expect(s.run(["backup", dir]).status).toBe(0);
     const r = s.run(["restore", dir, "--yes"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("dev build a1b2c3d4");
+    expect(r.stderr).toContain("-dev+a1b2c3d4");
     expect(text(path.join(vol, "podium.sqlite"))).toBe("podium.sqlite v1");
   }));
 
@@ -1674,14 +1677,55 @@ describe("podiumctl backup and restore help (#1392)", () => {
   }));
 });
 
+describe("podiumctl label (#1394)", () => {
+  it("answers as plugin/core/versionLabel.ts does, for every kind of build and for input that is not one", () => {
+    const versions = ["1.8.0", "0.2.0", "unknown", "1.8", "1.8.0-rc1"];
+    const builds = [null, undefined, "", "a1b2c3d4", "a1b2c3d4-dirty", "a1b2c3d", "ABCDEF12", "not a hash", " a1b2c3d4 ", "a1b2c3d4-dirty-dirty"];
+    const days = [null, undefined, "", "20261201", "20260230", "2026-12-01", "99999999", "20240229"];
+    let n = 0;
+    for (const v of versions) for (const b of builds) for (const d of days) {
+      expect(podiumctlLabel(v, b, d), `${v} ${b} ${d}`).toBe(versionLabel(v, b, d));
+      n++;
+    }
+    expect(n).toBe(versions.length * builds.length * days.length);
+  });
+
+  it("names the four kinds the mockup shows", () => {
+    expect(podiumctlLabel("1.8.0", null, null)).toBe("1.8.0");
+    expect(podiumctlLabel("1.8.0", "a1b2c3d4", null)).toBe("1.8.0-dev+a1b2c3d4");
+    expect(podiumctlLabel("1.8.0", "a1b2c3d4-dirty", null)).toBe("1.8.0-dev+a1b2c3d4.dirty");
+    expect(podiumctlLabel("1.8.0", "a1b2c3d4", "20261201")).toBe("1.8.0-nightly.20261201+a1b2c3d4");
+  });
+
+  it("is the label a backup of a nightly names, and installed() reads the day beside the build", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    record(data, { build: "a1b2c3d4", nightly: "20261201" });
+    const r = run(["backup", path.join(root, "b")]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`Backed up Podium ${VERSION}-nightly.20261201+a1b2c3d4 to`);
+    expect(manifestOf(path.join(root, "b")).nightly).toBe("20261201");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-label-"));
+    try {
+      put(path.join(dir, "package.json"), JSON.stringify({ version: "1.8.0" }));
+      put(path.join(dir, "build.json"), '{"build":"a1b2c3d4","nightly":"20261201"}');
+      expect(dataFiles(fs, path, crypto).installed(dir)).toEqual({ version: "1.8.0", build: "a1b2c3d4", nightly: "20261201" });
+      put(path.join(dir, "build.json"), '{"build":null,"nightly":"20261201"}');
+      expect(dataFiles(fs, path, crypto).installed(dir).nightly).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+});
+
 describe("podiumctl installed version and build (#1392)", () => {
   it("reads them as the server does: from build.json, and a release when it names no build", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-installed-"));
     try {
       const installed = () => dataFiles(fs, path, crypto).installed(dir) as { version: string; build: string | null };
-      expect(installed()).toEqual({ version: "unknown", build: null });
+      expect(installed()).toEqual({ version: "unknown", build: null, nightly: null });
       put(path.join(dir, "package.json"), JSON.stringify({ version: "1.8.0" }));
-      expect(installed()).toEqual({ version: "1.8.0", build: null }); // `npm run build` writes no build.json
+      expect(installed()).toEqual({ version: "1.8.0", build: null, nightly: null }); // `npm run build` writes no build.json
       for (const [body, build] of [['{"build":null}', null], ["garbage", null], ['{"build":"not a hash"}', null], ['{"build":"a1b2c3d4-dirty"}', "a1b2c3d4-dirty"]] as const) {
         put(path.join(dir, "build.json"), body);
         expect(installed().build).toBe(build);
