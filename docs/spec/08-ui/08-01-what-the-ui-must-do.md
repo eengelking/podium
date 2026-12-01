@@ -1162,8 +1162,10 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
   share one read, every 10 seconds on the page and every 30 seconds elsewhere.
 - **An Admin's read of a request's words** (#1389, `mockup/podium-admin-request-read.html`; PROJECT.md "An Admin Never Reads in Silence"). While a read is live the
   top bar button carries a red **Admin reading** tag, on every page that has the bar; otherwise "· N Admin reads" counts the reads whose lines the person has not
-  seen. With messaging off the button shows, for a signed-in person, only while a read is live or unseen. A sign-in needs some feature that offers one: with every
-  one of them off the console has none, and the session callout is what reaches the person.
+  seen. With messaging off the button shows, for a signed-in person, only while a read is live or unseen. With every feature that offers a sign-in off, the console
+  still has **Sign in** while the server keeps any person's record of such a read; its dialog then reads "To see when an Admin read your requests" and "Only you can
+  see the record of an Admin reading your requests." in place of the lines about responding. So the console asks `GET /respond/me` on every page with the top bar,
+  whatever the flags.
   - On the page, above everything and with messaging on or off: a red notice with no X for each thing being read now ("Dana (an Admin) is reading a held message
     in your Podium conversation between X and Y."; "Dana and Alex (Admins) are reading …" for one thing two Admins read), saying it clears about 30 seconds after
     they stop. Then a quiet line for each read that ended ("Dana (an Admin) read … on Nov 30 at 14:02.", in local time), newest first, three before **Show N more

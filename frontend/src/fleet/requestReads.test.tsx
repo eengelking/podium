@@ -11,6 +11,10 @@ import type { PeersRead } from "./peers";
 import type { MyPeers } from "./useMyPeers";
 import type { RespondMe } from "./types";
 import { RespondProvider } from "./useRespond";
+import { FleetView } from "./FleetApp";
+import { StreamTopBar } from "./components/StreamTopBar";
+import { makeState } from "./fixtures";
+import { stateFrom } from "./testState";
 
 const T0 = new Date(2026, 10, 30, 14, 2).getTime();
 const ED: RespondMe = { enabled: true, signedIn: true, name: "Ed", id: 1, admin: false };
@@ -224,5 +228,35 @@ describe("the top bar's My reporters button after an Admin's read (#1389)", () =
     cleanup();
     await show([record("Dana", { unseen: false })], { page: "bar", peersOn: false });
     expect(link()).toBeNull();
+  });
+});
+
+describe("sign-in for the records with every feature off (#1389)", () => {
+  const OUT: RespondMe = { enabled: true, signedIn: false, name: null, id: null, admin: false };
+  const NONE: RespondMe = { enabled: false, signedIn: false, name: null, id: null, admin: false };
+  const quiet = { onerror: null, readyState: 1, addEventListener() {}, close() {} };
+  const allOff = { open: () => quiet, fetchState: async () => makeState() };
+  const pages = {
+    "the wall": (fake: RespondApi) => <FleetView state={stateFrom()} respondApi={fake} />,
+    "a page with the shared top bar": (fake: RespondApi) => <StreamTopBar page="History" fleetOptions={allOff} respondApi={fake} />,
+  };
+
+  it.each(Object.entries(pages))("asks the server on %s, and offers Sign in only when the server does", async (_where, draw) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    const offered = api([], OUT);
+    render(draw(offered as unknown as RespondApi));
+    await flush();
+    expect(offered.me).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByText("To see when an Admin read your requests")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Only you can see the record of an Admin reading your requests.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("respond");
+    cleanup();
+    const refused = api([], NONE);
+    render(draw(refused as unknown as RespondApi));
+    await flush();
+    expect(refused.me).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

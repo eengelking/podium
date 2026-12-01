@@ -155,7 +155,7 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
   return (
     <ActivityOutputFlag.Provider value={props.state.features["activity-output"] === true}>
     <BackgroundOutputFlag.Provider value={props.state.features["background-output"] === true}>
-      <RespondProvider flagsOn={respondFlags} diffOn={props.state.features["file-diff"] === true} historyOn={props.state.features["activity-history"] === true} recordingOn={props.state.features["session-recording"] === true} peersOn={props.state.features["peer-messaging"] === true} myUsageOn={props.state.features["my-usage"] === true} api={props.respondApi}>
+      <RespondProvider flagsOn={respondFlags} diffOn={props.state.features["file-diff"] === true} historyOn={props.state.features["activity-history"] === true} recordingOn={props.state.features["session-recording"] === true} peersOn={props.state.features["peer-messaging"] === true} myUsageOn={props.state.features["my-usage"] === true} askAlways api={props.respondApi}>
         <SessionReadsProvider rev={props.state.readsRev}>
         <RequestReadsProvider rev={props.state.readsRev}>
         <ReplayReadsProvider rev={props.state.replayRev}>

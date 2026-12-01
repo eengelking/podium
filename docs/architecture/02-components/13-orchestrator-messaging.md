@@ -238,6 +238,10 @@ the History and Admin top bar) reads `/respond/request-reads` when the stream's 
 top bar, Chat and Traffic all draw from it, filtering by `sessions` for a conversation, and report only the lines they drew as seen. The `requestReads` field of
 the conversation routes holds the same records, and the console does not read it.
 
+The records outlive the feature, so the sign-in does too: `alsoSignIn` (`routes.ts`) also answers yes while `AdminReads.requestReadsKept` finds a `request:` thread
+(the existing `threads` store call). No flag in the stream says that, so the two page-level `RespondProvider`s (`FleetApp`, `StreamTopBar`) pass `askAlways` and ask
+`/respond/me` with every flag off; the one History nests inside its page does not.
+
 **The agent's side of the channels.** The reporter-token routes are in `chatAgentRoutes.ts` and the
 paged read is capped near 30,000 characters (the spike, #1033, found a tool result is cut between about 34,000 and 73,000). The tools are
 `podium_chat_read` (no channel lists the channels, `GET /sessions/:id/chat/channels`; a channel reads it) and `podium_send` to `channel:group`, `channel:general` or `channel:<name>` (#1035). Both harnesses build the tool from `plugin/core/peers.ts` (`chatReadTarget`, `channelListAnswer`, `chatReadAnswer`, `channelSendTarget`), so a rule is written once. The server caps a page of messages at about 30,000 characters (`AGENT_READ_CHARS` in `server/src/fleet/chatChannels.ts`), because both harnesses replace a larger tool result with a saved-file path that the model may not be able to open (#1033).

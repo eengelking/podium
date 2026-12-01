@@ -837,7 +837,9 @@ an owner reading their own tells no one, and the admin secret, which is no perso
   the level and the target machine), never the words. A read is live for 30 seconds after it was confirmed or last pinged.
 - **Console.** The owner's console gets the live readers and the record lines from `GET /api/fleet/respond/request-reads`, whether or not messaging is still on,
   and is woken by the stream's `reads` counter. A record is seen one at a time, when its line has been drawn. The same records are on the owner's Chat and
-  Traffic views of the conversation a held message belongs to.
+  Traffic views of the conversation a held message belongs to. So that the owner can get there, a browser can sign in while any such record is kept, seen or not,
+  even with every feature that offers a sign-in off; retention removes the records, and the sign-in with them. A sign-in opened this way is an ordinary one (it
+  can open Admin for an Administrator), and every other route keeps its own flag. A server with no record offers nothing new.
 - **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
   reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
   read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at

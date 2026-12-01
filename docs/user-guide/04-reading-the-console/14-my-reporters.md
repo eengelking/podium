@@ -34,7 +34,8 @@ a time. You are always told.
 - **If you were not looking**, the button reads **My reporters · 1 Admin read** until you have seen the line, and your next session says it too.
 - A held message's reads also show on its Direct Message in [Chat](16-chat.md).
 
-These stay when messaging is switched off, for the reads made while it was on. The words themselves are never in a notice.
+These stay when messaging is switched off, for the reads made while it was on. **Sign in** stays too while the server keeps a record of such a read, even if
+nothing else on it needs a sign-in. The words themselves are never in a notice.
 
 ## Waiting for you
 

@@ -21,6 +21,8 @@ export interface RespondContext {
   historyOnly?: boolean;
   /** Signing in is offered only to choose, open and delete session recordings (#353): the sign-in copy then says so. */
   recordingOnly?: boolean;
+  /** No feature offers a sign-in, so it is only for the records of an Admin reading the person's requests (#1389): the sign-in copy then says so. */
+  readsOnly?: boolean;
   /** A sign-in ended while the page was open (12 idle hours, a restart, a new token): the next form says so once. */
   expired: boolean;
   signIn: (name: string, token: string) => Promise<SignInResult>;
@@ -44,7 +46,7 @@ export function useRespond(): RespondContext | null {
 /** How often the page checks the sign-in is still there, so an ended one is noticed before the next answer. */
 const CHECK_MS = 60_000;
 
-export function RespondProvider(props: { children: ReactNode; api?: RespondApi; flagsOn: boolean; diffOn?: boolean; peersOn?: boolean; historyOn?: boolean; recordingOn?: boolean; myUsageOn?: boolean }) {
+export function RespondProvider(props: { children: ReactNode; api?: RespondApi; flagsOn: boolean; diffOn?: boolean; peersOn?: boolean; historyOn?: boolean; recordingOn?: boolean; myUsageOn?: boolean; askAlways?: boolean }) {
   const api = props.api ?? respondApi;
   const [me, setMe] = useState<RespondMe | null>(null);
   const [expired, setExpired] = useState(false);
@@ -65,10 +67,13 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
   }, [api]);
 
   // Asked again when the Admin's flags flip, and once a minute.
-  // With the Admin's flags off nobody can respond, so the server is not even asked. Orchestrator messaging (#415) also
-  // lets a person sign in, for My reporters, even with responding off; so does kept Activity history (#432), to read it.
+  // With the Admin's flags off nobody can respond, so a provider inside a page does not ask. Orchestrator messaging (#415) also
+  // lets a person sign in, for My reporters, even with responding off; so does kept Activity history (#432), to read it. The
+  // server also offers it while it keeps a record of an Admin reading a person's requests (#1389), which no flag says, so the
+  // two page-level providers always ask (`askAlways`).
+  const nothingOn = !props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn;
   useEffect(() => {
-    if (!props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn) {
+    if (nothingOn && !props.askAlways) {
       setMe(null);
       return;
     }
@@ -77,7 +82,7 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
     void refresh();
     const t = setInterval(() => void refresh(), CHECK_MS);
     return () => clearInterval(t);
-  }, [refresh, visible, props.flagsOn, props.diffOn, props.peersOn, props.historyOn, props.recordingOn, props.myUsageOn]);
+  }, [refresh, visible, nothingOn, props.askAlways, props.flagsOn, props.diffOn, props.peersOn, props.historyOn, props.recordingOn, props.myUsageOn]);
 
   const signIn = useCallback(
     async (name: string, token: string): Promise<SignInResult> => {
@@ -121,6 +126,9 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
   const recordingOn = props.recordingOn === true;
   const historyOnly = props.historyOn === true && !flagsOn && !diffOn && props.peersOn !== true && !recordingOn;
   const recordingOnly = recordingOn && props.historyOn !== true && !flagsOn && !diffOn && props.peersOn !== true;
-  const value = useMemo<RespondContext>(() => ({ me, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api }), [me, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api]);
+  // With nothing on, a server that offers no sign-in is as if it was never asked.
+  const shownMe = nothingOn && me?.enabled === false ? null : me;
+  const readsOnly = nothingOn && props.askAlways === true;
+  const value = useMemo<RespondContext>(() => ({ me: shownMe, readsOnly, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api }), [shownMe, readsOnly, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api]);
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

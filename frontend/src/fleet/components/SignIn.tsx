@@ -21,7 +21,7 @@ function SignInLead() {
   const recordingOnly = ctx?.recordingOnly === true;
   return (
     <p className="signlead">
-      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. Only the session's owner, or an Admin, can {historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.
+      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. {ctx?.readsOnly ? "Only you can see the record of an Admin reading your requests." : `Only the session's owner, or an Admin, can ${historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.`}
     </p>
   );
 }
@@ -139,7 +139,7 @@ function SignInDialog(props: { onClose: () => void; onSignedIn: () => void }) {
   const historyOnly = ctx?.historyOnly === true;
   const recordingOnly = ctx?.recordingOnly === true;
   return (
-    <Modal titleId="signInTitle" title="Sign in" sub={historyOnly ? "To read the stored activity of your own sessions" : recordingOnly ? "To record, and to open the recordings of, your own sessions" : "To answer and message your own sessions"} onClose={props.onClose} className="sm">
+    <Modal titleId="signInTitle" title="Sign in" sub={ctx?.readsOnly ? "To see when an Admin read your requests" : historyOnly ? "To read the stored activity of your own sessions" : recordingOnly ? "To record, and to open the recordings of, your own sessions" : "To answer and message your own sessions"} onClose={props.onClose} className="sm">
       <div className="sbody">
         <SignInLead />
         {f.fields}

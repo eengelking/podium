@@ -180,8 +180,8 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 
 **`GET /api/fleet/respond/me`**
 - Body: `{ enabled, signedIn, name, id, admin, myUsage }`.
-- `enabled`: whether a browser can sign in on this server (authentication on, and the `respond` flag, the file-diff, recording or Activity history setting, or the `my-usage` flag on,
-  [7.7](07-07-hardening.md)).
+- `enabled`: whether a browser can sign in on this server (authentication on, and the `respond` flag, the file-diff, recording or Activity history setting, the `my-usage` or
+  messaging flag on, or a record kept of an Admin reading a person's requests (#1389), [7.7](07-07-hardening.md)).
 - `myUsage`: whether the `my-usage` flag is on (authentication on and the flag on), so the top bar offers My usage (#726).
 - `name` is a person's name or `Admin`. `id` is the person's `people.id`, or null for the admin secret and when nobody is signed in (#1284): the console decides which sessions are the viewer's by comparing it with a session's `ownerId`, never by name. `admin` is true for the admin secret or a person in Administrators.
 - No credential needed.
@@ -645,7 +645,8 @@ On responding's `/respond` router, with its sign-in and `X-Podium-Respond: 1` on
 An Admin can read the words of one open request between a person's own reporters: a held message's text, or the reason an agent gave when it asked for access
 ([the Admin routes](#admin-api)). The person is told, and these two routes are how their console hears of it. They are on responding's `/respond` router and do
 **not** depend on the peer-messaging flag, so a read made while messaging was on is still shown after it is switched off. `404` while authentication is off, `401`
-without a sign-in. A sign-in needs one of the features that offer it: with every one of them off the console has no sign-in, and the reporter callout is what reaches the person.
+without a sign-in. With every feature that offers a sign-in off, the server still offers one while it keeps any person's record of such a read, so the person can see theirs
+([7.7](07-07-hardening.md)).
 
 - **`GET /api/fleet/respond/request-reads`**: `{ ok, serverTime, records }`, every record kept of reads of the signed-in person's own requests, newest first, empty
   for the admin secret. A record is `{ id, requestId, admin, startedAt, lastSeenAt, live, until, unseen, what, from, to, level, sessions, doing, did }`: `what` is
