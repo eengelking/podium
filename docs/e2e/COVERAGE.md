@@ -240,7 +240,7 @@ They are listed so a route that is renamed or removed shows up in the check.
 | `POST /api/admin/unlock` | `e2e/support/commands.js`, `e2e/cypress/e2e/admin/access.cy.js` |
 | `PUT /api/admin/settings` | `e2e/cypress/e2e/admin/settings.cy.js` |
 | `GET /api/admin/groups` | `e2e/cypress/e2e/admin/access.cy.js` |
-| `PUT /api/admin/people/:id/group` | `e2e/cypress/e2e/admin/access.cy.js` |
+| `PUT /api/admin/people/:id/groups/:groupId` | `e2e/cypress/e2e/admin/access.cy.js` |
 
 ## What no end-to-end spec can reach
 

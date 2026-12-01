@@ -94,7 +94,7 @@ function partsOf(content: string): { cert: string; key: string; cas: string[] } 
 }
 
 const create = async (s: Awaited<ReturnType<typeof setup>>, name: string, groupId?: number) => {
-  const res = await s.admin.post('/api/admin/people').set(H).send({ name, groupId });
+  const res = await s.admin.post('/api/admin/people').set(H).send({ name, groupIds: groupId === undefined ? [] : [groupId] });
   expect(res.status).toBe(201);
   return res.body as { person: { id: number }; token: string; config?: { filename: string; content: string; expires: string; fingerprint: string }; configError?: string };
 };

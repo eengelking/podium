@@ -42,7 +42,7 @@ async function setup() {
   const ed = await people.createPerson('Ed');
   const alex = await people.createPerson('Alex');
   const boss = await people.createPerson('Boss');
-  await people.setGroup(boss.person.id, await people.administratorsGroupId());
+  await people.addToGroup(boss.person.id, (await people.administratorsGroupId())!);
   const r: Report = fixtureReport();
   r.session = { ...r.session, id: SID };
   r.userName = 'Ed';

@@ -21,7 +21,8 @@ import { chatCases } from './contractChat.js';
 import { conversationCases } from './contractConversations.js';
 import { fleetCases, peopleCases, reporterCases } from './contractFleet.js';
 import type { StoredSessionRow } from '../fleet/activityHistoryTypes.js';
-import type { AgentRow, BlowoutRow, EventRow, GroupListRow, PersonListRow, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
+import type { AgentRow, BlowoutRow, EventRow, GroupListRow, MembershipChangeRow, PersonGroupRow, PersonListRow, PersonMembership, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
+import { groupCases } from './contractGroups.js';
 import type { ContractAdapter } from './contractAdapter.js';
 import type { Storage } from './types.js';
 
@@ -86,9 +87,12 @@ const AGENT_SHAPE: Shape<AgentRow> = {
 const EVENT_SHAPE: Shape<EventRow> = { id: 'text', session_id: 'text', agent_id: 'text?', t: 'int', kind: 'text', text: 'text', data_json: 'text?' };
 const BLOWOUT_SHAPE: Shape<BlowoutRow> = { id: 'int', session_id: 'text', agent_id: 'text?', t: 'int', kind: 'text', tokens_before: 'int?', tokens_after: 'int?' };
 const SAMPLE_SHAPE: Shape<SampleRow> = { session_id: 'text', t: 'int', tokens_total: 'int', tokens_delta: 'int', peak_context: 'int', running_agents: 'int', cost_usd: 'real?', usage_json: 'text?' };
-const PERSON_SHAPE: Shape<PersonRow> = { id: 'int', name: 'text', keyId: 'text', tokenHash: 'text', groupId: 'int?', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?' };
-const PERSON_LIST_SHAPE: Shape<PersonListRow> = { id: 'int', name: 'text', groupId: 'int?', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?', credential: 'text', groupName: 'text?', machines: 'texts' };
-const GROUP_LIST_SHAPE: Shape<GroupListRow> = { id: 'int', name: 'text', createdAt: 'int', members: 'texts', builtIn: 'bool' };
+const PERSON_SHAPE: Shape<PersonRow> = { id: 'int', name: 'text', keyId: 'text', tokenHash: 'text', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?' };
+const PERSON_LIST_SHAPE: Shape<PersonListRow> = { id: 'int', name: 'text', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?', credential: 'text', groupCount: 'int', inAdministrators: 'bool', soleOtherGroup: 'text?', machineCount: 'int' };
+const GROUP_LIST_SHAPE: Shape<GroupListRow> = { id: 'int', name: 'text', createdAt: 'int', builtIn: 'bool', memberCount: 'int', activeCount: 'int' };
+const PERSON_MEMBERSHIP_SHAPE: Shape<PersonMembership> = { id: 'int', name: 'text', revokedAt: 'int?', groupCount: 'int', inAdministrators: 'bool', soleOtherGroup: 'text?' };
+const PERSON_GROUP_SHAPE: Shape<PersonGroupRow> = { id: 'int', name: 'text', builtIn: 'bool', memberCount: 'int', addedAt: 'int' };
+const CHANGE_SHAPE: Shape<MembershipChangeRow> = { id: 'int', t: 'int', personId: 'int', groupId: 'int', groupName: 'text', action: 'text', byId: 'int?', byName: 'text' };
 const REPORTER_SHAPE: Shape<ReporterRow> = {
   key: 'text', state: 'text', name: 'text', named: 'bool', who: 'text', whoId: 'int?', credential: 'text?', adminSecret: 'bool', version: 'text', reporterName: 'text', compat: 'text',
   firstSeenAt: 'int', lastSeenAt: 'int', sessions: 'int', live: 'int', os: 'text?', peers: 'bool?',
@@ -117,6 +121,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     settingsCases(against);
     fleetCases(against);
     peopleCases(against);
+    groupCases(against);
     reporterCases(against);
     peerCases(against);
     chatCases(against);
@@ -205,7 +210,13 @@ function ownCases(adapter: ContractAdapter): void {
       const listed = await p.list({});
       expect(listed.rows.map((r) => r.name)).toEqual(['Ed', 'Una']);
       for (const r of listed.rows) expectShape(`person ${r.name} (listed)`, r, PERSON_LIST_SHAPE);
-      expect(listed.rows[0]!.machines).toEqual(['box (abcd)']);
+      expect(listed.rows[0]).toMatchObject({ groupCount: 1, machineCount: 1, inAdministrators: false, soleOtherGroup: 'Crew' });
+      expectShape('membership', (await p.membershipOf(person.id))!, PERSON_MEMBERSHIP_SHAPE);
+      for (const r of (await p.membersOfGroup(group.id, {})).rows) expectShape(`member ${r.name}`, r, PERSON_MEMBERSHIP_SHAPE);
+      for (const g of (await p.groupsOfPerson(person.id, {})).rows) expectShape(`group ${g.name} of a person`, g, PERSON_GROUP_SHAPE);
+      expect((await p.machinesOfPerson(person.id, {})).rows).toEqual([{ name: 'box (abcd)', lastSeenAt: T0 + 1 }]);
+      for (const c of (await p.membershipChanges({})).rows) expectShape(`change ${c.id}`, c, CHANGE_SHAPE);
+      expectShape('group (summary)', (await p.groupSummary(group.id))!, { ...GROUP_LIST_SHAPE, onlyGroupCount: 'int' } as never);
       for (const k of ['total', 'page', 'pageSize'] as const) expect(typeof listed[k], `list.${k}`).toBe('number');
       await p.revoke((await p.findByName('Una'))!.id, T0 + 3);
       expectShape('person (revoked)', (await p.findByName('Una'))!, PERSON_SHAPE);

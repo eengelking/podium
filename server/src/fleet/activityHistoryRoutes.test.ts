@@ -38,7 +38,7 @@ async function setup(opts: { secret?: string | null; policy?: 'default' | 'after
   const ed = await people.createPerson('Ed');
   const alex = await people.createPerson('Alex');
   const boss = await people.createPerson('Boss');
-  await people.setGroup(boss.person.id, await people.administratorsGroupId());
+  await people.addToGroup(boss.person.id, (await people.administratorsGroupId())!);
   return { app, fleet, people, ed, alex, boss };
 }
 

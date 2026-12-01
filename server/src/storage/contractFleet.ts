@@ -47,7 +47,7 @@ export function fleetCases(o: Openers): void {
       const f = s.fleet;
       const { person } = await s.people.createPerson('Ann', null, T0);
       const crew = await s.people.createGroup('Crew', T0);
-      await s.people.setGroup(person.id, crew.id);
+      await s.people.addToGroup(person.id, crew.id, T0);
       const { person: annTwo } = await s.people.createPerson('ann-two', null, T0);
       // equal spend on three owners, so the order of the split is decided by the tie rule and not by the amounts
       const rows = [
@@ -136,7 +136,7 @@ export function fleetCases(o: Openers): void {
       const f = s.fleet;
       const { person } = await s.people.createPerson('Ann', null, T0);
       const crew = await s.people.createGroup('Crew', T0);
-      await s.people.setGroup(person.id, crew.id);
+      await s.people.addToGroup(person.id, crew.id, T0);
       const { person: solo } = await s.people.createPerson('solo', null, T0);
       await f.upsertSession(session({ id: 'b', owner: 'Ann', owner_id: person.id, started_at: T0 + 2 }));
       await f.upsertSession(session({ id: 'a', owner: 'solo', owner_id: solo.id, started_at: T0 + 1 }));
@@ -450,12 +450,13 @@ export function peopleCases(o: Openers): void {
       const g = await rec('group', p.createGroup('Crew', T0));
       await rec('get group', p.getGroup(g.id));
       await rec('get unknown group', p.getGroup(99_999));
-      await rec('set group', p.setGroup(rank.id, g.id));
-      await rec('set group of an unknown person', p.setGroup(99_999, g.id));
-      await rec('person with group', p.getPerson(rank.id).then(bare));
-      await rec('delete group', p.deleteGroup(g.id));
-      await rec('delete group again', p.deleteGroup(g.id));
-      await rec('person after the group went', p.getPerson(rank.id).then(bare));
+      await rec('add to group', p.addToGroup(rank.id, g.id, T0 + 1));
+      await rec('add an unknown person', p.addToGroup(99_999, g.id, T0 + 1));
+      await rec('person with group', p.membershipOf(rank.id));
+      await rec('unknown membership', p.membershipOf(99_999));
+      await rec('delete group', p.deleteGroup(g.id, T0 + 2));
+      await rec('delete group again', p.deleteGroup(g.id, T0 + 3));
+      await rec('person after the group went', p.membershipOf(rank.id));
     });
     expect(t.get('find by unknown key id')).toBeUndefined();
     expect(t.get('not an administrator')).toBeUndefined();

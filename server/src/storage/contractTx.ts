@@ -57,26 +57,43 @@ export function txCases(o: Openers): void {
     expect((await s.fleet.getSession('p12'))!.dropped_at).toBe(777);
   });
 
-  onEachAdapter(o, 'keeps a person moved to a group inside a transaction whole when that group is deleted at the same time', async (s) => {
+  onEachAdapter(o, 'keeps a person added to a group inside a transaction whole when that group is deleted at the same time', async (s) => {
     const { person } = await s.people.createPerson('Ann');
     const g = await s.people.createGroup('Crew');
-    const moved = latch();
+    const added = latch();
     const go = latch();
     const txn = s.tx(async () => {
-      const ok = await s.people.setGroup(person.id, g.id);
-      moved.open();
+      const out = await s.people.addToGroup(person.id, g.id);
+      added.open();
       await go.done;
-      return { ok, group: await s.people.getGroup(g.id) };
+      return { changed: out?.changed, group: await s.people.getGroup(g.id) };
     });
-    await moved.done;
+    await added.done;
     const del = s.people.deleteGroup(g.id);
     await tick(150);
     go.open();
-    // The group named in the transaction is the one the person was moved to; the delete came after it.
-    expect(await txn).toEqual({ ok: true, group: g });
-    await del;
+    // The group named in the transaction is the one the person was added to; the delete came after it, and took the membership with it.
+    expect(await txn).toEqual({ changed: true, group: g });
+    expect(await del).toEqual([{ id: person.id, name: 'Ann' }]);
     expect(await s.people.getGroup(g.id)).toBeUndefined();
-    expect((await s.people.getPerson(person.id))!.groupId).toBeNull();
+    expect((await s.people.membershipOf(person.id))!.groupCount).toBe(0);
+  });
+
+  onEachAdapter(o, 'lets one of two removals from Administrators made at once refuse, so one active member stays, and undoes a change a transaction rolls back (#1390)', async (s) => {
+    const admins = (await s.people.administratorsGroupId())!;
+    const a = (await s.people.createPerson('Ada', admins)).person;
+    const b = (await s.people.createPerson('Bo', admins)).person;
+    const results = await Promise.allSettled([a, b].map((p) => s.people.removeFromGroup(p.id, admins)));
+    expect(results.map((r) => r.status).sort((x, y) => x.localeCompare(y))).toEqual(['fulfilled', 'rejected']);
+    expect((await s.people.groupSummary(admins))!.activeCount).toBe(1);
+    const before = (await s.people.membershipChanges({})).total;
+    const crew = await s.people.createGroup('Crew');
+    await expect(s.tx(async () => {
+      await s.people.addToGroup(a.id, crew.id);
+      throw new Error('no');
+    })).rejects.toThrow('no');
+    expect((await s.people.membershipChanges({})).total).toBe(before);
+    expect((await s.people.groupSummary(crew.id))!.memberCount).toBe(0);
   });
 
   onEachAdapter(o, 'lets calls inside the transaction callback run, and a nested tx join it', async (s) => {

@@ -5,6 +5,7 @@ import type { RollupRaw, RollupTable, StoredSession, ReportQueries } from '../re
 import type { SessionWaitRow } from '../rows.js';
 import type { Async } from '../types.js';
 import type { PgDb } from './conn.js';
+import { mainGroupName } from './mainGroup.js';
 
 const TABLES: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily'];
 /** The tables that are rebuilt from the stored sessions (the fleet table and the hour peaks are upserted, so a peak never goes down). */
@@ -55,11 +56,11 @@ export class PgReportQueries implements Async<ReportQueries> {
   }
 
   ownerGroupNames(): Promise<{ n: string; g: string }[]> {
-    return this.db.all<{ n: string; g: string }>("SELECT p.name AS n, COALESCE(g.name, '') AS g FROM people p LEFT JOIN groups g ON g.id = p.group_id ORDER BY p.id");
+    return this.db.all<{ n: string; g: string }>(`SELECT p.name AS n, COALESCE(${mainGroupName('p.id')}, '') AS g FROM people p ORDER BY p.id`);
   }
 
   knownPeople(): Promise<{ name: string; grp: string | null; last: number | null }[]> {
-    return this.db.all<{ name: string; grp: string | null; last: number | null }>('SELECT p.name AS name, g.name AS grp, p.last_report_at AS last FROM people p LEFT JOIN groups g ON g.id = p.group_id ORDER BY p.id');
+    return this.db.all<{ name: string; grp: string | null; last: number | null }>(`SELECT p.name AS name, ${mainGroupName('p.id')} AS grp, p.last_report_at AS last FROM people p ORDER BY p.id`);
   }
 
   async countReporters(): Promise<number> {
@@ -77,7 +78,7 @@ export class PgReportQueries implements Async<ReportQueries> {
 
   sessionsSince(fromMs: number): Promise<StoredSession[]> {
     return this.db.all<StoredSession>(
-      `SELECT s.*, g.name AS grp FROM sessions s LEFT JOIN people p ON p.id = s.owner_id LEFT JOIN groups g ON g.id = p.group_id
+      `SELECT s.*, ${mainGroupName('s.owner_id')} AS grp FROM sessions s
        WHERE s.last_seen_at >= ? ORDER BY s.last_seen_at, s.id`,
       [fromMs],
     );

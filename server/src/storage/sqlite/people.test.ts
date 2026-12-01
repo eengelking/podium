@@ -9,6 +9,8 @@ beforeEach(() => {
   store = new PeopleStore(openDb(':memory:'));
 });
 
+const machinesOf = (id: number): string[] => store.machinesOfPerson(id, {}).rows.map((m) => m.name);
+
 function code(fn: () => unknown): string | null {
   try {
     fn();
@@ -67,7 +69,7 @@ describe('people', () => {
     const g = store.createGroup('Backend');
     for (let i = 0; i < 125; i++) store.createPerson(`person-${String(i).padStart(3, '0')}`);
     const p = store.findByName('person-007')!;
-    store.setGroup(p.id, g.id);
+    store.addToGroup(p.id, g.id);
     store.touch(store.findByName('person-042')!.id, 'laptop-x', 1000);
     const first = store.list({ page: 1, pageSize: 50, q: '' });
     expect(first.total).toBe(125);
@@ -87,21 +89,21 @@ describe('people', () => {
     store.touch(a.person.id, 'm1', 300);
     const row = store.list({ page: 1, pageSize: 50, q: '' }).rows[0]!;
     expect(row.lastReportAt).toBe(300);
-    expect(row.machines.sort()).toEqual(['m1', 'm2']);
+    expect(row.machineCount).toBe(2);
+    expect(machinesOf(a.person.id)).toEqual(['m1', 'm2']);
   });
 
   it('lists a machine that sends an id once, however many addresses it reports from (#379)', () => {
     const a = store.createPerson('Dana');
     for (let i = 0; i < 50; i++) store.touch(a.person.id, `10.88.0.${i}`, 1000 + i, { name: 'laptop', id: 'a1b2c3d4e5' });
-    const row = store.list({ page: 1, pageSize: 50, q: '' }).rows[0]!;
-    expect(row.machines).toEqual(['laptop (a1b2)']);
+    expect(machinesOf(a.person.id)).toEqual(['laptop (a1b2)']);
     expect(store.list({ page: 1, pageSize: 50, q: 'laptop' }).total).toBe(1);
   });
 
   it('keeps only the most recent addresses when a report has no machine id (#379)', () => {
     const a = store.createPerson('Dana');
     for (let i = 0; i < 50; i++) store.touch(a.person.id, `10.88.0.${i}`, 1000 + i);
-    const machines = store.list({ page: 1, pageSize: 50, q: '' }).rows[0]!.machines;
+    const machines = machinesOf(a.person.id);
     expect(machines).toHaveLength(10);
     expect(machines).toContain('10.88.0.49');
     expect(machines).not.toContain('10.88.0.0');
@@ -112,28 +114,41 @@ describe('people', () => {
     const day = 86_400_000;
     store.touch(a.person.id, 'old-box', 1000);
     store.touch(a.person.id, 'new-box', 1000 + 31 * day);
-    expect(store.list({ page: 1, pageSize: 50, q: '' }).rows[0]!.machines).toEqual(['new-box']);
+    expect(machinesOf(a.person.id)).toEqual(['new-box']);
   });
 });
 
 describe('groups', () => {
-  it('creates unique groups of 1 to 24 characters and assigns one per person', () => {
+  it('creates unique groups of 1 to 24 characters and puts a person in several', () => {
     const g = store.createGroup('Frontend');
     expect(code(() => store.createGroup('frontend'))).toBe('duplicate');
     expect(code(() => store.createGroup(''))).toBe('invalid');
     expect(code(() => store.createGroup('x'.repeat(25)))).toBe('invalid');
     const a = store.createPerson('Dana');
-    expect(store.setGroup(a.person.id, g.id)).toBe(true);
-    expect(store.setGroup(a.person.id, 999)).toBe(false);
-    expect(store.listGroups({ page: 1, pageSize: 50 }).rows.find((r) => r.name === 'Frontend')).toMatchObject({ members: ['Dana'], builtIn: false });
+    const other = store.createGroup('Backend');
+    expect(store.addToGroup(a.person.id, g.id)).toMatchObject({ changed: true });
+    expect(store.addToGroup(a.person.id, other.id)).toMatchObject({ changed: true });
+    expect(store.addToGroup(a.person.id, g.id)).toMatchObject({ changed: false });
+    expect(store.addToGroup(a.person.id, 999)).toBeNull();
+    expect(store.membershipOf(a.person.id)).toMatchObject({ groupCount: 2, inAdministrators: false });
+    expect(store.listGroups({ page: 1, pageSize: 50 }).rows.find((r) => r.name === 'Frontend')).toMatchObject({ memberCount: 1, builtIn: false });
   });
 
-  it('deleting a group returns its people to no group and keeps them', () => {
+  it('deleting a group takes its people out of it and keeps them in their others', () => {
     const g = store.createGroup('Ops');
-    const a = store.createPerson('Dana', g.id);
-    expect(store.deleteGroup(g.id)).toBe(true);
-    expect(store.list({ page: 1, pageSize: 50, q: '' }).rows[0]).toMatchObject({ name: 'Dana', groupId: null });
-    expect(a.person.name).toBe('Dana');
+    const kept = store.createGroup('Web');
+    const a = store.createPerson('Dana', [g.id, kept.id]);
+    expect(store.deleteGroup(g.id)).toEqual([{ id: a.person.id, name: 'Dana' }]);
+    expect(store.deleteGroup(g.id)).toBeNull();
+    expect(store.membershipOf(a.person.id)).toMatchObject({ name: 'Dana', groupCount: 1, soleOtherGroup: 'Web' });
+  });
+
+  it('records a change of a group a nested transaction rolls back as not made', () => {
+    const g = store.createGroup('Ops');
+    store.db.exec('BEGIN');
+    store.createPerson('Dana', g.id);
+    store.db.exec('ROLLBACK');
+    expect(store.membershipChanges({}).total).toBe(0);
   });
 });
 

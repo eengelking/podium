@@ -160,6 +160,16 @@ async function build(td: TestDatabase, rows: LegacyRequest[], reporters: LegacyR
         await old.run(sql, args);
       }
     }
+    if (extras.members?.length) {
+      // A person's one group was kept in `people.group_id` from the first step; step 38 moved it into `person_groups` (#1390).
+      await migrate(old, MAIN_MIGRATIONS, MAIN_STEPS.filter((s) => s.version <= 37));
+      for (const m of extras.members) {
+        const group = m.group === null ? null : nameKey(m.group);
+        if (group !== null && !(await old.get('SELECT 1 AS x FROM "groups" WHERE name_lower = ?', [group]))) await old.run('INSERT INTO "groups" (name, name_lower, created_at) VALUES (?, ?, 1000)', [m.group, group]);
+        const id = group === null ? null : (await old.get<{ id: number }>('SELECT id FROM "groups" WHERE name_lower = ?', [group]))!.id;
+        await old.run('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', [m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), id, m.createdAt]);
+      }
+    }
   } finally {
     await old.close();
   }
