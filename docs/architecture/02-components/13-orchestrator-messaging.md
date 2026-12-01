@@ -228,7 +228,8 @@ router (`admin/adminRouter.ts`) calls it only on the read and ping routes. The r
 sessions are told for the Admin log. The ping calls `extend`, which only moves the latest row that is still live. The ping path is matched in the router's
 unlock gate so it does not count as activity. `fleet/requestReads.ts` holds the words of every sentence, the record view the console reads
 (served by `sessionReadRoutes.ts`, not gated by the messaging flag) and the callouts. `AdminReads.noticesFor` merges the person's owed rows with the recent
-ones and puts these callouts first, in the room the other notices leave of the 8 a reporter keeps. No table or column changed.
+ones and puts these callouts after the other notices, in the room they leave of 5 (OpenCode's board, `BOARD_LINES`), with at least one line, never past the
+8th place (a reporter keeps the first 8, `MAX_ADMIN_NOTICES`). No table or column changed.
 
 **The agent's side of the channels.** The reporter-token routes are in `chatAgentRoutes.ts` and the
 paged read is capped near 30,000 characters (the spike, #1033, found a tool result is cut between about 34,000 and 73,000). The tools are

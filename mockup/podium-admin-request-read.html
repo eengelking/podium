@@ -373,8 +373,8 @@ function sessionPage() {
     const t = live("Dana", M);
     body = `<p><b>Claude Code.</b> A toast and a line in the transcript, in every live session of Sam's. Once for each confirmed read.</p>${term(`Podium: ${t}`, `${work}podium: ${t}`)}<p><b>A session whose reporter has messaging turned off.</b> The same, though it joins no conversation.</p>${term(`Podium: ${t}`, `> \n\npodium: ${t}`)}<p><b>OpenCode.</b> A toast, as for other read notices today.</p>${term(`Podium: ${t}`, work.trim())}`;
   } else if (S.state === "later") {
-    const lines = [past("Dana", M), "Alex (an Admin) read why docs-writer asked to send to sam-ci on Nov 21 at 08:03 UTC.", "5 more Admin reads are waiting for you on My reporters."];
-    body = `<p><b>Sam was away.</b> Each read not yet seen, up to 90 days old, is shown in the past tense with its date. The server holds eight lines a session, so past that the last line says how many more there are.</p>${term(`Podium: ${lines[0]}`, `> \n\n${lines.map((l) => `podium: ${l}`).join("\n")}`)}`;
+    const lines = ["Alex (an Admin) read why docs-writer asked to send to sam-ci on Nov 21 at 08:03 UTC.", past("Dana", M), "5 more Admin reads are waiting for you on My reporters."];
+    body = `<p><b>Sam was away.</b> Each read not yet seen, up to 90 days old, is shown in the past tense with its date, oldest first. One reply holds five lines when nothing else waits, so past that the newest are shown and the last line says how many more there are.</p>${term(`Podium: ${lines[0]}`, `> \n\n${lines.map((l) => `podium: ${l}`).join("\n")}`)}`;
   } else {
     const msg = { ...M, from: LONG.agentA, to: LONG.agentB }, acc = { ...A, from: LONG.agentA, tm: LONG.machine };
     const rows = [live(LONG.admin, msg), past(LONG.admin, msg), live(LONG.admin, acc), past(LONG.admin, acc)];

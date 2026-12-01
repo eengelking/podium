@@ -76,8 +76,10 @@ const personOfThread = (thread: string, prefix: string): number | null => {
   return /^\d+$/.test(rest) ? Number(rest) : null;
 };
 
-/** A reporter keeps the first this many notices of a reply (`plugin/core/transport.ts`), so the reads of requests take only the room the others leave. */
-const REPLY_MAX = 8;
+/** The reads of requests keep a reply within this many notices, the lines OpenCode's board holds (`BOARD_LINES`, `plugin/opencode/notice.ts`). */
+const REPLY_LINES = 5;
+/** A reporter keeps the first this many notices of a reply (`MAX_ADMIN_NOTICES`, `plugin/core/transport.ts`). */
+const REPLY_KEPT = 8;
 
 const rowKey = (r: AdminReadRow & { thread: string }): string => `${r.thread}\n${r.admin}\n${r.startedAt}`;
 
@@ -233,7 +235,8 @@ export class AdminReads {
     const scanned = !live && this.replayScanned && this.core.host.now() - this.replayAt >= NOTICE_TTL_MS;
     // A read of a session's content is recorded whether or not peer messaging is on, so a session that peers do not know still hears of it, from the stored session's owner.
     // The person is the session's owner id (#1284), never its owner name: a person who takes a deleted person's name is told of nothing the earlier person was read for, and a session with no owner id (the admin secret's, or whose person was deleted) has no one to tell.
-    // An Admin's stop owed to the person (#1328) is shown by every session peers know (one that reports with peer messaging on or off), from one read of what the person is owed.
+    // An Admin's stop owed to the person (#1328) is shown by every session peers know (a person's reporter mod reported it and it has not ended, whatever its messaging option), from one read
+    // of what the person is owed. A session they do not know gets it too, but only while the skip below does not apply.
     if (scanned) return held;
     const person = live ? live.ownerId : ((await this.core.host.sessionOf(sessionId))?.ownerId ?? null);
     if (person === null) return held;
@@ -249,8 +252,11 @@ export class AdminReads {
       out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${subject.phrase}.` });
     }
     const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
-    // The reads of requests go first, so the reporter's cut never takes them: it keeps at least one line for them, which says how many wait.
-    return [...requestNotices(await this.requestReadsToTell(person, recent), Math.max(1, REPLY_MAX - rest.length)), ...rest];
+    // The reads of requests take the room the others leave of REPLY_LINES, and one line when they leave none, so a read is never left out. The others are all sent.
+    const reads = requestNotices(await this.requestReadsToTell(person, recent), Math.max(1, REPLY_LINES - rest.length));
+    // They go after the others, because OpenCode's board drops the earliest lines first; never past the place a reporter's cut would take them.
+    const at = Math.min(rest.length, REPLY_KEPT - reads.length);
+    return [...rest.slice(0, at), ...reads, ...rest.slice(at)];
   }
 
   /**

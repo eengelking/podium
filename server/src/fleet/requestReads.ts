@@ -92,14 +92,15 @@ export function requestRecord(row: AdminReadRow & { thread: string }, now: numbe
 const requestLine =(r: RequestReadRecord): string => (r.live ? `${r.admin} (an Admin) is ${r.doing}.` : `${r.admin} (an Admin) ${r.did} on ${utcStamp(r.startedAt)}.`);
 
 /**
- * The callouts of a person's reads, at most `room` of them: the live ones first, then the newest. A reporter keeps the first few notices of a reply, so when
- * there are more reads than room the last line says how many more wait on My reporters, and none is silently dropped.
+ * The callouts of a person's reads, at most `room` of them (at least one): when they do not all fit, the live ones and then the newest are kept, and the last line
+ * says how many more wait on My reporters, so none is silently dropped. The lines are oldest first, as every `adminNotices` list is, so a board that drops its
+ * earliest line drops the oldest read first.
  */
 export function requestNotices(records: RequestReadRecord[], room: number): AdminNotice[] {
   const ordered = [...records].sort((a, b) => Number(b.live) - Number(a.live) || b.startedAt - a.startedAt || a.id.localeCompare(b.id));
   const shown = ordered.length > room ? ordered.slice(0, room - 1) : ordered;
   const rest = ordered.slice(shown.length);
-  const out = shown.map((r) => ({ id: r.id, at: r.startedAt, text: requestLine(r) }));
+  const out = [...shown].sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id)).map((r) => ({ id: r.id, at: r.startedAt, text: requestLine(r) }));
   if (rest.length) {
     out.push({
       id: `rq-more-${rest.length}-${codeOf(rest.map((r) => r.id).join('|'))}`,

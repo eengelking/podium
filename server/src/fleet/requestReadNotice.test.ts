@@ -236,24 +236,50 @@ describe('an Admin reading the words of a request (#1389)', () => {
     expect((await s.mine()).map((r) => r.unseen)).toEqual([false, false, false, true]);
   });
 
-  it('keeps more reads than a reply holds in one line that says how many wait, beside the other notices', async () => {
+  /** Twelve reads of Ed's held message, a minute apart, and `stops` Admin stops owed to him: what one session of his is then told. */
+  async function crowded(stops: number) {
     const s = await held();
     for (let i = 0; i < 12; i++) {
       s.tick(60_000);
       await s.read(s.admin, s.messageId);
     }
-    const told = await s.told(s.dev());
-    expect(told).toHaveLength(8);
-    expect(told[7]!.text).toBe('5 more Admin reads are waiting for you on My reporters.');
-    // The newest first, and the live one leads.
-    expect(told[0]!.text).toContain('is reading');
-    expect(told[1]!.text).toContain(' read a held message ');
-    // With another notice in the reply the requests leave it room.
-    await s.fleet.chat.stopOwed({ name: 'Root', id: null }, s.ed.person.id, 'links_paused', 'paused all messaging links of your reporter ed-mbp');
-    const mixed = await s.told(s.dev());
-    expect(mixed).toHaveLength(8);
-    expect(mixed[6]!.text).toBe('6 more Admin reads are waiting for you on My reporters.');
-    expect(mixed[7]!.text).toBe('Root (an Admin) paused all messaging links of your reporter ed-mbp.');
+    for (let i = 0; i < stops; i++) await s.fleet.chat.stopOwed({ name: 'Root', id: null }, s.ed.person.id, 'links_paused', `paused all messaging links of your reporter box-${i}`);
+    // A session with messaging off, which shows the stops too.
+    const told = (await s.told(s.tester({ peers: false }))).map((n) => n.text);
+    return { told, stops: told.filter((t) => t.startsWith('Root ')), reads: told.filter((t) => !t.startsWith('Root ')) };
+  }
+  const waiting = (n: number) => `${n} more Admin reads are waiting for you on My reporters.`;
+  /** What OpenCode's board still shows of a reply: a reporter keeps its first 8 notices (`plugin/core/transport.ts`), and the board the last 5 of those (`plugin/opencode/notice.ts`). */
+  const onBoard = (told: string[]) => told.slice(0, 8).slice(-5);
+
+  it('keeps a reply within the 5 lines a board holds: the newest reads, oldest first, then how many more wait', async () => {
+    const { told } = await crowded(0);
+    expect(told).toHaveLength(5);
+    expect(told.slice(0, 3).every((t) => t.includes(' read a held message '))).toBe(true);
+    expect(told[3]).toContain('is reading');
+    expect(told[4]).toBe(waiting(8));
+  });
+
+  it('leaves the other notices their room, and puts the reads after them', async () => {
+    const { told, stops, reads } = await crowded(2);
+    expect(told).toHaveLength(5);
+    expect(told.slice(0, 2)).toEqual(stops);
+    expect(reads).toHaveLength(3);
+    expect(reads[2]).toBe(waiting(10));
+  });
+
+  it('adds one line for the reads when the other notices fill the 5 lines, and drops none of the others', async () => {
+    const { told, stops } = await crowded(6);
+    expect(stops).toHaveLength(6);
+    expect(told).toEqual([...stops, waiting(12)]);
+    expect(onBoard(told)).toContain(waiting(12));
+  });
+
+  it("puts that line within the reporter's first 8 when the other notices alone fill them", async () => {
+    const { told, stops } = await crowded(8);
+    expect(stops).toHaveLength(8);
+    expect(told).toEqual([...stops.slice(0, 7), waiting(12), stops[7]]);
+    expect(onBoard(told)).toContain(waiting(12));
   });
 
   it('still tells the owner, in the console and the reporter, after messaging is switched off, and takes no new read or ping', async () => {

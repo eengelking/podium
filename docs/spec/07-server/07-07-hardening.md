@@ -841,9 +841,14 @@ an owner reading their own tells no one, and the admin secret, which is no perso
 - **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
   reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
   read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
-  most 90 days, and a session that starts later gets it with its date. One reply holds at most 8 notices: when the reads do not fit in what the other notices
-  leave, the newest are shown and one more line says "<n> more Admin reads are waiting for you on My reporters." In a held message's words only, a session name
+  most 90 days, and a session that starts later gets it with its date. In a held message's words only, a session name
   over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
+- **How many lines.** The callouts of reads keep the whole reply's `adminNotices` within 5, the lines OpenCode's board holds. They take the room the other
+  notices leave, after those notices: the newest reads (a live one first), listed oldest first, and when they do not all fit, the last line is "<n> more Admin
+  reads are waiting for you on My reporters." When the other notices alone are 5 or more, they are all sent as before and the reads add one line (the read
+  itself when there is one, otherwise that count), at the end, or in the 8th place when there are more than 7 others, because a reporter keeps the first 8 of a
+  reply. That line is never left out. In that case the lines can exceed what a screen holds: OpenCode's board drops the earliest of the other notices, and
+  with 8 or more others the reporter does not take the ones after its first 8 notices.
 - **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
   told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
 
