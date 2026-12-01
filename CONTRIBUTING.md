@@ -81,6 +81,8 @@ scripts/podium-opencode-demo.sh --help  # `start` checks the reporter certificat
 node scripts/page-shot.mjs --help      # load a page at a set width (400 px) in headless Chrome, save a PNG, optionally run JavaScript in it
 node scripts/podium-peers-seed.mjs --help  # seed a throwaway server with a person, reporters and messages to look at
 node scripts/stub-model.mjs --help     # a stand-in model that records what a harness sends it, so a real session costs no tokens
+node scripts/minisearch-check.mjs --help  # check the brain's ranking and what it uses of an installed search library (#1387)
+node scripts/brain-ranking-bench.mjs --help  # time and memory of that ranking at the brain's limits, against the library's own (#1387)
 ```
 
 **Unused code** is checked two ways (#1210). `noUnusedLocals` is on in every `tsconfig.json`, so `npm run build` (and `npm run typecheck:mod:opencode`

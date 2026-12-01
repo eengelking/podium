@@ -35,6 +35,10 @@ On 2026-11-30 ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-w
 person is told of changes to their own access, the join, read and leave alert shows for 30 days, an Admin sorts a person's
 memories by date or state only, and the version window starts at 1.8.
 
+Also on 2026-11-30, with the check of the search library (#1387): a person's search in the console covers all of their projects
+([13.8](13-08-the-console.md)). Whether the size limits of [13.9](13-09-storage-limits-and-retention.md) fit a memory budget is
+verified as part of #1399, and a limit that must change is changed in a later issue. No limit changes now.
+
 ## 13.10 Assumed, and stands unless changed
 
 Filled in while writing the pages, and not yet confirmed by the maintainer:
@@ -45,6 +49,9 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
   a conflict.
 - Loaded and attached summaries are left out of the Activity feed and recordings.
 - The number of flags that hides a project memory stays an Admin setting, 3 by default.
+- The ranking's choices of #1387 ([13.4](13-04-search-and-weight.md#134-the-score)): how the index is cut into parts, a longer
+  word worth 0.375 of the word asked for, at most 64 longer words, no length normalization for names and tags, no bonus for
+  matching more words, and which words of a long query are used.
 
 ## 13.10 Known limits
 
@@ -58,9 +65,9 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
 - The certificate helper on every surface (#685), since the brain is reached only through it.
 - The extension of the Admin read registry check ([13.9](13-09-storage-limits-and-retention.md)).
 - The index's size at the limits with worst-case text, measured by #1399. A synthetic test during the review suggested about 1.4 GB
-  for one person; it has not been repeated.
-- A mockup of the console views.
-- That the search library does what [13.4](13-04-search-and-weight.md) needs.
+  for one person. #1387 found that one project and one person at the limits, resources included, would need several gigabytes
+  ([DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387)),
+  so the cap on indexed resource text and the server's budget have to be set. #1399 verifies whether the limits fit that budget.
 
 ## Related
 

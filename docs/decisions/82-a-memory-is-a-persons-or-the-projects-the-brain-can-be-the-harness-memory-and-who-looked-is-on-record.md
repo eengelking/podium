@@ -14,6 +14,8 @@ order: 82
 
 *Amended by [83](83-the-brains-console-as-settled-with-the-mockups.md) (#1388): an access change is also told to the person it is about, the join, read and leave alert shows for 30 days, and the version window starts at 1.8. The text below is what was decided on 2026-11-29.*
 
+*Amended by [81](81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387) (#1387): the index is cut into one part per project, one per person and project, and one per person's Global memories.*
+
 ## Context
 
 Decision 79 gave every shared memory one owner. Only that person could change it, an agent's change waited for them, and a person who left froze what they had shared. What a team learns about a project should belong to the project and be looked after by the people responsible for it.

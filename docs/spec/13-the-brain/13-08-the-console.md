@@ -34,6 +34,11 @@ still uses a token, which 1.8 refuses, shows as refused and says that it needs a
 The page opens on the person's projects and **Global**.
 
 - A list with search, filters (type, tag, state, personal or project) and a sort (weight, newest, last used), paged.
+  **The search covers all of the person's projects:** their own memories, those of every project and their Global ones, and the
+  project memories of every project they are a member of. An agent's search stays narrower
+  ([13.4](13-04-search-and-weight.md#134-a-search)). It ranks the same way, with its statistics counted over exactly what it may
+  return, and like any search it finds no trashed or hidden memory. It gives no one a memory they could not read before
+  ([13.3](13-03-who-can-read-and-write.md)).
 - A memory's page: its fields, resources, tags, references, links, history, votes, when it was last checked, and its log
   ([13.13](13-13-the-record.md)).
 - On a personal memory: edit, vote, delete, offer, mark as checked, pin, change project, **submit to project**. Every edit and
