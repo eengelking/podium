@@ -2,7 +2,7 @@
 // it with the installed one, because a server that starts on an older database migrates it and cannot tell it was restored.
 import fs from 'node:fs';
 import path from 'node:path';
-import { serverBuild } from './fleet/build.js';
+import { serverBuild, serverNightly } from './fleet/build.js';
 import { serverVersion } from './fleet/compat.js';
 import type { Logger } from './logging/logger.js';
 
@@ -31,7 +31,7 @@ export async function openWithVersionRecord<T>(dir: string, db: { kind: string; 
   const opened = await open();
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(temp, `${JSON.stringify({ version: serverVersion(), build: serverBuild(), database: { kind: db.kind, label: db.label } })}\n`);
+    fs.writeFileSync(temp, `${JSON.stringify({ version: serverVersion(), build: serverBuild(), nightly: serverNightly(), database: { kind: db.kind, label: db.label } })}\n`);
     fs.renameSync(temp, file);
   } catch (err) {
     failed(err);

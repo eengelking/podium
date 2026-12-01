@@ -199,6 +199,10 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const a = (await s.fleet.getSession('old1'))!;
       expect(a).toMatchObject({ name: 'first', model: 'claude-opus-4-5', cost_usd: 1.5, started_at: T0, harness: 'claude-code', cost_source: null });
       expect(await s.fleet.getSession('old2')).toMatchObject({ cost_usd: null, harness: 'claude-code', cost_source: null });
+      // Nor did a session keep the day of a nightly (#1394), so one stored before has none, and a later write sets it.
+      for (const id of ['old1', 'old2']) expect(await s.fleet.getSession(id)).toMatchObject({ reporter_nightly: null });
+      await s.fleet.upsertSession({ ...(await s.fleet.getSession('old2'))!, reporter_build: 'a1b2c3d4', reporter_nightly: '20261201' });
+      expect(await s.fleet.getSession('old2')).toMatchObject({ reporter_build: 'a1b2c3d4', reporter_nightly: '20261201' });
       // Nothing was declared before the columns existed (#940), so both read as not declared.
       for (const id of ['old1', 'old2']) expect(await s.fleet.getSession(id)).toMatchObject({ capabilities_json: null, model_label: null, model_provider: null });
       // Nor had a session a resume window (#1113), so one stored before reads as unknown: its chat follows the grace period, and a later report sets it.
@@ -221,6 +225,8 @@ export function upgradeCases(o: UpgradeOpeners): void {
     const s = await o.openUpgraded([], legacy);
     try {
       const { rows } = await s.reporters.list({ sort: 'last', dir: 1 }, T0 + 40);
+      // A reporter stored before the build and the nightly day were kept has neither (#1394): a later report sets them.
+      expect(rows.map((r) => [r.build, r.nightly])).toEqual([[null, null], [null, null], [null, null]]);
       expect(rows.map((r) => [r.key, r.reporterName, r.version, r.firstSeenAt, r.lastSeenAt, r.who])).toEqual([
         ['ma', 'podium-reporter-claudecode', '1.2.0', T0, T0 + 10, 'ed'],
         ['ma#eve', 'podium-reporter-claudecode', '1.3.0', T0 + 1, T0 + 20, 'eve'],
@@ -229,6 +235,9 @@ export function upgradeCases(o: UpgradeOpeners): void {
       // A report from the same machine by the same reporter lands on the row it already had; another reporter gets a row of its own.
       const same = await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', engineVersion: null, sessionId: 'x1' }, T0 + 50);
       expect(same).toBe('ma');
+      expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ build: null, nightly: null });
+      await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', build: 'a1b2c3d4', nightly: '20261201', engineVersion: null, sessionId: 'x4' }, T0 + 51);
+      expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ version: '1.4.0', build: 'a1b2c3d4', nightly: '20261201' });
       // The Claude Code reporter's new wire name lands on the same row as the legacy one, with the same key (#967).
       const renamed = await s.reporters.record({ kind: 'mod', reporterName: 'podium-reporter-claudecode', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', engineVersion: null, sessionId: 'x3' }, T0 + 52);
       expect(renamed).toBe('ma');

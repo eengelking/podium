@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { serverBuild } from './fleet/build.js';
+import { serverBuild, serverNightly } from './fleet/build.js';
 import { serverVersion } from './fleet/compat.js';
 import type { Logger } from './logging/logger.js';
 import { openWithVersionRecord, VERSION_FILE } from './versionRecord.js';
@@ -28,7 +28,7 @@ describe('openWithVersionRecord', () => {
     const dir = path.join(tmp(), 'data'); // a database on the network may name a folder that is not there yet
     const log = logger();
     await expect(openWithVersionRecord(dir, db, log, async () => 'storage')).resolves.toBe('storage');
-    expect(read(dir)).toEqual({ version: serverVersion(), build: serverBuild(), database: db });
+    expect(read(dir)).toEqual({ version: serverVersion(), build: serverBuild(), nightly: serverNightly(), database: db });
     expect(fs.readdirSync(dir)).toEqual([VERSION_FILE]);
     expect(log.error).not.toHaveBeenCalled();
   });
@@ -116,7 +116,7 @@ describe('the entry point', () => {
         child.stderr.on('data', seen);
         child.on('exit', () => reject(new Error(out)));
       });
-      expect(read(dir)).toEqual({ version: serverVersion(), build: serverBuild(), database: { kind: 'sqlite', label: file } });
+      expect(read(dir)).toEqual({ version: serverVersion(), build: serverBuild(), nightly: serverNightly(), database: { kind: 'sqlite', label: file } });
     } finally {
       const gone = new Promise((r) => child.on('exit', r));
       child.kill('SIGKILL');

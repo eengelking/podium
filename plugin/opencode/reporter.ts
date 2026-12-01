@@ -33,6 +33,8 @@ export interface ReporterOptions {
   sessionName?: string | null;
   version: string;
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly this build is (#1394). */
+  nightly?: string | null;
   engineVersion: string | null;
   hostSurface: string | null;
   /** The file diff consent (`PODIUM_FILE_DIFF`): answer requests for one file's diff. Off when absent. */
@@ -127,6 +129,9 @@ export interface Summary {
   online: boolean | null;
   liveSessions: number | null;
   serverVersion: string | null;
+  /** The server's commit and, for a nightly, its day (#1394): what labels `serverVersion`. */
+  serverBuild: string | null;
+  serverNightly: string | null;
   sent: number;
   failed: number;
   rejected: number;
@@ -272,6 +277,8 @@ export class Reporter {
       online: ts.some((t) => t.online === false) ? false : ts.some((t) => t.online === true) ? true : null,
       liveSessions: ts.find((t) => t.liveSessions !== null)?.liveSessions ?? null,
       serverVersion: ts.find((t) => t.serverVersion)?.serverVersion ?? null,
+      serverBuild: ts.find((t) => t.serverVersion)?.serverBuild ?? null,
+      serverNightly: ts.find((t) => t.serverVersion)?.serverNightly ?? null,
       sent: sum((t) => t.sent),
       failed: sum((t) => t.failed),
       rejected: sum((t) => t.rejected),
@@ -348,7 +355,7 @@ export class Reporter {
   private transportOf(root: Root): Transport {
     let t = this.transports.get(root.id);
     if (!t) {
-      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, token: this.opts.token, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build }, this.deps.log);
+      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, token: this.opts.token, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build, nightly: this.opts.nightly }, this.deps.log);
       this.transports.set(root.id, t);
     }
     return t;
@@ -363,7 +370,7 @@ export class Reporter {
 
   private meta(now: number): ReportMeta {
     const o = this.opts;
-    return { now, version: o.version, engineVersion: this.engineVersion ?? o.engineVersion, hostSurface: o.hostSurface, build: o.build, userName: o.userName, optionName: o.sessionName, machine: o.machine, ...(this.deps.attached?.() ? { attached: true } : {}), fileDiff: o.fileDiff === true, fileDiffPreload: o.fileDiffPreload, activity: o.activityFeed === true, activityOutput: o.activityFeed === true && o.activityOutput === true, backgroundOutput: o.activityFeed === true && o.backgroundOutput === true, fullText: o.fullPrompts === true, sessionRecording: o.sessionRecording === true, peers: o.peers === true && !!this.peers, windowOf: (p, m) => (p && m ? (this.windows.get(`${p}\u0000${m}`)?.window ?? null) : null) };
+    return { now, version: o.version, engineVersion: this.engineVersion ?? o.engineVersion, hostSurface: o.hostSurface, build: o.build, nightly: o.nightly, userName: o.userName, optionName: o.sessionName, machine: o.machine, ...(this.deps.attached?.() ? { attached: true } : {}), fileDiff: o.fileDiff === true, fileDiffPreload: o.fileDiffPreload, activity: o.activityFeed === true, activityOutput: o.activityFeed === true && o.activityOutput === true, backgroundOutput: o.activityFeed === true && o.backgroundOutput === true, fullText: o.fullPrompts === true, sessionRecording: o.sessionRecording === true, peers: o.peers === true && !!this.peers, windowOf: (p, m) => (p && m ? (this.windows.get(`${p}\u0000${m}`)?.window ?? null) : null) };
   }
 
   /** What a report says about answering: what the session takes, and the asks open now while the server takes answers. */

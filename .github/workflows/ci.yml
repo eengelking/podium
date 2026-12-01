@@ -54,6 +54,12 @@ jobs:
         if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
         run: npm run plugin:dist:check
 
+      # A removal that is due (docs/DEPRECATIONS.md) is a warning on development, which carries the next release's number from the
+      # start of its cycle (DECISIONS 84), and a failure on the way to main: a release never goes out with one overdue.
+      - name: No deprecation removal is overdue (PRs into main, and main)
+        if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
+        run: node scripts/check-deprecations.mjs --release
+
   # The PostgreSQL adapter's tests (#822) need PODIUM_TEST_PG to name a server (the run fails without one unless it is limited with PODIUM_TEST_ONLY,
   # as `npm test` above is). This job gives them one: a service container with a health check, on a GitHub-hosted runner (the self-hosted runners above are containers on a shared
   # Podman host, where a service's published port is not reachable as localhost). Each test file makes and drops its own database, so

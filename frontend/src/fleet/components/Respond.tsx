@@ -15,6 +15,7 @@ import { Modal } from "./Modal";
 import { SessionReadNotes } from "./SessionReadNotes";
 import { AskReadOnly, draftToAnswer, ICONS, Outcome, PermissionForm, PlanForm, Q, QuestionForm, type Draft, type PlanChoice } from "./RespondForms";
 import { SignInPanel } from "./SignIn";
+import { reporterVersionLabel } from "../versionLabel";
 
 // Responding to a waiting session from Podium (#206, mockup/podium-respond.html). Respond sits at the right end of the
 // amber band and opens the existing Activity modal, which gains the answer panel between the feed and the message box.
@@ -362,7 +363,7 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
 
   // ---- the message box ----
   let compose: ReactNode = null;
-  if (edge) compose = <OffNote edge={edge} reason={cantReason(s)} reporterVersion={s.reporterVersion} />;
+  if (edge) compose = <OffNote edge={edge} reason={cantReason(s)} reporterVersion={reporterVersionLabel(s)} />;
   else if (signedIn && mine && acts)
     compose = (
       <Compose

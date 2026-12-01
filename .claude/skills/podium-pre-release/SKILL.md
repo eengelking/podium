@@ -5,7 +5,7 @@ description: How a Podium milestone ends before its release - filing the milesto
 
 # Podium pre-release
 
-The release is the end of a milestone `vX.Y`. The last issues of the milestone are the same every time, so they are filed from templates and run in a fixed order. This skill holds the order, the templates and the run record. It restates nothing that `podium-release` owns (the version-file table, the gate, the release check, publishing); it points there.
+The release is the end of a milestone `vX.Y`. The last issues of the milestone are the same every time, so they are filed from templates and run in a fixed order. This skill holds the order, the templates and the run record. It restates nothing that `podium-release` owns (the version table, the gate, the release check, publishing); it points there.
 
 ## The closing issues of a milestone
 
@@ -35,12 +35,12 @@ An issue starts only when every issue before it is merged. The documentation rev
 
 ## Running the pre-release prep
 
-The prep is one `release-prep/<version>` worktree branch and one PR into `development`, squash-merged, the last merge of the milestone into `development`. How a branch is made is `/eengelking:git-branching`; the files and the order of the bump are in `podium-release` ("Files that change in the release-prep PR"). Do these, in this order:
+The prep is one `release-prep/<version>` worktree branch and one PR into `development`, squash-merged, the last merge of the milestone into `development`. How a branch is made is `/eengelking:git-branching`; the files and their order are in `podium-release` ("What the release-prep PR changes" and "The version table"). The version was set when the cycle started (`podium-release`, "Starting a release cycle"). Do these, in this order:
 
 1. **Confirm the start.** Every other issue of the milestone, the documentation review and the dependency update included, is closed. `git fetch origin` and branch from `origin/development`.
-2. **Deprecations.** `node scripts/check-deprecations.mjs` passes. A due removal is its own PR into `development` before this branch.
+2. **Deprecations.** `node scripts/check-deprecations.mjs --release` passes (without the flag an overdue removal only warns). A due removal is its own PR into `development` before this branch.
 3. **Changelog.** `node scripts/changelog-assemble.mjs --check`, then without `--check`. Then rename `[Unreleased]`, add a fresh one and fix the links, as `podium-release` says.
-4. **Versions.** Every row of `podium-release`'s version table, `npm install --package-lock-only`, then the grep for the old version string and a look at every hit.
+4. **Version.** Confirm that every row of `podium-release`'s version table carries the version being released (`npm test -w server -- versions`). Normally nothing changes. For a patch or a major, change every row, run `npm install --package-lock-only`, grep for the old version string, look at every hit and run step 2 again.
 5. **Standards.** `podium-standards-check` on the branch. `podium-standards-update` only when `changelog.d/` held `standards` fragments (they are assembled by now; see the `Standards:` lines) with the maintainer's approval. `npm run standards:parity` passes.
 6. **Patterns.** `podium-patterns-check` on the branch.
 7. **Atlas.** `podium-atlas-update`, or the `podium-atlas-keeper` agent, for the version, date and line counts. `node scripts/atlas-functions.mjs --check` passes.

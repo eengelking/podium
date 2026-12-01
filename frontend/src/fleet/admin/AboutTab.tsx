@@ -8,6 +8,7 @@ import { IconCheck, IconCopy } from "../components/Icons";
 import { useCopy } from "../components/SessionId";
 import { PageHeader, Panel, Section } from "./Page";
 import { Version } from "./ReportersTab";
+import { labelOf } from "../versionLabel";
 import { useList } from "./useList";
 
 /** The page is read once it opens and every half minute after, since reporters come and go. */
@@ -65,8 +66,7 @@ export function AboutTab({ api, onLocked }: { api: AdminApi; onLocked: () => voi
             <Facts
               label="Podium server"
               rows={[
-                ["Version", about.server.version],
-                ...(about.server.build ? ([["Build", about.server.build]] as [string, string][]) : []),
+                ["Version", labelOf(about.server)],
                 ["Running as", RUNTIME_LABEL[about.server.runtime]],
                 ["Started", `${startedText(about.server.startedAt)} · up ${upText(about.serverTime - about.server.startedAt)}`],
                 ["System", about.server.system],
@@ -115,7 +115,7 @@ export function AboutTab({ api, onLocked }: { api: AdminApi; onLocked: () => voi
                     </thead>
                     <tbody>
                       {about.reporters.map((r) => (
-                        <tr key={`${r.reporterName}/${r.version}`}>
+                        <tr key={`${r.reporterName}/${labelOf(r)}`}>
                           <td>{reporterLabel(r.reporterName)}</td>
                           <td>
                             <Version r={r} />

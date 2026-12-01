@@ -812,6 +812,15 @@ CREATE TABLE group_changes (
 );
 `),
   },
+  {
+    version: 39,
+    // The label of a development or nightly build is put together from its version, its commit and, for a nightly, its day (#1394, DECISIONS 84). A reporter row keeps the build and the day beside its version, and a session keeps the day beside its build, so a console can label what it lists. A row stored before holds none of them: it is null, and a later report sets it. See SQLite migration 64.
+    sql: typed(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_build TXT;
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

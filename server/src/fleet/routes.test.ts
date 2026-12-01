@@ -1,4 +1,4 @@
-import { serverBuild } from './build.js';
+import { serverBuild, serverNightly } from './build.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import express from 'express';
@@ -81,7 +81,34 @@ describe('POST /api/fleet/report', () => {
     expect(newer.body.reporterCompat).toBe('newer');
     expect(older.body.serverVersion).toMatch(/^\d+\.\d+\.\d+$/);
     expect(older.body.serverBuild).toBe(serverBuild());
+    expect(older.body.serverNightly).toBe(serverNightly());
     expect(older.body.reporterSupport).toEqual({ min: expect.any(String), max: expect.any(String) });
+  });
+
+  it('stores the build and the nightly day a report carries with its reporter and its session, and clears them when a later report carries none (#1394)', async () => {
+    const { storage, fleet } = await setup(TOK);
+    const app = express();
+    app.use('/api/fleet', createFleetRouter(fleet, { token: TOK, people: storage.people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+    const post = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    const report = (extra: Record<string, unknown>) => {
+      const r = fixtureReport();
+      r.reporter.version = '1.8.0';
+      r.reporter.hostSurface = 'terminal'; // the simulator's surface is never listed as a reporter
+      Object.assign(r.reporter, extra);
+      return { ...r, machine: { id: 'box-1', name: 'box', os: 'macOS' } } as Report;
+    };
+    expect((await post(report({ build: 'a1b2c3d4', nightly: '20261201' }))).status).toBe(200);
+    const row = (await storage.reporters.list({}, fleet.now())).rows[0]!;
+    expect([row.version, row.build, row.nightly]).toEqual(['1.8.0', 'a1b2c3d4', '20261201']);
+    const view = (await fleet.state()).sessions[0]!;
+    expect([view.reporterVersion, view.reporterBuild, view.reporterNightly]).toEqual(['1.8.0', 'a1b2c3d4', '20261201']);
+    // An older server, or a reporter that sends junk, leaves the day out rather than refusing the report.
+    expect((await post(report({ build: 'a1b2c3d4', nightly: 'soon' }))).status).toBe(200);
+    const junk = (await storage.reporters.list({}, fleet.now())).rows[0]!;
+    expect([junk.build, junk.nightly]).toEqual(['a1b2c3d4', null]);
+    expect((await post(report({}))).status).toBe(200);
+    const released = (await storage.reporters.list({}, fleet.now())).rows[0]!;
+    expect([released.build, released.nightly]).toEqual([null, null]);
   });
 
   it('400 with error and path for an invalid report, logging the path but not the body', async () => {

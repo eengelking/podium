@@ -295,6 +295,12 @@ CREATE TABLE person_certificates (fingerprint_sha256 TEXT PRIMARY KEY, serial TE
 CREATE INDEX person_certificates_person ON person_certificates(person_id);
 -- 24 (#838): the `peers` option each session last reported; a reporter takes part while any of its live sessions does
 ALTER TABLE reporter_sessions ADD COLUMN peers INTEGER;
+-- 64 (#1394; PostgreSQL and MariaDB step 39): what labels a development or nightly build. A reporter's row keeps the build and the nightly day beside
+-- its version, and a session keeps the day beside its build. NULL for a release, for a row stored before, and for a reporter that sends neither;
+-- a report sets the reporter's two on every report, so one that moves to a release loses them
+ALTER TABLE reporters ADD COLUMN reporter_build TEXT;
+ALTER TABLE reporters ADD COLUMN reporter_nightly TEXT;
+ALTER TABLE sessions ADD COLUMN reporter_nightly TEXT;
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);

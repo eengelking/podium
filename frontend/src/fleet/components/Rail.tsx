@@ -7,6 +7,7 @@ import { COPYRIGHT, LICENSE_URL, NOTICES_URL } from "../types";
 import { Monogram, YouTag } from "./People";
 import { ADMIN, isFlat, type GroupBy, type Unit } from "../people";
 import { PageNav } from "./PageNav";
+import { Label, labelOf } from "../versionLabel";
 import { pageOf, paginateRail, type RailBlock, type RailPage, type RailSlice } from "../railPages";
 
 /** The people view in the left list: the same grouping as the wall, and a band header that narrows the wall to it. */
@@ -91,6 +92,8 @@ export function Rail(props: {
   version?: string | null;
   /** The commit hash when the server is a dev build; null for a release (#400). */
   build?: string | null;
+  /** The day of the nightly the server is (#1394); null for any other build. */
+  nightly?: string | null;
   collapsed?: boolean;
   people?: RailPeople;
 }) {
@@ -253,7 +256,7 @@ export function Rail(props: {
       <div className="vh" role="status">
         {said}
       </div>
-      <RailFoot version={props.version} build={props.build} />
+      <RailFoot version={props.version} build={props.build} nightly={props.nightly} />
       </div>
     </nav>
   );
@@ -302,10 +305,20 @@ function RailBands({ units, blocks, slices, people, row }: { units: Unit[]; bloc
 }
 
 /**
- * The footer of the left rail and of Admin (#400): the links, a Dev row with the commit when the server is a dev build, the
- * version, and the copyright, each on its own row. A release has no Dev row, and nothing is said of a version the server did not give.
+ * The footer of the left rail and of Admin (#400): the links, the version label, and the copyright, each on its own row. The label says
+ * which build runs: the number alone for a release, otherwise its kind and commit (#1394). Nothing is said of a version the server did not give.
  */
-export function RailFoot({ version, build, className = "" }: { version: string | null | undefined; build: string | null | undefined; className?: string }) {
+export function RailFoot({
+  version,
+  build,
+  nightly,
+  className = "",
+}: {
+  version: string | null | undefined;
+  build: string | null | undefined;
+  nightly?: string | null;
+  className?: string;
+}) {
   const known = !!version && version !== "unknown";
   return (
     <footer className={`rail-foot ${className}`.trim()}>
@@ -318,12 +331,11 @@ export function RailFoot({ version, build, className = "" }: { version: string |
           License
         </a>
       </span>
-      {known && build && (
+      {known && (
         <span>
-          Dev: <span className="mono">{build}</span>
+          Podium v<Label text={labelOf({ version, build, nightly })} />
         </span>
       )}
-      {known && <span>Podium v{version}</span>}
       <span>{COPYRIGHT}</span>
     </footer>
   );

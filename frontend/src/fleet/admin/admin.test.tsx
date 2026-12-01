@@ -79,7 +79,7 @@ describe("Admin lock screen", () => {
     expect(await screen.findByRole("navigation", { name: "Admin sections" })).toBeInTheDocument();
   });
 
-  it("shows the version in the footer, with a Dev row when the server is a dev build (#400)", async () => {
+  it("shows the version label in the footer: the number for a release, the kind of build and its commit otherwise (#400, #1394)", async () => {
     fakeServer({ unlocked: true });
     const { unmount } = render(<AdminView />);
     await screen.findByRole("navigation", { name: "Admin sections" });
@@ -89,7 +89,8 @@ describe("Admin lock screen", () => {
     fakeServer({ unlocked: true, build: "a1b2c3d4" });
     render(<AdminView />);
     await screen.findByRole("navigation", { name: "Admin sections" });
-    expect(document.querySelector(".rail-foot")).toHaveTextContent("Dev: a1b2c3d4");
+    expect(document.querySelector(".rail-foot")).toHaveTextContent("Podium v1.1.0-dev+a1b2c3d4");
+    expect(document.querySelector(".rail-foot")).not.toHaveTextContent("Dev:");
   });
 
   it("opens without a sign-in when the browser is already signed in to respond as an Administrator", async () => {

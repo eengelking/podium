@@ -2,7 +2,7 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { jsonBody } from '../jsonBody.js';
 import type { Fleet } from './fleet.js';
-import { serverBuild } from './build.js';
+import { serverBuild, serverNightly } from './build.js';
 import { checkReporter, serverVersion, supportFor } from './compat.js';
 import { validateReport } from './protocol.js';
 import { everyOf, type ActivityReply } from './activity.js';
@@ -275,6 +275,8 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
             ownerId: ownerIdOf(id),
             credential: credentialOf(id),
             version: r.reporter.version,
+            build: r.reporter.build ?? null,
+            nightly: r.reporter.nightly ?? null,
             engineVersion: r.reporter.engineVersion,
             sessionId: out.sessionId,
             os: r.machine?.os ?? null,
@@ -295,7 +297,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
         status: result.report.session.status,
         reporter_version: result.report.reporter.version,
       });
-      res.json({ ok: true, serverTime: fleet.now(), ackedEvents: result.report.events.length, sessionId: out.sessionId, liveSessions: await fleet.visibleCount(), serverVersion: serverVersion(), serverBuild: serverBuild(), reporterSupport: supportFor(result.report.reporter.name), reporterCompat: checkReporter(result.report.reporter.version, result.report.reporter.name), watch: await fleet.watchedLoops(out.sessionId), watchOutput: fleet.activity.watchedOutput(out.sessionId), watchBackground: fleet.activity.watchedBackground(out.sessionId), ...(await replyFor(fleet, opts.token ?? null, out.sessionId)), ...(await peerReplyFor(fleet, opts.token ?? null, out.sessionId, id)), ...(await adminNoticesOf(fleet, out.sessionId)), recording: await fleet.recordings.grant(out.sessionId) });
+      res.json({ ok: true, serverTime: fleet.now(), ackedEvents: result.report.events.length, sessionId: out.sessionId, liveSessions: await fleet.visibleCount(), serverVersion: serverVersion(), serverBuild: serverBuild(), serverNightly: serverNightly(), reporterSupport: supportFor(result.report.reporter.name), reporterCompat: checkReporter(result.report.reporter.version, result.report.reporter.name), watch: await fleet.watchedLoops(out.sessionId), watchOutput: fleet.activity.watchedOutput(out.sessionId), watchBackground: fleet.activity.watchedBackground(out.sessionId), ...(await replyFor(fleet, opts.token ?? null, out.sessionId)), ...(await peerReplyFor(fleet, opts.token ?? null, out.sessionId, id)), ...(await adminNoticesOf(fleet, out.sessionId)), recording: await fleet.recordings.grant(out.sessionId) });
     } catch (err) {
       if (err instanceof HarnessConflict) {
         logger.warn('report.conflict', `podium: refused a report for session ${result.report.session.id}: it belongs to another harness`, {

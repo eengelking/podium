@@ -14,7 +14,7 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 60_000,
     // Fails the run when an adapter's test server is not configured (unless PODIUM_TEST_ONLY limits the run, and then it says what was NOT RUN) or does not answer (#891, #1008).
-    globalSetup: ["src/storage/postgres/globalSetup.ts", "src/storage/mariadb/globalSetup.ts"],
+    globalSetup: ["src/deprecationsGlobalSetup.ts", "src/storage/postgres/globalSetup.ts", "src/storage/mariadb/globalSetup.ts"],
     // Only `npm run test:coverage` turns this on. The lcov file is what SonarCloud reads (sonar-project.properties).
     coverage: {
       provider: "v8",

@@ -1,14 +1,14 @@
 ---
-title: "84. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)"
+title: "85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)"
 description: "Proposed: POST /api/fleet/hook takes only a certificate on the reporter port once the token over HTTP goes, and a small command makes the call and renews."
 group: "Project internals"
-number: 84
+number: 85
 date: "2026-12-01"
 status: "proposed"
-order: 84
+order: 85
 ---
 
-# 84. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)
+# 85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)
 
 *Proposed, not decided. This is the recommendation from the research on #686, written down so the maintainer can accept, change or
 reject it on #683. It amends 5 and builds on 42 if accepted. Until then 5 and 42 stand and nothing here is in effect.*
@@ -79,5 +79,5 @@ What the research found, on a throwaway server with TLS on:
 <!-- nav:start -->
 ---
 
-Previous: [83. The brain's console, as settled with the mockups](83-the-brains-console-as-settled-with-the-mockups.md) · Up: [Decisions](README.md)
+Previous: [84. A version is set when its release cycle starts](84-a-version-is-set-when-its-release-cycle-starts.md) · Up: [Decisions](README.md)
 <!-- nav:end -->

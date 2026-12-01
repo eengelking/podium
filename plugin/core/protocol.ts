@@ -493,8 +493,8 @@ export interface Report {
    * `true` when the reporter shows the Admin callout. A v2 report declares it in `capabilities`. Absent means no (#1051).
    */
   adminNotices?: boolean;
-  /** `build` is the commit hash of a dev build of the mod (#400). A release, and a mod that predates it, leave it out. */
-  reporter: { name: ReporterName; version: string; engineVersion: string | null; hostSurface: string | null; build?: string | null };
+  /** `build` is the commit hash of a dev build of the mod (#400). `nightly` is the day (YYYYMMDD) of the nightly it was built for (#1394). A release, and a mod that predates either, leave it out. */
+  reporter: { name: ReporterName; version: string; engineVersion: string | null; hostSurface: string | null; build?: string | null; nightly?: string | null };
   session: SessionReport;
   agents: AgentReport[];
   events: ActivityEvent[];

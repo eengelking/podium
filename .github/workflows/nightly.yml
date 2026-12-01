@@ -4,7 +4,9 @@ name: Nightly
 # carries a source tarball of the tested commit and the two reporters' zips (#835, #857), then removes every earlier nightly, so one exists at a time. There is no registry.
 # A `schedule:` trigger only runs from the workflow file on the default branch, so this file takes effect when it reaches `main`;
 # it checks out `development` by name. The reporter's zip is built by the same scripts as a release's. A nightly never changes the tracked
-# dist/ (#983): that holds a release's build and moves only with a merge to `main`. Run it by hand from the Actions tab with `workflow_dispatch`.
+# dist/ (#983): that holds a release's build and moves only with a merge to `main`. Unlike a release's, a nightly's zips carry the dev
+# stamp, so a nightly reporter names the commit it was built from and can be told from the release of the same number (#1394,
+# DECISIONS 84): the one exception to #983's rule that a stamped build is never zipped, asked for here and nowhere else. Run it by hand from the Actions tab with `workflow_dispatch`.
 
 on:
   schedule:
@@ -177,6 +179,11 @@ jobs:
           day="$(date -u +%F)"
           tag="nightly-${day}"
           echo "NIGHTLY_TAG=${tag}" >> "$GITHUB_ENV"
+          # The reporters' build comes first, while the checkout is still clean, so its dev stamp names the commit without -dirty.
+          # A full build into dist-dev/ (git-ignored), emptied first, so the zips hold the source of the commit and nothing older.
+          # It also records the day (YYYYMMDD, UTC) the reporter is a nightly of, so the reporter sends it and a console can label it (#1394).
+          stamp="${day//-/}"
+          node scripts/plugin-build.mjs --dev-stamp --nightly "$stamp"
           releases="$(gh release list --limit 100 --json tagName --jq '.[] | select(.tagName | startswith("nightly-")) | .tagName')"
           previous="${releases%%$'\n'*}"
 
@@ -201,14 +208,21 @@ jobs:
             echo "$commits"
           } > notes.md
 
-          git archive --format=tar.gz --prefix="podium-${tag}/" -o "podium-${tag}.tar.gz" "$SHA"
+          # The source tarball is the commit's files and nothing else: git archive carries no .git, so a server built from it would look like a release. It
+          # holds nightly.json too (the commit and the day), which `podiumctl build` records in server/build.json (#1394). The file is appended to the tar
+          # before it is compressed, which works with any git and tar; `git archive --add-virtual-file` would need git 2.42 and the runner's is not pinned.
+          nightly_dir="$(mktemp -d)"
+          mkdir "${nightly_dir}/podium-${tag}"
+          printf '{"commit":"%s","date":"%s"}\n' "$(git rev-parse --short=8 "$SHA")" "$stamp" > "${nightly_dir}/podium-${tag}/nightly.json"
+          git archive --format=tar --prefix="podium-${tag}/" -o "podium-${tag}.tar" "$SHA"
+          tar -rf "podium-${tag}.tar" -C "$nightly_dir" "podium-${tag}/nightly.json"
+          gzip -n "podium-${tag}.tar"
+          rm -rf "$nightly_dir"
           # The reporter as an archive for Claude Desktop (#835), named for the version development carries and the day.
-          # A full build, which empties dist/ in this throwaway checkout first, so the zips hold the source of the commit and nothing older.
-          node scripts/plugin-build.mjs
-          zip="$(node scripts/podium-reporter-zip.mjs --out . --suffix "-${tag}")"
+          zip="$(node scripts/podium-reporter-zip.mjs --dev-stamped --out . --suffix "-${tag}")"
           test -f "$zip"
           # The OpenCode reporter's archive (#857), named podium-opencode-<version>-nightly-<date>.zip.
-          ozip="$(node scripts/podium-reporter-zip.mjs --harness opencode --out . --suffix "-${tag}")"
+          ozip="$(node scripts/podium-reporter-zip.mjs --harness opencode --dev-stamped --out . --suffix "-${tag}")"
           test -f "$ozip"
 
           # A same-day rerun after a new commit moves the tag, so the old release of that day goes first. It is replaced, never left empty.

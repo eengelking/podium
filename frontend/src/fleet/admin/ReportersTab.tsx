@@ -4,6 +4,7 @@
 // server cannot tell a reporter that is turned off from one that cannot reach it.
 import { useEffect, useState } from "react";
 import { updateHint } from "../reporterUpdate";
+import { Label, labelOf } from "../versionLabel";
 import { AdminError, query, type AdminApi, type IgnoreRule, type RemoveBody, type ReporterDetail, type ReporterList, type ReporterRow, type ReporterSort, type ReporterState } from "./adminApi";
 import { Tip } from "../components/Tip";
 import { Pager } from "./Pager";
@@ -116,12 +117,12 @@ export function StateBadge({ r, serverTime, serverStartedAt }: { r: Pick<Reporte
 }
 
 /** A reporter's version and how it fits this server; My reporters shows it the same way (#415). */
-export function Version({ r }: { r: Pick<ReporterRow, "version" | "compat" | "reporterName"> }) {
+export function Version({ r }: { r: Pick<ReporterRow, "version" | "compat" | "reporterName"> & Partial<Pick<ReporterRow, "build" | "nightly">> }) {
   const flag = r.compat === "outdated" || r.compat === "newer";
   return (
     <span className={`compat ${r.compat}`} title={compatText(r.compat, r.reporterName)}>
       {flag && <span aria-hidden="true">⚠ </span>}
-      <span className="mono">{r.version}</span>
+      <span className="mono"><Label text={labelOf(r)} /></span>
       {flag ? ` ${r.compat}` : r.compat === "unknown" ? " no mod" : ""}
     </span>
   );
@@ -638,7 +639,7 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
           <label className="opt">
             <input type="radio" name="ignore-kind" checked={ignoreKind === "version"} onChange={() => setIgnoreKind("version")} />
             <span>
-              Every reporter on version <span className="hint mono">{d.version}</span>
+              Every reporter on version <span className="hint mono"><Label text={labelOf(d)} /></span>
             </span>
           </label>
           <div className="warnline">
@@ -674,7 +675,7 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
         <section className="dsec" aria-labelledby="rep-h1">
           <h3 id="rep-h1">Reporter</h3>
           {kv([
-            ["Version", <span key="v" className="mono">{d.version}</span>],
+            ["Version", <span key="v" className="mono"><Label text={labelOf(d)} /></span>],
             ["Compatibility", <span key="c" className={`compat ${d.compat}`}>{compatText(d.compat, d.reporterName)}</span>],
             ...messaging.rows,
             ["Claude Code", <span key="e" className="mono">{d.engineVersion ?? "not reported"}</span>],

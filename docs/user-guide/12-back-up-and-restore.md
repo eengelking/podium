@@ -97,7 +97,7 @@ server last ran as, so take the dump after the stop and before the next start or
 ## Restore
 
 A restore needs the same version **and build** as the backup. A release has no build; a development build has a commit id,
-shown as `Dev: a1b2c3d4` in the console. A release backup does not restore into a development build, or the reverse. Two
+shown after the number in the label, as `1.8.0-dev+a1b2c3d4` (`1.8.0-nightly.20261201+a1b2c3d4` for a nightly), in the console and in what podiumctl says. A release backup does not restore into a development build, or the reverse. Two
 builds marked `-dirty` with the same id are accepted with a warning, because their uncommitted changes may differ.
 
 1. Install that version. In standalone mode run `podiumctl build --mode standalone` after you check it out, and in container

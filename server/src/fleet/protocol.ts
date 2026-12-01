@@ -4,6 +4,7 @@
 // the UI and the reporters share; this file re-exports them so the server's imports stay as they were.
 
 import { parseBuild } from './parseBuild.js';
+import { parseNightly } from '../../../plugin/core/versionLabel.js';
 import { stripFormat } from '../storage/peerText.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
 import { CLAUDE_REPORTER_NAME, KNOWN_REPORTER_NAMES, LEGACY_REPORTER_NAME, OPENCODE_REPORTER_NAME, canonicalReporterName } from './reporterNames.js';
@@ -108,6 +109,8 @@ export interface SessionView {
   reporterVersion: string | null;
   /** The commit hash of a dev build of the mod (#400); null for a release, a hooks-only session and a mod that does not send one. */
   reporterBuild: string | null;
+  /** The day (YYYYMMDD) of the nightly the mod is, which with its version and build labels it (#1394); null for any other build and from a mod that does not send one. */
+  reporterNightly: string | null;
   /** The reporter that sent it (`podium-reporter` for Claude Code), which the version warning names (#852). */
   reporterName: string;
   /** How that version sits against that reporter's own range on this server. Always `unknown` for hooks. */
@@ -332,8 +335,8 @@ export interface StateBody {
   kpis: Kpis;
   clearedToday: number;
   events: ActivityView[];
-  /** The server's own version and the reporter range it supports, for the mismatch notice. `build` is the commit hash of a dev build (#400), null for a release. */
-  server: { version: string; build: string | null; reporterSupport: ReporterSupport };
+  /** The server's own version and the reporter range it supports, for the mismatch notice. `build` is the commit hash of a dev build (#400), null for a release. `nightly` is the day (YYYYMMDD) of the nightly it is (#1394), null for any other build; a server that predates it sends none. */
+  server: { version: string; build: string | null; nightly?: string | null; reporterSupport: ReporterSupport };
   wall: WallSettingsView;
   /** The Admin's feature flags by id (Admin > Settings > Feature flags), each on unless the Admin turned it off. */
   features: Record<string, boolean>;
@@ -1321,6 +1324,9 @@ export function validateReport(body: unknown): ValidateResult {
     if (adminNotices !== undefined) report.adminNotices = adminNotices;
     const build = parseBuild(r.build);
     if (build !== null) report.reporter.build = build;
+    // A day means something only beside the commit it was built from (#1394).
+    const nightly = build === null ? null : parseNightly(r.nightly);
+    if (nightly !== null) report.reporter.nightly = nightly;
     const userName = strOrNull(o.userName, '$.userName', LIMITS.name);
     if (userName !== null) report.userName = userName;
     const m = machine(o.machine, '$.machine');

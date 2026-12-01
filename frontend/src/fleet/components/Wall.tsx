@@ -234,8 +234,9 @@ export function Wall(props: {
       name: "Update available",
       body: (
         <>
-          <span className="pill good">Podium {props.update.latest} is available</span>
-          {props.runningVersion && <span>You are running {props.runningVersion}.</span>}
+          <span className="pill good" title={props.runningVersion ? `You are running ${props.runningVersion}` : undefined}>
+            Podium {props.update.latest} is available
+          </span>
           <a className="link" href={props.update.url} target="_blank" rel="noopener noreferrer">
             Release notes
           </a>

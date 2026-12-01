@@ -73,7 +73,7 @@ start with a message that names the variable. `podiumctl config` hides the user 
 SPEC 13.9 (#1392); the steps are in [Back up and restore](../user-guide/12-back-up-and-restore.md).
 
 - **The version record.** `server/src/versionRecord.ts` writes `server-version.json` into the data folder: the version, the
-  build and the database's label (`storageSpec`'s, with no user or password). `index.ts` runs everything that opens a database
+  build, the nightly day (a nightly's, otherwise null) and the database's label (`storageSpec`'s, with no user or password). `index.ts` runs everything that opens a database
   inside it, `openStorage` and the `Fleet`, which opens the Activity history's own file on SQLite. The old record is removed
   first and the new one written after, so an upgrade that fails part way leaves none.
 - **The label.** `podiumctl` works the label out from `PODIUM_DB` with `dbLabel` and a backup requires it to match the record.

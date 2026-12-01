@@ -10,8 +10,9 @@ import { describe, expect, it } from "vitest";
 import * as modContexts from "../plugin/core/tls/contexts.ts";
 import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
+import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
-  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData,
+  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -602,10 +603,10 @@ describe("podiumctl CLI", () => {
 });
 
 describe("podiumctl covers every server setting (#157)", () => {
-  // Read by the server but not a user setting: podiumctl sets it itself in the container (PODIUM_BUILD comes from the image build, #400).
+  // Read by the server but not a user setting: podiumctl sets it itself in the container.
   // PODIUM_RUNTIME=container comes from the image (the Containerfile's ENV), so Admin > About can say how the server runs (#862).
   // PODIUM_DATA_DIR (#313) is an own key (standalone) and podiumctl sets it to /data in the container (#822).
-  const SET_BY_PODIUMCTL = ["PODIUM_HOST_HOME", "HOST", "PORT", "PODIUM_BUILD", "PODIUM_RUNTIME", "PODIUM_TLS_PUBLIC_PORT"];
+  const SET_BY_PODIUMCTL = ["PODIUM_HOST_HOME", "HOST", "PORT", "PODIUM_RUNTIME", "PODIUM_TLS_PUBLIC_PORT"];
   const serverSrc = path.join(__dirname, "..", "server", "src");
   function sources(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -657,11 +658,73 @@ describe("podiumctl build identity (#400)", () => {
     expect(gitBuild(fs.mkdtempSync(path.join(os.tmpdir(), "podium-nogit-")))).toBe("");
   });
 
-  it("is passed into the image by the Containerfile, after the layers that do not depend on it", () => {
+  it("is written into the image's server/build.json, after the layers that do not depend on it, and sets no variable (#1394)", () => {
     const text = fs.readFileSync(path.join(__dirname, "..", "Containerfile"), "utf8");
     expect(text).toMatch(/^ARG PODIUM_BUILD=$/m);
-    expect(text).toMatch(/^ENV PODIUM_BUILD=\$PODIUM_BUILD$/m);
+    expect(text).toMatch(/^ARG PODIUM_NIGHTLY=$/m);
+    expect(text).toContain(`RUN printf '{"build":"%s","nightly":"%s"}\\n' "$PODIUM_BUILD" "$PODIUM_NIGHTLY" > server/build.json`);
+    expect(text).not.toMatch(/^ENV .*PODIUM_(BUILD|NIGHTLY)/m);
     expect(text.indexOf("ARG PODIUM_BUILD")).toBeGreaterThan(text.indexOf("COPY --from=build /app/frontend/dist"));
+  });
+});
+
+describe("a nightly's source tarball names its commit and day (#1394)", () => {
+  const tree = (nightly: string | null) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podium-nightly-"));
+    if (nightly !== null) fs.writeFileSync(path.join(dir, "nightly.json"), nightly);
+    return dir;
+  };
+  const good = JSON.stringify({ commit: "a1b2c3d4", date: "20261201" });
+
+  it("reads nightly.json, which the nightly workflow puts in the tarball: the commit as the build and the day", () => {
+    const dir = tree(good);
+    try {
+      expect(nightlyBuild(dir)).toEqual({ build: "a1b2c3d4", nightly: "20261201" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("is nothing for no file, an unreadable one, a commit that is not a hash and a day that is not a day", () => {
+    for (const body of [null, "not json", JSON.stringify({ commit: "main", date: "20261201" }), JSON.stringify({ commit: "a1b2c3d4", date: "2026-12-01" }), JSON.stringify({ commit: "a1b2c3d4", date: "20261301" }), JSON.stringify({ date: "20261201" })]) {
+      const dir = tree(body);
+      try {
+        expect(nightlyBuild(dir), String(body)).toBeNull();
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("writes build.json with the day beside the commit, and a release or a plain build with neither", () => {
+    expect(JSON.parse(buildFile("a1b2c3d4", "20261201"))).toEqual({ build: "a1b2c3d4", nightly: "20261201" });
+    expect(JSON.parse(buildFile("a1b2c3d4-dirty", ""))).toEqual({ build: "a1b2c3d4-dirty", nightly: null });
+    expect(JSON.parse(buildFile("", ""))).toEqual({ build: null, nightly: null });
+    expect(buildFile("", "").endsWith("\n")).toBe(true);
+  });
+
+  // The tarball has no .git, so `podiumctl build` from it is the only place the build can be learned. A copy of podiumctl in a tree like it, with no repository above.
+  it("passes the commit and the day to the image build when the tree has nightly.json and no git", () => {
+    const root = tree(good);
+    try {
+      fs.mkdirSync(path.join(root, "bin"));
+      fs.mkdirSync(path.join(root, "server"));
+      fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ version: "1.8.0" }));
+      fs.copyFileSync(BIN, path.join(root, "bin", "podiumctl"));
+      fs.writeFileSync(path.join(root, "Containerfile"), "FROM scratch\n");
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-"));
+      const bin = path.join(home, "bin");
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, "podman"), `#!/bin/sh\necho "$@" >> "${home}/calls"\nexit 0\n`, { mode: 0o755 });
+      const r = spawnSync(process.execPath, [path.join(root, "bin", "podiumctl"), "build", "--mode", "container", "--engine", "podman"], { encoding: "utf8", env: { ...process.env, PODIUMCTL_HOME: home, PATH: bin } });
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      const calls = fs.readFileSync(path.join(home, "calls"), "utf8");
+      expect(calls).toContain("--build-arg PODIUM_BUILD=a1b2c3d4 --build-arg PODIUM_NIGHTLY=20261201");
+      expect(r.stdout).toContain("(Podium 1.8.0-nightly.20261201+a1b2c3d4)");
+      fs.rmSync(home, { recursive: true, force: true });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -944,18 +1007,21 @@ const text = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf
 const mode = (file: string) => fs.statSync(file).mode & 0o777;
 /** Every file under a folder, as relative paths. */
 const files = (dir: string): string[] => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort() : []);
-const manifestOf = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as { format: number; version: string; build: string | null; takenAt: string; database: { kind: string; label: string }; files: { name: string; size: number; sha256: string }[] };
+const manifestOf = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as { format: number; version: string; build: string | null; nightly?: string | null; takenAt: string; database: { kind: string; label: string }; files: { name: string; size: number; sha256: string }[] };
 const editManifest = (dir: string, edit: (m: ReturnType<typeof manifestOf>) => void) => { const m = manifestOf(dir); edit(m); fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(m)); };
 
 interface Sandbox {
   root: string; home: string; bin: string; port: number;
   run: (args: string[], env?: Record<string, string>) => ReturnType<typeof spawnSync> & { stdout: string; stderr: string };
   config: (extra: string) => void;
+  /** Makes the installed server a dev build of this commit, as `podiumctl build` records it in server/build.json. */
+  installBuild: (build: string) => void;
 }
 
 /**
  * A home, a PATH that holds only `ps` (no container engine of this machine is ever asked), and a free port. The environment
- * is built from nothing, so no PODIUM_* of the shell reaches podiumctl. PODIUM_BUILD stands in for server/build.json.
+ * is built from nothing, so no PODIUM_* of the shell reaches podiumctl. podiumctl is a copy in a folder of its own, so the
+ * installed server it reads (server/package.json and build.json) is the test's, whatever this checkout has built.
  */
 async function sandbox(body: (s: Sandbox) => unknown, cfg = "PODIUMCTL_MODE=standalone") {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-bk-")));
@@ -967,8 +1033,13 @@ async function sandbox(body: (s: Sandbox) => unknown, cfg = "PODIUMCTL_MODE=stan
     const port = await freePort();
     const config = (extra: string) => put(path.join(home, "config.env"), `PODIUMCTL_PORT=${port}\n${extra}\n`);
     config(cfg);
-    const run: Sandbox["run"] = (args, env = {}) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", cwd: root, env: { PATH: bin, HOME: root, PODIUMCTL_HOME: home, PODIUM_BUILD: "", ...env } });
-    await body({ root, home, bin, port, run, config });
+    const copy = path.join(root, "repo", "bin", "podiumctl");
+    put(copy, fs.readFileSync(BIN, "utf8"));
+    put(path.join(root, "repo", "package.json"), JSON.stringify({ type: "module" }));
+    put(path.join(root, "repo", "server", "package.json"), JSON.stringify({ version: VERSION }));
+    const installBuild = (build: string) => put(path.join(root, "repo", "server", "build.json"), JSON.stringify({ build }));
+    const run: Sandbox["run"] = (args, env = {}) => spawnSync(process.execPath, [copy, ...args], { encoding: "utf8", cwd: root, env: { PATH: bin, HOME: root, PODIUMCTL_HOME: home, ...env } });
+    await body({ root, home, bin, port, run, config, installBuild });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -1012,7 +1083,7 @@ describe("podiumctl release check (#1392)", () => {
     const { refusal } = check(["1.7.0", null], ["1.8.0", null]);
     expect(refusal).toContain("1.7.0");
     expect(refusal).toContain("1.8.0");
-    expect(refusal).toMatch(/Install 1\.7\.0.*restore.*upgrade/);
+    expect(refusal).toMatch(/Install Podium 1\.7\.0.*restore.*upgrade/);
   });
 
   it.each([
@@ -1022,8 +1093,8 @@ describe("podiumctl release check (#1392)", () => {
     ["a clean build and a dirty one of the same commit", "a1b2c3d4", "a1b2c3d4-dirty"],
   ])("refuses %s, naming both builds", (_name, backup, installed) => {
     const { refusal } = check(["1.8.0", backup], ["1.8.0", installed]);
-    expect(refusal).toContain(backup ? `1.8.0 (dev build ${backup})` : "1.8.0 (release)");
-    expect(refusal).toContain(installed ? `1.8.0 (dev build ${installed})` : "1.8.0 (release)");
+    const named = (b: string | null) => (b ? `1.8.0-dev+${b.replace("-dirty", ".dirty")}` : "1.8.0");
+    expect(refusal).toContain(`taken from Podium ${named(backup)}, and the installed one is ${named(installed)}`);
     expect(refusal).toContain("Install");
   });
 
@@ -1062,7 +1133,7 @@ describe("podiumctl backup (#1392)", () => {
     record(data, { build: "a1b2c3d4" });
     const r = run(["backup", path.join(root, "b")]);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`${VERSION} (dev build a1b2c3d4)`);
+    expect(r.stdout).toContain(`Backed up Podium ${VERSION}-dev+a1b2c3d4 to`);
     expect(manifestOf(path.join(root, "b")).build).toBe("a1b2c3d4");
   }));
 
@@ -1188,7 +1259,7 @@ describe("podiumctl backup and restore refuse a running server (#1392)", () => {
     await new Promise<void>((r) => server.listen(s.port, "127.0.0.1", r));
     try {
       for (const args of both(s)) {
-        const r = await promisify(execFile)(process.execPath, [BIN, ...args], { env: { PATH: s.bin, HOME: s.root, PODIUMCTL_HOME: s.home, PODIUM_BUILD: "" } }).then(() => null, (e: { stderr: string }) => e);
+        const r = await promisify(execFile)(process.execPath, [path.join(s.root, "repo", "bin", "podiumctl"), ...args], { env: { PATH: s.bin, HOME: s.root, PODIUMCTL_HOME: s.home } }).then(() => null, (e: { stderr: string }) => e);
         expect(r?.stderr).toContain(`answers at http://127.0.0.1:${s.port}`);
       }
     } finally {
@@ -1244,10 +1315,10 @@ describe("podiumctl restore (#1392)", () => {
   }));
 
   /** Runs a restore that must be refused, and shows the data did not change. */
-  function refused(s: Sandbox & { data: string; dir: string }, message: RegExp | string, env?: Record<string, string>) {
+  function refused(s: Sandbox & { data: string; dir: string }, message: RegExp | string) {
     later(s.data);
     const before = files(s.data).map((f) => [f, text(path.join(s.data, f))]);
-    const r = s.run(["restore", s.dir, "--yes"], env);
+    const r = s.run(["restore", s.dir, "--yes"]);
     expect(r.status).toBe(1);
     if (typeof message === "string") expect(r.stderr).toContain(message);
     else expect(r.stderr).toMatch(message);
@@ -1273,16 +1344,20 @@ describe("podiumctl restore (#1392)", () => {
   }));
 
   it("refuses a release backup into a dev build, and the reverse", async () => {
-    await backedUp((s) => refused(s, "dev build a1b2c3d4", { PODIUM_BUILD: "a1b2c3d4" }));
+    await backedUp((s) => {
+      s.installBuild("a1b2c3d4");
+      refused(s, "-dev+a1b2c3d4");
+    });
     await backedUp((s) => {
       editManifest(s.dir, (m) => { m.build = "a1b2c3d4"; });
-      refused(s, "dev build a1b2c3d4");
+      refused(s, "-dev+a1b2c3d4");
     });
   });
 
-  it("restores the same dirty build with a warning", () => backedUp(({ run, dir }) => {
+  it("restores the same dirty build with a warning", () => backedUp(({ run, dir, installBuild }) => {
     editManifest(dir, (m) => { m.build = "a1b2c3d4-dirty"; });
-    const r = run(["restore", dir, "--yes"], { PODIUM_BUILD: "a1b2c3d4-dirty" });
+    installBuild("a1b2c3d4-dirty");
+    const r = run(["restore", dir, "--yes"]);
     expect(r.status).toBe(0);
     expect(r.stderr).toMatch(/warning: .*may differ/);
   }));
@@ -1466,6 +1541,7 @@ describe("podiumctl backup and restore in container mode (#1392)", () => {
     const app = path.join(s.root, "image-app");
     const calls = path.join(s.root, "calls");
     put(path.join(app, "package.json"), JSON.stringify({ version: VERSION }));
+    put(path.join(app, "build.json"), JSON.stringify({ build: opts.build ?? "" })); // what the image holds
     fs.writeFileSync(path.join(s.bin, "podman"), `#!${process.execPath}
 const fs = require('fs');
 const { spawnSync } = require('child_process');
@@ -1481,7 +1557,7 @@ fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify([...argv.slice(0, at 
 if (${!!opts.fail}) { process.stderr.write('Error: the engine broke'); process.exit(125); }
 const tls = argv.find((a) => a.includes(':/data/tls'));
 const mapped = arg.split('"/data/tls').join('"' + (tls ? tls.split(':')[0] : ${JSON.stringify(path.join(vol, "tls"))})).split('"/data').join('"' + ${JSON.stringify(vol)}).split('"/app/server').join('"' + ${JSON.stringify(app)});
-process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapped], { stdio: 'inherit', env: { PODIUM_BUILD: ${JSON.stringify(opts.build ?? "")} } }).status ?? 1);
+process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapped], { stdio: 'inherit', env: {} }).status ?? 1);
 `, { mode: 0o755 });
     return { vol, called: () => fs.readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]) };
   }
@@ -1556,7 +1632,7 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapp
     expect(s.run(["backup", dir]).status).toBe(0);
     const r = s.run(["restore", dir, "--yes"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("dev build a1b2c3d4");
+    expect(r.stderr).toContain("-dev+a1b2c3d4");
     expect(text(path.join(vol, "podium.sqlite"))).toBe("podium.sqlite v1");
   }));
 
@@ -1601,25 +1677,62 @@ describe("podiumctl backup and restore help (#1392)", () => {
   }));
 });
 
+describe("podiumctl label (#1394)", () => {
+  it("answers as plugin/core/versionLabel.ts does, for every kind of build and for input that is not one", () => {
+    const versions = ["1.8.0", "0.2.0", "unknown", "1.8", "1.8.0-rc1"];
+    const builds = [null, undefined, "", "a1b2c3d4", "a1b2c3d4-dirty", "a1b2c3d", "ABCDEF12", "not a hash", " a1b2c3d4 ", "a1b2c3d4-dirty-dirty"];
+    const days = [null, undefined, "", "20261201", "20260230", "2026-12-01", "99999999", "20240229"];
+    let n = 0;
+    for (const v of versions) for (const b of builds) for (const d of days) {
+      expect(podiumctlLabel(v, b, d), `${v} ${b} ${d}`).toBe(versionLabel(v, b, d));
+      n++;
+    }
+    expect(n).toBe(versions.length * builds.length * days.length);
+  });
+
+  it("names the four kinds the mockup shows", () => {
+    expect(podiumctlLabel("1.8.0", null, null)).toBe("1.8.0");
+    expect(podiumctlLabel("1.8.0", "a1b2c3d4", null)).toBe("1.8.0-dev+a1b2c3d4");
+    expect(podiumctlLabel("1.8.0", "a1b2c3d4-dirty", null)).toBe("1.8.0-dev+a1b2c3d4.dirty");
+    expect(podiumctlLabel("1.8.0", "a1b2c3d4", "20261201")).toBe("1.8.0-nightly.20261201+a1b2c3d4");
+  });
+
+  it("is the label a backup of a nightly names, and installed() reads the day beside the build", () => sandbox(({ home, root, run }) => {
+    const data = path.join(home, "data");
+    seed(data);
+    record(data, { build: "a1b2c3d4", nightly: "20261201" });
+    const r = run(["backup", path.join(root, "b")]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`Backed up Podium ${VERSION}-nightly.20261201+a1b2c3d4 to`);
+    expect(manifestOf(path.join(root, "b")).nightly).toBe("20261201");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-label-"));
+    try {
+      put(path.join(dir, "package.json"), JSON.stringify({ version: "1.8.0" }));
+      put(path.join(dir, "build.json"), '{"build":"a1b2c3d4","nightly":"20261201"}');
+      expect(dataFiles(fs, path, crypto).installed(dir)).toEqual({ version: "1.8.0", build: "a1b2c3d4", nightly: "20261201" });
+      put(path.join(dir, "build.json"), '{"build":null,"nightly":"20261201"}');
+      expect(dataFiles(fs, path, crypto).installed(dir).nightly).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+});
+
 describe("podiumctl installed version and build (#1392)", () => {
-  it("reads them as the server does: PODIUM_BUILD first, else build.json, and a release when neither names a build", () => {
+  it("reads them as the server does: from build.json, and a release when it names no build", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-installed-"));
-    const had = process.env.PODIUM_BUILD;
-    delete process.env.PODIUM_BUILD;
     try {
       const installed = () => dataFiles(fs, path, crypto).installed(dir) as { version: string; build: string | null };
-      expect(installed()).toEqual({ version: "unknown", build: null });
+      expect(installed()).toEqual({ version: "unknown", build: null, nightly: null });
       put(path.join(dir, "package.json"), JSON.stringify({ version: "1.8.0" }));
-      expect(installed()).toEqual({ version: "1.8.0", build: null }); // `npm run build` writes no build.json
+      expect(installed()).toEqual({ version: "1.8.0", build: null, nightly: null }); // `npm run build` writes no build.json
       for (const [body, build] of [['{"build":null}', null], ["garbage", null], ['{"build":"not a hash"}', null], ['{"build":"a1b2c3d4-dirty"}', "a1b2c3d4-dirty"]] as const) {
         put(path.join(dir, "build.json"), body);
         expect(installed().build).toBe(build);
       }
-      process.env.PODIUM_BUILD = ""; // a release image sets it empty, and it wins over the file
+      put(path.join(dir, "build.json"), '{"build":""}'); // a release image's
       expect(installed().build).toBeNull();
     } finally {
-      if (had === undefined) delete process.env.PODIUM_BUILD;
-      else process.env.PODIUM_BUILD = had;
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

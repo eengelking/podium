@@ -1,5 +1,5 @@
 // Admin > About (#862): what the server and its reporters are running, read from what the server already holds.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -7,6 +7,9 @@ import { LiveFeatureFlags, LiveModelPrices, LiveWallSettings } from '../fleet/li
 import { createAdminRouter } from './adminRouter.js';
 import { buildAbout, runtimeOf } from './about.js';
 import type { ReporterSeen } from '../storage/rows.js';
+
+// The server's own build, as build.ts reads it from server/build.json. No test names one through the environment, as no install does.
+vi.mock('../fleet/build.js', () => ({ serverBuild: () => 'abcdef1', serverNightly: () => '20261201' }));
 
 const SECRET = 'the-admin-secret-0123456789';
 const H = { 'X-Podium-Admin': '1' };
@@ -52,8 +55,9 @@ describe('buildAbout', () => {
     await r.record(seen('d', { version: '1.5.0', reporterName: 'podium-reporter-opencode' }), NOW - 4_000);
     await r.record(seen('h', { kind: 'hooks', version: 'hooks', credential: null }), NOW - 5_000);
     await r.record(seen('stale', { version: '0.9.0' }), NOW - 2 * 3_600_000);
-    const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: { PODIUM_RUNTIME: 'container', PODIUM_BUILD: 'abcdef1' }, uptimeMs: 90_000 });
-    expect(about.server).toMatchObject({ build: 'abcdef1', runtime: 'container', startedAt: NOW - 90_000 });
+    const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: { PODIUM_RUNTIME: 'container' }, uptimeMs: 90_000 });
+    // build.json names it in a container and a stand-alone install alike (#1394).
+    expect(about.server).toMatchObject({ build: 'abcdef1', nightly: '20261201', runtime: 'container', startedAt: NOW - 90_000 });
     expect(about.server.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(about.server.system).toMatch(/^\S+ \S+$/);
     expect(about.stack.node).toBe(process.versions.node);
@@ -64,6 +68,21 @@ describe('buildAbout', () => {
       ['podium-reporter-claudecode', '1.6.0', 2],
       ['podium-reporter-claudecode', '1.3.2', 1],
       ['podium-reporter-opencode', '1.5.0', 1],
+    ]);
+  });
+
+  it('names the build and the nightly day the reporters of one version share, and counts those that differ apart, so each can be labelled (#1394)', async () => {
+    const { storage } = await setup();
+    const r = storage.reporters;
+    await r.record(seen('a', { version: '1.8.0' }), NOW - 1_000);
+    await r.record(seen('b', { version: '1.8.0', build: 'a1b2c3d4' }), NOW - 2_000);
+    await r.record(seen('c', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }), NOW - 3_000);
+    await r.record(seen('d', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }), NOW - 4_000);
+    const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: {}, uptimeMs: 0 });
+    expect(about.reporters.map((x) => [x.version, x.build, x.nightly, x.machines])).toEqual([
+      ['1.8.0', null, null, 1],
+      ['1.8.0', 'a1b2c3d4', null, 1],
+      ['1.8.0', 'a1b2c3d4', '20261201', 2],
     ]);
   });
 
@@ -80,12 +99,11 @@ describe('buildAbout', () => {
     ]);
   });
 
-  it('says whether this server reads each version, and the range it reads, and has no build when the build is not a commit', async () => {
+  it('says whether this server reads each version, and the range it reads, and which are newer', async () => {
     const { storage } = await setup();
     await storage.reporters.record(seen('a', { version: '0.1.0' }), NOW);
     await storage.reporters.record(seen('b', { version: '9.0.0', reporterName: 'podium-reporter-opencode' }), NOW);
-    const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: { PODIUM_BUILD: 'not-a-commit' }, uptimeMs: 0 });
-    expect(about.server.build).toBeNull();
+    const about = await buildAbout({ fleet: storage.fleet, reporters: storage.reporters, now: NOW, env: {}, uptimeMs: 0 });
     expect(about.reporters.find((x) => x.version === '0.1.0')).toMatchObject({ compat: 'outdated', support: { min: '0.2.0', max: expect.any(String) } });
     expect(about.reporters.find((x) => x.version === '9.0.0')).toMatchObject({ compat: 'newer' });
   });
