@@ -56,8 +56,8 @@ opencode plugin add "git+https://github.com/eengelking/podium.git#main::path:dis
 opencode service restart
 ```
 
-OpenCode reads its settings from `~/.podium/config.env` (the file `podiumctl start` writes and the Claude Code reporter reads) and not from
-`opencode.json`. Put the token there, from `podiumctl token`:
+OpenCode reads its settings from the environment and `~/.podium/config.env` (the file `podiumctl start` writes) and not from
+`opencode.json`. The Claude Code reporter does not read that file: you set it up with `/plugin configure`, as in step 2. Put the token there, from `podiumctl token`:
 
 ```sh
 PODIUM_SERVER=http://127.0.0.1:4317

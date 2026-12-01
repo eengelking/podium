@@ -131,7 +131,7 @@ The reporter runs in all three ways OpenCode runs. In the background service (th
 disabled (`opencode service set disabled true`) and with `opencode --standalone` (a private server), OpenCode starts the plugin with each
 command, so the reporter lives only as long as that command: a session reports `done` when the command ends.
 
-Settings come from the environment and `~/.podium/config.env`, the same file the Claude Code reporter reads, never from `opencode.json`.
+Settings come from the environment and `~/.podium/config.env`, never from `opencode.json`. The Claude Code reporter does not read that file; it takes its settings from the mod's options (see [Options](#options)).
 Set the server and token there:
 
 ```sh
