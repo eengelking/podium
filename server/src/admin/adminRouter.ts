@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { jsonBody } from '../jsonBody.js';
 import type { AdminActs } from '../fleet/adminActs.js';
-import { ADMIN_SECRET_ACTOR, PeopleError, NOTICES, isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
+import { PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
@@ -126,19 +126,43 @@ function readCookie(req: Request, name: string): string | null {
 const idParam = (v: string): number | null => (/^\d{1,12}$/.test(v) ? Number(v) : null);
 
 /** A person as the Admin UI sees one: never the hash or any of the secret. The token is named by `pdm_<key id>` (#218). */
-function publicPerson(p: PersonRow, groupName: string | null) {
+function publicPerson(p: PersonRow) {
   return {
     id: p.id,
     name: p.name,
     credential: `pdm_${p.keyId}`,
-    groupId: p.groupId,
-    groupName,
     createdAt: p.createdAt,
     rotatedAt: p.rotatedAt,
     revokedAt: p.revokedAt,
     lastReportAt: p.lastReportAt,
-    machines: [] as string[],
   };
+}
+
+/** The ids of a comma-separated query value, or null when it is not a list of at most `MAX_GROUP_IDS` ids. Absent is an empty list. */
+function idList(v: unknown): number[] | null {
+  if (v === undefined || v === '') return [];
+  if (typeof v !== 'string') return null;
+  const parts = v.split(',');
+  if (parts.length > MAX_GROUP_IDS) return null;
+  const ids = parts.map(idParam);
+  return ids.every((id): id is number => id !== null) ? ids : null;
+}
+
+/**
+ * The search, sort, direction and page of a list request, or null (answered 400) for a sort the list does not offer or a direction that
+ * is neither. A page or size that is not a number takes the list's default.
+ */
+function listQuery<S extends string>(req: Request, res: Response, sorts: readonly S[]): (ListIn<S> & { page: number; pageSize: number }) | null {
+  const { q, sort, dir } = req.query;
+  if (sort !== undefined && !sorts.includes(sort as S)) {
+    res.status(400).json({ ok: false, error: `sort must be one of: ${sorts.join(', ')}` });
+    return null;
+  }
+  if (dir !== undefined && dir !== 'asc' && dir !== 'desc') {
+    res.status(400).json({ ok: false, error: 'dir must be asc or desc' });
+    return null;
+  }
+  return { q: typeof q === 'string' ? q : '', sort: sort as S | undefined, dir, page: Number(req.query.page), pageSize: Number(req.query.pageSize) };
 }
 
 export function createAdminRouter(opts: AdminRouterOptions): Router {
@@ -177,7 +201,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   });
 
   router.get('/session', asyncHandler(async (req, res) => {
-    res.json({ enabled: opts.secret !== null, unlocked: opts.secret !== null && await sessionValid(req), version: serverVersion(), build: serverBuild() });
+    const unlocked = opts.secret !== null && await sessionValid(req);
+    // Who this Admin session is, so a page can say "yourself" (#1390): null for the admin secret and when locked.
+    const sid = readCookie(req, COOKIE);
+    const personId = unlocked && sid ? (sessions.get(sid)?.personId ?? null) : null;
+    res.json({ enabled: opts.secret !== null, unlocked, personId, version: serverVersion(), build: serverBuild() });
   }));
 
   // What the console's top bar shows an unlocked Admin (#724): how many features stopped after a harness update. It never counts as Admin activity, so asking for it
@@ -327,14 +355,14 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     logger.error('request.failed', `podium: admin request failed: ${(err as Error).message}`, { route: '/api/admin', reason: (err as Error).message, status: 500 });
     res.status(500).json({ ok: false, error: 'failed' });
   };
-  const groupNameOf = async (p: PersonRow) => (p.groupId === null ? null : ((await people.getGroup(p.groupId))?.name ?? null));
   const paging = (req: Request) => ({ page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
 
   // ---- people ---------------------------------------------------------------------------------
 
   router.get('/people', asyncHandler(async (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const page = await people.list({ ...paging(req), q });
+    const query = listQuery(req, res, PEOPLE_SORTS);
+    if (!query) return;
+    const page = await people.list(query);
     // With TLS on each row also says its person's certificate (#587): the expiry the badge needs, never the key. Podium has none.
     const on = Boolean(certs?.people?.issuer());
     const rows = await Promise.all(page.rows.map(async (r) => ({ ...r, certificate: on ? await certificateOf(r.id) : null })));
@@ -351,10 +379,14 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   router.post('/people', asyncHandler(async (req, res) => {
     try {
       const name = typeof req.body?.name === 'string' ? req.body.name : '';
-      const groupId = typeof req.body?.groupId === 'number' ? req.body.groupId : null;
-      const { person, token } = await people.createPerson(name, groupId, now());
+      const groupIds: unknown = req.body?.groupIds ?? [];
+      if (!Array.isArray(groupIds) || groupIds.length > MAX_GROUP_IDS || groupIds.some((i) => !Number.isSafeInteger(i) || i < 1)) {
+        return void res.status(400).json({ ok: false, error: `groupIds must be at most ${MAX_GROUP_IDS} group ids` });
+      }
+      const { person, token, groups } = await people.createPerson(name, groupIds as number[], now(), await adminRef(req));
       await audit(req, 'person_created', `Added ${person.name}`, { person_id: person.id });
-      const body: Record<string, unknown> = { ok: true, person: publicPerson(person, await groupNameOf(person)), token };
+      for (const g of groups) await audit(req, 'group_member_added', `${person.name} added to ${g.name} (when created)`, { person_id: person.id, group_id: g.id });
+      const body: Record<string, unknown> = { ok: true, person: { ...publicPerson(person), groups }, token };
       // With TLS on the config file comes back here too, once. A failure to make it must not lose the token, which is also shown once.
       const issuer = certs?.people?.issuer();
       if (certs?.people && issuer) {
@@ -379,7 +411,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       const out = await people.rotate(id, now());
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person' });
       await audit(req, 'token_rotated', `Rotated the token of ${out.person.name}`, { person_id: id });
-      res.json({ ok: true, person: publicPerson(out.person, await groupNameOf(out.person)), token: out.token });
+      res.json({ ok: true, person: publicPerson(out.person), token: out.token });
     } catch (err) {
       fail(res, err);
     }
@@ -509,9 +541,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       return void res.status(400).json({ ok: false, error: 'You are signed in to Admin as this person, so they cannot be deleted. Nothing was deleted.' });
     }
     try {
-      const gone = await people.deleteMany(ids as number[]);
-      if (gone.length === 0) return void res.status(404).json({ ok: false, error: 'unknown person' });
       const by = await adminRef(req);
+      const gone = await people.deleteMany(ids as number[], now(), by);
+      if (gone.length === 0) return void res.status(404).json({ ok: false, error: 'unknown person' });
       for (const p of gone) {
         await audit(req, 'person_deleted', `Deleted ${p.name}`, { person_id: p.id });
         await acts?.onPerson(by, 'person_deleted', { id: p.id, name: p.name });
@@ -522,26 +554,110 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
-  router.put('/people/:id/group', asyncHandler(async (req, res) => {
-    const id = idParam(req.params.id);
-    if (id === null) return void res.status(400).json({ ok: false, error: 'bad id' });
-    const raw = req.body?.groupId;
-    if (raw !== null && typeof raw !== 'number') return void res.status(400).json({ ok: false, error: 'groupId must be a number or null' });
-    // One step, so the group named in the entry is the one the person was moved to even if that group is deleted right after.
-    const moved = await storage.tx(async () => {
-      const p = await people.getPerson(id);
-      if (!p || !(await people.setGroup(id, raw))) return null;
-      return { p, group: raw === null ? null : await people.getGroup(raw) };
-    });
-    if (!moved) return void res.status(404).json({ ok: false, error: 'unknown person or group' });
-    await audit(req, 'group_assigned', raw === null ? `${moved.p.name} moved to no group` : `${moved.p.name} moved to ${moved.group?.name}`, { person_id: id, group_id: raw });
-    res.json({ ok: true });
+  // ---- memberships, machines and the pickers (#1390) --------------------------------------------
+
+  // Before `/people/:id/...`, so "pick" is never read as an id.
+  router.get('/people/pick', asyncHandler(async (req, res) => {
+    const groupId = idParam(str(req.query.group) ?? '');
+    if (groupId === null) return void res.status(400).json({ ok: false, error: 'group must be a group id' });
+    if (!(await people.getGroup(groupId))) return void res.status(404).json({ ok: false, error: 'unknown group' });
+    res.json(await people.pickPeople({ q: str(req.query.q), groupId, limit: Number(req.query.limit) }));
   }));
+
+  /** The person a list under them is about, with what Admin says about their groups; otherwise it has already answered. */
+  async function membershipTarget(req: Request, res: Response): Promise<PersonMembership | null> {
+    const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
+    if (id === null) {
+      res.status(400).json({ ok: false, error: 'bad id' });
+      return null;
+    }
+    const person = await people.membershipOf(id);
+    if (!person) {
+      res.status(404).json({ ok: false, error: 'unknown person' });
+      return null;
+    }
+    return person;
+  }
+
+  router.get('/people/:id/groups', asyncHandler(async (req, res) => {
+    const query = listQuery(req, res, GROUP_SORTS);
+    const person = query && await membershipTarget(req, res);
+    if (!query || !person) return;
+    res.json({ person, groupsTotal: (await people.allGroups()).length, ...(await people.groupsOfPerson(person.id, query)) });
+  }));
+
+  router.get('/people/:id/machines', asyncHandler(async (req, res) => {
+    const query = listQuery(req, res, MACHINE_SORTS);
+    const person = query && await membershipTarget(req, res);
+    if (!query || !person) return;
+    res.json({ person, machineCount: (await people.machinesOfPerson(person.id, { pageSize: 1 })).total, ...(await people.machinesOfPerson(person.id, query)) });
+  }));
+
+  /** Adds or removes one membership: PUT and DELETE of the same path. The check and the change are one step in the storage. */
+  const membership = (op: 'add' | 'remove') => asyncHandler(async (req, res) => {
+    const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
+    const groupId = idParam(typeof req.params.groupId === 'string' ? req.params.groupId : '');
+    if (id === null || groupId === null) return void res.status(400).json({ ok: false, error: 'bad id' });
+    const sid = readCookie(req, COOKIE);
+    const me = sid ? sessions.get(sid)?.personId : null;
+    // Named before the change: a person who takes themselves out of Administrators is still the one who did it.
+    const by = await adminRef(req);
+    try {
+      const out = op === 'add' ? await people.addToGroup(id, groupId, now(), by) : await people.removeFromGroup(id, groupId, now(), by);
+      if (!out) return void res.status(404).json({ ok: false, error: 'unknown person or group' });
+      if (out.changed) {
+        const words = op === 'add' ? `${out.personName} added to ${out.groupName}` : `${out.personName} removed from ${out.groupName}`;
+        await audit(req, op === 'add' ? 'group_member_added' : 'group_member_removed', words, { person_id: id, group_id: groupId });
+      }
+      // True when the Admin has just removed their own right to be here: the next request is answered "locked".
+      const locked = me === id && !(await people.isAdministrator(id));
+      res.json({ ok: true, changed: out.changed, locked });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.put('/people/:id/groups/:groupId', membership('add'));
+  router.delete('/people/:id/groups/:groupId', membership('remove'));
 
   // ---- groups ---------------------------------------------------------------------------------
 
   router.get('/groups', asyncHandler(async (req, res) => {
-    res.json(await people.listGroups(paging(req)));
+    const query = listQuery(req, res, GROUP_SORTS);
+    if (query) res.json(await people.listGroups(query));
+  }));
+
+  router.get('/groups/pick', asyncHandler(async (req, res) => {
+    const personId = req.query.person === undefined ? undefined : idParam(str(req.query.person) ?? '');
+    const have = idList(req.query.have);
+    if (personId === null || have === null) return void res.status(400).json({ ok: false, error: 'person must be a person id and have a list of group ids' });
+    res.json(await people.pickGroups({ q: str(req.query.q), personId, have, limit: Number(req.query.limit) }));
+  }));
+
+  /** The group a request is about; otherwise it has already answered. */
+  async function groupTarget(req: Request, res: Response): Promise<GroupSummary | null> {
+    const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
+    if (id === null) {
+      res.status(400).json({ ok: false, error: 'bad id' });
+      return null;
+    }
+    const group = await people.groupSummary(id);
+    if (!group) {
+      res.status(404).json({ ok: false, error: 'unknown group' });
+      return null;
+    }
+    return group;
+  }
+
+  router.get('/groups/:id', asyncHandler(async (req, res) => {
+    const group = await groupTarget(req, res);
+    if (group) res.json(group);
+  }));
+
+  router.get('/groups/:id/members', asyncHandler(async (req, res) => {
+    const query = listQuery(req, res, MEMBER_SORTS);
+    const group = query && await groupTarget(req, res);
+    if (!query || !group) return;
+    res.json({ group, ...(await people.membersOfGroup(group.id, query)) });
   }));
 
   router.post('/groups', asyncHandler(async (req, res) => {
@@ -557,11 +673,18 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   router.delete('/groups/:id', asyncHandler(async (req, res) => {
     const id = idParam(req.params.id);
     if (id === null) return void res.status(400).json({ ok: false, error: 'bad id' });
-    const g = await people.getGroup(id);
     try {
-      if (!g || !await people.deleteGroup(id)) return void res.status(404).json({ ok: false, error: 'unknown group' });
-      await audit(req, 'group_deleted', `Deleted the group ${g.name}`, { group_id: id });
-      res.json({ ok: true });
+      const by = await adminRef(req);
+      // One step, so the name in the entries is the group's even if it is deleted twice at once.
+      const gone = await storage.tx(async () => {
+        const g = await people.getGroup(id);
+        const members = g ? await people.deleteGroup(id, now(), by) : null;
+        return g && members ? { name: g.name, members } : null;
+      });
+      if (!gone) return void res.status(404).json({ ok: false, error: 'unknown group' });
+      await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
+      for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
+      res.json({ ok: true, removed: gone.members.length });
     } catch (err) {
       fail(res, err);
     }

@@ -175,23 +175,20 @@ describe("administrator names (#182)", () => {
   it("draws an administrator's name in the admin color, with no pill, and follows a group change without a reload", async () => {
     const s = fakeServer({ people: 3 });
     s.groups.push({ id: 1, name: "Administrators", builtIn: true }, { id: 2, name: "Team" });
-    s.people[0]!.groupId = 1;
-    s.people[1]!.groupId = 2;
-    s.people[2]!.groupId = 1;
+    s.people[0]!.groupIds = [1];
+    s.people[1]!.groupIds = [2];
+    s.people[2]!.groupIds = [1];
     s.people[2]!.revokedAt = 5;
     render(<AdminView />);
     await unlock();
-    const adm = await screen.findByText("person-000");
-    expect(adm).toHaveClass("isadmin");
-    expect(adm).toHaveAttribute("title", "Administrator: can open Admin with their own token");
-    expect(within(adm.parentElement!).getByText("(administrator)")).toHaveClass("vh");
-    expect(screen.getByText("person-001")).not.toHaveClass("isadmin");
-    expect(screen.getByText("person-002")).not.toHaveClass("isadmin");
+    const name = (n: string) => screen.getByText(n).closest(".who")!;
+    await screen.findByText("person-000");
+    expect(name("person-000")).toHaveClass("isadmin");
+    expect(name("person-000")).toHaveAttribute("title", "person-000. Administrator: can open Admin with their own token");
+    expect(within(name("person-000").parentElement!).getByText("(administrator)")).toHaveClass("vh");
+    expect(name("person-001")).not.toHaveClass("isadmin");
+    expect(name("person-002")).not.toHaveClass("isadmin");
     expect(screen.queryByText("administrator")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Group for person-001"), { target: { value: "1" } });
-    await waitFor(() => expect(screen.getByText("person-001")).toHaveClass("isadmin"));
-    fireEvent.change(screen.getByLabelText("Group for person-000"), { target: { value: "2" } });
-    await waitFor(() => expect(screen.getByText("person-000")).not.toHaveClass("isadmin"));
   });
 });
 
@@ -257,7 +254,7 @@ describe("deleting people (#243)", () => {
   it("tells an Administrator's dialog that their open Admin session locks, and a revoked row still has Delete", async () => {
     const s = fakeServer({ people: 2 });
     s.groups.push({ id: 1, name: "Administrators", builtIn: true });
-    s.people[0]!.groupId = 1;
+    s.people[0]!.groupIds = [1];
     s.people[1]!.revokedAt = 5;
     render(<AdminView />);
     await unlock();

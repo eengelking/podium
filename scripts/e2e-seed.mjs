@@ -362,7 +362,7 @@ export async function seed({ url, secret, flags = 'all', bulk = 0, ended = 0, ta
     people[name] = { id: made.body.person.id, name: made.body.person.name, token: made.body.token };
   }
   const group = must(await c.admin('POST', '/groups', { name: 'Platform' }), 'group');
-  must(await c.admin('PUT', `/people/${people.Alex.id}/group`, { groupId: group.body.id }), 'group member');
+  must(await c.admin('PUT', `/people/${people.Alex.id}/groups/${group.body.id}`), 'group member');
 
   const reports = fleetReports({}, { bulk, ended, rich, reporters, compaction });
   for (const r of reports) must(await c.mod(r.who === 'Admin' ? secret : people[r.who].token, 'POST', '/report', r.body), `report ${r.key}`);

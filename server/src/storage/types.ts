@@ -12,7 +12,7 @@ import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
 import type { ReportQueries } from './reportQueries.js';
 import type {
   AdminPeersView, ActivityHistoryOpts, AgentRow, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
-  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
+  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
   ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
@@ -56,7 +56,11 @@ export interface FleetStoreApi {
   costByOwnerSince(since: number, cost?: CostOf): Promise<{ owner: string | null; group: string | null; costUsd: number }[]>;
   /** `costSince` and `costByOwnerSince` from one pass over the sessions, so the total is the sum of the split. */
   spendTotals(since: number, cost?: CostOf): Promise<{ total: number; byOwner: { owner: string | null; group: string | null; costUsd: number }[] }>;
-  /** The group a session's owner is in, by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
+  /**
+   * The one group of a session's owner, by the owner's `people.id` (#1284): the group they have been in longest, the lower group id first
+   * when two were added at the same time (#1390). Every figure that needs one group per person uses this one, so a person in several is
+   * counted once. Null for the admin secret, a person who was deleted (no id) or a person with no group.
+   */
   groupOfOwner(ownerId: number | null): Promise<string | null>;
   /** `groupOfOwner` for many owners at once (#906): a key for every id asked. */
   groupsOfOwners(ownerIds: (number | null)[]): Promise<Map<number | null, string | null>>;
@@ -116,7 +120,11 @@ export type FleetStore = FleetStoreApi & Async<ReportQueries>;
 
 /** People, groups, the admin log and the settings they own. */
 export interface PeopleStoreApi {
-  createPerson(rawName: string, groupId?: number | null, now?: number): Promise<{ person: PersonRow; token: string }>;
+  /**
+   * Makes a person in any number of groups, all or nothing: an unknown group rejects and nothing is made. `groups` in the result are the
+   * ones they were put in, in the order given.
+   */
+  createPerson(rawName: string, groups?: number | readonly number[] | null, now?: number, by?: ChangeBy): Promise<{ person: PersonRow; token: string; groups: { id: number; name: string }[] }>;
   getPerson(id: number): Promise<PersonRow | undefined>;
   findByKeyId(keyId: string): Promise<PersonRow | undefined>;
   findByName(name: string): Promise<PersonRow | undefined>;
@@ -131,27 +139,55 @@ export interface PeopleStoreApi {
    */
   assertNotLastAdministrator(id: number): Promise<void>;
   /**
-   * Deletes these people in one step (#243); unknown ids are skipped. Their machines go with them. Sessions, spend and
-   * Admin log entries keep the name as text. Refuses, deleting nobody, if it would leave Administrators empty.
-   * Resolves with the people it removed.
+   * Deletes these people in one step (#243); unknown ids are skipped. Their machines and group memberships go with them, each membership
+   * recorded as removed. Sessions, spend and Admin log entries keep the name as text. Refuses, deleting nobody, if it would leave
+   * Administrators with no active member. Resolves with the people it removed.
    */
-  deleteMany(ids: number[]): Promise<PersonRow[]>;
+  deleteMany(ids: number[], now?: number, by?: ChangeBy): Promise<PersonRow[]>;
   /**
    * Records a report from a person: the time and the machine it came from. A machine that sent an id is listed once as
    * `name (first four of id)`; one that did not is listed by its source address. The list is bounded (#379).
    */
   touch(personId: number, address: string | null, now: number, machine?: { name: string; id: string } | null): Promise<void>;
-  setGroup(personId: number, groupId: number | null): Promise<boolean>;
-  list(opts: Partial<PageIn> & { q?: string }): Promise<Paged<PersonListRow>>;
+  /**
+   * Adds a person to a group, in one step with its checks and its record. Resolves null for an unknown person or group, and
+   * `changed: false` when they are already in it. Rejects, changing nothing, when their token is revoked.
+   */
+  addToGroup(personId: number, groupId: number, now?: number, by?: ChangeBy): Promise<MembershipResult | null>;
+  /**
+   * Takes a person out of a group, as `addToGroup` adds one. Rejects, changing nothing, when their token is revoked, or the group is
+   * Administrators and they are its only active member.
+   */
+  removeFromGroup(personId: number, groupId: number, now?: number, by?: ChangeBy): Promise<MembershipResult | null>;
+  /** The people, searched by name, group name or machine, and sorted over the whole list. */
+  list(opts: ListIn<(typeof PEOPLE_SORTS)[number]>): Promise<Paged<PersonListRow>>;
+  /** A person with what Admin says about their groups, or undefined. */
+  membershipOf(personId: number): Promise<PersonMembership | undefined>;
+  /** A person's groups, searched by group name. */
+  groupsOfPerson(personId: number, opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<PersonGroupRow>>;
+  /** The machines a person has reported from, searched by name. */
+  machinesOfPerson(personId: number, opts: ListIn<(typeof MACHINE_SORTS)[number]>): Promise<Paged<MachineRow>>;
+  /** A group's members, searched by name. */
+  membersOfGroup(groupId: number, opts: ListIn<(typeof MEMBER_SORTS)[number]>): Promise<Paged<PersonMembership>>;
+  /** Groups to pick from: those not yet had first, then those whose name starts with the search, then by name. */
+  pickGroups(opts: { q?: string; personId?: number; have?: readonly number[]; limit?: number }): Promise<Picks<GroupPick>>;
+  /** People to pick for a group: those who can be added first (not in it, token not revoked), then those whose name starts with the search, then by name. */
+  pickPeople(opts: { q?: string; groupId: number; limit?: number }): Promise<Picks<PersonPick>>;
+  /** Every membership added or removed, newest first. */
+  membershipChanges(opts: Partial<PageIn>): Promise<Paged<MembershipChangeRow>>;
   createGroup(rawName: string, now?: number): Promise<{ id: number; name: string }>;
   getGroup(id: number): Promise<{ id: number; name: string } | undefined>;
-  /** Deletes a group. Its people stay and move to no group. */
-  deleteGroup(id: number): Promise<boolean>;
-  listGroups(opts: Partial<PageIn>): Promise<Paged<GroupListRow>>;
-  /** Every group, for the pick list on the People tab (groups are few; people are paged). */
+  groupSummary(id: number): Promise<GroupSummary | undefined>;
+  /**
+   * Deletes a group, recording each membership as removed. Its people stay, in their other groups. Resolves with the people who were in
+   * it, by name, or null for an unknown group. Rejects for Administrators.
+   */
+  deleteGroup(id: number, now?: number, by?: ChangeBy): Promise<{ id: number; name: string }[] | null>;
+  listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>>;
+  /** Every group, for the report filters. */
   allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]>;
   administratorsGroupId(): Promise<number | null>;
-  /** True when the person exists, their token is not revoked and they are in Administrators. */
+  /** True when the person exists, their token is not revoked and one of their groups is Administrators. */
   isAdministrator(personId: number): Promise<boolean>;
   /** The administrator a presented token belongs to, or undefined (unknown, revoked, wrong token or not in Administrators). */
   findAdministratorByToken(token: string): Promise<PersonRow | undefined>;

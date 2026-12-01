@@ -662,11 +662,12 @@ without a sign-in. With every feature that offers a sign-in off, the server stil
 
 The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
 
-- Session and sign-in: `GET session` (`{ enabled, unlocked, version, build }`), `POST unlock` (body `{ name, token }`),
+- Session and sign-in: `GET session` (`{ enabled, unlocked, personId, version, build }`; `personId` is the
+  signed-in Administrator's `people.id`, null for the admin secret and when locked), `POST unlock` (body `{ name, token }`),
   `POST unlock/from-respond` (a browser signed in to respond as an Administrator), `POST lock`.
 - With an unlocked session:
-  - People: `GET/POST people`, `POST people/:id/rotate`, `POST people/:id/revoke`, `PUT people/:id/group`, and
-    `POST people/delete`.
+  - People and groups (#1390), below.
+  - People: `GET/POST people`, `POST people/:id/rotate`, `POST people/:id/revoke`, and `POST people/delete`.
     - `POST people/delete` takes `{ ids }`, 1 to 500 person ids (one id for a single person), and replies
       `{ ok, removed }`. It deletes the people and their machine list; their token stops working at once, and an
       Administrator's open Admin session locks. It refuses with `400`, deleting nobody, if the list holds the person
@@ -676,6 +677,36 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       created again (a new person of that name owns none of them, [DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)). It writes one `person_deleted` Admin log entry per person, naming who deleted whom.
     - The People page offers it with a checkbox per row, a selection bar (**Delete N…**, **Clear**) and a **Delete**
       button on each row. Both open a confirmation dialog first. Selection is of the rows on the current page only.
+  - People and groups (#1390). A list takes `q` (a search, cut to 100 characters), `sort`, `dir` (`asc`, the default,
+    or `desc`), `page` and `pageSize` (50, at most 100), and answers `{ total, page, pageSize, rows }`. A `sort` the
+    list does not offer, or another `dir`, is a `400`. The whole list is sorted before it is paged; equal rows follow
+    the name. A missing time sorts as the oldest.
+    - `GET people`: sort `name` (default), `groups` (how many), `machines` (how many), `cert` (the expiry of the shown
+      certificate, none first), `token` (active first) or `last`. `q` matches a name, a group's name or a machine, and
+      a person is one row however many match. Rows: `id, name, credential, createdAt, rotatedAt, revokedAt,
+      lastReportAt, groupCount, machineCount, inAdministrators, soleOtherGroup, certificate`. `soleOtherGroup` is the
+      name of their one group besides Administrators, null when there are none or several. The reply also carries
+      `tls` and `groups` (every group, `{ id, name, builtIn }`, for the report filters).
+    - `POST people` takes `{ name, groupIds }`, at most 500 ids, all or nothing: an unknown group is a `404` and nobody
+      is made. The reply's `person.groups` is `{ id, name }` in the order given.
+    - `PUT` and `DELETE people/:id/groups/:groupId` add and remove one membership: `{ ok, changed, locked }`.
+      `changed` is false when there was nothing to do; `locked` is true when the Admin removed their own right to
+      Admin, so the next request is a `401`. An unknown person or group is a `404`; a revoked person and the last
+      Administrator are a `400` with words to show.
+    - `GET people/:id/groups`: sort `name` or `count`; `q` matches a group's name. `{ person, groupsTotal, total, page,
+      pageSize, rows: [{ id, name, builtIn, memberCount, addedAt }] }`, where `person` is `{ id, name, revokedAt,
+      groupCount, inAdministrators, soleOtherGroup }`.
+    - `GET people/:id/machines`: sort `name` or `seen`. `{ person, machineCount, total, page, pageSize,
+      rows: [{ name, lastSeenAt }] }`.
+    - `GET groups`: sort `name` or `count`. Rows: `id, name, createdAt, builtIn, memberCount, activeCount` (members
+      whose token is not revoked).
+    - `GET groups/:id`: one such row and `onlyGroupCount`, the members who are in no other group.
+    - `GET groups/:id/members`: sort `name` or `token`; `q` matches a name. `{ group, total, page, pageSize, rows }`,
+      each row shaped as `person` above.
+    - `GET groups/pick?q=&person=&have=&limit=`: `{ total, rows: [{ id, name, builtIn, memberCount, has }] }`. `has`
+      marks a group that `person` is in or that `have` (comma-separated ids) names. `GET people/pick?group=&q=&limit=`:
+      `{ total, rows: [{ id, name, groupCount, revoked, has }] }`. Both give those that can be picked first, then those
+      whose name starts with `q`, then by name; `limit` is 8, at most 50.
   - Reports (#484, [8.1](../08-ui/08-01-what-the-ui-must-do.md#admin-layout-143-mockuppodium-adminhtml)): `GET reports/:report` for `usage`, `spend`, `people`, `sessions`,
     `failures`, `tools`, `sessiontime`, `workload`, `costs`, `harness` and `activity`, and `GET reports/retention` for the Data page's tables.
     - Query: `from` and `to` (`YYYY-MM-DD`, inclusive, at most 400 days apart, `to` not after today), `by`

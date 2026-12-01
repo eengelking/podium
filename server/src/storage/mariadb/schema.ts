@@ -819,6 +819,27 @@ ALTER TABLE peer_owner_settings MODIFY owner_id INT NOT NULL, DROP PRIMARY KEY, 
     // An Admin's stop on a person's links or public channel keeps its words with its record (#1328). See SQLite migration 62.
     statements: steps(`ALTER TABLE chat_admin_reads ADD COLUMN IF NOT EXISTS detail TXT NOT NULL DEFAULT '';`),
   },
+  {
+    version: 38,
+    // A person can be in several groups, and every membership added or removed is recorded (#1390). See SQLite migration 63. A step that stopped half way runs again: the tables are made only if
+    // missing, `group_id` is put back empty where it had already gone so the copy can still read it, a membership that is there is left, and the column and its key go only if they are there.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS person_groups (
+  person_id INT NOT NULL, group_id INT NOT NULL, added_at INT NOT NULL,
+  PRIMARY KEY (person_id, group_id),
+  CONSTRAINT fk_person_groups_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_person_groups_group FOREIGN KEY (group_id) REFERENCES "groups"(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS person_groups_group ON person_groups(group_id, person_id);
+ALTER TABLE people ADD COLUMN IF NOT EXISTS group_id INT;
+INSERT INTO person_groups (person_id, group_id, added_at) SELECT id, group_id, created_at FROM people WHERE group_id IS NOT NULL ON DUPLICATE KEY UPDATE person_id = person_groups.person_id;
+ALTER TABLE people DROP FOREIGN KEY IF EXISTS fk_people_group, DROP INDEX IF EXISTS fk_people_group, DROP COLUMN IF EXISTS group_id;
+CREATE TABLE IF NOT EXISTS group_changes (
+  id AUTO_ID, t INT NOT NULL, person_id INT NOT NULL, group_id INT NOT NULL, group_name TXT NOT NULL,
+  action K(16) NOT NULL, by_id INT, by_name TXT NOT NULL
+) TABLE_OPTIONS;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

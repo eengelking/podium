@@ -44,6 +44,13 @@ export function useList<T>(api: AdminApi, path: string, onLocked: () => void, re
   return { data, error, reload, refresh };
 }
 
+/** Reports a 401, which means Admin has locked, and says whether it was one. */
+export function lockOn401(e: unknown, onLocked: () => void): boolean {
+  const locked = e instanceof AdminError && e.status === 401;
+  if (locked) onLocked();
+  return locked;
+}
+
 /** The message to show for a failed change. */
 export function failText(e: unknown): string {
   return e instanceof Error ? e.message : "that did not work";

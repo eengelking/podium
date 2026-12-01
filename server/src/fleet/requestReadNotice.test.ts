@@ -163,7 +163,7 @@ describe('an Admin reading the words of a request (#1389)', () => {
   it("says why an agent asked when it is the reason that is read, and names the Administrator who read it", async () => {
     const s = await held();
     const root = await s.people.createPerson('Root');
-    expect(await s.people.setGroup(root.person.id, (await s.people.administratorsGroupId())!)).toBe(true);
+    expect(await s.people.addToGroup(root.person.id, (await s.people.administratorsGroupId())!)).toMatchObject({ changed: true });
     const res = await s.read(await adminAgent(s, 'Root', root.token), s.accessId);
     expect(res.body).toMatchObject({ kind: 'access', own: false, text: REASON });
     expect((await s.told(s.dev())).map((n) => n.text)).toEqual(['Root (an Admin) is reading why Tester asks to see ed-mbp.']);
@@ -326,7 +326,7 @@ describe('an Admin reading the words of a request (#1389)', () => {
 
   it("shows an Administrator their own request's words with no record, by person id, and the list says it is theirs", async () => {
     const s = await held();
-    expect(await s.people.setGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toBe(true);
+    expect(await s.people.addToGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toMatchObject({ changed: true });
     const asEd = await adminAgent(s, 'Ed', s.ed.token);
     expect((await asEd.get(`/api/admin/reporters/${MAC.id}/peers`)).body).toMatchObject({ own: true, viewer: 'Ed' });
     expect((await s.read(asEd, s.messageId)).body).toMatchObject({ own: true, text: MESSAGE });
@@ -434,7 +434,7 @@ describe('an Admin reading the words of a request (#1389)', () => {
     // Opening the conversation draws no line, so nothing is seen yet.
     expect((await s.mine()).every((r) => r.unseen)).toBe(true);
     const root = await s.people.createPerson('Root');
-    await s.people.setGroup(root.person.id, (await s.people.administratorsGroupId())!);
+    await s.people.addToGroup(root.person.id, (await s.people.administratorsGroupId())!);
     const rootBrowser = await signedIn(s, 'Root', root.token);
     expect((await rootBrowser.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')).body.requestReads).toBeUndefined();
     expect((await rootBrowser.get('/api/fleet/respond/chat/dm/sess-dev/sess-tester/messages')).body.requestReads).toEqual([]);

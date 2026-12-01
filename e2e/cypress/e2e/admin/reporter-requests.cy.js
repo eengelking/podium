@@ -209,7 +209,7 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     cy.unlockAdmin();
     cy.request({ url: '/api/admin/groups', log: false }).then(({ body }) => {
       const admins = body.rows.find((g) => g.builtIn && g.name === 'Administrators');
-      cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Ed.id}/group`, headers: H, body: { groupId: admins.id }, log: false }).its('status').should('eq', 200);
+      cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Ed.id}/groups/${admins.id}`, headers: H, log: false }).its('status').should('eq', 200);
     });
     hold('HELD-E2E own: mine to read.');
     records().then((before) => {

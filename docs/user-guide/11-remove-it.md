@@ -23,5 +23,5 @@ If you installed the OpenCode reporter from Git, run `opencode plugin list` to s
 <!-- nav:start -->
 ---
 
-Previous: [What leaves a session](10-what-leaves-a-session.md) · Up: [User guide](README.md)
+Previous: [What leaves a session](10-what-leaves-a-session.md) · Up: [User guide](README.md) · Next: [Back up and restore](12-back-up-and-restore.md)
 <!-- nav:end -->

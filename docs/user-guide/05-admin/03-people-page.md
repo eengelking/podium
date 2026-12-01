@@ -7,7 +7,9 @@ order: 3
 
 # People page
 
-Under **Create user**, type a name and choose Create user.
+Under **Create user**, type a name and choose Create user. **Groups (optional)** is a search field: pick any number
+of groups, and they show as one row of chips, each with an X, with the rest behind **+N more**. Picking Administrators
+asks first.
 
 - Podium shows the token once, above the page (it stays there when you switch pages), with the settings to paste into
   that person's reporter: `userName`, `token` and `serverUrl`. Copy them before you choose "I have saved it", because
@@ -18,11 +20,18 @@ Under **Create user**, type a name and choose Create user.
   Podium server names each file with a context (`/podium context add`; see [REPORTER.md](../../REPORTER.md#contexts-more-than-one-podium-server)). Podium keeps only the
   certificate, so the file is shown once.
 - The list has a **Reporter certificate** cell and a **Console token** cell, each with its own badge. Hover a badge (or
-  tab to it) for the note: the certificate's date and what happens next, or the token's `pdm_` key id. The Group select
-  is under the name, and "created" is under Last report. With TLS off the certificate cell says so. The certificate badge
+  tab to it) for the note: the certificate's date and what happens next, or the token's `pdm_` key id. "created" is
+  under Last report. With TLS off the certificate cell says so. The certificate badge
   reads *valid*, *renewal due* (30 days or fewer left; the reporter renews it itself), *lapses soon* (10 days or fewer
   and not renewed, so reissue the config in time), *expired* (the reporter is refused and cannot renew: reissue the
   config), *revoked* or *none*.
+- A heading sorts the whole list, not only the page you are on. Choose it again to turn the order around.
+- The **Groups** button counts a person's groups and opens the list of them. Search above to add one, or choose
+  **Remove**. Each change is saved as you make it and recorded in the Admin log. Adding to or removing from
+  Administrators asks first, and if you remove yourself Admin locks at once. The last person in Administrators who can
+  sign in cannot be removed. A revoked person's groups cannot be changed until they have a new token.
+- The **Machines seen** button opens the machines that have reported with their token and when each was last seen. Podium
+  keeps up to 10, and drops one not seen for 30 days when the person next reports.
 - Each row has one **Actions** menu, grouped Console token, Reporter certificate and Person. Arrow keys, Home and End
   move in it and Escape closes it; an action that does not apply is greyed out.
 - **Rotate token** gives a person a new token and stops the old one, and shows it once. Their reporter keeps working.
@@ -33,7 +42,7 @@ Under **Create user**, type a name and choose Create user.
   **Reissue config** makes a new certificate and key, stops the old certificate, and shows the new file once. Each asks
   first, in a row under the person that says what will happen.
 - **Download certificate** gives the public certificate and the CA, never a key, so it cannot replace the file.
-- **Delete** removes a person, and a dialog asks first. Their reporter is refused at once, they leave their group, and
+- **Delete** removes a person, and a dialog asks first. Their reporter is refused at once, they leave their groups, and
   an Administrator's open Admin session locks. Their past sessions, spend and Admin log entries keep their name as text, and the
   name can be used again later. A person who takes the name is a new person ([DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)): they own none of those sessions, spend
   or messages. To delete several people, tick their rows (the box in the header ticks the page), then

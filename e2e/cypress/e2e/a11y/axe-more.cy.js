@@ -20,6 +20,27 @@ describe('accessibility (axe): orchestrator page, dialogs and Admin', () => {
   context('dialogs', () => {
     const settle = () => cy.get('[role=dialog]').should('be.visible');
 
+    // The list dialogs of Admin's count buttons and the question before a group is deleted (#1390).
+    it('the dialogs of Admin > People and Groups', () => {
+      cy.openAdmin('People');
+      cy.get('button[aria-label$="groups of Alex"]').click();
+      cy.get('[role=dialog] table[aria-label="Groups of Alex"]').should('contain.text', 'Platform');
+      cy.checkA11y();
+      cy.get('[role=dialog]').contains('button', 'Done').click();
+      cy.get('button[aria-label$="seen for Ed"]').click();
+      cy.get('[role=dialog] table[aria-label="Machines seen for Ed"]').should('contain.text', 'ed-mbp');
+      cy.checkA11y();
+      cy.get('[role=dialog]').contains('button', 'Done').click();
+      cy.adminPage('Groups');
+      cy.get('button[aria-label$=" in Platform"]').click();
+      cy.get('[role=dialog] table[aria-label="People in Platform"]').should('contain.text', 'Alex');
+      cy.checkA11y();
+      cy.get('[role=dialog]').contains('button', 'Done').click();
+      cy.get('button[aria-label="Delete the group Platform"]').click();
+      cy.get('[role=dialog]').should('contain.text', 'leaves it.');
+      cy.checkA11y();
+    });
+
     it('the sign-in dialog', () => {
       cy.openConsole('#/');
       cy.get('#podium-top').contains('button', 'Sign in').click();

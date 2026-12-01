@@ -8,7 +8,7 @@
 // letters whose case or sort order differs between databases. A method added to `types.ts` is not ignored: `contractMethods.ts` lists every
 // method, and the guard in `adapters.test.ts` fails for one that no case or target calls.
 import { describe, expect, it } from 'vitest';
-import { ID_MAX, PeopleError } from './rows.js';
+import { ID_MAX, PeopleError, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS } from './rows.js';
 import { session } from './contract.js';
 import { onEachAdapter, sameOnAll, type Openers } from './contractSame.js';
 import type { KnownDefect } from './contractAdapter.js';
@@ -43,9 +43,16 @@ const num = (r: Rand): number => (r() < 0.5 ? pick(r, EDGE_NUMBERS) : Math.floor
 const int = (r: Rand): number => (r() < 0.5 ? pick(r, [0, 1, 2, 3, 100, -1]) : Math.floor(r() * 50));
 const str = (r: Rand): string => (r() < 0.6 ? pick(r, EDGE_STRINGS) : `s${Math.floor(r() * 6)}`);
 const key = (r: Rand): string => `k${Math.floor(r() * 4)}`;
+/** An id low enough that it is often a person or a group the program made. */
+const few = (r: Rand): number => 1 + Math.floor(r() * 5);
+/** The arguments of a sorted, searched and paged list. */
+const listArgs = (r: Rand, sorts: readonly string[]): object => ({ q: r() < 0.6 ? '' : str(r), sort: pick(r, sorts), dir: pick(r, ['asc', 'desc'] as const), page: pick(r, [1, 2]), pageSize: pick(r, [2, 50]) });
 const ID = ['s1', 's2', 's3', 'S1'] as const;
 // An id is at most ID_MAX characters, the longest every store takes (#1177); the wire cuts one to 200 before a store sees it.
 const id = (r: Rand): string => (r() < 0.2 ? str(r).slice(0, ID_MAX) : pick(r, ID));
+
+/** The built-in group was made when its database was, so its time differs between two databases and is not compared. */
+const seeded = <T extends { builtIn: boolean; createdAt: number }>(g: T): T => (g.builtIn ? { ...g, createdAt: 0 } : g);
 
 interface Target {
   name: string;
@@ -60,7 +67,23 @@ const TARGETS: readonly Target[] = [
   { name: 'people.listLog', args: (r) => [{ page: int(r), pageSize: pick(r, [0, 1, 2, 5, 1000, -1]) }], run: (s, a) => s.people.listLog(a[0] as { page: number; pageSize: number }) },
   { name: 'people.createGroup', args: (r) => [str(r), num(r)], run: (s, a) => s.people.createGroup(a[0] as string, a[1] as number) },
   { name: 'people.allGroups', args: () => [], run: (s) => s.people.allGroups() },
-  { name: 'people.createPerson', args: (r) => [str(r), r() < 0.5 ? null : int(r), num(r)], run: (s, a) => s.people.createPerson(a[0] as string, a[1] as number | null, a[2] as number) },
+  { name: 'people.createPerson', args: (r) => [str(r), r() < 0.3 ? null : r() < 0.5 ? int(r) : [few(r), few(r)], num(r)], run: (s, a) => s.people.createPerson(a[0] as string, a[1] as number[] | number | null, a[2] as number) },
+  { name: 'people.addToGroup', args: (r) => [few(r), few(r), num(r)], run: (s, a) => s.people.addToGroup(a[0] as number, a[1] as number, a[2] as number) },
+  { name: 'people.removeFromGroup', args: (r) => [few(r), few(r), num(r)], run: (s, a) => s.people.removeFromGroup(a[0] as number, a[1] as number, a[2] as number) },
+  { name: 'people.revoke', args: (r) => [few(r), int(r)], run: (s, a) => s.people.revoke(a[0] as number, a[1] as number) },
+  { name: 'people.deleteGroup', args: (r) => [few(r), num(r)], run: (s, a) => s.people.deleteGroup(a[0] as number, a[1] as number) },
+  // `credential` here is a person's random key id; a reporter's `credential` is what the caller sent, so only this one is set aside.
+  { name: 'people.list', args: (r) => [listArgs(r, PEOPLE_SORTS)], run: async (s, a) => { const page = await s.people.list(a[0] as never); return { ...page, rows: page.rows.map((p) => ({ ...p, credential: '<random>' })) }; } },
+  { name: 'people.listGroups', args: (r) => [listArgs(r, GROUP_SORTS)], run: async (s, a) => { const page = await s.people.listGroups(a[0] as never); return { ...page, rows: page.rows.map(seeded) }; } },
+  { name: 'people.membershipOf', args: (r) => [few(r)], run: (s, a) => s.people.membershipOf(a[0] as number) },
+  { name: 'people.groupSummary', args: (r) => [few(r)], run: async (s, a) => { const g = await s.people.groupSummary(a[0] as number); return g && seeded(g); } },
+  { name: 'people.groupsOfPerson', args: (r) => [few(r), listArgs(r, GROUP_SORTS)], run: (s, a) => s.people.groupsOfPerson(a[0] as number, a[1] as never) },
+  { name: 'people.machinesOfPerson', args: (r) => [few(r), listArgs(r, MACHINE_SORTS)], run: (s, a) => s.people.machinesOfPerson(a[0] as number, a[1] as never) },
+  { name: 'people.membersOfGroup', args: (r) => [few(r), listArgs(r, MEMBER_SORTS)], run: (s, a) => s.people.membersOfGroup(a[0] as number, a[1] as never) },
+  { name: 'people.touch', args: (r) => [few(r), str(r), int(r)], run: (s, a) => s.people.touch(a[0] as number, a[1] as string, a[2] as number) },
+  { name: 'people.pickGroups', args: (r) => [{ q: r() < 0.5 ? '' : str(r), personId: few(r), have: r() < 0.5 ? [] : [few(r), few(r)], limit: int(r) }], run: (s, a) => s.people.pickGroups(a[0] as never) },
+  { name: 'people.pickPeople', args: (r) => [{ q: r() < 0.5 ? '' : str(r), groupId: few(r), limit: int(r) }], run: (s, a) => s.people.pickPeople(a[0] as never) },
+  { name: 'people.membershipChanges', args: (r) => [{ page: int(r), pageSize: pick(r, [0, 1, 2, 5, 1000, -1]) }], run: (s, a) => s.people.membershipChanges(a[0] as { page: number; pageSize: number }) },
   { name: 'people.findByName', args: (r) => [str(r)], run: (s, a) => s.people.findByName(a[0] as string) },
   { name: 'fleet.upsertSession', args: (r) => [{ id: id(r), name: str(r), cwd: str(r), model: r() < 0.3 ? null : str(r), started_at: num(r), last_seen_at: num(r), cost_usd: r() < 0.3 ? null : num(r), tok_in: int(r) }], run: (s, a) => s.fleet.upsertSession(session(a[0] as object)) },
   { name: 'fleet.getSession', args: (r) => [id(r)], run: (s, a) => s.fleet.getSession(a[0] as string) },

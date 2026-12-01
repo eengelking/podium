@@ -1168,7 +1168,8 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.post('/api/admin/unlock/from-respond')).status).toBe(403);
-    await people.setGroup(priya.person.id, null);
+    await people.createPerson('Quinn', admins.id);
+    await people.removeFromGroup(priya.person.id, admins.id);
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(401);
   });
 });
@@ -1181,7 +1182,7 @@ describe('an Admin opening a waiting ask (#1073)', () => {
     await request(s.app).post('/api/fleet/report').set('X-Podium-Token', s.ed.token).send(report('Ed'));
     expect((await request(s.app).put('/api/fleet/sessions/sess-ed/asks/toolu_q').set('X-Podium-Token', s.ed.token).send(QUESTION)).status).toBe(200);
     const boss = await s.people.createPerson('Boss');
-    await s.people.setGroup(boss.person.id, await s.people.administratorsGroupId());
+    await s.people.addToGroup(boss.person.id, (await s.people.administratorsGroupId())!);
     return { ...s, boss };
   }
 

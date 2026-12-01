@@ -703,7 +703,7 @@ describe('the Admin’s side (#412)', () => {
   it('does not record, log or tell anyone when an Administrator reads the conversation between their own agents (#1072)', async () => {
     const s = await linked('send');
     await send(s, 'my own text');
-    expect(await s.people.setGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toBe(true);
+    expect(await s.people.addToGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toMatchObject({ changed: true });
     const own = request.agent(s.app);
     expect((await own.post('/api/admin/unlock').set(HA).send({ name: 'Ed', token: s.ed.token })).status).toBe(200);
     const res = await own.get('/api/admin/peers/conversations/sess-dev/sess-tester');
