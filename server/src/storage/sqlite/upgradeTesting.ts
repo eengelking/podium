@@ -139,5 +139,16 @@ export function openUpgradedSqlite(rows: LegacyRequest[], reporters: LegacyRepor
     }
     late.close();
   }
+  if (extras.members?.length) {
+    // A person's one group was kept in `people.group_id` from migration 6; migration 63 moved it into `person_groups` (#1390).
+    const late = openDb(file, 62);
+    for (const m of extras.members) {
+      const group = m.group === null ? null : nameKey(m.group);
+      if (group !== null && !late.prepare('SELECT 1 FROM groups WHERE name_lower = ?').get(group)) late.prepare('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, 1000)').run(m.group, group);
+      late.prepare('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at) VALUES (?, ?, ?, ?, (SELECT id FROM groups WHERE name_lower = ?), ?)')
+        .run(m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), group, m.createdAt);
+    }
+    late.close();
+  }
   return { storage: openSqliteStorage(file, 0), dir };
 }

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AgentDay, CostDay, ToolCostDay, FailureDay, FleetDay, FeatureVersionDay, HarnessVersionDay, HourPeakDay, PlaceDay, SkillDay, PersonDay, SessionTimeDay, SessionsDay, ToolDay, ToolSessionDay, ToolStatDay, UsageDay } from '../../fleet/rollups.js';
 import type { ReportQueries, RollupRaw, RollupTable, StoredSession } from '../reportQueries.js';
 import type { SessionWaitRow } from '../rows.js';
+import { mainGroupName } from './mainGroup.js';
 
 const TABLES: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily'];
 /** The tables that are rebuilt from the stored sessions (the fleet table and the hour peaks are upserted, so a peak never goes down). */
@@ -50,11 +51,11 @@ export class SqliteReportQueries implements ReportQueries {
   }
 
   ownerGroupNames(): { n: string; g: string }[] {
-    return this.db.prepare('SELECT p.name AS n, COALESCE(g.name, \'\') AS g FROM people p LEFT JOIN groups g ON g.id = p.group_id ORDER BY p.id').all() as unknown as { n: string; g: string }[];
+    return this.db.prepare(`SELECT p.name AS n, COALESCE(${mainGroupName('p.id')}, '') AS g FROM people p ORDER BY p.id`).all() as unknown as { n: string; g: string }[];
   }
 
   knownPeople(): { name: string; grp: string | null; last: number | null }[] {
-    return this.db.prepare('SELECT p.name AS name, g.name AS grp, p.last_report_at AS last FROM people p LEFT JOIN groups g ON g.id = p.group_id ORDER BY p.id').all() as unknown as { name: string; grp: string | null; last: number | null }[];
+    return this.db.prepare(`SELECT p.name AS name, ${mainGroupName('p.id')} AS grp, p.last_report_at AS last FROM people p ORDER BY p.id`).all() as unknown as { name: string; grp: string | null; last: number | null }[];
   }
 
   countReporters(): number {
@@ -74,7 +75,7 @@ export class SqliteReportQueries implements ReportQueries {
   sessionsSince(fromMs: number): StoredSession[] {
     return this.db
       .prepare(
-        `SELECT s.*, g.name AS grp FROM sessions s LEFT JOIN people p ON p.id = s.owner_id LEFT JOIN groups g ON g.id = p.group_id
+        `SELECT s.*, ${mainGroupName('s.owner_id')} AS grp FROM sessions s
        WHERE s.last_seen_at >= ? ORDER BY s.last_seen_at, s.id`,
       )
       .all(fromMs) as unknown as StoredSession[];

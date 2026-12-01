@@ -98,7 +98,7 @@ CREATE TABLE groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, n
 CREATE TABLE people (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_lower TEXT NOT NULL UNIQUE,
   key_id TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL,   -- token_last4 existed until migration 17 (#277)
-  group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+  group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,   -- until migration 63 (#1390): memberships are in person_groups
   created_at INTEGER NOT NULL, rotated_at INTEGER, revoked_at INTEGER, last_report_at INTEGER
 );
 CREATE TABLE person_machines (person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine TEXT NOT NULL, last_seen_at INTEGER NOT NULL, PRIMARY KEY (person_id, machine));
@@ -560,6 +560,33 @@ CREATE INDEX chat_admin_owed_record ON chat_admin_owed(thread, admin_key, starte
 ALTER TABLE chat_admin_reads DROP COLUMN seen;                                                               -- 58
 ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';                                  -- 62 (#1328): the words after the Admin's name for a stop on a person's links or a public channel they opened; a reporter or a channel name, never any message text
 ```
+
+## Several groups per person (#1390)
+
+Migration 63 (PostgreSQL and MariaDB main step 38) lets a person be in any number of groups. `people.group_id` is gone, so a membership is kept in one place:
+
+```sql
+CREATE TABLE person_groups (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  added_at INTEGER NOT NULL, PRIMARY KEY (person_id, group_id)
+);
+CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
+CREATE TABLE group_changes (   -- every membership added or removed
+  id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, group_id INTEGER NOT NULL, group_name TEXT NOT NULL,
+  action TEXT NOT NULL,        -- 'added' or 'removed'
+  by_id INTEGER, by_name TEXT NOT NULL   -- the Admin: their people.id (NULL for the admin secret) and the name the server gave them
+);
+```
+
+- **The upgrade** makes a membership for each person who had a group, with the person's `created_at` as `added_at` (no time of joining was
+  kept, and this one is earlier than any added later). It records no change.
+- **The one group.** A figure that needs one group per person (the wall's band, spend, the reports and the daily rollups) uses the group the
+  person has been in longest: the earliest `added_at`, and the lower group id when two are the same, as for a person created in several.
+  Each adapter defines it once (`mainGroup.ts`), as a subquery and never a join, so a person in several groups is counted once. The daily
+  rows already stored keep the group name they were written with.
+- **The record** has no foreign key, so it outlives the person and the group. A change is recorded when one membership is added or removed,
+  when a person is created in groups, and for each membership that ends because the group or the person is deleted. Nothing purges it.
+- A person is an Administrator when any of their groups is Administrators and their token is not revoked.
 
 A delivery's conversation was its message's conversation said again, and a key that began with it left the retention delete no way in but a scan of every delivery. A conversation's deliveries are now those of its messages, and a store call that names a message in another conversation finds nothing, as before. `chat_admin_owed.person_key` was the older name key and said the id again, and its person index duplicated the key's first columns; a row that names no person (`person_id` NULL) is not kept, because nothing can see it and step 51 had already removed such rows. `chat_admin_reads.seen` held `[]` for every record made since `chat_admin_owed` was made, because a record is seen when its owed row is deleted, so the owed table was filled once from the lists an older record holds (step 57, in code, as the store did before) and the column goes after it (step 58). `people` stays: deleting a person decides from it whether a record other people had seen is kept, and no Admin notice, record line or Admin log row changes.
 

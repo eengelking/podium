@@ -86,14 +86,12 @@ describe("the People table", () => {
     await unlock();
     await screen.findByText("person-000");
     const heads = within(screen.getByRole("table")).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(heads).toEqual(["", "Person", "Machines seen", "Reporter certificate", "Console token", "Last report", "Actions"]);
+    expect(heads).toEqual(["", "Person↑", "Groups", "Machines seen", "Reporter certificate", "Console token", "Last report", "Actions"]);
     expect(within(rowOf("person-000")).getByText("valid")).toBeInTheDocument();
     expect(within(rowOf("person-001")).getByText("expired")).toBeInTheDocument();
     expect(within(rowOf("person-002")).getAllByText("revoked")).toHaveLength(2);
     expect(within(rowOf("person-000")).getByText("active").closest(".tip")).toHaveAccessibleDescription("Token pdm_0123456789ab.");
     expect(within(rowOf("person-000")).getByText("valid").closest(".tip")).toHaveAccessibleDescription("Expires 2026-12-31, 71 days left.");
-    // The Group select sits in the person's cell.
-    expect(within(rowOf("person-000")).getByLabelText("Group for person-000")).toBeInTheDocument();
   });
 
   it("says TLS is off, and disables the certificate actions", async () => {
@@ -200,7 +198,7 @@ describe("the confirmation row", () => {
     s.tls = true;
     s.groups.push({ id: 1, name: "Administrators", builtIn: true });
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
-    s.people[1]!.groupId = 1;
+    s.people[1]!.groupIds = [1];
     s.people[1]!.certificate = { notAfter: day(71), revoked: false };
     over(s);
     render(<AdminView />);
@@ -217,7 +215,7 @@ describe("the confirmation row", () => {
     choose("person-000", item);
     const row = confirmRow();
     expect(row).toBeInTheDocument();
-    expect(row.querySelector("td")).toHaveAttribute("colspan", "7");
+    expect(row.querySelector("td")).toHaveAttribute("colspan", "8");
     expect(within(row as HTMLElement).getByRole("alert")).toHaveTextContent(title);
     expect(row).toHaveTextContent(body);
     expect(row.previousElementSibling).toBe(rowOf("person-000"));

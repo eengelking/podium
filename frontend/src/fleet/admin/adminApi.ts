@@ -7,25 +7,35 @@ export interface Paged<T> {
   pageSize: number;
   rows: T[];
 }
-export interface PersonRow {
+/** What Admin says about a person's groups wherever it lists a person (#1390): counts, and no group name but one. */
+export interface PersonMembership {
   id: number;
   name: string;
+  revokedAt: number | null;
+  groupCount: number;
+  /** True when one of their groups is Administrators, revoked or not. */
+  inAdministrators: boolean;
+  /** The name of their group besides Administrators when there is exactly one such group; null otherwise. */
+  soleOtherGroup: string | null;
+}
+export interface PersonRow extends PersonMembership {
   /** `pdm_<key id>`: how every page names a token. */
   credential: string;
-  groupId: number | null;
-  groupName: string | null;
   createdAt: number;
   rotatedAt: number | null;
-  revokedAt: number | null;
   lastReportAt: number | null;
-  machines: string[];
+  machineCount: number;
   /** The person's reporter certificate (#587): null with TLS off, or when they never had one. Never a key. */
   certificate?: { notBefore?: string; notAfter: string; revoked: boolean } | null;
 }
-/** What `GET /people` answers: the page, the groups for the Group select, and whether TLS is on (#587). */
+/** What `GET /people` answers: the page, and whether TLS is on (#587). */
 export interface PeopleList extends Paged<PersonRow> {
-  groups: GroupChoice[];
   tls?: boolean;
+}
+/** How a list of #1390 is sorted: the column, as the server names it, and which way. */
+export interface Sorting {
+  sort: string;
+  dir: "asc" | "desc";
 }
 /** The reporter config file the server makes for a person, shown once (SPEC 5.9). */
 export interface ConfigFile {
@@ -36,9 +46,53 @@ export interface GroupRow {
   id: number;
   name: string;
   createdAt: number;
-  members: string[];
-  /** Administrators: cannot be deleted, and the admin secret is always a member. */
+  /** Administrators: cannot be deleted, and the admin secret also opens Admin. */
   builtIn: boolean;
+  /** Everyone in it, revoked or not. */
+  memberCount: number;
+  /** The people in it whose token is not revoked. */
+  activeCount: number;
+}
+export interface GroupSummary extends GroupRow {
+  /** How many of its members are in no other group. */
+  onlyGroupCount: number;
+}
+/** One of a person's groups, as their list shows it. */
+interface PersonGroupRow {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+}
+export interface PersonGroupList extends Paged<PersonGroupRow> {
+  person: PersonMembership;
+  groupsTotal: number;
+}
+export interface MachineList extends Paged<{ name: string; lastSeenAt: number }> {
+  person: PersonMembership;
+  machineCount: number;
+}
+export interface MemberList extends Paged<PersonMembership> {
+  group: GroupSummary;
+}
+/** What a search-to-pick offers. `has` is true when it is already picked, or already a membership. */
+export interface GroupPick {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+  has: boolean;
+}
+export interface PersonPick {
+  id: number;
+  name: string;
+  groupCount: number;
+  revoked: boolean;
+  has: boolean;
+}
+export interface Picks<T> {
+  total: number;
+  rows: T[];
 }
 export interface LogRow {
   id: number;
@@ -102,11 +156,6 @@ export interface IgnoreRule {
 }
 /** What to remove in one step: these keys, or every reporter a filter holds (past one page). */
 export type RemoveBody = { keys: string[] } | { match: { q?: string; state?: ReporterState; admin?: boolean } };
-interface GroupChoice {
-  id: number;
-  name: string;
-  builtIn: boolean;
-}
 
 /** USD per million tokens (issue #117). */
 export interface PriceSet {

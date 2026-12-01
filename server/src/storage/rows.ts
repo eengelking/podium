@@ -42,28 +42,153 @@ export interface PersonRow {
   name: string;
   keyId: string;
   tokenHash: string;
-  groupId: number | null;
   createdAt: number;
   rotatedAt: number | null;
   revokedAt: number | null;
   lastReportAt: number | null;
 }
 
-export interface PersonListRow extends Omit<PersonRow, 'tokenHash' | 'keyId'> {
+/** What Admin shows about a person's groups wherever it lists a person (#1390): no group names but one. */
+export interface PersonMembership {
+  id: number;
+  name: string;
+  revokedAt: number | null;
+  groupCount: number;
+  /** True when one of their groups is Administrators, revoked or not. */
+  inAdministrators: boolean;
+  /** The name of their group besides Administrators when there is exactly one such group; null otherwise. */
+  soleOtherGroup: string | null;
+}
+
+export interface PersonListRow extends Omit<PersonRow, 'tokenHash' | 'keyId'>, Pick<PersonMembership, 'groupCount' | 'inAdministrators' | 'soleOtherGroup'> {
   /** `pdm_<key id>`, the way Reporters names a token (#218). The key id only finds a person; it is not a secret. */
   credential: string;
-  groupName: string | null;
-  machines: string[];
+  machineCount: number;
 }
 
 export interface GroupListRow {
   id: number;
   name: string;
   createdAt: number;
-  members: string[];
-  /** True for Administrators: it cannot be deleted, and the admin secret is always a member. */
+  /** True for Administrators: it cannot be deleted, and the admin secret also opens Admin. */
   builtIn: boolean;
+  /** Everyone in it, revoked or not. */
+  memberCount: number;
+  /** The people in it whose token is not revoked. */
+  activeCount: number;
 }
+
+export interface GroupSummary extends GroupListRow {
+  /** How many of its members are in no other group, so deleting it leaves them in none. */
+  onlyGroupCount: number;
+}
+
+/** One of a person's groups, as their list shows it. */
+export interface PersonGroupRow {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+  addedAt: number;
+}
+
+export interface MachineRow {
+  name: string;
+  lastSeenAt: number;
+}
+
+/** A group offered by a search-to-pick field. `has` is true when it is already picked, or the person is already in it. */
+export interface GroupPick {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+  has: boolean;
+}
+
+/** A person offered by a search-to-pick field for one group. `has` is true when they are already in it. */
+export interface PersonPick {
+  id: number;
+  name: string;
+  groupCount: number;
+  revoked: boolean;
+  has: boolean;
+}
+
+export interface Picks<T> {
+  /** How many match the search; `rows` holds the first `limit` of them. */
+  total: number;
+  rows: T[];
+}
+
+/** Who changed someone's groups: the Admin's name as the server names them, and their `people.id` (null for the admin secret and for a change no Admin made). */
+export interface ChangeBy {
+  name: string;
+  id: number | null;
+}
+
+/** The default for a change no request made (a seed, a test). */
+export const SERVER_CHANGE: ChangeBy = { name: 'Podium', id: null };
+
+/** A group membership added or removed (#1390). It names the person and the group by id, with the group's name at the time, and outlives both. */
+export interface MembershipChangeRow {
+  id: number;
+  t: number;
+  personId: number;
+  groupId: number;
+  groupName: string;
+  action: 'added' | 'removed';
+  byId: number | null;
+  byName: string;
+}
+
+/** What adding or removing one membership did. `changed` is false when there was nothing to do. */
+export interface MembershipResult {
+  personName: string;
+  groupName: string;
+  changed: boolean;
+}
+
+type SortDir = 'asc' | 'desc';
+
+/** How the Admin lists of people and groups can be sorted (#1390); the first is the default. */
+export const PEOPLE_SORTS = ['name', 'groups', 'machines', 'cert', 'token', 'last'] as const;
+export const GROUP_SORTS = ['name', 'count'] as const;
+export const MACHINE_SORTS = ['name', 'seen'] as const;
+export const MEMBER_SORTS = ['name', 'token'] as const;
+
+export interface ListIn<S extends string> extends Partial<PageIn> {
+  q?: string;
+  sort?: S;
+  dir?: SortDir;
+}
+
+/** How many a search-to-pick answers when not told, and at most. */
+const PICK_LIMIT = 8;
+const MAX_PICK = 50;
+/** The most groups one person is created with in one call, and the most ids a search leaves out. */
+export const MAX_GROUP_IDS = 500;
+
+/** The sort asked for when the list offers it, else the list's default (its first). */
+export function sortOf<S extends string>(sorts: readonly S[], asked: string | undefined): S {
+  return sorts.find((s) => s === asked) ?? sorts[0]!;
+}
+
+/** A search as typed, trimmed and cut to what a name or a machine can hold. */
+export const searchOf = (q: string | undefined): string => (q ?? '').trim().slice(0, 100);
+
+export const pickLimit = (n: number | undefined): number => (Number.isSafeInteger(n) && n! >= 1 ? Math.min(n!, MAX_PICK) : PICK_LIMIT);
+
+/** The ids of `given`, each once, in the order given. It does not check them: an id no group has matches nothing where it is used. */
+export function groupIdList(given: number | readonly number[] | null | undefined): number[] {
+  if (given === null || given === undefined) return [];
+  return [...new Set(typeof given === 'number' ? [given] : given)];
+}
+
+/** Why a person cannot leave Administrators, or lose their sign-in, now (#583, #1390). */
+export const lastAdministratorWords = (name: string): string => `${name} is the last person in ${ADMINISTRATORS_GROUP} who can sign in. Add another person to it first.`;
+export const LAST_ADMINISTRATORS_DELETE_WORDS = `That would remove the last person in ${ADMINISTRATORS_GROUP}. Add another person to it first.`;
+export const REVOKED_GROUPS_WORDS = 'Their token is revoked. Issue a new token to change their groups.';
 
 export interface LogRow {
   id: number;

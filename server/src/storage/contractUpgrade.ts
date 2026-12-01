@@ -110,6 +110,8 @@ export interface LegacyExtras {
   /** People made after every row the older database holds (at `NEWCOMER_AT`): a newcomer who took the name of an earlier holder, so a row that names one is not theirs (#1284). */
   newcomers?: string[];
   ownerSettings?: { owner: string; trust: boolean }[];
+  /** People as a database from before a person could be in several groups stores them (#1390): each with the one group they are in, made once however many are in it. */
+  members?: { name: string; group: string | null; createdAt: number }[];
 }
 
 /**
@@ -807,6 +809,31 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect((await m.conversation(personKeyOf(ed), 'sb')).map((x) => x.id)).toEqual(['m_ed']);
       expect(await m.conversation(personKeyOf(zed), 'sb')).toEqual([]);
       expect((await m.conversation('person:gone:zed', 'sb')).map((x) => x.id)).toEqual(['m_zed']);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('keeps each person\'s group as a membership an older database holds only one of, with no recorded change, and adds more beside it, when the database is upgraded (#1390)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [{ name: 'Ann', group: 'Crew', createdAt: 1000 }, { name: 'Bea', group: 'Administrators', createdAt: 2000 }, { name: 'Cy', group: null, createdAt: 3000 }, { name: 'Dee', group: 'Crew', createdAt: 4000 }],
+    });
+    try {
+      const id = async (name: string) => (await s.people.findByName(name))!.id;
+      const [ann, bea, cy, dee] = [await id('ann'), await id('bea'), await id('cy'), await id('dee')];
+      const groupsOf = async (person: number) => (await s.people.groupsOfPerson(person, {})).rows.map((g) => [g.name, g.addedAt]);
+      expect(await groupsOf(ann)).toEqual([['Crew', 1000]]);
+      expect(await groupsOf(bea)).toEqual([['Administrators', 2000]]);
+      expect(await groupsOf(cy)).toEqual([]);
+      expect(await groupsOf(dee)).toEqual([['Crew', 4000]]);
+      expect(await s.people.isAdministrator(bea)).toBe(true);
+      expect(await s.fleet.groupOfOwner(ann)).toBe('Crew');
+      expect((await s.people.membershipChanges({})).total).toBe(0);
+      // The group that was there stays the one used where one is needed, whatever is added after it.
+      const early = await s.people.createGroup('Aaa', T0);
+      expect(await s.people.addToGroup(ann, early.id, T0)).toMatchObject({ changed: true });
+      expect(await groupsOf(ann)).toEqual([['Aaa', T0], ['Crew', 1000]]);
+      expect(await s.fleet.groupOfOwner(ann)).toBe('Crew');
     } finally {
       await s.close();
     }

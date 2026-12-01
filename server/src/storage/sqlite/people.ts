@@ -6,7 +6,14 @@ import { stripFormat } from '../peerText.js';
 import { personKeyOf } from '../../fleet/peerTypes.js';
 import { FLAG_PREFIX, isFlagOfPerson, withoutPerson } from '../chatRows.js';
 import { removePersonOf } from './conversations.js';
-import { PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, type PersonRow, type PersonListRow, type GroupListRow, type LogRow, type Paged, type PageIn, nameKey } from '../rows.js';
+import {
+  PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
+  SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
+  lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
+  type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
+  type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
+  type LogRow, type Paged, type PageIn,
+} from '../rows.js';
 
 /** How long a machine stays in a person's list without reporting, and how many are kept (#379). */
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
@@ -28,15 +35,16 @@ function cleanName(raw: string, max: number, what: string): string {
   // Format characters draw nothing, so they are dropped (#1051); the line separators U+0085, U+2028 and U+2029 are refused with the control characters.
   const name = stripFormat(raw).trim().replace(/ +/g, ' ');
   // eslint-disable-next-line no-control-regex
-  if (name.length < 1 || name.length > max || /[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(name)) {
+  if (name.length < 1 || name.length > max || /[\u0000-\u001f\u007f\u0085\p{Zl}\p{Zp}]/u.test(name)) {
     throw new PeopleError('invalid', `${what} must be 1 to ${max} characters, with no control characters`);
   }
   return name;
 }
 
+const escapeLike = (q: string): string => q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`);
 /** Escapes LIKE wildcards so a search for `%` finds a literal percent sign and not everything. */
 export function likeTerm(q: string): string {
-  return `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return `%${escapeLike(q)}%`;
 }
 
 interface DbPerson {
@@ -44,7 +52,6 @@ interface DbPerson {
   name: string;
   key_id: string;
   token_hash: string;
-  group_id: number | null;
   created_at: number;
   rotated_at: number | null;
   revoked_at: number | null;
@@ -55,11 +62,61 @@ const toPerson = (r: DbPerson): PersonRow => ({
   name: r.name,
   keyId: r.key_id,
   tokenHash: r.token_hash,
-  groupId: r.group_id,
   createdAt: r.created_at,
   rotatedAt: r.rotated_at,
   revokedAt: r.revoked_at,
   lastReportAt: r.last_report_at,
+});
+
+/** What `PersonMembership` reads of the person `p`; `:admins` is the Administrators group's id. */
+const MEMBERSHIP = `(SELECT COUNT(*) FROM person_groups c WHERE c.person_id = p.id) AS group_count,
+  (SELECT COUNT(*) FROM person_groups a WHERE a.person_id = p.id AND a.group_id = :admins) AS admin_count,
+  (SELECT MIN(g.name) FROM person_groups o JOIN groups g ON g.id = o.group_id WHERE o.person_id = p.id AND o.group_id <> :admins) AS other_name`;
+interface DbMembership {
+  group_count: number;
+  admin_count: number;
+  other_name: string | null;
+}
+const toMembership = (r: DbMembership): Pick<PersonMembership, 'groupCount' | 'inAdministrators' | 'soleOtherGroup'> => ({
+  groupCount: r.group_count,
+  inAdministrators: r.admin_count > 0,
+  soleOtherGroup: r.group_count - r.admin_count === 1 ? r.other_name : null,
+});
+
+/** What each list can be sorted by, as the value its rows are ordered on. A value that is missing sorts before every other, so no NULL is left to place. */
+const PEOPLE_BY: Record<(typeof PEOPLE_SORTS)[number], string> = {
+  name: 'p.name_lower',
+  groups: '(SELECT COUNT(*) FROM person_groups s WHERE s.person_id = p.id)',
+  machines: '(SELECT COUNT(*) FROM person_machines s WHERE s.person_id = p.id)',
+  // The certificate the console shows: the newest that is not revoked. A person with none sorts first.
+  cert: 'COALESCE((SELECT s.not_after FROM person_certificates s WHERE s.person_id = p.id AND s.revoked_at IS NULL ORDER BY s.issued_at DESC, s.seq DESC LIMIT 1), -1)',
+  token: 'CASE WHEN p.revoked_at IS NULL THEN 0 ELSE 1 END',
+  last: 'COALESCE(p.last_report_at, -1)',
+};
+const GROUP_BY: Record<(typeof GROUP_SORTS)[number], string> = {
+  name: 'g.name_lower',
+  count: '(SELECT COUNT(*) FROM person_groups s WHERE s.group_id = g.id)',
+};
+const MEMBER_BY: Record<(typeof MEMBER_SORTS)[number], string> = {
+  name: 'p.name_lower',
+  token: 'CASE WHEN p.revoked_at IS NULL THEN 0 ELSE 1 END',
+};
+const MACHINE_BY: Record<(typeof MACHINE_SORTS)[number], string> = { name: 'lower(machine)', seen: 'last_seen_at' };
+const direction = (dir: string | undefined): 'ASC' | 'DESC' => (dir === 'desc' ? 'DESC' : 'ASC');
+
+/** The columns of `GroupListRow` for the group `g`. */
+const GROUP_COUNTS = `g.id AS id, g.name AS name, g.created_at AS created_at,
+  (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count,
+  (SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = g.id AND p.revoked_at IS NULL) AS active_count`;
+interface DbGroupCounts {
+  id: number;
+  name: string;
+  created_at: number;
+  member_count: number;
+  active_count: number;
+}
+const toGroupRow = (g: DbGroupCounts, adminsId: number): GroupListRow => ({
+  id: g.id, name: g.name, createdAt: g.created_at, builtIn: g.id === adminsId, memberCount: g.member_count, activeCount: g.active_count,
 });
 
 export class PeopleStore {
@@ -75,25 +132,44 @@ export class PeopleStore {
     return s;
   }
 
+  /** Runs `fn` as one step. A savepoint opens a transaction when none is open and nests inside a `Storage.tx` when one is. */
+  private atomic<T>(fn: () => T): T {
+    this.db.exec('SAVEPOINT people');
+    try {
+      const out = fn();
+      this.db.exec('RELEASE people');
+      return out;
+    } catch (err) {
+      this.db.exec('ROLLBACK TO people');
+      this.db.exec('RELEASE people');
+      throw err;
+    }
+  }
+
   // ---- people ---------------------------------------------------------------------------------
 
-  createPerson(rawName: string, groupId: number | null = null, now = Date.now()): { person: PersonRow; token: string } {
+  createPerson(rawName: string, groups: number | readonly number[] | null = null, now = Date.now(), by: ChangeBy = SERVER_CHANGE): { person: PersonRow; token: string; groups: { id: number; name: string }[] } {
     const name = cleanName(rawName, NAME_MAX, 'A name');
     // 'Admin' is the owner the server gives a report made with the admin secret; a person of that name would share it.
     if (name.toLowerCase() === ADMIN_OWNER.toLowerCase()) throw new PeopleError('invalid', `${ADMIN_OWNER} is reserved for the admin secret`);
     // The Admin log's Who column shows this actor for the secret; a person of that name would be indistinguishable from it.
     if (name.toLowerCase() === ADMIN_SECRET_ACTOR.toLowerCase()) throw new PeopleError('invalid', `${ADMIN_SECRET_ACTOR} is reserved for the admin secret`);
     checkTime(now, 'A creation time');
-    if (this.findByName(name)) throw new PeopleError('duplicate', 'That name is already taken');
-    if (groupId !== null && !this.stmt('SELECT 1 AS x FROM groups WHERE id = ?').get(groupId)) {
-      throw new PeopleError('not_found', 'That group does not exist');
-    }
-    const t = newPersonToken();
-    const r = this.stmt(
-      `INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(name, name.toLowerCase(), t.keyId, t.hash, groupId, now);
-    return { person: this.getPerson(Number(r.lastInsertRowid))!, token: t.token };
+    const ids = groupIdList(groups);
+    if (ids.length > MAX_GROUP_IDS) throw new PeopleError('invalid', `At most ${MAX_GROUP_IDS} groups at once`);
+    return this.atomic(() => {
+      if (this.findByName(name)) throw new PeopleError('duplicate', 'That name is already taken');
+      const into = ids.map((id) => {
+        const g = this.getGroup(id);
+        if (!g) throw new PeopleError('not_found', 'That group does not exist');
+        return { id: g.id, name: g.name };
+      });
+      const t = newPersonToken();
+      const r = this.stmt('INSERT INTO people (name, name_lower, key_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(name, name.toLowerCase(), t.keyId, t.hash, now);
+      const person = this.getPerson(Number(r.lastInsertRowid))!;
+      for (const g of into) this.join(person.id, g, now, by);
+      return { person, token: t.token, groups: into };
+    });
   }
 
   getPerson(id: number): PersonRow | undefined {
@@ -132,37 +208,43 @@ export class PeopleStore {
     return Number(this.stmt('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now, id).changes) > 0;
   }
 
+  private isMember(personId: number, groupId: number): boolean {
+    return this.stmt('SELECT 1 AS x FROM person_groups WHERE person_id = ? AND group_id = ?').get(personId, groupId) !== undefined;
+  }
+
+  private activeAdministrators(adminsId: number): number {
+    return Number((this.stmt('SELECT COUNT(*) AS n FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL').get(adminsId) as { n: number }).n);
+  }
+
   /**
-   * Throws, changing nothing, when `id` is the only active member of Administrators: revoking their token would leave nobody
-   * who can sign in to Admin with a name and a token (#583). A person outside the group, or already revoked, is fine.
+   * Throws, changing nothing, when `id` is the only active member of Administrators: revoking their token or taking them out of the group
+   * would leave nobody who can sign in to Admin with a name and a token (#583). A person outside the group, or already revoked, is fine.
    */
   assertNotLastAdministrator(id: number): void {
     const adminsId = this.administratorsGroupId();
     const p = this.getPerson(id);
-    if (adminsId === null || !p || p.groupId !== adminsId || p.revokedAt !== null) return;
-    const members = Number((this.stmt('SELECT COUNT(*) AS n FROM people WHERE group_id = ? AND revoked_at IS NULL').get(adminsId) as { n: number }).n);
-    if (members <= 1) throw new PeopleError('invalid', `${p.name} is the last person in ${ADMINISTRATORS_GROUP} who can sign in. Add or move another person into it first.`);
+    if (adminsId === null || !p || p.revokedAt !== null || !this.isMember(id, adminsId)) return;
+    if (this.activeAdministrators(adminsId) <= 1) throw new PeopleError('invalid', lastAdministratorWords(p.name));
   }
 
   /**
-   * Deletes these people in one step (#243); unknown ids are skipped. Their machines go with them. Sessions, spend and
+   * Deletes these people in one step (#243); unknown ids are skipped. Their machines and memberships go with them. Sessions, spend and
    * Admin log entries keep the name as text. Refuses, deleting nobody, if it would leave Administrators empty.
    * Returns the people it removed.
    */
-  deleteMany(ids: number[]): PersonRow[] {
-    const found = [...new Set(ids)].map((id) => this.getPerson(id)).filter((p): p is PersonRow => p !== undefined);
-    const adminsId = this.administratorsGroupId();
-    // Only an active member can open Admin (isAdministrator), so only an active one counts as "the last".
-    const goingAdmins = found.filter((p) => p.groupId === adminsId && p.revokedAt === null);
-    if (adminsId !== null && goingAdmins.length > 0) {
-      const members = Number((this.stmt('SELECT COUNT(*) AS n FROM people WHERE group_id = ? AND revoked_at IS NULL').get(adminsId) as { n: number }).n);
-      if (goingAdmins.length >= members) {
-        throw new PeopleError('invalid', `That would remove the last person in ${ADMINISTRATORS_GROUP}. Add or move another person into it first.`);
+  deleteMany(ids: number[], now = Date.now(), by: ChangeBy = SERVER_CHANGE): PersonRow[] {
+    checkTime(now, 'A deletion time');
+    return this.atomic(() => {
+      const found = [...new Set(ids)].map((id) => this.getPerson(id)).filter((p): p is PersonRow => p !== undefined);
+      const adminsId = this.administratorsGroupId();
+      // Only an active member can open Admin (isAdministrator), so only an active one counts as "the last".
+      const goingAdmins = found.filter((p) => adminsId !== null && p.revokedAt === null && this.isMember(p.id, adminsId));
+      if (adminsId !== null && goingAdmins.length > 0 && goingAdmins.length >= this.activeAdministrators(adminsId)) {
+        throw new PeopleError('invalid', LAST_ADMINISTRATORS_DELETE_WORDS);
       }
-    }
-    this.db.exec('BEGIN');
-    try {
       for (const p of found) {
+        const groups = this.stmt('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? ORDER BY g.name_lower, g.id').all(p.id) as unknown as { id: number; name: string }[];
+        for (const g of groups) this.recordChange(p.id, g, 'removed', now, by);
         this.stmt('DELETE FROM people WHERE id = ?').run(p.id);
         // Their sessions and reporters keep the name as text but are no one's now (#1284): a new person who takes the name owns none of them.
         this.stmt('UPDATE sessions SET owner_id = NULL WHERE owner_id = ?').run(p.id);
@@ -171,12 +253,8 @@ export class PeopleStore {
         for (const table of ['usage_daily', 'person_sessions_daily', 'person_places_daily']) this.stmt(`UPDATE ${table} SET group_name = '' WHERE owner_id = ?`).run(p.id);
         this.forgetChat(p.name, p.id);
       }
-      this.db.exec('COMMIT');
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
-    return found;
+      return found;
+    });
   }
 
   /**
@@ -237,37 +315,76 @@ export class PeopleStore {
     ).run(personId, personId, MACHINES_KEPT);
   }
 
-  setGroup(personId: number, groupId: number | null): boolean {
-    if (!this.getPerson(personId)) return false;
-    if (groupId !== null && !this.stmt('SELECT 1 AS x FROM groups WHERE id = ?').get(groupId)) return false;
-    this.stmt('UPDATE people SET group_id = ? WHERE id = ?').run(groupId, personId);
-    return true;
+  // ---- memberships (#1390) --------------------------------------------------------------------
+
+  private recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed', now: number, by: ChangeBy): void {
+    this.stmt('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)').run(now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80));
   }
 
-  list(opts: Partial<PageIn> & { q?: string }): Paged<PersonListRow> {
+  private join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): void {
+    this.stmt('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)').run(personId, g.id, now);
+    this.recordChange(personId, g, 'added', now, by);
+  }
+
+  /** The person and group of one change, after the checks both directions share. Null when either does not exist. */
+  private change(personId: number, groupId: number, now: number): { person: PersonRow; group: { id: number; name: string }; member: boolean } | null {
+    checkTime(now, 'A change time');
+    const person = this.getPerson(personId);
+    const group = this.getGroup(groupId);
+    if (!person || !group) return null;
+    if (person.revokedAt !== null) throw new PeopleError('invalid', REVOKED_GROUPS_WORDS);
+    return { person, group, member: this.isMember(personId, groupId) };
+  }
+
+  addToGroup(personId: number, groupId: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): MembershipResult | null {
+    return this.atomic(() => {
+      const c = this.change(personId, groupId, now);
+      if (!c) return null;
+      if (!c.member) this.join(personId, c.group, now, by);
+      return { personName: c.person.name, groupName: c.group.name, changed: !c.member };
+    });
+  }
+
+  removeFromGroup(personId: number, groupId: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): MembershipResult | null {
+    return this.atomic(() => {
+      const c = this.change(personId, groupId, now);
+      if (!c) return null;
+      if (c.member) {
+        if (groupId === this.administratorsGroupId()) this.assertNotLastAdministrator(personId);
+        this.stmt('DELETE FROM person_groups WHERE person_id = ? AND group_id = ?').run(personId, groupId);
+        this.recordChange(personId, c.group, 'removed', now, by);
+      }
+      return { personName: c.person.name, groupName: c.group.name, changed: c.member };
+    });
+  }
+
+  membershipChanges(opts: Partial<PageIn>): Paged<MembershipChangeRow> {
     const { page, pageSize } = clampPage(opts);
-    const q = (opts.q ?? '').trim().slice(0, 100);
+    const total = (this.stmt('SELECT COUNT(*) AS n FROM group_changes').get() as { n: number }).n;
+    const rows = this.stmt('SELECT id, t, person_id AS personId, group_id AS groupId, group_name AS groupName, action, by_id AS byId, by_name AS byName FROM group_changes ORDER BY id DESC LIMIT ? OFFSET ?')
+      .all(pageSize, (page - 1) * pageSize) as unknown as MembershipChangeRow[];
+    return { total, page, pageSize, rows: rows.map((r) => ({ ...r })) };
+  }
+
+  // ---- lists ----------------------------------------------------------------------------------
+
+  list(opts: ListIn<(typeof PEOPLE_SORTS)[number]>): Paged<PersonListRow> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    // EXISTS and never a join, so a person in several matching groups is one row and counted once.
     const where = q
-      ? `WHERE p.name_lower LIKE :like ESCAPE '\\' OR lower(COALESCE(g.name, '')) LIKE :like ESCAPE '\\'
+      ? `WHERE p.name_lower LIKE :like ESCAPE '\\'
+           OR EXISTS (SELECT 1 FROM person_groups s JOIN groups g ON g.id = s.group_id WHERE s.person_id = p.id AND g.name_lower LIKE :like ESCAPE '\\')
            OR EXISTS (SELECT 1 FROM person_machines m WHERE m.person_id = p.id AND lower(m.machine) LIKE :like ESCAPE '\\')`
       : '';
     const params: Record<string, string | number> = q ? { like: likeTerm(q) } : {};
-    const total = (
-      this.stmt(`SELECT COUNT(*) AS n FROM people p LEFT JOIN groups g ON g.id = p.group_id ${where}`).get(params) as { n: number }
-    ).n;
-    const rows = this.stmt(
-      `SELECT p.*, g.name AS group_name FROM people p LEFT JOIN groups g ON g.id = p.group_id ${where}
-       ORDER BY p.name_lower LIMIT :limit OFFSET :offset`,
-    ).all({ ...params, limit: pageSize, offset: (page - 1) * pageSize }) as unknown as (DbPerson & { group_name: string | null })[];
-    // One query for the whole page's machines, not one per row.
-    const machines = new Map<number, string[]>();
-    if (rows.length) {
-      const ids = rows.map((r) => r.id);
-      const found = this.db
-        .prepare(`SELECT person_id, machine FROM person_machines WHERE person_id IN (${ids.map(() => '?').join(',')}) ORDER BY machine`)
-        .all(...ids) as { person_id: number; machine: string }[];
-      for (const m of found) (machines.get(m.person_id) ?? machines.set(m.person_id, []).get(m.person_id)!).push(m.machine);
-    }
+    const total = (this.db.prepare(`SELECT COUNT(*) AS n FROM people p ${where}`).get(params) as { n: number }).n;
+    const by = PEOPLE_BY[sortOf(PEOPLE_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = this.db.prepare(
+      `SELECT p.*, ${MEMBERSHIP}, (SELECT COUNT(*) FROM person_machines m WHERE m.person_id = p.id) AS machine_count, ${by} AS sort_key
+       FROM people p ${where} ORDER BY sort_key ${dir}, p.name_lower, p.id LIMIT :limit OFFSET :offset`,
+    ).all({ ...params, admins: this.administratorsGroupId() ?? 0, limit: pageSize, offset: (page - 1) * pageSize }) as unknown as (DbPerson & DbMembership & { machine_count: number })[];
     return {
       total,
       page,
@@ -275,9 +392,90 @@ export class PeopleStore {
       rows: rows.map((r) => {
         const { tokenHash: _h, keyId, ...rest } = toPerson(r);
         void _h;
-        return { ...rest, credential: `pdm_${keyId}`, groupName: r.group_name, machines: machines.get(r.id) ?? [] };
+        return { ...rest, ...toMembership(r), credential: `pdm_${keyId}`, machineCount: r.machine_count };
       }),
     };
+  }
+
+  membershipOf(personId: number): PersonMembership | undefined {
+    const r = this.db.prepare(`SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, ${MEMBERSHIP} FROM people p WHERE p.id = :id`)
+      .get({ id: personId, admins: this.administratorsGroupId() ?? 0 }) as unknown as (DbMembership & { id: number; name: string; revoked_at: number | null }) | undefined;
+    return r && { id: r.id, name: r.name, revokedAt: r.revoked_at, ...toMembership(r) };
+  }
+
+  groupsOfPerson(personId: number, opts: ListIn<(typeof GROUP_SORTS)[number]>): Paged<PersonGroupRow> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `WHERE pg.person_id = :person${q ? " AND g.name_lower LIKE :like ESCAPE '\\'" : ''}`;
+    const params: Record<string, string | number> = { person: personId, ...(q ? { like: likeTerm(q) } : {}) };
+    const total = (this.db.prepare(`SELECT COUNT(*) AS n FROM person_groups pg JOIN groups g ON g.id = pg.group_id ${where}`).get(params) as { n: number }).n;
+    const by = GROUP_BY[sortOf(GROUP_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const adminsId = this.administratorsGroupId();
+    const rows = this.db.prepare(
+      `SELECT g.id AS id, g.name AS name, pg.added_at AS added_at, (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count, ${by} AS sort_key
+       FROM person_groups pg JOIN groups g ON g.id = pg.group_id ${where} ORDER BY sort_key ${dir}, g.name_lower, g.id LIMIT :limit OFFSET :offset`,
+    ).all({ ...params, limit: pageSize, offset: (page - 1) * pageSize }) as unknown as { id: number; name: string; added_at: number; member_count: number }[];
+    return { total, page, pageSize, rows: rows.map((g) => ({ id: g.id, name: g.name, builtIn: g.id === adminsId, memberCount: g.member_count, addedAt: g.added_at })) };
+  }
+
+  machinesOfPerson(personId: number, opts: ListIn<(typeof MACHINE_SORTS)[number]>): Paged<MachineRow> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `WHERE person_id = :person${q ? " AND lower(machine) LIKE :like ESCAPE '\\'" : ''}`;
+    const params: Record<string, string | number> = { person: personId, ...(q ? { like: likeTerm(q) } : {}) };
+    const total = (this.db.prepare(`SELECT COUNT(*) AS n FROM person_machines ${where}`).get(params) as { n: number }).n;
+    const by = MACHINE_BY[sortOf(MACHINE_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = this.db.prepare(`SELECT machine, last_seen_at FROM person_machines ${where} ORDER BY ${by} ${dir}, lower(machine), machine LIMIT :limit OFFSET :offset`)
+      .all({ ...params, limit: pageSize, offset: (page - 1) * pageSize }) as unknown as { machine: string; last_seen_at: number }[];
+    return { total, page, pageSize, rows: rows.map((m) => ({ name: m.machine, lastSeenAt: m.last_seen_at })) };
+  }
+
+  membersOfGroup(groupId: number, opts: ListIn<(typeof MEMBER_SORTS)[number]>): Paged<PersonMembership> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `WHERE pg.group_id = :group${q ? " AND p.name_lower LIKE :like ESCAPE '\\'" : ''}`;
+    const params: Record<string, string | number> = { group: groupId, ...(q ? { like: likeTerm(q) } : {}) };
+    const total = (this.db.prepare(`SELECT COUNT(*) AS n FROM person_groups pg JOIN people p ON p.id = pg.person_id ${where}`).get(params) as { n: number }).n;
+    const by = MEMBER_BY[sortOf(MEMBER_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = this.db.prepare(
+      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, ${MEMBERSHIP}, ${by} AS sort_key
+       FROM person_groups pg JOIN people p ON p.id = pg.person_id ${where} ORDER BY sort_key ${dir}, p.name_lower, p.id LIMIT :limit OFFSET :offset`,
+    ).all({ ...params, admins: this.administratorsGroupId() ?? 0, limit: pageSize, offset: (page - 1) * pageSize }) as unknown as (DbMembership & { id: number; name: string; revoked_at: number | null })[];
+    return { total, page, pageSize, rows: rows.map((r) => ({ id: r.id, name: r.name, revokedAt: r.revoked_at, ...toMembership(r) })) };
+  }
+
+  pickGroups(opts: { q?: string; personId?: number; have?: readonly number[]; limit?: number }): Picks<GroupPick> {
+    const q = searchOf(opts.q);
+    const have = groupIdList(opts.have ?? []).slice(0, MAX_GROUP_IDS);
+    const like = { like: likeTerm(q) };
+    const total = (this.db.prepare("SELECT COUNT(*) AS n FROM groups g WHERE g.name_lower LIKE :like ESCAPE '\\'").get(like) as { n: number }).n;
+    const chosen = have.length ? `g.id IN (${have.map((_, i) => `:have${i}`).join(',')}) OR ` : '';
+    const rows = this.db.prepare(
+      `SELECT g.id AS id, g.name AS name, (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count,
+         CASE WHEN ${chosen}EXISTS (SELECT 1 FROM person_groups h WHERE h.group_id = g.id AND h.person_id = :person) THEN 1 ELSE 0 END AS had,
+         CASE WHEN g.name_lower LIKE :starts ESCAPE '\\' THEN 0 ELSE 1 END AS later
+       FROM groups g WHERE g.name_lower LIKE :like ESCAPE '\\' ORDER BY had, later, g.name_lower, g.id LIMIT :limit`,
+    ).all({ ...like, ...Object.fromEntries(have.map((id, i) => [`have${i}`, id])), person: opts.personId ?? 0, starts: `${escapeLike(q)}%`, limit: pickLimit(opts.limit) }) as unknown as { id: number; name: string; member_count: number; had: number }[];
+    const adminsId = this.administratorsGroupId();
+    return { total, rows: rows.map((g) => ({ id: g.id, name: g.name, builtIn: g.id === adminsId, memberCount: g.member_count, has: g.had === 1 })) };
+  }
+
+  pickPeople(opts: { q?: string; groupId: number; limit?: number }): Picks<PersonPick> {
+    const q = searchOf(opts.q);
+    const like = { like: likeTerm(q) };
+    const total = (this.db.prepare("SELECT COUNT(*) AS n FROM people p WHERE p.name_lower LIKE :like ESCAPE '\\'").get(like) as { n: number }).n;
+    const inIt = 'EXISTS (SELECT 1 FROM person_groups h WHERE h.person_id = p.id AND h.group_id = :group)';
+    const rows = this.db.prepare(
+      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, (SELECT COUNT(*) FROM person_groups c WHERE c.person_id = p.id) AS group_count,
+         CASE WHEN ${inIt} THEN 1 ELSE 0 END AS had,
+         CASE WHEN p.revoked_at IS NOT NULL OR ${inIt} THEN 1 ELSE 0 END AS unusable,
+         CASE WHEN p.name_lower LIKE :starts ESCAPE '\\' THEN 0 ELSE 1 END AS later
+       FROM people p WHERE p.name_lower LIKE :like ESCAPE '\\' ORDER BY unusable, later, p.name_lower, p.id LIMIT :limit`,
+    ).all({ ...like, group: opts.groupId, starts: `${escapeLike(q)}%`, limit: pickLimit(opts.limit) }) as unknown as { id: number; name: string; revoked_at: number | null; group_count: number; had: number }[];
+    return { total, rows: rows.map((p) => ({ id: p.id, name: p.name, groupCount: p.group_count, revoked: p.revoked_at !== null, has: p.had === 1 })) };
   }
 
   // ---- groups ---------------------------------------------------------------------------------
@@ -296,37 +494,41 @@ export class PeopleStore {
     return this.stmt('SELECT id, name FROM groups WHERE id = ?').get(id) as { id: number; name: string } | undefined;
   }
 
-  /** Deletes a group. Its people stay and move to no group (ON DELETE SET NULL). */
-  deleteGroup(id: number): boolean {
-    if (id === this.administratorsGroupId()) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be deleted`);
-    return Number(this.stmt('DELETE FROM groups WHERE id = ?').run(id).changes) > 0;
+  groupSummary(id: number): GroupSummary | undefined {
+    const g = this.db.prepare(
+      `SELECT ${GROUP_COUNTS},
+         (SELECT COUNT(*) FROM person_groups s WHERE s.group_id = g.id AND NOT EXISTS (SELECT 1 FROM person_groups o WHERE o.person_id = s.person_id AND o.group_id <> s.group_id)) AS only_count
+       FROM groups g WHERE g.id = ?`,
+    ).get(id) as unknown as (DbGroupCounts & { only_count: number }) | undefined;
+    return g && { ...toGroupRow(g, this.administratorsGroupId() ?? 0), onlyGroupCount: g.only_count };
   }
 
-  listGroups(opts: Partial<PageIn>): Paged<GroupListRow> {
+  /** Deletes a group, recording each membership as removed. Its people keep their other groups. Returns who was in it, by name. */
+  deleteGroup(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): { id: number; name: string }[] | null {
+    if (id === this.administratorsGroupId()) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be deleted`);
+    checkTime(now, 'A deletion time');
+    return this.atomic(() => {
+      const group = this.getGroup(id);
+      if (!group) return null;
+      const members = this.stmt('SELECT p.id AS id, p.name AS name FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? ORDER BY p.name_lower, p.id').all(id) as unknown as { id: number; name: string }[];
+      for (const p of members) this.recordChange(p.id, group, 'removed', now, by);
+      this.stmt('DELETE FROM groups WHERE id = ?').run(id);
+      return members.map((p) => ({ id: p.id, name: p.name }));
+    });
+  }
+
+  listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Paged<GroupListRow> {
     const { page, pageSize } = clampPage(opts);
     const total = (this.stmt('SELECT COUNT(*) AS n FROM groups').get() as { n: number }).n;
-    const rows = this.stmt('SELECT id, name, created_at FROM groups ORDER BY name_lower LIMIT ? OFFSET ?').all(
-      pageSize,
-      (page - 1) * pageSize,
-    ) as unknown as { id: number; name: string; created_at: number }[];
-    const adminsId = this.administratorsGroupId();
-    const members = new Map<number, string[]>();
-    if (rows.length) {
-      const ids = rows.map((g) => g.id);
-      const found = this.db
-        .prepare(`SELECT group_id, name FROM people WHERE group_id IN (${ids.map(() => '?').join(',')}) ORDER BY name_lower`)
-        .all(...ids) as { group_id: number; name: string }[];
-      for (const m of found) (members.get(m.group_id) ?? members.set(m.group_id, []).get(m.group_id)!).push(m.name);
-    }
-    return {
-      total,
-      page,
-      pageSize,
-      rows: rows.map((g) => ({ id: g.id, name: g.name, createdAt: g.created_at, members: members.get(g.id) ?? [], builtIn: g.id === adminsId })),
-    };
+    const by = GROUP_BY[sortOf(GROUP_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = this.db.prepare(`SELECT ${GROUP_COUNTS}, ${by} AS sort_key FROM groups g ORDER BY sort_key ${dir}, g.name_lower, g.id LIMIT ? OFFSET ?`)
+      .all(pageSize, (page - 1) * pageSize) as unknown as DbGroupCounts[];
+    const adminsId = this.administratorsGroupId() ?? 0;
+    return { total, page, pageSize, rows: rows.map((g) => toGroupRow(g, adminsId)) };
   }
 
-  /** Every group, for the pick list on the People tab (groups are few; people are paged). */
+  /** Every group, for the report filters. */
   allGroups(): { id: number; name: string; builtIn: boolean }[] {
     const adminsId = this.administratorsGroupId();
     const rows = this.stmt('SELECT id, name FROM groups ORDER BY name_lower').all() as unknown as { id: number; name: string }[];
@@ -340,10 +542,11 @@ export class PeopleStore {
     return r?.id ?? null;
   }
 
-  /** True when the person exists, their token is not revoked and they are in Administrators. */
+  /** True when the person exists, their token is not revoked and one of their groups is Administrators. */
   isAdministrator(personId: number): boolean {
     const p = this.getPerson(personId);
-    return !!p && p.revokedAt === null && p.groupId !== null && p.groupId === this.administratorsGroupId();
+    const adminsId = this.administratorsGroupId();
+    return !!p && p.revokedAt === null && adminsId !== null && this.isMember(personId, adminsId);
   }
 
   /** The administrator a presented token belongs to, or undefined (unknown, revoked, wrong token or not in Administrators). */

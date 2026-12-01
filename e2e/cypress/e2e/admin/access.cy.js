@@ -41,7 +41,7 @@ describe('admin: access', () => {
     cy.unlockAdmin();
     cy.request('/api/admin/groups').then((res) => {
       const admins = res.body.rows.find((g) => g.builtIn);
-      cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Alex.id}/group`, headers: { 'X-Podium-Admin': '1' }, body: { groupId: admins.id } }).its('status').should('eq', 200);
+      cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Alex.id}/groups/${admins.id}`, headers: { 'X-Podium-Admin': '1' } }).its('status').should('eq', 200);
     });
     cy.clearCookies();
     cy.visit('/#/admin');

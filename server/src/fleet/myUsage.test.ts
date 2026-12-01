@@ -36,7 +36,7 @@ async function setup(opts: { on?: boolean; secret?: string | null } = {}) {
   const ed = await people.createPerson('Edwina Quill');
   const alex = await people.createPerson('Alexei Brandt');
   const boss = await people.createPerson('Bosswell');
-  await people.setGroup(boss.person.id, await people.administratorsGroupId());
+  await people.addToGroup(boss.person.id, (await people.administratorsGroupId())!);
   return { app, fleet, storage, people, ed, alex, boss };
 }
 type World = Awaited<ReturnType<typeof setup>>;

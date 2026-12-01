@@ -133,10 +133,11 @@ describe('unlocking Admin with a person token', () => {
   it('ends the open session when the person leaves the group', async () => {
     const { app, people, admins } = await setup();
     const { person, token } = await people.createPerson('Priya', admins!.id);
+    await people.createPerson('Quinn', admins!.id);
     const agent = request.agent(app);
     await unlockWith(app, agent, 'Priya', token);
     expect((await agent.get('/api/admin/groups').set(H)).status).toBe(200);
-    await people.setGroup(person.id, null);
+    await people.removeFromGroup(person.id, admins!.id);
     expect((await agent.get('/api/admin/groups').set(H)).status).toBe(401);
   });
 
@@ -154,11 +155,15 @@ describe('who is recorded', () => {
   it('still names an administrator whose own change ends their session', async () => {
     const { app, people, admins } = await setup();
     const { person, token } = await people.createPerson('Priya', admins!.id);
+    await people.createPerson('Quinn', admins!.id);
     const agent = request.agent(app);
     await unlockWith(app, agent, 'Priya', token);
-    expect((await agent.put(`/api/admin/people/${person.id}/group`).set(H).send({ groupId: null })).status).toBe(200);
-    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.find((r) => r.kind === 'group_assigned')?.actor).toBe('Priya');
+    expect((await agent.get('/api/admin/session')).body).toMatchObject({ unlocked: true, personId: person.id });
+    expect((await agent.delete(`/api/admin/people/${person.id}/groups/${admins!.id}`).set(H)).body).toEqual({ ok: true, changed: true, locked: true });
+    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.find((r) => r.kind === 'group_member_removed')).toMatchObject({ actor: 'Priya', detail: 'Priya removed from Administrators' });
+    expect((await people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: person.id, groupName: 'Administrators', byId: person.id, byName: 'Priya' });
     expect((await agent.get('/api/admin/groups').set(H)).status).toBe(401);
+    expect((await agent.get('/api/admin/session')).body).toMatchObject({ unlocked: false, personId: null });
   });
 
   it('keeps the name "Admin secret" for the secret, so no person can take it', async () => {

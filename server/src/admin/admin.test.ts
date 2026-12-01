@@ -109,8 +109,8 @@ describe('unlocking', () => {
 
   it('reports whether this browser is unlocked', async () => {
     const { agent } = await unlocked();
-    expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, version: expect.any(String), build: null });
-    expect((await request((await setup()).app).get('/api/admin/session').set(H)).body).toEqual({ unlocked: false, enabled: true, version: expect.any(String), build: null });
+    expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, personId: null, version: expect.any(String), build: null });
+    expect((await request((await setup()).app).get('/api/admin/session').set(H)).body).toEqual({ unlocked: false, enabled: true, personId: null, version: expect.any(String), build: null });
   });
 });
 
@@ -193,13 +193,13 @@ describe('groups and settings', () => {
     expect((await agent.post('/api/admin/groups').set(H).send({ name: 'frontend' })).status).toBe(409);
     expect((await agent.post('/api/admin/groups').set(H).send({ name: 'x'.repeat(25) })).status).toBe(400);
     const p = await agent.post('/api/admin/people').set(H).send({ name: 'Dana' });
-    expect((await agent.put(`/api/admin/people/${p.body.person.id}/group`).set(H).send({ groupId: g.body.id })).status).toBe(200);
-    expect((await agent.put(`/api/admin/people/${p.body.person.id}/group`).set(H).send({ groupId: 999 })).status).toBe(404);
-    expect((await agent.get('/api/admin/groups').set(H)).body.rows.find((r: { name: string }) => r.name === 'Frontend')).toMatchObject({ members: ['Dana'] });
-    expect((await agent.delete(`/api/admin/groups/${g.body.id}`).set(H)).status).toBe(200);
-    expect((await agent.get('/api/admin/people').set(H)).body.rows[0]).toMatchObject({ name: 'Dana', groupId: null });
+    expect((await agent.put(`/api/admin/people/${p.body.person.id}/groups/${g.body.id}`).set(H)).status).toBe(200);
+    expect((await agent.put(`/api/admin/people/${p.body.person.id}/groups/999`).set(H)).status).toBe(404);
+    expect((await agent.get('/api/admin/groups').set(H)).body.rows.find((r: { name: string }) => r.name === 'Frontend')).toMatchObject({ memberCount: 1 });
+    expect((await agent.delete(`/api/admin/groups/${g.body.id}`).set(H)).body).toEqual({ ok: true, removed: 1 });
+    expect((await agent.get('/api/admin/people').set(H)).body.rows[0]).toMatchObject({ name: 'Dana', groupCount: 0 });
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).toEqual(
-      expect.arrayContaining(['group_created', 'group_assigned', 'group_deleted']),
+      expect.arrayContaining(['group_created', 'group_member_added', 'group_deleted', 'group_member_removed']),
     );
   });
 

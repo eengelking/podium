@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { cleanBinds } from './bind.js';
+import { mainGroupName } from './mainGroup.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
 import { type SessionRow, type SessionWaitRow, type AgentRow, type EventRow, type BlowoutRow, type SampleRow, SAME_USAGE, type CostRow, type CostOf, type SessionSpend, type RetentionPolicy, type StorageInfo, ADMIN_LOG_KEEP, nameKey } from '../rows.js';
@@ -1113,6 +1114,24 @@ ALTER TABLE peer_owner_settings_new RENAME TO peer_owner_settings;`,
     // An Admin's stop on a person's messaging links or on a public channel they opened keeps its words with its record (#1328), so the person's reporter session can be shown it from the record until they have seen it, across a restart. The words name a reporter or a channel and never hold message text. The same step is PostgreSQL step 37 and MariaDB step 37.
     sql: `ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    version: 63,
+    // A person can be in several groups (#1390). `person_groups` holds each membership with the time it was added, and `people.group_id` goes, so a membership is kept once. A membership that
+    // exists has no recorded time, so it takes the person's own `created_at`, which is earlier than any membership added later. `group_changes` records every membership added or removed, by the
+    // person's and the group's id with the group's name at the time and who did it; it has no foreign key, so it outlives both. The same step is PostgreSQL step 38 and MariaDB step 38.
+    sql: `
+CREATE TABLE person_groups (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, added_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, group_id)
+);
+CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
+INSERT INTO person_groups (person_id, group_id, added_at) SELECT id, group_id, created_at FROM people WHERE group_id IS NOT NULL;
+ALTER TABLE people DROP COLUMN group_id;
+CREATE TABLE group_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, group_id INTEGER NOT NULL, group_name TEXT NOT NULL,
+  action TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL
+);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 
@@ -1284,12 +1303,12 @@ export class FleetDb {
    */
   private spendSince(since: number, cost: CostOf): SessionSpend[] {
     const rows = this.stmt(
-      `SELECT s.id AS id, s.name AS name, s.model AS model, s.owner AS owner, g.name AS grp, s.cost_usd AS cost_usd, s.usage_json AS usage_json, s.started_at AS started_at, s.last_seen_at AS last_seen_at,
+      `SELECT s.id AS id, s.name AS name, s.model AS model, s.owner AS owner, ${mainGroupName('s.owner_id')} AS grp, s.cost_usd AS cost_usd, s.usage_json AS usage_json, s.started_at AS started_at, s.last_seen_at AS last_seen_at,
          COALESCE(
            (SELECT m.cost_usd FROM samples m WHERE m.session_id = s.id AND m.t < :sec AND m.cost_usd IS NOT NULL ORDER BY m.t DESC LIMIT 1),
            (SELECT m.cost_usd FROM samples m WHERE m.session_id = s.id AND m.cost_usd IS NOT NULL ORDER BY m.t ASC LIMIT 1)
          ) AS base
-       FROM sessions s LEFT JOIN people p ON p.id = s.owner_id LEFT JOIN groups g ON g.id = p.group_id
+       FROM sessions s
        WHERE s.started_at >= :since OR s.ended_at IS NULL OR s.ended_at >= :since
        ORDER BY s.id`,
     ).all({ since, sec: Math.floor(since / 1000) }) as unknown as (CostRow & {
@@ -1394,10 +1413,10 @@ export class FleetDb {
     return [...by.values()].sort((a, b) => b.costUsd - a.costUsd || (a.owner ?? '').localeCompare(b.owner ?? ''));
   }
 
-  /** The group a session's owner is in, by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
+  /** The one group of a session's owner (`mainGroupName`), by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
   groupOfOwner(ownerId: number | null): string | null {
     if (ownerId === null) return null;
-    const r = this.stmt('SELECT g.name AS grp FROM people p JOIN groups g ON g.id = p.group_id WHERE p.id = ?').get(ownerId) as { grp: string } | undefined;
+    const r = this.stmt(`SELECT ${mainGroupName('p.id')} AS grp FROM people p WHERE p.id = ?`).get(ownerId) as { grp: string | null } | undefined;
     return r?.grp ?? null;
   }
 
@@ -1406,7 +1425,7 @@ export class FleetDb {
     const out = new Map<number | null, string | null>(ownerIds.map((o) => [o, null]));
     for (const part of pieces([...new Set(ownerIds.filter((o): o is number => o !== null))])) {
       // order-insensitive: the rows are put in a map by the owner's id.
-      const rows = this.many(`SELECT p.id AS id, g.name AS grp FROM people p JOIN groups g ON g.id = p.group_id WHERE p.id IN (${marks(part.length)})`, part) as unknown as { id: number; grp: string }[];
+      const rows = this.many(`SELECT p.id AS id, ${mainGroupName('p.id')} AS grp FROM people p WHERE p.id IN (${marks(part.length)})`, part) as unknown as { id: number; grp: string | null }[];
       for (const r of rows) out.set(r.id, r.grp);
     }
     return out;

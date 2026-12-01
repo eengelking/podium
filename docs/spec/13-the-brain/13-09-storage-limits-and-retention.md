@@ -49,7 +49,7 @@ exposed secret removes every copy (versions, including those a mirror names, req
 index, and offline copies at their next contact) and outranks every retention rule.
 
 Membership comes from groups, and a person in more than one group is a change to the existing people tables, not a brain table
-([13.3](13-03-who-can-read-and-write.md)). It ships on its own before project memories.
+([13.3](13-03-who-can-read-and-write.md), [7.2](../07-server/07-02-database.md#several-groups-per-person-1390)). It ships on its own before project memories.
 
 ## 13.9 Before any route exists
 

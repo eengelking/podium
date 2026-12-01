@@ -47,7 +47,7 @@ async function setup() {
   const ed = await people.createPerson('Ed');
   const alex = await people.createPerson('Alex');
   const boss = await people.createPerson('Boss');
-  await people.setGroup(boss.person.id, await people.administratorsGroupId());
+  await people.addToGroup(boss.person.id, (await people.administratorsGroupId())!);
   const send = (token: string, r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', token).send(r);
   expect((await send(ed.token, report(SID, 'Ed'))).status).toBe(200);
   const agentId = (await fleet.db.getAgents(SID))[0]!.id;

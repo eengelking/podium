@@ -5,9 +5,16 @@ import { stripFormat } from '../peerText.js';
 import { personKeyOf } from '../../fleet/peerTypes.js';
 import { FLAG_PREFIX, isFlagOfPerson, withoutPerson } from '../chatRows.js';
 import { removePersonOf } from './conversations.js';
-import { PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, type PersonRow, type PersonListRow, type GroupListRow, type LogRow, type Paged, type PageIn, nameKey } from '../rows.js';
+import {
+  PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
+  SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
+  lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
+  type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
+  type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
+  type LogRow, type Paged, type PageIn,
+} from '../rows.js';
 import type { PeopleStoreApi } from '../types.js';
-import { asciiLower, LIKE_ESCAPE, type MariaDbConn } from './conn.js';
+import { asciiLower, LIKE_ESCAPE, type MariaDbConn, type Param } from './conn.js';
 
 /** How long a machine stays in a person's list without reporting, and how many are kept (#379). */
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
@@ -29,15 +36,16 @@ function cleanName(raw: string, max: number, what: string): string {
   // Format characters draw nothing, so they are dropped (#1051); the line separators U+0085, U+2028 and U+2029 are refused with the control characters.
   const name = stripFormat(raw).trim().replace(/ +/g, ' ');
   // eslint-disable-next-line no-control-regex
-  if (name.length < 1 || name.length > max || /[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(name)) {
+  if (name.length < 1 || name.length > max || /[\u0000-\u001f\u007f\u0085\p{Zl}\p{Zp}]/u.test(name)) {
     throw new PeopleError('invalid', `${what} must be 1 to ${max} characters, with no control characters`);
   }
   return name;
 }
 
+const escapeLike = (q: string): string => q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`);
 /** Escapes LIKE wildcards so a search for `%` finds a literal percent sign and not everything. */
 export function likeTerm(q: string): string {
-  return `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return `%${escapeLike(q)}%`;
 }
 
 interface DbPerson {
@@ -45,7 +53,6 @@ interface DbPerson {
   name: string;
   key_id: string;
   token_hash: string;
-  group_id: number | null;
   created_at: number;
   rotated_at: number | null;
   revoked_at: number | null;
@@ -56,35 +63,93 @@ const toPerson = (r: DbPerson): PersonRow => ({
   name: r.name,
   keyId: r.key_id,
   tokenHash: r.token_hash,
-  groupId: r.group_id,
   createdAt: r.created_at,
   rotatedAt: r.rotated_at,
   revokedAt: r.revoked_at,
   lastReportAt: r.last_report_at,
 });
 
+/** What `PersonMembership` reads of the person `p`; `:admins` is the Administrators group's id. */
+const MEMBERSHIP = `(SELECT COUNT(*) FROM person_groups c WHERE c.person_id = p.id) AS group_count,
+  (SELECT COUNT(*) FROM person_groups a WHERE a.person_id = p.id AND a.group_id = :admins) AS admin_count,
+  (SELECT MIN(g.name) FROM person_groups o JOIN groups g ON g.id = o.group_id WHERE o.person_id = p.id AND o.group_id <> :admins) AS other_name`;
+interface DbMembership {
+  group_count: number;
+  admin_count: number;
+  other_name: string | null;
+}
+const toMembership = (r: DbMembership): Pick<PersonMembership, 'groupCount' | 'inAdministrators' | 'soleOtherGroup'> => ({
+  groupCount: r.group_count,
+  inAdministrators: r.admin_count > 0,
+  soleOtherGroup: r.group_count - r.admin_count === 1 ? r.other_name : null,
+});
+
+/** What each list can be sorted by, as the value its rows are ordered on. A value that is missing sorts before every other, so no NULL is left to place. */
+const PEOPLE_BY: Record<(typeof PEOPLE_SORTS)[number], string> = {
+  name: 'p.name_lower',
+  groups: '(SELECT COUNT(*) FROM person_groups s WHERE s.person_id = p.id)',
+  machines: '(SELECT COUNT(*) FROM person_machines s WHERE s.person_id = p.id)',
+  // The certificate the console shows: the newest that is not revoked. A person with none sorts first.
+  cert: 'COALESCE((SELECT s.not_after FROM person_certificates s WHERE s.person_id = p.id AND s.revoked_at IS NULL ORDER BY s.issued_at DESC, s.seq DESC LIMIT 1), -1)',
+  token: 'CASE WHEN p.revoked_at IS NULL THEN 0 ELSE 1 END',
+  last: 'COALESCE(p.last_report_at, -1)',
+};
+const GROUP_BY: Record<(typeof GROUP_SORTS)[number], string> = {
+  name: 'g.name_lower',
+  count: '(SELECT COUNT(*) FROM person_groups s WHERE s.group_id = g.id)',
+};
+const MEMBER_BY: Record<(typeof MEMBER_SORTS)[number], string> = {
+  name: 'p.name_lower',
+  token: 'CASE WHEN p.revoked_at IS NULL THEN 0 ELSE 1 END',
+};
+const MACHINE_BY: Record<(typeof MACHINE_SORTS)[number], string> = { name: asciiLower('machine'), seen: 'last_seen_at' };
+const direction = (dir: string | undefined): 'ASC' | 'DESC' => (dir === 'desc' ? 'DESC' : 'ASC');
+
+/** The columns of `GroupListRow` for the group `g`. */
+const GROUP_COUNTS = `g.id AS id, g.name AS name, g.created_at AS created_at,
+  (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count,
+  (SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = g.id AND p.revoked_at IS NULL) AS active_count`;
+interface DbGroupCounts {
+  id: number;
+  name: string;
+  created_at: number;
+  member_count: number;
+  active_count: number;
+}
+const toGroupRow = (g: DbGroupCounts, adminsId: number): GroupListRow => ({
+  id: g.id, name: g.name, createdAt: g.created_at, builtIn: g.id === adminsId, memberCount: g.member_count, activeCount: g.active_count,
+});
 
 class MariaPeopleStore implements PeopleStoreApi {
   constructor(private readonly db: MariaDbConn) {}
 
   // ---- people ---------------------------------------------------------------------------------
 
-  async createPerson(rawName: string, groupId: number | null = null, now = Date.now()): Promise<{ person: PersonRow; token: string }> {
+  async createPerson(rawName: string, groups: number | readonly number[] | null = null, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<{ person: PersonRow; token: string; groups: { id: number; name: string }[] }> {
     const name = cleanName(rawName, NAME_MAX, 'A name');
     // 'Admin' is the owner the server gives a report made with the admin secret; a person of that name would share it.
     if (name.toLowerCase() === ADMIN_OWNER.toLowerCase()) throw new PeopleError('invalid', `${ADMIN_OWNER} is reserved for the admin secret`);
     // The Admin log's Who column shows this actor for the secret; a person of that name would be indistinguishable from it.
     if (name.toLowerCase() === ADMIN_SECRET_ACTOR.toLowerCase()) throw new PeopleError('invalid', `${ADMIN_SECRET_ACTOR} is reserved for the admin secret`);
     checkTime(now, 'A creation time');
+    const ids = groupIdList(groups);
+    if (ids.length > MAX_GROUP_IDS) throw new PeopleError('invalid', `At most ${MAX_GROUP_IDS} groups at once`);
     return await this.db.tx(async () => {
       if (await this.findByName(name)) throw new PeopleError('duplicate', 'That name is already taken');
-      if (groupId !== null && !(await this.db.get('SELECT 1 AS x FROM groups WHERE id = ?', [groupId]))) throw new PeopleError('not_found', 'That group does not exist');
+      const into: { id: number; name: string }[] = [];
+      for (const id of ids) {
+        const g = await this.getGroup(id);
+        if (!g) throw new PeopleError('not_found', 'That group does not exist');
+        into.push({ id: g.id, name: g.name });
+      }
       const t = newPersonToken();
       const r = await this.db.get<{ id: number }>(
-        'INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
-        [name, name.toLowerCase(), t.keyId, t.hash, groupId, now],
+        'INSERT INTO people (name, name_lower, key_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id',
+        [name, name.toLowerCase(), t.keyId, t.hash, now],
       );
-      return { person: (await this.getPerson(r!.id))!, token: t.token };
+      const person = (await this.getPerson(r!.id))!;
+      for (const g of into) await this.join(person.id, g, now, by);
+      return { person, token: t.token, groups: into };
     });
   }
 
@@ -121,19 +186,24 @@ class MariaPeopleStore implements PeopleStoreApi {
     return (await this.db.run('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [now, id])) > 0;
   }
 
+  private async isMember(personId: number, groupId: number): Promise<boolean> {
+    return (await this.db.get('SELECT 1 AS x FROM person_groups WHERE person_id = ? AND group_id = ?', [personId, groupId])) !== undefined;
+  }
+
   private async activeAdministrators(adminsId: number): Promise<number> {
-    return Number((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM people WHERE group_id = ? AND revoked_at IS NULL', [adminsId]))!.n);
+    return Number((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL', [adminsId]))!.n);
   }
 
   async assertNotLastAdministrator(id: number): Promise<void> {
     const adminsId = await this.administratorsGroupId();
     const p = await this.getPerson(id);
-    if (adminsId === null || !p || p.groupId !== adminsId || p.revokedAt !== null) return;
-    if ((await this.activeAdministrators(adminsId)) <= 1) throw new PeopleError('invalid', `${p.name} is the last person in ${ADMINISTRATORS_GROUP} who can sign in. Add or move another person into it first.`);
+    if (adminsId === null || !p || p.revokedAt !== null || !(await this.isMember(id, adminsId))) return;
+    if ((await this.activeAdministrators(adminsId)) <= 1) throw new PeopleError('invalid', lastAdministratorWords(p.name));
   }
 
-  deleteMany(ids: number[]): Promise<PersonRow[]> {
-    return this.db.tx(async () => {
+  async deleteMany(ids: number[], now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<PersonRow[]> {
+    checkTime(now, 'A deletion time');
+    return await this.db.tx(async () => {
       const found: PersonRow[] = [];
       for (const id of new Set(ids)) {
         const p = await this.getPerson(id);
@@ -141,11 +211,14 @@ class MariaPeopleStore implements PeopleStoreApi {
       }
       const adminsId = await this.administratorsGroupId();
       // Only an active member can open Admin (isAdministrator), so only an active one counts as "the last".
-      const goingAdmins = found.filter((p) => p.groupId === adminsId && p.revokedAt === null);
-      if (adminsId !== null && goingAdmins.length > 0 && goingAdmins.length >= (await this.activeAdministrators(adminsId))) {
-        throw new PeopleError('invalid', `That would remove the last person in ${ADMINISTRATORS_GROUP}. Add or move another person into it first.`);
+      let goingAdmins = 0;
+      for (const p of found) if (adminsId !== null && p.revokedAt === null && (await this.isMember(p.id, adminsId))) goingAdmins++;
+      if (adminsId !== null && goingAdmins > 0 && goingAdmins >= (await this.activeAdministrators(adminsId))) {
+        throw new PeopleError('invalid', LAST_ADMINISTRATORS_DELETE_WORDS);
       }
       for (const p of found) {
+        const groups = await this.db.all<{ id: number; name: string }>('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? ORDER BY g.name_lower, g.id', [p.id]);
+        for (const g of groups) await this.recordChange(p.id, g, 'removed', now, by);
         await this.db.run('DELETE FROM people WHERE id = ?', [p.id]);
         // Their sessions and reporters keep the name as text but are no one's now (#1284): a new person who takes the name owns none of them.
         await this.db.run('UPDATE sessions SET owner_id = NULL WHERE owner_id = ?', [p.id]);
@@ -212,36 +285,79 @@ class MariaPeopleStore implements PeopleStoreApi {
     });
   }
 
-  setGroup(personId: number, groupId: number | null): Promise<boolean> {
-    return this.db.tx(async () => {
-      if (!(await this.getPerson(personId))) return false;
-      if (groupId !== null && !(await this.db.get('SELECT 1 AS x FROM groups WHERE id = ?', [groupId]))) return false;
-      await this.db.run('UPDATE people SET group_id = ? WHERE id = ?', [groupId, personId]);
-      return true;
+  // ---- memberships (#1390) --------------------------------------------------------------------
+
+  private async recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed', now: number, by: ChangeBy): Promise<void> {
+    await this.db.run('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)', [now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80)]);
+  }
+
+  private async join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): Promise<void> {
+    await this.db.run('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)', [personId, g.id, now]);
+    await this.recordChange(personId, g, 'added', now, by);
+  }
+
+  /** The person and group of one change, after the checks both directions share. Null when either does not exist. */
+  private async change(personId: number, groupId: number, now: number): Promise<{ person: PersonRow; group: { id: number; name: string }; member: boolean } | null> {
+    checkTime(now, 'A change time');
+    const person = await this.getPerson(personId);
+    const group = await this.getGroup(groupId);
+    if (!person || !group) return null;
+    if (person.revokedAt !== null) throw new PeopleError('invalid', REVOKED_GROUPS_WORDS);
+    return { person, group, member: await this.isMember(personId, groupId) };
+  }
+
+  async addToGroup(personId: number, groupId: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<MembershipResult | null> {
+    return await this.db.tx(async () => {
+      const c = await this.change(personId, groupId, now);
+      if (!c) return null;
+      if (!c.member) await this.join(personId, c.group, now, by);
+      return { personName: c.person.name, groupName: c.group.name, changed: !c.member };
     });
   }
 
-  async list(opts: Partial<PageIn> & { q?: string }): Promise<Paged<PersonListRow>> {
+  async removeFromGroup(personId: number, groupId: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<MembershipResult | null> {
+    return await this.db.tx(async () => {
+      const c = await this.change(personId, groupId, now);
+      if (!c) return null;
+      if (c.member) {
+        if (groupId === (await this.administratorsGroupId())) await this.assertNotLastAdministrator(personId);
+        await this.db.run('DELETE FROM person_groups WHERE person_id = ? AND group_id = ?', [personId, groupId]);
+        await this.recordChange(personId, c.group, 'removed', now, by);
+      }
+      return { personName: c.person.name, groupName: c.group.name, changed: c.member };
+    });
+  }
+
+  async membershipChanges(opts: Partial<PageIn>): Promise<Paged<MembershipChangeRow>> {
     const { page, pageSize } = clampPage(opts);
-    const q = (opts.q ?? '').trim().slice(0, 100);
+    const total = (await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM group_changes'))!.n;
+    const rows = await this.db.all<{ id: number; t: number; person_id: number; group_id: number; group_name: string; action: 'added' | 'removed'; by_id: number | null; by_name: string }>(
+      'SELECT id, t, person_id, group_id, group_name, action, by_id, by_name FROM group_changes ORDER BY id DESC LIMIT ? OFFSET ?',
+      [pageSize, (page - 1) * pageSize],
+    );
+    return { total, page, pageSize, rows: rows.map((r) => ({ id: r.id, t: r.t, personId: r.person_id, groupId: r.group_id, groupName: r.group_name, action: r.action, byId: r.by_id, byName: r.by_name })) };
+  }
+
+  // ---- lists ----------------------------------------------------------------------------------
+
+  async list(opts: ListIn<(typeof PEOPLE_SORTS)[number]>): Promise<Paged<PersonListRow>> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    // EXISTS and never a join, so a person in several matching groups is one row and counted once.
     const where = q
-      ? `WHERE p.name_lower LIKE :like ${LIKE_ESCAPE} OR ${asciiLower("COALESCE(g.name, '')")} LIKE :like ${LIKE_ESCAPE}
+      ? `WHERE p.name_lower LIKE :like ${LIKE_ESCAPE}
+           OR EXISTS (SELECT 1 FROM person_groups s JOIN groups g ON g.id = s.group_id WHERE s.person_id = p.id AND g.name_lower LIKE :like ${LIKE_ESCAPE})
            OR EXISTS (SELECT 1 FROM person_machines m WHERE m.person_id = p.id AND ${asciiLower('m.machine')} LIKE :like ${LIKE_ESCAPE})`
       : '';
-    const params: Record<string, string | number> = q ? { like: likeTerm(q) } : {};
-    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM people p LEFT JOIN groups g ON g.id = p.group_id ${where}`, params))!.n;
-    const rows = await this.db.all<DbPerson & { group_name: string | null }>(
-      `SELECT p.*, g.name AS group_name FROM people p LEFT JOIN groups g ON g.id = p.group_id ${where}
-       ORDER BY p.name_lower LIMIT :limit OFFSET :offset`,
-      { ...params, limit: pageSize, offset: (page - 1) * pageSize },
+    const params: Record<string, Param> = q ? { like: likeTerm(q) } : {};
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM people p ${where}`, params))!.n;
+    const by = PEOPLE_BY[sortOf(PEOPLE_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = await this.db.all<DbPerson & DbMembership & { machine_count: number }>(
+      `SELECT p.*, ${MEMBERSHIP}, (SELECT COUNT(*) FROM person_machines m WHERE m.person_id = p.id) AS machine_count, ${by} AS sort_key
+       FROM people p ${where} ORDER BY sort_key ${dir}, p.name_lower, p.id LIMIT :limit OFFSET :offset`,
+      { ...params, admins: (await this.administratorsGroupId()) ?? 0, limit: pageSize, offset: (page - 1) * pageSize },
     );
-    // One query for the whole page's machines, not one per row.
-    const machines = new Map<number, string[]>();
-    if (rows.length) {
-      const ids = rows.map((r) => r.id);
-      const found = await this.db.all<{ person_id: number; machine: string }>(`SELECT person_id, machine FROM person_machines WHERE person_id IN (${ids.map(() => '?').join(',')}) ORDER BY machine`, ids);
-      for (const m of found) (machines.get(m.person_id) ?? machines.set(m.person_id, []).get(m.person_id)!).push(m.machine);
-    }
     return {
       total,
       page,
@@ -249,9 +365,98 @@ class MariaPeopleStore implements PeopleStoreApi {
       rows: rows.map((r) => {
         const { tokenHash: _h, keyId, ...rest } = toPerson(r);
         void _h;
-        return { ...rest, credential: `pdm_${keyId}`, groupName: r.group_name, machines: machines.get(r.id) ?? [] };
+        return { ...rest, ...toMembership(r), credential: `pdm_${keyId}`, machineCount: r.machine_count };
       }),
     };
+  }
+
+  async membershipOf(personId: number): Promise<PersonMembership | undefined> {
+    const r = await this.db.get<DbMembership & { id: number; name: string; revoked_at: number | null }>(
+      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, ${MEMBERSHIP} FROM people p WHERE p.id = :id`,
+      { id: personId, admins: (await this.administratorsGroupId()) ?? 0 },
+    );
+    return r && { id: r.id, name: r.name, revokedAt: r.revoked_at, ...toMembership(r) };
+  }
+
+  async groupsOfPerson(personId: number, opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<PersonGroupRow>> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `WHERE pg.person_id = :person${q ? ` AND g.name_lower LIKE :like ${LIKE_ESCAPE}` : ''}`;
+    const params: Record<string, Param> = { person: personId, ...(q ? { like: likeTerm(q) } : {}) };
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM person_groups pg JOIN groups g ON g.id = pg.group_id ${where}`, params))!.n;
+    const by = GROUP_BY[sortOf(GROUP_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const adminsId = await this.administratorsGroupId();
+    const rows = await this.db.all<{ id: number; name: string; added_at: number; member_count: number }>(
+      `SELECT g.id AS id, g.name AS name, pg.added_at AS added_at, (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count, ${by} AS sort_key
+       FROM person_groups pg JOIN groups g ON g.id = pg.group_id ${where} ORDER BY sort_key ${dir}, g.name_lower, g.id LIMIT :limit OFFSET :offset`,
+      { ...params, limit: pageSize, offset: (page - 1) * pageSize },
+    );
+    return { total, page, pageSize, rows: rows.map((g) => ({ id: g.id, name: g.name, builtIn: g.id === adminsId, memberCount: g.member_count, addedAt: g.added_at })) };
+  }
+
+  async machinesOfPerson(personId: number, opts: ListIn<(typeof MACHINE_SORTS)[number]>): Promise<Paged<MachineRow>> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `WHERE person_id = :person${q ? ` AND ${asciiLower('machine')} LIKE :like ${LIKE_ESCAPE}` : ''}`;
+    const params: Record<string, Param> = { person: personId, ...(q ? { like: likeTerm(q) } : {}) };
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM person_machines ${where}`, params))!.n;
+    const by = MACHINE_BY[sortOf(MACHINE_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = await this.db.all<{ machine: string; last_seen_at: number }>(
+      `SELECT machine, last_seen_at FROM person_machines ${where} ORDER BY ${by} ${dir}, ${asciiLower('machine')}, machine LIMIT :limit OFFSET :offset`,
+      { ...params, limit: pageSize, offset: (page - 1) * pageSize },
+    );
+    return { total, page, pageSize, rows: rows.map((m) => ({ name: m.machine, lastSeenAt: m.last_seen_at })) };
+  }
+
+  async membersOfGroup(groupId: number, opts: ListIn<(typeof MEMBER_SORTS)[number]>): Promise<Paged<PersonMembership>> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `WHERE pg.group_id = :group${q ? ` AND p.name_lower LIKE :like ${LIKE_ESCAPE}` : ''}`;
+    const params: Record<string, Param> = { group: groupId, ...(q ? { like: likeTerm(q) } : {}) };
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM person_groups pg JOIN people p ON p.id = pg.person_id ${where}`, params))!.n;
+    const by = MEMBER_BY[sortOf(MEMBER_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = await this.db.all<DbMembership & { id: number; name: string; revoked_at: number | null }>(
+      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, ${MEMBERSHIP}, ${by} AS sort_key
+       FROM person_groups pg JOIN people p ON p.id = pg.person_id ${where} ORDER BY sort_key ${dir}, p.name_lower, p.id LIMIT :limit OFFSET :offset`,
+      { ...params, admins: (await this.administratorsGroupId()) ?? 0, limit: pageSize, offset: (page - 1) * pageSize },
+    );
+    return { total, page, pageSize, rows: rows.map((r) => ({ id: r.id, name: r.name, revokedAt: r.revoked_at, ...toMembership(r) })) };
+  }
+
+  async pickGroups(opts: { q?: string; personId?: number; have?: readonly number[]; limit?: number }): Promise<Picks<GroupPick>> {
+    const q = searchOf(opts.q);
+    const have = groupIdList(opts.have ?? []).slice(0, MAX_GROUP_IDS);
+    const like = { like: likeTerm(q) };
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM groups g WHERE g.name_lower LIKE :like ${LIKE_ESCAPE}`, like))!.n;
+    const chosen = have.length ? `g.id IN (${have.map((_, i) => `:have${i}`).join(',')}) OR ` : '';
+    const rows = await this.db.all<{ id: number; name: string; member_count: number; had: number }>(
+      `SELECT g.id AS id, g.name AS name, (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count,
+         CASE WHEN ${chosen}EXISTS (SELECT 1 FROM person_groups h WHERE h.group_id = g.id AND h.person_id = :person) THEN 1 ELSE 0 END AS had,
+         CASE WHEN g.name_lower LIKE :starts ${LIKE_ESCAPE} THEN 0 ELSE 1 END AS later
+       FROM groups g WHERE g.name_lower LIKE :like ${LIKE_ESCAPE} ORDER BY had, later, g.name_lower, g.id LIMIT :limit`,
+      { ...like, ...Object.fromEntries(have.map((id, i) => [`have${i}`, id])), person: opts.personId ?? 0, starts: `${escapeLike(q)}%`, limit: pickLimit(opts.limit) },
+    );
+    const adminsId = await this.administratorsGroupId();
+    return { total, rows: rows.map((g) => ({ id: g.id, name: g.name, builtIn: g.id === adminsId, memberCount: g.member_count, has: g.had === 1 })) };
+  }
+
+  async pickPeople(opts: { q?: string; groupId: number; limit?: number }): Promise<Picks<PersonPick>> {
+    const q = searchOf(opts.q);
+    const like = { like: likeTerm(q) };
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM people p WHERE p.name_lower LIKE :like ${LIKE_ESCAPE}`, like))!.n;
+    const inIt = 'EXISTS (SELECT 1 FROM person_groups h WHERE h.person_id = p.id AND h.group_id = :group)';
+    const rows = await this.db.all<{ id: number; name: string; revoked_at: number | null; group_count: number; had: number }>(
+      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, (SELECT COUNT(*) FROM person_groups c WHERE c.person_id = p.id) AS group_count,
+         CASE WHEN ${inIt} THEN 1 ELSE 0 END AS had,
+         CASE WHEN p.revoked_at IS NOT NULL OR ${inIt} THEN 1 ELSE 0 END AS unusable,
+         CASE WHEN p.name_lower LIKE :starts ${LIKE_ESCAPE} THEN 0 ELSE 1 END AS later
+       FROM people p WHERE p.name_lower LIKE :like ${LIKE_ESCAPE} ORDER BY unusable, later, p.name_lower, p.id LIMIT :limit`,
+      { ...like, group: opts.groupId, starts: `${escapeLike(q)}%`, limit: pickLimit(opts.limit) },
+    );
+    return { total, rows: rows.map((p) => ({ id: p.id, name: p.name, groupCount: p.group_count, revoked: p.revoked_at !== null, has: p.had === 1 })) };
   }
 
   // ---- groups ---------------------------------------------------------------------------------
@@ -270,24 +475,37 @@ class MariaPeopleStore implements PeopleStoreApi {
     return this.db.get<{ id: number; name: string }>('SELECT id, name FROM groups WHERE id = ?', [id]);
   }
 
-  /** Deletes a group. Its people stay and move to no group (ON DELETE SET NULL). */
-  async deleteGroup(id: number): Promise<boolean> {
-    if (id === (await this.administratorsGroupId())) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be deleted`);
-    return (await this.db.run('DELETE FROM groups WHERE id = ?', [id])) > 0;
+  async groupSummary(id: number): Promise<GroupSummary | undefined> {
+    const g = await this.db.get<DbGroupCounts & { only_count: number }>(
+      `SELECT ${GROUP_COUNTS},
+         (SELECT COUNT(*) FROM person_groups s WHERE s.group_id = g.id AND NOT EXISTS (SELECT 1 FROM person_groups o WHERE o.person_id = s.person_id AND o.group_id <> s.group_id)) AS only_count
+       FROM groups g WHERE g.id = ?`,
+      [id],
+    );
+    return g && { ...toGroupRow(g, (await this.administratorsGroupId()) ?? 0), onlyGroupCount: g.only_count };
   }
 
-  async listGroups(opts: Partial<PageIn>): Promise<Paged<GroupListRow>> {
+  async deleteGroup(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<{ id: number; name: string }[] | null> {
+    if (id === (await this.administratorsGroupId())) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be deleted`);
+    checkTime(now, 'A deletion time');
+    return await this.db.tx(async () => {
+      const group = await this.getGroup(id);
+      if (!group) return null;
+      const members = await this.db.all<{ id: number; name: string }>('SELECT p.id AS id, p.name AS name FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? ORDER BY p.name_lower, p.id', [id]);
+      for (const p of members) await this.recordChange(p.id, group, 'removed', now, by);
+      await this.db.run('DELETE FROM groups WHERE id = ?', [id]);
+      return members.map((p) => ({ id: p.id, name: p.name }));
+    });
+  }
+
+  async listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>> {
     const { page, pageSize } = clampPage(opts);
     const total = (await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM groups'))!.n;
-    const rows = await this.db.all<{ id: number; name: string; created_at: number }>('SELECT id, name, created_at FROM groups ORDER BY name_lower LIMIT ? OFFSET ?', [pageSize, (page - 1) * pageSize]);
-    const adminsId = await this.administratorsGroupId();
-    const members = new Map<number, string[]>();
-    if (rows.length) {
-      const ids = rows.map((g) => g.id);
-      const found = await this.db.all<{ group_id: number; name: string }>(`SELECT group_id, name FROM people WHERE group_id IN (${ids.map(() => '?').join(',')}) ORDER BY name_lower`, ids);
-      for (const m of found) (members.get(m.group_id) ?? members.set(m.group_id, []).get(m.group_id)!).push(m.name);
-    }
-    return { total, page, pageSize, rows: rows.map((g) => ({ id: g.id, name: g.name, createdAt: g.created_at, members: members.get(g.id) ?? [], builtIn: g.id === adminsId })) };
+    const by = GROUP_BY[sortOf(GROUP_SORTS, opts.sort)];
+    const dir = direction(opts.dir);
+    const rows = await this.db.all<DbGroupCounts>(`SELECT ${GROUP_COUNTS}, ${by} AS sort_key FROM groups g ORDER BY sort_key ${dir}, g.name_lower, g.id LIMIT ? OFFSET ?`, [pageSize, (page - 1) * pageSize]);
+    const adminsId = (await this.administratorsGroupId()) ?? 0;
+    return { total, page, pageSize, rows: rows.map((g) => toGroupRow(g, adminsId)) };
   }
 
   async allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]> {
@@ -304,7 +522,8 @@ class MariaPeopleStore implements PeopleStoreApi {
 
   async isAdministrator(personId: number): Promise<boolean> {
     const p = await this.getPerson(personId);
-    return !!p && p.revokedAt === null && p.groupId !== null && p.groupId === (await this.administratorsGroupId());
+    const adminsId = await this.administratorsGroupId();
+    return !!p && p.revokedAt === null && adminsId !== null && (await this.isMember(personId, adminsId));
   }
 
   async findAdministratorByToken(token: string): Promise<PersonRow | undefined> {

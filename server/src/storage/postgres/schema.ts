@@ -795,6 +795,23 @@ ALTER TABLE peer_owner_settings ADD PRIMARY KEY (owner_id);
     // An Admin's stop on a person's links or public channel keeps its words with its record (#1328). See SQLite migration 62.
     sql: typed(`ALTER TABLE chat_admin_reads ADD COLUMN IF NOT EXISTS detail TXT NOT NULL DEFAULT '';`),
   },
+  {
+    version: 38,
+    // A person can be in several groups, and every membership added or removed is recorded (#1390). See SQLite migration 63.
+    sql: typed(`
+CREATE TABLE person_groups (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, added_at INT NOT NULL,
+  PRIMARY KEY (person_id, group_id)
+);
+CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
+INSERT INTO person_groups (person_id, group_id, added_at) SELECT id, group_id, created_at FROM people WHERE group_id IS NOT NULL;
+ALTER TABLE people DROP COLUMN group_id;
+CREATE TABLE group_changes (
+  id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, person_id INT NOT NULL, group_id INT NOT NULL, group_name TXT NOT NULL,
+  action TXT NOT NULL, by_id INT, by_name TXT NOT NULL
+);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [
