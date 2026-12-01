@@ -89,11 +89,9 @@ describe("run", () => {
 describe("this repository", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-  // npm test is not a release check: a removal that is due is printed, so every run says it, and CI fails it on the way to main.
-  it("lists no row that breaks the policy, and warns of each removal that is due", () => {
-    const found = deprecationProblems(root);
-    for (const o of found.overdue) console.warn(`warning: ${o}`);
-    expect(found.errors).toEqual([]);
+  // npm test is not a release check: a removal that is due is printed once by src/deprecationsGlobalSetup.ts, and CI fails it on the way to main.
+  it("lists no row that breaks the policy", () => {
+    expect(deprecationProblems(root).errors).toEqual([]);
   });
 
   it("is checked as a release in ci.yml on a PR into main and a push to main only", () => {
