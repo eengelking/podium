@@ -69,13 +69,39 @@ describe('openWithVersionRecord', () => {
   });
 });
 
+/** A port nothing listens on. */
+async function freePort() {
+  const holder = net.createServer();
+  await new Promise<void>((r) => holder.listen(0, '127.0.0.1', r));
+  const port = (holder.address() as net.AddressInfo).port;
+  await new Promise((r) => holder.close(r));
+  return port;
+}
+
 describe('the entry point', () => {
+  it('leaves no record when the Activity history, opened after the main database, cannot be opened', async () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'activity.sqlite'), 'this is not a database, so opening it fails'.repeat(50));
+    fs.writeFileSync(path.join(dir, VERSION_FILE), '{"version":"0.0.1"}');
+    const env = { ...process.env, PORT: String(await freePort()), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS: 'off' };
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: path.resolve(__dirname, '..'), env });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    // Either it stops, which is what should happen, or it says it is listening.
+    const ended = await new Promise<'exited' | 'listening'>((resolve) => {
+      child.on('exit', () => resolve('exited'));
+      child.stdout.on('data', () => out.includes('Podium server listening') && resolve('listening'));
+    });
+    child.kill('SIGKILL');
+    expect(ended, out).toBe('exited');
+    expect(out).toContain('not a database');
+    expect(fs.existsSync(path.join(dir, VERSION_FILE))).toBe(false);
+  });
+
   it('writes the record into the data folder', async () => {
     const dir = tmp();
-    const holder = net.createServer();
-    await new Promise<void>((r) => holder.listen(0, '127.0.0.1', r));
-    const port = (holder.address() as net.AddressInfo).port;
-    await new Promise((r) => holder.close(r));
+    const port = await freePort();
     const file = path.join(dir, 'podium.sqlite');
     const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: file, PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS: 'off' };
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: path.resolve(__dirname, '..'), env });

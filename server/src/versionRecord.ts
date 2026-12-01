@@ -10,8 +10,9 @@ import type { Logger } from './logging/logger.js';
 export const VERSION_FILE = 'server-version.json';
 
 /**
- * Opens the storage and records the version beside the data. `db` names the database without a user or a password. The old
- * record is removed before the open, which migrates: an upgrade that fails part way leaves no record, not the old version's.
+ * Runs `open` and then records the version beside the data. `open` must open, and so migrate, every database the server
+ * uses. `db` names the database without a user or a password. The old record is removed before `open` runs: an upgrade that
+ * fails part way leaves no record, not the old version's.
  * A record that cannot be written is logged and the server runs on; a backup then refuses until a start writes one.
  */
 export async function openWithVersionRecord<T>(dir: string, db: { kind: string; label: string }, logger: Logger, open: () => Promise<T>): Promise<T> {

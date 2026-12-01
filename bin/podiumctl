@@ -233,9 +233,12 @@ export function dbLabel(value) {
     // Text after the first `/`, `?` or `#` is not authority. An `@` there means a password cut the authority short.
     const end = rest.search(/[/?#]/);
     if (end !== -1 && rest.indexOf('@', end) !== -1) return hidden;
+    // `user@/dbname?host=/socket/folder`: `pg` takes it and the URL parser does not, so this is what the server records for it.
+    if ((scheme === 'postgres' || scheme === 'postgresql') && /^[^/?#]*@\//.test(rest)) return 'postgres://<unparseable>';
     const u = new URL(value);
-    if (!/^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:\d+)?$/i.test(u.host)) return hidden;
-    return `${u.host}${u.pathname}`;
+    // No host at all means the default one or a socket (`postgres:///dbname`); `%2F...` is a socket folder written as the host.
+    const named = u.host === '' ? u.pathname !== '' : /^(\[[0-9a-f:.]+\]|([a-z0-9._-]|%[0-9a-f]{2})+)(:\d+)?$/i.test(u.host);
+    return named ? `${u.host}${u.pathname}` : hidden;
   } catch { return hidden; }
 }
 
@@ -335,7 +338,9 @@ export function maskConfig(file) {
   if (shown.PODIUM_TOKEN) shown.PODIUM_TOKEN = '(hidden; --show-token or `podiumctl token`)';
   if (isNetworkDb(shown.PODIUM_DB)) {
     const label = dbLabel(shown.PODIUM_DB);
-    shown.PODIUM_DB = label.includes('(hidden)') ? label : `${shown.PODIUM_DB.split('://')[0]}://(hidden)@${label}`;
+    const scheme = shown.PODIUM_DB.split('://')[0];
+    if (label.includes('<unparseable>')) shown.PODIUM_DB = `${scheme}://(hidden)`;
+    else shown.PODIUM_DB = label.includes('(hidden)') ? label : `${scheme}://(hidden)@${label}`;
   }
   if (shown.PODIUM_LOG_SHIP_HEADERS) {
     shown.PODIUM_LOG_SHIP_HEADERS = shown.PODIUM_LOG_SHIP_HEADERS.split(';').filter((p) => p.trim())
@@ -1131,7 +1136,8 @@ try {
  */
 export function dataRunArgs({ engine, image, volume, tlsDir }) {
   return [
-    'run', '--rm', '-i', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '-v', `${volume}:/data`,
+    // No log driver: what `send` writes to stdout is the database and the CA key, and an engine would otherwise log it (to the journal under Podman).
+    'run', '--rm', '-i', '--log-driver', 'none', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '-v', `${volume}:/data`,
     ...(tlsDir ? ['-v', `${tlsDir}:/data/tls${engine === 'podman' ? ':U' : ''}`] : []),
     image,
   ];
@@ -1207,7 +1213,7 @@ function realPathOf(p) {
 function refuseInside(dir, folders) {
   const real = `${realPathOf(dir)}${path.sep}`;
   const inside = folders.find((f) => real.startsWith(`${realPathOf(f)}${path.sep}`));
-  if (inside) fail(`${dir} is inside the data folder ${inside}. Choose a folder outside it.`);
+  if (inside) fail(`${dir} is inside ${inside}, which holds Podium's data: the data folder, the TLS folder and the database file's folder all count. Choose a folder outside them.`);
 }
 
 /** Copies the data of `target` into `dirArg`, a new or empty folder. The server must be stopped (the caller checks). */

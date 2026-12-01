@@ -25,6 +25,8 @@ Contents:
 - **Stop the server**, and every other server that uses the same database. `podiumctl backup` and `restore` refuse while one
   is running: they look for the process `podiumctl` started, for a `podium` container under Podman and Docker, and for an
   answer on the configured port. A server on another port or another machine is yours to stop.
+- Do not start the server while a backup or a restore is running, start on boot or at login included (`podiumctl enable`):
+  whether one is running is checked only at the beginning.
 - The server must have started once on the data with a version that has these commands. At each start it writes
   `server-version.json` into its data folder, which is how a backup knows the version it is from.
 - Run `podiumctl` with the settings the server runs with (`podiumctl config`). A server you start with `npm start` and set
@@ -53,7 +55,8 @@ settings; keep a copy of it yourself if you want one. Reporter config files stay
    podiumctl stop
    ```
 
-2. Copy the data into a new or empty folder outside Podium's data folder:
+2. Copy the data into a new or empty folder outside Podium's data. The data folder, the TLS folder and the folder of the
+   database file all count: with `PODIUM_DB=~/work/podium.sqlite`, no folder under `~/work` will do.
 
    ```sh
    podiumctl backup ~/podium-backup-2026-11-30
@@ -141,6 +144,7 @@ there, then upgrade again.
 | Message | What to do |
 |---|---|
 | `Podium is running ...` or `a server answers at ...` | Stop that server. The last one is a server `podiumctl` did not start |
+| `... is inside ..., which holds Podium's data` | Choose a folder outside the data folder, the TLS folder and the database file's folder |
 | `there is no usable server-version.json` | Start the server once, stop it, then back up |
 | `server-version.json was written for the ... database` | `PODIUM_DB` changed since the last start. Set it back, or start the server once on the new one |
 | `this backup was taken from Podium ...` | Install the version and build it names, then restore |

@@ -8,6 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import * as modContexts from "../plugin/core/tls/contexts.ts";
+import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import {
   bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData,
@@ -1518,7 +1519,7 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapp
       expect(c).not.toContain("-e");
       expect(c).not.toContain("--env");
       expect(c).not.toContain("-d");
-      expect(c.slice(0, 8)).toEqual(["run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--security-opt"]);
+      expect(c.slice(0, 10)).toEqual(["run", "--rm", "-i", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt"]);
       expect(c).toContain("podium-data:/data");
     }
     expect(runs.some((c) => c.includes(`${hostTls}:/data/tls:U`))).toBe(true);
@@ -1582,7 +1583,7 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapp
 
   it("mounts the TLS folder as the server's container does, under each engine", () => {
     const base = { image: "img", volume: "vol" };
-    expect(dataRunArgs({ ...base, engine: "podman", tlsDir: "/h/tls" })).toEqual(["run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", "vol:/data", "-v", "/h/tls:/data/tls:U", "img"]);
+    expect(dataRunArgs({ ...base, engine: "podman", tlsDir: "/h/tls" })).toEqual(["run", "--rm", "-i", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", "vol:/data", "-v", "/h/tls:/data/tls:U", "img"]);
     expect(dataRunArgs({ ...base, engine: "docker", tlsDir: "/h/tls" })).toContain("/h/tls:/data/tls");
     expect(dataRunArgs({ ...base, engine: "docker", tlsDir: null }).join(" ")).not.toContain("/data/tls");
   });
@@ -1646,4 +1647,70 @@ describe("podiumctl copy functions take their target (#1392)", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("podiumctl names a database as the server records it (#1392)", () => {
+  // The server writes storageSpec's label into server-version.json, and a backup compares podiumctl's with it.
+  const label = (url: string) => storageSpec({ PODIUM_DB: url }).label;
+  const target = (url: string) => dataTarget(resolveConfig({ PODIUM_DB: url, PODIUM_DATA_DIR: "/srv/data" }, { mode: "standalone" }, [])) as { label: string };
+
+  it.each([
+    "/srv/podium.sqlite",
+    "sqlite:///srv/podium.sqlite",
+    "postgres://podium:s3cret@db.lan:5432/podium",
+    "postgresql://db.lan/podium",
+    "postgres://DB.LAN/Podium",
+    "postgres://db.lan:5432/pod%20ium",
+    "postgres://u:s3cret@[::1]:5432/d",
+    "postgres://u:s3cret@db.lan/d?sslmode=require",
+    "postgres://localhost/podium?host=/tmp",
+    "postgres://db.lan/d?user=u&password=s3cret",
+    "postgres:///podium",
+    "postgresql:///podium",
+    "postgres:///podium?host=/var/run/postgresql",
+    "postgres://%2Fvar%2Frun%2Fpostgresql/podium",
+    "postgres://u:s3cret@%2Ftmp/podium",
+    "postgres://u@/podium?host=/var/run/postgresql",
+    "postgres://u:s3cret@/podium?host=/var/run/postgresql",
+    "postgresql://u:s3cret@/podium",
+    "mariadb://podium:s3cret@db.lan:3306/podium",
+    "mariadb://db/podium?ssl=true",
+    "mariadb:///podium",
+  ])("%s", (url) => {
+    expect(target(url).label).toBe(label(url));
+    expect(target(url).label).not.toContain("s3cret");
+  });
+
+  it.each([
+    "postgres://u:s3/cret@h/d",
+    "postgres://u:s3#cret@h/d",
+    "postgres://u:s3?cret@h/d",
+    "postgres:///u:s3cret@h/d",
+    "postgres:////s3cret@b",
+    "postgres://u:s3/@/cret@h/d",
+    "mariadb://u:s3cret@/d",
+    "postgres://",
+  ])("refuses %s, which could show a password or names no database", (url) => {
+    expect(() => target(url)).toThrow(/cannot name the database/);
+    expect(dbLabel(url)).toContain("(hidden)");
+  });
+
+  it("still shows no credentials for the socket forms in `config`", () => {
+    for (const url of ["postgres://u:s3cret@/podium?host=/tmp", "postgres://u:s3cret@%2Ftmp/podium", "postgres:///podium?password=s3cret"]) {
+      const shown = (maskConfig({ PODIUM_DB: url }) as Record<string, string>).PODIUM_DB;
+      expect(shown).not.toContain("s3cret");
+      expect(shown).not.toContain("(hidden)@postgres:");
+    }
+  });
+});
+
+describe("podiumctl says which folders count as the data (#1392)", () => {
+  it("names the database file's folder in the refusal", () => sandbox(({ root, run, config }) => {
+    const db = path.join(root, "work", "fleet.db");
+    config(`PODIUMCTL_MODE=standalone\nPODIUM_DB=${db}\nPODIUM_DATA_DIR=${path.join(root, "dd")}`);
+    const r = run(["backup", path.join(root, "work", "backup")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`inside ${path.join(root, "work")}`);
+    expect(r.stderr).toContain("the database file's folder");
+  }));
 });

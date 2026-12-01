@@ -59,13 +59,17 @@ if (TOKEN && TOKEN.length < 24) {
 
 warnIfTlsNotPersistent({ env: process.env, dataDir: DATA_DIR, logger });
 
-// The data folder keeps the version that last migrated the data, for `podiumctl backup` (#1392).
-const storage = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger, () => openStorage(process.env));
 const fleetConfig = configFromEnv(process.env, { home: os.homedir(), dbPath: DB_PATH, dbKind: DB_SPEC.kind });
-// The Activity history lives in its own file beside the database (#432), opened by the storage; nothing is written to it under the default policy.
-const fleet = new Fleet(storage, fleetConfig, Date.now, logger, { authOn: TOKEN !== null, secret: TOKEN });
-// The live set is read from the database before anything listens or sweeps.
-await fleet.init();
+// The data folder keeps the version that last migrated the data, for `podiumctl backup` (#1392). It is written only once every
+// database is open: the Fleet opens the Activity history's, which an adapter may keep apart and migrate only then.
+const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger, async () => {
+  const storage = await openStorage(process.env);
+  // The Activity history lives in its own file beside the database (#432), opened by the storage; nothing is written to it under the default policy.
+  const fleet = new Fleet(storage, fleetConfig, Date.now, logger, { authOn: TOKEN !== null, secret: TOKEN });
+  // The live set is read from the database before anything listens or sweeps.
+  await fleet.init();
+  return { storage, fleet };
+});
 const people = storage.people;
 const tlsSettings = new LiveTlsSettings(storage.tlsSettings, storage.tx);
 // The TLS settings are read synchronously (by the HTTP gate on every request, and the renewer); load them before anything listens.
