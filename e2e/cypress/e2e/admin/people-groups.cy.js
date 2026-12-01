@@ -1,59 +1,180 @@
-// SPEC 8.1 Admin > People and Groups: creating a person (token shown once), search, group, the actions menu, deleting; creating and deleting a group.
+// SPEC 8.1 Admin > People and Groups, and "Tables whose entries hold many items" (#1390): creating a person with any number of groups (token shown once),
+// search, sorting from the headings, the count buttons and their list dialogs, the actions menu, deleting; a group's people, creating and deleting a group;
+// the questions Administrators asks, and a person in several groups on the wall.
+import { seeded } from '../../../support/commands';
+
+const H_ADMIN = { 'X-Podium-Admin': '1' };
+const nav = 'nav[aria-label="Admin sections"]';
+
+// A row of Admin > People, found by its selection box, so a name that is also part of another cell's words cannot match.
+const row = (name) => cy.get(`table[aria-label="People"] input[aria-label="Select ${name}"]`).closest('tr');
+const groupsButton = (name) => row(name).find(`button[aria-label$="groups of ${name}"]`);
+const openGroups = (name) => groupsButton(name).click();
+const groupRow = (name) => cy.get(`table[aria-label="Groups"] button[aria-label="Delete the group ${name}"]`).closest('tr');
+const dialog = () => cy.get('[role=dialog]');
+const done = () => dialog().contains('button', 'Done').click();
+/** Types into a search-to-pick and picks the entry with this name. */
+const pick = (input, name) => {
+  cy.get(input).type(name);
+  cy.contains('[role=option]', name).click();
+};
+/** The names of the People table, in the order shown. */
+const peopleAre = (names) =>
+  cy.get('table[aria-label="People"] tbody input[aria-label^="Select "]').should(($c) => expect([...$c].map((c) => c.getAttribute('aria-label').slice('Select '.length))).to.deep.eq(names));
+/** The first cell of each row of a table, in the order shown. */
+const firstCells = (table, names) => cy.get(`${table} tbody tr`).should(($r) => expect([...$r].map((r) => r.querySelector('td .who, td .sg-name').textContent.replace('built in', ''))).to.deep.eq(names));
+const heading = (table, label) => cy.contains(`${table} thead th button`, label);
+const createUser = (name) => {
+  cy.get('#admin-new-name').type(name);
+  cy.contains('button', 'Create user').click();
+};
+const saved = () => cy.contains('button', 'I have saved it').click();
+
+/** Makes a group through Admin's route and yields its id. The browser is already unlocked. */
+const makeGroup = (name) => cy.request({ method: 'POST', url: '/api/admin/groups', headers: H_ADMIN, body: { name } }).then((res) => res.body.group?.id ?? res.body.id);
+const groupId = (name) => cy.request('/api/admin/groups?pageSize=100').then((res) => res.body.rows.find((g) => g.name === name).id);
+const putInGroup = (person, group) =>
+  groupId(group).then((id) => cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people[person].id}/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200));
+
 // The row menu closes when the page scrolls, and Cypress scrolls an element into view before it clicks, so the summary is scrolled to first.
 const openMenu = (name) => {
-  cy.contains('tr', name).find('summary').scrollIntoView().click();
-  cy.contains('tr', name).find('details').should('have.attr', 'open');
+  row(name).find('summary').scrollIntoView().click();
+  row(name).find('details').should('have.attr', 'open');
 };
 // The menu box is position: fixed inside the table's scroll area, which Cypress reads as clipped and scrolls to reach; that scroll closes the menu.
 // So an item is clicked with force, after the menu is checked open and the item is checked to exist.
 const choose = (label) => cy.get('details[open] .mi').contains(label).click({ force: true });
 
-// Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
+// Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once per describe.
 describe('admin: people and groups', () => {
   before(() => cy.resetServer());
   beforeEach(() => cy.openAdmin());
 
   context('People', () => {
-    it('lists the seeded people with their machines, token badge and group', () => {
+    it('lists the seeded people with a count of their groups and machines, and no group name', () => {
       cy.get('h1').should('have.text', 'People');
-      cy.contains('tr', 'Ed').should('contain.text', 'ed-mbp').and('contain.text', 'active').and('contain.text', 'TLS is off');
-      cy.contains('tr', 'Alex').find('select').find(':selected').should('have.text', 'Platform');
+      row('Ed').should('contain.text', 'active').and('contain.text', 'TLS is off');
+      groupsButton('Ed').should('have.text', 'No group');
+      row('Ed').contains('button', /^3 machines$/);
+      groupsButton('Alex').should('have.text', '1 group');
+      row('Alex').contains('button', /^1 machine$/);
+      row('Alex').find('select').should('not.exist');
+      cy.get('table[aria-label="People"]').should('not.contain.text', 'Platform');
       cy.contains('.apager', 'Showing 1 to 2 of 2');
     });
 
-    it('creates a person and shows the token once, until it is saved', () => {
-      cy.get('#admin-new-name').type('Priya');
-      cy.contains('button', 'Create user').click();
+    it('sorts the list from its headings and keeps the columns where they are', () => {
+      const table = () => cy.get('table[aria-label="People"]');
+      const th = (label) => heading('table[aria-label="People"]', label).closest('th');
+      peopleAre(['Alex', 'Ed']);
+      th('Person').should('have.attr', 'aria-sort', 'ascending');
+      cy.columnEdges(table).then(({ edges, now }) => {
+        heading('table[aria-label="People"]', 'Person').click();
+        th('Person').should('have.attr', 'aria-sort', 'descending');
+        peopleAre(['Ed', 'Alex']);
+        heading('table[aria-label="People"]', 'Groups').click();
+        th('Groups').should('have.attr', 'aria-sort', 'ascending');
+        th('Person').should('have.attr', 'aria-sort', 'none');
+        peopleAre(['Ed', 'Alex']);
+        heading('table[aria-label="People"]', 'Groups').click();
+        peopleAre(['Alex', 'Ed']);
+        heading('table[aria-label="People"]', 'Machines seen').click();
+        peopleAre(['Alex', 'Ed']);
+        heading('table[aria-label="People"]', 'Machines seen').click();
+        peopleAre(['Ed', 'Alex']);
+        cy.get('#admin-search').type('ale');
+        peopleAre(['Alex']);
+        table().should(($t) => expect(edges($t)).to.deep.eq(now));
+      });
+    });
+
+    it('searches people by name, group and machine', () => {
+      cy.get('#admin-search').should('have.attr', 'placeholder', 'Name, group or machine').type('ale');
+      peopleAre(['Alex']);
+      cy.get('#admin-search').clear().type('Platform');
+      peopleAre(['Alex']);
+      cy.get('#admin-search').clear().type('build-pi');
+      peopleAre(['Ed']);
+      cy.get('#admin-search').clear().type('nobody here');
+      cy.contains('No one matches “nobody here”.');
+      cy.get('#admin-search').clear();
+      peopleAre(['Alex', 'Ed']);
+    });
+
+    it('opens a person’s machines from the count, searchable and sortable, and returns to the count', () => {
+      row('Ed').contains('button', '3 machines').click();
+      dialog().should('contain.text', 'Machines seen for Ed').and('contain.text', '3 machines, at most 10 kept').and('contain.text', 'A machine unseen for 30 days is dropped at their next report.');
+      const table = '[role=dialog] table[aria-label="Machines seen for Ed"]';
+      // A machine is listed as its name and the start of its id; the seed's ids all start the same.
+      firstCells(table, ['build-pi (e2e0)', 'ci-runner-01 (e2e0)', 'ed-mbp (e2e0)']);
+      heading(table, 'Machine').click();
+      firstCells(table, ['ed-mbp (e2e0)', 'ci-runner-01 (e2e0)', 'build-pi (e2e0)']);
+      heading(table, 'Last seen').click().closest('th').should('have.attr', 'aria-sort', 'ascending');
+      cy.contains('[role=dialog] .apager', 'Showing 1 to 3 of 3');
+      cy.get('#dlg-find').type('runner');
+      firstCells(table, ['ci-runner-01 (e2e0)']);
+      cy.get('#dlg-find').clear().type('zzz');
+      dialog().should('contain.text', 'No machine matches “zzz”. Clear the search to see them all.');
+      done();
+      dialog().should('not.exist');
+      cy.focused().should('have.attr', 'aria-label', '3 machines seen for Ed');
+    });
+
+    it('creates a person with no group and shows the token once, until it is saved', () => {
+      createUser('Priya');
       cy.contains('Token for Priya');
       cy.contains('button', 'Copy token settings');
-      cy.contains('button', 'I have saved it').click();
+      saved();
       cy.contains('Token for Priya').should('not.exist');
-      cy.contains('tr', 'Priya').should('contain.text', 'none yet');
-      cy.contains('button.navbtn', 'People').find('.n').should('have.text', '3');
+      row('Priya').should('contain.text', 'none yet');
+      groupsButton('Priya').should('have.text', 'No group');
+      cy.contains(`${nav} button.navbtn`, 'People').find('.n').should('have.text', '3');
     });
 
-    it('refuses a name that is taken', () => {
-      cy.get('#admin-new-name').type('Ed');
+    it('marks the name field for a name that is empty or taken', () => {
       cy.contains('button', 'Create user').click();
+      cy.get('[role=alert]').should('have.text', 'Enter a name.');
+      cy.get('#admin-new-name').should('have.attr', 'aria-invalid', 'true');
+      createUser('Ed');
       cy.get('[role=alert]').should('have.text', 'That name is already taken');
+      cy.get('#admin-new-name').should('have.attr', 'aria-invalid', 'true');
     });
 
-    it('searches people by name', () => {
-      cy.get('#admin-search').type('ale');
-      cy.get('table.ptab tbody tr').should('have.length', 1).and('contain.text', 'Alex');
-      cy.get('#admin-search').clear();
-      cy.get('table.ptab tbody tr').should('have.length.greaterThan', 1);
-    });
-
-    it('assigns a group from the select under the name', () => {
-      // The write is waited for, so the reload cannot cut it off or read the old value (#1137).
-      cy.intercept('PUT', '**/api/admin/people/*/group').as('setGroup');
-      cy.contains('tr', 'Priya').find('select').select('Platform');
-      cy.wait('@setGroup');
-      cy.contains('tr', 'Priya').find('select').find(':selected').should('have.text', 'Platform');
+    it('adds a group in the person’s list, saved at once, kept after a reload and recorded in the Admin log', () => {
+      openGroups('Priya');
+      dialog().should('contain.text', 'Groups of Priya').and('contain.text', 'In no group').and('contain.text', 'No group yet. Search above to add one.');
+      cy.get('#dlg-add').type('Plat');
+      // One entry means the answer for what was typed has arrived, so Enter picks it.
+      cy.get('[role=dialog] [role=option]').should('have.length', 1).and('contain.text', 'Platform');
+      cy.get('#dlg-add').type('{enter}');
+      cy.contains('[role=dialog] [role=status]', 'Added Platform. It is in the Admin log.');
+      dialog().should('contain.text', 'In 1 group');
+      firstCells('[role=dialog] table[aria-label="Groups of Priya"]', ['Platform']);
+      cy.get('#dlg-add').type('Plat');
+      cy.contains('[role=option]', 'Platform').should('have.attr', 'aria-disabled', 'true').and('contain.text', 'Already in it');
+      // Escape shuts the list of the search first, and the dialog stays.
+      cy.get('#dlg-add').type('{esc}').should('have.attr', 'aria-expanded', 'false');
+      dialog().should('be.visible');
+      cy.get('#dlg-find').type('zzz');
+      dialog().should('contain.text', 'None of their groups matches “zzz”. Clear the search to see them all.');
+      done();
+      cy.focused().should('have.attr', 'aria-label', '1 group: groups of Priya');
       cy.reload();
       cy.adminPage('People');
-      cy.contains('tr', 'Priya').find('select').find(':selected').should('have.text', 'Platform');
+      groupsButton('Priya').should('have.text', '1 group');
+      cy.adminPage('Admin log');
+      cy.contains('td', 'Priya added to Platform');
+    });
+
+    it('removes a group in the person’s list, and records it', () => {
+      openGroups('Priya');
+      dialog().find('button[aria-label="Remove Priya from Platform"]').should('have.text', 'Remove').click();
+      cy.contains('[role=dialog] [role=status]', 'Removed Platform. It is in the Admin log.');
+      dialog().should('contain.text', 'No group yet.');
+      done();
+      groupsButton('Priya').should('have.text', 'No group');
+      cy.adminPage('Admin log');
+      cy.contains('td', 'Priya removed from Platform');
     });
 
     it('asks before it rotates a token, and shows the new one once', () => {
@@ -74,14 +195,22 @@ describe('admin: people and groups', () => {
       cy.contains('button.mi', 'Reissue config…').should('be.disabled');
       choose('Revoke token');
       cy.contains('.callout', 'Revoke Priya’s token?').contains('button', 'Revoke token').click();
-      cy.contains('tr', 'Priya').should('contain.text', 'revoked');
+      row('Priya').should('contain.text', 'revoked');
       openMenu('Priya');
       cy.contains('button.mi', 'Issue new token').should('be.enabled');
     });
 
+    // Priya's token was revoked by the test above.
+    it('shows a revoked person’s groups as read-only and says why', () => {
+      openGroups('Priya');
+      dialog().should('contain.text', 'Their token is revoked. Issue a new token to change their groups.');
+      cy.get('#dlg-add').should('be.disabled');
+      done();
+    });
+
     it('opens a menu with the keyboard, moves with Down, Up, Home and End, skips what is disabled, and closes it with Escape', () => {
       const K = Cypress.Keyboard.Keys;
-      // Tab from the group select to the row's Actions button, as a keyboard user would.
+      // Tab from the row's groups count to its Actions button, as a keyboard user would.
       const tabToActions = (n = 0) => {
         cy.focused().then(($f) => {
           if ($f.attr('aria-label') === 'Actions for Alex') return;
@@ -90,14 +219,14 @@ describe('admin: people and groups', () => {
           tabToActions(n + 1);
         });
       };
-      cy.contains('tr', 'Alex').find('select').focus();
+      groupsButton('Alex').focus();
       tabToActions();
       cy.press(K.SPACE);
-      cy.contains('tr', 'Alex').find('details').should('have.attr', 'open');
+      row('Alex').find('details').should('have.attr', 'open');
       const item = () => cy.focused().invoke('text');
       // A key is pressed only after the page has drawn the focus move of the one before (a frame), so none can arrive mid-update.
       const press = (key) => {
-        cy.window({ log: false }).then((win) => new Promise((done) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done()))));
+        cy.window({ log: false }).then((win) => new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve()))));
         cy.press(key);
       };
       // Opening the menu puts focus on its first enabled item.
@@ -118,58 +247,106 @@ describe('admin: people and groups', () => {
       press(K.DOWN);
       item().should('eq', 'Rotate token');
       cy.press(K.ESC);
-      cy.contains('tr', 'Alex').find('details').should('not.have.attr', 'open');
+      row('Alex').find('details').should('not.have.attr', 'open');
       cy.focused().should('have.attr', 'aria-label', 'Actions for Alex');
     });
 
     it('deletes a person in a dialog that names them', () => {
       openMenu('Priya');
       choose('Delete…');
-      cy.get('[role=dialog]').should('contain.text', 'Delete Priya?');
-      cy.get('[role=dialog]').contains('button', 'Cancel').click();
-      cy.contains('tr', 'Priya').should('exist');
+      dialog().should('contain.text', 'Delete Priya?').and('contain.text', 'Their group memberships are removed.');
+      dialog().contains('button', 'Cancel').click();
+      row('Priya').should('exist');
       openMenu('Priya');
       choose('Delete…');
-      cy.get('[role=dialog]').contains('button', /^Delete$/).click();
-      cy.contains('tr', 'Priya').should('not.exist');
+      dialog().contains('button', /^Delete$/).click();
+      cy.get('input[aria-label="Select Priya"]').should('not.exist');
     });
 
     it('deletes the selected people in one go, naming how many', () => {
-      cy.get('#admin-new-name').type('Bulk One');
-      cy.contains('button', 'Create user').click();
-      cy.contains('button', 'I have saved it').click();
-      cy.get('#admin-new-name').type('Bulk Two');
-      cy.contains('button', 'Create user').click();
-      cy.contains('button', 'I have saved it').click();
+      createUser('Bulk One');
+      saved();
+      createUser('Bulk Two');
+      saved();
       cy.get('input[aria-label="Select Bulk One"]').check();
       cy.get('input[aria-label="Select Bulk Two"]').check();
       cy.get('[role=group][aria-label="Selected people"]').should('contain.text', '2 selected').and('contain.text', 'Delete 2…');
       cy.contains('button', 'Delete 2…').click();
-      cy.get('[role=dialog]').should('contain.text', 'Delete 2 people?');
-      cy.get('[role=dialog]').contains('button', 'Delete 2 people').click();
-      cy.contains('tr', 'Bulk One').should('not.exist');
-      cy.contains('tr', 'Bulk Two').should('not.exist');
-      cy.contains('tr', 'Ed').should('exist');
+      dialog().should('contain.text', 'Delete 2 people?');
+      dialog().contains('button', 'Delete 2 people').click();
+      cy.get('input[aria-label="Select Bulk One"]').should('not.exist');
+      cy.get('input[aria-label="Select Bulk Two"]').should('not.exist');
+      row('Ed').should('exist');
     });
   });
 
   context('Groups', () => {
     beforeEach(() => cy.adminPage('Groups'));
 
-    it('shows the built-in Administrators group, which cannot be renamed or deleted, and Platform', () => {
-      cy.contains('tr', 'Administrators').should('contain.text', 'built in').and('contain.text', 'Admin (secret)').and('contain.text', 'Built in. It cannot be renamed or deleted.');
-      cy.contains('tr', 'Administrators').find('button').should('be.disabled');
-      cy.contains('tr', 'Platform').should('contain.text', 'Alex');
+    it('shows the built-in Administrators group, whose greyed Delete says why, and Platform with a count', () => {
+      groupRow('Administrators').should('contain.text', 'built in').and('not.contain.text', 'Admin (secret)').contains('button', /^No one$/);
+      cy.get('button[aria-label="Delete the group Administrators"]').should('have.attr', 'aria-disabled', 'true').and('not.be.disabled').focus();
+      cy.contains('[role=tooltip]', 'Administrators is built in. It cannot be renamed or deleted.').should('be.visible');
+      cy.get('button[aria-label="Delete the group Administrators"]').click();
+      cy.get('[role=dialog]').should('not.exist');
+      groupRow('Platform').contains('button', /^1 person$/);
+      cy.get('table[aria-label="Groups"]').should('not.contain.text', 'Alex');
+      cy.contains('A person in several groups is counted in each.');
     });
 
-    it('creates a group, lists it, and deletes it after asking', () => {
+    it('sorts the groups from the Group and People headings', () => {
+      const table = 'table[aria-label="Groups"]';
+      firstCells(table, ['Administrators', 'Platform']);
+      heading(table, 'Group').click();
+      firstCells(table, ['Platform', 'Administrators']);
+      heading(table, 'People').click().closest('th').should('have.attr', 'aria-sort', 'ascending');
+      firstCells(table, ['Administrators', 'Platform']);
+      heading(table, 'People').click().closest('th').should('have.attr', 'aria-sort', 'descending');
+      firstCells(table, ['Platform', 'Administrators']);
+    });
+
+    it('lists a group’s people from the count, and adds and removes one there', () => {
+      groupRow('Platform').contains('button', '1 person').click();
+      dialog().should('contain.text', 'People in Platform');
+      const table = '[role=dialog] table[aria-label="People in Platform"]';
+      firstCells(table, ['Alex']);
+      cy.get(table).should('contain.text', 'active');
+      pick('#dlg-person', 'Ed');
+      cy.contains('[role=dialog] [role=status]', 'Added Ed. It is in the Admin log.');
+      firstCells(table, ['Alex', 'Ed']);
+      cy.get('#dlg-person').type('Ed');
+      cy.contains('[role=option]', 'Ed').should('have.attr', 'aria-disabled', 'true').and('contain.text', 'Already in it');
+      cy.get('#dlg-person').type('{esc}').should('have.attr', 'aria-expanded', 'false');
+      cy.get('#dlg-find').type('ale');
+      firstCells(table, ['Alex']);
+      cy.get('#dlg-find').clear();
+      firstCells(table, ['Alex', 'Ed']);
+      dialog().find('button[aria-label="Remove Ed from Platform"]').click();
+      cy.contains('[role=dialog] [role=status]', 'Removed Ed. It is in the Admin log.');
+      firstCells(table, ['Alex']);
+      done();
+      cy.focused().should('have.attr', 'aria-label', '1 person in Platform');
+    });
+
+    it('creates a group, lists it, and deletes it in a dialog', () => {
       cy.get('#admin-new-group').type('Frontend');
       cy.contains('button', 'Create group').click();
-      cy.contains('tr', 'Frontend').should('contain.text', 'No one yet.');
-      cy.contains('tr', 'Frontend').contains('button', /^Delete$/).click();
-      cy.contains('tr', 'Frontend').should('contain.text', 'Delete? No one is in it.');
-      cy.contains('tr', 'Frontend').contains('button', 'Delete group').click();
-      cy.contains('tr', 'Frontend').should('not.exist');
+      groupRow('Frontend').contains('button', /^No one$/);
+      cy.get('button[aria-label="Delete the group Frontend"]').click();
+      dialog().should('contain.text', 'Delete the group Frontend?').and('contain.text', 'No one is in it.');
+      dialog().contains('button', 'Cancel').click();
+      groupRow('Frontend').should('exist');
+      cy.get('button[aria-label="Delete the group Frontend"]').click();
+      dialog().contains('button', 'Delete group').click();
+      dialog().should('not.exist');
+      cy.get('button[aria-label="Delete the group Frontend"]').should('not.exist');
+    });
+
+    it('says how many people leave a deleted group and are then in none', () => {
+      cy.get('button[aria-label="Delete the group Platform"]').click();
+      dialog().should('contain.text', '1 person leaves it. They are then in no group.').and('contain.text', 'Each removal is recorded in the Admin log.');
+      dialog().contains('button', 'Cancel').click();
+      groupRow('Platform').should('exist');
     });
 
     it('limits a group name to 24 characters', () => {
@@ -184,19 +361,226 @@ describe('admin: people and groups', () => {
   });
 });
 
-// Moving Alex out of Platform changes what the other tests in this file read, so it runs on a server of its own.
-describe('admin: a person leaving a group', () => {
-  before(() => cy.resetServer());
+describe('admin: creating a person with several groups', () => {
+  // Long names, so that six of them cannot sit in one row of chips.
+  const names = ['Alpha platform group', 'Bravo platform group', 'Charlie platform group', 'Delta platform group', 'Echo platform group', 'Foxtrot platform group'];
+  before(() => {
+    cy.resetServer();
+    cy.unlockAdmin();
+    names.forEach((n) => makeGroup(n));
+  });
   beforeEach(() => cy.openAdmin());
-  it('moves a person out of a group: the wall puts them under Unassigned', () => {
-    // The write is waited for, so the reload cannot cut it off or read the old value (#1137).
-    cy.intercept('PUT', '**/api/admin/people/*/group').as('setGroup');
-    cy.contains('tr', 'Alex').find('select').select('No group');
-    cy.wait('@setGroup');
-    cy.contains('tr', 'Alex').find('select').find(':selected').should('have.text', 'No group');
-    cy.visit('/#/');
+
+  const chips = () => cy.get('[role=group][aria-label="Picked groups"]');
+
+  it('picks groups as one row of chips with the rest behind “+N more”, which opens them as a list', () => {
+    cy.get('#admin-new-name').type('Nia');
+    names.forEach((n) => {
+      pick('#new-g', n);
+      cy.get('#new-g').should('have.value', '').and('have.attr', 'aria-expanded', 'false');
+    });
+    cy.get('#new-g').type(names[0]);
+    cy.contains('[role=option]', names[0]).should('have.attr', 'aria-disabled', 'true').and('contain.text', 'Already chosen');
+    cy.get('#new-g').type('{esc}').clear().blur();
+    chips().should(($row) => {
+      const shown = $row.find('button[aria-label^="Remove "]').length;
+      const more = /^\+(\d+) more$/.exec($row.find('button[aria-haspopup=dialog]').text());
+      expect(more, 'a +N more button').to.not.eq(null);
+      expect(shown + Number(more[1]), 'shown and hidden make all six').to.eq(6);
+      const middles = [...$row[0].children].map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2));
+      expect(Math.max(...middles) - Math.min(...middles), 'one row').to.be.at.most(2);
+    });
+    chips().find('button[aria-label$="show all 6 picked groups"]').click();
+    dialog().should('contain.text', 'Groups for the new person').and('contain.text', '6 groups picked').and('contain.text', 'They are added when you create the user.');
+    cy.get('#dlg-find').type('Foxtrot');
+    firstCells('[role=dialog] table[aria-label="Groups for the new person"]', ['Foxtrot platform group']);
+    dialog().find('button[aria-label="Remove Foxtrot platform group"]').click();
+    cy.contains('[role=dialog] [role=status]', 'Removed Foxtrot platform group.');
+    dialog().should('contain.text', '5 groups picked');
+    done();
+    cy.contains('button', 'Create user').click();
+    cy.contains('Token for Nia');
+    saved();
+    groupsButton('Nia').should('have.text', '5 groups').click();
+    firstCells('[role=dialog] table[aria-label="Groups of Nia"]', names.slice(0, 5));
+    done();
+    cy.adminPage('Admin log');
+    cy.contains('td', 'Nia added to Alpha platform group (when created)');
+  });
+
+  it('takes a chip off with its X', () => {
+    pick('#new-g', names[0]);
+    pick('#new-g', names[1]);
+    chips().find(`button[aria-label="Remove ${names[0]}"]`).click();
+    chips().find(`button[aria-label="Remove ${names[0]}"]`).should('not.exist');
+    chips().find(`button[aria-label="Remove ${names[1]}"]`).should('exist');
+  });
+
+  it('asks before it creates a person as an Administrator', () => {
+    cy.get('#admin-new-name').type('Omar');
+    pick('#new-g', 'Administrators');
+    cy.contains('button', 'Create user').click();
+    cy.contains('.callout', 'Create Omar as an Administrator?').contains('button', 'Cancel').click();
+    cy.contains('Create Omar as an Administrator?').should('not.exist');
+    cy.get('input[aria-label="Select Omar"]').should('not.exist');
+    cy.contains('button', 'Create user').click();
+    cy.contains('.callout button', 'Create Administrator').click();
+    cy.contains('Token for Omar');
+    saved();
+    row('Omar').should('contain.text', '(administrator)');
+  });
+});
+
+// A person in two groups changes what the other tests read, so it runs on a server of its own.
+describe('admin: a person in several groups on the wall', () => {
+  before(() => {
+    cy.resetServer();
+    cy.unlockAdmin();
+    makeGroup('Aardvark');
+    // Alex joined Platform in the seed, so Platform is the group Alex has been in longest.
+    putInGroup('Alex', 'Aardvark');
+  });
+
+  const wall = () => {
+    cy.openConsole('#/');
     cy.get('[aria-label="Group by"]').contains('button', 'Group').click();
-    cy.contains('button.bh', 'Unassigned').should('contain.text', '11 live');
+  };
+  const leave = (group) => {
+    cy.openAdmin();
+    openGroups('Alex');
+    dialog().find(`button[aria-label="Remove Alex from ${group}"]`).click();
+    cy.contains('[role=dialog] [role=status]', `Removed ${group}. It is in the Admin log.`);
+    done();
+  };
+
+  it('counts the person once, in the group they have been in longest', () => {
+    cy.openAdmin();
+    groupsButton('Alex').should('have.text', '2 groups');
+    wall();
+    cy.contains('button.bh', 'Platform');
+    cy.contains('button.bh', 'Aardvark').should('not.exist');
+  });
+
+  it('moves the person to the group they stay in when they leave that one', () => {
+    leave('Platform');
+    wall();
+    cy.contains('button.bh', 'Aardvark');
     cy.contains('button.bh', 'Platform').should('not.exist');
+  });
+
+  it('puts a person with no group under Unassigned', () => {
+    leave('Aardvark');
+    wall();
+    cy.contains('button.bh', 'Unassigned').should('contain.text', '11 live');
+    cy.contains('button.bh', 'Aardvark').should('not.exist');
+  });
+});
+
+// Order: each test reads the Administrators the one before it left.
+describe('admin: Administrators', () => {
+  before(() => cy.resetServer());
+
+  const adminsDialog = () => {
+    cy.adminPage('Groups');
+    cy.get('table[aria-label="Groups"] button[aria-label$=" in Administrators"]').click();
+  };
+
+  it('asks before it adds a person, from the group’s people', () => {
+    cy.openAdmin();
+    adminsDialog();
+    dialog().should('contain.text', 'No one here can open Admin with their own token. The admin secret still opens it.');
+    pick('#dlg-person', 'Alex');
+    cy.contains('[role=dialog] .callout', 'Add Alex to Administrators?').contains('button', 'Cancel').click();
+    dialog().should('not.contain.text', 'Add Alex to Administrators?').and('contain.text', 'No one yet. Search above to add a person.');
+    pick('#dlg-person', 'Alex');
+    cy.contains('[role=dialog] .callout button', 'Add to Administrators').click();
+    cy.contains('[role=dialog] [role=status]', 'Added Alex. It is in the Admin log.');
+    dialog().should('contain.text', '1 person here can open Admin with their own token. The admin secret also opens it.');
+    dialog().find('button[aria-label="Remove Alex from Administrators"]').should('have.text', 'Remove…');
+    done();
+    cy.get('button[aria-label="1 person in Administrators"]').should('exist');
+  });
+
+  it('refuses to remove the last Administrator, and says why', () => {
+    cy.openAdmin();
+    openGroups('Alex');
+    dialog().find('button[aria-label="Remove Alex from Administrators"]').click();
+    cy.contains('[role=dialog] .callout', 'Remove Alex from Administrators?').should('contain.text', 'They stay in their other group, Platform.').contains('button', 'Remove from Administrators').click();
+    cy.contains('[role=dialog] [role=alert]', 'Alex is the last person in Administrators who can sign in. Add another person to it first.');
+    firstCells('[role=dialog] table[aria-label="Groups of Alex"]', ['Administrators', 'Platform']);
+    done();
+    groupsButton('Alex').should('have.text', '2 groups');
+  });
+
+  it('asks before it adds and before it removes another Administrator, from the person’s groups', () => {
+    cy.openAdmin();
+    openGroups('Ed');
+    pick('#dlg-add', 'Administrators');
+    cy.contains('[role=dialog] .callout', 'Add Ed to Administrators?').contains('button', 'Add to Administrators').click();
+    cy.contains('[role=dialog] [role=status]', 'Added Administrators. It is in the Admin log.');
+    dialog().find('button[aria-label="Remove Ed from Administrators"]').click();
+    cy.contains('[role=dialog] .callout', 'Remove Ed from Administrators?').should('contain.text', 'Their open Admin session locks. They are then in no group.').contains('button', 'Remove from Administrators').click();
+    cy.contains('[role=dialog] [role=status]', 'Removed Administrators. It is in the Admin log.');
+    done();
+    groupsButton('Ed').should('have.text', 'No group');
+  });
+
+  it('sends an Administrator who removes themselves to the sign-in, with Admin locked', () => {
+    cy.unlockAdmin();
+    putInGroup('Ed', 'Administrators');
+    cy.clearCookies();
+    cy.request({ method: 'POST', url: '/api/admin/unlock', headers: H_ADMIN, body: { name: 'Alex', token: seeded().people.Alex.token }, log: false }).its('status', { log: false }).should('eq', 200);
+    cy.visit('/#/admin');
+    openGroups('Alex');
+    dialog().find('button[aria-label="Remove Alex from Administrators"]').click();
+    cy.contains('[role=dialog] .callout', 'Remove yourself from Administrators?').should('contain.text', 'this Admin session locks as soon as you confirm').contains('button', 'Remove from Administrators').click();
+    cy.get('#admin-name').should('be.visible');
+    cy.contains('You are no longer in Administrators, so Admin is locked.');
+    cy.get('[role=dialog]').should('not.exist');
+    cy.request({ url: '/api/admin/settings', failOnStatusCode: false }).its('status').should('eq', 401);
+  });
+});
+
+describe('admin: long lists of groups', () => {
+  const teams = Array.from({ length: 25 }, (_, i) => `Team ${String(i + 1).padStart(2, '0')}`);
+  before(() => {
+    cy.resetServer();
+    cy.unlockAdmin();
+    teams.forEach((n) => makeGroup(n));
+    // With Platform that is 26 groups for Ed, and 27 groups in all.
+    [...teams, 'Platform'].forEach((n) => putInGroup('Ed', n));
+  });
+  beforeEach(() => cy.openAdmin());
+
+  it('shows eight entries of a search and says how many there are', () => {
+    openGroups('Alex');
+    cy.get('#dlg-add').click();
+    cy.get('[role=dialog] [role=option]').should('have.length', 8);
+    dialog().should('contain.text', 'Showing 8 of 27. Type more to narrow.');
+    cy.get('#dlg-add').type('no such group');
+    dialog().should('contain.text', 'No group matches “no such group”.');
+  });
+
+  it('pages a person’s groups, and goes back a page when its last row is removed', () => {
+    groupsButton('Ed').should('have.text', '26 groups').click();
+    cy.get('#admin-dlg-size').select('25');
+    cy.contains('[role=dialog] .apager', 'Showing 1 to 25 of 26');
+    cy.get('#admin-dlg-next').click();
+    cy.contains('[role=dialog] .apager', 'Showing 26 to 26 of 26');
+    firstCells('[role=dialog] table[aria-label="Groups of Ed"]', ['Team 25']);
+    dialog().find('button[aria-label="Remove Ed from Team 25"]').click();
+    cy.contains('[role=dialog] .apager', 'Showing 1 to 25 of 25');
+    done();
+    groupsButton('Ed').should('have.text', '25 groups');
+  });
+
+  it('says a person in every group is in every group', () => {
+    putInGroup('Ed', 'Team 25');
+    putInGroup('Ed', 'Administrators');
+    cy.reload();
+    cy.get(nav);
+    openGroups('Ed');
+    dialog().should('contain.text', 'They are in every group. Create another on the Groups page.');
+    cy.get('#dlg-add').should('be.disabled');
   });
 });
