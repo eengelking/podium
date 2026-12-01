@@ -193,6 +193,19 @@ conversation orders by `created_at, seq` (`sent_at, seq` for a conversation) in 
 The server's code that uses them is in `server/src/fleet/chat*.ts` ([Orchestrator messaging](13-orchestrator-messaging.md#chat-1034)),
 and `server/src/fleet/chatSeparation.test.ts` fails if the channel side names the direct side's store or the reverse, or if a Chat route is not listed with the one audience it serves.
 
+## Several groups per person (#1390)
+
+A membership is a row of `person_groups` and nowhere else ([SPEC 7.2](../../spec/07-server/07-02-database.md#several-groups-per-person-1390)).
+A figure that needs one group per person takes it from `mainGroupName` in the adapter's `mainGroup.ts`: the group the
+person has been in longest. It is a subquery that gives one name, so a query that uses it has one row per person or
+session however many groups there are. Do not join `person_groups` into a query that adds anything up.
+`contractGroups.ts` holds that with a person in two groups.
+
+`PeopleStoreApi` adds and removes one membership at a time (`addToGroup`, `removeFromGroup`). The check for the last
+Administrator, the change and its row in `group_changes` are one step, and so are a group's delete and a person's delete
+with theirs. The Admin's lists sort over the whole list in the database. A value that can be missing is made `-1` before
+it is sorted, so no adapter's place for a NULL matters.
+
 ## The PostgreSQL adapter
 
 `server/src/storage/postgres/` implements every interface in `types.ts` over the `pg` driver (#822). `openPostgresStorage` is

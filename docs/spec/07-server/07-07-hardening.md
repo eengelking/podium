@@ -96,8 +96,8 @@ on every request. Extended key usage is enforced both ways.
 certificate stops the reporter and leaves the token and the console sign-in. Revoking the token also revokes the
 certificate, so a person who is cut off cannot go on with the other credential; Revoke all is the same action
 by name, and a reissue (or a token rotation followed by one) gives the person a way back. Revoke token and Revoke
-all are refused (`400`) for the last active member of Administrators, as Delete is, and the message says to add
-or move another person first; the admin secret still signs in to Admin either way. Revoking only the certificate
+all are refused (`400`) for the last active member of Administrators, as Delete and removing them from the group
+are, and the message says to add another person to it first; the admin secret still signs in to Admin either way. Revoking only the certificate
 is not guarded, since the console sign-in does not use it. The server checks the fingerprint's revocation and
 issuer on **every request**, or destroys the open sockets when a certificate is revoked or a CA retired, because a
 keep-alive connection stays authorized after the client `ca` list is narrowed.
@@ -310,10 +310,20 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 **Administrators (#172)**
 - Migration 14 creates the group `Administrators` on every server (a group already of that name is adopted).
 - It is built in: `DELETE groups/:id` on it is a `400` that says why, and group listings carry `builtIn`.
-- The admin secret is the Admin user and is always a member, shown as a fixed member and never stored as a
-  person row, so the group may hold no people and nobody can be locked out of it.
+- The admin secret opens Admin without being a member: it is a credential and not a person, and no person row
+  stands for it, so the group may hold no people and nobody can be locked out of Admin.
+- A person is in any number of groups (#1390), and is an Administrator when one of them is Administrators and
+  their token is not revoked. The last such person cannot be taken out of the group, revoked or deleted
+  (`400`, "... Add another person to it first."), and the check and the change are one step.
 - A session an administrator opened records who opened it and ends on the next request after they leave the
   group or their token is revoked.
+- A membership added or removed is recorded with who did it ([7.2](07-02-database.md#several-groups-per-person-1390))
+  and in the admin log, one entry per person and group (`group_member_added`, `group_member_removed`): `<person> added to
+  <group>`, `<person> removed from <group>`, and `(when created)` or `(the group was deleted)` after it. Deleting a
+  person writes only `person_deleted` to the admin log; the memberships that end are in the record.
+- A revoked person's groups cannot be changed (`400`) until they have a new token.
+- A group's name, a membership and a machine's name are not a person's content, so these routes tell nobody and
+  are not in the Admin read registry.
 - The admin log records an `actor` for each entry: the person's name, or `Admin secret`. Entries from before it
   was recorded have none.
 - A person's token still reports as that person, and the owner `Admin` is unchanged.
@@ -346,13 +356,13 @@ recording) answers `404`.
 
 | Method and path | Purpose | Admin log kind |
 |---|---|---|
-| `GET /session` | Whether Admin is on and this browser is unlocked, with the server's version and build. Open to anyone. | none |
+| `GET /session` | Whether Admin is on and this browser is unlocked, whose session it is (`personId`), with the server's version and build. Open to anyone. | none |
 | `GET /notice` | The count the top bar shows an unlocked Admin of features that stopped after a harness update. `{ unlocked: false }` to anyone else. Does not count as activity, so it never holds off the idle lock. | none |
 | `POST /unlock` | Sign in with a name and a token. | `unlock`; `unlock_failed` on a wrong pair |
 | `POST /unlock/from-respond` | Sign in with no second prompt from a browser signed in to respond as an Administrator. | `unlock` |
 | `POST /lock` | End the session and hold this browser's sign-in to respond shut. | none |
-| `GET /people` | List people, paged and searchable. | none |
-| `POST /people` | Add a person. Answers the token once, and the config file once when TLS is on. | `person_created`; `certificate_issued` with TLS |
+| `GET /people` | List people, paged, searched by name, group or machine, and sorted. | none |
+| `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once when TLS is on. | `person_created`; `group_member_added` for each group; `certificate_issued` with TLS |
 | `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated` |
 | `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked` |
 | `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` when it restored one |
@@ -360,10 +370,17 @@ recording) answers `404`.
 | `POST /people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last Administrator. | `revoked_all` |
 | `GET /people/:id/certificate.pem` | The person's certificate and the CA, public halves only. | none |
 | `POST /people/delete` | Delete 1 to 500 people, all or none (`{ ids }`). Refused for the person who is signed in to Admin. | `person_deleted`, one per person |
-| `PUT /people/:id/group` | Move a person to a group, or to none (`{ groupId }`). | `group_assigned` |
-| `GET /groups` | List groups, paged. | none |
+| `GET /people/pick` | People to add to one group, found by name. | none |
+| `GET /people/:id/groups` | A person's groups, paged, searched and sorted. | none |
+| `PUT /people/:id/groups/:groupId` | Add a person to a group. | `group_member_added` |
+| `DELETE /people/:id/groups/:groupId` | Remove a person from a group. Refused for the last Administrator. | `group_member_removed` |
+| `GET /people/:id/machines` | The machines a person has reported from, with when each was last seen. | none |
+| `GET /groups` | List groups, paged and sorted, with their member counts. | none |
+| `GET /groups/pick` | Groups to pick, found by name. | none |
+| `GET /groups/:id` | One group's counts, for the delete question. | none |
+| `GET /groups/:id/members` | A group's members, paged, searched and sorted. | none |
 | `POST /groups` | Create a group. | `group_created` |
-| `DELETE /groups/:id` | Delete a group. A built-in group is refused. | `group_deleted` |
+| `DELETE /groups/:id` | Delete a group. A built-in group is refused. | `group_deleted`; `group_member_removed` for each member |
 | `GET /about` | What the server and its reporters are running. Read-only, with no token, address or machine name. | none |
 | `GET /reporters` | List reporters, paged, filtered and sorted. | none |
 | `POST /reporters/remove` | Take reporters off the list by `keys`, by `state` or by a `match` filter. | `reporter_removed` |
