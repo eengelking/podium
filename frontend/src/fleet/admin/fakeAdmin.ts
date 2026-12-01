@@ -491,6 +491,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     readRefusal: null as { status: number; error: string } | null,
     pingRefusal: null as { status: number; error: string } | null,
     pingOffline: false,
+    /** While true, a read's answer waits in `held` too: a read still out. */
+    holdRead: false,
     /** While true, a read of a reporter's messaging waits in `held` until a test calls it: a read slower than the interval. */
     holdPeers: false,
     held: [] as (() => void)[],
@@ -660,7 +662,9 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       if (refusal) return json(refusal.status, { ok: false, error: refusal.error });
       const r = state.peers?.requests.find((x) => x.id === decodeURIComponent(rm[2]!));
       if (!r) return json(404, { ok: false, error: "no such request" });
-      return json(200, ping ? { ok: true } : { ok: true, own: state.peers!.own ?? false, requestId: r.id, kind: r.kind === "message" ? "message" : "access", text: wordsOf(r) });
+      const answer = () => json(200, ping ? { ok: true } : { ok: true, own: state.peers!.own ?? false, requestId: r.id, kind: r.kind === "message" ? "message" : "access", text: wordsOf(r) });
+      if (!ping && state.holdRead) return new Promise<void>((go) => state.held.push(go)).then(answer);
+      return answer();
     }
     const pm = /^\/reporters\/([^/]+)\/peers(\/propose|\/pause)?$/.exec(path);
     if (pm) {

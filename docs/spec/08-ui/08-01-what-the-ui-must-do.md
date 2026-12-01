@@ -1143,6 +1143,8 @@ like the rest of Admin.
   takes messaging off the page and says so in a plain note; one answered "no longer waiting" says the request was answered or removed; one refused as too late
   (409), or 30 seconds with no ping the server took, says "The read ended because Podium did not hear from this page for more than 30 seconds, so the words were
   cleared. It stays recorded, and <person> still gets the line saying you read it."
+- While a read is out (asked for and not yet answered) every **Read message…**, **Read reason…**, **Show message** and **Show reason** button is disabled
+  (`aria-disabled`, so the one pressed keeps the focus): no second read can be confirmed and then dropped.
 - A request that had gone, or messaging switched off, when the Admin confirmed says nothing was read and the person was not told. Another refusal shows the
   server's reason as an error.
 - **The Admin's own reporter** (by person id, never by name) has **Requests waiting for you** with **Show message** / **Hide message**: no dialog, notice, ping

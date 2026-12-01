@@ -176,6 +176,27 @@ describe("the Admin's list of requests (#1389)", () => {
     expect(section()).toHaveTextContent(`Its reason, in its own words, ${REASON.length} characters.`);
   });
 
+  it("holds every Read button while a read is out, so a second one cannot be confirmed and dropped", async () => {
+    const s = server();
+    await openReporter();
+    s.holdRead = true;
+    fireEvent.click(readButton("message"));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Read and tell Dana" }));
+    await tick(0);
+    for (const noun of ["message", "reason"] as const) expect(readButton(noun)).toHaveAttribute("aria-disabled", "true");
+    // The button that was pressed keeps the focus, which a `disabled` one would lose.
+    expect(readButton("message")).toHaveFocus();
+    fireEvent.click(readButton("reason"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    s.holdRead = false;
+    await act(async () => s.held.splice(0).forEach((go) => go()));
+    await screen.findByTestId("admin-request-banner");
+    expect(posts(s, "read")).toHaveLength(1);
+    expect(readButton("reason")).not.toHaveAttribute("aria-disabled");
+    await readIt("reason");
+    await waitFor(() => expect(section()).toHaveTextContent(REASON));
+  });
+
   it("keeps the request being read in view when newer ones push it off the page, and ends the read on a page change", async () => {
     const many = Array.from({ length: 50 }, (_, i) => message(`m${i}`, WORDS, `worker-${i}`));
     const s = server(many);

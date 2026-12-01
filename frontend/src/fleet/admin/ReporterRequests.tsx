@@ -126,6 +126,8 @@ export function ReporterRequests(props: RequestsProps) {
   // Counts the reads asked for and ended, so an answer that comes after the Admin has moved on is not drawn.
   const turn = useRef(0);
   const pending = useRef(false);
+  // The same, for drawing: while a read is out every button that starts one is disabled, so no confirmed read is dropped.
+  const [busy, setBusy] = useState(false);
   // The callbacks as they are now, for the timers and the answers that come later.
   const latest = useRef(props);
   latest.current = props;
@@ -153,6 +155,7 @@ export function ReporterRequests(props: RequestsProps) {
     // Every call is a read of its own that the person is told of, so a second press does not make a second one.
     if (pending.current) return;
     pending.current = true;
+    setBusy(true);
     close();
     const at = turn.current;
     try {
@@ -172,6 +175,7 @@ export function ReporterRequests(props: RequestsProps) {
       } else setErr(`Could not read it: ${why}.${status === null ? " Try again." : " Nothing was read."}`);
     } finally {
       pending.current = false;
+      setBusy(false);
     }
   };
 
@@ -224,6 +228,7 @@ export function ReporterRequests(props: RequestsProps) {
   }, [reading, onWords]);
 
   const ask = (row: AdminRequestRow) => {
+    if (pending.current) return;
     setToast(false);
     setNote("");
     setErr("");
@@ -265,14 +270,14 @@ export function ReporterRequests(props: RequestsProps) {
     if (r.hasWords && own) {
       const label = `${shown ? "Hide" : "Show"} ${nounOf(r)}`;
       button = (
-        <button type="button" className="btn sm" id={`ar-ask-${r.id}`} aria-expanded={!!shown} aria-label={`${label} ${about}`} onClick={() => (shown ? close() : ask(r))}>
+        <button type="button" className="btn sm" id={`ar-ask-${r.id}`} aria-expanded={!!shown} aria-disabled={busy || undefined} aria-label={`${label} ${about}`} onClick={() => (shown ? close() : ask(r))}>
           {label}
         </button>
       );
     } else if (r.hasWords && !shown) {
       const label = `Read ${nounOf(r)}…`;
       button = (
-        <button type="button" className="btn sm" id={`ar-ask-${r.id}`} aria-haspopup="dialog" aria-label={`${label} ${about}`} onClick={() => ask(r)}>
+        <button type="button" className="btn sm" id={`ar-ask-${r.id}`} aria-haspopup="dialog" aria-disabled={busy || undefined} aria-label={`${label} ${about}`} onClick={() => ask(r)}>
           {label}
         </button>
       );
