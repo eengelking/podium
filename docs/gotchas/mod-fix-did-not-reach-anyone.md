@@ -1,6 +1,6 @@
 ---
 title: "A mod fix did not reach anyone"
-description: "Installed copies update only when the plugin.json version changes and a release publishes the built plugin; the bump happens in the release-prep PR."
+description: "Installed copies update only when the plugin.json version changes and a release publishes the built plugin; the number is set when a release cycle starts."
 group: "Project internals"
 area: "Developing"
 date: "2026-10-11"
@@ -17,7 +17,7 @@ reaches no installed copy either way: the marketplace serves the built plugin fr
 release. The release-prep PR rebuilds `dist/` and `npm run plugin:dist:check` fails the PR into `main` if it is stale (DECISIONS 60). A change to the shared code in `plugin/core/` counts as a mod change, because
 it ships inside the built plugin.
 
-**Do:** The version is bumped in the release-prep PR, not in feature PRs. See the `podium-release` skill (`.claude/skills/podium-release/`) for the
+**Do:** The version is set when a release cycle starts, not in feature PRs (DECISIONS 84). See the `podium-release` skill (`.claude/skills/podium-release/`) for the
 files that change together, including `VERSION` in `plugin/claudecode/hooks/register.ts` (the number the mod reports;
 a test checks the two match). CI (`mod-version-check`) checks the release PR into `main`.
 If the release has merged and the fix still did not arrive, check that `dist/claudecode/.claude-plugin/plugin.json` on `main` carries the

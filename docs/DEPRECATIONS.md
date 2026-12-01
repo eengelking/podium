@@ -38,7 +38,7 @@ always fails when a row's Announced or Removed is not `MAJOR.MINOR`, or when Rem
 minor releases later. Keep each row to the four columns and write both versions as `1.5`, not `v1.5`.
 
 A removal is overdue once the version has reached its Removed release: remove the feature, then move its row to "Removed". The
-version carries the next release's number from the start of its cycle ([DECISIONS 84](decisions/README.md)), so on `development`, on
+version carries the next release's number from the start of its cycle ([DECISIONS 84](decisions/84-a-version-is-set-when-its-release-cycle-starts.md)), so on `development`, on
 a feature branch and in a local `npm test` an overdue removal passes with a warning that names it. It fails when a release is
 checked, with `--release`: on a pull request into `main`, on a push to `main`, and in release-prep.
 

@@ -153,10 +153,10 @@ holds only the code patterns.
 | Pattern | Rule and why | Example | Held by |
 |---|---|---|---|
 | One version for the whole product | Podium and `podium-reporter` share one `MAJOR.MINOR.PATCH`. | `package.json` | `scripts/versions.test.ts` |
-| A feature PR never bumps a version or touches `dist/` | Only `release-prep/<version>` and a hotfix do. A feature PR adds a changelog fragment and never edits `CHANGELOG.md`. See [the gotcha](gotchas/mod-fix-did-not-reach-anyone.md). | `changelog.d/` | `mod-version-check` on PRs into `main` |
+| A feature PR never bumps a version or touches `dist/` | A version changes in the change that starts a release cycle, in a hotfix, and in `release-prep/<version>` for a patch or major ([decision 84](decisions/84-a-version-is-set-when-its-release-cycle-starts.md)). Only `release-prep/<version>` and a hotfix touch `dist/`. A feature PR adds a changelog fragment and never edits `CHANGELOG.md`. See [the gotcha](gotchas/mod-fix-did-not-reach-anyone.md). | `changelog.d/` | `mod-version-check` on PRs into `main` |
 | `dist/` equals a clean build | Tracked on `main` and rebuilt by `npm run plugin:build:release`. See [decision 60](decisions/60-the-built-plugins-are-tracked-in-dist-on-main-and-checked-on-every-pr.md). | `dist/` | `npm run plugin:dist:check` |
 | An archive equals its tracked folder | Compared at the tag. | `scripts/plugin-dist-compare.mjs` | `scripts/plugin-dist-compare.test.ts` |
-| PRs go branch, then `development`, then `main` | A PR into `development` is squash-merged; the release PR is a merge commit and carries no `Closes #N`. | `.github/workflows/pr-target-check.yml` | `pr-target-check.yml` |
+| PRs go branch, then `development`, then `main` | A PR into `development` is squash-merged; the release PR is a merge commit and carries no `Closes #N`. A hotfix goes from `main` and is merged back into `development` with a merge commit ([decision 84](decisions/84-a-version-is-set-when-its-release-cycle-starts.md)). | `.github/workflows/pr-target-check.yml` | `pr-target-check.yml` |
 | No session link leaves the machine | Not in a PR, issue, commit, code, doc or log. | `.claude/PROJECT.md` | the PR trace check |
 
 ## Findings, not patterns

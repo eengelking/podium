@@ -160,8 +160,8 @@ tab, with Run workflow). It checks out `development`, runs `npm test` on a GitHu
 service container, so every adapter's tests run (#1178), and `npm run build`, and only if both pass creates the tag
 `nightly-YYYY-MM-DD` and a GitHub **prerelease** with a source tarball of that commit. Then it deletes every earlier `nightly-*`
 release and tag, so one nightly exists at a time. A day with no new commit on `development`, or a red `development`, publishes
-and deletes nothing. Its two reporter archives carry the dev stamp, so a nightly reporter reports the commit it was built from
-and the brain counts it as the release it precedes (DECISIONS 84). A nightly is unreleased and may be broken. It is never marked latest, so `releases/latest` and the in-app
+and deletes nothing. Its two reporter archives carry the dev stamp, so a nightly reporter names the commit it was built from
+and is not mistaken for the release of the same number (DECISIONS 84). A nightly is unreleased and may be broken. It is never marked latest, so `releases/latest` and the in-app
 update notice still point at the newest `vX.Y.Z` release.
 
 To try it, download the tarball from the [Releases page](https://github.com/eengelking/podium/releases) (the one marked
@@ -359,21 +359,25 @@ reporter (#855, DECISIONS 56). They are installed from a built folder, not from 
 
 Do not bump the version in a feature or fix PR, including one that changes the mod (anything under
 `plugin/claudecode/` or `plugin/core/` other than its tests). Add a changelog fragment and leave the
-version files alone. The maintainer decides when `development` is ready to release. A release-prep PR into
-`development` then sets one number in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three
-`package.json` files, `plugin/opencode/package.json` and `plugin/opencode/version.ts`, and the lockfile (`npm install --package-lock-only`), assembles the changelog fragments and renames `[Unreleased]`; a test checks
-that they all match. Installed copies of the mod only update when that number changes. A `development` to `main`
-PR carries the release, and CI (the "Mod version bump check" workflow in `.github/workflows/mod-version-check.yml`)
-fails it if the mod changed and the number did not. The maintainer tags the release after it merges. `.claude/PROJECT.md`,
-"Releases", says how the bump level is chosen, and the `/podium-release` skill (`.claude/skills/podium-release/`) has the full list of files.
+version files alone.
 
-If the bump is a new minor version, also move `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and `podium-reporter-opencode`, in `server/src/fleet/compat.ts`) to
-that version, because the two reporters share the product's version. Otherwise the server tells every up-to-date mod it is newer than the server supports. Raise
-`min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+The version is set when a release cycle starts (DECISIONS 84). After a release merges to `main`, the first change of the next
+milestone sets the next minor in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness
+that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three `package.json` files, `plugin/opencode/package.json`
+and `plugin/opencode/version.ts`, the lockfile (`npm install --package-lock-only`) and the atlas; a test checks that they match.
+So a development or nightly build carries the number of the release it precedes, and committed versions are always `X.Y.Z`.
 
-The brain's version window counts releases in `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`, SPEC 13.7, DECISIONS 84). The
-list may run one line ahead of the version on `development`. A release ends it at its own line, which `npm run release:lines:check`
-checks in CI on a PR into `main`. The `/podium-pre-release` and `/podium-release` skills say who adds and removes a line.
+The same change moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
+`podium-reporter-opencode`, in `server/src/fleet/compat.ts`), or the server tells every up-to-date mod it is newer than the server
+supports, and appends the line to `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in
+(SPEC 13.7). Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+
+The maintainer decides when `development` is ready to release. A release-prep PR into `development` assembles the changelog
+fragments, renames `[Unreleased]` and rebuilds `dist/`. It changes the version only when the release turns out to be a patch or a
+major. Installed copies of the mod only update when the number on `main` changes. A `development` to `main` PR carries the
+release, and CI (the "Mod version bump check" workflow in `.github/workflows/mod-version-check.yml`) fails it if the mod changed
+and the number is the one `main` has. The maintainer tags the release after it merges. `.claude/PROJECT.md`, "Releases", says how
+the bump level is chosen, and the `/podium-release` skill (`.claude/skills/podium-release/`) has the full list of files.
 
 ### The report format
 
@@ -421,8 +425,9 @@ many commits your branch has. The PR template has a checklist. Put `Closes #N` i
 resolves; the maintainer closes the issue when the PR merges, because GitHub only closes issues for a PR into `main`.
 
 Two kinds of PR go to `main`, and the maintainer opens both: a release (`development` into `main`, merged with a
-regular merge commit and never squashed) and a hotfix (branched from `main`, then cherry-picked back into
-`development`). If you think a fix cannot wait for the next release, say so on the issue instead of opening it
+regular merge commit and never squashed) and a hotfix. A hotfix is always branched from `main`. Afterward `main` is merged
+back into `development` by a PR that is also merged with a merge commit, never squashed (nothing is cherry-picked); a version
+that conflicts keeps `development`'s. If you think a fix cannot wait for the next release, say so on the issue instead of opening it
 against `main`.
 
 Only the maintainer merges PRs into `development` or `main`, however small the change looks. Open the PR and wait for

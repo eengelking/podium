@@ -6,7 +6,8 @@
 Squash-merge into `development`. The `development` to `main` release PR follows, and the tag waits for the maintainer's approval. This PR closes `#<prep issue>`.
 
 ### What changes
-- <each versioned file that moved, `compat.ts` `max` when a minor or major, the atlas rail, footer, date and line counts>
+- <the version: "unchanged, <X.Y.0> since the cycle started", or each versioned file that moved for a patch or major>
+- <the atlas date and line counts>
 - `CHANGELOG.md`: `[Unreleased]` is now `[<X.Y.0>] - <date>`, with a fresh empty `[Unreleased]` above it and the links updated. `changelog.d/` holds only its README.
 - `dist/claudecode/` and `dist/opencode/` rebuilt with `npm run plugin:build:release`.
 - <`docs/standards/` regenerated with `podium-standards-update`, or "no standards fragments">
@@ -16,9 +17,9 @@ Squash-merge into `development`. The `development` to `main` release PR follows,
 | # | Step | Result | Counts or reason |
 |---|---|---|---|
 | 1 | Start: every other milestone issue closed, branched from `origin/development` | | |
-| 2 | Deprecations (`node scripts/check-deprecations.mjs`) | | |
+| 2 | Deprecations (`node scripts/check-deprecations.mjs --release`) | | |
 | 3 | Changelog assembled, `[Unreleased]` renamed and dated | | |
-| 4 | Versions, lockfile, old-version grep; `npm run release:lines:check` | | |
+| 4 | Version confirmed (set when the cycle started), or changed for a patch or major with the lockfile and old-version grep | | |
 | 5 | `podium-standards-check`; `podium-standards-update` if needed; `npm run standards:parity` | | |
 | 6 | `podium-patterns-check` | | |
 | 7 | `podium-atlas-update`; `node scripts/atlas-functions.mjs --check` | | |
@@ -36,7 +37,7 @@ Squash-merge into `development`. The `development` to `main` release PR follows,
 | Check | Expected | Output |
 |---|---|---|
 | `ls changelog.d` | `README.md` only | |
-| `grep -rn "<old version>" --exclude-dir=node_modules --exclude-dir=.git .` | only the known sample-data hits | |
+| `grep -rn "<previous release>" --exclude-dir=node_modules --exclude-dir=.git .` | only the known sample-data hits | |
 | `npm run plugin:dist:check` | passes | |
 | `npm test -w server -- versions` (`scripts/versions.test.ts`, every versioned file agrees) | passes | |
 | `git log origin/development..HEAD --oneline` and `git log HEAD..origin/development --oneline` | the prep commits only; nothing on `development` that this branch lacks | |

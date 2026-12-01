@@ -22,7 +22,7 @@
 // --dev-stamp (npm run plugin:build, never CI) also writes .claude-plugin/dev-build.json: the commit, tag and dirtiness of the checkout
 // the build came from, so a reporter run from the built folder still shows `dev: <hash>` (#400). Without it nothing is stamped.
 // A stamped build goes to dist-dev/ (git-ignored), never to dist/: dist/ is tracked and holds only the release build (#983).
-// The nightly alone zips a stamped build, so its reporter sends the commit's hash (#1394, DECISIONS 84).
+// The nightly alone zips a stamped build, so its reporter says which commit it is (#1394, DECISIONS 84).
 //
 // A build that names no harness is a full build, and it empties the output folder first, so nothing from an earlier build can stay in
 // the tracked dist/. A build that names a harness replaces only that harness's folder. `node scripts/plugin-dist-check.mjs` rebuilds

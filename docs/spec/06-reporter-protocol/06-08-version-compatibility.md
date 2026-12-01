@@ -65,10 +65,10 @@ exception is the brain's tools, sync and memory mode, whose routes are not built
 - **Builds (#400).** A release is a clean checkout of exactly a `vMAJOR.MINOR.PATCH` tag. Every other build is a
   dev build, whatever branch it came from, and is named by the 8-character commit hash, with `-dirty` after it
   when the tree had local edits. A release has no build: the field is `null` and only the version shows. The
-  server's build comes from `PODIUM_BUILD`, which `podiumctl build` passes into the image, or from
-  `server/build.json`, which a standalone `podiumctl build` writes; with neither (a build made without git) it is
-  `null`. The mod finds its own when it runs from a checkout of this repository, or from a folder that carries the stamp of a
-  stamped build (`npm run plugin:build`, and a nightly's reporter archives, [DECISIONS 84](../../decisions/84-a-development-build-is-told-by-its-hash-and-counts-as-the-next-listed-release.md)):
+  server's build comes from `server/build.json`. A standalone `podiumctl build` writes it. An image build cannot run
+  git, so `podiumctl build` passes the commit as a build argument and the image writes the same file; the running container
+  has no variable for it. With no commit (a release, or a build made without git) it is `null`. The mod finds its own when it runs from a checkout of this repository, or from a folder that carries the stamp of a
+  stamped build (`npm run plugin:build`, and a nightly's reporter archives, [DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)):
   any other installed copy is a release. It sends `reporter.build` only for
   a dev build; the server keeps only a value that is a commit hash and stores it on the session as
   `reporter_build`. The server's reply to a report carries `serverBuild` (null for a release). An older mod sends
@@ -110,7 +110,8 @@ and the `sessionRecording` option ([5.9](../05-mod-api/05-09-mod-configuration-u
 - An older mod sends no `session.sessionRecording`, so the server reads its owner as not allowing it and never
   lists a loop to record. The console says "an older podium-reporter" in the picker's note.
 - An older server sends no `recording`, which a newer mod reads as `off`, so it captures nothing.
-- Which release carries it is decided in its `release-prep/<version>` PR, which then moves `plugin.json`, `VERSION`
+- Which release carries it is the one of the cycle it merges in. A version is set when the cycle starts
+  ([DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)), which moves `plugin.json`, `VERSION`
   and, on a new minor, `max` in each reporter's entry of `REPORTER_SUPPORT` (`podium-reporter-claudecode`, `podium-reporter-opencode`). A feature PR for #353 changes none of them.
 
 ## The release check (#499, `mockup/podium-update-notice.html`, `mockup/podium-update-check-admin.html`)
@@ -127,7 +128,8 @@ reporter, and the reporter's own check above still covers the mod.
   ignored as well. Nothing about the install, the sessions or the people is sent.
 - **The comparison.** The tag's `MAJOR.MINOR.PATCH` against the server's own version (`StateBody.server.version`), all
   three numbers. A version that is not `MAJOR.MINOR.PATCH` (a dev build's `unknown`, the simulator's `0.1.0-sim`)
-  never shows a notice. The release link is built from the tag (`https://github.com/eengelking/podium/releases/tag/vX.Y.Z`); the
+  never shows a notice. A development or nightly build carries the number of the release it precedes, so it shows no notice for
+  that release. The release link is built from the tag (`https://github.com/eengelking/podium/releases/tag/vX.Y.Z`); the
   `html_url` in the reply is not used.
 - **Who sees it.** Every viewer of the wall, in the notice stack ([8.1](../08-ui/08-01-what-the-ui-must-do.md#wall-notices-114-mockuppodium-wall-noticeshtml)).
 - **Dismissing it** hides the release it names, for everyone, until a newer release than that one is published. The
@@ -188,8 +190,8 @@ with a valid certificate. The console is on the HTTP port.
 ## Compatibility and the certificate reporter (#577)
 
 The reporter that reads a config file and starts the helper is a new minor version of the mod, so it ships with
-a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0` in the
-same release-prep PR. A mod without it keeps working against a server with TLS on while the Admin allows
+a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0`
+when its version is set. A mod without it keeps working against a server with TLS on while the Admin allows
 reporters over HTTP, and a mod with it keeps working against a server with TLS off by using no config file.
 The renewal response carries no new `reporterSupport` field.
 

@@ -12,7 +12,7 @@ order: 60
 
 *Supersedes 58 (#927): the built plugins are no longer published to a `plugin-dist` branch. Amends 12 and 56 in the places named below.*
 
-*Amended by [84](84-a-development-build-is-told-by-its-hash-and-counts-as-the-next-listed-release.md) (#1394): the nightly alone zips a dev-stamped build. The tracked `dist/` still never holds a stamp.*
+*Amended by [84](84-a-version-is-set-when-its-release-cycle-starts.md) (#1394): the nightly alone zips a dev-stamped build (the tracked `dist/` still never holds a stamp), and the version is set when a release cycle starts rather than in release-prep, so `dist/` may carry a lower number than `development`.*
 
 **Context.** A marketplace plugin is copied from git, so the built `dist/<harness>/` has to exist in git. Entry 58 put it on a
 separate branch that a workflow wrote after every merge to `main`. That kept build output out of the source branches, but it needed

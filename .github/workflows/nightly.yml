@@ -5,8 +5,8 @@ name: Nightly
 # A `schedule:` trigger only runs from the workflow file on the default branch, so this file takes effect when it reaches `main`;
 # it checks out `development` by name. The reporter's zip is built by the same scripts as a release's. A nightly never changes the tracked
 # dist/ (#983): that holds a release's build and moves only with a merge to `main`. Unlike a release's, a nightly's zips carry the dev
-# stamp, so the reporter sends the commit's hash and the brain counts it as the release it precedes (#1394, DECISIONS 84): the one
-# exception to #983's rule that a stamped build is never zipped, asked for here and nowhere else. Run it by hand from the Actions tab with `workflow_dispatch`.
+# stamp, so a nightly reporter names the commit it was built from and can be told from the release of the same number (#1394,
+# DECISIONS 84): the one exception to #983's rule that a stamped build is never zipped, asked for here and nowhere else. Run it by hand from the Actions tab with `workflow_dispatch`.
 
 on:
   schedule:

@@ -4,7 +4,7 @@
 // `node scripts/plugin-build.mjs`. It writes the zip itself with node:zlib, so a runner needs no zip tool, and the same tree
 // gives the same bytes. It zips exactly the files the build wrote (the build already left out tests and .DS_Store).
 // A folder with a dev stamp is refused (#983), so a release's archive cannot be a developer's build. The one exception is the nightly,
-// which asks for it with --dev-stamped so its reporter sends the commit hash the brain's version window reads (#1394, DECISIONS 84).
+// which asks for it with --dev-stamped so its reporter names its commit and is not mistaken for a release (#1394, DECISIONS 84).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

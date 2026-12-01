@@ -93,7 +93,7 @@ esac
     expect(notes).toContain("Commits since `nightly-2000-01-01`:");
     expect(notes.split("\n").filter((l) => l.startsWith("- ")).length).toBe(50);
     expect(readFileSync(join(dir, "created"), "utf8")).toContain(`--target\n${sha}\n`);
-    // Both reporters' zips are of a dev-stamped build, so a nightly reporter sends the hash of its commit (DECISIONS 84), and the
+    // Both reporters' zips are of a dev-stamped build, so a nightly reporter names its commit (DECISIONS 84), and the
     // build runs before the step writes a file, so the stamp does not call the commit dirty.
     const calls = readFileSync(join(dir, "node-calls"), "utf8").trim().split("\n");
     expect(calls[0]).toBe("scripts/plugin-build.mjs --dev-stamp");
