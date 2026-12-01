@@ -34,7 +34,7 @@ The generic gate, made concrete. On the tip of `development`:
 `RELEASE_LINES` in `server/src/fleet/releaseLines.ts` is the order the brain's version window counts in (DECISIONS 84). Its last entry is the server's own line. On `development` it may be the one next, unreleased line, which `/podium-pre-release` adds. What reaches `main` ends at the version's own line: `npm run release:lines:check` fails the PR into `main` otherwise.
 
 - **Cutting a minor or major:** the list already ends at the line being cut. Confirm it, and add it if it was never added. Remove any line past it.
-- **Cutting a patch from `development`:** remove the next line in the release-prep PR, and add it again in the first PR into `development` after the release PR merges.
+- **Cutting a patch from `development`:** remove the next line in the release-prep PR, and add it again in the first PR into `development` after the release PR merges. Until 1.8.0 is out the list keeps 1.8, the floor, so no 1.7 patch is cut from `development`.
 - **A hotfix from `main`:** the list there ends at the released line already. Change nothing.
 - **After a minor or major release:** if the next milestone already exists, add its line in the first PR into `development` after the release PR merges. Until then a development build counts as the release just cut.
 
