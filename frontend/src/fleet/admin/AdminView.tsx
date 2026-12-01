@@ -194,7 +194,10 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     setStatus("locked");
   }, []);
   // An Admin who takes themselves out of Administrators goes straight to the sign-in: their session is over (#1390).
-  const onRemovedSelf = useCallback(() => lockedOut("You are no longer in Administrators, so Admin is locked."), [lockedOut]);
+  const onRemovedSelf = useCallback(() => {
+    shut.current = true;
+    lockedOut("You are no longer in Administrators, so Admin is locked.");
+  }, [lockedOut]);
   // The idle lock: an Administrator still signed in to respond is let back in; anyone else gets the sign-in.
   const onLocked = useCallback(() => {
     if (shut.current) return;
