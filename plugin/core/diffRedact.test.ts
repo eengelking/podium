@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing'
-import { redactDiff, redactText, withheldPath } from './diffRedact.ts'
+import { SECRET_PATTERN_NAMES, redactDiff, redactText, secretPatternNames, withheldPath } from './diffRedact.ts'
 
 const one = (line: string) => redactDiff(line)
 
@@ -48,6 +48,7 @@ describe('redactDiff: shapes that are secrets', () => {
       expect(r.text.includes('[redacted]')).toBe(true)
       expect(r.redactions >= 1).toBe(true)
       expect(r.text[0]).toBe(line[0])
+      expect(secretPatternNames(line.slice(1)).length).toBeGreaterThan(0)
     })
   }
 
@@ -126,6 +127,7 @@ describe('redactDiff: lines that must not change', () => {
       const r = one(line)
       expect(r.text).toBe(line)
       expect(r.redactions).toBe(0)
+      expect(secretPatternNames(line.slice(1))).toEqual([])
     })
   }
 })
@@ -245,6 +247,7 @@ describe('redactText: secrets in the commands people run (#895)', () => {
       const r = redactText(command)
       expect(r.text.includes(secret)).toBe(false)
       expect(r.redactions).toBeGreaterThan(0)
+      expect(secretPatternNames(command).length).toBeGreaterThan(0)
     })
   }
 })
@@ -270,6 +273,249 @@ describe('redactText: commands that must not change (#895)', () => {
     'ls -la /work/podium/plugin/claudecode/hooks',
     'https://example.com:8080/path?x=1',
   ]
-  for (const command of same) test(command, () => expect(redactText(command).text).toBe(command))
+  for (const command of same)
+    test(command, () => {
+      expect(redactText(command).text).toBe(command)
+      expect(secretPatternNames(command)).toEqual([])
+    })
 })
 
+
+// secretPatternNames (#1393): the check that refuses a write. The values are built from pieces so that no scanner reads them as live.
+const FILL = 'abcdefghijklmnopqrstuvwxyz0123456789'
+const RANDOM = 'q7Zk2LmX9pRt4VbN' + '8cYd1HsW5eAg3JfU'
+const PW = 'hunter' + '22'
+const keyLine = (edge: 'BEGIN' | 'END') => '-----' + edge + ' RSA PRIVATE' + ' KEY-----'
+
+/** One case for each pattern: its name, a text only it matches, and the part of that text that is the secret. */
+const NAMED: [name: string, text: string, secret: string][] = [
+  ['private key block', keyLine('BEGIN') + 'MIIEabc' + keyLine('END'), 'MIIEabc'],
+  ['password in a URL', 'postgres://app:' + PW + '@db.internal/app', PW],
+  ['token in a URL', 'https://' + PW + 'abc@github.com/a/b', PW],
+  ['authorization or cookie header', 'Cookie: session=' + PW, PW],
+  ['Anthropic API key', 'sk-' + 'ant-' + FILL, FILL],
+  ['OpenAI-style API key', 'sk-' + 'proj-' + FILL, FILL],
+  ['GitHub token', 'gh' + 'p_' + FILL, FILL],
+  ['GitHub fine-grained token', 'github' + '_pat_' + FILL, FILL],
+  ['GitLab token', 'gl' + 'pat-' + FILL, FILL],
+  ['AWS access key ID', 'AK' + 'IAIOSFODNN7EXAMPLE', 'IOSFODNN7'],
+  ['Google API key', 'AI' + 'za' + FILL, FILL],
+  ['Slack token', 'xo' + 'xb-' + FILL, FILL],
+  ['Stripe secret key', 'sk' + '_live_' + FILL, FILL],
+  ['Stripe live publishable key', 'pk' + '_live_' + FILL, FILL],
+  ['webhook signing secret', 'wh' + 'sec_' + FILL, FILL],
+  ['npm token', 'np' + 'm_' + FILL, FILL],
+  ['SendGrid API key', 'S' + 'G.' + FILL + '.' + FILL, FILL],
+  ['Twilio API key', 'S' + 'K' + '0123456789abcdef'.repeat(2), '0123456789abcdef'],
+  ['JSON Web Token', 'ey' + 'Jhbmljb2Rl.ey' + 'Jhbmljb2Rl.c2lnbmF0', 'c2lnbmF0'],
+  ['Bearer token', 'send Bearer ' + FILL, FILL],
+  ['Basic authentication credential', 'send Basic ' + 'dXNlcjpwYXNz' + 'd29yZA==', 'dXNlcjpw'],
+  ['Azure storage account key', 'AccountKey=' + FILL, FILL],
+  ['Azure shared access key', 'SharedAccessKey=' + PW, PW],
+  ['password or token command-line option', 'gpg --passphrase ' + PW, PW],
+  ['MySQL -p password', 'mysql -uroot -p' + PW, PW],
+  ['sshpass password', 'sshpass -p ' + PW + ' ssh host', PW],
+  ['short password option of a login command', 'docker login -u me -p ' + PW, PW],
+  ['user:password command argument', 'curl -u admin:' + PW + ' x', PW],
+  ['OpenSSL pass: value', 'openssl enc -pass pass:' + PW, PW],
+  ['cookie command argument', 'curl -b sid=' + PW + ' x', PW],
+  ['smbclient user%password', 'smbclient -U user%' + PW, PW],
+  ['htpasswd password', 'htpasswd -b file user ' + PW, PW],
+  ['npm auth setting', '_auth=' + PW, PW],
+  ['secret set by a config command', 'aws configure set aws_secret_access_key ' + PW, PW],
+  ['value of a name that means a secret', 'DB_PASSWORD=' + PW, PW],
+  ['long random-looking value', 'the seed is ' + RANDOM, RANDOM],
+]
+
+describe('secretPatternNames: one name per pattern (#1393)', () => {
+  test('every pattern has a case here, so a new one cannot be added without one', () => {
+    expect(NAMED.map(([name]) => name)).toEqual([...SECRET_PATTERN_NAMES])
+    expect(new Set(SECRET_PATTERN_NAMES).size).toBe(SECRET_PATTERN_NAMES.length)
+  })
+
+  for (const [name, text, secret] of NAMED) {
+    test(name, () => {
+      const found = secretPatternNames('Notes.\n' + text + '\nMore notes.')
+      expect(found).toEqual([name])
+      expect(found.join(' ').includes(secret)).toBe(false)
+    })
+  }
+
+  test('names each pattern once, in the order of the list, however often it matched', () => {
+    const token = 'gh' + 'p_' + FILL
+    const text = ['DB_PASSWORD=' + PW, token, token].join('\n')
+    expect(secretPatternNames(text)).toEqual(['GitHub token', 'value of a name that means a secret'])
+  })
+
+  test('returns only names from the list, never text it was given', () => {
+    const text = NAMED.map(([, t]) => t).join('\n')
+    for (const name of secretPatternNames(text)) expect(SECRET_PATTERN_NAMES.includes(name)).toBe(true)
+  })
+})
+
+describe('secretPatternNames: labels, headers and values it names (#1393)', () => {
+  const named = 'value of a name that means a secret'
+  const header = 'authorization or cookie header'
+  const long = 'long random-looking value'
+
+  const found: [string, string, string][] = [
+    ['a random value after the word integrity', 'Data integrity matters. Seed: ' + RANDOM, long],
+    ['a random value written as integrity=', 'integrity=' + RANDOM, long],
+    ['a cookie with a price later on the line', 'Cookie: session=' + PW + ' and it costs $5', header],
+    ['an authorization header with a template later on the line', 'Authorization: Token ' + PW + ' then {{ name }}', header],
+    ['two cookies, the first a variable', 'Cookie: a=$A; session=' + PW + PW, header],
+    ['a bold label with its colon inside', '**Password:** ' + PW, named],
+    ['a bold label with its colon outside', '**Password**: ' + PW, named],
+    ['an underscored bold label with its colon inside', '__Password:__ ' + PW, named],
+    ['an underscored bold label with its colon outside', '__Password__: ' + PW, named],
+    ['a code label', '`password`: ' + PW, named],
+    ['a code label with its colon inside', '`password:` ' + PW, named],
+    ['an italic label', '*Password:* ' + PW, named],
+    ['a bold value', 'password: **' + PW + '**', named],
+    ['a bold header name', '**Cookie:** session=' + PW + ' for $5', header],
+  ]
+  for (const [name, text, expected] of found) test(name, () => expect(secretPatternNames(text)).toContain(expected))
+})
+
+describe('secretPatternNames: text that holds no secret (#1393)', () => {
+  const clean = [
+    '',
+    'The server keeps the current version and every version a mirror still names as its base.',
+    'Run the tests in plugin/core/ before the pull request, then open server/src/storage/types.ts.',
+    'The worktree is at /Users/someone/dev/claude-dashboard/.claude/worktrees/issue-319.',
+    'Fixed in commit e709a440 (full: e709a4407eb90e8d3f1a2b4c5d6e7f8091a2b3c4).',
+    'The memory id is 550e8400-e29b-41d4-a716-446655440000 and its owner has another.',
+    'The digest is 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.',
+    'Set the password in Admin, then rotate the token.\n- a list item\n@@ not a hunk @@',
+    'word '.repeat(2000),
+    'Authorization: Bearer $TOKEN',
+    'Authorization: Bearer ${token} and it costs $5',
+    'Authorization: $AUTH',
+    'Authorization: Token {{ token }}',
+    'x-api-key: ${API_KEY}',
+    'Cookie: session=$SESSION; Path=/',
+    '**Authorization:** Bearer $TOKEN',
+    '`Authorization: Bearer $TOKEN`',
+    '**Password:** $PASSWORD',
+    '"integrity": "sha512-' + RANDOM + RANDOM + '=="',
+    'integrity=sha384-' + RANDOM + RANDOM,
+    'The `DB_PASSWORD` variable holds it.',
+  ]
+  for (const text of clean) test(text.slice(0, 60) || 'an empty text', () => expect(secretPatternNames(text)).toEqual([]))
+})
+
+// Pinned so that it is a known thing: the long-value rule reads some ordinary names as values. A path segment that starts after
+// a dot, has digits and has no break for 24 characters or more can be one.
+describe('secretPatternNames: a known false positive in a path (#1393)', () => {
+  test('a long relative path with digits', () => {
+    const text = 'see .claude/worktrees/issue-1393-secret-pattern-check'
+    expect(redactText(text).redactions).toBe(1)
+    expect(secretPatternNames(text)).toEqual(['long random-looking value'])
+  })
+})
+
+describe('secretPatternNames: private key blocks (#1393)', () => {
+  const body = 'MIIEowIBAAKCAQEA' + FILL
+
+  test('a block over several lines is named, and its body may be named as a long value too', () => {
+    const text = ['key:', keyLine('BEGIN'), body, RANDOM, keyLine('END'), 'after'].join('\n')
+    expect(secretPatternNames(text)).toEqual(['private key block', 'long random-looking value'])
+  })
+
+  test('what follows the END line is still checked', () => {
+    const text = [keyLine('BEGIN'), 'abc', keyLine('END'), 'DB_PASSWORD=' + PW].join('\n')
+    expect(secretPatternNames(text)).toEqual(['private key block', 'value of a name that means a secret'])
+  })
+
+  test('a block with no END line, and Windows line ends', () => {
+    expect(secretPatternNames(keyLine('BEGIN') + '\r\nabc')).toEqual(['private key block'])
+  })
+
+  test('a BEGIN line far from its END line on one long line', () => {
+    expect(secretPatternNames(keyLine('BEGIN') + ' x'.repeat(3000) + keyLine('END'))).toContain('private key block')
+  })
+
+  const setting = 'DB_PASSWORD=' + PW
+  const around: [string, string][] = [
+    ['a password setting on the line after a BEGIN line', 'A key starts with ' + keyLine('BEGIN') + '\n' + setting],
+    ['a password setting on an END line', keyLine('BEGIN') + '\nabc\n' + keyLine('END') + ' ' + setting],  ]
+  for (const [name, text] of around) test(name, () => expect(secretPatternNames(text)).toContain('value of a name that means a secret'))
+})
+
+describe('secretPatternNames: a long line (#1393)', () => {
+  // The line is read in windows of 2,000 characters that overlap by 1,000, so every offset here lies on or near a cut.
+  const offsets: number[] = []
+  // Few enough to stay quick under a harness's test runner, with its default time limit per test.
+  for (let at = 700; at <= 5000; at += 487) offsets.push(at)
+  for (const edge of [1000, 2000, 3000]) for (const d of [-30, -10, 0, 10]) offsets.push(edge + d)
+
+  for (const filler of ['x ', 'x']) {
+    test('finds every pattern wherever it sits, filled with ' + JSON.stringify(filler), () => {
+      const long = filler.repeat(6000 / filler.length)
+      for (const [name, text] of NAMED) {
+        for (const at of offsets) {
+          const found = secretPatternNames(long.slice(0, at) + ' ' + text + ' ' + long.slice(at))
+          if (!found.includes(name)) expect(name + ' at ' + at).toBe('found')
+        }
+      }
+    })
+  }
+
+  test('finds a secret across the 1,000th character of a long line', () => {
+    const line = 'x'.repeat(995) + ' DB_PASSWORD= ' + PW + ' ' + 'y '.repeat(2000)
+    expect(secretPatternNames(line)).toContain('value of a name that means a secret')
+  })
+
+  test('finds a command whose password option is 900 characters after its name', () => {
+    const line = 'z '.repeat(800) + 'mysql ' + 'a '.repeat(450) + '-p' + PW + ' ' + 'z '.repeat(800)
+    expect(secretPatternNames(line)).toContain('MySQL -p password')
+  })
+
+  test('a cut does not turn a piece of a long path into a value', () => {
+    const line = 'see /srv/podium/data and plugin/core/diffRedact.ts, then 550e8400-e29b-41d4-a716-446655440000. '.repeat(200)
+    expect(secretPatternNames(line)).toEqual([])
+  })
+
+  // Each of these costs seconds to hours when read whole, or with the keyed rule's old pattern. Locally the slowest (dotted
+  // keywords) takes up to 0.8 s under `claude plugin test`, so the limit leaves 5 times that for a slow CI runner.
+  const slow: [string, string][] = [
+    ['one run of letters', 'a'],
+    ['a run of dotted letters', 'a.'],
+    ['a run of keywords', 'token'],
+    ['a run of dotted keywords', 'pw.'],
+    ['a base64 blob', RANDOM],
+    ['a command name over and over', 'curl -u '],
+  ]
+  for (const [name, unit] of slow) {
+    test('stays within its time limit on ' + name, () => {
+      const line = unit.repeat(Math.ceil(100_000 / unit.length))
+      const start = Date.now()
+      secretPatternNames(line)
+      expect(Date.now() - start).toBeLessThan(4000)
+    })
+  }
+})
+
+// The keyed rule once matched what stands before the keyword too, so its cost grew with the cube of a long run of name
+// characters: 3,000 of these took 2.5 s and 6,000 took 21 s (#1393). Locally it now takes a few milliseconds.
+describe('redactText: a long run of keywords (#1393)', () => {
+  test('is redacted quickly', () => {
+    const start = Date.now()
+    redactText('pw.'.repeat(1000))
+    expect(Date.now() - start).toBeLessThan(1000)
+  })
+
+  test('still takes the whole name before the keyword into account', () => {
+    expect(redactText('MY_APP.DB_PASSWORD=hunter22').text).toBe('MY_APP.DB_PASSWORD=[redacted]')
+  })
+})
+
+// Known false positives, pinned (a maintainer decision): prose after a label or header name that means a secret reads as one.
+describe('secretPatternNames: known false positives in prose (#1393)', () => {
+  test('prose after a secret-like label', () => {
+    expect(secretPatternNames('Password: must be at least 12 characters.')).toEqual(['value of a name that means a secret'])
+  })
+  test('prose after a header name', () => {
+    expect(secretPatternNames('Authorization: only an Admin may remove a group.')).toEqual(['authorization or cookie header'])
+  })
+})

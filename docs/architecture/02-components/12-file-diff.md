@@ -33,6 +33,12 @@ the redaction count is for what is sent.
 **Tests.** The Claude Code mod's own tests need Claude Code (`npm run test:mod:claudecode`), so CI cannot run them. The shared code in `plugin/core/` and the OpenCode reporter's tests run under the server's vitest and in CI (`npm run test:core`, `npm run test:mod:opencode`), and a few of the Claude Code hooks' tests that need no engine (`transport`, `peers`) run there too, through an alias for
 `claude-code/testing` in `server/vitest.config.ts`, so SonarCloud's coverage gate sees the pure modules.
 
+**The rules and the secret check (#1393).** The rules in `diffRedact.ts` are one named list. Redaction applies it, and
+`secretPatternNames` reports the names of those that found something, for a caller that refuses a text instead of redacting it
+(SPEC 13.2); the server imports it through `server/src/fleet/secretPatterns.ts`. It reads each piece of the text twice, the
+second time with Markdown taken off. A new rule goes in that list with a name and a case in `diffRedact.test.ts`, which fails
+otherwise.
+
 **Server.** `DiffBroker` is the only holder of a diff, and only while a browser waits. The sign-in routes stay
 available when only `file-diff` is on (`signInEnabled` in `respondRoutes.ts`); the respond routes still need their
 own flags. `GET /respond/me` reports `enabled` when any feature that needs the sign-in is on (Respond, File diff, Activity history or My usage), so the top bar offers the sign-in.
