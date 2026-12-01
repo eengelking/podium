@@ -51,13 +51,12 @@ A running OpenCode session keeps the version it loaded until the service restart
 **The other direction.** A card marked `· upgrade server` means the mod is newer than the server. Upgrade the server with
 `podiumctl build` and then `podiumctl restart`. For a plain Node install, pull, run `npm run build`, then restart.
 
-**Which build is this?** The footer at the bottom of the left list and of Admin shows `Podium v` and the release's number (for example `Podium v1.6.0`) for a release.
-A build of any other commit, such as one from the `development` branch, adds a row above the version that reads
-`Dev: a1b2c3d4`, the commit it was built from, with `-dirty` after it when the tree had local edits. The row comes
+**Which build is this?** The footer at the bottom of the left list and of Admin shows `Podium v` and the version label: the release's number alone for a release (for example `Podium v1.6.0`).
+A build of any other commit, such as one from the `development` branch, reads `Podium v1.6.0-dev+a1b2c3d4`: the number, `-dev`, and after a plus sign the commit it was built from, with `.dirty` after the commit when the tree had local edits. A nightly reads `Podium v1.6.0-nightly.20261201+a1b2c3d4`, with the day it was made. Admin > About shows the same label in its Version row, and the update notice shows it when you hover its green chip ("You are running ..."). The commit comes
 from `podiumctl build`, which records the commit, so a server built another way (`npm run build`, or an image built
 with plain `podman build` or `docker build`) shows the version alone. The reporter mod does the same when you run it from a checkout of
-this repository: its status line reads `podium v1.6.0 | dev: a1b2c3d4 ● 2 live`, and the Reporter cell on a session's
-page reads `1.6.0 · Dev: a1b2c3d4`. A mod installed from the marketplace is always a release. A mod you run from `dist-dev/claudecode/` after `npm run plugin:build` still shows the commit, because that build writes it into the folder; a folder built any other way shows the version alone.
+this repository: its status line reads `podium v1.6.0-dev+a1b2c3d4 ● 2 live`, and the Reporter cell on a session's
+page reads `1.6.0-dev+a1b2c3d4`. A mod installed from the marketplace is always a release. A mod you run from `dist-dev/claudecode/` after `npm run plugin:build` still shows the commit, because that build writes it into the folder, and so does a reporter installed from a nightly's archive; a folder built any other way shows the version alone.
 
 <!-- nav:start -->
 ---

@@ -29,6 +29,8 @@ interface DbReporter {
   owner_id: number | null;
   credential: string | null;
   reporter_version: string;
+  reporter_build: string | null;
+  reporter_nightly: string | null;
   engine_version: string | null;
   first_seen_at: number;
   last_seen_at: number;
@@ -151,11 +153,12 @@ export class PgReporterStore implements ReporterStoreApi {
       await this.takeover(key, s);
       const peers = s.peers === undefined || s.peers === null ? null : Number(s.peers);
       await this.db.run(
-        `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, reporter_version, engine_version, first_seen_at, last_seen_at, os, peers)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, reporter_version, engine_version, first_seen_at, last_seen_at, reporter_build, reporter_nightly, os, peers)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, reporter_name = excluded.reporter_name, machine_name = excluded.machine_name, source_address = excluded.source_address,
            owner = excluded.owner, owner_id = excluded.owner_id, credential = excluded.credential, reporter_version = excluded.reporter_version,
            engine_version = excluded.engine_version, last_seen_at = excluded.last_seen_at,
+           reporter_build = excluded.reporter_build, reporter_nightly = excluded.reporter_nightly,
            os = COALESCE(excluded.os, reporters.os), peers = COALESCE(excluded.peers, reporters.peers)`,
         [
           key,
@@ -171,6 +174,8 @@ export class PgReporterStore implements ReporterStoreApi {
           s.engineVersion?.slice(0, 64) ?? null,
           now,
           now,
+          s.build ?? null,
+          s.nightly ?? null,
           s.os?.slice(0, 80) ?? null,
           peers,
         ],
@@ -238,6 +243,8 @@ export class PgReporterStore implements ReporterStoreApi {
       credential: r.credential,
       adminSecret: r.credential === ADMIN_SECRET,
       version: r.reporter_version,
+      build: r.reporter_build,
+      nightly: r.reporter_nightly,
       reporterName: canonicalReporterName(r.reporter_name),
       compat: checkReporter(r.reporter_version, canonicalReporterName(r.reporter_name)),
       firstSeenAt: r.first_seen_at,
@@ -273,12 +280,13 @@ export class PgReporterStore implements ReporterStoreApi {
   }
 
   async versionCounts(since: number): Promise<ReporterVersionCount[]> {
-    const rows = await this.db.all<{ name: string; version: string; machines: number | string }>(
-      `SELECT reporter_name AS name, reporter_version AS version, COUNT(DISTINCT COALESCE(machine_id, key)) AS machines
-       FROM reporters WHERE kind = 'mod' AND last_seen_at >= :since GROUP BY reporter_name, reporter_version ORDER BY reporter_name, reporter_version`,
+    const rows = await this.db.all<{ name: string; version: string; build: string | null; nightly: string | null; machines: number | string }>(
+      `SELECT reporter_name AS name, reporter_version AS version, reporter_build AS build, reporter_nightly AS nightly, COUNT(DISTINCT COALESCE(machine_id, key)) AS machines
+       FROM reporters WHERE kind = 'mod' AND last_seen_at >= :since GROUP BY reporter_name, reporter_version, reporter_build, reporter_nightly
+       ORDER BY reporter_name, reporter_version, COALESCE('a' || reporter_build, ''), COALESCE('a' || reporter_nightly, '')`,
       { since },
     );
-    return rows.map((r) => ({ reporterName: r.name, version: r.version, machines: Number(r.machines) }));
+    return rows.map((r) => ({ reporterName: r.name, version: r.version, build: r.build, nightly: r.nightly, machines: Number(r.machines) }));
   }
 
   async platformCounts(since: number): Promise<ReporterPlatformCount[]> {

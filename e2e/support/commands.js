@@ -123,7 +123,7 @@ Cypress.Commands.add('setFlags', (flags) => cy.putSettings({ features: flags }))
 Cypress.Commands.add('adminMayRespond', (allow) =>
   cy.task('respond:as', { as: 'Ed', method: 'PUT', path: `/peers/reporters/${encodeURIComponent(seeded().machines.mbp.id)}/admin-respond`, body: { allow } }).its('status').should('eq', 200));
 
-Cypress.Commands.add('reportAgain', (key, over, agents, steps, v2) => cy.task('fleet:report', { key, over, agents, steps, v2 }, { log: false }));
+Cypress.Commands.add('reportAgain', (key, over, agents, steps, v2, reporter) => cy.task('fleet:report', { key, over, agents, steps, v2, reporter }, { log: false }));
 
 /**
  * Runs axe-core on the page with the WCAG 2.0 to 2.2 A and AA rules, color-contrast and target-size included, and fails with a readable list.

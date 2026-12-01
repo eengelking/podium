@@ -60,7 +60,7 @@ function registerTasks(on, config) {
       return null;
     },
     /** Reports one seeded session again with `over` merged into its `session` and `agents` merged into its agents, as the reporter's next report would. */
-    async 'fleet:report'({ key, over, who, agents, steps, v2 }) {
+    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
       const r = seed.fleetReports({}, { rich: true, reporters: true }).find((x) => x.key === key);
@@ -71,6 +71,8 @@ function registerTasks(on, config) {
       if (v2) Object.assign(body, { v: 2, harness: { id: 'claude-code', name: 'Claude Code', version: '0', surface: null }, capabilities: {}, ...(typeof v2 === 'object' ? v2 : {}) });
       // An OpenCode report comes from the OpenCode reporter, under its own name and a version it supports (#967).
       if (body.harness?.id === 'opencode') body.reporter = { ...body.reporter, name: 'podium-reporter-opencode', version: '1.4.0' };
+      // `reporter` is merged into the reporter's own record: its `build` and `nightly` (#1394).
+      if (reporter) body.reporter = { ...body.reporter, ...reporter };
       // `steps` maps a plan step id to its new state.
       if (steps && body.session.plan) body.session.plan = { ...body.session.plan, steps: body.session.plan.steps.map((st) => (steps[st.id] ? { ...st, state: steps[st.id] } : st)) };
       // `agents` maps an agent id to the fields to change on it.

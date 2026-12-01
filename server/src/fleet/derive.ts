@@ -268,6 +268,7 @@ export function sessionView(input: SessionInput, now: number, cfg: DeriveConfig)
     reporter: row.reporter_version === 'hooks' ? 'hooks' : 'mod',
     reporterVersion: row.reporter_version === 'hooks' ? null : row.reporter_version,
     reporterBuild: row.reporter_version === 'hooks' ? null : row.reporter_build ?? null,
+    reporterNightly: row.reporter_version === 'hooks' ? null : row.reporter_nightly ?? null,
     reporterName: reporterOfHarness(row.harness),
     compat: row.reporter_version === 'hooks' ? 'unknown' : checkReporter(row.reporter_version, reporterOfHarness(row.harness)),
     project: shortenHome(row.project_root ?? row.cwd, cfg.home),

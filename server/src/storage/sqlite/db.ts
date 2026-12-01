@@ -1132,6 +1132,14 @@ CREATE TABLE group_changes (
   action TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL
 );`,
   },
+  {
+    version: 64,
+    // The label of a development or nightly build is put together from its version, its commit and, for a nightly, its day (#1394, DECISIONS 84). A reporter row keeps the build and the day beside its version, and a session keeps the day beside its build, so a console can label what it lists. A row stored before holds none of them: it is null, and a later report sets it. The same step is PostgreSQL step 39 and MariaDB step 39.
+    sql: `
+ALTER TABLE reporters ADD COLUMN reporter_build TEXT;
+ALTER TABLE reporters ADD COLUMN reporter_nightly TEXT;
+ALTER TABLE sessions ADD COLUMN reporter_nightly TEXT;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

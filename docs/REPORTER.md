@@ -97,7 +97,7 @@ do not load plugins.
 
 The OpenCode reporter (`plugin/opencode/`, with shared code in `plugin/core/`) watches OpenCode 2.x sessions and reports them to Podium, and
 answers them from Podium where you allow it (see [OpenCode settings](#opencode-settings)). What you install is the built folder `dist/opencode/`, which a release commits to `main` and zips as
-`podium-opencode-<version>.zip` (the nightly prerelease has `podium-opencode-<version>-nightly-<date>.zip`). OpenCode supplies the plugin API at runtime, so
+`podium-opencode-<version>.zip` (the nightly prerelease has `podium-opencode-<version>-nightly-<date>.zip`, which reports itself as a dev build). OpenCode supplies the plugin API at runtime, so
 nothing else is bundled. Pick one way to install it.
 
 **From the archive.** Download the zip from the GitHub Release and unzip it into a `podium` folder in OpenCode's plugin folder:
@@ -167,7 +167,7 @@ five plugin options at the end of the table. `/podium config` changes four of th
 
 What OpenCode reports: the model and its provider, tokens and cost (OpenCode's own figure), the context size and percent (from `ctx.model.list`, so a model
 that list does not hold shows a size and no percent), effort (the model's variant on each step, shown as observed), the skills it used (from the `skill` tool), tokens per
-model, the plan (from the todo tool, or the name the `plan` tool gives it), the files it changed, failures with the engine's error text (a run that auto-compacts three times before it fails is classed "Context window exhausted", with the times of the compactions as evidence; a shell call that exits non-zero is a failed call with its exit code, read from the call's `metadata.exit`, which OpenCode 2.2.5 sets and reports as a success), compactions, and the git branch, the project's root and `owner/name` from its git remote (the folder's name when there is none), the background work an idle session still runs (a shell, named by its first word and never its command, or a subagent, at most 20; shown as the wait on the card rather than a wait on you), whether the terminal UI is attached (`true`, or unknown), and, for a dev build, the commit it was built from.
+model, the plan (from the todo tool, or the name the `plan` tool gives it), the files it changed, failures with the engine's error text (a run that auto-compacts three times before it fails is classed "Context window exhausted", with the times of the compactions as evidence; a shell call that exits non-zero is a failed call with its exit code, read from the call's `metadata.exit`, which OpenCode 2.2.5 sets and reports as a success), compactions, and the git branch, the project's root and `owner/name` from its git remote (the folder's name when there is none), the background work an idle session still runs (a shell, named by its first word and never its command, or a subagent, at most 20; shown as the wait on the card rather than a wait on you), whether the terminal UI is attached (`true`, or unknown), and, for a dev build, the commit it was built from (and for a nightly its day), shown as the version label (SPEC 6.8, The label).
 
 Not available on OpenCode, and why:
 
@@ -404,7 +404,8 @@ unless you say otherwise. A context is a name for one file, and the current cont
   (`$.process` works there, #408). The desktop app has no `/plugin marketplace`; the mod is added by uploading an
   archive in Settings > Plugins. Each release has one attached, `podium-reporter-<version>.zip`, and so does the nightly
   prerelease (#835). `node scripts/podium-reporter-zip.mjs` builds the same file from a checkout. An installed archive has no
-  `.git`, so `/podium` shows a clean build, not a dev build. A desktop session can start before its client attaches, so `session.start` reports no
+  `.git`, so a release's shows a clean build in `/podium`. A nightly's archive carries the stamp of the commit it was built from,
+  so its `/podium` shows a dev build (SPEC 6.8). A desktop session can start before its client attaches, so `session.start` reports no
   surface; the mod counts the session as interactive once a client shows on the roster, and keeps that for the
   session (#408). VS Code is not covered. On Windows 11 the desktop app connects over mutual TLS with a reporter config file when Node.js is installed (#834); nothing else is built or
   tested for Windows.

@@ -15,18 +15,21 @@ import { bandWords } from "../recording";
 import { replayersCard, useReplayReads } from "../replayReads";
 import { harnessOfSession } from "../harness";
 import { updateSentence } from "../reporterUpdate";
+import { reporterVersionLabel } from "../versionLabel";
 
 export const HOOKS_NOTE = "Reported by Claude Code settings hooks, not the reporter mod: context, cost, tokens, the plan and which agent launched which are unavailable, so every agent shows under the orchestrator.";
 
 /** What to tell the user when the server places this session's reporter outside the range it supports for that reporter; null when it does not. */
-export function versionNote(s: Pick<SessionView, "compat" | "reporterVersion" | "reporterName">): { chip: string; label: string; text: string } | null {
+export function versionNote(s: Pick<SessionView, "compat" | "reporterVersion" | "reporterName"> & Partial<Pick<SessionView, "reporterBuild" | "reporterNightly">>): { chip: string; label: string; text: string } | null {
+  // The card's chip keeps the number alone (it has no room, and the build does not change whether the version is in range); the cell and the note carry the label (#1394).
   const v = s.reporterVersion ?? "unknown";
+  const l = reporterVersionLabel(s) ?? v;
   const name = s.reporterName;
   if (s.compat === "outdated") {
     const how = updateSentence(name);
-    return { chip: `reporter ${v} · update`, label: `${v} · update`, text: `This session's reporter (${name} ${v}) is older than the server supports for ${name}. ${how} Reports are still accepted, but newer fields may be missing.` };
+    return { chip: `reporter ${v} · update`, label: `${l} · update`, text: `This session's reporter (${name} ${l}) is older than the server supports for ${name}. ${how} Reports are still accepted, but newer fields may be missing.` };
   }
-  if (s.compat === "newer") return { chip: `reporter ${v} · upgrade server`, label: `${v} · upgrade server`, text: `This session's reporter (${name} ${v}) is newer than the server supports for ${name}. Upgrade the Podium server. Reports are still accepted, but some fields may be ignored.` };
+  if (s.compat === "newer") return { chip: `reporter ${v} · upgrade server`, label: `${l} · upgrade server`, text: `This session's reporter (${name} ${l}) is newer than the server supports for ${name}. Upgrade the Podium server. Reports are still accepted, but some fields may be ignored.` };
   return null;
 }
 

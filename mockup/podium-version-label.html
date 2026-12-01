@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: the version label mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<style>
+/* Mockup for #1394, phase 2: one version label for every kind of build, in every place a version or a build is shown today.
+
+     release            1.8.0
+     development        1.8.0-dev+a1b2c3d4
+     with local edits   1.8.0-dev+a1b2c3d4.dirty
+     nightly            1.8.0-nightly.20261201+a1b2c3d4
+
+   It replaces "1.8.0 · Dev: a1b2c3d4" and the footer's separate Dev row. Committed files and the wire's version fields stay
+   X.Y.Z; the suffix is put together when the label is built or shown.
+
+   Built from the app's parts: .rail-foot, .panel, .ptab, .facts and .fact, .chip, .pill, .code. Colors and
+   fonts come from tokens.css through fleet.css; this file has no :root block and no color of its own. vl- classes are the
+   page's own layout and are not part of the app. Example data only. */
+html, body { height: auto; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 var(--font-ui); }
+.vl-demo { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--ink2); }
+.vl-demo b { color: var(--ink); }
+.vl-demo .vl-grp { display: inline-flex; gap: 4px; align-items: center; }
+.vl-demo button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; }
+.vl-demo button[aria-pressed="true"] { background: var(--sel); border-color: var(--axis); }
+.vl-demo button:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+main.podium.vl-main { display: block; height: auto; min-height: 0; background: transparent; overflow: visible; max-width: 1040px; margin: 0 auto; padding: 20px 16px 56px; box-sizing: border-box; }
+main.podium.vl-main.vl-narrow { max-width: 400px; padding-inline: 12px; border-inline: 1px dashed var(--axis); }
+.vl-main h1 { font-size: 18px; margin: 0 0 4px; }
+.vl-main h2 { font-size: 14px; font-weight: 600; margin: 32px 0 4px; }
+.vl-main p { margin: 0 0 10px; color: var(--ink2); max-width: 72ch; }
+.vl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(224px, 100%), 1fr)); gap: 16px; align-items: start; }
+.vl-narrow .vl-grid { grid-template-columns: minmax(0, 1fr); }
+.vl-cell { min-width: 0; }
+.vl-cell > h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+/* a stand-in for the rail at its width, so the footer wraps as it would there */
+.vl-rail { width: 224px; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); overflow: hidden; }
+.vl-stack { display: grid; gap: 10px; min-width: 0; }
+.vl-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.vl-narrow .vl-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.vl-row > span:first-child { color: var(--muted); font-size: 12px; }
+.vl-main .osum .facts.vl-facts { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+.vl-main.vl-narrow .osum .facts.vl-facts { grid-template-columns: minmax(0, 1fr); }
+.vl-main .vl-facts .fact .v { white-space: normal; flex-wrap: wrap; overflow-wrap: anywhere; }
+.vl-main .vl-wrap { overflow-wrap: anywhere; white-space: normal; }
+.vl-main ul { margin: 0; padding-left: 18px; color: var(--ink2); max-width: 72ch; }
+.vl-main li { margin-bottom: 4px; }
+@media (max-width: 600px) {
+  .vl-grid { grid-template-columns: minmax(0, 1fr); }
+  .vl-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .vl-main .osum .facts.vl-facts { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<div class="vl-demo">
+  <b>The version label (#1394)</b>
+  <span class="vl-grp">Theme
+    <span class="vl-grp" role="group" aria-label="Theme">
+      <button type="button" data-mode="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-mode="light" aria-pressed="false">Light</button>
+    </span>
+  </span>
+  <span class="vl-grp">Width
+    <span class="vl-grp" role="group" aria-label="Width">
+      <button type="button" data-w="full" aria-pressed="true">Full</button>
+      <button type="button" data-w="narrow" aria-pressed="false">400 px</button>
+    </span>
+  </span>
+</div>
+
+<main class="podium vl-main" id="vl-main">
+  <h1>One label says which build is running</h1>
+  <p>A version reads the same everywhere. A release is the number alone. Any other build adds what it is after the number, and the commit it was made from after a plus sign. The separate Dev row and "· Dev:" are gone.</p>
+  <div class="adminv"><div class="panel"><div class="tw2" tabindex="0" aria-label="The four forms"><table class="ptab"><thead><tr><th>Build</th><th>Label</th></tr></thead><tbody id="vl-forms"></tbody></table></div></div></div>
+
+  <h2>Wall: the left rail's footer</h2>
+  <p>Today a development build has a "Dev: a1b2c3d4" row above "Podium v1.8.0". The label takes both into one row. A long label breaks before the plus sign.</p>
+  <div class="vl-grid" id="vl-rail"></div>
+
+  <h2>Admin: the side footer, the lock screen and the narrow footer</h2>
+  <p>The same footer, so the same rows as above.</p>
+  <div class="adminv"><div class="vl-grid" id="vl-admin"></div></div>
+
+  <h2>Admin &gt; About: the server</h2>
+  <p>The Version row carries the whole label and the Build row is gone, since it would repeat the hash.</p>
+  <div class="adminv"><div class="vl-stack" id="vl-about"></div></div>
+
+  <h2>Admin &gt; About: Copy details</h2>
+  <p>The first line of the copied text. Today: "Podium 1.8.0 (build a1b2c3d4)".</p>
+  <div class="adminv"><div class="vl-stack" id="vl-copy"></div></div>
+
+  <h2>Session page: the Reporter cell</h2>
+  <p>Today: "1.8.0 · Dev: a1b2c3d4".</p>
+  <div class="osum"><div class="facts vl-facts" id="vl-facts"></div></div>
+
+  <h2>Lists of reporter versions</h2>
+  <p>Admin &gt; Reporters (its table, a reporter's window and "Every reporter on version …"), My reporters and Admin &gt; About &gt; Reporters. These show the number alone today, whatever the build, because the server stores no build for a reporter. Showing the label needs that stored first, in every storage adapter.</p>
+  <div class="adminv"><div class="panel"><div class="tw2" tabindex="0" aria-label="Reporter versions"><table class="ptab"><thead><tr><th>Machine</th><th>Reporter</th><th>Reporter version</th></tr></thead><tbody id="vl-reporters"></tbody></table></div></div></div>
+
+  <h2>Notes that name an out-of-range reporter</h2>
+  <p>The card's chip keeps the number alone, because the card has no room and the build does not change whether the version is in range. The note behind it, and the sentences on the session page that say which version a session reports, use the label.</p>
+  <div class="vl-stack" id="vl-notes"></div>
+
+  <h2>Wall: the update notice</h2>
+  <p>The notice is the green chip alone, with the release that is out as a number. Hover it to see what you are running, with its label; Admin > About shows the same on a touch screen, which has no hover. A development build shows no notice for the release it precedes.</p>
+  <div class="vl-stack" id="vl-update"></div>
+
+  <h2>Status line: Claude Code and OpenCode</h2>
+  <p>The same words in both. Today: "podium v1.8.0 | dev: a1b2c3d4 ● 2 live". The only dot stays the one that says the state.</p>
+  <div class="adminv"><div class="vl-stack" id="vl-status"></div></div>
+
+  <h2>/podium</h2>
+  <p>The Versions line, reporter first and server second. OpenCode today prints the server's number without its build; with the label it prints the same line as Claude Code.</p>
+  <div class="adminv"><div class="vl-stack" id="vl-podium"></div></div>
+
+  <h2>podiumctl</h2>
+  <p>After a build, after a backup, and when a restore is refused. Today these say "(dev build a1b2c3d4)" and "(release)".</p>
+  <div class="adminv"><div class="vl-stack" id="vl-ctl"></div></div>
+
+  <h2>What stays a plain number</h2>
+  <ul>
+    <li>Every committed version file, and the version fields a reporter and the server send each other. The build stays its own field.</li>
+    <li>The plugin's version where a harness lists installed plugins, which it reads from the manifest.</li>
+    <li>The names of the release and nightly archives, and the tag. A nightly archive keeps its "-nightly-2026-12-01" ending.</li>
+    <li>The compatibility ranges ("0.2 to 1.8"), the report pages that count reporters by version, and the docs site's version menu.</li>
+    <li>The release an update notice offers.</li>
+  </ul>
+</main>
+
+<script>
+(function () {
+  var V = '1.8.0';
+  var FORMS = [
+    { t: 'Release', build: '', how: '' },
+    { t: 'Development', build: 'a1b2c3d4', how: '-dev' },
+    { t: 'With local edits', build: 'a1b2c3d4.dirty', how: '-dev' },
+    { t: 'Nightly', build: 'a1b2c3d4', how: '-nightly.20261201' }
+  ];
+  function label(f) { return V + f.how + (f.build ? '+' + f.build : ''); }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  /* the same label with a break allowed before the plus sign, and before the suffix */
+  function html(f) { return esc(V) + (f.how ? '<wbr>' + esc(f.how) : '') + (f.build ? '<wbr>+' + esc(f.build) : ''); }
+  function mono(f) { return '<span class="mono vl-wrap">' + html(f) + '</span>'; }
+  function put(id, fn) { document.getElementById(id).innerHTML = FORMS.map(fn).join(''); }
+  function foot() {
+    return '<span><a href="#vl-main">Theme credits</a> · <a href="#vl-main">License</a></span>';
+  }
+  function footer(f) {
+    return '<div class="vl-cell"><h3>' + f.t + '</h3><div class="vl-rail"><footer class="rail-foot">' + foot() +
+      '<span>Podium v' + html(f) + '</span><span>© 2026 Ed Engelking</span></footer></div></div>';
+  }
+  function row(f, body) { return '<div class="vl-row"><span>' + f.t + '</span><div class="vl-wrap">' + body + '</div></div>'; }
+
+  put('vl-forms', function (f) { return '<tr><td>' + f.t + '</td><td>' + mono(f) + '</td></tr>'; });
+  put('vl-rail', footer);
+  put('vl-admin', footer);
+  put('vl-about', function (f) {
+    return '<div class="vl-cell"><h3>' + f.t + '</h3><div class="panel"><div class="tw2" tabindex="0" aria-label="Podium server, ' + f.t + '"><table class="ptab"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>' +
+      '<tr><td>Version</td><td>' + mono(f) + '</td></tr><tr><td>Running as</td><td>Container</td></tr></tbody></table></div></div></div>';
+  });
+  put('vl-copy', function (f) { return row(f, '<pre class="code">Podium ' + html(f) + '</pre>'); });
+  put('vl-facts', function (f) {
+    return '<div class="fact"><div class="k">Reporter, ' + f.t.toLowerCase() + '</div><div class="v mono">' + html(f) + '</div></div>';
+  });
+  var MACHINES = ['dev-laptop', 'build-box', 'ed-mbp', 'ci-runner-01'];
+  document.getElementById('vl-reporters').innerHTML = FORMS.map(function (f, i) {
+    return '<tr><td>' + MACHINES[i] + '</td><td>' + (i % 2 ? 'OpenCode' : 'Claude Code') + '</td><td>' + mono(f) + '</td></tr>';
+  }).join('');
+  put('vl-notes', function (f) {
+    return row(f, '<span class="chip warn"><span aria-hidden="true">⚠</span>reporter ' + V + ' · upgrade server</span><p>This session\'s reporter (podium-reporter-claudecode ' + mono(f) +
+      ') is newer than the server supports for podium-reporter-claudecode. Upgrade the Podium server. Reports are still accepted, but some fields may be ignored.</p>');
+  });
+  put('vl-update', function (f) {
+    return row(f, '<span class="pill good" title="You are running ' + html(f).replace(/<wbr>/g, '') + '">Podium 1.9.0 is available</span> <span class="kpi-cap">On hover: You are running ' + mono(f) + '</span>');
+  });
+  put('vl-status', function (f) {
+    return row(f, '<pre class="code">podium-reporter: podium v' + html(f) + ' ● 2 live</pre>');
+  });
+  put('vl-podium', function (f) {
+    return row(f, '<pre class="code">Versions: reporter ' + html(f) + ', server ' + html(f) + '</pre>');
+  });
+  put('vl-ctl', function (f) {
+    var l = html(f);
+    return row(f, '<pre class="code">Built localhost/podium:latest with podman (Podium ' + l + ')\nBacked up Podium ' + l + ' to ./backup: 6 files and manifest.json.\nthis backup was taken from Podium ' + l + ', and the installed one is 1.8.1.</pre>');
+  });
+
+  function press(attr, value) {
+    document.querySelectorAll('[' + attr + ']').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute(attr) === value)); });
+  }
+  function mode(m) { document.documentElement.setAttribute('data-theme', m); press('data-mode', m); }
+  function width(w) { document.getElementById('vl-main').classList.toggle('vl-narrow', w === 'narrow'); press('data-w', w); }
+  document.querySelectorAll('[data-mode]').forEach(function (b) { b.addEventListener('click', function () { mode(b.getAttribute('data-mode')); }); });
+  document.querySelectorAll('[data-w]').forEach(function (b) { b.addEventListener('click', function () { width(b.getAttribute('data-w')); }); });
+  var q = new URLSearchParams(location.search);
+  if (q.get('mode')) mode(q.get('mode'));
+  if (q.get('w')) width(q.get('w'));
+})();
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import { podiumSays, SERVER_FLAG_OFF } from '../core/messagingStatus.ts';
 import { ADMIN_NOTICE_TOAST_MS } from '../core/adminNotice.ts';
 import type { NoticeEvent } from './bridge.ts';
 import type { Summary } from './reporter.ts';
+import { versionsLine } from '../core/versionLabel.ts';
 
 /** A logger that says each distinct line once. It remembers at most `max` lines, so a long run cannot make it grow without end. */
 export function dedupe(sink: (line: string) => void, max = 100): (line: string) => void {
@@ -26,6 +27,8 @@ export interface PodiumFacts {
   version: string;
   /** The commit of a dev build, or null/absent for a release (#987). */
   build?: string | null;
+  /** The day of the nightly this reporter is (#1394), or null/absent. */
+  nightly?: string | null;
   /** How the reporter signs in: the reporter config file, and whether there is a plain token (#987). Never the token. */
   signIn: { configPath: string | null; tokenSet: boolean };
   /** Whether the person is signed in as someone: a reporter config file, or a user name with a token. Messaging needs it. */
@@ -61,7 +64,7 @@ export function podiumText(s: Summary, f: PodiumFacts): string {
     f.context ? `Context: ${f.context} (${withoutTrailingSlashes(f.serverUrl)}). Switch it for the next session with /podium context use <name>.` : '',
     `Home folder: ${f.home}`,
     `Connection: ${connection(s.online)}${s.liveSessions === null ? '' : ` (${s.liveSessions} live sessions)`}`,
-    `Versions: reporter ${f.version}${f.build ? ` · Dev: ${f.build}` : ''}${s.serverVersion ? `, server ${s.serverVersion}` : ''}`,
+    versionsLine(f, { version: s.serverVersion, build: s.serverBuild, nightly: s.serverNightly }),
     ...s.notices,
     connectionLine(f.signIn),
     messagingLine(s.messaging, f.signedIn),

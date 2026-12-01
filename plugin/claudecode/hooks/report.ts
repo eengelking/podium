@@ -26,6 +26,8 @@ export interface ReportMeta {
   hostSurface: string | null;
   /** The commit of a dev build of the mod (#400); null or absent for a release. */
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly a dev build is (#1394); null or absent otherwise. */
+  nightly?: string | null;
   now: number;
   /** Set with `/podium name`, kept in $.store per session id. */
   storedName: string | null;
@@ -157,7 +159,7 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
     sentAt: meta.now,
     // A v1 report has no capabilities block, so Claude Code declares this one itself: it shows the Admin callout as a toast and a transcript line (#1051).
     adminNotices: true,
-    reporter: { name: REPORTER_NAME, version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}) },
+    reporter: { name: REPORTER_NAME, version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}), ...(meta.build && meta.nightly ? { nightly: meta.nightly } : {}) },
     ...(meta.userName && meta.userName.trim() ? { userName: clip(meta.userName.trim(), 80), ...(meta.machine ? { machine: { ...meta.machine } } : {}) } : {}),
     ...(meta.signals && Object.keys(meta.signals).length ? { signals: { ...meta.signals } } : {}),
     session: {

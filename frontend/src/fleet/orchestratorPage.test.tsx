@@ -269,9 +269,12 @@ describe("the Reporter cell", () => {
     expect(cell(page({ reporterVersion: "0.11.0" }).container).querySelector(".v")!.textContent).toBe("0.11.0");
   });
 
-  it("adds the commit of a dev build of the mod after the version (#400)", () => {
-    expect(cell(page({ reporterVersion: "1.1.0", reporterBuild: "3fa9c1d2" }).container).querySelector(".v")!.textContent).toBe("1.1.0 · Dev: 3fa9c1d2");
-    expect(cell(page({ reporterVersion: "1.1.0", reporterBuild: null }).container).querySelector(".v")!.textContent).toBe("1.1.0");
+  it("shows the label of the build of the mod: a dev build, its local edits and a nightly (#400, #1394)", () => {
+    const v = (o: object) => cell(page({ reporterVersion: "1.1.0", ...o }).container).querySelector(".v")!.textContent;
+    expect(v({ reporterBuild: "3fa9c1d2" })).toBe("1.1.0-dev+3fa9c1d2");
+    expect(v({ reporterBuild: "3fa9c1d2-dirty" })).toBe("1.1.0-dev+3fa9c1d2.dirty");
+    expect(v({ reporterBuild: "3fa9c1d2", reporterNightly: "20261201" })).toBe("1.1.0-nightly.20261201+3fa9c1d2");
+    expect(v({ reporterBuild: null })).toBe("1.1.0");
   });
 
   it("says Settings hooks, and its tooltip carries the note and how to load the mod", () => {

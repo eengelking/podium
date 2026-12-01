@@ -1,0 +1,1 @@
+The wall's update notice is the green chip alone, "Podium 1.9.0 is available" with the release as a plain number, and hovering it shows "You are running" and the label of the running build. The separate "You are running" text is gone; Admin > About shows the same label on a screen with no hover.

@@ -361,6 +361,24 @@ describe('protocol', () => {
     expect(at(undefined)).toBeUndefined();
   });
 
+  it('keeps the day of a nightly only beside a commit, and only as a real YYYYMMDD (#1394)', () => {
+    const at = (build: unknown, nightly: unknown) => {
+      const f = loadFixture() as { reporter: Record<string, unknown> };
+      f.reporter.build = build;
+      f.reporter.nightly = nightly;
+      const r = validateReport(f);
+      expect(r.ok).toBe(true);
+      return r.ok ? r.report.reporter.nightly : undefined;
+    };
+    expect(at('a1b2c3d4', '20261201')).toBe('20261201');
+    expect(at('a1b2c3d4-dirty', '20261201')).toBe('20261201');
+    expect(at(undefined, '20261201')).toBeUndefined();
+    expect(at('a1b2c3d4', '2026-12-01')).toBeUndefined();
+    expect(at('a1b2c3d4', '20261301')).toBeUndefined();
+    expect(at('a1b2c3d4', 20261201)).toBeUndefined();
+    expect(at('a1b2c3d4', undefined)).toBeUndefined();
+  });
+
   it('rejects wrong types with a path', () => {
     const f = loadFixture() as { session: Record<string, unknown> };
     f.session.startedAt = 'yesterday';

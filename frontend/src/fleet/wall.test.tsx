@@ -625,16 +625,25 @@ describe("the update notice (#499)", () => {
   });
   const newer = () => stateFrom({ server, wall: wall({ latest: "0.15.0", url: RELEASE }) });
 
-  it("says which version is available and which is running, with the release notes link, in a green pill", () => {
+  it("says which release is available in a green pill, with the release notes link, and which version runs only on hover (#1394)", () => {
     const { container } = render(<FleetView state={newer()} />);
     const note = container.querySelector(".notices .fold") as HTMLElement;
     const pill = within(note).getByText("Podium 0.15.0 is available");
     expect(pill).toHaveClass("pill", "good");
-    expect(note).toHaveTextContent("You are running 0.14.3.");
+    expect(pill).toHaveAttribute("title", "You are running 0.14.3");
+    expect(note).not.toHaveTextContent("You are running");
     const link = within(note).getByRole("link", { name: "Release notes" });
     expect(link).toHaveAttribute("href", RELEASE);
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("names a development build and a nightly in the hover, with the label", () => {
+    for (const [extra, label] of [[{ build: "a1b2c3d4" }, "0.14.3-dev+a1b2c3d4"], [{ build: "a1b2c3d4", nightly: "20261201" }, "0.14.3-nightly.20261201+a1b2c3d4"]] as const) {
+      const { container, unmount } = render(<FleetView state={stateFrom({ server: { ...server, ...extra }, wall: wall({ latest: "0.15.0", url: RELEASE }) })} />);
+      expect(within(container.querySelector(".notices .fold") as HTMLElement).getByText("Podium 0.15.0 is available")).toHaveAttribute("title", `You are running ${label}`);
+      unmount();
+    }
   });
 
   it("shows nothing when there is no newer release, or the server sends no update field", () => {

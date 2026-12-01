@@ -21,6 +21,8 @@ interface DbPeerRef {
   os: string | null;
   peers: number | null;
   reporter_version: string;
+  reporter_build: string | null;
+  reporter_nightly: string | null;
   reporter_name: string;
 }
 
@@ -33,10 +35,12 @@ const ref = (r: DbPeerRef): ReporterRef => ({
   os: r.os,
   peers: r.peers === null ? null : r.peers === 1,
   version: r.reporter_version,
+  build: r.reporter_build,
+  nightly: r.reporter_nightly,
   reporterName: canonicalReporterName(r.reporter_name),
 });
 
-const COLS = 'key, machine_name, owner, owner_id, credential, os, peers, reporter_version, reporter_name';
+const COLS = 'key, machine_name, owner, owner_id, credential, os, peers, reporter_version, reporter_build, reporter_nightly, reporter_name';
 // A person's reporters are the rows that carry the person's id (#1284): a row with none (the admin secret's, or one whose person was deleted) is nobody's.
 const MINE = `owner_id = :ownerId AND kind = 'mod' ORDER BY ${asciiLower('COALESCE(machine_name, key)')}, key`;
 

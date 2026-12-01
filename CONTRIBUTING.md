@@ -49,7 +49,7 @@ so `npm run plugin:dev:opencode` exits with an error; build it with `node script
 and load `dist-dev/opencode/plugin/opencode/index.ts` as an OpenCode plugin, or copy `dist-dev/opencode/` into `~/.config/opencode/plugins/podium/` ("Install the OpenCode reporter" in `docs/REPORTER.md`). `scripts/plugin-dev.mjs` is the script behind these.
 
 `npm run plugin:build` alone builds without starting anything, and a change in `plugin/` shows only after a rebuild and a `/reload-plugins`.
-Its output, `dist-dev/`, is git-ignored. `npm run plugin:build` and `plugin:dev` stamp the commit into the built folder (`.claude-plugin/dev-build.json`), so a mod run from `dist-dev/claudecode/` still reports `Dev: <commit>`. `npm run plugin:build:release` builds every harness with no stamp into the tracked `dist/`, emptying it first. Only the `release-prep/<version>` PR commits that (DECISIONS 60); the check and the zip script refuse a folder that carries a stamp.
+Its output, `dist-dev/`, is git-ignored. `npm run plugin:build` and `plugin:dev` stamp the commit into the built folder (`.claude-plugin/dev-build.json`), so a mod run from `dist-dev/claudecode/` still reports its label, `<version>-dev+<commit>`. `npm run plugin:build:release` builds every harness with no stamp into the tracked `dist/`, emptying it first. Only the `release-prep/<version>` PR commits that (DECISIONS 60); the check and the zip script refuse a folder that carries a stamp.
 
 ## Checks to run
 
@@ -59,7 +59,7 @@ npm run test:coverage  # the same tests with coverage; writes server/coverage an
 npm run build          # UI and server build, scripts type-check; also fails on an unused import or local (`noUnusedLocals`, tests included)
 npm run knip           # fails on an unused file, dependency or export, and names it (CI runs it on every PR)
 npm run plugin:build    # build dist-dev/<harness>/ with the dev stamp, for trying the reporter from your checkout; fails if it is not self-contained
-npm run plugin:build:release  # the release build: empties dist/ and builds every harness there with no stamp (only release-prep commits it)
+npm run plugin:build:release  # the release build: empties dist/ and builds every harness there with no stamp (only release-prep and a hotfix commit it)
 npm run plugin:dist:check     # fails unless the tracked dist/ is exactly what a clean build of plugin/ produces (CI runs it on a PR into main)
 npm run plugin:dev:claudecode  # build it and start Claude Code with it loaded (`-- --watch` rebuilds on change); `plugin:dev:cleanup` deletes the build folders
 npm run test:core                 # the tests in plugin/core/, with no harness CLI and no harness API types installed (CI runs it)
@@ -160,7 +160,8 @@ tab, with Run workflow). It checks out `development`, runs `npm test` on a GitHu
 service container, so every adapter's tests run (#1178), and `npm run build`, and only if both pass creates the tag
 `nightly-YYYY-MM-DD` and a GitHub **prerelease** with a source tarball of that commit. Then it deletes every earlier `nightly-*`
 release and tag, so one nightly exists at a time. A day with no new commit on `development`, or a red `development`, publishes
-and deletes nothing. A nightly is unreleased and may be broken. It is never marked latest, so `releases/latest` and the in-app
+and deletes nothing. Its two reporter archives carry the dev stamp, so a nightly reporter names the commit it was built from
+and is not mistaken for the release of the same number (DECISIONS 84). A nightly is unreleased and may be broken. It is never marked latest, so `releases/latest` and the in-app
 update notice still point at the newest `vX.Y.Z` release.
 
 To try it, download the tarball from the [Releases page](https://github.com/eengelking/podium/releases) (the one marked
@@ -268,7 +269,8 @@ whole, and a short log still splits. A section that is itself a set of subsectio
 - **Moved text is not reworded.** Only headings, frontmatter, links and the generated parts change.
 - **A deprecation goes in `docs/DEPRECATIONS.md`.** A feature marked for deprecation is removed within three minor releases, the announcing
   one counted as the first. Add a row to "Deprecated now" with a `deprecated` changelog fragment. `node scripts/check-deprecations.mjs`
-  (also in `npm test`) fails when the version reaches a removal that has not been done.
+  (also in `npm test`) warns when the version has reached a removal that has not been done, and fails it with `--release`, which
+  CI runs on a PR into `main` and a push to `main`.
 
 The templates for these pages are `topic-index.md` (the folder's `README.md`), `decision-entry.md`, `gotcha-entry.md`,
 `spec-section.md` and `chapter.md` (a part of a guide or of the architecture). A fact that a page states is stated once.
@@ -341,10 +343,10 @@ reporter (#855, DECISIONS 56). They are installed from a built folder, not from 
 - `scripts/plugin-build.mjs` writes `dist/<harness>/` and checks that it is self-contained (`--help` lists the options). A build that names
   no harness empties the output folder first, so nothing from an earlier build stays. `--with-tests` keeps the test files, `--out <dir>` builds
   elsewhere, `--check` only checks a folder already built, and `--dev-stamp` writes the commit into the folder and builds into `dist-dev/`
-  unless `--out` says otherwise (`npm run plugin:build` and `npm run plugin:dev` add it; CI, the release and `npm run plugin:build:release` never do).
+  unless `--out` says otherwise (`npm run plugin:build`, `npm run plugin:dev` and the nightly add it; a release and `npm run plugin:build:release` never do).
 - `scripts/plugin-dev.mjs` is behind `npm run plugin:dev`, `plugin:dev:claudecode`, `plugin:dev:opencode` and `plugin:dev:cleanup` (see "Trying the mod" above; `--help` lists the options). It finds `git` through `scripts/git-bin.mjs`, as the other plugin scripts do, and `cleanup` deletes only the three ignored folders below, and only when git reports them ignored.
 - `dist-dev/` (a developer's stamped build), `.build-test/` (where `npm run test:mod:claudecode` builds) and `dist-zips/` (where the release job puts the archive) are git-ignored build output. `dist/` is not: it is tracked, holds the release build, and a feature PR never changes it.
-- `scripts/podium-reporter-zip.mjs` zips `dist/claudecode/` into `podium-reporter-<version>.zip`, and with `--harness opencode` zips `dist/opencode/` into `podium-opencode-<version>.zip` (#857). Each harness's version is read from its own manifest: `.claude-plugin/plugin.json`, or `package.json` for opencode.
+- `scripts/podium-reporter-zip.mjs` zips `dist/claudecode/` into `podium-reporter-<version>.zip`, and with `--harness opencode` zips `dist/opencode/` into `podium-opencode-<version>.zip` (#857). Each harness's version is read from its own manifest: `.claude-plugin/plugin.json`, or `package.json` for opencode. It refuses a folder with the dev stamp, except with `--dev-stamped`, which only the nightly passes (DECISIONS 84).
 - `scripts/plugin-dist-check.mjs` (`npm run plugin:dist:check`) rebuilds in memory and fails unless `dist/` is exactly that build: the same
   files and bytes, nothing extra, no dev stamp, every harness at the product version. `ci.yml` runs it on a PR into `main` and on a push to
   `main`, so only a release (or a hotfix) with its final build can reach `main`. It writes nothing; to fix a failure run
@@ -357,17 +359,25 @@ reporter (#855, DECISIONS 56). They are installed from a built folder, not from 
 
 Do not bump the version in a feature or fix PR, including one that changes the mod (anything under
 `plugin/claudecode/` or `plugin/core/` other than its tests). Add a changelog fragment and leave the
-version files alone. The maintainer decides when `development` is ready to release. A release-prep PR into
-`development` then sets one number in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three
-`package.json` files, `plugin/opencode/package.json` and `plugin/opencode/version.ts`, and the lockfile (`npm install --package-lock-only`), assembles the changelog fragments and renames `[Unreleased]`; a test checks
-that they all match. Installed copies of the mod only update when that number changes. A `development` to `main`
-PR carries the release, and CI (the "Mod version bump check" workflow in `.github/workflows/mod-version-check.yml`)
-fails it if the mod changed and the number did not. The maintainer tags the release after it merges. `.claude/PROJECT.md`,
-"Releases", says how the bump level is chosen, and the `/podium-release` skill (`.claude/skills/podium-release/`) has the full list of files.
+version files alone.
 
-If the bump is a new minor version, also move `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and `podium-reporter-opencode`, in `server/src/fleet/compat.ts`) to
-that version, because the two reporters share the product's version. Otherwise the server tells every up-to-date mod it is newer than the server supports. Raise
-`min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+The version is set when a release cycle starts (DECISIONS 84). After a release merges to `main`, the first change of the next
+milestone sets the next minor in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness
+that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three `package.json` files, `plugin/opencode/package.json`
+and `plugin/opencode/version.ts`, the lockfile (`npm install --package-lock-only`) and the atlas; a test checks that they match.
+So a development or nightly build carries the number of the release it precedes, and committed versions are always `X.Y.Z`.
+
+The same change moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
+`podium-reporter-opencode`, in `server/src/fleet/compat.ts`), or the server tells every up-to-date mod it is newer than the server
+supports, and appends the line to `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in
+(SPEC 13.7). Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+
+The maintainer decides when `development` is ready to release. A release-prep PR into `development` assembles the changelog
+fragments, renames `[Unreleased]` and rebuilds `dist/`. It changes the version only when the release turns out to be a patch or a
+major. Installed copies of the mod only update when the number on `main` changes. A `development` to `main` PR carries the
+release, and CI (the "Mod version bump check" workflow in `.github/workflows/mod-version-check.yml`) fails it if the mod changed
+and the number is the one `main` has. The maintainer tags the release after it merges. `.claude/PROJECT.md`, "Releases", says how
+the bump level is chosen, and the `/podium-release` skill (`.claude/skills/podium-release/`) has the full list of files.
 
 ### The report format
 
@@ -415,8 +425,9 @@ many commits your branch has. The PR template has a checklist. Put `Closes #N` i
 resolves; the maintainer closes the issue when the PR merges, because GitHub only closes issues for a PR into `main`.
 
 Two kinds of PR go to `main`, and the maintainer opens both: a release (`development` into `main`, merged with a
-regular merge commit and never squashed) and a hotfix (branched from `main`, then cherry-picked back into
-`development`). If you think a fix cannot wait for the next release, say so on the issue instead of opening it
+regular merge commit and never squashed) and a hotfix. A hotfix is always branched from `main`. Afterward `main` is merged
+back into `development` by a PR that is also merged with a merge commit, never squashed (nothing is cherry-picked); a version
+that conflicts keeps `development`'s. If you think a fix cannot wait for the next release, say so on the issue instead of opening it
 against `main`.
 
 Only the maintainer merges PRs into `development` or `main`, however small the change looks. Open the PR and wait for

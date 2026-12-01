@@ -15,7 +15,7 @@ describe('admin: About, with reporters of other versions', () => {
     cy.get('main h1').should('have.text', 'About');
   });
 
-  it('shows the server: version, running as a container, when it started and the system, and no Build row on a release', () => {
+  it('shows the server: version, running as a container, when it started and the system, with no Build row', () => {
     cy.contains('h2', 'Podium server');
     facts('Podium server').should(($r) => expect([...$r].map((r) => r.querySelector('td').textContent)).to.deep.eq(['Version', 'Running as', 'Started', 'System']));
     fact('Podium server', 'Version').invoke('text').should('match', /^\d+\.\d+\.\d+$/);

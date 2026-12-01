@@ -24,6 +24,8 @@ export interface ReportMeta {
   engineVersion: string | null;
   hostSurface: string | null;
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly a dev build is (#1394). */
+  nightly?: string | null;
   userName?: string | null;
   /** The `sessionName` option: names a session OpenCode has not named (SPEC 6.6). */
   optionName?: string | null;
@@ -182,7 +184,7 @@ export function buildReport(root: Root, events: readonly ActivityEvent[], meta: 
     sentAt: meta.now,
     harness: { id: HARNESS_ID, name: 'OpenCode', version: meta.engineVersion ?? 'unknown', surface: meta.hostSurface },
     capabilities: capabilities(meta.respond?.info ?? null),
-    reporter: { name: 'podium-reporter-opencode', version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}) },
+    reporter: { name: 'podium-reporter-opencode', version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}), ...(meta.build && meta.nightly ? { nightly: meta.nightly } : {}) },
     ...(meta.userName && meta.userName.trim() ? { userName: clip(meta.userName.trim(), 80), ...(meta.machine ? { machine: { ...meta.machine } } : {}) } : {}),
     signals: reportSignals(root.signals, (k) => cap(k, 120)),
     session: {
