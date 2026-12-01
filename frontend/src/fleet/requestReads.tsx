@@ -50,6 +50,8 @@ export function RequestReadsProvider({ rev, children }: { rev: number; children:
   const [ahead, setAhead] = useState(0);
   const [tick, setTick] = useState(0);
   const [tries, setTries] = useState(0);
+  const visible = usePageVisible();
+  const missed = useRef(false);
   const sent = useRef(new Set<string>());
   useEffect(() => {
     setRecords([]);
@@ -81,9 +83,19 @@ export function RequestReadsProvider({ rev, children }: { rev: number; children:
   useEffect(() => {
     const delay = tries > 0 ? RETRY_MS : ahead;
     if (person === null || !delay) return;
+    // A hidden page asks nothing; shown again, it asks at once for what its timer would have fetched.
+    if (!visible) {
+      missed.current = true;
+      return;
+    }
+    if (missed.current) {
+      missed.current = false;
+      setTick((n) => n + 1);
+      return;
+    }
     const t = setTimeout(() => setTick((n) => n + 1), delay);
     return () => clearTimeout(t);
-  }, [person, records, ahead, tries]);
+  }, [person, records, ahead, tries, visible]);
   const seen = useCallback(
     (ids: string[]) => {
       if (!api?.requestReadsSeen) return;

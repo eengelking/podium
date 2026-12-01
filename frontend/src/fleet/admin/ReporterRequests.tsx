@@ -209,6 +209,7 @@ export function ReporterRequests(props: RequestsProps) {
         // Anything else is tried again at the next ping, until the 30 seconds are up.
       }
     };
+    // This ping is a keep-alive, so it is deliberately sent whether the page is hidden or not (spec 08-01): the words are still on screen to this Admin.
     const timer = setInterval(() => void ping(), PING_MS);
     const shown = () => {
       if (document.visibilityState !== "hidden") void ping();

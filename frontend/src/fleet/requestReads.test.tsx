@@ -187,6 +187,26 @@ describe("My reporters after an Admin's read (#1389)", () => {
     expect(notices()).toHaveLength(0);
   });
 
+  it("asks nothing while the page is hidden, and asks again at once when it is shown", async () => {
+    const hidden = (on: boolean) => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(on ? "hidden" : "visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const fake = api([record("Dana", { live: true })]);
+    const { signal } = await show([], { fake });
+    fake.requestReads.mockRejectedValueOnce(new Error("offline"));
+    await signal();
+    hidden(true);
+    await flush();
+    const before = fake.requestReads.mock.calls.length;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+    expect(fake.requestReads.mock.calls.length).toBe(before);
+    hidden(false);
+    await flush();
+    expect(fake.requestReads.mock.calls.length).toBe(before + 1);
+    vi.restoreAllMocks();
+  });
+
   it("says a line again to the server when saying it was seen failed", async () => {
     const fake = api([record("Dana")]);
     fake.requestReadsSeen.mockRejectedValueOnce(new Error("offline"));
