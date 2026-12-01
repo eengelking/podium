@@ -215,7 +215,7 @@ export interface ReporterStoreApi {
   rejected(source: string | null, reason: string, now: number): Promise<void>;
   /**
    * How many reporters run each version, among the mod reporters heard from at or after `since` (a hooks-only sender has no version and is left out),
-   * one row per reporter name as stored and version, ordered by name then version as text (#862). The caller sorts the versions as numbers.
+   * one row per reporter name as stored, version, build and nightly day, ordered by those four as text (#862, #1394). The caller sorts the versions as numbers.
    */
   versionCounts(since: number): Promise<ReporterVersionCount[]>;
   /** The same count cut by the operating system the reporter sent too (#724), ordered by name, version, then system as text. A reporter that sent no system has a null `os`. */
