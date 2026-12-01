@@ -462,6 +462,8 @@ describe("Create user with groups", () => {
     expect(said).toHaveTextContent("Could not search (failed). Type again to retry.");
     expect(said).toHaveClass("err");
     expect(said.closest("[role=listbox]")).toBeNull();
+    // A press on the box keeps the input's focus, as one on the list does.
+    expect(fireEvent.mouseDown(said)).toBe(false);
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Groups (optional)" }), { key: "Escape" });
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -737,7 +739,7 @@ describe("loading and focus in the list dialogs", () => {
   it("gives the scrolling list the standard focus ring", async () => {
     await open();
     click("2 groups: groups of person-000");
-    expect(screen.getByLabelText("The list")).toHaveClass("scroll");
+    expect(screen.getByRole("region", { name: "The list" })).toHaveClass("scroll");
   });
 
   it.each([

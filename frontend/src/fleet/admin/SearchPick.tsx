@@ -167,7 +167,7 @@ export function SearchPick<T>(props: {
         </ul>
         {failed && (
           // The list's box in its place, outside the listbox, which may hold only options.
-          <div className="ch-ac" onMouseDown={(e) => e.preventDefault()}>
+          <div className="ch-ac" role="presentation" onMouseDown={(e) => e.preventDefault()}>
             <div className="err" role="alert">
               Could not search ({failed}). Type again to retry.
             </div>

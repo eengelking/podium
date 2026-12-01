@@ -79,7 +79,7 @@ export function ListDialog(props: {
   return (
     <Modal titleId="adminListTitle" title={props.title} sub={props.sub} onClose={props.onClose} onEscape={props.onEscape} className={`sm sg-adm sg-dlg mm-pop${props.bare ? " sg-bare" : ""}`}>
       <div className="sg-top">{props.top}</div>
-      <div className="sbody sg-list scroll" tabIndex={0} aria-label="The list">
+      <div className="sbody sg-list scroll" tabIndex={0} role="region" aria-label="The list" /* NOSONAR S6845: a focusable scroll region, by design */>
         {props.children}
       </div>
       {props.pager && props.pager.total > 0 && <Pager id="admin-dlg" {...props.pager} />}
