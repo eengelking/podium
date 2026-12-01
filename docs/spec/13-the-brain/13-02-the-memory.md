@@ -39,9 +39,12 @@ Control characters are stripped from every text field before it is hashed or sto
 
 No part of a memory holds a secret. The `name`, `description`, `tags`, `body`, every resource's name, description and content,
 and a delete or flag reason are all scanned. The server and the reporter refuse one that matches a secret pattern and name the
-pattern, never the matched text. The reporter's `redactText` returns the redacted text and a count, and no pattern name, and it is not bounded for a long
-single line, so this needs a new function in `plugin/core/` that returns the names of the patterns that matched and is
-bounded, which the server then imports. That function is part of the first issue that writes a body.
+pattern, never the matched text. Both use one function, `secretPatternNames` in `plugin/core/diffRedact.ts`, which the
+server imports. It returns the names of the patterns that matched. It reads each piece of the text twice, the second time with
+Markdown taken off, and it reads a long line in overlapping pieces so that its time grows with the length of the line. It is
+best effort, as redaction is: a secret can take any shape. It also matches some text that holds no secret: prose after a label
+or header name that means a secret ("Password: must be at least 12 characters."), and some long ordinary names, such as a long
+path with digits in it.
 
 ## 13.2 Versions
 
