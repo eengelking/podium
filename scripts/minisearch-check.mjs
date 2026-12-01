@@ -20,11 +20,11 @@ if (args.includes("--help") || args.includes("-h")) {
   console.log(HELP);
   process.exit(0);
 }
-const folder = args.find((a) => !a.startsWith("--"));
-const unknown = args.filter((a) => a.startsWith("--") && a !== "--bench");
+const [folder, ...extra] = args.filter((a) => !a.startsWith("-"));
+const unknown = args.filter((a) => a.startsWith("-") && a !== "--bench").concat(extra);
 const root = folder ? join(resolve(folder), "node_modules", "minisearch") : "";
 if (!folder || unknown.length || !existsSync(join(root, "dist", "es", "index.js"))) {
-  console.error(unknown.length ? `unknown option ${unknown.join(" ")}` : "no node_modules/minisearch in the given folder");
+  console.error(unknown.length ? `unknown argument ${unknown.join(" ")}` : "no node_modules/minisearch in the given folder");
   console.error(HELP);
   process.exit(2);
 }
@@ -214,9 +214,9 @@ const tagged = indexOf([
   doc("c", { name: "something else", tags: ["ops", "kafka"] }),
 ]);
 const hasTags = (...wanted) => (result) => wanted.every((tag) => result.tags.includes(tag));
-check("`filter` reads stored fields and keeps only memories with every required tag", ids(tagged.search("kafka", { filter: hasTags("ops", "kafka") })).sort().join() === "a,c");
+check("`filter` reads stored fields and keeps only memories with every required tag", ids(tagged.search("kafka", { filter: hasTags("ops", "kafka") })).sort((a, b) => a.localeCompare(b)).join() === "a,c");
 check("an empty query finds nothing by itself", tagged.search("").length === 0);
-check("required tags with no query words work with the wildcard query", ids(tagged.search(MiniSearch.wildcard, { filter: hasTags("kafka") })).sort().join() === "a,c");
+check("required tags with no query words work with the wildcard query", ids(tagged.search(MiniSearch.wildcard, { filter: hasTags("kafka") })).sort((a, b) => a.localeCompare(b)).join() === "a,c");
 check("`filter` runs after scoring: a filtered-out memory still counts in the statistics", near(scores(tagged.search("lag", { filter: hasTags("kafka") })).get("a"), scores(tagged.search("lag")).get("a")));
 
 const weightFactor = (w) => 1 + 0.5 * Math.tanh(w / 10);
@@ -300,7 +300,7 @@ function viewOf(parts, mayRead = () => true) {
     const terms = new Set();
     for (const part of parts) for (const [term] of part._index.atPrefix(prefix)) terms.add(term);
     // Sorted, so that the scores are added in the same order however the parts were built.
-    return new Map([...terms].sort().map((term) => [term, get(term)]).filter(([, data]) => data));
+    return new Map([...terms].sort((a, b) => a.localeCompare(b)).map((term) => [term, get(term)]).filter(([, data]) => data));
   };
   Object.assign(view, {
     _documentIds: documentIds,
@@ -362,7 +362,7 @@ const MERGES = {
 
 section("merging the project part and the person part");
 const TOPICS = ["kafka", "grafana", "vault", "terraform"];
-const QUERIES = [...TOPICS, "kafka retry", "vault token", "grafana timeout", "terraform migration", "database migration", "session cookie", "dep release", "con"];
+const QUERIES = [...TOPICS, "kafka retry", "vault token", "grafana timeout", "terraform migration", "database migration", "session cookie", "rep release", "con"];
 const shares = (list) => Object.fromEntries(TOPICS.map((t, i) => [t, list[i]]));
 for (const [label, personCount, projectCount] of [
   ["small personal part (40) beside a large project part (3,000)", 40, 3000],
@@ -439,8 +439,13 @@ for (const [label, personCount, projectCount] of [
   const s = table["shared statistics"];
   check("shared statistics: a name match beats a body match of the same word, across parts", s.held.every(Boolean));
   check("shared statistics: the same memory in both parts scores the same", near(s.twinRatio, 1));
-  const every = QUERIES.concat("zookeeper", "nginx", "haproxy", "certbot", "w3");
-  check("shared statistics: every query gives the results and scores of one index over both parts", every.every((q) => sameScores(viewOf([personal, shared]).search(q), union.search(q))));
+  const every = QUERIES.concat("zookeeper", "nginx", "haproxy", "certbot", "w30");
+  const matchesOne = (q) => {
+    const truth = union.search(q);
+    // A query that finds nothing would compare two empty lists and prove nothing.
+    return truth.length > 0 && sameScores(viewOf([personal, shared]).search(q), truth);
+  };
+  check("shared statistics: every query gives the results and scores of one index over both parts", every.every(matchesOne));
   for (const other of ["raw scores", "per-part max normalization", "rank fusion (RRF, k=60)"]) {
     check(`${other}: breaks name over body or equal twins, and does not give the order of one index`, (!table[other].held.every(Boolean) || !near(table[other].twinRatio, 1)) && table[other].overlap < 1);
   }
@@ -458,7 +463,7 @@ check("and changes no score: the same as one index without it", sameScores(seen,
 check("whereas searching the whole part and filtering after would let its words move the scores", !sameScores(seen, viewOf(parts).search("kafka retry", { filter: (r) => mayRead(r.id) })));
 check("required tags with no query words and `filter` work through the view", viewOf(parts, mayRead).search(MiniSearch.wildcard, { filter: (r) => r.tags.length > 0 }).length === mine.length + team.length);
 const before = JSON.stringify(parts.map((p) => p.toJSON()));
-viewOf(parts, mayRead).search("kafka dep con");
+viewOf(parts, mayRead).search("kafka rep con");
 check("a search through the view changes neither part", before === JSON.stringify(parts.map((p) => p.toJSON())));
 parts[1].remove(team[0]);
 parts[1].add(team[0]);
@@ -486,7 +491,7 @@ if (args.includes("--bench")) {
   for (const [label, query] of [
     ["one rare word", "w369x"],
     ["one common word", "server"],
-    ["a prefix that reaches many words", "w1x w30"],
+    ["a prefix that reaches many words", "w10 w30"],
     ["12 common words", VOCAB.slice(0, 12).join(" ")],
   ]) {
     console.log(`  ${label.padEnd(34)}one index ${median(() => one.search(query)).padEnd(9)}view of two parts ${median(() => viewOf(parts).search(query))}`);

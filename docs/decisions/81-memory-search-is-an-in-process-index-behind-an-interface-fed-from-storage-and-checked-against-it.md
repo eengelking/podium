@@ -77,8 +77,9 @@ small search server. An adversarial review compared three options.
 
 ## Checked against the library (#1387)
 
-Checked with **MiniSearch 7.2.0**, the current release on 2026-11-30, on Node 24. `scripts/minisearch-check.mjs` asserts each line
-below against an installed copy. The library is not a dependency of the repository until the index is built (#1399).
+Checked with **MiniSearch 7.2.0**, the current release on 2026-11-30, on Node 24. `scripts/minisearch-check.mjs` asserts the
+behavior below against an installed copy and prints the sizes, the merge comparison and, with `--bench`, the cost; the minified
+size was measured apart from it. The library is not a dependency of the repository until the index is built (#1399).
 
 **License, dependencies and size.** MIT. No runtime dependency. 827 kB installed, most of it source maps, types and sources. The ES
 module is 78 kB, 18 kB gzipped, and about 18 kB minified (5.8 kB gzipped).
@@ -139,8 +140,8 @@ memory and a body match in the other, and the top 10 is compared with that of a 
 
 | Merge | Name over body, of 5 pairs | Same memory in both parts | Top 10 shared | Why not |
 |---|---|---|---|---|
-| Raw scores | 4 | the small part's scores 0.46 of the large part's | 92% to 96% | A part's rare words are not the other's |
-| Each part divided by its best | 2 | equal | 80% to 83% | The best of a part ties the best of the other, however weak |
+| Raw scores | 4 | the small part's scores 0.46 of the large part's | 93% to 96% | A part's rare words are not the other's |
+| Each part divided by its best | 2 | equal | 82% to 83% | The best of a part ties the best of the other, however weak |
 | Rank fusion | 2 | equal | 57% to 60% | Each part gets half of the top 10, whatever it holds |
 | Shared statistics | 5 | equal | 100% | |
 
