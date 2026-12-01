@@ -39,6 +39,7 @@ import { createTlsStatusRouter } from "./tlsStatus.js";
 import { reporterHttpGate, ReporterTransport } from "./tlsHttp.js";
 import { RESPOND } from "./storage/rows.js";
 import { startUpdateCheck } from "./fleet/updateCheck.js";
+import { openWithVersionRecord } from "./versionRecord.js";
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 4317;
 const HOST = process.env.HOST || "127.0.0.1";
@@ -58,7 +59,8 @@ if (TOKEN && TOKEN.length < 24) {
 
 warnIfTlsNotPersistent({ env: process.env, dataDir: DATA_DIR, logger });
 
-const storage = await openStorage(process.env);
+// The data folder keeps the version that last migrated the data, for `podiumctl backup` (#1392).
+const storage = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger, () => openStorage(process.env));
 const fleetConfig = configFromEnv(process.env, { home: os.homedir(), dbPath: DB_PATH, dbKind: DB_SPEC.kind });
 // The Activity history lives in its own file beside the database (#432), opened by the storage; nothing is written to it under the default policy.
 const fleet = new Fleet(storage, fleetConfig, Date.now, logger, { authOn: TOKEN !== null, secret: TOKEN });

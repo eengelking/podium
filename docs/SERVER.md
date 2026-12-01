@@ -28,6 +28,7 @@ Contents:
 - [Server settings](#server-settings)
 - [Using PostgreSQL](#using-postgresql)
 - [Using MariaDB](#using-mariadb)
+- [Backup and restore](#backup-and-restore)
 - [What it costs to run](#what-it-costs-to-run)
 
 ## Run it with podiumctl
@@ -52,6 +53,8 @@ podiumctl enable                    # start on boot / login (launchd on macOS, s
 podiumctl disable
 podiumctl start --mode standalone   # no container: needs `podiumctl build --mode standalone` once
 podiumctl rm --purge --yes          # remove the container, its data volume and the image
+podiumctl backup DIR                # with the server stopped; see "Backup and restore" below
+podiumctl restore DIR --yes
 ```
 
 `--mode`, `--port` and `--bind` are saved, so later commands reuse them. Where the data lives:
@@ -324,7 +327,7 @@ These are environment variables (see `.env.example`). Under `podiumctl` you set 
 | `PORT` | `4317` | Server port (the Vite proxy follows it) |
 | `HOST` | `127.0.0.1` | Bind address. Podium is for one machine; leave it on localhost |
 | `PODIUM_DB` | `data/podium.sqlite` | The database. A path or `:memory:` is a SQLite file. `postgres://user:password@host:5432/dbname` (or `postgresql://`) is a PostgreSQL 17 database (see [Using PostgreSQL](#using-postgresql)): it must exist, the server makes its own schemas (`podium` and `podium_activity`) in it, one server per database (a second one stops at start), and nothing is copied from a SQLite file. `mariadb://user:password@host:3306/dbname` is a MariaDB 11.x database (tested on 11.4), with the same rules: it must exist, the server makes its own tables in it, one server per database (see [Using MariaDB](#using-mariadb)). An unknown `kind://` stops the server at start, and the log and `/health` show `host:port/dbname`, never the user or the password (`podiumctl` uses `/data/podium.sqlite` in the container and `~/.podium/data/podium.sqlite` standalone). On SQLite a second file, `activity.sqlite`, is created beside it when the Admin keeps Activity history or turns on Session recording; on PostgreSQL that history is the schema `podium_activity` in the same database, and on MariaDB it is tables of its own in the same database |
-| `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database, today the TLS CA (`tls/`). Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
+| `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database: the TLS CA (`tls/`) and `server-version.json`, the version a [backup](#backup-and-restore) records. Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
 | `PODIUM_HOST_HOME` | the server's own home | Home directory to show as `~` in session paths. `podiumctl` sets it to your home in the container, where the server's own home is `/home/node`. Ignored unless it is an absolute path |
 | `PODIUM_TOKEN` | empty | The admin secret. When set, `POST /api/fleet/report`, `POST /api/fleet/hook` and `DELETE` require `X-Podium-Token` (this or a person's token), and it opens Admin |
 | `PODIUM_TLS` | `off` | `on` makes the server create a CA and open a second port for reporters (HTTPS, client certificate required) beside the HTTP console. `podiumctl start --tls` sets it. Container mode keeps the CA in `~/.podium/tls` on your machine (standalone: `data/tls` beside the database): back that folder up and keep it private, because it holds the CA key. `podiumctl rm` keeps it unless you add `--purge-tls --yes`. Under rootless Podman on Linux the folder belongs to the container's user, so read or delete it with `podman unshare` |
@@ -404,10 +407,10 @@ is also untested.
 **Transactions.** A call outside a transaction waits while another task's transaction is open, and calls outside a transaction
 run one at a time, as on SQLite. The cost is the same as there: one slow transaction holds up the rest of the server.
 
-**Backups.** Back up the PostgreSQL database (both schemas) the way you back up any other. That does not cover everything:
-`PODIUM_DATA_DIR` still holds the TLS folder (`tls/`), which has the CA key when built-in TLS is on. Lose it and every reporter
-config has to be reissued. Back it up and keep it private, as described under `PODIUM_TLS` above. With TLS off nothing else
-lives there today.
+**Backups.** Back up the PostgreSQL database (both schemas) with the server stopped, for example with `pg_dump`. That does not
+cover everything: `PODIUM_DATA_DIR` still holds the TLS folder (`tls/`), which has the CA key when built-in TLS is on. Lose it
+and every reporter config has to be reissued. [Backup and restore](#backup-and-restore) keeps the two together with the version
+they are from.
 
 ## Using MariaDB
 
@@ -495,10 +498,29 @@ run one at a time, as on SQLite and PostgreSQL. The cost is the same: one slow t
 compaction does nothing and reports 0 bytes freed. The size on Admin > About is MariaDB's own estimate of the tables' data and
 indexes.
 
-**Backups.** Back up the MariaDB database (every table in it, the Activity history's included) the way you back up any other,
-for example with `mariadb-dump`. That does not cover everything: `PODIUM_DATA_DIR` still holds the TLS folder (`tls/`), which has
-the CA key when built-in TLS is on. Lose it and every reporter config has to be reissued. Back it up and keep it private, as
-described under `PODIUM_TLS` above. With TLS off nothing else lives there today.
+**Backups.** Back up the MariaDB database (every table in it, the Activity history's included) with the server stopped, for
+example with `mariadb-dump`. That does not cover everything: `PODIUM_DATA_DIR` still holds the TLS folder (`tls/`), which has
+the CA key when built-in TLS is on. Lose it and every reporter config has to be reissued.
+[Backup and restore](#backup-and-restore) keeps the two together with the version they are from.
+
+## Backup and restore
+
+`podiumctl backup DIR` and `podiumctl restore DIR` copy the data with the server stopped, and a restore refuses a backup from
+another version or build. The steps for each database are in [Back up and restore](user-guide/12-back-up-and-restore.md).
+
+What there is to back up:
+
+| Database | The database itself | Outside it |
+|---|---|---|
+| SQLite | `podium.sqlite`, and `activity.sqlite` beside it (Activity history and recordings), each with its `-wal` and `-shm` files when present | The TLS folder |
+| PostgreSQL | Both schemas, `podium` and `podium_activity`, dumped with `pg_dump` | The TLS folder |
+| MariaDB | Every table, dumped with `mariadb-dump` | The TLS folder |
+
+The TLS folder is `tls/` in the data folder (`~/.podium/tls` on your machine in container mode). `config.env` holds the admin
+secret and your settings; a backup leaves it out. `server-version.json`, in the data folder, names the version, build and
+database the server last started with. The server writes it and a backup reads it, so do not edit it.
+
+A restore made with a database's own tools, or by copying files by hand, is not checked.
 
 ## What it costs to run
 

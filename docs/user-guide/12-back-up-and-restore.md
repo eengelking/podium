@@ -1,0 +1,152 @@
+---
+title: "Back up and restore"
+description: "Back up Podium's data with the server stopped, and restore it into the same version."
+group: "Getting started"
+order: 12
+---
+
+# Back up and restore
+
+How to take a backup of a Podium server and put it back, for whoever runs the server with `podiumctl`. It covers SQLite,
+PostgreSQL and MariaDB. For where each of them keeps its data, see [SERVER.md](../SERVER.md).
+
+Contents:
+
+- [Before you start](#before-you-start)
+- [What a backup holds](#what-a-backup-holds)
+- [Back up SQLite](#back-up-sqlite)
+- [Back up PostgreSQL or MariaDB](#back-up-postgresql-or-mariadb)
+- [Restore](#restore)
+- [Restore after an upgrade](#restore-after-an-upgrade)
+- [Troubleshooting](#troubleshooting)
+
+## Before you start
+
+- **Stop the server**, and every other server that uses the same database. `podiumctl backup` and `restore` refuse while one
+  is running: they look for the process `podiumctl` started, for a `podium` container under Podman and Docker, and for an
+  answer on the configured port. A server on another port or another machine is yours to stop.
+- The server must have started once on the data with a version that has these commands. At each start it writes
+  `server-version.json` into its data folder, which is how a backup knows the version it is from.
+- Run `podiumctl` with the settings the server runs with (`podiumctl config`). A server you start with `npm start` and set
+  up in `.env` needs the same `PODIUM_DB` and `PODIUM_DATA_DIR` in `podiumctl config set`, and `--mode standalone`.
+
+## What a backup holds
+
+| Kept in the backup | Where it comes from |
+|---|---|
+| `podium.sqlite` and `activity.sqlite`, with their `-wal` and `-shm` files when there are any | SQLite only. `activity.sqlite` (Activity history and session recordings) sits beside the database |
+| `database.dump` | PostgreSQL and MariaDB only: the dump you make and give with `--dump` |
+| `tls/` | The CA and certificates of built-in TLS. In container mode this is `~/.podium/tls` on your machine; in standalone mode it is `tls` in the data folder |
+| `manifest.json` | The version and build, the kind of database and its name without user or password, the time, and a checksum of each file |
+
+`~/.podium/config.env` is not in a backup. It holds the admin secret, `PODIUM_DB` with its password and your other
+settings; keep a copy of it yourself if you want one. Reporter config files stay on their own machines.
+
+> **Warning:** A backup holds everything people's sessions sent to Podium and, with TLS on, the CA key. `podiumctl` makes the
+> folder readable by you only. Keep it that way wherever you copy it.
+
+## Back up SQLite
+
+1. Stop the server:
+
+   ```sh
+   podiumctl stop
+   ```
+
+2. Copy the data into a new or empty folder outside Podium's data folder:
+
+   ```sh
+   podiumctl backup ~/podium-backup-2026-11-30
+   ```
+
+3. Start the server again with `podiumctl start`.
+
+You should see how many files were copied and the version they are from.
+
+## Back up PostgreSQL or MariaDB
+
+`podiumctl` never connects to a database. You dump it with its own tool, and `podiumctl` keeps the dump together with the
+version and the TLS folder. The dump covers the whole database, Activity history included.
+
+1. Stop the server with `podiumctl stop`.
+2. Dump the database while the server is stopped. Use the tool that matches your server's version. Neither command below puts
+   a password on the command line.
+
+   ```sh
+   # PostgreSQL (asks for the password, or reads ~/.pgpass)
+   pg_dump --format=custom --file=podium.dump -h db.lan -U podium podium
+
+   # MariaDB (-p asks for the password)
+   mariadb-dump --single-transaction -h db.lan -u podium -p podium > podium.dump
+   ```
+
+3. Take the backup, with the dump:
+
+   ```sh
+   podiumctl backup ~/podium-backup-2026-11-30 --dump podium.dump
+   ```
+
+4. Start the server again.
+
+`podiumctl` cannot tell when a dump was taken, or from which version of Podium or which database. It records the version the
+server last ran as, so take the dump after the stop and before the next start or upgrade.
+
+## Restore
+
+A restore needs the same version **and build** as the backup. A release has no build; a development build has a commit id,
+shown as `Dev: a1b2c3d4` in the console. A release backup does not restore into a development build, or the reverse. Two
+builds marked `-dirty` with the same id are accepted with a warning, because their uncommitted changes may differ.
+
+1. Install that version. In standalone mode run `podiumctl build --mode standalone` after you check it out, and in container
+   mode run `podiumctl build`, so that what is installed is what runs.
+2. Stop the server with `podiumctl stop`.
+3. Restore:
+
+   ```sh
+   podiumctl restore ~/podium-backup-2026-11-30 --yes
+   ```
+
+   `--yes` is needed when there is data to replace. Every file is checked against the manifest before anything changes.
+
+4. PostgreSQL and MariaDB only: `podiumctl` restored the TLS folder and told you where the dump is. Load it into an **empty**
+   database, so nothing from the newer data is left over:
+
+   ```sh
+   # PostgreSQL, as a role that may drop and create the database
+   dropdb -h db.lan -U postgres podium
+   createdb -h db.lan -U postgres -O podium podium
+   pg_restore --exit-on-error -h db.lan -U podium -d podium ~/podium-backup-2026-11-30/database.dump
+
+   # MariaDB
+   mariadb -h db.lan -u podium -p -e "DROP DATABASE podium; CREATE DATABASE podium CHARACTER SET utf8mb4"
+   mariadb -h db.lan -u podium -p podium < ~/podium-backup-2026-11-30/database.dump
+   ```
+
+5. Start the server with `podiumctl start`.
+
+A restore replaces the whole set. A file that is there and that the backup lacks, such as an old `-wal` file or a TLS folder,
+is moved out of the way too. What was there is kept in a `pre-restore-<time>` folder beside the database and inside the TLS
+folder (inside the volume in container mode). Delete it once you have checked the restore: it holds the old data and keys.
+
+> **Warning:** A restore made with a database's own tools, or by copying files by hand, is **not checked**. A server that starts
+> on an older database upgrades it and cannot tell that it was restored. Use `podiumctl restore`.
+
+## Restore after an upgrade
+
+To go back to a backup you took before upgrading, install the old version, restore, start it once to see that the data is
+there, then upgrade again.
+
+## Troubleshooting
+
+| Message | What to do |
+|---|---|
+| `Podium is running ...` or `a server answers at ...` | Stop that server. The last one is a server `podiumctl` did not start |
+| `there is no usable server-version.json` | Start the server once, stop it, then back up |
+| `server-version.json was written for the ... database` | `PODIUM_DB` changed since the last start. Set it back, or start the server once on the new one |
+| `this backup was taken from Podium ...` | Install the version and build it names, then restore |
+| `... does not match the backup's manifest.json` | The file changed after the backup was taken. Use another copy of the backup |
+| `the earlier files could not be put back` | A restore failed part way. The message names the folder that holds the originals; move them back by hand |
+
+## Where to go next
+
+- [Remove it](11-remove-it.md) takes Podium off the machine.
