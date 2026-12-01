@@ -57,10 +57,12 @@ export function GroupPeopleDialog(props: {
   const active = data?.group.activeCount ?? 0;
   const none = count === 0;
   const rows = data?.rows ?? [];
+  let sub: string | undefined;
+  if (count !== undefined) sub = none ? "No one in it" : peopleWord(count);
   return (
     <ListDialog
       title={title}
-      sub={count === undefined ? undefined : none ? "No one in it" : peopleWord(count)}
+      sub={sub}
       onClose={props.onClose}
       onEscape={() => {
         if (closeList.current?.()) return true;

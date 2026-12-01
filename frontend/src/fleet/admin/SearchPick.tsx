@@ -98,7 +98,8 @@ export function SearchPick<T>(props: {
     } else if (e.key === "Tab") close();
   };
 
-  const counted = open && found && !found.error ? (found.rows.length ? `Showing ${found.rows.length} of ${found.total} ${props.many}.` : `No ${props.one} matches.`) : "";
+  let counted = "";
+  if (open && found && !found.error) counted = found.rows.length ? `Showing ${found.rows.length} of ${found.total} ${props.many}.` : `No ${props.one} matches.`;
   return (
     <div className="f mm-combo">
       <label htmlFor={id}>{props.label}</label>

@@ -2,7 +2,7 @@
 // A pick that includes Administrators asks first.
 import { useRef, useState, type FormEvent } from "react";
 import { AdminError, type AdminApi, type ConfigFile, type GroupPick, type PersonRow } from "./adminApi";
-import { ADMINISTRATORS, peopleWord, plural } from "./groupWords";
+import { ADMINISTRATORS, groupPickLine, plural } from "./groupWords";
 import { AskCallout } from "./membership";
 import type { Created } from "./OnceBox";
 import { Panel, Section } from "./Page";
@@ -101,7 +101,7 @@ export function CreateUser(props: { api: AdminApi; onCreated: (c: Created) => vo
             option={(g) => ({
               key: g.id,
               name: g.name,
-              sub: g.name === ADMINISTRATORS ? "Can open Admin with their own token" : g.memberCount ? peopleWord(g.memberCount) : "No one",
+              sub: groupPickLine(g),
               off: g.has ? "Already chosen" : "",
             })}
             onPick={(g) => {

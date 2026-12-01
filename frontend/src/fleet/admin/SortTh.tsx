@@ -5,9 +5,11 @@ import { SortArrow } from "./heldColumns";
 export function SortTh({ label, k, by, onSort }: { label: string; k: string; by: Sorting; onSort: (next: Sorting) => void }) {
   const on = by.sort === k;
   const up = by.dir === "asc";
-  const dir = on ? (up ? 1 : -1) : 0;
+  let dir: 1 | -1 | 0 = 0;
+  if (on) dir = up ? 1 : -1;
+  const sorted = ({ [-1]: "descending", 0: "none", 1: "ascending" } as const)[dir];
   return (
-    <th scope="col" aria-sort={on ? (up ? "ascending" : "descending") : "none"}>
+    <th scope="col" aria-sort={sorted}>
       <button type="button" className="thbtn" onClick={() => onSort({ sort: k, dir: on && up ? "desc" : "asc" })}>
         {label}
         <SortArrow dir={dir} />

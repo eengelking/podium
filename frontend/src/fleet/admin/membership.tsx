@@ -24,6 +24,13 @@ export interface Membership {
   cancel: () => void;
 }
 
+/** A refusal says why in the server's own words; a failure says what was being done, and that nothing changed when the server said so. */
+function changeFailure(c: Change, e: unknown): string {
+  const what = `Could not ${c.add ? "add" : "remove"} ${c.person.name} ${c.add ? "to" : "from"} ${c.group.name}`;
+  if (!(e instanceof AdminError)) return `${what} (${failText(e)}).`;
+  return e.status < 500 ? failText(e) : `${what} (HTTP ${e.status}). Nothing was changed.`;
+}
+
 export function useMembership(opts: {
   api: AdminApi;
   onLocked: () => void;
@@ -52,10 +59,7 @@ export function useMembership(opts: {
       setNote(`${c.add ? "Added" : "Removed"} ${opts.named(c)}. It is in the Admin log.`);
     } catch (e) {
       if (e instanceof AdminError && e.status === 401) return opts.onLocked();
-      // A refusal says why in the server's own words; a failure says what was being done and that nothing changed.
-      const refused = e instanceof AdminError && e.status < 500;
-      const what = `Could not ${c.add ? "add" : "remove"} ${c.person.name} ${c.add ? "to" : "from"} ${c.group.name}`;
-      setErr(refused ? failText(e) : e instanceof AdminError ? `${what} (HTTP ${e.status}). Nothing was changed.` : `${what} (${failText(e)}).`);
+      setErr(changeFailure(c, e));
     }
     opts.onChanged();
     focusBack();
@@ -85,7 +89,8 @@ function words(c: Change, me: number | null): { title: string; body: string; but
   const { name } = c.person;
   if (c.add) return { title: `Add ${name} to Administrators?`, body: "They can open Admin with their own name and token, and manage every person, group, reporter and setting there.", button: "Add to Administrators", danger: false };
   const rest = c.person.groupCount - 1;
-  const other = rest === 1 && c.person.soleOtherGroup ? `group, ${c.person.soleOtherGroup}` : rest === 1 ? "group" : `${rest} groups`;
+  let other = `${rest} groups`;
+  if (rest === 1) other = c.person.soleOtherGroup ? `group, ${c.person.soleOtherGroup}` : "group";
   const button = "Remove from Administrators";
   if (c.person.id === me) {
     return { title: "Remove yourself from Administrators?", body: `You can no longer open Admin with your token, and this Admin session locks as soon as you confirm. Another Administrator or the admin secret can add you again.${rest > 0 ? ` You stay in your other ${other}.` : " You are then in no group."}`, button, danger: true };

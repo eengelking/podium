@@ -393,6 +393,13 @@ describe("Create user with groups", () => {
     // Enter with the list closed does not submit the form.
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.queryByRole("alert")).toBeNull();
+    // Escape closes the list. A press on the list keeps the input's focus.
+    fireEvent.click(input);
+    await screen.findByText("No group matches “zzz”.");
+    expect(fireEvent.mouseDown(screen.getByRole("listbox"))).toBe(false);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("No group matches “zzz”.")).toBeNull();
   });
 
   it("locks Admin when creating is answered with a 401", async () => {

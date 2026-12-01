@@ -418,6 +418,8 @@
 :is(.adminv, .sg-adm) table.sg-fixed th, :is(.adminv, .sg-adm) table.sg-fixed td { padding-left: 12px; padding-right: 12px; }
 :is(.adminv, .sg-adm) table.sg-fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adminv table.sg-fixed th.chk, .adminv table.sg-fixed td.chk { padding-right: 0; }
+/* The question under a row is sentences, not a cell value: it wraps and keeps its own spacing. */
+.adminv table.sg-fixed tr.confirmrow td { white-space: normal; padding: 0; }
 .adminv table.sg-people { min-width: 1122px; }
 .adminv table.sg-gpage { min-width: 520px; }
 /* People: shares of the table, so every column grows with a wider window. At the minimum width they are, in px: Person 224,
@@ -435,7 +437,7 @@
 .sg-c-num { width: 100px; }
 .sg-c-state { width: 100px; }
 .sg-c-rm { width: 112px; }
-.sg-c-seen { width: 140px; }
+.sg-c-seen { width: 164px; } /* room for a time with AM or PM */
 :is(.adminv, .sg-adm) table.sg-fixed .thbtn { text-align: left; white-space: nowrap; }
 /* A name is shown whole while its column can hold it: on one line, or on two. Only then is it cut, with its title. */
 :is(.adminv, .sg-adm) .ptab td .sg-name, :is(.adminv, .sg-adm) .ptab td.pcell .who.sg-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
@@ -448,6 +450,7 @@
 :is(.adminv, .sg-adm) .mm-combo .ch-ac { top: calc(100% + 4px); bottom: auto; max-height: min(300px, 40vh); scroll-padding-bottom: 52px; }
 :is(.adminv, .sg-adm) .mm-combo .ch-ac li.ft { position: sticky; bottom: -6px; background: var(--raised); padding-bottom: 6px; }
 :is(.adminv, .sg-adm) .mm-combo .ch-ac li.ft:first-child { margin-top: 0; border-top: 0; }
+.adminv .panel .tool .mm-combo { flex: 1 1 240px; max-width: 400px; }
 /* A panel or dialog that holds one must not clip its list. */
 .adminv .panel.mm-pop, .podium .modal.sm.mm-pop { overflow: visible; }
 
@@ -461,7 +464,6 @@
 /* The picked groups: one row under the two fields, never two. Its line takes the whole panel width and the row inside is set to
    the fields' own width. It is drawn after the button, so the fields keep their size; where the button has dropped under the
    Groups field (sg-stacked) the row sits between the two. */
-.adminv .sg-create > .mm-combo { flex: 1 1 220px; max-width: 360px; }
 .adminv .sg-chipline { order: 1; flex: 0 0 100%; min-width: 0; }
 .adminv .sg-stacked .sg-chipline { order: 0; }
 .adminv .sg-chips { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }

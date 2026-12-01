@@ -2,7 +2,7 @@
 // machines that have reported with their token, which are only read.
 import { useRef } from "react";
 import type { AdminApi, GroupPick, MachineList, PersonGroupList } from "./adminApi";
-import { groupsWord, peopleWord, plural, ADMINISTRATORS } from "./groupWords";
+import { groupPickLine, groupsWord, plural } from "./groupWords";
 import { Finder, ListDialog, useDialogList, useLastPage } from "./ListDialog";
 import { ChangeLines, RemoveButton, useMembership } from "./membership";
 import { SearchPick } from "./SearchPick";
@@ -58,16 +58,16 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
   }
   const dead = person ? person.revokedAt !== null : false;
   const none = person?.groupCount === 0;
-  const why = dead
-    ? "Their token is revoked. Issue a new token to change their groups."
-    : person && data && person.groupCount >= data.groupsTotal
-      ? "They are in every group. Create another on the Groups page."
-      : "";
+  let why = "";
+  if (dead) why = "Their token is revoked. Issue a new token to change their groups.";
+  else if (person && data && person.groupCount >= data.groupsTotal) why = "They are in every group. Create another on the Groups page.";
+  let sub: string | undefined;
+  if (person) sub = none ? "In no group" : `In ${groupsWord(person.groupCount)}`;
   const rows = data?.rows ?? [];
   return (
     <ListDialog
       title={title}
-      sub={person ? (none ? "In no group" : `In ${groupsWord(person.groupCount)}`) : undefined}
+      sub={sub}
       onClose={props.onClose}
       onEscape={() => {
         if (closeList.current?.()) return true;
@@ -97,7 +97,7 @@ export function PersonGroupsDialog(props: DialogProps & { onRemovedSelf: () => v
                 option={(g) => ({
                   key: g.id,
                   name: g.name,
-                  sub: g.name === ADMINISTRATORS ? "Can open Admin with their own token" : g.memberCount ? peopleWord(g.memberCount) : "No one",
+                  sub: groupPickLine(g),
                   off: g.has ? "Already in it" : "",
                 })}
                 onPick={(g) => m.choose({ add: true, person: data.person, group: g })}

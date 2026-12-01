@@ -5,6 +5,12 @@ export const plural = (k: number, one: string, many: string): string => `${k} ${
 export const peopleWord = (k: number): string => plural(k, "person", "people");
 export const groupsWord = (k: number): string => (k ? plural(k, "group", "groups") : "No group");
 
+/** The line under a group's name in a search-to-pick. */
+export function groupPickLine(g: { name: string; memberCount: number }): string {
+  if (g.name === ADMINISTRATORS) return "Can open Admin with their own token";
+  return g.memberCount ? peopleWord(g.memberCount) : "No one";
+}
+
 /** What deleting a group does to its people: how many leave, and how many are then in no group. */
 export function deleteWords(members: number, onlyThis: number): { words: string; after: string } {
   if (!members) return { words: "No one is in it.", after: "" };
