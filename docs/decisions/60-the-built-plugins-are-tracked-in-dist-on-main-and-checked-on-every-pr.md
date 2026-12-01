@@ -27,7 +27,7 @@ new place until the release had made it exist.
 **Decision.**
 
 - **`dist/` is tracked.** It holds `dist/claudecode/` and `dist/opencode/`, the same built folders as before. The
-  `release-prep/<version>` PR into `development` rebuilds it with `npm run plugin:build:release`, after the version bump, and
+  `release-prep/<version>` PR into `development` rebuilds it with `npm run plugin:build:release`, after the version is set (at the start of the cycle, [84](84-a-version-is-set-when-its-release-cycle-starts.md)), and
   commits it. Feature and fix PRs never touch it, so on `development` it holds the last release's build until the next
   release-prep. `main` only ever receives a release (or a hotfix) with its final build, and everything on `main` is final.
 - **The build starts clean.** A build that names no harness empties the whole output folder first, so a file the source no

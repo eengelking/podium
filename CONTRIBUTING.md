@@ -59,7 +59,7 @@ npm run test:coverage  # the same tests with coverage; writes server/coverage an
 npm run build          # UI and server build, scripts type-check; also fails on an unused import or local (`noUnusedLocals`, tests included)
 npm run knip           # fails on an unused file, dependency or export, and names it (CI runs it on every PR)
 npm run plugin:build    # build dist-dev/<harness>/ with the dev stamp, for trying the reporter from your checkout; fails if it is not self-contained
-npm run plugin:build:release  # the release build: empties dist/ and builds every harness there with no stamp (only release-prep commits it)
+npm run plugin:build:release  # the release build: empties dist/ and builds every harness there with no stamp (only release-prep and a hotfix commit it)
 npm run plugin:dist:check     # fails unless the tracked dist/ is exactly what a clean build of plugin/ produces (CI runs it on a PR into main)
 npm run plugin:dev:claudecode  # build it and start Claude Code with it loaded (`-- --watch` rebuilds on change); `plugin:dev:cleanup` deletes the build folders
 npm run test:core                 # the tests in plugin/core/, with no harness CLI and no harness API types installed (CI runs it)

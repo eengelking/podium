@@ -103,7 +103,7 @@ A change that finds code departing from a pattern files an issue for the departu
 | Mod logic lives in a plain module | Logic goes in a module that imports nothing from the engine; `register.ts` stays a few lines of glue, so the coverage gate can see it. | `plugin/claudecode/hooks/place.ts` | `scripts/place.test.ts` |
 | A plugin loads only from a built folder | A plugin cannot import outside its folder. Use `npm run plugin:dev:claudecode`. See [the gotcha](gotchas/plugin-source-folder-cannot-be-loaded-on-its-own.md). | `scripts/plugin-build.mjs` | the self-containment check in `scripts/plugin-build.mjs` |
 | Every harness has a check pair and a live-test reference | `test:mod:<harness>`, `typecheck:mod:<harness>` and `.claude/skills/podium-live-test/references/<harness>.md`. | `package.json` | `scripts/harness-scripts.test.ts`, `scripts/live-test-parity.test.ts` |
-| The supported reporter range moves with a release | A new minor release moves `max` in `REPORTER_SUPPORT`; `min` moves only when old reports stop reading correctly. | `server/src/fleet/compat.ts:16` | `scripts/versions.test.ts` |
+| The supported reporter range moves with a release | A new minor release moves `max` in `REPORTER_SUPPORT` in the change that starts its cycle (DECISIONS 84), and adds its line to `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`); `min` moves only when old reports stop reading correctly. | `server/src/fleet/compat.ts:16` | `scripts/versions.test.ts` |
 
 ## UI code
 
