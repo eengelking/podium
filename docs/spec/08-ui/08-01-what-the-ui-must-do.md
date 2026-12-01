@@ -451,15 +451,34 @@ menu and the page scroll on their own.
   panel.
 - A token shown once sits above the header of whichever page is open until the owner says it is saved.
 
-**People**
-- **Create user**: a Name field and a **Create user** button. The token it makes is shown once, and with TLS on
-  so is the person's reporter config file (see *The show-once box*).
-- **Reporting people**: a **Search people** label with its field to the right, the table, and the pager. A person
-  has two credentials, so the table has a **Reporter certificate** cell and a **Console token** cell, each with its
-  own badge (shape, word and color) and a note that opens on hover and on keyboard focus. The certificate's note
-  gives the date and what happens next; the token's is `pdm_<key id>`, as the Reporters page names it, and no
-  page ever shows any of the secret (#218). There is no Status column. The Group select sits under the person's
-  name and "created" under Last report (#587).
+**People** (`mockup/podium-several-groups.html`, #1390)
+- **Create user**: a Name field, a **Groups (optional)** search field and a **Create user** button. The token it makes
+  is shown once, and with TLS on so is the person's reporter config file (see *The show-once box*). The groups field is
+  a search-to-pick: at most eight entries, "Showing N of M", an entry already picked greyed with "Already chosen". The
+  picks are one row of chips with an X each that never wraps, as many whole chips as fit and one **+N more** button
+  (**N groups** when not even the first fits beside it), which opens a list dialog titled "Groups for the new person"
+  with **Remove**. A pick of Administrators asks "Create `<name>` as an Administrator?" first. A taken or empty name
+  marks the field.
+- **Reporting people**: a **Search people** label with its field to the right, the table, and the pager. The columns
+  are the selection box, Person, Groups, Machines seen, Reporter certificate, Console token, Last report and Actions,
+  with widths set by the stylesheet, so a sort, a page or a search never moves them. Every column but the selection box
+  and Actions sorts the whole list on the server from its heading. A person has two credentials, so the table has a
+  **Reporter certificate** cell and a **Console token** cell, each with its own badge (shape, word and color) and a
+  note that opens on hover and on keyboard focus. The certificate's note gives the date and what happens next; the
+  token's is `pdm_<key id>`, as the Reporters page names it, and no page ever shows any of the secret (#218). There is
+  no Status column. "created" sits under Last report (#587). No group name is in the table.
+- **Count buttons**: the Groups cell is one button ("4 groups", "1 group" or "No group") and the Machines seen cell one
+  ("2 machines", or the words "none yet"). Each opens a list dialog: one fixed height, a search above the part that
+  scrolls, a sortable table, the pager and a footer with a status line and **Done**.
+- **A person's groups** ("Groups of `<name>`"): an **Add a group** search-to-pick, **Search existing groups**, the
+  columns Group, People and **Remove**. A change is saved at once, with "Added `<group>`. It is in the Admin log." or
+  "Removed …". Adding to or removing from Administrators asks first, and says what the person keeps; removing yourself
+  says this Admin session locks, and does so, back to the sign-in with "You are no longer in Administrators, so Admin
+  is locked." The server's refusal to remove the last active Administrator is shown in the dialog. A failure says
+  "Could not … (HTTP N). Nothing was changed." A revoked person's list is read-only and says why, and a person in every
+  group is told so in place of adding.
+- **A person's machines** ("Machines seen for `<name>`"): Machine and Last seen, read only. The line under the title is
+  "N machines, at most 10 kept", and the footer says a machine unseen for 30 days is dropped at their next report.
 - **The certificate badge** reads *valid*, *renewal due* (30 days or fewer left, or half the certificate's lifetime when that is shorter, the point where the reporter renews it itself),
   *lapses soon* (the certificate is close to its end and the reporter has not renewed it, so reissue the config in
   time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*. With TLS off the cell says "TLS is off" and the certificate actions
@@ -484,8 +503,10 @@ menu and the page scroll on their own.
 
 **Groups**
 - Lead: "Arrange people into groups. The fleet wall shows a band per group."
-- **Create group** (help: "A person belongs to one group at most. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token."): a **Name** field (placeholder "For example Frontend, Backend or DevOps", at most 24 characters) and a primary **Create group** button.
-- **Manage groups** (help: "Deleting a group leaves its people without a group."): a table with the columns Group and People and a hidden Actions column, and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page." A group's People cell shows up to five member chips, then "and N more", then "N in total", or "No one yet. Pick this group for a person on the People page." The built-in **Administrators** group carries a "built in" tag and a dashed **Admin (secret)** chip (the admin secret is always a member), says how many people can also open Admin with their own token, and has a disabled **Delete** with "Built in. It cannot be renamed or deleted." Any other group's **Delete** opens an inline confirmation in its row (a danger **Delete** and **Cancel**).
+- **Create group** (help: "A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token."): a **Name** field (placeholder "For example Frontend, Backend or DevOps", at most 24 characters) and a primary **Create group** button.
+- **Manage groups** (help: "Deleting a group takes its people out of it. They stay in their other groups."): a table with the columns Group and People, both sortable from their headings, and a hidden Actions column, with fixed widths, then the line "A person in several groups is counted in each. The wall and the reports count them once, in the group they have been in longest." and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page."
+- A group's People cell is one button ("12 people", "1 person" or "No one") that opens "People in `<group>`": an **Add a person** search-to-pick, **Search people in this group**, and the columns Person, Token and **Remove**, with the same Administrators questions as the person's dialog. For Administrators the dialog says how many people there can open Admin with their own token, and that the admin secret also opens it. The admin secret is a credential and is not listed as a member.
+- The built-in **Administrators** group carries a "built in" tag, whose tip says a person in it can open Admin with their own token and that the admin secret also opens it. Its **Delete** is greyed with `aria-disabled`, so it keeps hover and focus, and its tip says "Administrators is built in. It cannot be renamed or deleted." Any other group's **Delete** opens a dialog, "Delete the group `<name>`?", that says how many people leave it and how many are then in no group, with **Cancel** and **Delete group**.
 
 <a id="admin-reporting-484"></a>**Reporting (#484, `mockup/podium-admin-reporting.html`)**
 - A menu group of eight pages, all Administrator-only like the rest of Admin. Every page but Spend is the usual stack: a
