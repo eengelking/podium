@@ -60,7 +60,6 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
 - The index's size at the limits with worst-case text, measured by #1399. A synthetic test during the review suggested about 1.4 GB
   for one person; it has not been repeated.
 - A mockup of the console views.
-- That the search library does what [13.4](13-04-search-and-weight.md) needs.
 
 ## Related
 

@@ -34,7 +34,8 @@ can be rebuilt at any time from `Storage`.
   store methods in `types.ts`, so `neutral.test.ts` holds and one engine serves SQLite, PostgreSQL and MariaDB alike.
 - **It is split into one part per project and one per person,** so no ranking is computed from words the reader may not read.
   Indexed resource text is capped, and the server has a budget for the whole index. A personal memory, with a project or without,
-  is in its person's part. **How the two parts of a search merge into one total order is settled by #1387** before the index is built.
+  is in its person's part. How the two parts of a search merge into one total order was settled by #1387 and is under
+  [A search](#134-a-search).
 - **The search library is swappable, and the first one is MiniSearch.** Only the implementation of `MemoryIndex` that uses it may
   import it, and a test in the style of `storage/neutral.test.ts` fails a file that imports a search library from anywhere else.
   One contract test, `server/src/brain/indexContract.ts`, runs over every implementation. Libraries score differently, so the
@@ -86,6 +87,15 @@ from a store method under the access rules, never from the index. Tags are the o
    ([13.4 Weight](#134-weight)).
 6. **Order.** Score, highest first, then most recently changed, then `id`, so the order is total.
 
+**Two parts, one order.** The project part and the person part are scored against **shared statistics** and sorted once; scores
+computed in each part on its own are never compared. The number of memories, the number that hold a word and the average field
+lengths are counted together over the memories this search may return before the searcher's own filters (type, kind, Global only,
+required tags and reference, and the session's rejections): the project's visible memories for a member, and the person's own
+memories of that project and Global ones. A hidden or trashed memory and a personal memory of another project are not counted, so
+they move no score. The index contract asserts that the same memory in both parts scores the same, and that a memory the search may
+not return changes no score. The reasons, and how this is done with a library that does not offer it, are in
+[DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387).
+
 **The index never decides access.** It returns ranked candidate ids, narrowed by `kind`, `owner`, `project`, `state` and tags as a
 first cut. Each candidate page is then **re-checked through `Storage`** with the real access rules of
 [13.3](13-03-who-can-read-and-write.md), in one store call that returns only what the reader may read. A candidate the check refuses is dropped
@@ -93,7 +103,9 @@ and never returned, and more are fetched, up to three rounds. A refusal the firs
 stale or wrong index can miss a memory but cannot show one the reader may not read.
 
 A page is 10 memories by default and 50 at most, and the result says whether there is another page. The next page is asked
-with a cursor that pins the query's time, so fading weights cannot skip or repeat a result between pages. The edges used for
+with a cursor that pins the query's time, so fading weights cannot skip or repeat a result between pages. A write between two pages
+changes the statistics, so a memory near the boundary can still be seen twice or missed; the contract's paging property holds on an
+unchanged index. The edges used for
 step 4 are checked through `Storage` too, and a hidden memory is filtered out. A search result is never a use. Query text is never
 written to a server log; it is stored for its person ([13.13](13-13-the-record.md)).
 
