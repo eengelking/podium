@@ -111,7 +111,7 @@ main.podium.vl-main.vl-narrow { max-width: 400px; padding-inline: 12px; border-i
   <div class="vl-stack" id="vl-notes"></div>
 
   <h2>Wall: the update notice</h2>
-  <p>The release that is out is a number. The one you are running carries its label. A development build shows no notice for the release it precedes.</p>
+  <p>The notice is the green chip alone, with the release that is out as a number. Hover it to see what you are running, with its label; Admin > About shows the same on a touch screen, which has no hover. A development build shows no notice for the release it precedes.</p>
   <div class="vl-stack" id="vl-update"></div>
 
   <h2>Status line: Claude Code and OpenCode</h2>
@@ -180,7 +180,7 @@ main.podium.vl-main.vl-narrow { max-width: 400px; padding-inline: 12px; border-i
       ') is newer than the server supports for podium-reporter-claudecode. Upgrade the Podium server. Reports are still accepted, but some fields may be ignored.</p>');
   });
   put('vl-update', function (f) {
-    return row(f, '<span class="pill good">Podium 1.9.0 is available</span> <span>You are running ' + mono(f) + '.</span>');
+    return row(f, '<span class="pill good" title="You are running ' + html(f).replace(/<wbr>/g, '') + '">Podium 1.9.0 is available</span> <span class="kpi-cap">On hover: You are running ' + mono(f) + '</span>');
   });
   put('vl-status', function (f) {
     return row(f, '<pre class="code">podium-reporter: podium v' + html(f) + ' ● 2 live</pre>');
