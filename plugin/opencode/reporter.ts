@@ -129,6 +129,9 @@ export interface Summary {
   online: boolean | null;
   liveSessions: number | null;
   serverVersion: string | null;
+  /** The server's commit and, for a nightly, its day (#1394): what labels `serverVersion`. */
+  serverBuild: string | null;
+  serverNightly: string | null;
   sent: number;
   failed: number;
   rejected: number;
@@ -274,6 +277,8 @@ export class Reporter {
       online: ts.some((t) => t.online === false) ? false : ts.some((t) => t.online === true) ? true : null,
       liveSessions: ts.find((t) => t.liveSessions !== null)?.liveSessions ?? null,
       serverVersion: ts.find((t) => t.serverVersion)?.serverVersion ?? null,
+      serverBuild: ts.find((t) => t.serverVersion)?.serverBuild ?? null,
+      serverNightly: ts.find((t) => t.serverVersion)?.serverNightly ?? null,
       sent: sum((t) => t.sent),
       failed: sum((t) => t.failed),
       rejected: sum((t) => t.rejected),
@@ -350,7 +355,7 @@ export class Reporter {
   private transportOf(root: Root): Transport {
     let t = this.transports.get(root.id);
     if (!t) {
-      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, token: this.opts.token, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build }, this.deps.log);
+      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, token: this.opts.token, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build, nightly: this.opts.nightly }, this.deps.log);
       this.transports.set(root.id, t);
     }
     return t;

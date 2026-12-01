@@ -8,6 +8,7 @@
 // a top-level function taking `$`, and the runtime lives in module variables (a hot reload re-runs
 // register, which resets them, and session.start rebuilds the state from the engine).
 import { modBuild, modNightly } from '../../core/build.ts';
+import { versionsLine } from '../../core/versionLabel.ts';
 import type { OutputFs, OutputStat } from '../../core/background.ts';
 import { backgroundStartOf, bgFile, bgListed, bgStarted, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
 import type { EngineInterface, Register } from 'claude-code';
@@ -514,11 +515,6 @@ function metaOf(r: Runtime, now: number) {
     clearedFrom: r.clearedFrom,
     peers: peersWanted(r),
   };
-}
-
-/** A version with `· Dev: <commit>` after it for a dev build (#400). */
-function devNote(version: string, build: string | null | undefined): string {
-  return build ? `${version} · Dev: ${build}` : version;
 }
 
 function showStatus($: Engine, r: Runtime): void {
@@ -1813,7 +1809,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   const nightly = rt ? rt.nightly : build ? await findNightly($) : null;
   const transport =
     rt?.transport ??
-    new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, token: who.token, heartbeatMs: opts.heartbeatMs, version: VERSION, build }, (line) => remember('transport', line));
+    new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, token: who.token, heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
   rt = {
     state,
     transport,
@@ -1974,7 +1970,7 @@ async function podiumCommand($: Engine, args: string): Promise<string> {
     linkContext.problem ? `Context problem: ${linkContext.problem}` : '',
     linkHome.home ? `Home folder: ${linkHome.home} (from ${linkHome.from})` : linkHome.note ? `Home folder: ${linkHome.note}` : '',
     `Connection: ${t.online === null ? 'not tried yet' : t.online ? 'online' : 'offline, retrying'}${t.liveSessions !== null ? ` (${t.liveSessions} live sessions)` : ''}`,
-    `Versions: reporter ${devNote(VERSION, r.build)}${t.serverVersion ? `, server ${devNote(t.serverVersion, t.serverBuild)}` : ''}`,
+    versionsLine({ version: VERSION, build: r.build, nightly: r.nightly }, { version: t.serverVersion, build: t.serverBuild, nightly: t.serverNightly }),
     t.ownerNotice() ?? t.versionNotice() ?? t.updateNotice() ?? '',
     connectionLine({ configPath: link?.headers ? link.configPath : null, tokenSet: who.token.trim() !== '' }),
     messagingLine(messagingFacts(r)),

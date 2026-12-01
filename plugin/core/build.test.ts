@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing'
-import { buildId, modBuild, modNightly, withBuild } from './build.ts'
+import { buildId, modBuild, modNightly } from './build.ts'
 import type { Runner } from './git.ts'
 
 const ROOT = '/dev/podium/plugin/claudecode'
@@ -108,13 +108,5 @@ describe('modBuild from a built folder (#927)', () => {
 
   test('lets the tracked checkout win over a stamp', async () => {
     expect(await modBuild(runner(checkout), ROOT, stamp({ commit: 'ffffffff', tag: '', dirty: false }))).toBe('a1b2c3d4')
-  })
-})
-
-describe('withBuild (#400)', () => {
-  test('puts a dev build after the version, set off by a pipe, and leaves a release as it was', () => {
-    expect(withBuild('podium v1.1.0', 'a1b2c3d4')).toBe('podium v1.1.0 | dev: a1b2c3d4')
-    expect(withBuild('podium v1.1.0', null)).toBe('podium v1.1.0')
-    expect(withBuild('podium v1.1.0', undefined)).toBe('podium v1.1.0')
   })
 })

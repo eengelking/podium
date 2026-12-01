@@ -199,6 +199,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
               tls: link ? (link.problem()?.text ?? `connected over HTTPS with the certificate in ${link.configPath}`) : null,
               version: options.version,
               build: options.build,
+              nightly: options.nightly,
               signIn: { configPath: link?.configPath ?? null, tokenSet: options.token.trim() !== '' },
               signedIn: !!link || (!!options.userName?.trim() && options.token.trim() !== ''),
               context: link?.context ?? null,

@@ -54,8 +54,3 @@ export async function modNightly(root: string, read: (path: string) => Promise<s
     return null
   }
 }
-
-/** `podium v1.1.0` with `| dev: a1b2c3d4` after it for a dev build. */
-export function withBuild(version: string, build: string | null | undefined): string {
-  return build ? `${version} | dev: ${build}` : version
-}

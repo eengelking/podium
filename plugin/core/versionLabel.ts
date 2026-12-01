@@ -22,3 +22,12 @@ export function versionLabel(version: string, build: string | null | undefined, 
   if (day) return `${version}-nightly.${day}${commit}`
   return found ? `${version}-dev${commit}` : version
 }
+
+/** What the `/podium` command of every harness says about versions, the same line in each: the reporter's label, then the server's when a reply has told it. */
+export function versionsLine(
+  reporter: { version: string; build?: string | null; nightly?: string | null },
+  server: { version: string | null; build?: string | null; nightly?: string | null },
+): string {
+  const mine = versionLabel(reporter.version, reporter.build, reporter.nightly)
+  return `Versions: reporter ${mine}${server.version ? `, server ${versionLabel(server.version, server.build, server.nightly)}` : ''}`
+}

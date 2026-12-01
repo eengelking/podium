@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing'
-import { parseNightly, versionLabel } from './versionLabel.ts'
+import { parseNightly, versionLabel, versionsLine } from './versionLabel.ts'
 
 describe('versionLabel (#1394)', () => {
   test('a release is the number alone', () => {
@@ -49,5 +49,15 @@ describe('parseNightly', () => {
     expect(parseNightly(20261201)).toBeNull()
     expect(parseNightly(null)).toBeNull()
     expect(parseNightly(' 20261201')).toBeNull()
+  })
+})
+
+describe('versionsLine (#1394)', () => {
+  test('is the same line for every harness: the reporter first, the server when a reply named it', () => {
+    expect(versionsLine({ version: '1.8.0' }, { version: null })).toBe('Versions: reporter 1.8.0')
+    expect(versionsLine({ version: '1.8.0', build: 'a1b2c3d4-dirty' }, { version: '1.8.0' })).toBe('Versions: reporter 1.8.0-dev+a1b2c3d4.dirty, server 1.8.0')
+    expect(versionsLine({ version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }, { version: '1.9.0', build: '9f8e7d6c', nightly: '20261202' })).toBe(
+      'Versions: reporter 1.8.0-nightly.20261201+a1b2c3d4, server 1.9.0-nightly.20261202+9f8e7d6c',
+    )
   })
 })

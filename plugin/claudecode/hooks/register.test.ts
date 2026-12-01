@@ -597,9 +597,9 @@ describe('podium-reporter end to end', () => {
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     expect(w.posts[0]!.reporter.build).toBe('a1b2c3d4')
-    expect(w.statuses.at(-1)).toBe(`podium v${VERSION} | dev: a1b2c3d4 ● 3 live`)
+    expect(w.statuses.at(-1)).toBe(`podium v${VERSION}-dev+a1b2c3d4 ● 3 live`)
     const info = await $.command.run(podium(''))
-    expect(info.text).toContain(`Versions: reporter ${VERSION} · Dev: a1b2c3d4, server 1.1.0 · Dev: 9f8e7d6c`)
+    expect(info.text).toContain(`Versions: reporter ${VERSION}-dev+a1b2c3d4, server 1.1.0-dev+9f8e7d6c`)
     expect(w.ran.filter((a) => a[1] === '-C').length).toBeGreaterThan(0)
   })
 
@@ -610,6 +610,8 @@ describe('podium-reporter end to end', () => {
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     expect(w.posts[0]!.reporter).toMatchObject({ build: 'a1b2c3d4', nightly: '20261201' })
+    expect(w.statuses.at(-1)).toBe(`podium v${VERSION}-nightly.20261201+a1b2c3d4 ● 3 live`)
+    expect((await $.command.run(podium(''))).text).toContain(`Versions: reporter ${VERSION}-nightly.20261201+a1b2c3d4, server 1.1.0`)
   })
 
   test('a developer\'s stamp has no day, so the report sends no nightly (#1394)', async ($, on) => {
