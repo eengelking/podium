@@ -145,7 +145,7 @@ holds only the code patterns.
 | Big docs are folders of small pages | Indexes are generated, citations such as "SPEC 6.8" never change, and moved text is not reworded. See [decision 45](decisions/45-large-docs-split-along-their-sections.md). | `docs/decisions/` | `scripts/check-doc-refs.mjs`, `scripts/check-doc-links.mjs`, `scripts/build-doc-indexes.mjs` |
 | One owner for a fact | Link to it; do not restate it. Architecture goes in `docs/architecture/`, status in `CHANGELOG.md`. | `docs/architecture/` | none |
 | A structural change updates the atlas | `podium-atlas.html` and `ATLAS.md` change together. | `docs/atlas/` | `scripts/atlas-functions.mjs --check` |
-| A deprecation has a removal release | A row in `docs/DEPRECATIONS.md` and a `deprecated` changelog fragment; removed within three minors. | `docs/DEPRECATIONS.md` | `scripts/check-deprecations.mjs` |
+| A deprecation has a removal release | A row in `docs/DEPRECATIONS.md` and a `deprecated` changelog fragment; removed within three minors. An overdue removal is a warning until a release is checked (`--release`: a PR into `main`, a push to `main`, release-prep). | `docs/DEPRECATIONS.md` | `scripts/check-deprecations.mjs` |
 | Code and spec disagree: ask | Flag the contradiction; do not pick a reading. | `docs/spec/10-rules-for-the-implementing-agent.md` | none |
 
 ## Release

@@ -34,10 +34,13 @@ While a feature is deprecated:
 A removal is never earlier than the release listed here. It can be later; the entry then changes and says why.
 
 `node scripts/check-deprecations.mjs` (also in `npm test`) reads the "Deprecated now" table and the version in `package.json`. It
-fails when a row's Announced or Removed is not `MAJOR.MINOR`, when Removed is not after Announced or is more than three minor releases
-later, and when the version has reached the Removed release. So `development` fails its tests when the release-prep bump reaches a
-removal that has not been done: remove the feature, then move its row to "Removed". Keep each row to the four columns and write both
-versions as `1.5`, not `v1.5`.
+always fails when a row's Announced or Removed is not `MAJOR.MINOR`, or when Removed is not after Announced or is more than three
+minor releases later. Keep each row to the four columns and write both versions as `1.5`, not `v1.5`.
+
+A removal is overdue once the version has reached its Removed release: remove the feature, then move its row to "Removed". The
+version carries the next release's number from the start of its cycle ([DECISIONS 84](decisions/README.md)), so on `development`, on
+a feature branch and in a local `npm test` an overdue removal passes with a warning that names it. It fails when a release is
+checked, with `--release`: on a pull request into `main`, on a push to `main`, and in release-prep.
 
 This page and the `Deprecated` and `Removed` sections of `CHANGELOG.md` must agree. The changelog says what changed in a release, and
 this page is the one place that shows everything still on its way out.

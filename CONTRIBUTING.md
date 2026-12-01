@@ -269,7 +269,8 @@ whole, and a short log still splits. A section that is itself a set of subsectio
 - **Moved text is not reworded.** Only headings, frontmatter, links and the generated parts change.
 - **A deprecation goes in `docs/DEPRECATIONS.md`.** A feature marked for deprecation is removed within three minor releases, the announcing
   one counted as the first. Add a row to "Deprecated now" with a `deprecated` changelog fragment. `node scripts/check-deprecations.mjs`
-  (also in `npm test`) fails when the version reaches a removal that has not been done.
+  (also in `npm test`) warns when the version has reached a removal that has not been done, and fails it with `--release`, which
+  CI runs on a PR into `main` and a push to `main`.
 
 The templates for these pages are `topic-index.md` (the folder's `README.md`), `decision-entry.md`, `gotcha-entry.md`,
 `spec-section.md` and `chapter.md` (a part of a guide or of the architecture). A fact that a page states is stated once.
