@@ -388,6 +388,17 @@ describe('starting the helper (#584)', () => {
     expect(link.problem()).toBeNull()
   })
 
+  test('a PODIUM_NODE that is not there says which path it named, and still sends nothing (#685)', async () => {
+    const f = fake({ pathNode: '/p/node' })
+    const link = await startLink(f.$, found(), { ...env, node: '/nowhere/node' }, opts)
+    expect(link.problem()?.status).toBe('no node')
+    expect(link.problem()?.text).toContain('PODIUM_NODE is set to /nowhere/node')
+    expect(link.problem()?.text).toContain('unset it')
+    await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow(/PODIUM_NODE/)
+    expect(f.spawned).toEqual([])
+    expect(f.fetched).toEqual([])
+  })
+
   test('no node says so plainly, spawns nothing, and sends nothing', async () => {
     const f = fake({})
     const link = await startLink(f.$, found(), env, opts)

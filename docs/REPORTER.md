@@ -409,6 +409,53 @@ unless you say otherwise. A context is a name for one file, and the current cont
   session (#408). VS Code is not covered. On Windows 11 the desktop app connects over mutual TLS with a reporter config file when Node.js is installed (#834); nothing else is built or
   tested for Windows.
 
+### Where the certificate connection works (#685)
+
+The connection with a reporter config file goes through the helper, so it works wherever Claude Code can start `node`. This table is
+what was run on 2026-12-01 against a throwaway server with TLS on (reporter 1.7.2, Claude Code 2.1.334, macOS, Node 24 and 26
+installed under nvm only: there was no `node` in Homebrew, `/usr/local` or `/usr/bin`). Each row is a real Claude Code run with a
+scratch home folder, a scrubbed environment and no other Podium server in reach.
+
+| Surface | Result | How it found `node` | Time |
+|---|---|---|---|
+| CLI in a terminal (interactive, `node` on the PATH) | Works. `/podium` says `TLS: connected over HTTPS`, `Reports sent: 5, failed: 0` | The PATH | Helper ready in 35 to 41 ms. First report sent about 1.2 s after the helper started, answered in 20 ms |
+| `claude -p` (no terminal, `node` on the PATH) | Works | The PATH | First report about 1.0 s after the helper started, answered in 19 to 22 ms |
+| A launcher-style start: no terminal, PATH of only `/usr/bin:/bin:/usr/sbin:/sbin` | Works, because nvm's folder is searched | `~/.nvm/versions/node/<newest>/bin/node` | Search 14 ms, first report answered in 22 ms |
+| Background session (`claude --bg`, started by Claude Code's own daemon with that same bare PATH) | Works. The helper ends when the session is stopped | The nvm folder | First report answered in 13 ms |
+| A machine with no `node` at all | Does not connect, and says so: the status line shows `no node` and `/podium` shows `TLS: Podium needs node to make its secure connection and cannot find it. Install Node.js, put it on the PATH Claude Code starts with, or set PODIUM_NODE to its full path.` Nothing is sent, over https or http | Not found | Answers at once, with no helper started |
+| `PODIUM_NODE` set to a path with no file | Does not connect. `PODIUM_NODE` is used first and the PATH is not tried after it. The status line shows `no node` and `/podium` says which path `PODIUM_NODE` named (the old text blamed the PATH, #685) | Not searched | Answers at once |
+| A home folder over about 80 characters, with no `TMPDIR` set | Does not connect: `helper cannot start`, "No folder is short enough to hold the helper's socket". With `TMPDIR` set to a short folder it works | The PATH | The socket must fit in 104 bytes |
+| Claude desktop app on macOS | **NOT TESTED, needs a person** (see below) | | |
+| Claude desktop app on Windows 11 | Works when Node.js is installed (#834); not rerun here | The PATH, `%ProgramFiles%`, `%LOCALAPPDATA%` | Not measured |
+| VS Code extension | **NOT TESTED, needs a person** (see below) | | |
+| JetBrains extension | **NOT TESTED, needs a person.** Whether it loads mods at all is not known | | |
+
+What the table shows:
+
+- **The helper does not hold up the first report.** It is ready in about 40 ms, a request through it takes 10 to 20 ms, and the
+  reporter's first report goes out about a second after the helper starts because of its own report timer. A feature that needs
+  the server before the first turn waits for that timer, not for the helper.
+- **A desktop launcher is the likely failure.** An app started from the Dock or a menu has the system PATH, not a terminal's. The
+  reporter then looks in Homebrew, `/usr/local`, `/usr/bin`, nvm and Volta. A `node` anywhere else (asdf, mise, fnm, a
+  hand-made folder) is not found, and the fix is `PODIUM_NODE` set where the app reads it. On macOS that means in the
+  environment of the app itself, because an export in a shell profile does not reach it (`launchctl setenv PODIUM_NODE
+  /full/path/to/node` followed by reopening the app is the usual way; it was not tried here).
+- **A long home folder needs a short `TMPDIR`.** On macOS `TMPDIR` is always set. On Linux it often is not, so a home folder
+  over about 80 characters (a long account name or a network home) leaves the helper nowhere to put its socket. Set `TMPDIR` to a short folder
+  only you can use, such as `/run/user/<id>`, before Claude Code starts.
+- **`PODIUM_NODE` wins.** If it is set and wrong, nothing else is tried. Unset it, or fix the path.
+
+**Surfaces still to test.** Nobody has run these three with a certificate, and a person with the app has to. Until each is recorded
+here, the token fallback's removal (#683) has no evidence for them. For each one, with a reporter config file in `~/.podium/`:
+
+1. Start the app the way a person normally does (from the Dock or the Start menu, not from a terminal), with no `PODIUM_NODE` set.
+2. In a session, run `/podium` and write down the `TLS:`, `Connection:`, `Home folder:`, `Sign-in:` and `Reports sent:` lines and the status line.
+3. In a terminal, run `ps -axo pid,command | grep helper.mjs` (on Windows, Task Manager > Details, `node.exe`) and write down which `node` it was started with.
+4. Note the time from opening the session to `Connection: online`.
+5. Repeat with `PODIUM_NODE` set to the full path of `node` in the app's own environment, if step 2 said `no node`.
+
+The Claude desktop app's own settings are #610 and its session reporting is #594.
+
 ## Messaging your other orchestrators
 
 This section is the mod's side. To set messaging up across your machines (the server's flag, rights and limits), follow

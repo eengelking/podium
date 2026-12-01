@@ -177,10 +177,12 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
   const expiredNote: Problem | null = expiredOn ? problemFor('CERT_EXPIRED', '', undefined, expiredOn) : null;
   const node = await findNode($, env);
   if (!node) {
+    // PODIUM_NODE wins over the PATH and is not second-guessed, so a wrong one must say it is the one at fault (#685).
+    const named = env.node ? `PODIUM_NODE is set to ${env.node}, and there is no file there. Fix that path, or unset it so the PATH and the usual places are searched.` : '';
     return brokenLink(found, {
       code: 'NO_NODE',
       status: 'no node',
-      text: 'Podium needs node to make its secure connection and cannot find it. Install Node.js, put it on the PATH Claude Code starts with, or set PODIUM_NODE to its full path.',
+      text: named || 'Podium needs node to make its secure connection and cannot find it. Install Node.js, put it on the PATH Claude Code starts with, or set PODIUM_NODE to its full path.',
     });
   }
 
