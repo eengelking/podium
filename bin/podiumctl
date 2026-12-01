@@ -2,7 +2,7 @@
 // podiumctl: manage the Podium server from the command line, either in a container (Podman or Docker) or as a
 // plain Node process on the host. No dependencies; run `podiumctl --help`.
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import crypto, { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -58,6 +58,16 @@ Commands:
   rm [--purge --yes]  Remove the container; --purge --yes also deletes the data and the image
                       --purge-tls --yes also deletes the TLS folder (the CA: every reporter config must then be reissued)
   run                 Run the server in the foreground (what the boot service calls)
+  backup DIR          Copy the data into DIR, a new or empty folder, and record the version it is from (stop the server first)
+  restore DIR         Put a backup back (stop the server first); --yes replaces the data that is there
+
+Backup and restore (both refuse while a server is running):
+  A backup holds podium.sqlite and activity.sqlite (with their -wal and -shm files) and the tls folder. For PostgreSQL and
+  MariaDB, podiumctl never connects to the database: dump it with its own tool (pg_dump, mariadb-dump) while the server is
+  stopped and give the file with --dump FILE. When and from what version a dump was taken is not checked. config.env is not
+  in a backup. A restore needs the same version and build as the backup (a release has no build; a release backup does not
+  restore into a dev build, or the reverse); to restore an older backup, install that version, restore, then upgrade. The
+  files a restore replaces are kept in a pre-restore-<time> folder. A restore made with a database's own tools is not checked.
 
 Options:
   --mode container|standalone   How to run it (saved; default: container if Podman or Docker is installed)
@@ -69,6 +79,8 @@ Options:
   --tail N                      logs: lines to show (default 100)
   --rotate                      token: generate a new admin secret
   --show-token                  config: print the token, log ship header values and URL password instead of masking them
+  --dump FILE                   backup: the PostgreSQL or MariaDB dump to keep in the backup
+  --yes                         restore: replace the data that is there; rm: confirm a purge
   -h, --help                    This help
 
 Files (set PODIUMCTL_HOME to move them; default ~/.podium):
@@ -138,7 +150,7 @@ Config keys: ${ALL_KEYS.join(', ')}.
 export function parseArgs(argv) {
   const flags = {};
   const rest = [];
-  const valued = new Set(['mode', 'engine', 'port', 'bind', 'tail']);
+  const valued = new Set(['mode', 'engine', 'port', 'bind', 'tail', 'dump']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') flags.help = true;
@@ -221,9 +233,12 @@ export function dbLabel(value) {
     // Text after the first `/`, `?` or `#` is not authority. An `@` there means a password cut the authority short.
     const end = rest.search(/[/?#]/);
     if (end !== -1 && rest.indexOf('@', end) !== -1) return hidden;
+    // `user@/dbname?host=/socket/folder`: `pg` takes it and the URL parser does not, so this is what the server records for it.
+    if ((scheme === 'postgres' || scheme === 'postgresql') && /^[^/?#]*@\//.test(rest)) return 'postgres://<unparseable>';
     const u = new URL(value);
-    if (!/^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:\d+)?$/i.test(u.host)) return hidden;
-    return `${u.host}${u.pathname}`;
+    // No host at all means the default one or a socket (`postgres:///dbname`); `%2F...` is a socket folder written as the host.
+    const named = u.host === '' ? u.pathname !== '' : /^(\[[0-9a-f:.]+\]|([a-z0-9._-]|%[0-9a-f]{2})+)(:\d+)?$/i.test(u.host);
+    return named ? `${u.host}${u.pathname}` : hidden;
   } catch { return hidden; }
 }
 
@@ -323,7 +338,9 @@ export function maskConfig(file) {
   if (shown.PODIUM_TOKEN) shown.PODIUM_TOKEN = '(hidden; --show-token or `podiumctl token`)';
   if (isNetworkDb(shown.PODIUM_DB)) {
     const label = dbLabel(shown.PODIUM_DB);
-    shown.PODIUM_DB = label.includes('(hidden)') ? label : `${shown.PODIUM_DB.split('://')[0]}://(hidden)@${label}`;
+    const scheme = shown.PODIUM_DB.split('://')[0];
+    if (label.includes('<unparseable>')) shown.PODIUM_DB = `${scheme}://(hidden)`;
+    else shown.PODIUM_DB = label.includes('(hidden)') ? label : `${scheme}://(hidden)@${label}`;
   }
   if (shown.PODIUM_LOG_SHIP_HEADERS) {
     shown.PODIUM_LOG_SHIP_HEADERS = shown.PODIUM_LOG_SHIP_HEADERS.split(';').filter((p) => p.trim())
@@ -492,12 +509,17 @@ function readPid() {
 }
 const serverEntry = () => path.join(REPO_ROOT, 'server', 'dist', 'index.js');
 
-function standaloneEnv(cfg) {
-  const env = { ...process.env, ...serverEnv(cfg, false) };
-  if (!env.PODIUM_DB) env.PODIUM_DB = path.join(homeDir(), 'data', 'podium.sqlite');
+/** The database and data folder a standalone server is given, as they are written in the config. */
+function standalonePaths(cfg) {
+  const db = cfg.db || path.join(homeDir(), 'data', 'podium.sqlite');
   // The server keeps its TLS CA in PODIUM_DATA_DIR, else the folder of a SQLite file. A database on the network has no
   // such folder, so it gets the same default folder the SQLite file would have.
-  if (!env.PODIUM_DATA_DIR) env.PODIUM_DATA_DIR = standaloneDataDir(env.PODIUM_DB, homeDir());
+  return { db, dataDir: cfg.dataDir || process.env.PODIUM_DATA_DIR || standaloneDataDir(db, homeDir()) };
+}
+
+function standaloneEnv(cfg) {
+  const { db, dataDir } = standalonePaths(cfg);
+  const env = { ...process.env, ...serverEnv(cfg, false), PODIUM_DB: db, PODIUM_DATA_DIR: dataDir };
   fs.mkdirSync(env.PODIUM_DATA_DIR, { recursive: true });
   if (!isNetworkDb(env.PODIUM_DB)) fs.mkdirSync(path.dirname(sqliteFile(env.PODIUM_DB)), { recursive: true });
   if (cfg.tls) makePrivateDir(path.join(env.PODIUM_DATA_DIR, 'tls'));
@@ -940,6 +962,418 @@ function cmdContext(args) {
   if (verb === 'use' && fromEnv && fromEnv !== rest[0]) say(`PODIUM_REPORTER_CONTEXT is "${fromEnv}" in this terminal and wins over it here.`);
 }
 
+// ---------- backup and restore (#1392) ----------
+// A server that starts on an older database migrates it and cannot tell it was restored, so a backup records the release it
+// was taken from and `restore` refuses any other (SPEC 13.9). podiumctl copies files; it never connects to a database.
+
+/** The record the server writes into its data folder (server/src/versionRecord.ts). */
+const VERSION_FILE = 'server-version.json';
+const MANIFEST = 'manifest.json';
+const BACKUP_FORMAT = 1;
+/** The name a PostgreSQL or MariaDB dump has inside a backup. */
+const DUMP = 'database.dump';
+
+/** How a person is told which build something is: a release has no build id. */
+const releaseName = ({ version, build }) => `${version} (${build ? `dev build ${build}` : 'release'})`;
+
+/**
+ * Whether a backup of `backup` may be restored into `installed`: the version and the build id must both be the same, where a
+ * release's build is empty. Returns why not, or null, and a warning for two equal `-dirty` builds.
+ */
+export function releaseCheck(backup, installed) {
+  const both = `this backup was taken from Podium ${releaseName(backup)}, and the installed one is ${releaseName(installed)}`;
+  if (backup.version === 'unknown' || installed.version === 'unknown') {
+    return { refusal: `${both}. An unknown version never matches. Restore with a Podium whose version can be read (server/package.json, or the image from podiumctl build).`, warning: null };
+  }
+  if (backup.version !== installed.version || (backup.build || '') !== (installed.build || '')) {
+    return { refusal: `${both}. Install ${releaseName(backup)} first: check out that ${backup.build ? 'commit' : 'release'} and run podiumctl build. Then restore into it, then upgrade.`, warning: null };
+  }
+  const dirty = String(backup.build ?? '').endsWith('-dirty');
+  return { refusal: null, warning: dirty ? `both are the dev build ${backup.build}, which had uncommitted changes, so the two trees may differ.` : null };
+}
+
+/**
+ * Everything backup and restore do to files. It uses only its arguments and Node's globals, because container mode sends its
+ * source to `node -e` inside the Podium image (see containerData). It never follows a symbolic link into the data.
+ */
+export function dataFiles(fs, path, crypto) {
+  // Names that are never part of the set: the server's half-made TLS folders, our staging, and what an earlier restore kept.
+  const reserved = (n) => n.startsWith('.') || n.startsWith('pre-restore-');
+  const lstat = (p) => {
+    try { return fs.lstatSync(p); } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+      throw e;
+    }
+  };
+  const refuse = (p) => { throw new Error(`${p} is a symbolic link or not a regular file`); };
+  const fileStat = (p) => {
+    const s = lstat(p);
+    if (s && !s.isFile()) refuse(p);
+    return s;
+  };
+  const walk = (root, rel, out) => {
+    for (const name of fs.readdirSync(path.join(root, rel)).sort()) {
+      if (reserved(name)) continue;
+      const inner = rel ? `${rel}/${name}` : name;
+      const full = path.join(root, inner);
+      const s = fs.lstatSync(full);
+      if (s.isDirectory()) walk(root, inner, out);
+      else if (s.isFile()) out.push({ name: `tls/${inner}`, path: full, size: s.size });
+      else refuse(full);
+    }
+    return out;
+  };
+  // A pipe to or from a container can answer EAGAIN; wait a moment and try again.
+  const retry = (io) => {
+    for (;;) {
+      try { return io(); } catch (e) {
+        if (e.code !== 'EAGAIN') throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      }
+    }
+  };
+  const copy = (inFd, outFd) => {
+    const hash = crypto.createHash('sha256');
+    const buf = Buffer.alloc(1 << 20);
+    let size = 0;
+    for (;;) {
+      const n = retry(() => fs.readSync(inFd, buf, 0, buf.length, null));
+      if (!n) return { sha: hash.digest('hex'), size };
+      hash.update(buf.subarray(0, n));
+      for (let done = 0; outFd !== null && done < n;) done += retry(() => fs.writeSync(outFd, buf, done, n - done));
+      size += n;
+    }
+  };
+  const withFile = (p, flags, mode, use) => {
+    const fd = fs.openSync(p, flags, mode);
+    try { return use(fd); } finally { fs.closeSync(fd); }
+  };
+  const readOnly = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
+  const entries = (dir) => (lstat(dir)?.isDirectory() ? fs.readdirSync(dir) : []);
+  return {
+    /** Which of `files` (name to path) are there, and every file under the `tls` folder. */
+    survey({ files, tls }) {
+      const found = [];
+      for (const [name, p] of Object.entries(files)) {
+        const s = fileStat(p);
+        if (s) found.push({ name, path: p, size: s.size });
+      }
+      const t = lstat(tls);
+      if (t && !t.isDirectory()) refuse(tls);
+      return t ? walk(tls, '', found) : found;
+    },
+    text(p) { return fileStat(p) ? fs.readFileSync(p, 'utf8') : null; },
+    hash(p) { return withFile(p, readOnly, 0, (fd) => copy(fd, null)); },
+    send(p, outFd = 1) { return withFile(p, readOnly, 0, (fd) => copy(fd, outFd)); },
+    /** Writes what `inFd` gives into a new file, owned by whoever runs this, readable by nobody else. */
+    receive(p, inFd = 0) {
+      fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+      return withFile(p, 'wx', 0o600, (fd) => {
+        const got = copy(inFd, fd);
+        fs.fsyncSync(fd);
+        return got;
+      });
+    },
+    /** The version and build installed in a server folder, read as the server reads them (compat.ts and build.ts). */
+    installed(serverDir) {
+      const json = (name) => {
+        try { return JSON.parse(fs.readFileSync(path.join(serverDir, name), 'utf8')); } catch { return {}; }
+      };
+      const version = json('package.json').version;
+      const raw = process.env.PODIUM_BUILD ?? json('build.json').build;
+      const build = typeof raw === 'string' && /^[0-9a-f]{7,40}(-dirty)?$/.test(raw.trim()) ? raw.trim() : null;
+      return { version: typeof version === 'string' && version ? version : 'unknown', build };
+    },
+    /**
+     * In each root, moves what is there (`names`, or everything for null) into `aside` and what `staging` holds into its
+     * place. All roots move together: if one move fails, the earlier ones are undone.
+     */
+    swap({ roots, staging, aside }, rename = fs.renameSync) {
+      const out = [];
+      const into = [];
+      const kept = [];
+      for (const { dir, names } of roots) {
+        const old = (names ?? entries(dir).filter((n) => !reserved(n))).filter((n) => lstat(path.join(dir, n)));
+        if (old.length) kept.push(path.join(dir, aside));
+        for (const n of old) out.push([path.join(dir, n), path.join(dir, aside, n)]);
+        for (const n of entries(path.join(dir, staging))) into.push([path.join(dir, staging, n), path.join(dir, n)]);
+      }
+      const done = [];
+      try {
+        for (const dir of kept) fs.mkdirSync(dir, { mode: 0o700 });
+        for (const [from, to] of [...out, ...into]) {
+          if (lstat(to)) throw new Error(`${to} already exists`);
+          rename(from, to);
+          done.push([from, to]);
+        }
+      } catch (e) {
+        try {
+          for (const [from, to] of done.reverse()) rename(to, from);
+        } catch (undo) {
+          throw new Error(`${e.message}. The earlier files could not be put back (${undo.message}); they are in ${kept.join(' and ')}`);
+        }
+        for (const dir of kept) if (lstat(dir) && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
+        throw new Error(`${e.message}; nothing was replaced`);
+      }
+      return { aside: kept };
+    },
+    discard({ dirs, staging }) {
+      for (const dir of dirs) fs.rmSync(path.join(dir, staging), { recursive: true, force: true });
+    },
+  };
+}
+
+const DATA_HELPER = `const ops = (${dataFiles})(require('fs'), require('path'), require('crypto'));
+const [op, arg] = process.argv.slice(1);
+try {
+  const result = ops[op](JSON.parse(arg));
+  if (op !== 'send') process.stdout.write(JSON.stringify(result ?? null));
+} catch (e) { process.stderr.write(e.message); process.exit(1); }`;
+
+/**
+ * The `run` that reaches a data volume: a throwaway container of the Podium image with the volume at /data and the TLS folder
+ * mounted as the server's container has it. Files written there belong to the image's `node` user. No environment is passed.
+ */
+export function dataRunArgs({ engine, image, volume, tlsDir }) {
+  return [
+    // No log driver: what `send` writes to stdout is the database and the CA key, and an engine would otherwise log it (to the journal under Podman).
+    'run', '--rm', '-i', '--log-driver', 'none', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '-v', `${volume}:/data`,
+    ...(tlsDir ? ['-v', `${tlsDir}:/data/tls${engine === 'podman' ? ':U' : ''}`] : []),
+    image,
+  ];
+}
+
+/** dataFiles' operations, run inside that container. File contents go through open file descriptors, not through memory. */
+function containerData({ engine, image, volume, tlsDir }) {
+  const call = (op, arg, stdin = 'ignore', stdout = 'pipe') => {
+    const args = dataRunArgs({ engine, image, volume, tlsDir: fs.existsSync(tlsDir) ? tlsDir : null });
+    const r = ce(engine, [...args, 'node', '-e', DATA_HELPER, op, JSON.stringify(arg)], { stdio: [stdin, stdout, 'pipe'] });
+    if (r.status !== 0) fail(`could not reach the data through ${engine} (${op}): ${(r.stderr ?? r.error?.message ?? '').trim()}`);
+    return stdout === 'pipe' ? JSON.parse(r.stdout) : undefined;
+  };
+  return {
+    survey: (a) => call('survey', a),
+    text: (p) => call('text', p),
+    send: (p, outFd) => call('send', p, 'ignore', outFd),
+    receive: (p, inFd) => call('receive', p, inFd),
+    installed: (dir) => call('installed', dir),
+    swap: (plan) => call('swap', plan),
+    discard: (a) => call('discard', a),
+  };
+}
+
+const hostFiles = () => dataFiles(fs, path, crypto);
+
+/**
+ * Where the data of the configured server is, and how to reach it. The container's image, volume and TLS folder are
+ * parameters, so the copies can be tried on a volume of another name.
+ */
+export function dataTarget(cfg, { image = IMAGE, volume = VOLUME, hostTls = tlsDirPath() } = {}) {
+  const inContainer = cfg.mode === 'container';
+  const p = inContainer ? path.posix : path;
+  const here = inContainer ? { db: isNetworkDb(cfg.db) ? cfg.db : '/data/podium.sqlite', dataDir: '/data' } : standalonePaths(cfg);
+  const scheme = isNetworkDb(here.db) ? here.db.slice(0, here.db.indexOf('://')) : 'sqlite';
+  const kind = scheme === 'postgresql' ? 'postgres' : scheme;
+  if (!['sqlite', 'postgres', 'mariadb'].includes(kind)) fail(`PODIUM_DB names a ${kind} database, which podiumctl does not know`);
+  // The label the server records: the SQLite file as it is written, or host:port/dbname with no user and no password.
+  const label = kind === 'sqlite' ? sqliteFile(here.db) : dbLabel(here.db);
+  if (label === ':memory:') fail('the database is in memory, so there is nothing to back up or restore');
+  if (label.includes('(hidden)')) fail('cannot name the database in PODIUM_DB without risking its password. Percent-encode the special characters in the user and password.');
+  // A relative path is relative to the folder the server is started in.
+  const abs = (f) => (inContainer ? f : path.resolve(REPO_ROOT, f));
+  const dataDir = abs(here.dataDir);
+  const tlsDir = p.join(dataDir, 'tls');
+  const db = kind === 'sqlite' ? abs(label) : null;
+  const dbFiles = {};
+  for (const [name, file] of db ? [['podium.sqlite', db], ['activity.sqlite', p.join(p.dirname(db), 'activity.sqlite')]] : []) {
+    for (const end of ['', '-wal', '-shm']) dbFiles[`${name}${end}`] = `${file}${end}`;
+  }
+  return {
+    kind, label, db, dbFiles, dataDir, tlsDir, path: p,
+    files: inContainer ? containerData({ engine: cfg.engine, image, volume, tlsDir: hostTls }) : hostFiles(),
+    serverDir: inContainer ? '/app/server' : path.join(REPO_ROOT, 'server'),
+    /** The folders of this machine a backup must not be inside. */
+    hostDirs: inContainer ? [hostTls] : [dataDir, tlsDir, ...(db ? [path.dirname(db)] : [])],
+    prepareTls: () => { if (inContainer) makePrivateDir(hostTls); },
+    /** A path as a person can find it. */
+    show: (f) => {
+      if (!inContainer) return f;
+      return f.startsWith(`${tlsDir}/`) && fs.existsSync(hostTls) ? path.join(hostTls, f.slice(tlsDir.length + 1)) : `${f} in the volume ${volume}`;
+    },
+  };
+}
+
+/** The path with every link in its existing part followed. */
+function realPathOf(p) {
+  try { return fs.realpathSync(p); } catch {
+    const up = path.dirname(p);
+    return up === p ? p : path.join(realPathOf(up), path.basename(p));
+  }
+}
+function refuseInside(dir, folders) {
+  const real = `${realPathOf(dir)}${path.sep}`;
+  const inside = folders.find((f) => real.startsWith(`${realPathOf(f)}${path.sep}`));
+  if (inside) fail(`${dir} is inside ${inside}, which holds Podium's data: the data folder, the TLS folder and the database file's folder all count. Choose a folder outside them.`);
+}
+
+/** Copies the data of `target` into `dirArg`, a new or empty folder. The server must be stopped (the caller checks). */
+export function backupData(target, dirArg, dumpArg) {
+  const network = target.kind !== 'sqlite';
+  if (network && dumpArg === undefined) fail(`podiumctl does not dump a ${target.kind} database. Take the dump with the database's own tool while the server is stopped, then: podiumctl backup DIR --dump FILE`);
+  if (!network && dumpArg !== undefined) fail('--dump is for PostgreSQL and MariaDB. A SQLite database is copied by podiumctl.');
+  let dump = null;
+  if (network) {
+    const s = fs.statSync(dumpArg, { throwIfNoEntry: false });
+    if (!s?.isFile()) fail(`no dump file at ${dumpArg}`);
+    if (!s.size) fail(`${dumpArg} is empty`);
+    dump = fs.realpathSync(dumpArg);
+  }
+  const dir = path.resolve(dirArg);
+  refuseInside(dir, target.hostDirs);
+  const there = fs.statSync(dir, { throwIfNoEntry: false });
+  if (there && !there.isDirectory()) fail(`${dir} is not a folder`);
+  if (there && fs.readdirSync(dir).length) fail(`${dir} is not empty. Give a new or empty folder.`);
+
+  const startOnce = 'Start the server once (podiumctl start, then podiumctl stop), then back up.';
+  let record = null;
+  try { record = JSON.parse(target.files.text(target.path.join(target.dataDir, VERSION_FILE))); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+  if (typeof record?.version !== 'string' || typeof record.database?.label !== 'string') {
+    fail(`there is no usable ${VERSION_FILE} in ${target.show(target.dataDir)}, so podiumctl cannot tell which version this data is from. ${startOnce}`);
+  }
+  if (record.database.kind !== target.kind || record.database.label !== target.label) {
+    fail(`${VERSION_FILE} was written for the ${record.database.kind} database ${record.database.label}, and PODIUM_DB now names the ${target.kind} database ${target.label}. ${startOnce}`);
+  }
+  const found = target.files.survey({ files: target.dbFiles, tls: target.tlsDir });
+  if (target.db && !found.some((f) => f.name === 'podium.sqlite')) fail(`there is no database at ${target.show(target.db)}`);
+
+  const host = hostFiles();
+  const made = fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+  const files = [];
+  const take = (name, source, from) => {
+    const out = path.join(dir, name);
+    fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
+    const fd = fs.openSync(out, 'wx', 0o600);
+    try { source.send(from, fd); } finally { fs.closeSync(fd); }
+    const { sha, size } = host.hash(out);
+    files.push({ name, size, sha256: sha });
+    return size;
+  };
+  try {
+    for (const f of found) if (take(f.name, target.files, f.path) !== f.size) fail(`${f.name} changed size while it was copied. Is a server still using the data?`);
+    if (dump) take(DUMP, host, dump);
+    // Written last, so a folder with a manifest is a whole backup.
+    const manifest = { format: BACKUP_FORMAT, version: record.version, build: record.build || null, database: { kind: target.kind, label: target.label }, takenAt: new Date().toISOString(), files };
+    fs.writeFileSync(path.join(dir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  } catch (e) {
+    for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
+    if (made) fs.rmSync(made, { recursive: true, force: true });
+    throw e;
+  }
+  say(`Backed up Podium ${releaseName(record)} to ${dir}: ${files.length} files and ${MANIFEST} (${target.kind} database ${target.label}).`);
+  say('Keep it private: it holds the data and, with built-in TLS, the CA key. config.env (the admin secret and your settings) is not in it.');
+  if (dump) say(`podiumctl cannot tell when or from what version ${dumpArg} was taken.`);
+}
+
+/** The manifest of the backup in `dir`, or a Fail. */
+function readManifest(dir) {
+  const not = `${dir} is not a Podium backup (no readable ${MANIFEST})`;
+  let m = null;
+  try { m = JSON.parse(hostFiles().text(path.join(dir, MANIFEST))); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+  if (!Number.isInteger(m?.format)) fail(not);
+  if (m.format !== BACKUP_FORMAT) fail(`this backup is format ${m.format}, which this podiumctl does not read. Use the podiumctl of the version it was taken from.`);
+  if (typeof m.version !== 'string' || typeof m.database?.kind !== 'string' || !Array.isArray(m.files) || !m.files.every((f) => typeof f?.name === 'string' && typeof f.sha256 === 'string')) fail(not);
+  return m;
+}
+
+/** Replaces the data of `target` with the backup in `dirArg`. Everything is checked before anything changes. */
+export function restoreData(target, dirArg, yes) {
+  const dir = path.resolve(dirArg);
+  const manifest = readManifest(dir);
+  if (manifest.database.kind !== target.kind) fail(`this is a backup of a ${manifest.database.kind} database, and PODIUM_DB names a ${target.kind} database. A restore does not convert between them.`);
+  const { refusal, warning } = releaseCheck(manifest, target.files.installed(target.serverDir));
+  if (refusal) fail(refusal);
+  refuseInside(dir, target.hostDirs);
+
+  // Only these names are ever read, whatever the manifest says. What is under tls/ is found by walking the folder.
+  const host = hostFiles();
+  const fixed = Object.fromEntries((target.db ? Object.keys(target.dbFiles) : [DUMP]).map((n) => [n, path.join(dir, n)]));
+  const found = host.survey({ files: fixed, tls: path.join(dir, 'tls') });
+  const listed = new Map(manifest.files.map((f) => [f.name, f.sha256]));
+  for (const f of found) if (!listed.has(f.name)) fail(`${f.name} is in ${dir} but not in its ${MANIFEST}. Nothing was changed.`);
+  for (const name of listed.keys()) if (!found.some((f) => f.name === name)) fail(`${MANIFEST} lists ${JSON.stringify(name)}, which is missing or is not a file a restore takes. Nothing was changed.`);
+  const need = target.db ? 'podium.sqlite' : DUMP;
+  if (!listed.has(need)) fail(`this backup holds no ${need}. Nothing was changed.`);
+  for (const f of found) if (host.hash(f.path).sha !== listed.get(f.name)) fail(`${f.name} does not match the backup's ${MANIFEST}. Nothing was changed.`);
+
+  const existing = target.files.survey({ files: target.dbFiles, tls: target.tlsDir });
+  if (existing.length && !yes) fail(`this replaces the data that is there (${existing.length} files). Run it again with --yes; the old files are kept in a pre-restore folder.`);
+  if (warning) console.error(`podiumctl: warning: ${warning}`);
+
+  const p = target.path;
+  const id = randomBytes(4).toString('hex');
+  const staging = `.restore-staging-${id}`;
+  const aside = `pre-restore-${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${id}`;
+  // The folders whose contents change, each once, with the names that move out of the way.
+  const roots = new Map();
+  const root = (d, name) => roots.set(d, [...(roots.get(d) ?? []), name]);
+  for (const file of Object.values(target.dbFiles)) root(p.dirname(file), p.basename(file));
+  // The record of the data being replaced goes too: the next start writes the one for the restored data.
+  root(target.dataDir, VERSION_FILE);
+  const plan = { roots: [...[...roots].map(([d, names]) => ({ dir: d, names })), { dir: target.tlsDir, names: null }], staging, aside };
+
+  const staged = found.filter((f) => f.name !== DUMP);
+  if (staged.some((f) => f.name.startsWith('tls/'))) target.prepareTls();
+  let moved;
+  try {
+    for (const f of staged) {
+      const to = target.dbFiles[f.name];
+      const dest = to ? p.join(p.dirname(to), staging, p.basename(to)) : p.join(target.tlsDir, staging, f.name.slice('tls/'.length));
+      const fd = fs.openSync(f.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      let got;
+      try { got = target.files.receive(dest, fd); } finally { fs.closeSync(fd); }
+      if (got.sha !== listed.get(f.name)) fail(`the copy of ${f.name} does not match the backup. Nothing was replaced.`);
+    }
+    moved = target.files.swap(plan);
+  } finally {
+    try { target.files.discard({ dirs: plan.roots.map((r) => r.dir), staging }); } catch (e) { console.error(`podiumctl: warning: ${staging} was left behind: ${e.message}`); }
+  }
+  const what = staged.length ? `Restored ${staged.length} files from` : 'No files for podiumctl to copy in';
+  say(`${what} ${dir}: Podium ${releaseName(manifest)}, backed up ${manifest.takenAt}.`);
+  if (moved.aside.length) say(`What was there is kept in ${moved.aside.map(target.show).join(' and ')}. It holds the old data and keys: delete it once you have checked the restore.`);
+  if (target.db) say('Start the server with: podiumctl start');
+  else say(`The database is not restored yet. Before you start the server, load ${path.join(dir, DUMP)} into ${target.label} (an empty database) with the database's own tool. podiumctl cannot check when or from what version that file was taken.`);
+}
+
+/** A backup or a restore under a running server would not be one moment of the data. */
+async function refuseIfRunning(cfg) {
+  const stop = 'Stop every server that uses this data first (podiumctl stop).';
+  const pid = readPid();
+  if (pid) fail(`Podium is running (pid ${pid}). ${stop}`);
+  const engine = installedEngines().find((e) => /^(running|restarting|paused|stopping)/.test(containerState(e) ?? ''));
+  if (engine) fail(`Podium is running under ${engine}. ${stop}`);
+  // `npm start` and a server started by hand leave neither.
+  if (await healthy(cfg)) fail(`a server answers at ${dashUrl(cfg)}. ${stop}`);
+}
+
+async function cmdBackupRestore(cmd, cfg, args, flags) {
+  if (args.length !== 1) fail(`usage: podiumctl ${cmd} DIR ${cmd === 'backup' ? '[--dump FILE]' : '[--yes]'}`);
+  if (cfg.mode === 'container') {
+    ensureEngine(cfg);
+    if (ce(cfg.engine, ['image', 'inspect', IMAGE], { stdio: 'ignore' }).status !== 0) fail(`there is no ${IMAGE} image, which podiumctl ${cmd} uses to reach the data. Run: podiumctl build`);
+    // Mounting a volume that does not exist makes an empty one, so a backup looks first.
+    if (cmd === 'backup' && ce(cfg.engine, ['volume', 'inspect', VOLUME], { stdio: 'ignore' }).status !== 0) fail(`there is no data volume ${VOLUME}, so there is nothing to back up`);
+  }
+  await refuseIfRunning(cfg);
+  try {
+    if (cmd === 'backup') backupData(dataTarget(cfg), args[0], flags.dump);
+    else restoreData(dataTarget(cfg), args[0], !!flags.yes);
+  } catch (e) {
+    // A file that cannot be read or written says so in words, not as a stack trace.
+    throw e instanceof Fail ? e : new Fail(e.message);
+  }
+}
+
 // ---------- main ----------
 
 export async function main(argv) {
@@ -964,6 +1398,8 @@ export async function main(argv) {
     case 'run': await cmdRun(cfg); return null;
     case 'shell': ensureEngine(cfg); return ce(cfg.engine, ['exec', '-it', CONTAINER, '/bin/sh'], { stdio: 'inherit' }).status ?? 1;
     case 'rm': cmdRm(cfg, flags); return 0;
+    case 'backup':
+    case 'restore': await cmdBackupRestore(cmd, cfg, args, flags); return 0;
     default: console.error(`unknown command "${cmd}" (see --help)`); return 2;
   }
 }

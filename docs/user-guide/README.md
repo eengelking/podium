@@ -33,4 +33,5 @@ replaying it, and [docs/gotchas/](../gotchas/README.md) for sharp edges.
 - [Updating the mod](09-updating-the-mod.md): Update the mod when a card says its reporter is out of date, and know what each message means.
 - [What leaves a session](10-what-leaves-a-session.md): See what data leaves a session, where it goes and how secrets are removed first.
 - [Remove it](11-remove-it.md): Remove Podium, its data and the mod from your machine.
+- [Back up and restore](12-back-up-and-restore.md): Back up Podium's data with the server stopped, and restore it into the same version.
 <!-- entries:end -->
