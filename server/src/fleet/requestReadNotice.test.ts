@@ -122,6 +122,8 @@ describe("an Admin's list of a reporter's requests (#1389)", () => {
     expect(Object.keys(view.body.requests.rows[0]).sort()).toEqual(['at', 'by', 'from', 'fromKey', 'hasWords', 'id', 'kind', 'level', 'to', 'toKey']);
     expect(view.body.proposals).toEqual([]);
     expect(view.body.own).toBe(false);
+    // The name the person will be told, so the confirmation can show them the same words before anything is read.
+    expect(view.body.viewer).toBe('Admin secret');
     expect(await s.records()).toEqual([]);
   });
 
@@ -297,7 +299,7 @@ describe('an Admin reading the words of a request (#1389)', () => {
     const s = await held();
     expect(await s.people.setGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toBe(true);
     const asEd = await adminAgent(s, 'Ed', s.ed.token);
-    expect((await asEd.get(`/api/admin/reporters/${MAC.id}/peers`)).body.own).toBe(true);
+    expect((await asEd.get(`/api/admin/reporters/${MAC.id}/peers`)).body).toMatchObject({ own: true, viewer: 'Ed' });
     expect((await s.read(asEd, s.messageId)).body).toMatchObject({ own: true, text: MESSAGE });
     expect((await s.ping(asEd, s.messageId)).body).toEqual({ ok: true });
     expect(await s.records()).toEqual([]);

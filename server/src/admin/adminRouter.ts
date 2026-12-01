@@ -703,12 +703,13 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   };
 
   // The list holds no words (#1389): a held message's text and an agent's reason are read one request at a time, below, and the person is told. `own` says the
-  // reporter is the signed-in Administrator's own, by `people.id`, so their words are shown with no read recorded.
+  // reporter is the signed-in Administrator's own, by `people.id`, so their words are shown with no read recorded. `viewer` is the name a read would be told under, so
+  // the confirmation shows the Admin the sentence the person will get.
   router.get('/reporters/:key/peers', asyncHandler(async (req, res) => {
     const view = peers ? await peers.adminView(req.params.key, paging(req)) : null;
     if (!view) return void res.status(404).json({ ok: false, error: 'unknown reporter' });
     const { id } = await adminRef(req);
-    res.json({ ...view, own: id !== null && id === view.reporter.ownerId });
+    res.json({ ...view, own: id !== null && id === view.reporter.ownerId, viewer: (await peerActor(req)).name });
   }));
 
   /** The open request of this reporter's owner whose words are asked for, or null after answering why they are not given. Nothing is recorded by a refusal. */

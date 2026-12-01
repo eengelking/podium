@@ -885,13 +885,14 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       Each is written to the Admin log (`recording_stopped`, `recording_deleted`) with the Admin as the one who did it.
       The Admin's table asks first, in the warning-bordered confirmation box.
   - Orchestrator messaging on a reporter (#347): `GET reporters/:key/peers?page=&pageSize=` (`{ reporter, peers, trust,
-    rights, effective, requests, proposals, own }`: its reporter, the owner's reporters, the owner's Trust my own
+    rights, effective, requests, proposals, own, viewer }`: its reporter, the owner's reporters, the owner's Trust my own
     reporters, and the stored and effective rights of every pair of the owner's reporters, so Admin > Reporters draws the
     whole Grid in one read, #416). `requests` is `{ total, page, pageSize, rows }` (`pageSize` 50 by default, at most 100):
     the open requests between the owner's reporters, newest first, **without a held message's text or an agent's reason**
     (#1389), each `{ id, kind, at, from, to, fromKey, toKey, level, by, hasWords }`; `hasWords` says there is something to
     read. `proposals` is every open proposal in the same shape, whatever page is shown. A person's message to an agent is
-    not listed. `own` is true when the signed-in Administrator is the owner, by `people.id` and never by name.
+    not listed. `own` is true when the signed-in Administrator is the owner, by `people.id` and never by name. `viewer` is
+    the name a read would be told under (the Administrator's, or `Admin secret`).
     `POST reporters/:key/peers/requests/:requestId/read` reads one request's words:
     `200 { ok, own, requestId, kind, text }`, where `kind` is `message` or `access`. The read is recorded and the person
     told **before** the answer (a thread of its own, `request:<owner id>:<request id>`, one new record for every call), and
