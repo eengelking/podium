@@ -372,7 +372,9 @@ recording) answers `404`.
 | `DELETE /reporters/ignores/:id` | Remove an ignore rule. | `reporter_ignore_removed` |
 | `GET /reporters/:key` | One reporter's detail. | none |
 | `DELETE /reporters/:key` | Take one reporter off the list. | `reporter_removed` |
-| `GET /reporters/:key/peers` | The reporter's messaging links, trust and pending proposals. | none |
+| `GET /reporters/:key/peers` | The reporter's messaging links, trust, and a page of the open requests without their words (no held message's text, no agent's reason). | none |
+| `POST /reporters/:key/peers/requests/:requestId/read` | Read the words of one open request. Recorded before it is answered, and the owner is told. Refused while messaging is off, for a closed request, and for a person's message to an agent. | `peer_request_read` |
+| `POST /reporters/:key/peers/requests/:requestId/reading` | Keep the words open on screen live (every 15 seconds). Not Admin activity. | none |
 | `POST /reporters/:key/peers/propose` | Propose a messaging level between two reporters (`{ from?, to, level }`). The owner must accept it. Answers `202`. | none here; the messaging trail records it |
 | `PUT /reporters/:key/peers/pause` | Pause or resume all of the reporter's messaging links (`{ paused }`). The person is told. | `peer_links_paused` or `peer_links_resumed` |
 | `DELETE /reporters/:key/peers/:other` | Remove the messaging link between two reporters. The person is told. | `peer_link_removed` |
@@ -824,6 +826,26 @@ report carries them as `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpo
 every time a session reports, for every Admin who read a thread of that person in the last 5 minutes, whichever of the person's sessions reports and
 whenever it began, so a restart of the server or a session that started late loses none; the reporter shows each id once. An Admin's stop on a person's messaging links (pause, resume, remove) or on a public channel they opened (an edit, a removal) is kept
 on the person's `act:<id>` thread with its words (#1328), and every session of theirs that reports shows it, with one id, until the person has seen it in the console, at most 8 for a session; the other stops are held by the server for 5 minutes. They are for the person only and are never sent to the model.
+
+**An Admin's read of a request's words (#1389).** A held message waiting for its owner's approval, and the reason an agent gives when it asks for access, are
+content. Admin > Reporters lists the requests without them. Reading one is a separate, confirmed act ([7.1](07-01-endpoints.md#admin-api)), refused when it
+cannot be recorded, and the owner is told in both places. Whose the request is, and whether the Administrator is its owner, are `people.id` and never a name;
+an owner reading their own tells no one, and the admin secret, which is no person, is always told and is named "Admin secret".
+
+- **Records.** Every confirmed read is a record of its own in `chat_admin_reads`, thread `request:<owner id>:<request id>`, kind `read`: no read merges with an
+  earlier one, and a ping only extends the latest. `detail` holds JSON naming what was read (a held message's two session names and ids, or the asking agent,
+  the level and the target machine), never the words. A read is live for 30 seconds after it was confirmed or last pinged.
+- **Console.** The owner's console gets the live readers and the record lines from `GET /api/fleet/respond/request-reads`, whether or not messaging is still on,
+  and is woken by the stream's `reads` counter. A record is seen one at a time, when its line has been drawn. The same records are on the owner's Chat and
+  Traffic views of the conversation a held message belongs to.
+- **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
+  reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
+  read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
+  most 90 days, and a session that starts later gets it with its date. One reply holds at most 8 notices: when the reads do not fit in what the other notices
+  leave, the newest are shown and one more line says "<n> more Admin reads are waiting for you on My reporters." In a held message's words only, a session name
+  over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
+- **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
+  told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
 
 **An Admin's stop or delete of a person's things (#1078).** An Admin who stops a recording, deletes a recording or stored activity, deletes a session
 with the admin secret, revokes a person's token or certificate, deletes a person, or removes one of a person's reporters tells that person, as a read does.

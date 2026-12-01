@@ -451,6 +451,10 @@ ALTER TABLE chat_admin_reads ADD COLUMN seen TEXT NOT NULL DEFAULT '[]';     -- 
 
 A row made before migration 35 owes nobody, so retention treats it as before. General's rows owe nobody either.
 
+An Admin's read of a request's words (#1389, no migration) is a row of kind `read` on the thread `request:<owner id>:<request id>`: one row for every confirmed
+read, never merged, with JSON in `detail` naming what was read (names and session ids, never the words). It is owed to the owner like any other, and is seen one
+row at a time.
+
 Migration 44 (#1061; PostgreSQL and MariaDB main step 20) finds a person's unseen records without reading every record. `chat_admin_owed` holds one row for each person a record is owed to and has not seen it, and it is the only place that says so: `chat_admin_reads.seen` is no longer written, and `people` stays as the list the record was made with.
 
 ```sql

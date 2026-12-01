@@ -221,6 +221,15 @@ Admin stops or deletes a person's recording, stored activity, session, access or
 `goneReadsOf` puts those rows on the overview with the conversations that are gone, and `isActRecord` in `chatData.ts` words them without a conversation.
 No table or column changed: the kinds are text in every adapter.
 
+**An Admin's read of a request's words (#1389).** `peers.adminView` returns a page of the open requests as `AdminRequestRow`, which has no text field, only
+`hasWords`; `storage/peerRequestViews.ts` builds it for every adapter. `peers.requestWords` is the one store method that hands out the words, and the Admin
+router (`admin/adminRouter.ts`) calls it only on the read and ping routes. The read calls `fleet.requestReads.note`, which writes a new `chat_admin_reads` row
+(`mark` with kind `read`, so reads never merge) on `request:<owner id>:<request id>` with the names in `detail`, wakes the consoles, and returns how many
+sessions are told for the Admin log. The ping calls `extend`, which only moves the latest row that is still live. The ping path is matched in the router's
+unlock gate so it does not count as activity. `fleet/requestReads.ts` holds the words of every sentence, the record view the console reads
+(served by `sessionReadRoutes.ts`, not gated by the messaging flag) and the callouts. `AdminReads.noticesFor` merges the person's owed rows with the recent
+ones and puts these callouts first, in the room the other notices leave of the 8 a reporter keeps. No table or column changed.
+
 **The agent's side of the channels.** The reporter-token routes are in `chatAgentRoutes.ts` and the
 paged read is capped near 30,000 characters (the spike, #1033, found a tool result is cut between about 34,000 and 73,000). The tools are
 `podium_chat_read` (no channel lists the channels, `GET /sessions/:id/chat/channels`; a channel reads it) and `podium_send` to `channel:group`, `channel:general` or `channel:<name>` (#1035). Both harnesses build the tool from `plugin/core/peers.ts` (`chatReadTarget`, `channelListAnswer`, `chatReadAnswer`, `channelSendTarget`), so a rule is written once. The server caps a page of messages at about 30,000 characters (`AGENT_READ_CHARS` in `server/src/fleet/chatChannels.ts`), because both harnesses replace a larger tool result with a saved-file path that the model may not be able to open (#1033).
