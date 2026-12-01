@@ -228,8 +228,9 @@ router (`admin/adminRouter.ts`) calls it only on the read and ping routes. The r
 sessions are told for the Admin log. The ping calls `extend`, which only moves the latest row that is still live. The ping path is matched in the router's
 unlock gate so it does not count as activity. `fleet/requestReads.ts` holds the words of every sentence, the record view the console reads
 (served by `sessionReadRoutes.ts`, not gated by the messaging flag) and the callouts. `AdminReads.noticesFor` merges the person's owed rows with the recent
-ones and puts these callouts after the other notices, in the room they leave of 5 (OpenCode's board, `BOARD_LINES`), with at least one line, never past the
-8th place (a reporter keeps the first 8, `MAX_ADMIN_NOTICES`). No table or column changed.
+ones and puts these callouts after the other notices, in the room they leave of 5 (OpenCode's board, `BOARD_LINES`) and never fewer than two lines where there
+are two reads (`requestNotices`: a count alone would name no Admin), never past the 8th place (a reporter keeps the first 8, `MAX_ADMIN_NOTICES`). No table or
+column changed.
 
 In the console, `admin/ReporterRequests.tsx` is the Admin's list, confirmation and open words; the words are only in its state, so leaving or a lock drops
 them, and it ends the read itself after 30 seconds with no accepted ping. `requestReads.tsx` is the person's side: `RequestReadsProvider` (on the fleet pages and

@@ -91,21 +91,26 @@ export function requestRecord(row: AdminReadRow & { thread: string }, now: numbe
 /** The sentence of one record: present while the read is live, past with its date after. */
 const requestLine =(r: RequestReadRecord): string => (r.live ? `${r.admin} (an Admin) is ${r.doing}.` : `${r.admin} (an Admin) ${r.did} on ${utcStamp(r.startedAt)}.`);
 
+/** The fewest lines that name an Admin and still count the reads left over. */
+const FEWEST_LINES = 2;
+
 /**
- * The callouts of a person's reads, at most `room` of them (at least one): when they do not all fit, the live ones and then the newest are kept, and the last line
- * says how many more wait on My reporters, so none is silently dropped. The lines are oldest first, as every `adminNotices` list is, so a board that drops its
- * earliest line drops the oldest read first.
+ * The callouts of a person's reads, at most `room` of them and never fewer than two where there are two reads, because a count alone names no Admin: when they do
+ * not all fit, the live ones and then the newest are kept, and the last line says how many more wait on My reporters, so none is silently dropped. The lines are
+ * oldest first, as every `adminNotices` list is, so a board that drops its earliest line drops the oldest read first.
  */
 export function requestNotices(records: RequestReadRecord[], room: number): AdminNotice[] {
   const ordered = [...records].sort((a, b) => Number(b.live) - Number(a.live) || b.startedAt - a.startedAt || a.id.localeCompare(b.id));
-  const shown = ordered.length > room ? ordered.slice(0, room - 1) : ordered;
+  const lines = Math.max(room, FEWEST_LINES);
+  const shown = ordered.length > lines ? ordered.slice(0, lines - 1) : ordered;
   const rest = ordered.slice(shown.length);
   const out = [...shown].sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id)).map((r) => ({ id: r.id, at: r.startedAt, text: requestLine(r) }));
   if (rest.length) {
     out.push({
       id: `rq-more-${rest.length}-${codeOf(rest.map((r) => r.id).join('|'))}`,
       at: rest[0]!.startedAt,
-      text: rest.length === 1 ? '1 more Admin read is waiting for you on My reporters.' : `${rest.length} more Admin reads are waiting for you on My reporters.`,
+      // Two or more, always: with one over, it would have fitted in place of this line.
+      text: `${rest.length} more Admin reads are waiting for you on My reporters.`,
     });
   }
   return out;

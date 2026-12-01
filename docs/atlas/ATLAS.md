@@ -330,7 +330,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `mountSessionReadRoutes` | The browser routes for who is reading a session of the owner's or has read their requests, and which record lines they have seen. In `server/src/fleet/sessionReadRoutes.ts`. |
 | Server | `noteRequest` | Records an Admin's read of a request's words before it is answered, wakes the consoles and counts the sessions told. In `server/src/fleet/chatAdminReads.ts`. |
 | Server | `requestRecordsOf` | A person's records of reads of their requests, newest first, without marking them seen. In `server/src/fleet/chatAdminReads.ts`. |
-| Server | `requestNotices` | The reporter callouts for a person's request reads, cut to the room given with a count of the rest. In `server/src/fleet/requestReads.ts`. |
+| Server | `requestNotices` | The reporter callouts for a person's request reads, cut to the room given (never under two lines) with a count of the rest. In `server/src/fleet/requestReads.ts`. |
 | Server | `adminRequests` | A page of the open requests without their words, and every proposal. In `server/src/storage/peerRequestViews.ts`. |
 | Server | `runMyReport` | One report for one person, the person a required argument. In `server/src/fleet/reports.ts`. |
 | Server | `class AdminNotices` | The content-free callouts a session's next reply carries. In `server/src/fleet/chatAdminNotices.ts`. |

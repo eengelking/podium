@@ -845,10 +845,12 @@ an owner reading their own tells no one, and the admin secret, which is no perso
   over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
 - **How many lines.** The callouts of reads keep the whole reply's `adminNotices` within 5, the lines OpenCode's board holds. They take the room the other
   notices leave, after those notices: the newest reads (a live one first), listed oldest first, and when they do not all fit, the last line is "<n> more Admin
-  reads are waiting for you on My reporters." When the other notices alone are 5 or more, they are all sent as before and the reads add one line (the read
-  itself when there is one, otherwise that count), at the end, or in the 8th place when there are more than 7 others, because a reporter keeps the first 8 of a
-  reply. That line is never left out. In that case the lines can exceed what a screen holds: OpenCode's board drops the earliest of the other notices, and
-  with 8 or more others the reporter does not take the ones after its first 8 notices.
+  reads are waiting for you on My reporters." An Admin is always named: where there are two or more reads and room for fewer than two lines, because the other
+  notices alone are 4 or more, the reads still add two, the first of them (a live one, else the newest) and the count, or both reads when there are only two.
+  One read adds its own line. The others are all sent. The reads go after them, or in the places that end at the 8th when more would follow, because a reporter
+  keeps the first 8 of a reply, so a line of the reads is never left out. In that case the lines can exceed what a screen or a reply holds: OpenCode's board
+  drops the earliest of the other notices, and with 7 or more others (with one read, 8 or more) the reporter does not take the others past the places the reads
+  leave: with two lines of reads, those from the 7th on.
 - **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
   told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
 

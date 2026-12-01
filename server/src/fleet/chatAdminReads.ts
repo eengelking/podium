@@ -252,8 +252,9 @@ export class AdminReads {
       out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${subject.phrase}.` });
     }
     const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
-    // The reads of requests take the room the others leave of REPLY_LINES, and one line when they leave none, so a read is never left out. The others are all sent.
-    const reads = requestNotices(await this.requestReadsToTell(person, recent), Math.max(1, REPLY_LINES - rest.length));
+    // The reads of requests take the room the others leave of REPLY_LINES, and still name one Admin (with a count of the rest) when they leave none, so a read is
+    // never left out. The others are all sent.
+    const reads = requestNotices(await this.requestReadsToTell(person, recent), REPLY_LINES - rest.length);
     // They go after the others, because OpenCode's board drops the earliest lines first; never past the place a reporter's cut would take them.
     const at = Math.min(rest.length, REPLY_KEPT - reads.length);
     return [...rest.slice(0, at), ...reads, ...rest.slice(at)];

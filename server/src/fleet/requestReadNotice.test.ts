@@ -270,18 +270,21 @@ describe('an Admin reading the words of a request (#1389)', () => {
     expect(reads[2]).toBe(waiting(10));
   });
 
-  it('adds one line for the reads when the other notices fill the 5 lines, and drops none of the others', async () => {
-    const { told, stops } = await crowded(6);
-    expect(stops).toHaveLength(6);
-    expect(told).toEqual([...stops, waiting(12)]);
-    expect(onBoard(told)).toContain(waiting(12));
+  /** The line that names the Admin of the live read, which is never given up for the count. */
+  const named = `Admin secret (an Admin) is reading ${HELD}.`;
+
+  it.each([4, 6])('names the live read and counts the rest when %i other notices leave no room, and drops none of the others', async (n) => {
+    const { told, stops } = await crowded(n);
+    expect(stops).toHaveLength(n);
+    expect(told).toEqual([...stops, named, waiting(11)]);
+    expect(onBoard(told)).toEqual(expect.arrayContaining([named, waiting(11)]));
   });
 
-  it("puts that line within the reporter's first 8 when the other notices alone fill them", async () => {
-    const { told, stops } = await crowded(8);
-    expect(stops).toHaveLength(8);
-    expect(told).toEqual([...stops.slice(0, 7), waiting(12), stops[7]]);
-    expect(onBoard(told)).toContain(waiting(12));
+  // A reporter keeps 8 of a reply: the two lines of the reads take places 7 and 8, and the others past them are the ones it does not take.
+  it.each([7, 8])("puts both lines within the reporter's first 8 when %i other notices fill them", async (n) => {
+    const { told, stops } = await crowded(n);
+    expect(told).toEqual([...stops.slice(0, 6), named, waiting(11), ...stops.slice(6)]);
+    expect(onBoard(told)).toEqual(expect.arrayContaining([named, waiting(11)]));
   });
 
   it('still tells the owner, in the console and the reporter, after messaging is switched off, and takes no new read or ping', async () => {
@@ -431,10 +434,20 @@ describe('the words of a read of a request (#1389)', () => {
     expect(lines(reason)[1]).toContain(` read why ${name} asked to send to `);
   });
 
-  it('says one more read in the singular', () => {
+  it('always names an Admin, however little room there is: the live read first, then the newest', () => {
     const reason: RequestSubject = { what: 'reason', from: 'a', to: 'b', level: 'see' };
-    expect(requestNotices([record(reason, false), record(reason, false, T + 1), record(reason, false, T + 2)], 2).map((n) => n.text)[1]).toBe('2 more Admin reads are waiting for you on My reporters.');
-    expect(requestNotices([record(reason, false), record(reason, false, T + 1)], 1).map((n) => n.text)).toEqual(['2 more Admin reads are waiting for you on My reporters.']);
-    expect(requestNotices([record(reason, false)], 0).map((n) => n.text)).toEqual(['1 more Admin read is waiting for you on My reporters.']);
+    const texts = (records: ReturnType<typeof record>[], room: number) => requestNotices(records, room).map((n) => n.text);
+    const old = record(reason, false);
+    const live = record(reason, true, T + 1);
+    const newer = record(reason, false, T + 2);
+    const more = '2 more Admin reads are waiting for you on My reporters.';
+    for (const room of [0, 1, 2]) {
+      expect(texts([old, live, newer], room)).toEqual([`${admin} (an Admin) is reading why a asks to see b.`, more]);
+      expect(texts([old, newer], room)).toHaveLength(2);
+      expect(texts([old], room)).toEqual([`${admin} (an Admin) read why a asked to see b on Jan 2 at 03:04 UTC.`]);
+    }
+    // The newest of the ended reads is the one named.
+    expect(requestNotices([old, newer, record(reason, false, T + 1)], 1)[0]!.at).toBe(T + 2);
+    expect(requestNotices([], 1)).toEqual([]);
   });
 });
