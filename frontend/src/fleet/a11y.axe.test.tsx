@@ -6,13 +6,19 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import axe from "axe-core";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
 import { HistoryView } from "./HistoryView";
 import { AdminView } from "./admin/AdminView";
 import { fakeServer } from "./admin/fakeAdmin";
 import { atWall, stateFrom } from "./testState";
 import { makeSession } from "./fixtures";
+import { MyReportersPage } from "./MyReporters";
+import { RequestReadsProvider } from "./requestReads";
+import { RespondProvider } from "./useRespond";
+import type { RespondApi, PeersApi, RequestReadRecord } from "./respondApi";
+import type { PeersRead } from "./peers";
+import type { MyPeers } from "./useMyPeers";
 
 // A scan takes 15 to 280 ms on an idle machine, and themes.html timed out at the 5 second default when four test runs shared it.
 vi.setConfig({ testTimeout: 30000 });
@@ -155,6 +161,64 @@ describe("axe on the console's pages (#636)", () => {
     expect(await violations(container, [])).toEqual([]);
     fireEvent.click(getByRole("button", { name: "Table" }));
     await findByRole("table", { name: "Most sessions live at once by hour of day" });
+    expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("Admin > Reporters, an Admin's list of requests, its confirmation and the open words with the red banner (#1389)", async () => {
+    const end = (machine: string, name: string | null) => ({ machine, name });
+    const studio = { key: "9f3a1c7d2e40", machine: "studio-m2", owner: "Dana", adminSecret: false, os: "macOS 26.1", peers: true, version: "0.16.0" };
+    const ci = { key: "lnx01", machine: "ci-01", owner: "Dana", adminSecret: false, os: "Ubuntu 24.04", peers: true, version: "0.16.0" };
+    const s = fakeServer({ unlocked: true });
+    s.features["peer-messaging"] = true;
+    s.peerLimits = { roundTrips: 10, perMinute: 6, maxChars: 20_000, retainDays: 30 };
+    s.peers = {
+      reporters: [studio, ci],
+      rights: [],
+      trust: false,
+      viewer: "Root",
+      requests: [
+        { id: "p1", kind: "proposal", at: 70_000, from: end("studio-m2", null), to: end("ci-01", null), fromKey: studio.key, toKey: ci.key, level: "see", by: "Admin", text: null, reason: null },
+        { id: "m1", kind: "message", at: 90_000, from: end("studio-m2", "api-refactor"), to: end("ci-01", "release-notes"), fromKey: studio.key, toKey: ci.key, level: null, by: "api-refactor", text: "The v2 invoice routes are in. Should I?", reason: null },
+      ],
+    };
+    const { container } = render(<AdminView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Reporters/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open details for studio-m2" }));
+    await screen.findByRole("region", { name: /Requests waiting for/ });
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /^Read message…/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await violations(document.body, [])).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Read and tell Dana" }));
+    await screen.findByTestId("admin-request-banner");
+    expect(await violations(document.body, [])).toEqual([]);
+  });
+
+  it("My reporters with an Admin's read notices and record lines (#1389)", async () => {
+    const T0 = Date.now();
+    const rec = (id: string, live: boolean): RequestReadRecord => ({
+      id, requestId: "m1", admin: "Dana", startedAt: T0 - 60_000, lastSeenAt: T0, live, until: T0 + 30_000, unseen: false, what: "message", from: "api-refactor", to: "release-notes", level: null, sessions: ["a", "b"],
+      doing: "reading a held message in your Podium conversation between api-refactor and release-notes", did: "read a held message in your Podium conversation between api-refactor and release-notes",
+    });
+    const records = [rec("r1", true), rec("r2", false), rec("r3", false), rec("r4", false), rec("r5", false)];
+    const me = { enabled: true, signedIn: true, name: "Ed", id: 1, admin: false };
+    const fake = {
+      requestReads: async () => ({ ok: true as const, serverTime: T0, records }),
+      requestReadsSeen: async (ids: string[]) => ({ ok: true as const, seen: ids.length }),
+      me: async () => me, signIn() {}, signOut() {},
+    };
+    const peers = {
+      data: { enabled: true, owner: "Ed", requests: [], reporters: [], rights: [], serverTime: T0, serverStartedAt: 0, defaults: { trust: false, onRequest: "ask", newSend: "ask", limits: {} }, limits: { server: { roundTrips: 10, perMinute: 6, maxChars: 20000 }, effective: { roundTrips: 10, perMinute: 6, maxChars: 20000 } } } as unknown as PeersRead,
+      loadError: null, skew: 0, reload: async () => {}, change: async () => null,
+    } as MyPeers;
+    const { container } = render(
+      <RespondProvider flagsOn peersOn api={fake as unknown as RespondApi}>
+        <RequestReadsProvider rev={0}>
+          <MyReportersPage me={me} peersOn peers={peers} api={{} as PeersApi} now={T0} />
+        </RequestReadsProvider>
+      </RespondProvider>,
+    );
+    await screen.findByRole("button", { name: /Show 1 more read/ });
     expect(await violations(container, [])).toEqual([]);
   });
 
