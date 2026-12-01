@@ -255,7 +255,7 @@ Limits found so far:
   The footer also names `/plugin configure podium-reporter`.
 - **When a change takes effect.** Claude Code reloads the mod when one of its options changes. That was seen to apply the report interval,
   but not shown for a consent option, so the window promises only the next start. The OpenCode reporter reads its settings at its start only.
-- **Desktop and web apps.** The Claude desktop app, VS Code and OpenCode's desktop and web apps have not been checked (#1122).
+- **Desktop and web apps.** The Claude desktop app and OpenCode's desktop and web apps have not been checked (#1122).
 - **Narrow terminals.** Below 60 columns both windows use short labels (`Respond`, `Peers`). An OpenCode dialog cuts a long line rather
   than wrapping it. At 50 columns Claude Code draws the pane as a bottom pane of about 14 rows that does not scroll, so the last rows and the
   footer are cut off; `/plugin configure podium-reporter` shows them all.
@@ -407,7 +407,7 @@ unless you say otherwise. A context is a name for one file, and the current cont
   `.git`, so a release's shows a clean build in `/podium`. A nightly's archive carries the stamp of the commit it was built from,
   so its `/podium` shows a dev build (SPEC 6.8). A desktop session can start before its client attaches, so `session.start` reports no
   surface; the mod counts the session as interactive once a client shows on the roster, and keeps that for the
-  session (#408). VS Code is not covered. On Windows 11 the desktop app connects over mutual TLS with a reporter config file when Node.js is installed (#834); nothing else is built or
+  session (#408). On Windows 11 the desktop app connects over mutual TLS with a reporter config file when Node.js is installed (#834); nothing else is built or
   tested for Windows.
 
 ### Where the certificate connection works (#685)
@@ -428,8 +428,6 @@ scratch home folder, a scrubbed environment and no other Podium server in reach.
 | A home folder over about 80 characters, with no `TMPDIR` set | Does not connect: `helper cannot start`, "No folder is short enough to hold the helper's socket". With `TMPDIR` set to a short folder it works | The PATH | The socket must fit in 104 bytes |
 | Claude desktop app on macOS | **NOT TESTED, needs a person** (see below) | | |
 | Claude desktop app on Windows 11 | Works when Node.js is installed (#834); not rerun here | The PATH, `%ProgramFiles%`, `%LOCALAPPDATA%` | Not measured |
-| VS Code extension | **NOT TESTED, needs a person** (see below) | | |
-| JetBrains extension | **NOT TESTED, needs a person.** Whether it loads mods at all is not known | | |
 
 What the table shows:
 
@@ -446,8 +444,8 @@ What the table shows:
   only you can use, such as `/run/user/<id>`, before Claude Code starts.
 - **`PODIUM_NODE` wins.** If it is set and wrong, nothing else is tried. Unset it, or fix the path.
 
-**Surfaces still to test.** Nobody has run these three with a certificate, and a person with the app has to. Until each is recorded
-here, the token fallback's removal (#683) has no evidence for them. For each one, with a reporter config file in `~/.podium/`:
+**Surface still to test.** Nobody has run the Claude desktop app on macOS with a certificate, and a person with the app has to. Until
+it is recorded here, the token fallback's removal (#683) has no evidence for it. With a reporter config file in `~/.podium/`:
 
 1. Start the app the way a person normally does (from the Dock or the Start menu, not from a terminal), with no `PODIUM_NODE` set.
 2. In a session, run `/podium` and write down the `TLS:`, `Connection:`, `Home folder:`, `Sign-in:` and `Reports sent:` lines and the status line.

@@ -234,7 +234,7 @@ the file, and the mod sends its requests to it over a Unix socket with `$.http.f
   retries with a back-off of at most 10 seconds, and `/podium` shows `offline, retrying` beside the reason.
 
 **Platforms.** macOS, Linux and Windows 11 are in scope for the reporter. On Windows it runs in Claude Code and in the Claude desktop app, installed from the archive
-([REPORTER.md](../../REPORTER.md#install-in-the-claude-desktop-app-on-windows-11), #834); the server runs on macOS and Linux. VS Code is not covered.
+([REPORTER.md](../../REPORTER.md#install-in-the-claude-desktop-app-on-windows-11), #834); the server runs on macOS and Linux.
 
 **How the reporter finds `node`.** The helper needs `node`, and a Claude Code started from a desktop launcher
 often has no `nvm` or Homebrew `PATH` (measured: the spawn fails with `ENOENT`). The reporter uses the file named
