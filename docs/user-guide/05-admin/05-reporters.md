@@ -72,7 +72,8 @@ held messages, access requests and your own proposals, newest first, without the
 - To read one held message or one agent's reason, choose **Read message…** or **Read reason…**. Podium shows what the person will be told and asks first.
   **Read and tell** the person shows you the words and tells them, every time.
 - While you read, a red notice stays above the list. **Stop reading** takes the words off the page. So does leaving the page, closing the tab, Admin locking,
-  messaging being switched off, or reading another request.
+  messaging being switched off, or reading another request. Admin locks after 10 minutes in which you do nothing, so
+  words left on screen do not stay there.
 - The person sees a notice on [My reporters](../04-reading-the-console/14-my-reporters.md) and a callout in their sessions, and a line stays for them. The
   [Admin log](13-admin-log.md) records who, whose and when, never the words.
 - You cannot answer a request for them.

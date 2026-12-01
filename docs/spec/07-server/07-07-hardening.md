@@ -283,6 +283,11 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 - It starts an in-memory session whose id is in an `HttpOnly; SameSite=Strict` cookie scoped to `/api/admin`.
   The session ends after 10 idle minutes, on lock, and on restart, so rotating the admin secret (which needs a
   restart) ends every session.
+- Idle means that no one did anything. What a page asks again by itself (the Reporters list and a reporter's page
+  every 10 seconds; About, Data, Stored activity and the recordings table every 30 seconds) carries the header
+  `X-Podium-Background`, and such a request is answered like any other but is not activity (#1389). The header can
+  only let a session end sooner: it opens nothing and extends nothing, whatever it holds. `GET notice` and the ping
+  of open words are not activity either. A click, a change of page, a read or a save is.
 - Five wrong names or tokens from one source address lock that source for 15 minutes. A name or token that is
   unknown, mismatched, revoked, rotated away or from a person outside Administrators is refused with the same
   `401 wrong name or token`, never saying which part was wrong, and counts toward the same lockout.

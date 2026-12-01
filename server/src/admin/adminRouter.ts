@@ -111,6 +111,8 @@ export interface AdminRouterOptions {
 
 const COOKIE = 'podium_admin';
 const MAX_SESSIONS = 20;
+/** A page puts this on what it asks again by itself (#1389). Such a request is not activity: whatever it holds, it can only let a session end sooner. */
+const BACKGROUND_HEADER = 'x-podium-background';
 export const ADMIN_IDLE_MS = 10 * 60_000;
 
 function readCookie(req: Request, name: string): string | null {
@@ -228,7 +230,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   const smallJson = jsonBody({ limit: '8kb' });
   router.use((req, res, next) => (req.path === STORED_DELETE ? next() : smallJson(req, res, next)));
 
-  /** Whether the request holds an open Admin session. `touch` false reads it without counting as activity, so a page that only asks does not hold off the idle lock. */
+  /** Whether the request holds an open Admin session. `touch` false, or the background header, reads it without counting as activity, so a page that only asks does not hold off the idle lock. */
   async function sessionValid(req: Request, touch = true): Promise<boolean> {
     const sid = readCookie(req, COOKIE);
     if (!sid) return false;
@@ -241,7 +243,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
     // A lock that came in while the person was being read ends this session: do not put it back.
     if (!sessions.has(sid)) return false;
-    if (!touch) return true;
+    if (!touch || req.get(BACKGROUND_HEADER) !== undefined) return true;
     sessions.delete(sid); // re-insert so the oldest entry is the least recently used, which is the one evicted at the cap
     sessions.set(sid, { last: now(), personId: s.personId });
     return true;

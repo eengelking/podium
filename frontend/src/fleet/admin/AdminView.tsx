@@ -184,6 +184,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     wordsOpen.current = open;
   }, []);
   const wordsDropped = useRef(false);
+  // Set from the lock until Admin is open again: a page that reads two things at once is refused twice, and the second must not undo what the first said.
+  const shut = useRef(false);
   // Back to the lock screen: forget any token still on screen.
   const lockedOut = useCallback((why = "Admin locked after 10 minutes without activity. Sign in with your name and token to continue.") => {
     setCreated(null);
@@ -193,6 +195,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   }, []);
   // The idle lock: an Administrator still signed in to respond is let back in; anyone else gets the sign-in.
   const onLocked = useCallback(() => {
+    if (shut.current) return;
+    shut.current = true;
     // Noted before the page is taken down, which forgets it.
     if (wordsOpen.current) wordsDropped.current = true;
     setCreated(null);
@@ -200,10 +204,12 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     void openFromRespond().then((ok) => {
       if (!ok) return lockedOut();
       wordsDropped.current = false;
+      shut.current = false;
       setStatus("open");
     });
   }, [lockedOut, openFromRespond]);
   const lockNow = () => {
+    shut.current = true;
     wordsDropped.current = wordsOpen.current;
     void api("POST", "/lock").catch(() => undefined);
     lockedOut("Admin is locked.");
@@ -253,7 +259,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
           {status === "locked" && (
             <div className="solo">
               <div className="solo-in">
-                <LockForm api={api} notice={notice} onUnlocked={() => (setNotice(""), (focusPage.current = true), setStatus("open"))} />
+                <LockForm api={api} notice={notice} onUnlocked={() => ((shut.current = false), setNotice(""), (focusPage.current = true), setStatus("open"))} />
               </div>
               <AdminFoot version={version} build={build} />
             </div>

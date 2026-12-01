@@ -107,6 +107,31 @@ describe('unlocking', () => {
     expect((await b.agent.get('/api/admin/people').set(H)).status).toBe(401);
   });
 
+  it('does not count a refresh a page makes by itself as activity (#1389)', async () => {
+    const { agent, clock } = await unlocked({ idleMs: 10 * 60_000 });
+    const refresh = (p: string) => agent.get(`/api/admin${p}`).set(H).set('X-Podium-Background', '1');
+    clock.t += 9 * 60_000;
+    expect((await refresh('/people')).status).toBe(200);
+    expect((await refresh('/session')).body.unlocked).toBe(true);
+    clock.t += 2 * 60_000;
+    expect((await refresh('/people')).status).toBe(401);
+    // The ended session stays ended, whatever the next request says of itself.
+    expect((await agent.get('/api/admin/people').set(H)).status).toBe(401);
+  });
+
+  it('lets the background mark only shorten a session, whatever it holds (#1389)', async () => {
+    for (const value of ['1', '0', 'false', 'no']) {
+      const { agent, clock } = await unlocked({ idleMs: 10 * 60_000 });
+      clock.t += 9 * 60_000;
+      expect((await agent.get('/api/admin/people').set(H).set('X-Podium-Background', value)).status).toBe(200);
+      clock.t += 2 * 60_000;
+      expect((await agent.get('/api/admin/people').set(H)).status, value).toBe(401);
+    }
+    // It opens nothing: without a session it is refused like any request.
+    const { app } = await setup();
+    expect((await request(app).get('/api/admin/people').set(H).set('X-Podium-Background', '1')).status).toBe(401);
+  });
+
   it('reports whether this browser is unlocked', async () => {
     const { agent } = await unlocked();
     expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, version: expect.any(String), build: null });

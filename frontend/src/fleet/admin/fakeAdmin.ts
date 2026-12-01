@@ -439,6 +439,11 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     people: Array.from({ length: opts.people ?? 0 }, (_, i): P => ({ id: i + 1, name: `person-${String(i).padStart(3, "0")}`, groupId: null, revokedAt: null })),
     groups: [] as { id: number; name: string; builtIn?: boolean }[],
     calls: [] as string[],
+    /** The calls that said the page made them by itself. */
+    background: [] as string[],
+    /** While set, the session ends this long after the last thing a person did, as the server's idle lock does (a test with fake timers). */
+    idleMs: null as number | null,
+    activeAt: Date.now(),
     /** True makes GET /about fail with a 500. */
     aboutFails: false,
     /** What GET /about answers (#862). */
@@ -495,6 +500,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     holdRead: false,
     /** While true, a read of a reporter's messaging waits in `held` until a test calls it: a read slower than the interval. */
     holdPeers: false,
+    /** While true, the sign-in to respond's answer waits in `held`: the network, between the lock and being let back in. */
+    holdReopen: false,
     held: [] as (() => void)[],
     /** Reporting (#484): a test replaces a report's reply by name, or makes the next reads fail with this status. */
     reports: {} as Record<string, unknown>,
@@ -557,8 +564,12 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, version: "1.1.0", build: state.build });
     if (path === "/unlock/from-respond") {
       if (!state.respondAdmin) return json(401, { ok: false, error: "not signed in as an Administrator" });
-      state.unlocked = true;
-      return json(200, { ok: true });
+      const reopen = () => {
+        state.unlocked = true;
+        state.activeAt = Date.now();
+        return json(200, { ok: true });
+      };
+      return state.holdReopen ? new Promise<void>((go) => state.held.push(go)).then(reopen) : reopen();
     }
     if (path === "/unlock") {
       const body = JSON.parse(String(init?.body)) as { name?: string; token?: string };
@@ -569,7 +580,12 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       }
       return json(401, { ok: false, error: "wrong name or token" });
     }
+    if (state.idleMs !== null && Date.now() - state.activeAt > state.idleMs) state.unlocked = false;
     if (state.expire || !state.unlocked) return json(401, { ok: false, error: "locked" });
+    // As the server counts activity: not the header's count, not a read's ping, and not what a page asks again by itself.
+    const background = (init?.headers as Record<string, string> | undefined)?.["X-Podium-Background"] !== undefined;
+    if (background) state.background.push(`${method} ${path}`);
+    else if (url.pathname.includes("/api/admin/") && path !== "/notice" && !path.endsWith("/reading")) state.activeAt = Date.now();
     if (path === "/lock") {
       state.unlocked = false;
       return json(200, { ok: true });
@@ -686,7 +702,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         pauseAll(P, key, (JSON.parse(String(init?.body)) as { paused: boolean }).paused);
         return json(200, { ok: true, links: 1 });
       }
-      if (state.holdPeers) return new Promise<void>((go) => state.held.push(go)).then(() => json(200, peersRead(P, key, url.searchParams)));
+      if (state.holdPeers) return new Promise<void>((go) => state.held.push(go)).then(() => (state.unlocked ? json(200, peersRead(P, key, url.searchParams)) : json(401, { ok: false, error: "locked" })));
       return json(200, peersRead(P, key, url.searchParams));
     }
     if (path.startsWith("/reporters/")) {

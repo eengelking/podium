@@ -432,6 +432,8 @@ menu and the page scroll on their own.
   1280 px of viewport, where the rail is 224 px and 18 px would wrap "People and access". No color is used,
   since color means model and status.
 - A list's page shows its count as a badge once it has loaded.
+- Activity is what the person does (#1389). A page that updates by itself does not hold the lock off: it locks at
+  the first refresh after 10 idle minutes, with the page still open.
 - Lock Admin and "Locks after 10 minutes without activity." sit at the bottom of the menu. Under them is the
   left rail's footer (Theme credits, License, the Dev row for a dev build, the version and the copyright; the
   version and the build come from `GET /api/admin/session`). The footer shows on the lock screen too.

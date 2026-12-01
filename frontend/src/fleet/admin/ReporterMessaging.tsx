@@ -50,7 +50,8 @@ interface AdminPeers {
 /** Whether a reporter can take part at all, as the server decides it: a person's token, and not the admin secret. */
 export const eligible = (r: Pick<PeerRef, "adminSecret" | "owner">): boolean => !r.adminSecret && r.owner !== null && r.owner.toLowerCase() !== ADMIN.toLowerCase();
 
-const loadAdminPeers = (api: AdminApi, key: string, page: number, pageSize: number): Promise<AdminPeers> => api<AdminPeers>("GET", `/reporters/${encodeURIComponent(key)}/peers${query({ page, pageSize })}`);
+const loadAdminPeers = (api: AdminApi, key: string, page: number, pageSize: number, background: boolean): Promise<AdminPeers> =>
+  api<AdminPeers>("GET", `/reporters/${encodeURIComponent(key)}/peers${query({ page, pageSize })}`, undefined, { background });
 
 /** Asks again while the page is visible, as the rest of the reporter's detail does. */
 function useEvery(ms: number, run: () => void, enabled: boolean) {
@@ -161,7 +162,8 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
   // A proposal sent and not yet in a read, so its select keeps the new level meanwhile.
   const [sent, setSent] = useState<Record<string, PeerLevel>>({});
   const [layout, setLayout] = useRightsLayout();
-  const [paged, setPaged] = useState({ page: 1, pageSize: 50 });
+  // `background`: the page moved by itself, not by the person.
+  const [paged, setPaged] = useState({ page: 1, pageSize: 50, background: false });
   // Set when a read or its ping said messaging is off (#1389): messaging leaves the page and a plain note says what happened to the read.
   const [switched, setSwitched] = useState<{ why: SwitchedOff; owner: string } | null>(null);
   const [boardOf, setBoardOf] = useState<string | null>(reporterKey);
@@ -172,10 +174,10 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
   // than the interval still lands (ReadGate).
   const [gate] = useState(() => new ReadGate());
   const read = useCallback(
-    async (at: number | null) => {
+    async (at: number | null, background: boolean) => {
       if (at === null) return;
       try {
-        const d = await loadAdminPeers(api, reporterKey, paged.page, paged.pageSize);
+        const d = await loadAdminPeers(api, reporterKey, paged.page, paged.pageSize, background);
         if (!gate.land(at)) return;
         setData(d);
         setLoadErr(null);
@@ -187,16 +189,17 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
     },
     [api, reporterKey, gate, paged],
   );
-  const reload = useCallback(() => read(gate.fresh()), [read, gate]);
+  /** A read after something the person did; `background` for one the page makes by itself, which does not count as Admin activity. */
+  const reload = useCallback((background = false) => read(gate.fresh(), background), [read, gate]);
   useEffect(() => {
-    if (on) void reload();
-  }, [on, reload]);
-  const tick = useCallback(() => void read(gate.poll()), [read, gate]);
+    if (on) void reload(paged.background);
+  }, [on, reload, paged]);
+  const tick = useCallback(() => void read(gate.poll(), true), [read, gate]);
   useEvery(every, tick, on);
   // Requests answered since the page was asked for can leave it past the end.
   const requests = data?.requests;
   useEffect(() => {
-    if (requests && requests.total > 0 && requests.rows.length === 0 && requests.page > 1) setPaged((p) => ({ ...p, page: Math.ceil(requests.total / requests.pageSize) }));
+    if (requests && requests.total > 0 && requests.rows.length === 0 && requests.page > 1) setPaged((p) => ({ ...p, page: Math.ceil(requests.total / requests.pageSize), background: true }));
   }, [requests]);
 
   if (switched) {
@@ -348,14 +351,15 @@ export function useReporterMessaging(api: AdminApi, reporterKey: string, onLocke
           viewer={data.viewer}
           requests={data.requests}
           now={reads.now ?? Date.now()}
-          onPage={(page) => setPaged((p) => ({ ...p, page }))}
-          onSize={(pageSize) => setPaged({ page: 1, pageSize })}
-          onReload={() => void reload()}
+          onPage={(page) => setPaged((p) => ({ ...p, page, background: false }))}
+          onSize={(pageSize) => setPaged({ page: 1, pageSize, background: false })}
+          // Asked when an answer says the list is stale, which a ping can say with no one there; a person's own read has counted already.
+          onReload={() => void reload(true)}
           onLocked={onLocked}
           onSwitchedOff={(why) => {
             setSwitched({ why, owner });
             // The page read the flag when it was opened; this reads it again.
-            settings.reload();
+            settings.refresh();
           }}
           onWords={reads.onWords}
         />

@@ -56,15 +56,15 @@ export function ago(serverTime: number, t: number): string {
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 const time = (t: number) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** Asks again on an interval while the page is visible. */
-function useRefresh(reload: () => void, enabled = true) {
+/** Asks again on an interval while the page is visible. `refresh` is a list's own, which does not count as Admin activity. */
+function useRefresh(refresh: () => void, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const id = setInterval(() => {
-      if (document.visibilityState !== "hidden") reload();
+      if (document.visibilityState !== "hidden") refresh();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [reload, enabled]);
+  }, [refresh, enabled]);
 }
 
 /** What this row's state means for this row: the general definition plus the times behind it. */
@@ -150,7 +150,7 @@ export function ReportersTab(props: {
   const held = useHeldColumns(`${paging.q}|${paging.state}|${paging.admin}|${paging.pageSize}`);
   const rules = useList<{ rules: IgnoreRule[] }>(api, "/reporters/ignores", props.onLocked);
   const list = useList<ReporterList>(api, `/reporters${query({ page: paging.page, pageSize: paging.pageSize, q: paging.q, state: paging.state, sort: paging.sort, dir: paging.dir, admin: paging.admin ? 1 : "" })}`, props.onLocked);
-  useRefresh(list.reload, open === null);
+  useRefresh(list.refresh, open === null);
   const total = list.data?.counts.all;
   useEffect(() => {
     if (total !== undefined) onCount(total);
@@ -514,7 +514,7 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const one = useList<ReporterDetail>(api, `${path}${query({ page, pageSize })}`, props.onLocked);
-  useRefresh(one.reload);
+  useRefresh(one.refresh);
   // Orchestrator messaging (#416): nothing while the peer-messaging flag is off.
   // The sessions the console holds on this reporter's machine say which harness it runs (#857); the stream is the one the Spend tab opens the same way.
   const fleet = useFleet(props.fleetOptions);

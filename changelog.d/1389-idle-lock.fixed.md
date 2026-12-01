@@ -1,0 +1,1 @@
+Admin now locks after 10 idle minutes on pages that update by themselves, such as Admin > Reporters. Their own refreshes counted as activity, so the lock never came, and words an Admin was reading stayed on screen.

@@ -396,6 +396,22 @@ describe('an Admin reading the words of a request (#1389)', () => {
     expect((await s.ping(admin, s.messageId)).status).toBe(401);
   });
 
+  it("does not count the page's own refreshes as Admin activity while words are read, so Admin still locks", async () => {
+    const s = await held({ admin: { idleMs: 40_000 } });
+    const admin = await adminAgent(s);
+    await s.read(admin, s.messageId);
+    const refresh = async () => [
+      (await admin.get(`/api/admin/reporters/${MAC.id}`).set('X-Podium-Background', '1')).status,
+      (await admin.get(`/api/admin/reporters/${MAC.id}/peers`).set('X-Podium-Background', '1')).status,
+    ];
+    for (let i = 0; i < 4; i++) {
+      s.tick(10_000);
+      expect(await refresh()).toEqual([200, 200]);
+    }
+    s.tick(10_000);
+    expect(await refresh()).toEqual([401, 401]);
+  });
+
   it('wakes the consoles when a read begins', async () => {
     const s = await held();
     const events: string[] = [];

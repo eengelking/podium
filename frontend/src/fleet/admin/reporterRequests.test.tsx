@@ -412,3 +412,110 @@ describe("the Messaging section beside the requests (#1389)", () => {
     expect(screen.getByRole("region", { name: "Messaging" })).toBe(loading);
   });
 });
+
+describe("the idle lock on a page that refreshes by itself (#1389)", () => {
+  const IDLE = 10 * 60_000;
+  const locked = () => screen.queryByRole("button", { name: "Unlock Admin" });
+  /** Time passing with no one there, in steps, so each timer's read goes out as it would: one long step would leave React to batch them. */
+  const wait = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 5_000) await tick(Math.min(left, 5_000));
+  };
+  const NOTICE = "Admin locked after 10 minutes without activity. Sign in with your name and token to continue.";
+  const CLEARED = " The words you were reading were cleared, and the read has ended.";
+
+  it("locks after 10 idle minutes while words are read, at the next refresh, and clears them", async () => {
+    const s = server();
+    s.idleMs = IDLE;
+    await openReporter();
+    await readIt();
+    await wait(IDLE - 20_000);
+    expect(locked()).toBeNull();
+    expect(document.body).toHaveTextContent(WORDS);
+    await wait(31_000);
+    expect(locked()).not.toBeNull();
+    expect(document.body).not.toHaveTextContent(WORDS);
+    expect(screen.queryByTestId("admin-request-banner")).toBeNull();
+    expect(screen.getByText(NOTICE + CLEARED)).toBeInTheDocument();
+    // The read has ended: nothing pings or refreshes any more.
+    const reporter = () => s.calls.filter((c) => c.includes(` /reporters/${STUDIO.key}`));
+    const after = reporter().length;
+    await wait(60_000);
+    expect(reporter()).toHaveLength(after);
+    expect(posts(s, "read")).toHaveLength(1);
+  });
+
+  it("still says the words were cleared when a second read is refused after the lock", async () => {
+    const s = server();
+    await openReporter();
+    await readIt();
+    s.holdPeers = true;
+    await wait(10_000);
+    s.unlocked = false;
+    await wait(10_000);
+    expect(locked()).not.toBeNull();
+    await act(async () => s.held.splice(0).forEach((go) => go()));
+    await wait(1_000);
+    expect(screen.getByText(NOTICE + CLEARED)).toBeInTheDocument();
+    expect(s.calls.filter((c) => c === "POST /unlock/from-respond")).toHaveLength(1);
+  });
+
+  it("lets a signed-in Administrator back in at each idle lock, with the words gone", async () => {
+    const s = server();
+    s.idleMs = IDLE;
+    s.respondAdmin = true;
+    await openReporter();
+    await readIt();
+    s.holdReopen = true;
+    const reopened = () => s.calls.filter((c) => c === "POST /unlock/from-respond").length;
+    const letIn = async () => {
+      await act(async () => s.held.splice(0).forEach((go) => go()));
+      await screen.findByRole("navigation", { name: "Admin sections" });
+    };
+    await wait(IDLE + 30_000);
+    expect(reopened()).toBe(1);
+    expect(document.body).not.toHaveTextContent(WORDS);
+    await letIn();
+    expect(locked()).toBeNull();
+    expect(document.body).not.toHaveTextContent(WORDS);
+    // Back on the list, which asks again by itself too, so it locks and reopens a second time.
+    await wait(IDLE + 30_000);
+    expect(reopened()).toBe(2);
+    await letIn();
+  });
+
+  it("marks every refresh of the reporter's page as its own, and nothing a person does", async () => {
+    const s = server();
+    await openReporter();
+    expect(s.background).toEqual([]);
+    await readIt();
+    await wait(20_000);
+    expect(new Set(s.background)).toEqual(new Set([`GET /reporters/${STUDIO.key}`, `GET /reporters/${STUDIO.key}/peers`]));
+  });
+
+  it("counts what a person does, so Admin stays open for 10 minutes after it", async () => {
+    const s = server();
+    s.idleMs = IDLE;
+    await openReporter();
+    await wait(IDLE - 60_000);
+    await readIt();
+    await wait(IDLE - 20_000);
+    expect(locked()).toBeNull();
+    expect(document.body).toHaveTextContent(WORDS);
+    fireEvent.click(within(section()).getAllByRole("button", { name: "Stop reading" })[0]!);
+  });
+
+  it.each([
+    ["the Reporters list", /^Reporters/],
+    ["About", /^About/],
+    ["Data", /^Data/],
+    ["Stored activity", /^Stored activity/],
+  ])("locks %s too, though it asks again by itself", async (_, name) => {
+    const s = server();
+    s.idleMs = IDLE;
+    render(<AdminView />);
+    fireEvent.click(await screen.findByRole("button", { name }));
+    await wait(IDLE + 40_000);
+    expect(locked()).not.toBeNull();
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+});
