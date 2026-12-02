@@ -97,9 +97,11 @@ To serve the built UI and the API without a container, `npm run build` and then 
 ## Install the reporter
 
 The server shows sessions, and the reporter, `podium-reporter`, is what sends them. Install it on every machine where you run
-Claude Code or OpenCode, for each harness you use. Both ask for the same things: the server address
-(`http://127.0.0.1:4317` by default, which is where `npm run dev` and `podiumctl start` listen), and a token and your name if
-the server uses them.
+Claude Code or OpenCode, for each harness you use. The standard way to connect is a **reporter config file**: Podium starts a
+second, encrypted port for reporters by default, and the Admin makes each person a config (Admin > People, or `podiumctl person add <name>`)
+that you save in `~/.podium/`. The config names the server and you, so there is nothing else to set. Connecting with a token over plain HTTP
+(`http://127.0.0.1:4317`, the console's port) is deprecated and is removed in 1.8; see [Deprecations](docs/DEPRECATIONS.md) and
+[Moving from a token to a certificate](docs/SERVER.md#moving-from-a-token-to-a-certificate).
 
 ### Claude Code
 
@@ -133,7 +135,8 @@ opencode service restart
 ```
 
 Or download `podium-opencode-<version>.zip` from the [releases page](https://github.com/eengelking/podium/releases) and unzip it
-into `~/.config/opencode/plugins/podium`. The server address, token and name come from the environment and
+into `~/.config/opencode/plugins/podium`. With a reporter config in `~/.podium/` you set nothing else. Without one, the server address, token and name (the
+deprecated token path) come from the environment and
 `~/.podium/config.env` (the Claude Code reporter does not read that file), and not from `opencode.json`. From a checkout of this
 repository, OpenCode has no dev runner yet (`npm run plugin:dev:opencode` exits with an error that says what to run). Build it with
 `node scripts/plugin-build.mjs opencode --dev-stamp` and load `dist-dev/opencode` as described in [Contributing](CONTRIBUTING.md).
@@ -148,7 +151,7 @@ All the options for both harnesses, what leaves a session, and what each harness
 |---|---|
 | [Introduction](docs/INTRODUCTION.md) | What Podium is, what it does and does not do, and where to read next |
 | [User guide](docs/user-guide/README.md) | Set Podium up, read the console and use Admin |
-| [Running the server](docs/SERVER.md) | Run it with `podiumctl`, let a team report to one server, put it [behind a reverse proxy](docs/SERVER.md#behind-a-reverse-proxy) or turn on [built-in TLS](docs/SERVER.md#built-in-tls), and change its settings |
+| [Running the server](docs/SERVER.md) | Run it with `podiumctl`, let a team report to one server, put it [behind a reverse proxy](docs/SERVER.md#behind-a-reverse-proxy), use [built-in TLS](docs/SERVER.md#built-in-tls) (on by default) and [move reporters from a token to a certificate](docs/SERVER.md#moving-from-a-token-to-a-certificate), and change its settings |
 | [The reporter mod](docs/REPORTER.md) | Install `podium-reporter` for [Claude Code](docs/REPORTER.md#install-the-mod) (in a terminal, or by uploading the archive in the Claude desktop app on Windows 11) or for [OpenCode](docs/REPORTER.md#install-the-opencode-reporter), set its options and see what leaves a session |
 | [Orchestrator messaging](docs/MESSAGING.md) | Let your own orchestrators on different machines message each other through Podium: setup, rights, limits, Chat (which replaced Traffic), troubleshooting and an end-to-end test |
 | [Session recording and replay](docs/REPLAY.md) | Record a session whole and play it back: the three yes answers, what is and is not captured, the notice, retention, limits and who can read it |

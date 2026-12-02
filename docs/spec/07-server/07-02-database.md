@@ -109,6 +109,7 @@ CREATE TABLE reporters (                                                  -- #14
   key TEXT PRIMARY KEY,                                                    -- the machine id the reporter sends (`<machine id>#<owner>` for a second account on the same machine, #221), else 'addr:<source address>' (a mod that sends none) or 'hooks:<source address>' (settings hooks)
   kind TEXT NOT NULL, machine_id TEXT, machine_name TEXT, source_address TEXT,  -- kind: 'mod' or 'hooks'
   owner TEXT, credential TEXT,                                             -- credential: 'pdm_<key id>' or 'admin secret', never a token; NULL when auth is off
+  credential_kind TEXT,                                                    -- #684, migration 65: how it last proved who it is, 'certificate' or 'token'; NULL until it reports again
   reporter_version TEXT NOT NULL, engine_version TEXT,                     -- reporter_version is 'hooks' for settings hooks
   first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL
 );
@@ -301,6 +302,16 @@ ALTER TABLE reporter_sessions ADD COLUMN peers INTEGER;
 ALTER TABLE reporters ADD COLUMN reporter_build TEXT;
 ALTER TABLE reporters ADD COLUMN reporter_nightly TEXT;
 ALTER TABLE sessions ADD COLUMN reporter_nightly TEXT;
+-- 65 (#684; PostgreSQL and MariaDB step 40): a reporter's row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the
+-- server refused over HTTP is remembered by the person it belongs to. credential_kind is NULL until the reporter reports again.
+-- reporter_refusals holds one row per person and source address, never a token, and goes with the person
+ALTER TABLE reporters ADD COLUMN credential_kind TEXT;
+CREATE TABLE reporter_refusals (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, source_address TEXT NOT NULL, machine_name TEXT, reason TEXT NOT NULL,
+  first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, refusals INTEGER NOT NULL,
+  PRIMARY KEY (person_id, source_address)
+);
+CREATE INDEX reporter_refusals_last ON reporter_refusals(last_at);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);

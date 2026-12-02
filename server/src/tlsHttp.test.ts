@@ -46,9 +46,10 @@ function appWith(o: { allow: boolean; on?: boolean }) {
   const app = express();
   app.set('trust proxy', true);
   const refused: Array<[string | null, string]> = [];
-  app.use(reporterHttpGate({ active: () => o.on ?? true, allowed: () => o.allow, logger, rejected: (s, r) => refused.push([s, r]) }));
+  const tokens: Array<[string, string | null, string]> = [];
+  app.use(reporterHttpGate({ active: () => o.on ?? true, allowed: () => o.allow, logger, rejected: (s, r) => refused.push([s, r]), refusedToken: (t, s, r) => tokens.push([t, s, r]) }));
   app.all('/{*splat}', (_req, res) => void res.json({ ok: true }));
-  return { app, refused };
+  return { app, refused, tokens };
 }
 
 describe('reporterHttpGate', () => {
@@ -64,6 +65,21 @@ describe('reporterHttpGate', () => {
     expect(res.body.error).toMatch(/reporter config/);
     expect(refused[0]).toEqual(['10.0.0.5', expect.stringContaining('over HTTPS')]);
     expect((await request(app).post('/api/fleet/hook').set('X-Forwarded-For', '10.0.0.5')).status).toBe(403);
+  });
+
+  it('hands the token header of a refused request to refusedToken, with the source and the reason, and only when there is one (#684)', async () => {
+    const { app, tokens } = appWith({ allow: false });
+    await request(app).post('/api/fleet/report').set('X-Forwarded-For', '10.0.0.5').set('X-Podium-Token', 'pdm_abc_secret');
+    await request(app).post('/api/fleet/report').set('X-Forwarded-For', '10.0.0.6');
+    expect(tokens).toEqual([['pdm_abc_secret', '10.0.0.5', expect.stringContaining('over HTTPS')]]);
+  });
+
+  it('does not hand over a token that was not refused: allowed, on loopback or over TLS (#684)', async () => {
+    const open = appWith({ allow: true });
+    await request(open.app).post('/api/fleet/report').set('X-Forwarded-For', '10.0.0.5').set('X-Podium-Token', 'pdm_abc_secret');
+    const shut = appWith({ allow: false });
+    await request(shut.app).post('/api/fleet/report').set('X-Podium-Token', 'pdm_abc_secret');
+    expect([...open.tokens, ...shut.tokens]).toEqual([]);
   });
 
   it('keeps a reporter on loopback working, and the console off loopback', async () => {

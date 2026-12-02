@@ -52,7 +52,7 @@ case "${1:-}" in
       printf '%s\n' "$db" > "$dir/database-url"
       echo "database: $(node "$HERE/scripts/throwaway-db.mjs" label "$db") (throwaway)"
     fi
-    HOST=127.0.0.1 PORT="$port" PODIUM_DB="$db" PODIUM_DATA_DIR="$dir/data" PODIUM_TOKEN="$(cat "$dir/secret")" \
+    PODIUM_TLS=off HOST=127.0.0.1 PORT="$port" PODIUM_DB="$db" PODIUM_DATA_DIR="$dir/data" PODIUM_TOKEN="$(cat "$dir/secret")" \
       nohup node "$HERE/server/dist/index.js" > "$dir/server.log" 2>&1 &
     echo $! > "$dir/server.pid"
     sleep 2

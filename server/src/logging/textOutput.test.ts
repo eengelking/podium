@@ -37,6 +37,8 @@ describe('the default text output', () => {
       HOST: '127.0.0.1',
       PODIUM_DB: db,
       PODIUM_TOKEN: TOKEN,
+      // TLS is on by default (#684), and these lines are the HTTP server's own.
+      PODIUM_TLS: 'off',
       // A session goes stale and is dropped within the test; an ended one leaves at once.
       STALE_AFTER_MS: '300',
       DROP_AFTER_MS: '300',

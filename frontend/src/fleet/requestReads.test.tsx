@@ -239,7 +239,7 @@ describe("the top bar's My reporters button after an Admin's read (#1389)", () =
     expect(link()).toHaveTextContent(/^My reporters · 2 waiting$/);
   });
 
-  it("shows with messaging off only while a read is live or not seen", async () => {
+  it("shows to a signed-in person with messaging off, with no count of waiting requests, so a cut-off reporter can be found (#684)", async () => {
     await show([record("Dana")], { page: "bar", peersOn: false });
     expect(link()).toHaveTextContent(/^My reporters · 1 Admin read$/);
     cleanup();
@@ -247,7 +247,8 @@ describe("the top bar's My reporters button after an Admin's read (#1389)", () =
     expect(link()).toHaveTextContent("My reportersAdmin reading");
     cleanup();
     await show([record("Dana", { unseen: false })], { page: "bar", peersOn: false });
-    expect(link()).toBeNull();
+    expect(link()).toHaveTextContent(/^My reporters$/);
+    expect(link()).toHaveAttribute("href", "#/me/reporters");
   });
 });
 
@@ -268,9 +269,8 @@ describe("sign-in for the records with every feature off (#1389)", () => {
     await flush();
     expect(offered.me).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByText("To see when an Admin read your requests")).toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toHaveTextContent("Signing in shows you each time an Admin read your requests.");
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("respond");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/To see your reporters|Signing in shows|respond/);
     cleanup();
     const refused = api([], NONE);
     render(draw(refused as unknown as RespondApi));

@@ -304,14 +304,6 @@ export class AdminReads {
     return kept;
   }
 
-  /**
-   * Whether any person's record of a read of their requests is still kept. While one is, a browser can sign in with no other feature on, so the person can see
-   * it. Seen records count, since My reporters keeps showing them; retention removes them (`maintain`), and not before a person owed one has had 90 days.
-   */
-  async requestReadsKept(): Promise<boolean> {
-    return (await this.store.threads(REQUEST_PREFIX)).length > 0;
-  }
-
   /** The person's own records of reads of their requests, newest first; with `sessions`, those of a held message between these two. Looking is not seeing (`seenRequests`). */
   async requestRecordsOf(personId: number, sessions?: [string, string]): Promise<RequestReadRecord[]> {
     const rows = await this.store.under(requestPrefix(personId));

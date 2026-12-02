@@ -4,6 +4,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import crypto, { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,6 +51,8 @@ Commands:
   health              Exit 0 when the server answers, 1 when it does not
   url                 Print the dashboard URL
   token               Print the admin secret (--rotate makes a new one; restart to apply)
+  person add NAME     Make a person on the running server: prints their console token once and, with TLS on, saves their reporter
+                      config (--out FILE to choose where; --host NAME[:PORT] to put the address their machine uses in it)
   config              Show the settings; \`config set KEY=VALUE [KEY=VALUE ...]\` and \`config unset KEY [KEY ...]\` change them
   context [verb]      Which Podium server the reporter uses on this machine: list, show, add NAME FILE, rename NAME NEW, remove NAME, use NAME
   enable              Start on boot / login (launchd on macOS, a systemd user unit on Linux)
@@ -74,7 +77,9 @@ Options:
   --engine podman|docker        Container engine (saved; default: podman if installed, else docker)
   --port N                      Port on this machine (saved; default 4317)
   --bind ADDR                   Address to listen on (saved; default 127.0.0.1)
-  --tls                         Turn built-in TLS on (saved as PODIUM_TLS=on; off by default). Turn it off: config set PODIUM_TLS=off
+  --tls[=off]                   Built-in TLS is on by default. --tls=off turns it off (saved as PODIUM_TLS=off); --tls turns it back on
+  --out FILE                    person add: where to write the reporter config (default: the reporter folder, ~/.podium)
+  --host NAME[:PORT]            person add: the name or address the person's machine reaches this server by (a name the server accepts, see PODIUM_ALLOWED_HOSTS); with no port, the console's HTTP port
   -f, --follow                  logs: follow
   --tail N                      logs: lines to show (default 100)
   --rotate                      token: generate a new admin secret
@@ -92,13 +97,14 @@ Files (set PODIUMCTL_HOME to move them; default ~/.podium):
   contexts.json  The reporter's contexts (\`podiumctl context\`): a name for each reporter config file. It is always in ~/.podium, where the
                  reporter reads it, even when PODIUMCTL_HOME moves the other files.
 
-Auth: the first \`start\` generates the admin secret and saves it as PODIUM_TOKEN in config.env. Open the
-dashboard (\`podiumctl url\`), go to Admin and sign in with the name Admin and the secret to make a token for each person. On your own machine a reporter can
-send the secret itself as X-Podium-Token. Find it any time with \`podiumctl token\`. To run without auth (and
+Auth: the first \`start\` generates the admin secret and saves it as PODIUM_TOKEN in config.env. The default Admin
+(the name Admin and that secret) is for setting up and for backups. It does not use podium-reporter. Make the first person with
+\`podiumctl person add <name>\` (or in the console, under Admin > People): they get a console token and, with TLS on, a reporter
+config for the machine that runs the reporter. Find the secret any time with \`podiumctl token\`. To run without auth (and
 without Admin): \`podiumctl config set PODIUM_TOKEN=\` (empty on purpose).
 
-Built-in TLS (off by default; \`podiumctl start --tls\` or \`podiumctl config set PODIUM_TLS=on\`, then restart):
-  PODIUM_TLS            on or off. On: the server makes its own CA and opens a second port for reporters (mutual TLS only); the console stays on HTTP
+Built-in TLS (on by default; turn it off with \`podiumctl start --tls=off\` or \`podiumctl config set PODIUM_TLS=off\`, then restart):
+  PODIUM_TLS            on (default) or off. On: the server makes its own CA and opens a second port for reporters (mutual TLS only); the console stays on HTTP
   PODIUM_TLS_PORT       Reporter port on this machine (mutual TLS, default 4318); the HTTP port is unchanged
                         Container mode publishes it on the --bind address and keeps the CA in ~/.podium/tls
 
@@ -150,7 +156,7 @@ Config keys: ${ALL_KEYS.join(', ')}.
 export function parseArgs(argv) {
   const flags = {};
   const rest = [];
-  const valued = new Set(['mode', 'engine', 'port', 'bind', 'tail', 'dump']);
+  const valued = new Set(['mode', 'engine', 'port', 'bind', 'tail', 'dump', 'out', 'host']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') flags.help = true;
@@ -186,7 +192,7 @@ export function serializeEnv(obj) {
  * Settings after defaults and flags are applied. `installed` lists the container engines on PATH, in ENGINES order; it
  * picks the default mode and engine. `engine` stays undefined when none is named or installed.
  */
-export function resolveConfig(file, flags = {}, installed = ['podman']) {
+export function resolveConfig(file, flags = {}, installed = ['podman'], { strictPorts = true } = {}) {
   const mode = flags.mode ?? file.PODIUMCTL_MODE ?? (installed.length ? 'container' : 'standalone');
   if (mode !== 'container' && mode !== 'standalone') throw new Error(`mode must be container or standalone, not "${mode}"`);
   const engine = flags.engine ?? (file.PODIUMCTL_ENGINE || undefined) ?? installed[0];
@@ -195,11 +201,14 @@ export function resolveConfig(file, flags = {}, installed = ['podman']) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`invalid port "${flags.port ?? file.PODIUMCTL_PORT}"`);
   const bind = flags.bind ?? file.PODIUMCTL_BIND ?? '127.0.0.1';
   if (file.PODIUM_TLS !== undefined && !['', 'on', 'off'].includes(file.PODIUM_TLS)) throw new Error(`PODIUM_TLS must be on or off, not "${file.PODIUM_TLS}"`);
-  // `--tls` turns it on; `--tls=off` is honored rather than read as a truthy string.
-  const tls = flags.tls === undefined ? file.PODIUM_TLS === 'on' : flags.tls !== 'off' && flags.tls !== false;
+  // On by default (#684, DECISIONS 86): a file with no value, or an empty one, means on. `--tls=off` and PODIUM_TLS=off opt out;
+  // `--tls=off` is honored rather than read as a truthy string.
+  const tls = flags.tls === undefined ? file.PODIUM_TLS !== 'off' : flags.tls !== 'off' && flags.tls !== false;
   const tlsPort = Number(file.PODIUM_TLS_PORT || INNER_TLS_PORT);
   if (!Number.isInteger(tlsPort) || tlsPort < 1 || tlsPort > 65535) throw new Error(`invalid HTTPS port "${file.PODIUM_TLS_PORT}"`);
-  if (tls && tlsPort === port) throw new Error(`the HTTPS port and the HTTP port must be different, both are ${port}`);
+  // Only a command that publishes ports (start, restart, run, enable) minds the clash; an install from before TLS was the default
+  // can still stop, read its status and turn TLS off (`strictPorts: false`).
+  if (strictPorts && tls && tlsPort === port) throw new Error(`the HTTPS port and the HTTP port must be different, both are ${port}. TLS is on by default (reporter port ${tlsPort}): set PODIUM_TLS_PORT to a free port in config.env, or PODIUM_TLS=off to keep TLS off`);
   return { mode, engine, port, bind, tls, tlsPort, token: file.PODIUM_TOKEN, db: file.PODIUM_DB, dataDir: file.PODIUM_DATA_DIR, extra: Object.fromEntries(PASSTHROUGH.filter((k) => file[k] !== undefined).map((k) => [k, file[k]])) };
 }
 
@@ -253,7 +262,9 @@ export function serverEnv(cfg, inContainer) {
   else Object.assign(env, { HOST: cfg.bind, PORT: String(cfg.port), PODIUM_DB: cfg.db ?? '', ...(cfg.dataDir ? { PODIUM_DATA_DIR: cfg.dataDir } : {}) });
   // Inside the container the HTTPS port is always the image's; the host side is mapped by containerRunArgs.
   // The server writes the port people reach it on into each reporter config, which in a container is the host's (#649).
+  // The server's own default is on (#684), so an opt-out is passed to it as PODIUM_TLS=off.
   if (cfg.tls) Object.assign(env, { PODIUM_TLS: 'on', PODIUM_TLS_PORT: String(inContainer ? INNER_TLS_PORT : cfg.tlsPort), ...(inContainer ? { PODIUM_TLS_PUBLIC_PORT: String(cfg.tlsPort) } : {}) });
+  else env.PODIUM_TLS = 'off';
   return env;
 }
 
@@ -382,9 +393,9 @@ function writeConfigFile(obj) {
 }
 const installedEngines = () => ENGINES.filter((e) => spawnSync(e, ['--version'], { stdio: 'ignore' }).status === 0);
 
-function loadCfg(flags, { persist }) {
+function loadCfg(flags, { persist, strictPorts = true }) {
   const file = readConfigFile();
-  const cfg = resolveConfig(file, flags, installedEngines());
+  const cfg = resolveConfig(file, flags, installedEngines(), { strictPorts });
   if (persist) {
     const next = { ...file, PODIUMCTL_MODE: cfg.mode, PODIUMCTL_PORT: String(cfg.port), PODIUMCTL_BIND: cfg.bind };
     if (flags.tls !== undefined) next.PODIUM_TLS = cfg.tls ? 'on' : 'off';
@@ -676,6 +687,11 @@ async function cmdStart(cfg) {
   if (!up) fail(`started, but the server did not answer at ${dashUrl(cfg)}. See: podiumctl logs`);
   say(`Podium is up at ${dashUrl(cfg)}  (${cfg.mode} mode${cfg.mode === 'container' ? `, ${cfg.engine}` : ''})`);
   if (cfg.tls) say(`TLS is on: reporters connect on port ${cfg.tlsPort} with their certificate (mutual TLS only); the console stays on HTTP port ${cfg.port}. The CA is kept in ${cfg.mode === 'container' ? tlsDirPath() : path.join(standaloneEnv(cfg).PODIUM_DATA_DIR, 'tls')}; back it up and keep it private.`);
+  // A fresh TLS-on install has nobody to report yet: say the next step (#684).
+  if (cfg.tls) {
+    const hint = firstPersonHint({ tls: true, people: (await serverFacts(cfg))?.people ?? null });
+    if (hint) say(hint);
+  }
 }
 
 async function cmdStop(cfg) {
@@ -724,6 +740,11 @@ async function cmdStatus(cfg) {
   lines.push(`url:      ${dashUrl(cfg)}`);
   if (isNetworkDb(cfg.db)) lines.push(`database: ${dbLabel(cfg.db)}`);
   lines.push(`tls:      ${cfg.tls ? `on (reporter port ${cfg.tlsPort}, mutual TLS)` : 'off'}`);
+  // Asked of the running server with the admin secret: how reporters connect, and the next step for a fresh install (#684).
+  const facts = ok ? await serverFacts(cfg) : null;
+  if (facts?.counts) lines.push(`reporters: ${credentialLine(facts.counts)}`);
+  const hint = facts ? firstPersonHint({ tls: cfg.tls, people: facts.people }) : null;
+  if (hint) lines.push(`next:     ${hint}`);
   lines.push(`token:    ${cfg.token === undefined ? 'not generated yet (created on first start)' : cfg.token === '' ? 'none (auth off)' : 'set (podiumctl token)'}`);
   lines.push(`on boot:  ${bootState()}`);
   lines.push(`config:   ${configPath()}`);
@@ -756,6 +777,145 @@ function cmdToken(flags) {
   else sayRequested(file.PODIUM_TOKEN);
 }
 
+// ---------- the Admin API (person add, status) ----------
+
+/**
+ * One request to the running server's Admin API. node:http rather than fetch, because `host` (the name the person's machine uses,
+ * which the server writes into their reporter config) is a header fetch refuses to set. Resolves with the status, the parsed body
+ * and the cookies it set; rejects with a Fail when nothing answers.
+ */
+function adminRequest(cfg, { method, route, body, cookie, host }) {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const headers = { 'X-Podium-Admin': '1', ...(cookie ? { Cookie: cookie } : {}), ...(host ? { Host: /^(\[[^\]]+\]|[^:]+):\d+$/.test(host) ? host : `${host}:${cfg.port}` } : {}), ...(payload === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) };
+    const req = http.request({ host: callHost(cfg.bind).replace(/^\[|\]$/g, ''), port: cfg.port, path: route, method, headers, timeout: 15000 }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* not JSON: the status says what happened */ }
+        resolve({ status: res.statusCode ?? 0, json, cookies: (res.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]) });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', () => reject(new Fail(`Podium is not answering at ${dashUrl(cfg)}. Start it with: podiumctl start`)));
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
+}
+
+/** Signs in as the default Admin with the secret in config.env; returns the session cookie. Fails with what to do when it cannot. */
+async function adminSession(cfg, host) {
+  if (cfg.token === undefined) fail('there is no admin secret yet; it is made on the first `podiumctl start`');
+  if (cfg.token === '') fail('auth is off (PODIUM_TOKEN is empty), so there is no Admin to ask. Turn auth on: podiumctl config set PODIUM_TOKEN=<a secret>, then podiumctl restart');
+  const r = await adminRequest(cfg, { method: 'POST', route: '/api/admin/unlock', body: { name: 'Admin', token: cfg.token }, host });
+  if (r.status === 429) fail('the server has locked sign-in for this address after wrong tries. Wait a few minutes and try again.');
+  if (r.status === 403) fail(`the server refused the request: ${r.json?.error ?? 'forbidden'}`);
+  const cookie = r.cookies.find((c) => c.startsWith('podium_admin='));
+  if (r.status !== 200 || !cookie) fail('the server did not accept the admin secret in config.env. If you rotated it (`podiumctl token --rotate`), restart the server so it uses the new one: podiumctl restart');
+  return cookie;
+}
+
+/** Ends the Admin session podiumctl opened, so it does not stay live until the idle timeout. Best effort: it never fails the command. */
+async function endAdminSession(cfg, cookie, host) {
+  try { await adminRequest(cfg, { method: 'POST', route: '/api/admin/lock', cookie, host }); } catch { /* the session ends at its idle timeout */ }
+}
+
+/** The reporters' credentials, counted: a certificate, a token, and not yet known (null, or a row from before it was recorded). */
+export function credentialCounts(rows) {
+  const out = { certificate: 0, token: 0, unknown: 0 };
+  for (const r of rows) out[r?.credentialKind === 'certificate' ? 'certificate' : r?.credentialKind === 'token' ? 'token' : 'unknown']++;
+  return out;
+}
+export function credentialLine(c) {
+  if (c.certificate + c.token + c.unknown === 0) return 'none yet';
+  return `${c.certificate} on a certificate, ${c.token} on a token, ${c.unknown} not yet known`;
+}
+
+/** The one line a fresh TLS-on install with no people is told, or null. `people` is null when it could not be read. */
+export function firstPersonHint({ tls, people }) {
+  if (!tls || people !== 0) return null;
+  return 'No people yet. Create the first person with: podiumctl person add <name>. The default Admin is for setup and backups only, and does not use podium-reporter.';
+}
+
+/** Every reporter row, page by page (a page is capped by the server). */
+async function allReporters(cfg, cookie) {
+  const rows = [];
+  for (let page = 1; page <= 200; page++) {
+    const r = await adminRequest(cfg, { method: 'GET', route: `/api/admin/reporters?page=${page}&pageSize=100`, cookie });
+    if (r.status !== 200 || !Array.isArray(r.json?.rows)) return null;
+    rows.push(...r.json.rows);
+    if (r.json.rows.length === 0 || rows.length >= r.json.total) return rows;
+  }
+  return rows;
+}
+
+/** What `start` and `status` add from the running server: the credential counts and the first-person hint. Null when it cannot be asked; never throws. */
+async function serverFacts(cfg) {
+  if (!cfg.token) return null;
+  let cookie;
+  try {
+    cookie = await adminSession(cfg);
+    const rows = await allReporters(cfg, cookie);
+    const p = await adminRequest(cfg, { method: 'GET', route: '/api/admin/people?page=1&pageSize=1', cookie });
+    const people = p.status === 200 && Number.isInteger(p.json?.total) ? p.json.total : null;
+    return { counts: rows ? credentialCounts(rows) : null, people };
+  } catch { return null; } finally {
+    if (cookie) await endAdminSession(cfg, cookie);
+  }
+}
+
+/** Saves a reporter config at mode 0600 and never over a file. Returns the path written. `out` is the person's --out choice, else the reporter folder. */
+function saveConfig(filename, content, out) {
+  let dir = reporterDir();
+  if (out) dir = path.dirname(path.resolve(out));
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!out) { try { fs.chmodSync(dir, 0o700); } catch { /* not ours to change */ } }
+  const safe = /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(filename) ? filename : `reporter-config-${Math.floor(Date.now() / 1000)}.pem`;
+  const stem = safe.replace(/\.pem$/, '');
+  for (let n = 1; n < 1000; n++) {
+    const file = out ? path.resolve(out) : path.join(dir, n === 1 ? safe : `${stem}-${n}.pem`);
+    try {
+      fs.writeFileSync(file, content, { flag: 'wx', mode: 0o600 });
+      return file;
+    } catch (e) {
+      if (e.code !== 'EEXIST' || out) throw e;
+    }
+  }
+  throw new Error('too many config files with that name');
+}
+
+const PERSON_USAGE = 'usage: podiumctl person add <name> [--out FILE] [--host NAME[:PORT]]';
+
+async function cmdPerson(cfg, args, flags) {
+  const [verb, name, ...extra] = args;
+  if (verb !== 'add' || !name || extra.length) fail(PERSON_USAGE);
+  const out = typeof flags.out === 'string' ? flags.out : undefined;
+  const host = typeof flags.host === 'string' ? flags.host : undefined;
+  // A file already there is refused before the person is made, so a token is never made that has nowhere to put its config.
+  if (out && fs.existsSync(out)) fail(`${out} already exists. podiumctl never overwrites a file: choose another with --out.`);
+  const cookie = await adminSession(cfg, host);
+  let r;
+  try { r = await adminRequest(cfg, { method: 'POST', route: '/api/admin/people', body: { name }, cookie, host }); } finally { await endAdminSession(cfg, cookie, host); }
+  if (r.status !== 201 || !r.json?.token) fail(r.json?.error ? `${r.json.error}` : `the server refused to add ${name} (status ${r.status})`);
+  const who = r.json.person?.name ?? name;
+  say(`Added ${who}.`);
+  sayRequested(`Console token (shown once, keep it safe): ${r.json.token}`);
+  const c = r.json.config;
+  if (typeof r.json.configError === 'string') fail(`${r.json.configError} ${who} was added and the token above works, but there is no certificate yet: make one on Admin > People.`);
+  if (!c || typeof c.content !== 'string') {
+    say(`The server made no certificate for ${who}: TLS is off, or it could not start (see: podiumctl logs). Without a certificate, ${who}'s reporters have only the console token, over plain HTTP. To turn TLS on: podiumctl config set PODIUM_TLS=on, then podiumctl restart.`);
+    return;
+  }
+  let file;
+  try { file = saveConfig(String(c.filename ?? ''), c.content, out); } catch (e) {
+    fail(`${who} was added and the token above works, but the reporter config could not be saved (${e.code ?? e.message}). Make a new one on Admin > People.`);
+  }
+  say(`Reporter config saved to ${file} (readable by you only)${c.expires ? `; its certificate expires ${String(c.expires).slice(0, 10)}` : ''}.`);
+  say(`Next: give ${who} the console token. The config goes on the machine that runs the reporter: ${out ? 'on that machine, copy it into ~/.podium' : 'on this machine the reporter finds it in ~/.podium by itself; on another machine, copy it into ~/.podium there'}.`);
+  say(`It holds the reporter's private key, so hand it over privately and delete the extra copies. For ${who} on several machines, copy the same file to each. A new config for the same person (Admin > People > Reissue) revokes the earlier certificate.`);
+}
+
 function cmdConfig(cfg, args, flags) {
   const file = readConfigFile();
   if (args[0] === 'set' || args[0] === 'unset') {
@@ -776,7 +936,7 @@ function cmdConfig(cfg, args, flags) {
       else delete next[key];
       if (!keys.includes(key)) keys.push(key);
     }
-    if (set) resolveConfig(next); // validate mode/engine/port
+    if (set) resolveConfig(next, {}, ['podman'], { strictPorts: false }); // validate mode/engine/port (a port clash is for start to refuse)
     writeConfigFile(next);
     say(`${set ? 'Set' : 'Unset'} ${keys.join(', ')}. Run \`podiumctl restart\` to apply.`);
     return;
@@ -1437,7 +1597,8 @@ export async function main(argv) {
   if (!cmd || flags.help || cmd === 'help') { say(HELP); return cmd || flags.help ? 0 : 1; }
   if (cmd === 'context') { cmdContext(args); return 0; }
   const persist = ['build', 'start', 'restart', 'enable'].includes(cmd);
-  const cfg = loadCfg(flags, { persist });
+  // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports.
+  const cfg = loadCfg(flags, { persist, strictPorts: ['start', 'restart', 'run', 'enable'].includes(cmd) });
   switch (cmd) {
     case 'build': await cmdBuild(cfg); return 0;
     case 'start': await cmdStart(cfg); return 0;
@@ -1448,6 +1609,7 @@ export async function main(argv) {
     case 'health': { const ok = await healthy(cfg); say(ok ? 'ok' : 'not answering'); return ok ? 0 : 1; }
     case 'url': say(dashUrl(cfg)); return 0;
     case 'token': cmdToken(flags); return 0;
+    case 'person': await cmdPerson(cfg, args, flags); return 0;
     case 'config': cmdConfig(cfg, args, flags); return 0;
     case 'enable': cmdEnable(cfg); return 0;
     case 'disable': cmdDisable(); return 0;

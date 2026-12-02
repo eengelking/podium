@@ -29,8 +29,29 @@ export interface PeerReporter {
   compat: ReporterCompat;
   /** Whether the owner has allowed an Admin to respond to its sessions (#1251). Off by default. */
   adminRespond: boolean;
+  /** How it last proved who it is (#684); null until it reports again after the server learned to record it. */
+  credentialKind?: "certificate" | "token" | null;
   /** Its live orchestrators. */
   live: { sessionId: string; name: string; status: "running" | "waiting" | "done"; peers: boolean }[];
+}
+
+/** A reporter of the person's that connected with a token over plain HTTP and was refused (#684, GET /respond/peers/refused). */
+interface RefusedReporter {
+  /** The address it came from. */
+  source: string;
+  /** The machine's name when a reporter of this person reported from the same address before; null when the server never heard one. */
+  machineName: string | null;
+  reason: string;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+}
+
+export interface RefusedRead {
+  refused: RefusedReporter[];
+  /** How long a row is kept after its last refusal. */
+  retainDays: number;
+  serverTime: number;
 }
 
 /** One direction between two reporters, as stored. A missing row is No access. */

@@ -191,11 +191,11 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     bar().contains('a', 'My reporters').should('exist').click();
     cy.contains('Orchestrator messaging is off').should('be.visible');
     cy.get('[data-testid="request-read-notes"]').should('contain.text', ADMIN);
-    // Every other feature that offers a sign-in goes off too: a signed-out browser can still sign in for the records, and the dialog says what for.
+    // Every other feature that offers a sign-in goes off too: a signed-out browser can still sign in for the records, and the dialog says the same as ever.
     cy.setFlags({ respond: false, 'file-diff': false, 'session-recording': false });
     bar().contains('button', 'Sign out').click();
     bar().contains('button', 'Sign in').click();
-    cy.get('[role=dialog]').should('contain.text', 'To see when an Admin read your requests').and('contain.text', 'Signing in shows you each time an Admin read your requests.');
+    cy.get('[role=dialog]').should('contain.text', 'Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.').and('not.contain.text', 'To see your reporters');
     cy.then(() => cy.get('[role=dialog] input[type=password]').type(seeded().people.Ed.token, { log: false }));
     cy.get('[role=dialog] input[type=text]').type('Ed');
     cy.get('[role=dialog]').contains('button', 'Sign in').click();

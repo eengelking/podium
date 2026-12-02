@@ -3,27 +3,18 @@ import { useRespond, type SignInResult } from "../useRespond";
 import { AdminReadingTag, useRequestReads } from "../requestReads";
 import { Modal } from "./Modal";
 
-// Signing in to respond (#206, mockup/podium-respond.html section 6): a name and a token, the same pair as the
-// reporter's userName and token options. The same form sits in the Activity modal's answer panel and in the top bar's
-// small dialog. The token field is cleared after a wrong try and never kept.
-
-const SIGN_HINT = "Signs in this browser. An Admin can use the name Admin with the admin secret.";
+// Signing in (#206, mockup/podium-respond.html section 6, #684, mockup/podium-sign-in-always.html): a username and a
+// token. One body for every feature, no subtitle and no hint. The same form sits in the Activity modal's answer panel
+// and in the top bar's small dialog. The token field is cleared after a wrong try and never kept.
 
 const ERRORS: Record<Exclude<SignInResult, "ok">, string> = {
-  wrong: "That name and token don't match. Check the userName and token options in podium-reporter.",
-  empty: "Enter your name and your token.",
+  wrong: "The username and token do not match. Please check the username and token and try again.",
+  empty: "Enter your username and token to sign in.",
   locked: "Too many wrong tries from this address. Try again in 15 minutes.",
 };
 
 function SignInLead() {
-  const ctx = useRespond();
-  const historyOnly = ctx?.historyOnly === true;
-  const recordingOnly = ctx?.recordingOnly === true;
-  return (
-    <p className="signlead">
-      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. {ctx?.readsOnly ? "Signing in shows you each time an Admin read your requests." : `Only the session's owner, or an Admin, can ${historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.`}
-    </p>
-  );
+  return <p className="signlead">Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.</p>;
 }
 
 /** The form's fields and error, and its submit; the caller lays out the footer around the button. */
@@ -63,7 +54,7 @@ function useSignInForm(onDone?: () => void) {
   const fields = (
     <>
       <div className="signin">
-        <label htmlFor={`${id}-name`}>Name</label>
+        <label htmlFor={`${id}-name`}>Username</label>
         <input
           id={`${id}-name`}
           ref={nameRef}
@@ -125,7 +116,7 @@ export function SignInPanel() {
         {f.fields}
       </div>
       <div className="af">
-        <span className="grow">{SIGN_HINT}</span>
+        <span className="grow" />
         {f.button}
       </div>
     </>
@@ -135,17 +126,14 @@ export function SignInPanel() {
 /** The top bar's dialog: the same form, closing once signed in and leaving the page as it was. */
 function SignInDialog(props: { onClose: () => void; onSignedIn: () => void }) {
   const f = useSignInForm(props.onSignedIn);
-  const ctx = useRespond();
-  const historyOnly = ctx?.historyOnly === true;
-  const recordingOnly = ctx?.recordingOnly === true;
   return (
-    <Modal titleId="signInTitle" title="Sign in" sub={ctx?.readsOnly ? "To see when an Admin read your requests" : historyOnly ? "To read the stored activity of your own sessions" : recordingOnly ? "To record, and to open the recordings of, your own sessions" : "To answer and message your own sessions"} onClose={props.onClose} className="sm">
+    <Modal titleId="signInTitle" title="Sign in" onClose={props.onClose} className="sm">
       <div className="sbody">
         <SignInLead />
         {f.fields}
       </div>
       <div className="sfoot">
-        <span className="grow">{SIGN_HINT}</span>
+        <span className="grow" />
         {f.button}
       </div>
     </Modal>
@@ -156,7 +144,7 @@ function SignInDialog(props: { onClose: () => void; onSignedIn: () => void }) {
 export interface MyReportersLink {
   count: number | null;
   current: boolean;
-  /** Orchestrator messaging is off, so the link shows only while an Admin's read is live or not yet seen (#1389). */
+  /** Orchestrator messaging is off: the link still shows to a signed-in person (their revoked reporters and Admin reads are on its page, #684, #1389) but counts nothing. */
   off?: boolean;
 }
 
@@ -207,7 +195,7 @@ export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReporte
               My usage
             </a>
           )}
-          {myReporters && !myReporters.current && (!myReporters.off || reading || unseen > 0) && (
+          {myReporters && !myReporters.current && (
             <a className={`btn${reading ? " ar-marked" : ""}`} href="#/me/reporters">
               {/* The count only while something waits: plain "My reporters" at 0 and before the first read (#415). */}
               <span>

@@ -91,6 +91,10 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/peerRoutes.test.ts',
     'need the flag and a person signed in, not the admin secret',
   ]),
+  ownerOnly({ call: 'refusedTokenReporters', files: ['fleet/peerRoutes.ts'], what: "the signed-in person's own refused token reporters: a source address, a machine name and a count, never a token (#684); the admin secret has none, and no route reads another person's" }, [
+    'fleet/refusedRoute.test.ts',
+    'refuses no sign-in and the admin secret, which has no reporters of its own, and shows a person only their own',
+  ]),
   open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62, ['getAgents', 'getAgentsOf']),
   open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
   open({ call: 'fleet.events', files: ['fleet/routes.ts'], what: 'the event lines the wall shows (R7)' }, 62, ['listEvents']),

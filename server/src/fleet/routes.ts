@@ -7,7 +7,7 @@ import { checkReporter, serverVersion, supportFor } from './compat.js';
 import { validateReport } from './protocol.js';
 import { everyOf, type ActivityReply } from './activity.js';
 import { HarnessConflict, OwnerConflict } from './ingest.js';
-import { ADMIN_OWNER, nameKey, sourceAddress, keyOf, type PersonRow, type IgnoreRule, type IgnoreTarget, type ReporterSeen } from '../storage/rows.js';
+import { ADMIN_OWNER, nameKey, sourceAddress, keyOf, type CredentialKind, type PersonRow, type IgnoreRule, type IgnoreTarget, type ReporterSeen } from '../storage/rows.js';
 import type { PeopleStoreApi, PersonCertsApi, ReporterStoreApi } from '../storage/types.js';
 import { parsePersonToken, safeEqualStr, tokenMatches } from './tokens.js';
 import { createLogger, loggerFromLine, type Logger } from '../logging/logger.js';
@@ -15,9 +15,9 @@ import { GuessThrottle, Lockout } from './lockout.js';
 import type { AdminNotice } from './chatAdminNotices.js';
 import { mountRespondRoutes, replyFor, type RespondAccess } from './respondRoutes.js';
 import { mountChatAgentRoutes, mountChatBrowserRoutes } from './chatRoutes.js';
-import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, peersEnabled, type PeerDeps } from './peerRoutes.js';
+import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, type PeerDeps } from './peerRoutes.js';
 import { mountSessionReadRoutes } from './sessionReadRoutes.js';
-import { mountRecordingBrowserRoutes, mountRecordingRoutes, recordingEnabled, wireRecordingLogs } from './recordingRoutes.js';
+import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
 import { refusableOverHttp, type ReporterTransport } from '../tlsHttp.js';
@@ -57,7 +57,7 @@ export interface FleetRouterOptions {
 const BODY_LIMIT = '512kb';
 
 /** Who a request's X-Podium-Token says it is. */
-export type Identity = { kind: 'person'; person: PersonRow } | { kind: 'admin' } | { kind: 'open' };
+export type Identity = { kind: 'person'; person: PersonRow; /** How the person proved who they are (#684): a reporter certificate, or (absent) a token. */ via?: 'certificate' } | { kind: 'admin' } | { kind: 'open' };
 
 /** Who a request is, or why it was refused (the reason goes to the log, never to the client, and never the token). */
 async function identify(opts: FleetRouterOptions, given: unknown): Promise<Identity | { refused: string }> {
@@ -84,6 +84,9 @@ const machineOf = (req: Request): string | null => (req.ip ? sourceAddress(req.i
 
 /** How the Reporters page names the credential: a person's token by its key id (never the token), or the admin secret. */
 const credentialOf = (id: Identity): string | null => (id.kind === 'person' ? `pdm_${id.person.keyId}` : id.kind === 'admin' ? 'admin secret' : null);
+
+/** How the request proved who it is (#684): a person with a certificate on the reporter port, otherwise a token (a person's or the admin secret). Null with no authentication. */
+const credentialKindOf = (id: Identity): CredentialKind | null => (id.kind === 'open' ? null : id.kind === 'person' && id.via === 'certificate' ? 'certificate' : 'token');
 
 /** The `hostSurface` the simulator reports; the Reporters page never lists it (#168). */
 const SIMULATOR_SURFACE = 'simulator';
@@ -169,7 +172,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     if (opts.certs && opts.people) {
       const c = await certAuth(req.socket as unknown as ClientSocket, { certs: opts.certs.store, people: opts.people, trustedIssuers: opts.certs.trustedIssuers, now: fleet.now });
       if (c.kind === 'person') {
-        res.locals.identity = { kind: 'person', person: c.person } satisfies Identity;
+        res.locals.identity = { kind: 'person', person: c.person, via: 'certificate' } satisfies Identity;
         return next();
       }
       if (c.kind === 'refused') {
@@ -274,6 +277,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
             owner: ownerOf(id),
             ownerId: ownerIdOf(id),
             credential: credentialOf(id),
+            credentialKind: credentialKindOf(id),
             version: r.reporter.version,
             build: r.reporter.build ?? null,
             nightly: r.reporter.nightly ?? null,
@@ -352,7 +356,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
       const hookKey = await noteReporter(
         opts,
         logger,
-        { kind: 'hooks', machineId: null, machineName: null, source: machineOf(req), owner: ownerOf(id), ownerId: ownerIdOf(id), credential: credentialOf(id), version: 'hooks', engineVersion: null, sessionId: out.sessionId },
+        { kind: 'hooks', machineId: null, machineName: null, source: machineOf(req), owner: ownerOf(id), ownerId: ownerIdOf(id), credential: credentialOf(id), credentialKind: credentialKindOf(id), version: 'hooks', engineVersion: null, sessionId: out.sessionId },
         fleet.now(),
       );
       if (hookKey) opts.transport?.note(hookKey, !refusableOverHttp(req), fleet.now());
@@ -576,7 +580,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   }));
 
   // Orchestrator messaging (#347): the mod's routes here, the owner's on responding's browser router below.
-  const peerDeps: PeerDeps = { fleet, token: opts.token ?? null, people: opts.people ?? null, logger, requireToken, identityOf };
+  const peerDeps: PeerDeps = { fleet, token: opts.token ?? null, people: opts.people ?? null, reporters: opts.reporters ?? null, logger, requireToken, identityOf };
   mountPeerRoutes(router, peerDeps);
   mountChatAgentRoutes(router, peerDeps);
 
@@ -596,8 +600,6 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     onSignIn: opts.onSignIn,
     requireToken,
     identityOf,
-    // The records of an Admin's reads of a person's requests outlive messaging (#1389): the person signs in to see them.
-    alsoSignIn: async () => peersEnabled(fleet, opts.token ?? null) || recordingEnabled(fleet, opts.token ?? null) || (!!opts.token && (await fleet.chat.adminReads.requestReadsKept())),
     extendBrowser: (browser, h) => {
       mountPeerBrowserRoutes(browser, peerDeps, h);
       mountChatBrowserRoutes(browser, peerDeps, h);

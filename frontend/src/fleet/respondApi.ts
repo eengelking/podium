@@ -3,7 +3,7 @@
 // typed into the form is sent once and never kept (SPEC 7.7).
 import type { ActivityHistoryPage, AskDetail, FileDiffReply, PeerLevel, RecordingGrant, RecordingPage, RespondMe } from "./types";
 import type { AdminRead, AdminReading } from "./chatData";
-import type { PeerDefaults, PeerLimitsView, PeersRead } from "./peers";
+import type { PeerDefaults, PeerLimitsView, PeersRead, RefusedRead } from "./peers";
 
 const BASE = "/api/fleet/respond";
 
@@ -164,6 +164,8 @@ export type RespondApi = Omit<typeof respondApi, "fileDiff" | "fileDiffOpened" |
  */
 export const peersApi = {
   read: () => callRespond<PeersRead>("GET", "/peers"),
+  /** The person's own reporters the server refused for signing in with a token over plain HTTP (#684). Needs no messaging. */
+  refused: () => callRespond<RefusedRead>("GET", "/peers/refused"),
   setRight: (from: string, to: string, level: PeerLevel) => callRespond<{ ok: true }>("PUT", "/peers/rights", { from, to, level }),
   /** The owner's defaults, and their stricter `limits` (#436): a number at most the Admin's, or null to use the Admin's. */
   setDefaults: (patch: Partial<Pick<PeerDefaults, "trust" | "onRequest" | "newSend">> & { limits?: Partial<Record<keyof PeerLimitsView, number | null>> }) =>

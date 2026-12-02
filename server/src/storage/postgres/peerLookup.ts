@@ -3,7 +3,7 @@
 import { checkReporter } from '../../fleet/compat.js';
 import { chunksOf } from '../batches.js';
 import type { ReporterRef } from '../../fleet/peerTypes.js';
-import { ADMIN_SECRET, canonicalReporterName, IDLE_MS, REPORTING_MS, type ReporterState } from '../rows.js';
+import { ADMIN_SECRET, canonicalReporterName, IDLE_MS, REPORTING_MS, type CredentialKind, type ReporterState } from '../rows.js';
 import type { AsyncPeerReporterLookup } from '../types.js';
 import type { PgDb } from './conn.js';
 
@@ -18,6 +18,7 @@ interface DbPeerRef {
   owner: string | null;
   owner_id: number | null;
   credential: string | null;
+  credential_kind: CredentialKind | null;
   os: string | null;
   peers: number | null;
   reporter_version: string;
@@ -32,6 +33,7 @@ const ref = (r: DbPeerRef): ReporterRef => ({
   owner: r.owner,
   ownerId: r.owner_id,
   adminSecret: r.credential === ADMIN_SECRET,
+  credentialKind: r.credential_kind,
   os: r.os,
   peers: r.peers === null ? null : r.peers === 1,
   version: r.reporter_version,
@@ -40,7 +42,7 @@ const ref = (r: DbPeerRef): ReporterRef => ({
   reporterName: canonicalReporterName(r.reporter_name),
 });
 
-const COLS = 'key, machine_name, owner, owner_id, credential, os, peers, reporter_version, reporter_build, reporter_nightly, reporter_name';
+const COLS = 'key, machine_name, owner, owner_id, credential, credential_kind, os, peers, reporter_version, reporter_build, reporter_nightly, reporter_name';
 // A person's reporters are the rows that carry the person's id (#1284): a row with none (the admin secret's, or one whose person was deleted) is nobody's.
 const MINE = `owner_id = :ownerId AND kind = 'mod' ORDER BY podium_lower(COALESCE(machine_name, key)), key`;
 

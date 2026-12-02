@@ -168,7 +168,7 @@ reporter, and the reporter's own check above still covers the mod.
 
 ## Authenticating by certificate (#577)
 
-Designed in DECISIONS 42. With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
+Designed in DECISIONS 42; on by default since DECISIONS 86 (#684). This is the standard connection, and from 1.8 the only one. With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
 other route the mod calls can be made over mutual TLS, through the helper ([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)), on
 the reporter port (4318 by default). That port serves only those routes and the renewal route, and only to a client
 with a valid certificate. The console is on the HTTP port.
@@ -181,7 +181,12 @@ with a valid certificate. The console is on the HTTP port.
 - **The token.** A reporter that has a config file is identified by its certificate. A token set in the options or
   in `PODIUM_TOKEN` is still sent with its requests, inside the TLS connection, and the server ignores it when a
   certificate is present. A reporter without a file sends its token over HTTP, while the Admin allows reporters
-  over HTTP. The console signs in with a name and a token as before.
+  over HTTP; that is deprecated and removed in 1.8 ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The console signs in with a name and a token as before,
+  and that stays in 1.8: only the reporter loses the token.
+- **The server remembers a refused token reporter.** A request over HTTP that carries a person's token and is refused because reporters over HTTP are off
+  is recorded for that person (the token's key id decides who, and the token is never stored): its source address, the machine name when a reporter of that person has reported from the same address,
+  a count and the first and last time. The record goes when the same person's reporter next reports with a certificate from that address or machine,
+  and 30 days after the last refusal. Only the person reads it, on My reporters ([13.8](../13-the-brain/13-08-the-console.md), DECISIONS 83 and 86).
 - **Renewal.** `POST /api/reporter/renew` is authenticated by the person's current certificate. The body carries
   the reporter's new public key (no Node API builds a CSR), and the response carries a new certificate for it.
   The helper writes the new certificate and the CA(s) in one atomic write, so the file never holds one without

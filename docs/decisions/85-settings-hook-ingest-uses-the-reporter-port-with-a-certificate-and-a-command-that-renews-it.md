@@ -85,5 +85,5 @@ What the research found, on a throwaway server with TLS on:
 <!-- nav:start -->
 ---
 
-Previous: [84. A version is set when its release cycle starts](84-a-version-is-set-when-its-release-cycle-starts.md) · Up: [Decisions](README.md)
+Previous: [84. A version is set when its release cycle starts](84-a-version-is-set-when-its-release-cycle-starts.md) · Up: [Decisions](README.md) · Next: [86. TLS is on by default, and the Admin makes each person a certificate (#684)](86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md)
 <!-- nav:end -->

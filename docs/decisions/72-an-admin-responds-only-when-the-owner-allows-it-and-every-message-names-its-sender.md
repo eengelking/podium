@@ -12,6 +12,8 @@ order: 72
 
 *Amends 28: the owner or an Admin could answer a waiting session. An Admin now needs the owner's allow. Builds on 62, whose Admin read notices stay as they are.*
 
+*Amended by 86 (#684): a signed-in person now also reaches My reporters with orchestrator messaging off, where it shows a Revoked row and Admin reads, and the Admin-may-respond switch stays off. Where this entry says My reporters exists only while messaging is on, that was true when this was decided.*
+
 ## Context
 
 An Admin, or the admin secret, could send a message, run `/clear` or `/compact`, or answer a question, plan or tool prompt on any person's session. The owner was not asked and saw only a terminal line. Chat already asks the owner before another person's message reaches their agent (#1034), so an Admin had more reach into an agent than any other person.

@@ -234,6 +234,29 @@ export type ReporterSort = 'state' | 'name' | 'who' | 'token' | 'ver' | 'last' |
 export const ADMIN_SECRET = 'admin secret';
 
 
+/** How a reporter proved who it is (#684): a reporter certificate (mutual TLS on the reporter port) or a token (`X-Podium-Token`). */
+export type CredentialKind = 'certificate' | 'token';
+
+/**
+ * A reporter that connected with a token and was refused because the Admin has turned reporters over HTTP off (#684, DECISIONS 83 and 86).
+ * It is the person's, known from the token's key id, and it never holds the token. One row per person and source address.
+ */
+export interface RefusedTokenReporter {
+  /** The address it came from. */
+  source: string;
+  /** The machine's name when a reporter of this person has reported from the same address before; null when the server never heard one. */
+  machineName: string | null;
+  /** One of the server's own fixed phrases. */
+  reason: string;
+  firstAt: number;
+  lastAt: number;
+  /** How many requests were refused since `firstAt`. */
+  count: number;
+}
+
+/** How long a refused-token record is kept after its last refusal: a reporter that stopped trying is not shown for ever (#684). */
+export const REFUSED_TOKEN_RETAIN_MS = 30 * 24 * 60 * 60_000;
+
 /** What one accepted report says about its sender. Never a token: `credential` is a key id or the words "admin secret". */
 export interface ReporterSeen {
   kind: 'mod' | 'hooks';
@@ -246,6 +269,8 @@ export interface ReporterSeen {
   /** The owner's `people.id`, which binds the row to the person (#1284); null for the admin secret, with no sign-in, and from a caller that has no id. */
   ownerId?: number | null;
   credential: string | null;
+  /** How the request proved who it is (#684). Absent or null from a caller that does not say; the stored value then becomes null. */
+  credentialKind?: CredentialKind | null;
   version: string;
   /** The commit of a development or nightly build of the reporter, and the day of the nightly (#1394). Absent or null from a release and from a reporter that sends neither; a report sets both, so a reporter that moves to a release loses them. */
   build?: string | null;
@@ -271,6 +296,8 @@ export interface ReporterRow {
   credential: string | null;
   /** True when it reports with the admin secret instead of a token made for a person (issue #166). Always warned about. */
   adminSecret: boolean;
+  /** How it last proved who it is: a reporter certificate or a token (#684). Null for a row stored before it was recorded, until the reporter reports again, and with no authentication. */
+  credentialKind: CredentialKind | null;
   version: string;
   /** The commit of a development or nightly build, and the day of the nightly (#1394): what the console needs, with `version`, to label it. Null for a release and for a reporter too old to send them. */
   build: string | null;

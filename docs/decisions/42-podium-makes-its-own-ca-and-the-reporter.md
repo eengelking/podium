@@ -12,6 +12,8 @@ order: 42
 
 *Amended by 51 and #834: Windows 11 is supported for the reporter now, in Claude Code and in the Claude desktop app. The line below, "Windows is unsupported", was true when this was decided.*
 
+*Amended by 86 (#684): TLS is on by default now, and a reporter with a config file is the standard connection. Where this entry says TLS is turned on with `PODIUM_TLS=on` or `podiumctl start --tls`, or that it is off until then, that was true when this was decided; it is opted out of with `PODIUM_TLS=off` or `--tls=off` now.*
+
 **Context.** Podium's traffic is plain HTTP. A reporter sends its token, its reports and the answers it holds
 over HTTP, and the browser signs in with a name and a token over HTTP, so anyone on the path can read and
 change them. The only advice was a TLS proxy (20, 28, 31). #323 designed the fix over 17 comments and #577

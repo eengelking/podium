@@ -65,11 +65,11 @@ const READ = `/api/fleet/respond/sessions/${SID}/activity-history`;
 const LIVE = `/api/fleet/sessions/${SID}/agents/${MAIN_LOOP}/activity`;
 
 describe('signing in with respond off', () => {
-  it('is refused while nothing is kept and no other feature needs it', async () => {
+  it('works while nothing is kept and no other feature is on: a person always signs in (#684)', async () => {
     const { app, ed } = await setup();
-    const res = await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: ed.token });
-    expect(res.status).toBe(403);
-    expect((await request(app).get('/api/fleet/respond/me')).body).toMatchObject({ enabled: false, signedIn: false, id: null });
+    expect((await request(app).get('/api/fleet/respond/me')).body).toMatchObject({ enabled: true, signedIn: false, id: null });
+    const a = await signedIn(app, 'Ed', ed.token);
+    expect((await a.get('/api/fleet/respond/me')).body).toMatchObject({ enabled: true, signedIn: true, name: 'Ed', id: ed.person.id });
   });
 
   it('works when a keep policy is on, though the respond flag is off', async () => {
@@ -86,7 +86,7 @@ describe('signing in with respond off', () => {
     expect((await a.post(`/api/fleet/respond/sessions/${SID}/messages`).set(H).send({ text: 'hi' })).status).toBe(403);
   });
 
-  it('stays closed without a token on the server, which cannot keep a policy', async () => {
+  it('stays closed without a token on the server, which has no sign-in and cannot keep a policy', async () => {
     const { app } = await setup({ secret: null, policy: 'all' });
     expect((await request(app).get('/api/fleet/respond/me')).body).toMatchObject({ enabled: false });
   });

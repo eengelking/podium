@@ -23,6 +23,7 @@ import { fleetCases, peopleCases, reporterCases } from './contractFleet.js';
 import type { StoredSessionRow } from '../fleet/activityHistoryTypes.js';
 import type { AgentRow, BlowoutRow, EventRow, GroupListRow, MembershipChangeRow, PersonGroupRow, PersonListRow, PersonMembership, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
 import { groupCases } from './contractGroups.js';
+import { credentialCases } from './contractCredentials.js';
 import type { ContractAdapter } from './contractAdapter.js';
 import type { Storage } from './types.js';
 
@@ -95,7 +96,7 @@ const PERSON_GROUP_SHAPE: Shape<PersonGroupRow> = { id: 'int', name: 'text', bui
 const CHANGE_SHAPE: Shape<MembershipChangeRow> = { id: 'int', t: 'int', personId: 'int', groupId: 'int', groupName: 'text', action: 'text', byId: 'int?', byName: 'text' };
 const REPORTER_SHAPE: Shape<ReporterRow> = {
   key: 'text', state: 'text', name: 'text', named: 'bool', who: 'text', whoId: 'int?', credential: 'text?', adminSecret: 'bool', version: 'text', build: 'text?', nightly: 'text?', reporterName: 'text', compat: 'text',
-  firstSeenAt: 'int', lastSeenAt: 'int', sessions: 'int', live: 'int', os: 'text?', peers: 'bool?',
+  firstSeenAt: 'int', lastSeenAt: 'int', sessions: 'int', live: 'int', os: 'text?', peers: 'bool?', credentialKind: 'text?',
 };
 const MESSAGE_SHAPE: Shape<MessageRow> = {
   id: 'text', owner: 'text', ownerId: 'int?', link: 'text', fromKey: 'text', toKey: 'text', fromSession: 'text', toSession: 'text', fromName: 'text', fromMachine: 'text',
@@ -123,6 +124,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     peopleCases(against);
     groupCases(against);
     reporterCases(against);
+    credentialCases(against);
     peerCases(against);
     chatCases(against);
     conversationCases(against);

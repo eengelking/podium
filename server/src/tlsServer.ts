@@ -10,7 +10,7 @@ import { ensureTls, serverNames, type CertInfo, type TlsMaterial } from './tlsCa
 import { isRenewRoute, isReporterRoute } from './tlsHttp.js';
 import { ServingRenewer, SERVING_DEFAULTS, type ServingSettings } from './tlsRenew.js';
 import { caCanOverlap, retireCa, rotateCa, TrustStore } from './tlsRotation.js';
-import { tlsDir } from './tlsStorage.js';
+import { tlsDir, tlsEnabled } from './tlsStorage.js';
 
 const DEFAULT_TLS_PORT = 4318;
 
@@ -85,9 +85,9 @@ export function shortReason(message: string): string {
   return m?.[1] ?? message;
 }
 
-/** Starts HTTPS when `PODIUM_TLS=on`. Resolves to null when it is off or could not start; HTTP is never touched. */
+/** Starts HTTPS unless `PODIUM_TLS=off`. Resolves to null when it is off or could not start (OpenSSL missing, a bad port, a port in use: logged as `tls.failed`); HTTP is never touched. */
 export async function startTls(o: StartTlsOptions): Promise<TlsListener | null> {
-  if (o.env.PODIUM_TLS !== 'on') return null;
+  if (!tlsEnabled(o.env)) return null;
   const p = tlsPortFrom(o.env.PODIUM_TLS_PORT, o.httpPort);
   if ('error' in p) {
     o.logger.error('tls.failed', `podium: TLS is not started: ${p.error}; HTTP keeps working`, { reason: p.error });

@@ -40,7 +40,7 @@ describe.skipIf(!TEST_MARIADB)('mariadb peer lookup', () => {
   it('looks reporters up by key and by owner whatever the case, mod reporters only', async () => {
     const look = mariaPeerLookup(db, START);
     expect(look.startedAt).toBe(START);
-    expect(await look.get('studio')).toEqual({ key: 'studio', machine: 'studio-m2', owner: 'Dana', ownerId: DANA, adminSecret: false, os: 'macOS 27.0.1', peers: true, version: '0.13.0', build: null, nightly: null, reporterName: 'podium-reporter-claudecode' });
+    expect(await look.get('studio')).toEqual({ key: 'studio', machine: 'studio-m2', owner: 'Dana', ownerId: DANA, adminSecret: false, credentialKind: null, os: 'macOS 27.0.1', peers: true, version: '0.13.0', build: null, nightly: null, reporterName: 'podium-reporter-claudecode' });
     expect(await look.get('bare')).toMatchObject({ machine: 'bare', adminSecret: true, peers: null });
     expect(await look.get('nope')).toBeNull();
     expect(await look.get('hooks')).toBeNull();

@@ -71,12 +71,30 @@ describe('shortReason', () => {
 });
 
 describe('startTls', () => {
-  it('does nothing unless PODIUM_TLS is on', async () => {
+  it('does nothing only when PODIUM_TLS is off, and makes no CA then (#684: TLS is on by default)', async () => {
     const s = setup();
-    for (const env of [{}, { PODIUM_TLS: 'off' }, { PODIUM_TLS: 'yes' }]) {
-      expect(await startTls({ env, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger })).toBeNull();
-    }
+    expect(await startTls({ env: { PODIUM_TLS: 'off' }, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger })).toBeNull();
     expect(fs.existsSync(path.join(s.root, 'tls'))).toBe(false);
+  });
+
+  it('starts with PODIUM_TLS unset, as it does with it on (#684)', async () => {
+    for (const env of [{}, { PODIUM_TLS: 'on' }]) {
+      const s = setup();
+      const l = await startTls({ env: { ...env, PODIUM_TLS_PORT: String(await freePort()) }, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger });
+      expect(l, JSON.stringify(env)).not.toBeNull();
+      await new Promise((r) => l!.server.close(r));
+      expect(fs.existsSync(path.join(s.root, 'tls', 'ca.crt'))).toBe(true);
+    }
+  });
+
+  it('logs tls.failed, says HTTP keeps working and returns null when openssl is missing, instead of stopping the server (#684)', async () => {
+    const s = setup();
+    const l = await startTls({ env: { PODIUM_TLS_PORT: String(await freePort()) }, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger, openssl: path.join(s.root, 'no-such-openssl') });
+    expect(l).toBeNull();
+    const failed = s.lines.filter((x) => x.event === 'tls.failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ level: 'error' });
+    expect(failed[0]!.message).toContain('HTTP keeps working');
   });
 
   it('serves the app over HTTPS with the Host check, and keeps the same CA after a restart', async () => {

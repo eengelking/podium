@@ -12,8 +12,8 @@ import { type Request, type RequestHandler, type Response, type Router } from 'e
 import { jsonBody } from '../jsonBody.js';
 import type { Fleet } from './fleet.js';
 import type { Identity } from './routes.js';
-import { ADMIN_OWNER, ADMIN_SECRET_ACTOR, LEVEL_WORDS, type PeerReply } from '../storage/rows.js';
-import type { PeopleStoreApi } from '../storage/types.js';
+import { ADMIN_OWNER, ADMIN_SECRET_ACTOR, LEVEL_WORDS, REFUSED_TOKEN_RETAIN_MS, type PeerReply } from '../storage/rows.js';
+import type { PeopleStoreApi, ReporterStoreApi } from '../storage/types.js';
 import { PEER_ANSWERS, PEER_DROP_WORDS, PEER_LEVELS, PEER_LIMITS, PEER_RESULTS, type PeerAnswer, type PeerLevel, type PeerResult } from './protocol.js';
 import type { Actor, LiveOrchestrator, MachineName, MessageRow, MessageTrail, PeerRequestRow, Refusal, ReporterRef, RightsTrail } from './peerTypes.js';
 import type { Logger } from '../logging/logger.js';
@@ -31,6 +31,8 @@ export interface PeerDeps {
   /** The admin secret; null when authentication is off, and messaging with it. */
   token: string | null;
   people: PeopleStoreApi | null;
+  /** The reporters store, for the person's own refused token reporters (#684); absent in a test that has none. */
+  reporters?: ReporterStoreApi | null;
   logger: Logger;
   requireToken: RequestHandler<NamedParams>;
   identityOf: (res: Response) => Identity;
@@ -283,6 +285,18 @@ export function mountPeerBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
       .map((id) => fleet.peers.messages.live(id))
       .filter((o): o is LiveOrchestrator => !!o && o.reporterKey === key)
       .map((o) => ({ sessionId: o.sessionId, name: o.name, status: o.status, peers: o.peers === true }));
+
+  /**
+   * The signed-in person's own token reporters that were refused over HTTP, with when and how many times (#684, DECISIONS 86): what My reporters shows as refused, needing a reporter config.
+   * It is the person's own record and no one else's: there is no Admin read of it, so nothing here needs the notice an Admin read of a person's content carries. It does not depend on messaging being on.
+   * A person with a certificate for the same machine has no row: the record is cleared by the first report with a certificate.
+   */
+  browser.get('/peers/refused', asyncHandler(async (req, res) => {
+    const v = await h.viewerOf(req);
+    if (!v || v.personId === null) return void refuse(req, res, 403, v ? 'the admin secret has no reporters of its own: sign in with your own name and token' : 'sign in to see your reporters');
+    const t = now();
+    res.json({ refused: (await d.reporters?.refusedTokenReporters(v.personId, t)) ?? [], retainDays: Math.round(REFUSED_TOKEN_RETAIN_MS / 86_400_000), serverTime: t });
+  }));
 
   browser.get('/peers', asyncHandler(async (req, res) => {
     const me = await owner(req, res);

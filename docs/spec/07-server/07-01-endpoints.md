@@ -44,7 +44,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/text`**
 - Body: `{ prompt: string | null, answer: string | null }`.
-- 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and it is refused the same on a server where no feature offers a sign-in. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
+- 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and with no token configured nobody can sign in (403 `authentication is off`), so the route is refused there too. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/activity?every=`**
 - Body: `{ entries: (ActivityEntry & { seq })[], since, live, enabled, serverTime }`. `@orchestrator` is the main
@@ -73,8 +73,8 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 - It needs a signed-in respond session that is the session's owner or an Admin: 401 without a sign-in, 404 for a
   session the database does not hold, 404 while the policy is *Not stored*, 403 (with `owner`) for anyone else, then
   404 for an unknown loop and 400 for a bad `before` or `limit`. It works for a session that has ended and does not
-  need the `respond` flag: sign-in is open to the owner and an Admin whenever a keep policy is on and a token is
-  set. `Cache-Control: no-store`. The text is never logged.
+  need the `respond` flag: sign-in is open to the owner and an Admin whenever a token is
+  set, and the keep policy being on is what lets the read through. `Cache-Control: no-store`. The text is never logged.
 - An Admin's read of another person's stored Activity is never quiet (#1074). Once the request has passed every check
   above, and before a page is sent, the read is recorded per session and loop (`activity:<session>:<loop>`, one
   record per Admin per reading session), the Admin log gets one `activity_admin_read` line per reading session
@@ -180,8 +180,9 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 
 **`GET /api/fleet/respond/me`**
 - Body: `{ enabled, signedIn, name, id, admin, myUsage }`.
-- `enabled`: whether a browser can sign in on this server (authentication on, and the `respond` flag, the file-diff, recording or Activity history setting, the `my-usage` or
-  messaging flag on, or a record kept of an Admin reading a person's requests (#1389), [7.7](07-07-hardening.md)).
+- `enabled`: whether a browser can sign in on this server: true whenever authentication is on (a token is configured), whatever feature is on or off
+  (DECISIONS 86, #684, [7.7](07-07-hardening.md)). It was tied to the optional features before. `POST /respond/sign-in` answers `403 { error: "authentication is off" }`
+  only when there is no token configured.
 - `myUsage`: whether the `my-usage` flag is on (authentication on and the flag on), so the top bar offers My usage (#726).
 - `name` is a person's name or `Admin`. `id` is the person's `people.id`, or null for the admin secret and when nobody is signed in (#1284): the console decides which sessions are the viewer's by comparing it with a session's `ownerId`, never by name. `admin` is true for the admin secret or a person in Administrators.
 - No credential needed.
@@ -341,9 +342,14 @@ refusal is `{ ok: false, error }`, the error in words the mod can show the model
 ## Browser routes for orchestrator messaging
 
 On responding's `/respond` router, so they need its sign-in, `X-Podium-Respond: 1` on a change, and send
-`Cache-Control: no-store`. A browser can sign in while messaging is on even with responding off. Each acts on the
-signed-in person's own reporters: the admin secret has none (`403`). `403` too while messaging is off.
+`Cache-Control: no-store`. A browser can sign in with responding off, since the sign-in is open whenever authentication is on. Each acts on the
+signed-in person's own reporters: the admin secret has none (`403`). `403` too while messaging is off, except the refused-reporters read below.
 
+- `GET /api/fleet/respond/peers/refused` (#684, DECISIONS 86): `{ refused, retainDays, serverTime }`, the signed-in person's own token reporters that the HTTP port refused
+  because reporters over HTTP are off. Each row has the source address, the machine name when a reporter of that person has reported from that address, the
+  count, and the first and last time. It does not depend on messaging being on, and the admin secret has none (`403`). A row goes when the person's reporter
+  next reports with a certificate from that address or machine, and `retainDays` (30) after its last refusal. It is the person's own record: there is no Admin read
+  of it, so it carries no Admin-read notice ([13.8](../13-the-brain/13-08-the-console.md)).
 - `GET /api/fleet/respond/peers`: My reporters in one read. `{ enabled, owner, serverTime, serverStartedAt, reporters,
   rights, defaults, limits: { server, effective }, requests }`. `reporters` are the person's mod reporters (`key`,
   `machine`, `os`, `peers`, `version`, `state`, `lastSeenAt` and `compat` as Admin > Reporters works them out,
@@ -645,7 +651,7 @@ On responding's `/respond` router, with its sign-in and `X-Podium-Respond: 1` on
 An Admin can read the words of one open request between a person's own reporters: a held message's text, or the reason an agent gave when it asked for access
 ([the Admin routes](#admin-api)). The person is told, and these two routes are how their console hears of it. They are on responding's `/respond` router and do
 **not** depend on the peer-messaging flag, so a read made while messaging was on is still shown after it is switched off. `404` while authentication is off, `401`
-without a sign-in. With every feature that offers a sign-in off, the server still offers one while it keeps any person's record of such a read, so the person can see theirs
+without a sign-in. The sign-in is open whenever authentication is on, so with every feature off the person can still sign in to see their records
 ([7.7](07-07-hardening.md)).
 
 - **`GET /api/fleet/respond/request-reads`**: `{ ok, serverTime, records }`, every record kept of reads of the signed-in person's own requests, newest first, empty

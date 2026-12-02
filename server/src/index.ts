@@ -37,6 +37,7 @@ import { TlsBoot } from "./tlsBoot.js";
 import { LiveTlsSettings } from "./tlsLive.js";
 import { createTlsStatusRouter } from "./tlsStatus.js";
 import { reporterHttpGate, ReporterTransport } from "./tlsHttp.js";
+import { refusedTokenNoter } from "./fleet/refusedToken.js";
 import { RESPOND } from "./storage/rows.js";
 import { startUpdateCheck } from "./fleet/updateCheck.js";
 import { openWithVersionRecord } from "./versionRecord.js";
@@ -115,7 +116,7 @@ if (fs.existsSync(pagePath)) {
 app.use(hostCheck({ bind: HOST, allowed: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }));
 app.use(securityHeaders({ scriptHashes: pageScripts }));
 // With TLS on and the Admin's switch off, the HTTP listener refuses the routes a reporter calls, except from loopback (#589).
-app.use(reporterHttpGate({ active: () => tlsBoot.gateActive, allowed: () => tlsSettings.allowReportersOverHttp(), logger, rejected: (source, reason) => void reporters.rejected(source, reason, Date.now()).catch((err: Error) => logger.warn("reporters.reject_note_failed", `podium: could not note a refused reporter request: ${err.message}`, { reason: err.message })) }));
+app.use(reporterHttpGate({ active: () => tlsBoot.gateActive, allowed: () => tlsSettings.allowReportersOverHttp(), logger, refusedToken: refusedTokenNoter({ people, reporters, logger }), rejected: (source, reason) => void reporters.rejected(source, reason, Date.now()).catch((err: Error) => logger.warn("reporters.reject_note_failed", `podium: could not note a refused reporter request: ${err.message}`, { reason: err.message })) }));
 app.use(requestLog(logger));
 // Five wrong credentials from one address lock it out of Admin's unlock and the sign-in to respond together (#206).
 // The end-to-end suite shortens the idle and lock times behind PODIUM_TEST_TIMINGS=1 (#791, DECISIONS 50); a real server never sets it.
@@ -171,7 +172,7 @@ const server = http.createServer(app).listen(PORT, HOST, () => {
   plainHttp.atStart();
 });
 
-// Built-in TLS (#577): with PODIUM_TLS=on, HTTPS on a second port serves the same app. A failure is logged and HTTP stays up.
+// Built-in TLS (#577): HTTPS on a second port serves the reporter routes, unless PODIUM_TLS=off (#684: it is on by default). A failure, OpenSSL missing included, is logged as tls.failed and HTTP stays up.
 void startTls({ settings: () => tlsSettings.get(), env: process.env, app, dataDir: DATA_DIR, bind: HOST, httpPort: PORT, allowedHosts: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }).then(async (l) => {
   // The first time TLS runs, an install that already has reporters keeps them working over HTTP; a fresh one does not (SPEC 6).
   await tlsBoot.adopt(l, async () => tlsSettings.seedAllowReportersOverHttp(await reporters.hasAny()));

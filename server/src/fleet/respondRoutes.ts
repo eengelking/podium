@@ -44,8 +44,6 @@ export interface RespondDeps {
   bridge?: RespondBridge;
   /** Runs ahead of the sign-in, to note a plain-HTTP connection (#306). It never blocks. */
   onSignIn?: RequestHandler;
-  /** Another feature that needs the sign-in is on (orchestrator messaging, #347), or a person has a record only a sign-in shows (#1389), so a browser can sign in for it. */
-  alsoSignIn?: () => boolean | Promise<boolean>;
   /** Mounts more routes on the browser router, behind its no-store, cross-site and body-size checks (#347). */
   extendBrowser?: (browser: Router, h: BrowserHelpers) => void;
 }
@@ -145,12 +143,13 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
 
   /** Authentication on and the Admin's file-diff flag (#319). The reporter's fileDiff option is the mod's to check. */
   const diffEnabled = (): boolean => d.token !== null && fleet.features.featureOn(FILE_DIFF);
-  /** A browser can sign in when any feature that needs the sign-in is on. The respond routes still need `enabled()`. */
-  /** Authentication on and a keep policy for the Activity history (#432): stored entries are read by a signed-in owner or Admin. */
-  const historyEnabled = (): boolean => d.token !== null && fleet.activityHistorySettings.get().policy !== 'default';
   /** Authentication on and the Admin's My usage flag (#726): a person signs in to see their own figures. */
   const myUsageEnabled = (): boolean => d.token !== null && fleet.features.featureOn(MY_USAGE);
-  const signInEnabled = async (): Promise<boolean> => enabled() || diffEnabled() || historyEnabled() || myUsageEnabled() || ((await d.alsoSignIn?.()) ?? false);
+  /**
+   * A person can always sign in to the console while authentication is on (#684, DECISIONS 86): the sign-in is not an optional feature. Every feature that
+   * needs it keeps its own gate (`enabled()`, `diffEnabled()`, `myUsageEnabled()`, the keep policy, messaging, recording), so signing in gives access to none of them.
+   */
+  const signInEnabled = (): boolean => d.token !== null;
 
   const refuse = refuser(logger, 'respond.refused', { session: true });
 
@@ -371,7 +370,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
       return sid ? signIns.get(sid) : undefined;
     };
     d.bridge.administratorOf = async (req) => {
-      const v = (await signInEnabled()) ? await viewerOf(req) : null;
+      const v = signInEnabled() ? await viewerOf(req) : null;
       return v?.admin && !signInOf(req)?.adminHeld ? { personId: v.personId } : null;
     };
     d.bridge.hold = (req) => {
@@ -385,7 +384,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
   }
 
   browser.get('/me', asyncHandler(async (req, res) => {
-    const enabledNow = await signInEnabled();
+    const enabledNow = signInEnabled();
     const v = enabledNow ? await viewerOf(req) : null;
     const me: RespondMe = { enabled: enabledNow, signedIn:!!v, name: v?.name ?? null, id: v?.personId ?? null, admin: v?.admin ?? false, myUsage: myUsageEnabled() };
     res.json(me);
@@ -416,8 +415,8 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
   }));
 
   browser.post('/sign-in', d.onSignIn ?? ((_req, _res, next) => next()), asyncHandler(async (req, res) => {
-    if (!(await signInEnabled())) {
-      refuse(req, res, 403, 'responding is off');
+    if (!signInEnabled()) {
+      refuse(req, res, 403, 'authentication is off');
       return;
     }
     const src = sourceOf(req);

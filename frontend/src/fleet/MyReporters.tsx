@@ -9,10 +9,13 @@ import { Panel, Section } from "./admin/Page";
 import { ago, StateBadge, Version } from "./admin/ReportersTab";
 import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmented, SystemTag, useRightsLayout } from "./components/PeerRights";
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
-import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RightsModel } from "./peers";
+import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RefusedRead, type RightsModel } from "./peers";
 import type { PeersApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { MyPeers } from "./useMyPeers";
+import type { RefusedReporters } from "./useRefusedReporters";
+import { WarnIcon } from "./admin/ReporterMessaging";
+import { IconWarn } from "./components/Icons";
 import type { RespondMe } from "./types";
 import { Blank } from "./components/Blank";
 import { reporterKind } from "./reporterUpdate";
@@ -67,19 +70,29 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 
 /** `notice` is the console's own message, such as a failed Remove in the rail (#446), shown at the top of the page as on the wall. */
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
-export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness> }) {
+/** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
+export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
+  // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
+  const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
+  const refusedRead = person ? (props.refused?.data ?? null) : null;
+  const refusedRows = refusedRead && refusedRead.refused.length > 0 ? refusedRead : null;
   // An Admin's reads of these requests' words (#1389), above everything else, with messaging on or off.
   const reads = useRequestReads()?.records ?? [];
   let body: React.ReactNode;
   if (!props.peersOn || me?.enabled === false) {
-    body = <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>;
+    body = (
+      <>
+        <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>
+        {refusedRows && <RefusedOnly read={refusedRows} />}
+      </>
+    );
   } else if (!me) {
     body = <div className="hint">Loading…</div>;
   } else if (!me.signedIn) {
     body = (
       <Blank title="Sign in to see your reporters">
-        Use Sign in at the top right, with your name and token: the same ones as your podium-reporter's userName and token options.
+        Use Sign in at the top right, with your username and token.
       </Blank>
     );
   } else if (me.name?.toLowerCase() === ADMIN.toLowerCase()) {
@@ -95,9 +108,14 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       <div className="hint">Loading…</div>
     );
   } else if (!peers.data.reporters.length) {
-    body = <Blank title="No reporters yet">A machine shows here once it reports with your name and token. Set both in its podium-reporter options.</Blank>;
+    body = (
+      <>
+        <Blank title="No reporters yet">A machine shows here once it reports with your name and token. Set both in its podium-reporter options.</Blank>
+        {refusedRows && <RefusedOnly read={refusedRows} />}
+      </>
+    );
   } else {
-    body = <Owner data={peers.data} peers={peers} api={props.api} now={props.now + peers.skew} sessions={props.sessions ?? []} />;
+    body = <Owner data={peers.data} peers={peers} api={props.api} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
   }
   return (
     <main className="adminv" aria-label="My reporters">
@@ -110,6 +128,11 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
           )}
           <h1 className="vh">My reporters</h1>
           <RequestReadNotes records={reads} />
+          {person && props.refused?.loadError && (
+            <div className="errbox" role="alert">
+              Could not load the machines Podium refuses: {props.refused.loadError.text}. It tries again by itself every few seconds.
+            </div>
+          )}
           {body}
         </div>
       </div>
@@ -119,7 +142,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: MyPeers; api: PeersApi; now: number; sessions: ReadonlyArray<SessionHarness> }) {
+function Owner({ data, peers, api, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -232,24 +255,7 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
       )}
       <Section id="pm-mine-h" title="Your reporters" help="Every machine that reports with your name and token.">
         <Panel>
-          {/* A scrolling region takes focus so the keyboard can scroll it (accessibility.html). */}
-          <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
-            <table className="ptab">
-              <thead>
-                <tr>
-                  <th>State</th>
-                  <th>Machine</th>
-                  <th>System</th>
-                  <th>Messaging</th>
-                  <th>Reporter version</th>
-                  <th>Last report</th>
-                  <th className="c" id="pm-adm-h">
-                    Admin may respond
-                  </th>
-                  <th className="n">Live orchestrators</th>
-                </tr>
-              </thead>
-              <tbody>
+          <ReportersTable>
                 {data.reporters.map((r) => {
                   return (
                     <tr key={r.key}>
@@ -300,12 +306,13 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+                {refused && <RefusedRows read={refused} />}
+          </ReportersTable>
           <div className="pm-note">
             <p className="hint">Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each.</p>
+            {refused && <p className="hint">{revokedNote(refused)}</p>}
           </div>
+          {refused && <RefusedHelp read={refused} />}
           {tooOld.length + noMessaging.length > 0 && (
             <div className="pm-note">
               {noMessaging.map((r) => (
@@ -322,7 +329,7 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
           )}
           <div className="apager">
             <span className="hint" role="status">
-              Showing 1 to {data.reporters.length} of {data.reporters.length}
+              Showing 1 to {data.reporters.length + (refused?.refused.length ?? 0)} of {data.reporters.length + (refused?.refused.length ?? 0)}
             </span>
           </div>
         </Panel>
@@ -420,6 +427,142 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
         </Panel>
       </section>
     </>
+  );
+}
+
+/** The head and frame of the table of the person's reporters, live and refused. */
+function ReportersTable({ children }: { children: React.ReactNode }) {
+  return (
+    // A scrolling region takes focus so the keyboard can scroll it (accessibility.html).
+    <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
+      <table className="ptab">
+        <thead>
+          <tr>
+            <th>State</th>
+            <th>Machine</th>
+            <th>System</th>
+            <th>Messaging</th>
+            <th>Reporter version</th>
+            <th>Last report</th>
+            <th className="c" id="pm-adm-h">
+              Admin may respond
+            </th>
+            <th className="n">Live orchestrators</th>
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** What the server calls a refused machine: the name it heard from that address, or the address. */
+const refusedName = (r: RefusedRead["refused"][number]) => r.machineName ?? r.source;
+
+/** The reporters the server refuses, as rows beside the live ones (#684, mockup/podium-my-reporters-brain.html, "Revoked"). Their words are text nodes. */
+function RefusedRows({ read }: { read: RefusedRead }) {
+  return (
+    <>
+      {read.refused.map((r) => {
+        const name = refusedName(r);
+        return (
+          <tr key={r.source}>
+            <td>
+              <span className="badge bad">
+                <IconWarn />
+                Revoked
+              </span>
+            </td>
+            <td>
+              <span className={r.machineName === null ? "pm-name strong mono" : "pm-name strong"} title={`${name}, from ${r.source}`}>
+                {name}
+              </span>
+            </td>
+            <td className="muted">Unknown</td>
+            <td>
+              <span className="badge bad">
+                <IconWarn />
+                <Tip className="tt" text="Nothing is sent or received. None of its sessions is listed for others to send to. Your links and rights for it are kept. Connect it again: see how in To connect this machine again, below the table.">
+                  Stopped
+                </Tip>
+              </span>
+            </td>
+            <td className="muted">Unknown</td>
+            <td className="mono muted nowrap" title={`Refused ${num(r.count)} ${r.count === 1 ? "time" : "times"} since ${ago(read.serverTime, r.firstAt)}`}>
+              Refused {ago(read.serverTime, r.lastAt)}
+            </td>
+            <td className="c">
+              <div className="sw">
+                <button type="button" role="switch" aria-checked="false" aria-label={`Admin may respond on ${name}`} disabled />
+                <span>Off</span>
+              </div>
+            </td>
+            <td className="n mono">0</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+/** One sentence for the table's note: which machines are revoked and what that does to the Admin switch. */
+function revokedNote(read: RefusedRead): string {
+  const names = read.refused.map(refusedName);
+  const many = names.length > 1;
+  const list = many ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
+  return `${list} ${many ? "are" : "is"} revoked, so nothing is sent or received on ${many ? "their" : "its"} links.`;
+}
+
+/** What connects a revoked machine again, and how long it stays listed. */
+function RefusedHelp({ read }: { read: RefusedRead }) {
+  const many = read.refused.length > 1;
+  const title = many ? "To connect these machines again" : "To connect this machine again";
+  return (
+    <>
+      <div className="callout" role="group" aria-label={title}>
+        <WarnIcon />
+        <h3>{title}</h3>
+        <ol>
+          <li>
+            <b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span className="mono">opencode plugin update</span>, then <span className="mono">opencode service restart</span>.
+          </li>
+          <li>
+            <b>Install a reporter configuration file.</b> Save the file in <span className="mono">~/.podium/</span> on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.
+          </li>
+          <li>
+            <b>Start a new agent harness session.</b> A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.
+          </li>
+        </ol>
+        <p>If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation.</p>
+      </div>
+      <div className="pm-note">
+        <p className="hint">
+          A machine Podium refuses stays listed until it connects with a certificate, and for {read.retainDays} days after its last refusal.
+        </p>
+      </div>
+    </>
+  );
+}
+
+/** The refused reporters on their own, when the rest of the page has nothing to show: messaging off, or no live reporter yet. */
+function RefusedOnly({ read }: { read: RefusedRead }) {
+  return (
+    <Section id="pm-mine-h" title="Your reporters" help="Every machine that reports with your name and token. A machine Podium refuses stays listed.">
+      <Panel>
+        <ReportersTable>
+          <RefusedRows read={read} />
+        </ReportersTable>
+        <div className="pm-note">
+          <p className="hint">{revokedNote(read)}</p>
+        </div>
+        <RefusedHelp read={read} />
+        <div className="apager">
+          <span className="hint" role="status">
+            Showing 1 to {read.refused.length} of {read.refused.length}
+          </span>
+        </div>
+      </Panel>
+    </Section>
   );
 }
 

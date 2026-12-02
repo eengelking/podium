@@ -71,7 +71,7 @@ describe("History and a kept recording", () => {
     expect(screen.queryByText(/recording kept/)).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Ed" } });
+    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "Ed" } });
     fireEvent.change(within(dialog).getByLabelText("Token"), { target: { value: "tok" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "recording kept until 2026-10-21 03:10" })).toBeInTheDocument();
