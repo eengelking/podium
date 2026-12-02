@@ -9,6 +9,7 @@ Usage: scripts/podium-throwaway-fleet.sh [--sessions N] [--agents N] [--speed X]
 
 Starts a throwaway Podium server (built server/dist, a free port, a temp database) and the simulator against it, prints the wall URL
 on one line, and keeps both running until Ctrl-C or SIGTERM, then stops them and removes the temp files. Needs `npm run build`.
+Its server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports over plain HTTP (--open) and no reporter config is needed (#683).
 
   --sessions N   Simulated sessions (default 10, max 200)
   --agents N     Extra agents per session (default 10)
@@ -55,7 +56,7 @@ curl -sf "$URL/api/health" >/dev/null || { echo "server did not start" >&2; cat 
 
 DURATION=()
 (( FROZEN )) && DURATION=(--duration 15)
-"$ROOT/node_modules/.bin/tsx" "$ROOT/scripts/podium-sim.ts" --url "$URL" --sessions "$SESSIONS" --agents "$AGENTS" --speed "$SPEED" --seed 280 ${DURATION[@]+"${DURATION[@]}"} >/dev/null 2>&1 &
+"$ROOT/node_modules/.bin/tsx" "$ROOT/scripts/podium-sim.ts" --url "$URL" --open --sessions "$SESSIONS" --agents "$AGENTS" --speed "$SPEED" --seed 280 ${DURATION[@]+"${DURATION[@]}"} >/dev/null 2>&1 &
 PIDS+=($!)
 
 echo "$URL/"

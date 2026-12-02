@@ -255,7 +255,7 @@ describe("podium-peers-e2e.sh", () => {
       const r = spawnSync("bash", ["-c", `
         set -e
         sed -n -e '/^init_project() {/,/^}/p' -e '/^start_opencode() {/,/^}/p' "${SCRIPT}" > "$WORK/fn.sh"
-        DRY=0; DIR="$WORK/run"; URL=http://127.0.0.1:1; SEED_FILE="$DIR/seed.out"; TMUX_NAME=t
+        DRY=0; DIR="$WORK/run"; URL=http://127.0.0.1:1; SEED_FILE="$DIR/seed.out"; CONFIG_FILE="$DIR/reporter-config.pem"; TMUX_NAME=t
         OC_DIST="$WORK/dist-oc"; OC_MODEL=lmstudio/m; OC_CONFIG="$OC_CONFIG"
         mkdir -p "$DIR" "$OC_DIST/plugin"; echo x > "$OC_DIST/plugin/index.ts"
         step() { :; }; tm() { :; }
@@ -272,7 +272,10 @@ describe("podium-peers-e2e.sh", () => {
       expect(env).toContain(`export HOME=${path.join(work, "run/home-win")}`);
       expect(env).toContain("export PODIUM_SERVER=http://127.0.0.1:1");
       expect(env).toContain("PODIUM_FILE_DIFF=true");
-      expect(env).toContain("sed -n 's/^token=//p'");
+      // A reporter takes a certificate only (#683): the window is given the person's config, never a token.
+      expect(env).toContain(`export PODIUM_REPORTER_CONFIG=${path.join(work, "run/reporter-config.pem")}`);
+      expect(env).not.toContain("PODIUM_TOKEN");
+      expect(env).not.toContain("token=");
       expect(env).not.toMatch(/PODIUM_TOKEN=[^"]/);
     });
   });

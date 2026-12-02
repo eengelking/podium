@@ -10,7 +10,10 @@ const HELP = `Usage: node scripts/hook-ingest-probe.mjs --url <console url> --se
 
 Runs the settings-hook call (POST /api/fleet/hook) against a throwaway Podium server (TLS is always on), seven ways:
 the reporter config file as generated, its blocks split by role, the same file with the person's certificate first, no
-certificate (with and without the admin secret), and over HTTP with and without the token. Writes the person's config and the split files to --out (mode 0600; it holds a private
+certificate (with and without the admin secret in X-Podium-Token), and over HTTP with and without that header. Probes 1 to 3 use the config the server
+makes for the person this script adds, so they are the ones that must be accepted. Probes 4 to 7 must be REFUSED (#683): a secret or a token is no
+way in on a reporter route, so each line shows the refusal the server gives. There is no ~/.podium/ lookup and no --config, because the probe needs
+the config of a person made on this throwaway server. Writes the person's config and the split files to --out (mode 0600; it holds a private
 key, so use a temporary folder and delete it after).
 
   --url     the throwaway server's console URL, such as http://127.0.0.1:4391
@@ -97,8 +100,8 @@ console.log(`reporter port: ${server}\n`);
 hook('1. the file as generated: --cert F --cacert F', hookUrl, ['--cert', file, '--cacert', file], 'probe-1');
 hook('2. split by role: --cert cert --key key --cacert ca', hookUrl, ['--cert', certFile, '--key', keyFile, '--cacert', caFile], 'probe-2');
 hook('3. the person certificate first: --cert F --cacert F', hookUrl, ['--cert', leafFirst, '--cacert', leafFirst], 'probe-3');
-hook('4. no client certificate', hookUrl, ['--cacert', caFile], 'probe-4');
-hook('5. no client certificate, admin secret in X-Podium-Token', hookUrl, ['--cacert', caFile, '-H', `X-Podium-Token: ${SECRET}`], 'probe-5');
-hook('6. over HTTP, no credential', `${base}/api/fleet/hook`, [], 'probe-6');
-hook('7. over HTTP, token (loopback)', `${base}/api/fleet/hook`, ['-H', `X-Podium-Token: ${SECRET}`], 'probe-7');
+hook('4. (refused) no client certificate', hookUrl, ['--cacert', caFile], 'probe-4');
+hook('5. (refused) no client certificate, admin secret in X-Podium-Token', hookUrl, ['--cacert', caFile, '-H', `X-Podium-Token: ${SECRET}`], 'probe-5');
+hook('6. (refused) over HTTP, no credential', `${base}/api/fleet/hook`, [], 'probe-6');
+hook('7. (refused) over HTTP, token (loopback)', `${base}/api/fleet/hook`, ['-H', `X-Podium-Token: ${SECRET}`], 'probe-7');
 console.log(`\nFiles in ${OUT} hold a private key. Delete the folder when done.`);

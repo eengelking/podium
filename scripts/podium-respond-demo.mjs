@@ -7,6 +7,12 @@
 //
 // Never point it at a server you use: it changes the Admin's settings and adds people.
 
+import { exitOnSetupError, reporterClient } from './reporter-call.mjs';
+
+// A server that does not trust the reporter certificate stops the run with the explanation, from wherever the call was made; any other error is thrown as before.
+process.on('uncaughtException', exitOnSetupError);
+process.on('unhandledRejection', exitOnSetupError);
+
 const HELP = `Usage: node scripts/podium-respond-demo.mjs --url <server> --secret <admin secret> [--seconds N]
 
   --url      the Podium server, for example http://127.0.0.1:4391 (required)
@@ -14,7 +20,12 @@ const HELP = `Usage: node scripts/podium-respond-demo.mjs --url <server> --secre
   --seconds  how long to keep the sessions alive (default 600)
   -h, --help show this help
 
-Prints the people's names and tokens, and the Admin name with the admin secret, so you can sign in to respond.`;
+Prints the people's names and tokens, and the Admin name with the admin secret, so you can sign in to respond.
+
+A reporter takes a certificate only (#683), so each person it makes reports with the reporter config the server hands out for them, over
+mutual TLS on the reporter port that config names. It makes its own people, so it does not read a config from ~/.podium/ and has no
+--config: your server's CA is not this server's, and a person you already have cannot stand in for Alex. The server must have its
+reporter port reachable from here.`;
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) {
@@ -45,11 +56,8 @@ async function admin(method, path, body) {
   return res.json();
 }
 
-async function mod(token, method, path, body) {
-  const res = await fetch(`${URL_}/api/fleet${path}`, { method, headers: { 'X-Podium-Token': token, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-}
+/** A call to a mod route as one of the made people, over mutual TLS with the config the server gave them. */
+const mod = (client, method, path, body) => client.call(method, `/api/fleet${path}`, body);
 
 const ALL = ['question', 'message', 'plan-approve', 'plan-feedback', 'permission', 'command'];
 const now = Date.now();
@@ -104,10 +112,14 @@ const unlocked = await admin('POST', '/unlock', { name: 'Admin', token: SECRET }
 if (!unlocked.ok) throw new Error(`could not unlock Admin: ${JSON.stringify(unlocked)}`);
 await admin('PUT', '/settings', { features: { respond: true, 'activity-feed': true } });
 const tokens = {};
+const clients = {};
 for (const name of ['Ed', 'Alex']) {
   const made = await admin('POST', '/people', { name });
   if (!made.token) throw new Error(`could not make ${name}: ${JSON.stringify(made)}. Use a fresh database.`);
   tokens[name] = made.token;
+  // A reporter has no token path: the person's config, from the same answer, is how their reports go.
+  if (!made.config?.content) throw new Error(`the server made no reporter config for ${name}: ${JSON.stringify(made.configError ?? null)}. Is its TLS up?`);
+  clients[name] = reporterClient(made.config.content);
 }
 console.log('Sign in to respond with:');
 for (const [n, t] of Object.entries(tokens)) console.log(`  ${n}  ${t}`);
@@ -116,10 +128,10 @@ console.log(`  Admin  ${SECRET}`);
 const closed = new Set();
 async function beat() {
   for (const s of SESSIONS) {
-    const r = await mod(tokens[s.who], 'POST', '/report', report(s, closed));
+    const r = await mod(clients[s.who], 'POST', '/report', report(s, closed));
     for (const d of r.body?.deliveries ?? []) {
       console.log(`${s.id}: ${d.kind} from ${d.by}`, d.text ?? d.command ?? '');
-      await mod(tokens[s.who], 'POST', `/sessions/${s.id}/deliveries/${d.id}/result`, { result: 'took', at: Date.now() });
+      await mod(clients[s.who], 'POST', `/sessions/${s.id}/deliveries/${d.id}/result`, { result: 'took', at: Date.now() });
     }
   }
 }
@@ -129,11 +141,11 @@ await beat();
 async function hold(s) {
   const askId = `${ASKS[s.ask ?? s.id].id}_${s.id}`;
   for (;;) {
-    const r = await mod(tokens[s.who], 'GET', `/sessions/${s.id}/asks/${askId}/answer?wait=20`);
+    const r = await mod(clients[s.who], 'GET', `/sessions/${s.id}/asks/${askId}/answer?wait=20`);
     if (r.status === 200) {
       console.log(`${s.id}: answered with ${r.body.delivery.kind} by ${r.body.delivery.by}`, JSON.stringify(r.body.delivery.answers ?? r.body.delivery.text ?? r.body.delivery.mode ?? ''));
       await new Promise((ok) => setTimeout(ok, 1500));
-      await mod(tokens[s.who], 'POST', `/sessions/${s.id}/deliveries/${r.body.delivery.id}/result`, { result: 'took', at: Date.now() });
+      await mod(clients[s.who], 'POST', `/sessions/${s.id}/deliveries/${r.body.delivery.id}/result`, { result: 'took', at: Date.now() });
       closed.add(s.id);
       return;
     }

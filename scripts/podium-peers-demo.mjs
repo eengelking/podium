@@ -8,6 +8,7 @@
 // Never point it at a server you use: it changes the Admin's settings and adds people.
 
 import { randomBytes } from 'node:crypto';
+import { ReporterSetupError, exitOnSetupError, reporterClient } from './reporter-call.mjs';
 
 const HELP = `Usage: node scripts/podium-peers-demo.mjs [--url <server>] [--secret <admin secret>]
 
@@ -22,6 +23,11 @@ Prints one PASS or FAIL line per check and exits 1 if any check fails.
 
 It needs a server started with authentication on (PODIUM_TOKEN set) and a throwaway database: it changes the
 Admin's settings and adds people. Never point it at a server you use.
+
+A reporter takes a certificate only (#683), so each person it makes reports with the reporter config the server hands out for them,
+over mutual TLS on the reporter port that config names. It makes its own people, so it does not read a config from ~/.podium/ and
+has no --config: a person you already have cannot stand in for Alex, and your server's CA is not this server's. The server must have
+its reporter port reachable from here.
 
   --url      the Podium server (default PODIUM_URL, else http://127.0.0.1:4317)
   --secret   the server's admin secret (default PODIUM_TOKEN)
@@ -106,7 +112,8 @@ async function call(method, path, { headers = {}, body, cookies } = {}) {
 
 const adminJar = jar();
 const admin = (method, path, body) => call(method, `/api/admin${path}`, { headers: { 'X-Podium-Admin': '1' }, body, cookies: adminJar });
-const mod = (token, method, path, body) => call(method, `/api/fleet${path}`, { headers: { 'X-Podium-Token': token }, body });
+/** A call to a mod route as one of the made people, over mutual TLS with the config the server gave them. */
+const mod = (who, method, path, body) => who.client.call(method, `/api/fleet${path}`, body);
 function browser(cookies) {
   return (method, path, body) => call(method, `/api/fleet/respond${path}`, { headers: method === 'GET' ? {} : { 'X-Podium-Respond': '1' }, body, cookies });
 }
@@ -159,10 +166,10 @@ function report(s, status, waitReason) {
     events: [],
   };
 }
-const running = (s) => mod(s.reporter.who.token, 'POST', '/report', report(s, 'running', null));
-const idle = (s) => mod(s.reporter.who.token, 'POST', '/report', report(s, 'waiting', 'input'));
-const send = (from, to, text) => mod(from.reporter.who.token, 'POST', `/sessions/${from.id}/peers/messages`, { to: `${to.name}@${to.reporter.machine.name}`, text });
-const result = (s, deliveryId, r) => mod(s.reporter.who.token, 'POST', `/sessions/${seg(s.id)}/peers/deliveries/${seg(deliveryId)}/result`, { result: r, at: Date.now() });
+const running = (s) => mod(s.reporter.who, 'POST', '/report', report(s, 'running', null));
+const idle = (s) => mod(s.reporter.who, 'POST', '/report', report(s, 'waiting', 'input'));
+const send = (from, to, text) => mod(from.reporter.who, 'POST', `/sessions/${from.id}/peers/messages`, { to: `${to.name}@${to.reporter.machine.name}`, text });
+const result = (s, deliveryId, r) => mod(s.reporter.who, 'POST', `/sessions/${seg(s.id)}/peers/deliveries/${seg(deliveryId)}/result`, { result: r, at: Date.now() });
 const deliveriesOf = (r) => (Array.isArray(r.body?.peerDeliveries) ? r.body.peerDeliveries : []);
 const messageIn = (r, text) => deliveriesOf(r).find((d) => d.kind === 'message' && typeof d.text === 'string' && d.text.includes(text));
 const setFlag = (on) => admin('PUT', '/settings', { features: { 'peer-messaging': on } });
@@ -177,6 +184,9 @@ async function setup() {
     const made = await admin('POST', '/people', { name: p.name });
     if (!made.body?.token) throw new Stop(`could not make ${p.name} (${show(made)}); is authentication on?`);
     p.token = made.body.token;
+    // A reporter has no token path: the person's config, from the same answer, is how their reports go.
+    if (!made.body.config?.content) throw new Stop(`the server made no reporter config for ${p.name} (${show(made)}); is its TLS up?`);
+    p.client = reporterClient(made.body.config.content);
   }
   for (const [s, r] of [[dev, running], [tester, idle], [review, idle]]) {
     const res = await r(s);
@@ -283,6 +293,7 @@ try {
   await twoOwners();
   await flagOff();
 } catch (e) {
+  if (e instanceof ReporterSetupError) exitOnSetupError(e);
   console.error(oneLine(`podium-peers-demo: ${e instanceof Stop ? e.message : (e?.message ?? String(e))}`));
   process.exit(1);
 }

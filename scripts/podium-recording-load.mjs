@@ -18,6 +18,7 @@ import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writ
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { reporterClient } from './reporter-call.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FLAG = '--experimental-transform-types';
@@ -28,6 +29,9 @@ Claude Code reporter only: it drives the server with plugin/claudecode/hooks/rec
 Measures the write load of session recording against a throwaway Podium server that the script starts, and stops, itself. It never
 touches a server, port or data folder you use. Build the server first (npm run build -w server). Needs macOS for the disk numbers
 (python3 and ioreg); on another system the disk columns read n/a.
+The server has sign-in on, because it makes a person (Loadtest) and signs them in. A reporter takes a certificate only (#683), so the sessions
+report with the reporter config the server hands out for that person, over mutual TLS on its reporter port; no config from ~/.podium/ is
+read and there is no --config, since the config must come from this throwaway server's own CA.
 
 Common options
   --phase <p>        load (default), caps or purge
@@ -222,6 +226,7 @@ class Server {
     throw new Error(`the server did not start; see ${this.logFile}`);
   }
   async stop() {
+    this.reporter?.close();
     if (this.child && this.child.exitCode === null) {
       this.child.kill('SIGTERM');
       await Promise.race([this.exited, sleep(5000)]);
@@ -240,6 +245,10 @@ class Server {
     const set = res.headers.getSetCookie?.() ?? [];
     const text = await res.text();
     return { status: res.status, set, body: text ? JSON.parse(text) : null };
+  }
+  /** A call to a reporter route as the made person: over mutual TLS with the config the server gave them (#683); a reporter has no token path. */
+  mod(method, p, body) {
+    return this.reporter.call(method, p, body);
   }
   async admin(method, p, body, retried = false) {
     const r = await this.call(method, `/api/admin${p}`, { 'X-Podium-Admin': '1', cookie: this.adminCookie }, body);
@@ -270,6 +279,8 @@ class Server {
     const made = must(await this.admin('POST', '/people', { name: 'Loadtest' }), 'person');
     this.person = made.body.person.name;
     this.personToken = made.body.token;
+    if (!made.body.config?.content) throw new Error(`the server made no reporter config for the person (is its TLS up?): ${JSON.stringify(made.body.configError ?? null)}`);
+    this.reporter = reporterClient(made.body.config.content, { keepAlive: true });
     if (recordingOn) must(await this.browser('POST', '/sign-in', { name: this.person, token: this.personToken }), 'sign in');
   }
   setLimits(p) {
@@ -366,7 +377,7 @@ class LoadSession {
     this.nextReportAt = Date.now() + rnd() * opts.reportEveryMs;
   }
   report() {
-    return this.srv.call('POST', '/api/fleet/report', { 'X-Podium-Token': this.srv.personToken }, reportOf(this, this.userName, this.recordingOn)).then(
+    return this.srv.mod('POST', '/api/fleet/report', reportOf(this, this.userName, this.recordingOn)).then(
       (r) => {
         if (r.status >= 300) this.stats.errors++;
         return r;
@@ -424,11 +435,11 @@ class LoadSession {
     this.stats.requests++;
     this.stats.bytes += body.length;
     this.stats.batchMax = Math.max(this.stats.batchMax, body.length);
-    fetch(`${this.srv.url}/api/fleet/sessions/${this.id}/recording`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Podium-Token': this.srv.personToken }, body }).then(
+    this.srv.mod('POST', `/api/fleet/sessions/${this.id}/recording`, next.batch).then(
       async (res) => {
         this.stats.latencies.push(performance.now() - t0);
         this.stats.statuses[res.status] = (this.stats.statuses[res.status] ?? 0) + 1;
-        const j = await res.json().catch(() => null);
+        const j = res.body;
         if (res.status === 200) {
           this.stats.entries += next.count;
           this.rec.done(next.count, Date.now());
@@ -606,7 +617,7 @@ async function fill(srv, s, maxBytes, chars = 99_000, perBatch = 4) {
   while (sent < maxBytes) {
     const batch = fillBatch(MAIN, seq, perBatch, chars);
     seq += perBatch;
-    const r = await srv.call('POST', `/api/fleet/sessions/${s.id}/recording`, { 'X-Podium-Token': srv.personToken }, batch);
+    const r = await srv.mod('POST', `/api/fleet/sessions/${s.id}/recording`, batch);
     posted++;
     last = r;
     if (r.status !== 200) break;
@@ -638,7 +649,7 @@ async function caps() {
     const fa = await fill(srv, a, (limits.sessionMb + 20) * MB);
     srv.checkpoint();
     const rowA = await recordingOf(srv, a.id);
-    const after = await srv.call('POST', `/api/fleet/sessions/${a.id}/recording`, { 'X-Podium-Token': srv.personToken }, fillBatch(MAIN, 9_000_000, 1, 1000));
+    const after = await srv.mod('POST', `/api/fleet/sessions/${a.id}/recording`, fillBatch(MAIN, 9_000_000, 1, 1000));
     const restart = await srv.browser('PUT', `/sessions/${a.id}/recording`, { loops: [MAIN] });
     out.session = {
       capMB: limits.sessionMb, postedBatches: fa.posted, sentMB: Number(fa.sentMB.toFixed(1)), seconds: Number(fa.seconds.toFixed(1)), mbPerSec: Number((fa.sentMB / fa.seconds).toFixed(1)),
@@ -659,7 +670,7 @@ async function caps() {
       for (let i = 0; i < running.length; i++) {
         const s = running[i];
         if (s.done) continue;
-        const r = await srv.call('POST', `/api/fleet/sessions/${s.id}/recording`, { 'X-Podium-Token': srv.personToken }, fillBatch(MAIN, seqs[i], 4, 99_000));
+        const r = await srv.mod('POST', `/api/fleet/sessions/${s.id}/recording`, fillBatch(MAIN, seqs[i], 4, 99_000));
         seqs[i] += 4;
         results[i] = r;
         if (r.status !== 200 || r.body.recording.state !== 'recording') {
@@ -680,7 +691,7 @@ async function caps() {
     const freshS = await newRecorded(srv, 999).catch((e) => e.message);
     let fresh = freshS;
     if (typeof freshS !== 'string') {
-      const r = await srv.call('POST', `/api/fleet/sessions/${freshS.id}/recording`, { 'X-Podium-Token': srv.personToken }, fillBatch(MAIN, 1, 1, 99_000));
+      const r = await srv.mod('POST', `/api/fleet/sessions/${freshS.id}/recording`, fillBatch(MAIN, 1, 1, 99_000));
       fresh = { start: 'started', firstBatch: { status: r.status, state: r.body?.recording?.state, limit: r.body?.recording?.limit } };
     }
     const limitedId = running.find((s) => mine.find((r) => r.sessionId === s.id && r.limit === "budget"))?.id ?? running[1].id;
@@ -730,7 +741,7 @@ async function purge() {
         let live = 0;
         for (let i = 0; i < list.length; i++) {
           if (list[i].done) continue;
-          const r = await srv.call('POST', `/api/fleet/sessions/${list[i].id}/recording`, { 'X-Podium-Token': srv.personToken }, fillBatch(MAIN, seqs[i], 4, 99_000));
+          const r = await srv.mod('POST', `/api/fleet/sessions/${list[i].id}/recording`, fillBatch(MAIN, seqs[i], 4, 99_000));
           seqs[i] += 4;
           if (r.status !== 200 || r.body.recording.state !== 'recording') list[i].done = true;
           else live++;

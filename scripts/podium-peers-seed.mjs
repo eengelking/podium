@@ -6,13 +6,13 @@
 // sessions stay live, until stopped. With --talk the orchestrators also exchange messages first, delivered and taken as
 // a mod would, so Traffic (#417) has conversations of several messages to draw.
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { reporterClient } from './reporter-call.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const HELP = `Usage: node scripts/podium-peers-seed.mjs --url <server> --secret <admin secret> [--name Ed] [--long] [--talk] [--keep]
-       [--activity-output] [--background-output] [--session-recording] [--file-diff]
+       [--activity-output] [--background-output] [--session-recording] [--file-diff] [--config-out <file>]
 
 Seeds one person's reporters with orchestrator messaging on, for looking at My reporters and Traffic in a browser.
 Never point it at a server you use: it changes the Admin's settings and adds a person.
@@ -30,7 +30,13 @@ Never point it at a server you use: it changes the Admin's settings and adds a p
                        The reporter option for each (activityOutput, backgroundOutput, sessionRecording, fileDiff) is the session's own choice: the
                        Claude Code reporter reads it from its plugin options, the OpenCode reporter from PODIUM_ACTIVITY_OUTPUT,
                        PODIUM_BACKGROUND_OUTPUT, PODIUM_SESSION_RECORDING and PODIUM_FILE_DIFF. scripts/podium-peers-e2e.sh sets both from the same flags.
-  -h        show this help`;
+  --config-out FILE  write the person's reporter config (the one the server made for them, with its own CA) to FILE, mode 0600, and print config=FILE,
+                     so a real session can report as them: set PODIUM_REPORTER_CONFIG to it. scripts/podium-peers-e2e.sh does
+  -h        show this help
+
+A reporter takes a certificate only (#683), so the seed reports with the config the server hands out for the person it makes, over mutual TLS on
+the reporter port that config names. It makes its own person, so it reads no config from ~/.podium/ and has no --config: a person you already have
+has another server's CA.`;
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) {
@@ -192,6 +198,11 @@ async function talk() {
 const line = (v) => String(v).replaceAll(/[\r\n]+/g, ' ');
 console.log(`name=${line(storedName)}`);
 console.log(`token=${line(person.token)}`);
+const configOut = arg('--config-out', '');
+if (configOut) {
+  writeFileSync(configOut, made.body.config.content, { mode: 0o600 });
+  console.log(`config=${line(configOut)}`);
+}
 if (args.includes('--keep')) {
   console.log('reporting every 8 seconds; stop with Ctrl-C');
   setInterval(() => void reportAll().catch(() => undefined), 8000);
