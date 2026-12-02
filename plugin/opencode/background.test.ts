@@ -200,7 +200,7 @@ describe('Reporter: the shells follow the server, the person and the file', () =
       posts.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: JSON.stringify(reply) };
     };
-    const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', ...env }), idleMs: 600_000 });
+    const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', ...env }), idleMs: 600_000 });
     return { r, posts };
   }
   const run = (r: Reporter, ...events: BusEvent[]) => {

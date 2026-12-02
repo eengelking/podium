@@ -998,7 +998,7 @@ describe('podium-reporter end to end', () => {
     expect(w.posts[0]!.userName).toBe('Dana')
   })
 
-  test('PODIUM_USER names this terminal ahead of the shared options (#226), and no token header is sent (#683)', { options: { userName: 'Admin', token: 'admin-secret' } }, async ($, on) => {
+  test('PODIUM_USER names this terminal ahead of the shared options (#226), and no token header is sent (#683)', { options: { userName: 'Admin' } }, async ($, on) => {
     const w = world(on, undefined, { [tlsConfigPath('Ed')]: tlsConfigText('Ed') })
     Object.assign(w.env, { PODIUM_USER: 'Ed', PODIUM_TOKEN: 'ed-token' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
@@ -1007,12 +1007,20 @@ describe('podium-reporter end to end', () => {
     expect(w.headers[0]!['X-Podium-Token']).toBeUndefined()
   })
 
-  test('without PODIUM_USER the shared options apply, so a single terminal works as before (#226), and no token header is sent (#683)', { options: { userName: 'Dana', token: 'dana-token' } }, async ($, on) => {
+  test('without PODIUM_USER the shared options apply, so a single terminal works as before (#226), and no token header is sent (#683)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.userName).toBe('Dana')
     expect(w.headers[0]!['X-Podium-Token']).toBeUndefined()
+  })
+
+  test('a PODIUM_TOKEN alone in the terminal is not an identity: the shared userName option applies (#683)', { options: { userName: 'Dana' } }, async ($, on) => {
+    const w = world(on)
+    Object.assign(w.env, { PODIUM_TOKEN: 'old-token' })
+    await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
+    await w.clock.advance(1000)
+    expect(w.posts[0]!.userName).toBe('Dana')
   })
 
   test('when the userName option is empty the report names the person the config file was issued to (#683)', async ($, on) => {
@@ -1875,7 +1883,7 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(info.text).toContain('node 18.19.0 is older than the 20.17 the helper needs. Install a newer Node.js or set PODIUM_NODE to one.')
   })
 
-  test('a config file for another name than the session’s is refused, and the status line says so', { options: { userName: 'Ed', token: 't' } }, async ($, on) => {
+  test('a config file for another name than the session’s is refused, and the status line says so', { options: { userName: 'Ed' } }, async ($, on) => {
     const { w, spawned } = helperWorld(on, { files: { [CONFIG_PATH]: configText('Dana') }, node: '/usr/local/bin/node' })
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
@@ -1884,7 +1892,7 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(w.statuses.at(-1)).toContain('wrong config for this name')
   })
 
-  test('a name from the userName option that the file is not for is named as the cause, with what to change (#647)', { options: { userName: 'Ed', token: 't' } }, async ($, on) => {
+  test('a name from the userName option that the file is not for is named as the cause, with what to change (#647)', { options: { userName: 'Ed' } }, async ($, on) => {
     helperWorld(on, { files: { [CONFIG_PATH]: configText('Dana') }, node: '/usr/local/bin/node' })
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     const info = await $.command.run(podium(''))
@@ -1933,7 +1941,7 @@ describe('podium-reporter over the TLS helper (#584)', () => {
       expect(info.text).toContain('Home folder: /Users/dana (from USERPROFILE)')
     })
 
-    test('with no home folder at all, /podium says so and the reporter keeps working over the token', async ($, on) => {
+    test('with no home folder at all, /podium says so', async ($, on) => {
       const { w, spawned } = helperWorld(on, { files: {}, node: null, env: { HOME: '' } })
       await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
       await w.clock.advance(1000)

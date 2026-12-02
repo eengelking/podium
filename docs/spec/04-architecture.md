@@ -181,7 +181,7 @@ The mod runs inside each Claude Code process and posts to `serverUrl`. It is ins
 - This repo carries no marketplace file.
 - The mod's version is set in `plugin.json` and in `VERSION` in `hooks/register.ts`, kept equal by
   `scripts/versions.test.ts`.
-- The `token` option is `sensitive`, so it is set with `/plugin configure`, not the `/config` menu.
+- The mod has no `token` option (#683): a reporter connects with a certificate, and the options are set with `/plugin configure`.
 - To work on the mod, run `npm run plugin:build` and then `claude --plugin-dir dist-dev/claudecode`.
 
 ---

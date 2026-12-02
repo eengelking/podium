@@ -1,6 +1,6 @@
 // The reporter's settings (#855, #856). Pure: the environment and the settings file's text are passed in, so a test can set them.
 //
-// Where a setting may come from is the rule in `core/settings.ts`: the server, the token, the user name and every consent option
+// Where a setting may come from is the rule in `core/settings.ts`: the server, the user name and every consent option
 // are read only from `PODIUM_*` and `~/.podium/config.env`. The plugin's own options come from `opencode.json`, which a cloned
 // repo can ship, so they never reach those. Only `idleSeconds`, `flushIntervalMs`, `heartbeatMs` and `sessionName`, which no attacker gains from, are still taken from them.
 import type { RespondLevel } from '../core/protocol.ts';
@@ -33,7 +33,6 @@ export function optionsOf(projectOptions: Readonly<Record<string, any>> | null |
   const idle = Number(projectOptions?.idleSeconds ?? (t.idleSeconds || undefined));
   return {
     serverUrl: t.serverUrl,
-    token: t.token,
     userName: t.userName,
     machine: null,
     // Never below 5 s: a shorter wait would report `done` between two steps of one turn.

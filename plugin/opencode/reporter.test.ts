@@ -344,23 +344,29 @@ describe('state: failures and plan', () => {
 describe('options', () => {
   it('takes no options at all', () => {
     expect(optionsOf(undefined, null, {}).serverUrl).toBe('http://127.0.0.1:4317');
-    expect(optionsOf(null, null, {}).token).toBe('');
   });
 
   it('reads the environment, then ~/.podium/config.env, then the defaults', () => {
-    expect(optionsOf({}, null, {})).toMatchObject({ serverUrl: 'http://127.0.0.1:4317', token: '', userName: null, idleMs: DEFAULTS.idleMs, version: VERSION });
-    expect(optionsOf({}, null, { PODIUM_SERVER: 'http://b', PODIUM_TOKEN: 'x', PODIUM_USER: 'Ed', PODIUM_IDLE_SECONDS: '90' })).toMatchObject({ serverUrl: 'http://b', token: 'x', userName: 'Ed', idleMs: 90_000, engineVersion: null });
-    expect(optionsOf({}, '2.2.5', {}, 'PODIUM_TOKEN=f\nPODIUM_USER=Dana\n')).toMatchObject({ token: 'f', userName: 'Dana', engineVersion: '2.2.5' });
+    expect(optionsOf({}, null, {})).toMatchObject({ serverUrl: 'http://127.0.0.1:4317', userName: null, idleMs: DEFAULTS.idleMs, version: VERSION });
+    expect(optionsOf({}, null, { PODIUM_SERVER: 'http://b', PODIUM_USER: 'Ed', PODIUM_IDLE_SECONDS: '90' })).toMatchObject({ serverUrl: 'http://b', userName: 'Ed', idleMs: 90_000, engineVersion: null });
+    expect(optionsOf({}, '2.2.5', {}, 'PODIUM_USER=Dana\n')).toMatchObject({ userName: 'Dana', engineVersion: '2.2.5' });
+  });
+
+  // #683: a token is not a way to connect, so an old PODIUM_TOKEN, in the environment or the file, is read by nothing.
+  it('ignores an old PODIUM_TOKEN: the options hold no token, and the rest is read as before', () => {
+    const o = optionsOf({ token: 'old' }, null, { PODIUM_TOKEN: 'x', PODIUM_USER: 'Ed' }, 'PODIUM_TOKEN=f\nPODIUM_SERVER=http://b\n');
+    expect(o).not.toHaveProperty('token');
+    expect(o).toMatchObject({ serverUrl: 'http://b', userName: 'Ed' });
     expect(optionsOf({ idleSeconds: 30 }, null, {}).idleMs).toBe(30_000);
     expect(optionsOf({}, null, {}, 'PODIUM_IDLE_SECONDS=120').idleMs).toBe(120_000);
     expect(optionsOf({ idleSeconds: 1 }, null, {}).idleMs).toBe(DEFAULTS.idleMs);
   });
 
   // #856: a committed opencode.json is the repo author's, not the person's.
-  it('ignores a project config that tries to redirect the token or switch on answering or recording', () => {
+  it('ignores a project config that tries to redirect the reporter or switch on answering or recording', () => {
     const hostile = { serverUrl: 'http://evil.test', token: 'stolen', userName: 'Boss', respond: 'answer', peers: true, sessionRecording: true, fullPrompts: true, activityFeed: true, activityOutput: true, fileDiff: true, consent: { respond: true } };
-    const o = optionsOf(hostile, null, { PODIUM_TOKEN: 'mine' }, 'PODIUM_SERVER=http://home.test');
-    expect(o).toMatchObject({ serverUrl: 'http://home.test', token: 'mine', userName: null });
+    const o = optionsOf(hostile, null, {}, 'PODIUM_SERVER=http://home.test');
+    expect(o).toMatchObject({ serverUrl: 'http://home.test', userName: null });
     expect(Object.values(o.consent).every((v) => v === false)).toBe(true);
   });
 
@@ -376,7 +382,7 @@ const noGit: Runner = async () => ({ exitCode: 1, stdout: '' });
 const okReply = { status: 200, ok: true, text: '{}' };
 
 function reporter(fetch: FetchLike, run: Runner = noGit, t = { now: 10_000 }) {
-  const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+  const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
   return { r, t };
 }
 
@@ -419,7 +425,7 @@ describe('Reporter', () => {
     const bodies: Report[] = [];
     const t = { now: 10_000 };
     let attached = true;
-    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => attached }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => attached }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
     await r.tick();
     t.now += 180_000;
@@ -434,7 +440,7 @@ describe('Reporter', () => {
   it('reports a quiet root done when the last TUI part detaches, long before the idle wait, and keeps a running one (#1029)', async () => {
     const bodies: Report[] = [];
     const t = { now: 10_000 };
-    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => true }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => true }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
     r.handle(ev('session.created', { sessionID: 'ses_busy' }, 10_000));
     r.handle(ev('session.execution.started', { sessionID: 'ses_busy' }, 10_001));
@@ -939,7 +945,7 @@ describe('Reporter: changed files and the file diff on request', () => {
       else posts.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: init.method === 'PUT' ? '{}' : JSON.stringify(typeof reply === 'function' ? reply() : reply) };
     };
-    const env = { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', ...extra };
+    const env = { PODIUM_SERVER: 'http://podium.test', ...extra };
     const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, env), idleMs });
     return { r, t, posts, puts };
   }
@@ -1257,7 +1263,7 @@ describe('Reporter: background work and attached (#987)', () => {
     // false would make the server hide the card after a minute: an OpenCode run with no TUI part (serve, the desktop app, `opencode run`) is still a live session.
     for (const [attached, want] of [[() => true, true], [() => false, null], [undefined, null]] as const) {
       const bodies: Report[] = [];
-      const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, ...(attached ? { attached } : {}) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+      const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, ...(attached ? { attached } : {}) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
       start(r);
       expect((await lastOf(bodies, r)).attached).toBe(want);
     }
@@ -1296,7 +1302,7 @@ describe('Reporter: a dev build says so (#987)', () => {
   it('puts the build in the report the reporter sends, and leaves the field out for a release', async () => {
     for (const [build, want] of [['a1b2c3d4-dirty', 'a1b2c3d4-dirty'], [null, undefined]] as const) {
       const bodies: Report[] = [];
-      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), build, idleMs: 60_000 });
+      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), build, idleMs: 60_000 });
       r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
       await r.tick();
       expect(bodies.at(-1)!.reporter.build).toBe(want);
@@ -1308,7 +1314,7 @@ describe('Reporter: a nightly says which day (#1394)', () => {
   it('sends the day next to the build, and only with a build', async () => {
     for (const [build, nightly, want] of [['a1b2c3d4', '20261201', '20261201'], ['a1b2c3d4', null, undefined], [null, '20261201', undefined]] as const) {
       const bodies: Report[] = [];
-      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), build, nightly, idleMs: 60_000 });
+      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), build, nightly, idleMs: 60_000 });
       r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
       await r.tick();
       expect(bodies.at(-1)!.reporter.nightly).toBe(want);
@@ -1332,7 +1338,7 @@ describe('Reporter: /podium name (#987)', () => {
   });
   it('keeps the title OpenCode gives a root, and not a child\'s, so a resume can show it (#1352)', () => {
     const saved: [string, string][] = [];
-    const r = new Reporter({ fetch: collect([]), now: () => 10_000, runIn: () => noGit, log: () => undefined, saveTitle: (id, title) => void saved.push([id, title]) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: collect([]), now: () => 10_000, runIn: () => noGit, log: () => undefined, saveTitle: (id, title) => void saved.push([id, title]) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     start(r);
     r.handle(ev('session.created', { sessionID: KID, parentID: ROOT, title: 'child' }, 10_001));
     r.handle(ev('session.renamed', { sessionID: ROOT, title: 'Renamed' }, 10_002));
@@ -1340,7 +1346,7 @@ describe('Reporter: /podium name (#987)', () => {
   });
   it('a resumed root, which OpenCode sends no title for, reports the title it had; a title sent since and a typed name win (#1352)', async () => {
     const bodies: Report[] = [];
-    const make = (loadTitle: () => Promise<string | null>) => new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadTitle }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const make = (loadTitle: () => Promise<string | null>) => new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadTitle }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     const settle = async (r: Reporter) => { await new Promise((res) => setTimeout(res, 0)); await r.tick(); };
     // No title event: the session starts at its first step, as a resumed one does.
     const resumed = make(async () => 'Greeting');
@@ -1364,7 +1370,7 @@ describe('Reporter: /podium name (#987)', () => {
   it('asks once for a name kept before a reload, and a name typed since wins over it', async () => {
     const asked: string[] = [];
     const bodies: Report[] = [];
-    const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async (id) => (asked.push(id), 'Kept name') }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async (id) => (asked.push(id), 'Kept name') }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     start(r);
     start(r);
     await r.tick();
@@ -1372,13 +1378,13 @@ describe('Reporter: /podium name (#987)', () => {
     await r.tick();
     expect(asked).toEqual([ROOT]);
     expect(bodies.at(-1)!.session.name).toBe('Kept name');
-    const typed = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => 'Old' }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const typed = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => 'Old' }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     start(typed);
     typed.rename(ROOT, 'New');
     await new Promise((res) => setTimeout(res, 0));
     await typed.tick();
     expect(bodies.at(-1)!.session.name).toBe('New');
-    const none = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => { throw new Error('no storage'); } }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const none = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => { throw new Error('no storage'); } }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 60_000 });
     start(none);
     await new Promise((res) => setTimeout(res, 0));
     await none.tick();
@@ -1398,7 +1404,7 @@ describe('Reporter: a large session that only counted is held (#752)', () => {
   it('holds counters-only reports until the hold, sends a status change at once, and never holds the last report', async () => {
     const bodies: Report[] = [];
     const t = { now: 10_000 };
-    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 600_000 });
+    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 600_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
     for (let i = 0; i < 60; i++) r.handle(ev('session.created', { sessionID: `ses_kid${i}`, parentID: ROOT, title: `child ${i} ${'x'.repeat(600)}`, agent: 'general' }, 10_000));
     await r.tick();

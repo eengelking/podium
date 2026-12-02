@@ -17,7 +17,7 @@ export const EVENTS_PER_REPORT = 100;
  * `plainFetch`) to a server that accepts the connection and goes quiet.
  */
 export const REPORT_TIMEOUT_MS = 60_000;
-/** How long to wait after the server refuses the token or name: it will not change until the settings do. */
+/** How long to wait after the server refuses the certificate or name: it will not change until the settings do. */
 const REFUSED_RETRY_MS = 60_000;
 /** More watched loops than a report can carry agents is not a list the mod takes whole. */
 const MAX_WATCHED = 201;

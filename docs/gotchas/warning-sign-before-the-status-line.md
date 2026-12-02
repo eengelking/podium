@@ -23,5 +23,5 @@ clears it, and the mod passes only `podium v0.11.1 ● 1 live`. We have not chec
 <!-- nav:start -->
 ---
 
-Previous: [The token option has no row in the /config menu](token-option-missing-from-config-menu.md) · Up: [Gotchas](README.md) · Next: [The effort shown is the old one after I run /effort](effort-shows-the-old-level-after-effort.md)
+Previous: [The status line says "update mod", "update available" or "upgrade server"](status-line-update-mod-or-upgrade-server.md) · Up: [Gotchas](README.md) · Next: [The effort shown is the old one after I run /effort](effort-shows-the-old-level-after-effort.md)
 <!-- nav:end -->

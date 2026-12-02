@@ -82,7 +82,7 @@ const noConnection: FetchLike = () => Promise.reject(new Error(NO_CONFIG_PROBLEM
 /** One reporter for a location: its options, the secure connection when a reporter config file is found, and the flush timer. */
 async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   const settings = readSettingsFile();
-  // The token is in that file: say once per location when anyone but the owner can read it. The message holds no secret.
+  // The file holds the person's consent choices and the reporter config's path: say once per location when anyone but the owner can read it. The message holds no secret.
   if (settings.open) console.warn('podium-reporter: ~/.podium/config.env can be read by other users; run chmod 600 on it.');
   const trusted = optionsOf(ctx.options, null, process.env, settings.text);
   // A reporter config file (#948) is found from the environment and ~/.podium only, never from the project's options.

@@ -50,7 +50,7 @@ function rig(env: Record<string, string> = { PODIUM_PEERS: 'true' }, over: { pro
   const t = { now: 10_000 };
   const r = new Reporter(
     { fetch, now: () => t.now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: over.log ?? (() => undefined), notify: (l, o) => void (toasts.push(l), toastMs.push(o?.durationMs), toastOpts.push(o)), ...(over.attached ? { attached: over.attached } : {}), ...(prompt ? { prompt } : {}), ...(over.peerCallMs ? { peerCallMs: over.peerCallMs } : {}) },
-    { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', PODIUM_USER: 'Ed', ...env }), machine: { name: 'mac', id: 'm1' }, idleMs: 600_000 },
+    { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_USER: 'Ed', ...env }), machine: { name: 'mac', id: 'm1' }, idleMs: 600_000 },
   );
   // A launch before any session (#1112): only the placeholder exists.
   if (over.launch) r.announce('/work/project');

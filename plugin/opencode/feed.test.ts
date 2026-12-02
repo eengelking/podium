@@ -171,7 +171,7 @@ describe('Reporter: the feed follows the server and the person', () => {
       posts.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: JSON.stringify(reply) };
     };
-    const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', ...env }), idleMs: 600_000 });
+    const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', ...env }), idleMs: 600_000 });
     return { r, posts };
   }
   const run = (r: Reporter, ...events: BusEvent[]) => {
@@ -242,7 +242,7 @@ describe('full prompts', () => {
       return { status: 200, ok: true, text: '{}' };
     };
     let at = 10_000;
-    const r = new Reporter({ fetch, now: () => at, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', PODIUM_FULL_PROMPTS: 'true' }), idleMs: 600_000 });
+    const r = new Reporter({ fetch, now: () => at, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_FULL_PROMPTS: 'true' }), idleMs: 600_000 });
     for (const e of lines) r.handle(e);
     await r.tick();
     expect(posts[0]!.agents[0]).toMatchObject({ promptText: 'Find the bug\nin parser.ts [redacted]', answerText: 'Found it.\nIt is on line 4. [redacted]' });
@@ -263,7 +263,7 @@ describe('full prompts', () => {
       bodies.push(init.body!);
       return { status: 200, ok: true, text: '{}' };
     };
-    const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 600_000 });
+    const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' }), idleMs: 600_000 });
     for (const e of lines) r.handle(e);
     await r.tick();
     expect(bodies[0]).not.toContain('promptText');
@@ -288,7 +288,7 @@ describe('session recording', () => {
       reports.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: JSON.stringify({ recording: grant }) };
     };
-    const r = new Reporter({ fetch, now: () => at, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, notify: (line) => notices.push(line) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', ...env }), idleMs: 600_000 });
+    const r = new Reporter({ fetch, now: () => at, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, notify: (line) => notices.push(line) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', ...env }), idleMs: 600_000 });
     return { r, reports, batches, notices, advance: (ms: number) => (at += ms) };
   }
 
@@ -381,7 +381,7 @@ describe('session recording', () => {
       return { status: 200, ok: true, text: JSON.stringify({ recording: url.endsWith('/recording') ? stopped : grant }) };
     };
     let at = 10_000;
-    const r = new Reporter({ fetch, now: () => at, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, notify: (l) => notices.push(l) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', PODIUM_SESSION_RECORDING: 'true' }), idleMs: 600_000 });
+    const r = new Reporter({ fetch, now: () => at, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, notify: (l) => notices.push(l) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_SESSION_RECORDING: 'true' }), idleMs: 600_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 1000));
     await r.tick();
     r.handle(prompt(ROOT, 'hello', 2000));

@@ -2,14 +2,17 @@ import { describe, test, expect } from 'claude-code/testing'
 import { parseSettingsFile, settingsPath, tooOpen, trustedSettings } from './settings.ts'
 
 describe('trusted settings (#856)', () => {
-  test('defaults: local server, no token, no name, every consent off', () => {
+  test('defaults: local server, no name, every consent off', () => {
     const s = trustedSettings({}, null)
-    expect(s).toMatchObject({ serverUrl: 'http://127.0.0.1:4317', token: '', userName: null })
+    expect(s).toMatchObject({ serverUrl: 'http://127.0.0.1:4317', userName: null })
     expect(Object.values(s.consent).every((v) => v === false)).toBe(true)
   })
   test('the environment wins over the file', () => {
-    const s = trustedSettings({ PODIUM_TOKEN: 'env', PODIUM_SERVER: 'http://e' }, 'PODIUM_TOKEN=file\nPODIUM_SERVER=http://f\nPODIUM_USER=Dana\n')
-    expect(s).toMatchObject({ token: 'env', serverUrl: 'http://e', userName: 'Dana' })
+    const s = trustedSettings({ PODIUM_SERVER: 'http://e' }, 'PODIUM_SERVER=http://f\nPODIUM_USER=Dana\n')
+    expect(s).toMatchObject({ serverUrl: 'http://e', userName: 'Dana' })
+  })
+  test('a PODIUM_TOKEN, in the environment or the file, is read by nothing (#683)', () => {
+    expect(trustedSettings({ PODIUM_TOKEN: 'env' }, 'PODIUM_TOKEN=file\n')).not.toHaveProperty('token')
   })
   test('a variable set to nothing overrides the file, so one run can opt out', () => {
     expect(trustedSettings({ PODIUM_SESSION_RECORDING: '' }, 'PODIUM_SESSION_RECORDING=true').consent.sessionRecording).toBe(false)

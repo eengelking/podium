@@ -55,8 +55,8 @@ viewer sees both at once.
    The API is on http://127.0.0.1:4317 and the UI is on http://localhost:5173/#/.
 
    To show the production-style service instead, use `podiumctl start` and open
-   http://127.0.0.1:4317/#/. If the server has a token (`podiumctl token` prints it), set the same value in
-   the mod's `token` option.
+   http://127.0.0.1:4317/#/. A server with sign-in takes a reporter only with a reporter config file
+   (see [Over TLS](REPORTER.md#over-tls)); the mod has no `token` option.
 
 2. Open http://localhost:5173/#/ in the browser. With nothing reporting, the wall explains how to start a
    session. That empty state is a good first shot.

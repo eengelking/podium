@@ -55,8 +55,8 @@ two modes, chosen with `--mode` and saved in `~/.podium/config.env`. The reasoni
   (container; idempotent) or `podiumctl run` (standalone; foreground, restarted only on a non-zero exit, so
   `stop` is not undone).
 - The reporter mod is not containerized. It runs inside each Claude Code process and posts to the server's URL.
-  It is installed from `eengelking-marketplace` (39). Its `token` option is secret, so it is set with
-  `/plugin configure`, not the `/config` menu.
+  It is installed from `eengelking-marketplace` (39). It has no `token` option (#683): it connects
+  with the reporter config file's certificate, and its other options are set with `/plugin configure`.
 
 ## A database on the network
 

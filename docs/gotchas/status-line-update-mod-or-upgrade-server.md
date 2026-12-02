@@ -41,5 +41,5 @@ which way you are out of step. The full steps are in [Updating the mod](../user-
 <!-- nav:start -->
 ---
 
-Previous: [/podium says "offline" and "Last error: HTTP 401"](podium-offline-http-401.md) · Up: [Gotchas](README.md) · Next: [The token option has no row in the /config menu](token-option-missing-from-config-menu.md)
+Previous: [/podium says "offline" and "Last error: HTTP 401"](podium-offline-http-401.md) · Up: [Gotchas](README.md) · Next: [The status line has a warning sign in front of podium v0.11.1 ● 1 live](warning-sign-before-the-status-line.md)
 <!-- nav:end -->

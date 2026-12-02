@@ -132,7 +132,6 @@ type Engine = EngineInterface;
 
 interface Options {
   serverUrl: string;
-  token: string;
   flushIntervalMs: number;
   heartbeatMs: number;
   sessionName: string;
@@ -220,7 +219,6 @@ export function readOptions(o: Record<string, unknown>): Options {
   const n = (v: unknown, d: number, min: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : d);
   return {
     serverUrl: s(o.serverUrl, 'http://127.0.0.1:4317') || 'http://127.0.0.1:4317',
-    token: s(o.token, ''),
     flushIntervalMs: n(o.flushIntervalMs, 1000, 200),
     heartbeatMs: n(o.heartbeatMs, 5000, 1000),
     sessionName: s(o.sessionName, ''),
@@ -244,8 +242,8 @@ export function readOptions(o: Record<string, unknown>): Options {
 let opts: Options = readOptions({});
 /** The switch options whose value was not true or false, as the mod got them: `/podium` names each (#825). `readOptions` stays strict, so a mistyped consent option never turns itself on. */
 let badOptions: { name: string; got: string }[] = [];
-/** The name and token this session reports as: taken once at session.start and held (#226), never read live from the options. */
-let who: Identity = { userName: '', token: '' };
+/** The name this session reports as: taken once at session.start and held (#226), never read live from the options. */
+let who: Identity = { userName: '' };
 const IDENTITY = { plugin: 'podium-reporter', key: 'identity' } as const;
 const CHOSEN_CONFIG = { plugin: 'podium-reporter', key: 'chosenConfig' } as const;
 let rt: Runtime | null = null;
@@ -543,7 +541,7 @@ function toastOnce($: Engine, r: Runtime, ok: boolean): void {
 }
 
 function toastRefusalOnce($: Engine, r: Runtime): void {
-  // With a config file there is no token to blame: the link's certificate message stands in for the token one (#646).
+  // The link's certificate message stands in for the generic refusal one (#646).
   const refusal = r.transport.refused && link?.problem() ? link.problem()?.text : r.transport.refusalNotice();
   const notice = refusal ?? r.transport.ownerNotice();
   if (!notice || notice === r.toastedRefusal) return;
@@ -1709,8 +1707,8 @@ function answerRequest($: Engine, answer: 'allow' | 'decline' | 'deliver', arg: 
 
 /**
  * The identity this session reports as (#226): the one it already holds (a reload re-runs register with the
- * options as they are now, which may be someone else's), else this terminal's PODIUM_USER and PODIUM_TOKEN,
- * else the shared options. Held for the rest of the session once it has a token.
+ * options as they are now, which may be someone else's), else this terminal's PODIUM_USER, else the shared
+ * options. Held for the rest of the session once it has a name. A PODIUM_TOKEN is not read (#683).
  */
 async function takeIdentity($: Engine): Promise<Identity> {
   nameSource = '';
@@ -1723,17 +1721,17 @@ async function takeIdentity($: Engine): Promise<Identity> {
     readable = false;
     record($, 'identity', err);
   }
-  const env = { user: await attempt(() => $.env.get('PODIUM_USER'), undefined), token: await attempt(() => $.env.get('PODIUM_TOKEN'), undefined) };
-  const picked = pickIdentity({ held, env, options: { userName: opts.userName, token: opts.token } });
+  const env = { user: await attempt(() => $.env.get('PODIUM_USER'), undefined) };
+  const picked = pickIdentity({ held, env, options: { userName: opts.userName } });
   if (picked.userName.trim()) {
     if (held && worthHolding(held)) nameSource = 'the identity this session already holds';
     else {
-      nameSource = (env.user ?? '').trim() || (env.token ?? '').trim() ? 'PODIUM_USER' : 'the userName option';
+      nameSource = (env.user ?? '').trim() ? 'PODIUM_USER' : 'the userName option';
       nameIsSetting = true;
     }
   }
   // When the held identity could not be read, do not overwrite what may be there.
-  if (readable && worthHolding(picked) && (!held || held.userName !== picked.userName || held.token !== picked.token)) {
+  if (readable && worthHolding(picked) && (!held || held.userName !== picked.userName)) {
     await attempt(() => $.state.set(IDENTITY, picked), undefined);
   }
   return picked;
@@ -2066,7 +2064,7 @@ async function sendRecording($: Engine, now: number): Promise<void> {
 export const register: Register = (on, rawOptions) => {
   opts = readOptions(rawOptions as Record<string, unknown>);
   badOptions = nonBooleanOptions(rawOptions as Record<string, unknown>);
-  who = { userName: '', token: '' };
+  who = { userName: '' };
   link?.stop();
   link = null;
   linking = null;

@@ -11,7 +11,7 @@ const ev = (type: string, data: Record<string, unknown>, created: number): BusEv
 
 function reporter(reply: { status: number; text: string }, log: (l: string) => void = () => undefined) {
   const fetch: FetchLike = async () => ({ status: reply.status, ok: reply.status >= 200 && reply.status < 300, text: reply.text });
-  return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test:4317/', PODIUM_TOKEN: 't' }, null), idleMs: 600_000 });
+  return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test:4317/' }, null), idleMs: 600_000 });
 }
 
 const sign = { signIn: { configPath: null }, signedIn: true, context: null };

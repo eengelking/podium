@@ -23,7 +23,6 @@ import { announce as announceRoot, apply, endQuiet, finish, newStore, setWatched
 
 export interface ReporterOptions {
   serverUrl: string;
-  token: string;
   userName: string | null;
   machine: MachineInfo | null;
   /** How long a root is quiet before it reports `done`. At or below the location's idle timeout. */

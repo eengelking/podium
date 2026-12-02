@@ -377,7 +377,7 @@ Find what you see, then follow the fix. For problems connecting the reporter at 
 | The session has no `podium_*` tools, or a call is refused with "Orchestrator messaging is off for this session" | The tools appear only once Podium says the session takes part. OpenCode takes them away again when it stops, and Claude Code keeps them and refuses the call with the cause. Any of these stops it: the flag is off, the server's auth is off, the reporter uses the admin secret, `peers` is off on this machine, the session is a `claude -p` run, the reporter is too old, or the session has not reported yet | Check each in [Before you start](#before-you-start). Send the session a prompt so it reports. `/podium` shows the connection, and its `Messaging:` line gives the one cause (see [Why messaging is off](#why-messaging-is-off)) |
 | `podium_send` says "You cannot see an orchestrator called X. Run podium_peers for the list." | No right to see that machine, a typo, or the orchestrator is not live: it ended, or has not had its first prompt. Another person's orchestrator gets the same answer, so a refusal never says who exists | Run `podium_peers`: its `Not listed:` line gives the reason for your other machines. For an orchestrator on the same machine there is no such line; that machine needs the right to itself (the Grid's diagonal). Give the right on My reporters, or send the other session a prompt |
 | `podium_peers` leaves a machine out ("which has messaging off", "whose reporter is too old to message", "which you have no right to see", "with no orchestrator running") | What it says | Turn `peers` on there; update podium-reporter there; give a right on My reporters; start a session there |
-| A machine never appears at all, not even under `Not listed:` | It reports as another person, or with the admin secret. Messaging is only between one person's own reporters | Set that machine's `token` and `userName` to yours. See the wrong-person row below |
+| A machine never appears at all, not even under `Not listed:` | It reports as another person, or with the admin secret. Messaging is only between one person's own reporters | Give that machine your reporter config file and set `userName` to yours. See the wrong-person row below |
 | "Waiting for Ed to approve it" | The link has **Can send, with approval** | Deliver it on My reporters, or `/podium deliver <id>` in your session on the receiving machine. Or raise the right to **Can send** |
 | "Waiting for Ed. You and X have had N round trips, the limit on this link" | The round-trip limit | Approve it the same way; the count starts again. The owner can raise their own limit up to the Admin's, and the Admin can raise theirs |
 | "Waiting for X. It is at a permission prompt, and gets the message once that is answered" | A permission prompt is open there | Answer the prompt. The message is handed over at once |
@@ -447,7 +447,7 @@ Notes:
   for those sessions only, through the `--settings` file it writes
   (`"enabledPlugins": { "podium-reporter@eengelking-marketplace": false }`), and leaves `~/.claude/settings.json`
   alone. If you start a session by hand with `--plugin-dir`, do the same: otherwise the installed copy loads too, reads
-  the same `PODIUM_USER` and `PODIUM_TOKEN`, and reports to its own `serverUrl`.
+  the same `PODIUM_USER`, and reports to its own `serverUrl`.
 - The token and the secret are read from their files inside each window and passed in the environment, never on a
   command line that `ps` shows.
 - The sessions cost model usage. `--model haiku` is the default.

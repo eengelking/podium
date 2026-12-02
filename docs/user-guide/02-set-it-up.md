@@ -90,8 +90,8 @@ The terminal commands in step 2 do not work in the desktop app, which takes no m
 3. In the desktop app, open **Settings** > **Plugins** > **+ Add** > **Upload Plugin**.
 4. Drag the zip onto "Drag and drop plugin files here..." or pick it in the file browser, then choose **Upload**. This installs
    and enables Podium-Reporter.
-5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `serverUrl`, `token` and `userName`, and `sessionName` if you want one.
-   `token` is secret: once saved, Settings does not show it again.
+5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `userName` if you want to name yourself, and `sessionName` if you want one. The address comes from your reporter config file.
+   A `token` saved there by an earlier version is ignored.
    Every other option is in the [Options](../REPORTER.md#options) table, which also says what each one sends off the machine.
 6. The app connects over mutual TLS, as the terminal does. Save the reporter config file an Admin gave you as in
    [Over TLS](../REPORTER.md#over-tls); a token over plain HTTP is no longer accepted.

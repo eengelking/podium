@@ -10,7 +10,7 @@ const SID = 'sess-rec-1'
 const NEW_SID = 'sess-rec-2'
 const CWD = '/Users/dev/app'
 const NOW = 1_800_000_000_000
-const ON = { sessionRecording: true, userName: 'Ed', token: 'tok-ed' }
+const ON = { sessionRecording: true, userName: 'Ed' }
 const SECRET = 'sk-ant-api03-abcdefghijklmnop'
 
 const GRANT: RecordingGrant = {

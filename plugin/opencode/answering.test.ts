@@ -387,7 +387,7 @@ function fakeHost(over: Partial<Host> = {}) {
 
 function rig(host: Host, respond = true, activityFeed = true, server = podium(), answerMs?: number, env: Record<string, string> = {}, log: (line: string) => void = () => undefined) {
   const t = { now: 10_000 };
-  const options = optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', PODIUM_RESPOND: 'everything', ...env });
+  const options = optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_RESPOND: 'everything', ...env });
   const r = new Reporter(
     { fetch: server.fetch, now: () => t.now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log, answering: { host, consent: { respond, activityFeed, level: options.respondLevel }, sleep: async () => true, answerMs } },
     { ...options, idleMs: 600_000 },
@@ -401,7 +401,7 @@ const last = (s: ReturnType<typeof podium>): Report => s.reports[s.reports.lengt
 describe('respond while answering is off (#1011)', () => {
   it('sends level off from a reporter built the way index.ts builds one with answering off: no Answering at all', async () => {
     const server = podium();
-    const options = optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' });
+    const options = optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test' });
     expect(options.consent.respond).toBe(false);
     const r = new Reporter({ fetch: server.fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...options, idleMs: 600_000 });
     r.handle(ev('session.created', { sessionID: ROOT, version: '2.2.5' }, 10_000));

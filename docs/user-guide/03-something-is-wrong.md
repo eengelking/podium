@@ -13,7 +13,7 @@ line, and `/podium` shows it.
 
 | You see | Likely cause and fix |
 |---|---|
-| `/podium` says offline, `HTTP 401` | The token is missing, wrong or revoked, or it does not belong to the `userName` setting. A reporter config file in `~/.podium/` replaces the token (see [Over TLS](../REPORTER.md#over-tls)). Otherwise ask the Admin for a new token (the token path is deprecated) |
+| `/podium` says offline, `HTTP 401` | A reporter sends only its certificate, so this is a refused or missing one, or one that does not belong to the `userName` setting. Put the reporter config file the Admin made for you in `~/.podium/` (see [Over TLS](../REPORTER.md#over-tls)). A leftover token is ignored |
 | `/podium` says offline and **My reporters** lists the machine as **Revoked** | The server refuses a token over plain HTTP (a reporter needs a certificate). Save a reporter config in `~/.podium/` and start a new session: [Moving from a token to a certificate](../SERVER.md#moving-from-a-token-to-a-certificate) |
 | `/podium` says offline, no 401 | The server is not running. Run `podiumctl status`, then `podiumctl start` |
 | The wall is empty | No session has the mod loaded yet, it has no reporter config file or its certificate is refused, or none has been sent a prompt |

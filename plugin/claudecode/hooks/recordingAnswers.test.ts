@@ -10,7 +10,7 @@ import { MAIN_LOOP, type Ask, type Delivery, type RecordingBatch, type Recording
 const SID = 'sess-ans-1'
 const CWD = '/Users/dev/app'
 const NOW = 1_800_000_000_000
-const ON = { respond: 'everything', activityFeed: true, sessionRecording: true, userName: 'Ed', token: 'tok-ed' }
+const ON = { respond: 'everything', activityFeed: true, sessionRecording: true, userName: 'Ed' }
 const SECRET = 'sk-ant-api03-abcdefghijklmnop'
 
 const GRANT: RecordingGrant = {
