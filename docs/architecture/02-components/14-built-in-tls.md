@@ -39,7 +39,7 @@ longer than the lifetime renews once a day and not at every check. `renewServing
 new one in; `setSecureContext` puts it on the running server. Only one renewal runs at a time. A failure is logged as
 `tls.renew_failed`, kept as `lastFailure` and retried by the next daily check. The two settings are `settings` rows
 named by their SPEC keys (`TlsSettingsStore`). `adminRouter.ts` serves `GET` and `PUT /api/admin/certificates` and
-`POST /api/admin/certificates/renew`, which answer 404 while TLS is off.
+`POST /api/admin/certificates/renew`. There is no state with TLS off to answer 404 in: the server does not start without it (DECISIONS 87).
 
 **CA rotation (#588).** `tlsRotation.ts` has `TrustStore`, the one list of trusted CAs: `ca.crt`, and during an overlap
 `previous-ca.crt`, `cross.crt` and `rotation.json`. The listener's `ca`, the renewer's `setSecureContext`, `trustedIssuers`

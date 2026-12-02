@@ -1,6 +1,6 @@
 ---
 title: "Certificates"
-description: "View the built-in certificate authority and serving certificate when TLS is on."
+description: "View the built-in certificate authority and serving certificate (TLS is always on)."
 group: "Getting started"
 order: 9
 ---

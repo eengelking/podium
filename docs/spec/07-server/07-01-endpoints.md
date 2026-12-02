@@ -118,7 +118,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 
 ## Mod routes for responding
 
-Issue #206 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)). All need `X-Podium-Token` from the session's owner ([7.7](07-07-hardening.md)).
+Issue #206 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)). All are answered on the reporter port to the client certificate of the session's owner ([7.7](07-07-hardening.md)); no token is a reporter credential (#683).
 
 **`PUT /api/fleet/sessions/:id/diffs/:requestId`**: the mod's answer to a request in `diffs` (#319).
 - Body: `{ path, status, text?, truncated, shownLines, totalLines, redactions, base }` as in the browser route's reply.
@@ -266,7 +266,7 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 ## Mod routes for orchestrator messaging
 
 Issue #347 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#orchestrator-messaging-from-the-reporter-347), [7.7](07-07-hardening.md#orchestrator-messaging-347)). Each needs
-`X-Podium-Token` with a person's token that owns the session, the session live, its last report's `peers` true, and
+the client certificate of the person who owns the session (on the reporter port; a token is refused), the session live, its last report's `peers` true, and
 messaging on (authentication and the Admin's flag). Otherwise: `401` for a wrong credential, `404` for a session that
 is not live, `403` with the reason for the rest (`orchestrator messaging is off`, `a reporter on the admin secret cannot
 take part`, `not your session`, `messaging is off on this machine: turn on the reporter's peers option there`). Every
@@ -390,7 +390,7 @@ A route answers `{ ok: false, error }` for a refusal, with words a person can re
 [7.7](07-07-hardening.md#chat-1034).
 
 Each route is on one of three sides, kept in separate code so that a missed filter cannot send one audience's text to another:
-the channels, the direct messages, and what an agent may do with its reporter's token. No channel route returns a
+the channels, the direct messages, and what an agent may do with its reporter's certificate. No channel route returns a
 `peer_messages` row, and no direct-message route returns a channel message. A public channel's messages are in the public audience's table
 beside General's, keyed by the channel, so no route of a public channel can return a group's or a Direct Message's text (DECISIONS 69).
 
@@ -493,8 +493,8 @@ beside General's, keyed by the channel, so no route of a public channel can retu
 - A message in the thread views of the channel and Direct Message reads above carries `editedAt` (when the text last changed, or null), `deletedAt` (or null; a deleted message has no text and no mentions), `canChange` (true only for the author, by id, while the message is not locked) and `changeWhy`, the words that say why not when it is locked or waiting for approval.
   Each edit or delete moves the stream's content-free `chat` signal ([7.6](07-06-sse-stream.md)) as a new message does.
 
-**For an agent.** An agent lists, posts to and reads channels with its reporter's token, the way the other mod routes do
-(`X-Podium-Token`, the person's token that owns the session, a session whose last report said `peers: true`; `403`
+**For an agent.** An agent lists, posts to and reads channels with its reporter's certificate, the way the other mod routes do
+(the client certificate of the person that owns the session, a session whose last report said `peers: true`; `403`
 otherwise, `404` for a session the server does not hold). A direct message is not reachable from them. The tools are `podium_chat_read` and `podium_send`
 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md)). Agents addressing each other in a channel is not built: an `@` in an agent's post is stored as not delivered ("Agents addressing each other in a channel arrive in a later release, so this was not delivered.").
 
@@ -546,7 +546,7 @@ need the unlocked Admin session like the rest of the Admin API.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/tls/status` | The header pill's data: `{ enabled: false }` when TLS is off, otherwise the first of the CA and the serving certificate to end (`subject`, `expiresAt`, `daysLeft`, `stage`), `renewalFailed` and `showCountdown`. No fingerprint, name or path, so it is open like the console's other reads. Reused for 30 seconds, never past the moment a certificate ends. |
+| `GET /api/tls/status` | The header pill's data (the `{ enabled: false }` answer, for no TLS, is not reached now that TLS is always on): the first of the CA and the serving certificate to end (`subject`, `expiresAt`, `daysLeft`, `stage`), `renewalFailed` and `showCountdown`. No fingerprint, name or path, so it is open like the console's other reads. Reused for 30 seconds, never past the moment a certificate ends. |
 | `POST /api/reporter/renew` | The reporter renews its certificate ([6](../06-reporter-protocol/06-08-version-compatibility.md#authenticating-by-certificate-577)). Authenticated by the client certificate. Body: the new public key. Reply: the new certificate, and for a planned CA rotation the added CA and its cross certificate. `429` with `Retry-After` when the person's certificate was renewed less than an hour ago. |
 | `GET /api/admin/certificates` | The CA, the serving certificate, their dates and fingerprint, the names, the settings, the last renewal failure and the previous certificates. |
 | `PUT /api/admin/certificates` | Change the `tls.*` settings ([7.7](07-07-hardening.md)). A value outside its range is a `400` that names the range. |
@@ -565,7 +565,7 @@ need the unlocked Admin session like the rest of the Admin API.
 
 ## Mod route for session recording (#353)
 
-Needs `X-Podium-Token` from the session's owner ([7.7](07-07-hardening.md)), like the responding routes.
+Needs the client certificate of the session's owner ([7.7](07-07-hardening.md)), like the responding routes.
 
 **`POST /api/fleet/sessions/:id/recording`**: the mod's batch of recorded entries ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).
 - Body: one `RecordingBatch`, `{ v: 1, sentAt, entries }`, at most 200 entries. Each entry is `{ loop, seq, at, kind,

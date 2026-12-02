@@ -480,7 +480,7 @@ nothing the server sends is taken.
   message in your result and ask your orchestrator to send it."
 - **Sending.** The mod replaces anything that looks like a secret with `[redacted]`, with the same rules as a
   file's diff, before the text leaves the machine, and the receiver sees the marker too. That is best effort.
-  The message goes out from the reporter's timer with the reporter's token, never from inside the tool call, and
+  The message goes out from the reporter's timer over its certificate connection, never from inside the tool call, and
   the tool waits up to 8 seconds for Podium's answer. The timer runs for it at once, whatever `flushIntervalMs` is,
   and ahead of anything else the reporter still has to send. When Podium cannot be reached, nothing is sent and
   the tool says so.
@@ -611,9 +611,9 @@ watches or, if the Admin keeps Activity history, whenever the agent runs.
 
 This is the threat note for the OpenCode reporter (`plugin/opencode/`, #856). It says what the reporter relies on and what it does not.
 
-**Where settings come from.** The server URL, the token, the user name and every consent option are read only from `PODIUM_*` environment
-variables and from `~/.podium/config.env`. They are never read from `opencode.json`, in the project or in the user's config. A project's
-`opencode.json` is part of a clone, so whoever wrote the repo wrote it: if it could set `serverUrl` it could send the token to its own server, and
+**Where settings come from.** The reporter config file that is used (`PODIUM_REPORTER_CONFIG` and `PODIUM_REPORTER_CONTEXT`), the user name and every consent option are read only from `PODIUM_*` environment
+variables and from `~/.podium/config.env`. They are never read from `opencode.json`, in the project or in the user's config. The server address is not a setting: it comes from the reporter config file, which also holds the certificate, so a reporter sends nothing to a server the file does not name. A project's
+`opencode.json` is part of a clone, so whoever wrote the repo wrote it: if it could name the config file it could send the person's reports and certificate to the server in a file of its own choosing, and
 if it could set a consent option it could turn on answering or recording without the person knowing. The only plugin options still read are
 `idleSeconds`, `flushIntervalMs`, `heartbeatMs`, `sessionName` and `fileDiffPreload`, which gain an attacker nothing. A consent option is on only when it is exactly `true`
 (`PODIUM_RESPOND`, `PODIUM_PEERS`, `PODIUM_SESSION_RECORDING`, `PODIUM_FULL_PROMPTS`, `PODIUM_ACTIVITY_FEED`, `PODIUM_ACTIVITY_OUTPUT`,

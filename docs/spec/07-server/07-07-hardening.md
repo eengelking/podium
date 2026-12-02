@@ -577,12 +577,11 @@ This is the only way anything reaches a session from Podium, so every rule here 
 - No CORS is enabled. Every response carries `Cache-Control: no-store`. JSON bodies over 64 KB are refused.
 
 **The mod's routes**
-- Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) need `X-Podium-Token`, checked as for
-  `POST /report`.
-- The credential must be the session's owner: a person's token for that person's session, the admin secret for
-  a session owned by `Admin`.
-- A wrong credential is `401`, another owner's session `403`. They need no `Origin` check, since a page on
-  another site has no token to send.
+- Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) are answered on the reporter port to a client
+  certificate, checked as for `POST /report`; no token is a reporter credential (#683).
+- The certificate must be the session's owner's: the person in it owns the session.
+- No certificate is refused at the TLS handshake, another owner's session is `403`. They need no `Origin` check, since a page on
+  another site has no client certificate to send.
 
 **The mod never trusts the server**
 - It acts only within its own `accepts` ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)), only on an ask it has open and a hook

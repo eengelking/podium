@@ -483,8 +483,7 @@ menu and the page scroll on their own.
   "N machines, at most 10 kept", and the footer says a machine unseen for 30 days is dropped at their next report.
 - **The certificate badge** reads *valid*, *renewal due* (30 days or fewer left, or half the certificate's lifetime when that is shorter, the point where the reporter renews it itself),
   *lapses soon* (the certificate is close to its end and the reporter has not renewed it, so reissue the config in
-  time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*. With TLS off the cell says "TLS is off" and the certificate actions
-  are disabled.
+  time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*. There is no "TLS is off" state: TLS is always on (#683, DECISIONS 87).
 - **The Actions menu**: each row has one menu, grouped Console token (Rotate token, Revoke token, or Issue new
   token for a revoked token), Reporter certificate (Download certificate, Reissue config…, Revoke certificate) and
   Person (Revoke all…, Delete…). An action that does not apply is disabled, not hidden. Up, Down, Home, End and
@@ -496,8 +495,8 @@ menu and the page scroll on their own.
   config (#629).
   **Download certificate** gives the public certificate and the CA, never a key.
 - **The show-once box** (after Create user, Reissue config or a token rotation) is headed "Token and reporter
-  config for `<name>`" (or "Token for `<name>`" when TLS is off). It holds the token settings (`userName`, `token`,
-  `serverUrl`), and with TLS on the file `reporter-config-<name>-<epoch>.pem` with **Download reporter config**, the
+  config for `<name>`" (there is no state with TLS off, so no "Token for `<name>`" heading). It holds the token settings (`userName`, `token`,
+  `serverUrl`), and the file `reporter-config-<name>-<epoch>.pem` with **Download reporter config**, the
   two steps (save it in `~/.podium/`; optionally set `PODIUM_REPORTER_CONFIG`) and the note that a running
   session does not pick it up and podium-reporter needs Node.js on the PATH. A reissue shows only the file and a
   rotation only the token. Its buttons are **Copy token settings**, **Download reporter config** and **I have saved
@@ -622,7 +621,7 @@ menu and the page scroll on their own.
 - *What protects this*: a plain list: tokens are stored hashed and cannot be shown again; Podium decides who a report is from by its token, not by the name in it; revoking takes effect on the next report; wrong guesses at the admin secret are limited and logged in the Admin log; tokens travel as they do today, so on a network use a trusted network or a TLS proxy.
 
 **Certificates (#586, `mockup/podium-tls-certificates.html`)** (Server group; lead: "Podium's own certificate authority (CA) and the certificates it signs. Reporters trust the CA and connect on the reporter port, which accepts only a valid reporter certificate. The console is served over HTTP; put a proxy in front of it for HTTPS.")
-- With built-in TLS off the page is one panel: "TLS is off. Start Podium with built-in TLS to manage certificates here." Otherwise it has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
+- There is no page state for TLS off, because TLS is always on and a server that cannot make its certificates does not start (#683, DECISIONS 87). The page has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
 - *Status*: a band when something needs attention, then a table (Certificate, Expires, Renewal, Status) with a row for the CA (valid for years, time left, renewed By hand, with its fingerprint as a button that copies it), a row for the old CA while a rotation overlaps (retiring, kept for the overlap, with the date its chain stays verified) and a row for the serving certificate (expiry, the date it renews itself, and a badge: valid, renewal due, lapses soon, expired, or "not trusted: the CA expired"). An expired CA or serving certificate adds a **To restore access** note. A **CA fingerprint** note says every reporter config carries this CA, so comparing fingerprints shows which CA signed a config. While an overlap runs, **Retire old CA…** ends it, after a confirmation ("Retire the old CA?"), and says how many reporters then need a new reporter config.
 - *Renewal and lifetimes* (help: the serving certificate renews itself and keeps the one it replaced as a backup, reporters renew their own, a change saves when the field is left or the switch flipped and is written to the Admin log): three number rows, **Serving certificate lifetime** (default 365 days, 30 to 825), **Renew when this many days remain** (7 to 90) and **Reporter certificate lifetime** (default 90 days, 30 to 365; a reporter renews its own certificate when 30 days remain, or half its lifetime when that is shorter), and the switch **Show the expiry countdown in the header** (a failed renewal and an expired certificate always show).
 - *Rotate by hand* (help: for a change of host name, or if a private key may have been exposed): **Renew now** (a new serving certificate from the same CA, the old one kept as a backup, reporters need nothing; primary when the serving certificate has expired and the CA has not) and **Rotate CA…**, which opens a confirmation: **Rotate CA** (a new CA with an overlap of 120 days, during which the serving certificate chains to both CAs and each reporter picks up the new CA when it renews; disabled while a rotation is in progress, or when the CA was made before overlap was possible), **Rotate CA and end the overlap now** (every reporter then needs a new reporter config and open connections are closed) and **Cancel**, which has focus when the question opens. A result line says what happened.

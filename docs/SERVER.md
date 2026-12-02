@@ -117,9 +117,8 @@ report to it:
 
 4. Make each person in Admin > People (or with `podiumctl person add <name> --host <the name or address they reach the server by>`).
    Give them their console token and their reporter config, which names the reporter port. They save the config in `~/.podium/` (see
-   [Moving from a token to a certificate](#moving-from-a-token-to-a-certificate) and [REPORTER.md](REPORTER.md#over-tls)). A token over
-   plain HTTP (`serverUrl`, `token` and `userName` in Claude Code, `PODIUM_SERVER`, `PODIUM_TOKEN` and `PODIUM_USER` in OpenCode) still works
-   until 1.8, and is deprecated.
+   [Moving from a token to a certificate](#moving-from-a-token-to-a-certificate) and [REPORTER.md](REPORTER.md#over-tls)). A reporter needs
+   that config: a token no longer lets one report, and a reporter that has only a token is refused.
 5. Once a session reports with a person's token, the console groups the wall by person (see "People" in
    [docs/user-guide/](user-guide/README.md)).
 
@@ -128,7 +127,7 @@ names, machines, paths, branches, plan steps, commands from failed calls and the
 [What leaves the session](REPORTER.md#what-leaves-the-session).
 
 - Console tokens and the console itself cross the network in plain HTTP, so use a network you trust or put a TLS proxy in front. Reports
-  and answers are encrypted on the reporter port by [built-in TLS](#built-in-tls), which is on by default; a reporter has no plain-HTTP way in.
+  and answers are encrypted on the reporter port by [built-in TLS](#built-in-tls), which is always on; on a server with sign-in a reporter has no plain-HTTP way in.
 - Anyone with a valid token can delete any session.
 - The name shown on a session comes from the token that sent it. With the shared admin secret every session
   shows as Admin, and with the server's auth turned off every session is Unassigned, because then anyone
@@ -139,7 +138,7 @@ names, machines, paths, branches, plan steps, commands from failed calls and the
 
 Podium can open a second port for reporters, with its own certificate authority (CA), so reports and answers are
 encrypted on the network and each reporter proves who it is with a certificate. The console and Admin stay on plain HTTP:
-Podium does not serve HTTPS to browsers, and a person who wants it puts a proxy in front. It is **on by default** (DECISIONS 86): the
+Podium does not serve HTTPS to browsers, and a person who wants it puts a proxy in front. It is **always on** (DECISIONS 87), and the server always opens the reporter port: the
 reporter certificate is the only way a reporter connects, and a token over plain HTTP was removed in 1.8
 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)). The design is in [docs/spec/](spec/07-server/07-07-hardening.md) (*Built-in TLS*) and
 DECISIONS 42 and 86. This section is the walk-through, in the order you do it. To move reporters that use a token, follow
@@ -196,8 +195,8 @@ context ([REPORTER.md](REPORTER.md#contexts-more-than-one-podium-server)). The
 steps and the errors the status line (or OpenCode's console line) can show are in [REPORTER.md](REPORTER.md#over-tls).
 A person has one live certificate. For several machines, copy the same file to each; a reissue revokes the earlier certificate on all of them.
 
-**4. Plain HTTP.** There is nothing to decide: the HTTP port refuses reporter traffic from everywhere, the server's own loopback address
-included, and a reporter without its config sends nothing. A server in a container never had a way in for a reporter on its host, because that reporter arrives from the container network. The console stays on HTTP, so an Admin can always sign in.
+**4. Plain HTTP.** There is nothing to decide: on a server with sign-in the HTTP port refuses reporter traffic from everywhere, the server's own loopback address
+included, and a reporter without its config sends nothing. (A server with no sign-in, an empty `PODIUM_TOKEN`, has no people to hold a certificate and takes an open report over HTTP as before.) A server in a container never had a way in for a reporter on its host, because that reporter arrives from the container network. The console stays on HTTP, so an Admin can always sign in.
 
 **Revoking.** **Revoke certificate** stops the reporter that uses the certificate, and the reporter has no token to fall back to. The
 person can still sign in to the console with their token. **Revoke token** (which revokes the certificate too) or **Revoke all** cuts the person off.
@@ -396,7 +395,7 @@ These are environment variables (see `.env.example`). Under `podiumctl` you set 
 | `PODIUM_DB` | `data/podium.sqlite` | The database. A path or `:memory:` is a SQLite file. `postgres://user:password@host:5432/dbname` (or `postgresql://`) is a PostgreSQL 17 database (see [Using PostgreSQL](#using-postgresql)): it must exist, the server makes its own schemas (`podium` and `podium_activity`) in it, one server per database (a second one stops at start), and nothing is copied from a SQLite file. `mariadb://user:password@host:3306/dbname` is a MariaDB 11.x database (tested on 11.4), with the same rules: it must exist, the server makes its own tables in it, one server per database (see [Using MariaDB](#using-mariadb)). An unknown `kind://` stops the server at start, and the log and `/health` show `host:port/dbname`, never the user or the password (`podiumctl` uses `/data/podium.sqlite` in the container and `~/.podium/data/podium.sqlite` standalone). On SQLite a second file, `activity.sqlite`, is created beside it when the Admin keeps Activity history or turns on Session recording; on PostgreSQL that history is the schema `podium_activity` in the same database, and on MariaDB it is tables of its own in the same database |
 | `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database: the TLS CA (`tls/`) and `server-version.json`, the version a [backup](#backup-and-restore) records. Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
 | `PODIUM_HOST_HOME` | the server's own home | Home directory to show as `~` in session paths. `podiumctl` sets it to your home in the container, where the server's own home is `/home/node`. Ignored unless it is an absolute path |
-| `PODIUM_TOKEN` | empty | The admin secret. When set, `POST /api/fleet/report`, `POST /api/fleet/hook` and `DELETE` require `X-Podium-Token` (this or a person's token), and it opens Admin |
+| `PODIUM_TOKEN` | empty | The admin secret. When set, the server has sign-in: `POST /api/fleet/report`, `POST /api/fleet/hook` and the other reporter routes take a client certificate on the reporter port and nothing else (a token is refused there), and `DELETE /api/fleet/sessions/:id` requires `X-Podium-Token` (this or a person's token). It also opens Admin |
 | `PODIUM_TLS` | not read | Removed in #683 (DECISIONS 87): TLS is always on, and a value here, `off` included, changes nothing. The server creates a CA and opens a second port for reporters (HTTPS, client certificate required) beside the HTTP console. If it cannot (OpenSSL missing, the CA folder not writable, the port taken) it logs the error with its code and exits with status 1, and the console does not come up. Container mode keeps the CA in `~/.podium/tls` on your machine (standalone: `data/tls` beside the database): back that folder up and keep it private, because it holds the CA key. `podiumctl rm` keeps it unless you add `--purge-tls --yes`. Under rootless Podman on Linux the folder belongs to the container's user, so read or delete it with `podman unshare` |
 | `PODIUM_TLS_PORT` | `4318` | The reporter port on your machine (`podiumctl` maps it to 4318 inside the container and tells the server the port on your machine, so a reporter config names that one) |
 | `PODIUM_TLS_PUBLIC_PORT` | the listening reporter port | The reporter port people reach the server on, which goes into each reporter config. `podiumctl` sets it in container mode to your `PODIUM_TLS_PORT`. Set it yourself only when something else maps the port (a forwarder or a container you run by hand) |

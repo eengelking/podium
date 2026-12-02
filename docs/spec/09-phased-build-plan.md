@@ -81,7 +81,7 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
 - **Scope:** `server/src/fleet/routes.ts`, `server/src/index.ts`, tests with supertest.
 - **Depends on:** T1.4.
 - **Acceptance:**
-  1. All endpoints in 7.1 except `history` and `hook` exist and behave as specified, including 400 with `{ ok:false, error, path }`, 413 over 512 KB, 401 without the token when `PODIUM_TOKEN` is set, 404 for an unknown session.
+  1. All endpoints in 7.1 except `history` and `hook` exist and behave as specified, including 400 with `{ ok:false, error, path }`, 413 over 512 KB, no connection without a client certificate on the reporter port (and 403 on the reporter routes over plain HTTP) when `PODIUM_TOKEN` is set, 404 for an unknown session.
   2. `GET /api/fleet/events` pages correctly with `before` and `limit`, newest first.
   3. `GET /api/health` still answers. (The old `/api/claude-code` and `/api/api-usage` routes were removed in issue #30.)
   4. The server starts with `npm run dev -w server`, creates `data/podium.sqlite`, and logs the URL. It binds `127.0.0.1`.
