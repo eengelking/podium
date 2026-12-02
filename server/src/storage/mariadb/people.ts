@@ -536,15 +536,6 @@ class MariaPeopleStore implements PeopleStoreApi {
 
   // ---- settings and log -----------------------------------------------------------------------
 
-  async adminReportingAllowed(): Promise<boolean> {
-    const r = await this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'allow_admin_secret_reporting'");
-    return r ? r.value === '1' : true;
-  }
-
-  async setAdminReporting(on: boolean): Promise<void> {
-    await this.db.run(`INSERT INTO settings (key, value) VALUES ('allow_admin_secret_reporting', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)`, [on ? '1' : '0']);
-  }
-
   /** Never pass a token or the admin secret in `detail`. */
   async log(kind: string, detail: string, source: string, now = Date.now(), actor: string | null = null): Promise<void> {
     checkTime(now, 'A log time');

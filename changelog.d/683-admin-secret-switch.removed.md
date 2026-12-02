@@ -1,0 +1,1 @@
+The Admin > Security switch "Allow reporters to use the admin secret" is gone, because the admin secret can no longer report (a reporter connects with a client certificate and nothing else, #683). The page keeps its list of what protects the tokens, and the admin secret still opens Admin and signs `podiumctl` in. An old setting left in the database is unread.

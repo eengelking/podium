@@ -157,9 +157,8 @@ describe('the admin secret is no reporter credential (#683)', () => {
     expect((await request(app).get('/api/fleet/state')).body.sessions).toHaveLength(0);
   });
 
-  it('is refused also while the owner has admin-secret reporting on', async () => {
+  it('is refused with no name too', async () => {
     const { app, people } = await setup();
-    await people.setAdminReporting(true);
     expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report(null))).status).toBe(401);
     const a = await people.createPerson('Dana');
     expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', a.token).send(report('Dana'))).status).toBe(200);

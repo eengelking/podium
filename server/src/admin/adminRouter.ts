@@ -986,7 +986,6 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   router.get('/settings', asyncHandler(async (_req, res) => {
     res.json({
-      allowAdminSecretReporting: await people.adminReportingAllowed(),
       features: featureList(),
       notices: noticeList(),
       showBackgroundSessions: wall?.showBackgroundSessions() ?? false,
@@ -1000,17 +999,10 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     });
   }));
 
-  // One setting per call: allowAdminSecretReporting, showBackgroundSessions, cardTitleMachine, features ({ id: boolean }), notices ({ id: boolean }),
+  // One setting per call: showBackgroundSessions, cardTitleMachine, features ({ id: boolean }), notices ({ id: boolean }),
   // modelPrice ({ key, std, long? }: one model's prices) or resetModelPrice (a key).
   router.put('/settings', asyncHandler(async (req, res) => {
     const body = req.body ?? {};
-    if ('allowAdminSecretReporting' in body) {
-      const v = body.allowAdminSecretReporting;
-      if (typeof v !== 'boolean') return void res.status(400).json({ ok: false, error: 'allowAdminSecretReporting must be true or false' });
-      await people.setAdminReporting(v);
-      await audit(req, 'admin_reporting_changed', `Reporting with the admin secret turned ${v ? 'on' : 'off'}`, { on: v });
-      return void res.json({ ok: true, allowAdminSecretReporting: v });
-    }
     if ('forgetReporters' in body) {
       const f = body.forgetReporters;
       const okShape = f && typeof f === 'object' && !Array.isArray(f) && ('enabled' in f || 'days' in f) && (f.enabled === undefined || typeof f.enabled === 'boolean');

@@ -429,7 +429,6 @@ recording) answers `404`.
 
 | Key | Admin log kind |
 |---|---|
-| `allowAdminSecretReporting` | `admin_reporting_changed` |
 | `forgetReporters` | `reporters_forget_changed` |
 | `peerMessaging` | `peer_limits_changed` |
 | `chat` | `chat_settings_changed` |

@@ -617,7 +617,7 @@ menu and the page scroll on their own.
 - Names are untrusted text, drawn as text nodes. A CSV cell is neutralized as in [7.7](../07-server/07-07-hardening.md).
 
 **Security (#484)** (lead: "Control how reporters prove who they are, and what protects the tokens."; it is `admin/ReportingTab.tsx`, the page that was "Reporting and security")
-- *Reporting with the admin secret*: one switch row, **Allow reporters to use the admin secret**. On, its description says that reporters sending the admin secret show in the Admin band and that anyone who has the secret can also open Admin, so keep it to the Admin's own machine and give everyone else a token. Off, it says reporters that still send the admin secret are refused and a token should be created for them first. A failed load or save shows an error box.
+- There is no switch for the admin secret: it is no reporter credential, because every reporter route takes a client certificate and nothing else (#683, DECISIONS 87), so the page has nothing to turn on or off for it.
 - *What protects this*: a plain list: tokens are stored hashed and cannot be shown again; Podium decides who a report is from by its token, not by the name in it; revoking takes effect on the next report; wrong guesses at the admin secret are limited and logged in the Admin log; tokens travel as they do today, so on a network use a trusted network or a TLS proxy.
 
 **Certificates (#586, `mockup/podium-tls-certificates.html`)** (Server group; lead: "Podium's own certificate authority (CA) and the certificates it signs. Reporters trust the CA and connect on the reporter port, which accepts only a valid reporter certificate. The console is served over HTTP; put a proxy in front of it for HTTPS.")

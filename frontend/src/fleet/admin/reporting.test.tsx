@@ -484,10 +484,12 @@ describe("Data, rollups and detail rows", () => {
 });
 
 describe("Security", () => {
-  it("is what the old Reporting and security page is called, with its content unchanged", async () => {
+  it("says what protects the tokens and has no switch for the admin secret (#683)", async () => {
     await openPage("Security");
     expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
-    expect(screen.getByText("Allow reporters to use the admin secret")).toBeInTheDocument();
+    expect(screen.getByText("Tokens are stored hashed. Podium cannot show one again.")).toBeInTheDocument();
+    expect(screen.queryByText("Allow reporters to use the admin secret")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reporting and security" })).toBeNull();
   });
 });

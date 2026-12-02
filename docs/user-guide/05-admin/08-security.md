@@ -1,14 +1,14 @@
 ---
 title: "Security"
-description: "Decide whether reporters may keep using the admin secret."
+description: "What protects the tokens, and why the admin secret cannot report."
 group: "Getting started"
 order: 8
 ---
 
 # Security
 
-One switch, **Allow reporters to use the admin secret**. When it is off, a reporter that still sends the secret is
-refused. Sessions that report with the secret show under the owner **Admin**.
+This page lists what protects the tokens. It has no switch. The admin secret opens Admin and signs `podiumctl` in,
+but a reporter cannot use it: reporters connect with a client certificate, and nothing else.
 
 <!-- nav:start -->
 ---

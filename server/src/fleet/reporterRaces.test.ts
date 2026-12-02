@@ -103,7 +103,6 @@ describe('the report path', () => {
     expect((await post(ed.token)).status).toBe(401);
     // The admin secret is no reporter credential, whatever the Admin allows (#683).
     expect((await post(SECRET, report('Admin', 'x2'))).status).toBe(401);
-    await storage.people.setAdminReporting(true);
     expect((await post(SECRET, report('Admin', 'x3'))).status).toBe(401);
     const eli = await storage.people.createPerson('Eli');
     expect((await post(eli.token, report('Eli', 'x5'))).status).toBe(200);

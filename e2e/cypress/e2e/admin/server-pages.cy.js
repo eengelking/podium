@@ -6,17 +6,11 @@ describe('admin: server pages', () => {
   context('Security', () => {
     // The banner's Wall options drawer holds a Shortcuts switch too (#1129), so the page's own switch is read inside Admin's main.
     beforeEach(() => cy.openAdmin('Security'));
-    it('has the switch that lets reporters use the admin secret, and says what protects the tokens', () => {
-      cy.get('h2#admin-leg-h').should('have.text', 'Reporting with the admin secret');
-      cy.get('main[aria-label=Admin] [role=switch]').should('have.attr', 'aria-checked', 'true');
+    it('says what protects the tokens and has no switch that lets reporters use the admin secret (#683)', () => {
+      cy.get('main[aria-label=Admin] [role=switch]').should('not.exist');
+      cy.contains('Allow reporters to use the admin secret').should('not.exist');
       cy.contains('Tokens are stored hashed. Podium cannot show one again.');
       cy.contains('Wrong guesses at the admin secret are limited and logged in the Admin log.');
-    });
-    it('turns the admin-secret path off and on', () => {
-      cy.get('main[aria-label=Admin] [role=switch]').click().should('have.attr', 'aria-checked', 'false');
-      cy.reload();
-      cy.adminPage('Security');
-      cy.get('main[aria-label=Admin] [role=switch]').should('have.attr', 'aria-checked', 'false').click().should('have.attr', 'aria-checked', 'true');
     });
   });
 

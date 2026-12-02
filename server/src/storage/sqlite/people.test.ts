@@ -153,12 +153,6 @@ describe('groups', () => {
 });
 
 describe('settings and the admin log', () => {
-  it('defaults admin-secret reporting to on and remembers the switch', () => {
-    expect(store.adminReportingAllowed()).toBe(true);
-    store.setAdminReporting(false);
-    expect(store.adminReportingAllowed()).toBe(false);
-  });
-
   it('logs entries newest first, paged, and keeps the source address', () => {
     for (let i = 0; i < 60; i++) store.log('unlock', `n${i}`, '10.0.0.1', i);
     const p1 = store.listLog({ page: 1, pageSize: 50 });

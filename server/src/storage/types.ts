@@ -191,8 +191,6 @@ export interface PeopleStoreApi {
   isAdministrator(personId: number): Promise<boolean>;
   /** The administrator a presented token belongs to, or undefined (unknown, revoked, wrong token or not in Administrators). */
   findAdministratorByToken(token: string): Promise<PersonRow | undefined>;
-  adminReportingAllowed(): Promise<boolean>;
-  setAdminReporting(on: boolean): Promise<void>;
   /** Never pass a token or the admin secret in `detail`. */
   log(kind: string, detail: string, source: string, now?: number, actor?: string | null): Promise<void>;
   listLog(opts: Partial<PageIn>): Promise<Paged<LogRow>>;

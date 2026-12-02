@@ -71,7 +71,7 @@ async function identify(opts: FleetRouterOptions, given: unknown): Promise<Ident
   if (opts.token) {
     if (!presented) return { refused: 'missing token' };
     if (!safeEqualStr(opts.token, presented)) return { refused: 'wrong token' };
-    return !opts.people || (await opts.people.adminReportingAllowed()) ? { kind: 'admin' } : { refused: 'reporting with the admin secret is off' };
+    return { kind: 'admin' };
   }
   // Authentication is off. A token that was presented but is not a person's is simply ignored.
   return { kind: 'open' };

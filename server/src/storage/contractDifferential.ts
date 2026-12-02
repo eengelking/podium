@@ -284,11 +284,8 @@ export function differentialCases(o: Openers): void {
       expect(t.get('log')).toEqual(['0', '1', '2']);
     });
 
-    it('agrees on every adapter for the Admin reporting switch, whether any reporter was heard, and the peer service\'s own reporter lookup', async () => {
+    it('agrees on every adapter for whether any reporter was heard, and the peer service\'s own reporter lookup', async () => {
       const t = await sameOnAll(o, async (s, rec) => {
-        await rec('admin reporting at first', s.people.adminReportingAllowed());
-        await s.people.setAdminReporting(false);
-        await rec('admin reporting after', s.people.adminReportingAllowed());
         await rec('any reporter', s.reporters.hasAny());
         const key = await rec('record', s.reporters.record({ kind: 'mod', machineId: 'm1', machineName: 'box', source: '127.0.0.1', owner: 'ed', ownerId: 11, credential: 'person', version: '0.1.0', engineVersion: null, sessionId: 's1' }, 50));
         await rec('any reporter after', s.reporters.hasAny());
@@ -298,8 +295,6 @@ export function differentialCases(o: Openers): void {
         await rec('of owner', p.reporters.ofOwner(11));
         await rec('of owner seen', p.reporters.ofOwnerSeen(11, 60));
       });
-      expect(t.get('admin reporting at first')).toBe(true);
-      expect(t.get('admin reporting after')).toBe(false);
       expect(t.get('any reporter')).toBe(false);
       expect(t.get('any reporter after')).toBe(true);
       expect(t.get('flag')).toBe(true);
