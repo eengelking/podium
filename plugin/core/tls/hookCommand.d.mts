@@ -2,8 +2,6 @@
 import type { createTlsClient } from './client.mjs';
 
 export const HOOK_PATH: string;
-export const BUDGET_MS: number;
-export const USAGE: string;
 
 export interface RunHookOptions {
   /** The hook's event, as Claude Code wrote it on stdin. */

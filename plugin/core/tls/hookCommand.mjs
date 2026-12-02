@@ -14,11 +14,11 @@ import { findConfig, readEnv } from './findConfig.ts';
 
 export const HOOK_PATH = '/api/fleet/hook';
 /** The whole command, renewal included, stays inside this: a hook holds Claude Code's turn while it runs. */
-export const BUDGET_MS = 8000;
+const BUDGET_MS = 8000;
 /** An event is a small JSON object; a larger input is not one. */
 const MAX_EVENT_BYTES = 2 * 1024 * 1024;
 
-export const USAGE = `Usage: node podium-hook.mjs < event.json
+const USAGE = `Usage: node podium-hook.mjs < event.json
 
 A Claude Code settings hook command: posts the hook event on stdin to your Podium server over mutual TLS, as the person in your
 reporter config file. Add it to the "command" of each hook in ~/.claude/settings.json, for example
