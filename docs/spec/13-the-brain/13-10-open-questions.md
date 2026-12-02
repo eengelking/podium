@@ -60,7 +60,7 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
 ## 13.10 What must be proved first
 
 - **What the live harness test (#1386) did not run:** parts of the Claude desktop app, teammates in split panes, and a Claude
-  Code backend inside OpenCode (#1431). VS Code is not checked. The rest, the file questions included, is recorded in
+  Code backend inside OpenCode (#1431). The rest, the file questions included, is recorded in
   [13.5](13-05-sync-with-local-memory-files.md).
 - The certificate helper on every surface (#685), since the brain is reached only through it.
 - The index's size at the limits with worst-case text, measured by #1399. A synthetic test during the review suggested about 1.4 GB

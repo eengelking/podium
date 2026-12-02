@@ -22,8 +22,7 @@ written or deleted ([13.3](13-03-who-can-read-and-write.md)).
 
 The engine each harness gives a reporter decides what this page and [13.12](13-12-memory-mode.md) can promise. This is what a
 spike found (#1386, 2026-11-30, macOS), and "by the means the spike found" below refers to it. The versions were Claude Code
-2.1.332 (terminal, `-p`, and the Agent SDK 0.3.332), the engine of the Claude desktop app (2.1.309) and OpenCode 2.2.5. VS Code
-was not checked and will not be: what runs in the terminal is what counts (the maintainer, 2026-11-30).
+2.1.332 (terminal, `-p`, and the Agent SDK 0.3.332), the engine of the Claude desktop app (2.1.309) and OpenCode 2.2.5.
 
 **How it was checked.** The real harness ran a throwaway plugin against a stand-in model on the same machine that records each
 request, so "the model receives" means the text was in the request. No real model ran there, so nothing here says how a model

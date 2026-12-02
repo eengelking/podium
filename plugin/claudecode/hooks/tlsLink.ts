@@ -6,6 +6,7 @@
 import { decodeBase64Utf8, isWindowsPath, mailboxDirFor, socketPathFor, SOCKET_PATH_MAX, utf8Length } from './reporterConfig.ts';
 import { trimTrailingSlashes } from '../../core/machine.ts';
 import { envValue, findConfig, readEnv, type ConfigSource, type EnvValues, type FoundConfig } from '../../core/tls/findConfig.ts';
+import { checkNodeVersion, HELPER_NODE_MIN } from '../../core/tls/errors.mjs';
 import { configProblemFor, nameMismatchProblem, problemFor, type Problem } from '../../core/tls/problems.ts';
 import { podiumHome, trimTrailingSeparators, type ConfigHeaders } from '../../core/tls/reporterConfig.ts';
 import type { FetchLike, HttpResult } from '../../core/transport.ts';
@@ -16,6 +17,8 @@ const READY_MS = 5000;
 export const REPLY_MS = 45_000;
 /** Do not restart a helper that exited more often than this. */
 const RESTART_MIN_MS = 10_000;
+/** `<node> --version` is quick; a node that does not answer in this long is not working. */
+const VERSION_MS = 3000;
 const HELPER_ERROR_HEADER = 'x-podium-helper-error';
 const NODE_PLACES = ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node', '/opt/local/bin/node', '/snap/bin/node'];
 
@@ -95,6 +98,26 @@ export async function findNode($: LinkEngine, env: LinkEnv): Promise<string | nu
   if (env.localAppData) places.push(`${trimTrailingSeparators(env.localAppData)}/Programs/nodejs/node.exe`, `${trimTrailingSeparators(env.localAppData)}/Volta/bin/node.exe`);
   for (const p of places) if (await $.fs.exists(p).catch(() => false)) return p;
   return null;
+}
+
+/**
+ * Runs `<node> --version` and says what is wrong with that node, or null when it can start the helper (#685). A node older than HELPER_NODE_MIN
+ * or a file that prints no version (a PODIUM_NODE that names `/usr/bin/false`) is a problem named up front, not a bare `helper stopped`. Never throws.
+ */
+async function nodeProblem($: LinkEngine, node: string, fromEnv: boolean): Promise<Problem | null> {
+  let out = '';
+  try {
+    out = (await $.process.run([node, '--version'], { timeoutMs: VERSION_MS })).stdout;
+  } catch {
+    // cannot be run at all: handled as no version below
+  }
+  const { version, ok } = checkNodeVersion(out);
+  if (ok) return null;
+  if (version) return { code: 'NODE_TOO_OLD', status: 'old node', text: `node ${version} is older than the ${HELPER_NODE_MIN} the helper needs. Install a newer Node.js or set PODIUM_NODE to one.` };
+  const text = fromEnv
+    ? `PODIUM_NODE is set to ${node}, and that file is not a working node: \`--version\` printed no version. Fix that path, or unset it so the PATH and the usual places are searched.`
+    : `${node} is not a working node: \`--version\` printed no version. Install Node.js, or set PODIUM_NODE to a working one.`;
+  return { code: 'NODE_UNUSABLE', status: 'no node', text };
 }
 
 /** The helper's first line of output when it cannot start: `error CODE message`. Split by hand: one regex over the line could backtrack. */
@@ -177,12 +200,17 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
   const expiredNote: Problem | null = expiredOn ? problemFor('CERT_EXPIRED', '', undefined, expiredOn) : null;
   const node = await findNode($, env);
   if (!node) {
+    // PODIUM_NODE wins over the PATH and is not second-guessed, so a wrong one must say it is the one at fault (#685).
+    const named = env.node ? `PODIUM_NODE is set to ${env.node}, and there is no file there. Fix that path, or unset it so the PATH and the usual places are searched.` : '';
     return brokenLink(found, {
       code: 'NO_NODE',
       status: 'no node',
-      text: 'Podium needs node to make its secure connection and cannot find it. Install Node.js, put it on the PATH Claude Code starts with, or set PODIUM_NODE to its full path.',
+      text: named || 'Podium needs node to make its secure connection and cannot find it. Install Node.js, put it on the PATH Claude Code starts with, or set PODIUM_NODE to its full path.',
     });
   }
+
+  const badNode = await nodeProblem($, node, !!env.node);
+  if (badNode) return brokenLink(found, badNode);
 
   const home = env.home === undefined ? undefined : trimTrailingSlashes(env.home);
   const sessionKey = `${found.path}:${o.now()}`;
