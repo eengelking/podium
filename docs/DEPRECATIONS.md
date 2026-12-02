@@ -61,6 +61,10 @@ trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings)
 - **Announced in 1.5, removed in 1.8.** From 1.8 the HTTP port refuses reporter traffic, a reporter on the server's own loopback address included, and the Admin setting **Allow reporters to
   connect over HTTP** is gone.
 - **What keeps working:** the console and Admin on the HTTP port.
+- **The settings hook (`POST /api/fleet/hook`) is covered too.** It is a reporter route, so the token on it goes in the same release,
+  1.8, with no loopback exception. A settings hook that posts with `curl` and `X-Podium-Token` to port 4317 stops working then. Save
+  the one-file command and point the hook at it instead; it posts with your reporter config over mutual TLS and renews the
+  certificate ([REPORTER.md](REPORTER.md#sessions-without-the-mod), [DECISIONS 85](decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md)).
 - **What to do:** turn on built-in TLS, give each person a reporter config in Admin > People (a reporter on the server's own machine needs one too), and turn off **Allow reporters to connect
   over HTTP** once every reporter has its config. The steps are under "Decide about plain HTTP" in [SERVER.md](SERVER.md#built-in-tls).
   The reporter side is "Over TLS" in [REPORTER.md](REPORTER.md#over-tls).

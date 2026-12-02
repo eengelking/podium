@@ -30,7 +30,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 | `DELETE /api/fleet/sessions/:id` | Remove a session and its rows (for stuck test data). Requires the token if one is configured; a person's token works only on that person's own sessions (`403` otherwise). |
 | `GET /api/health` | `{ status: "ok" }`. Any other path under `/api` that no route answers gets the JSON `404 { error: "Not found" }`, except under `/api/fleet`, where it is `404 { ok: false, error: "not found", path: "$" }`. |
 | `GET /api/fleet/health` | `{ ok, dbPath, dbKind, liveSessions, uptimeSec, reporterVersionsSeen, serverVersion, serverBuild, serverNightly, reporterSupport, sseClients, maxClockSkewMs }`. |
-| `POST /api/fleet/hook` | Phase 5: classic settings-hook payloads. |
+| `POST /api/fleet/hook` | Phase 5: classic settings-hook payloads. A reporter route: from 1.8 it is answered on the reporter port to a valid client certificate and the person is the one in the certificate, never one named in the payload. It takes no token and the HTTP port refuses it ([DECISIONS 85](../../decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md)). |
 | `GET /api/fleet/peers/traffic?range=` | Which orchestrators message which, for Traffic (#347): `{ enabled, conversations, retainDays, serverTime }`. Counts and states, never the text. No token, like the other reads. A conversation with a person at either end is that person's Chat and is left out. Details under the messaging routes below. |
 
 **`GET /api/fleet/state`**

@@ -581,7 +581,7 @@ const N=[
  {id:"alt",l:"reporter",col:"r",row:8,name:"Simulator, settings hooks",role:"Other ways to report",file:"scripts/podium-sim.ts",
   what:"The same report and hook routes, fed by something other than the mod: a simulator that fakes busy fleets, and Claude Code's settings hooks for sessions started without the mod.",
   why:"You can see the product with no real sessions, and a team can get a reduced view before everyone installs the mod.",
-  how:["Settings-hook sessions carry no token counts, so context, cost and plan stay empty and the card says “settings hooks”.","They send no periodic heartbeat, so by default the server waits 10 minutes (<code>HOOK_STALE_AFTER_MS</code>) before marking one stale."]},
+  how:["Settings-hook sessions carry no token counts, so context, cost and plan stay empty and the card says “settings hooks”.","They send no periodic heartbeat, so by default the server waits 10 minutes (<code>HOOK_STALE_AFTER_MS</code>) before marking one stale.","A settings hook runs the one-file command <code>docs/downloads/podium-hook.mjs</code> (<code>plugin/core/tls/hookCommand.mjs</code> on the shared TLS client): it posts the event to the reporter port over mutual TLS as the person in the certificate, renews the certificate, and always exits 0. There is no token path."]},
 
  {id:"proxy",l:"network",col:"n",row:0,name:"Reverse proxy",role:"Optional TLS for browsers",file:"your infrastructure",
   what:"A TLS-terminating proxy you put in front of the console when people reach it over a network you do not trust.",

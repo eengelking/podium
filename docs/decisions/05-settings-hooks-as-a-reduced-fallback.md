@@ -19,6 +19,9 @@ changed by hooks, so enabling both is harmless (`docs/architecture/`, spec quest
 **Cost.** Hook-only sessions send no heartbeat, so they get a longer stale window (`HOOK_STALE_AFTER_MS`,
 10 minutes).
 
+**Amended by [85](85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md).** The route
+stays, and from 1.8 it takes a client certificate on the reporter port and no token, through a command that renews the certificate.
+
 <!-- nav:start -->
 ---
 

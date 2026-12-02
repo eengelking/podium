@@ -619,24 +619,70 @@ Claude Code's settings hooks can report a reduced view of sessions that were sta
 session, its working directory and model, agents by type, and waiting or ended states. They carry no token
 counts, so context, cost and the plan stay empty, and Podium marks those sessions "settings hooks".
 
-Add this to `~/.claude/settings.json` (or a project's `.claude/settings.json`):
+A hook reaches the server the way the reporter does, over mutual TLS on the reporter port, as the person in your
+[reporter config file](#over-tls) (DECISIONS 85). There is no token and no plain HTTP: from 1.8 the HTTP port refuses a hook like
+any other reporter call, loopback included. You need three things: the config file an Admin gave you, `node` on your machine, and one
+file, [podium-hook.mjs](downloads/podium-hook.mjs). It needs no install and no archive.
+
+Save the file where you keep your Podium files, for example:
+
+```sh
+curl -o ~/.podium/podium-hook.mjs https://podium.engelking.dev/downloads/podium-hook.mjs
+```
+
+Then add this to `~/.claude/settings.json` (or a project's `.claude/settings.json`), with the full path to the file. On Windows use
+the full path with forward slashes, such as `C:/Users/<name>/.podium/podium-hook.mjs`:
 
 ```json
 {
   "hooks": {
-    "SessionStart":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }],
-    "Stop":             [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }],
-    "SubagentStart":    [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }],
-    "SubagentStop":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }],
-    "Notification":     [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }],
-    "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:4317/api/fleet/hook >/dev/null || true" }] }]
+    "SessionStart":     [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }],
+    "Stop":             [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }],
+    "SubagentStart":    [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }],
+    "SubagentStop":     [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }],
+    "Notification":     [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }],
+    "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "node /path/to/podium-hook.mjs" }] }]
   }
 }
 ```
 
-Each hook posts the payload Claude Code gives it on stdin and always exits 0, so a stopped server never
-gets in the session's way. When the server sets `PODIUM_TOKEN`, add `-H 'X-Podium-Token: <token>'`.
+What the command does:
+
+- It reads the hook's event from stdin and posts it to `/api/fleet/hook` on the server named in your config file. The server takes
+  the person from the certificate, never from the event.
+- It finds the config file the way the reporter does: `PODIUM_REPORTER_CONFIG`, then the context `PODIUM_REPORTER_CONTEXT` names or the
+  current one, then the newest `reporter-config-*.pem` in `~/.podium/` (see [Over TLS](#over-tls)). It refuses a file others can read.
+- When 30 days or fewer are left on the certificate, it renews it first, under the same lock and with the same rules as the
+  reporter, and writes the new certificate into the file. Two sessions that run it at once renew once.
+- It always exits 0, prints nothing on stdout (a hook's stdout can become context for the model), and stops after 8 seconds, so a
+  stopped server or a slow network never gets in the session's way. It never prints your key, certificate or CA.
+- When something is wrong it says so in one line on stderr: no config file, a file others
+  can read, a certificate that has expired (ask an Admin for a new config file; an expired certificate cannot be renewed), a server
+  that cannot be reached, or a refusal. A hook that only swallowed errors would stop reporting without a word at the end of the
+  certificate's life, which is why the command says so.
+
+The file is built from the reporter's own connection code (`plugin/core/tls/`) by `node scripts/build-podium-hook.mjs`, and a test
+fails when it differs from its source. Run it with `--help` for its usage. The OpenCode reporter has no settings hooks and does not use it:
+OpenCode sessions report through the plugin, which makes the same connection inside its own process.
+
+**Calling the route with `curl`.** For a one-off check, `curl` works with the same certificate, but not with the config file as
+it is written. The file lists the CA first, `curl` takes the first certificate in `--cert` as your client certificate, and macOS `curl`
+then stops with exit 58 ("unable to set private key file"). This fails:
+
+```sh
+curl --cert reporter-config-dana-1700000000.pem --cacert reporter-config-dana-1700000000.pem -X POST ...
+```
+
+Split the file by what each block is, and give `curl` each part: the CA certificate block into `ca.pem`, your certificate into
+`cert.pem` and the private key into `key.pem`. Keep `key.pem` at mode 600 and delete the three files afterwards. This works:
+
+```sh
+curl --cert cert.pem --key key.pem --cacert ca.pem -X POST -H 'Content-Type: application/json' \
+  --data-binary @event.json https://<server>:4318/api/fleet/hook
+```
+
+Without the command, nothing renews the certificate, so a hook made from `curl` stops reporting when it ends.
 
 How hook-only sessions behave:
 

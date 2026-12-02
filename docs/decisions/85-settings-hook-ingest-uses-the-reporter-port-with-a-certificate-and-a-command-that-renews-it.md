@@ -1,17 +1,18 @@
 ---
 title: "85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)"
-description: "Proposed: POST /api/fleet/hook takes only a certificate on the reporter port once the token over HTTP goes, and a small command makes the call and renews."
+description: "POST /api/fleet/hook takes only a certificate on the reporter port once the token over HTTP goes, and a small command makes the call and renews."
 group: "Project internals"
 number: 85
 date: "2026-12-01"
-status: "proposed"
+status: "accepted"
 order: 85
 ---
 
 # 85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)
 
-*Proposed, not decided. This is the recommendation from the research on #686, written down so the maintainer can accept, change or
-reject it on #683. It amends 5 and builds on 42 if accepted. Until then 5 and 42 stand and nothing here is in effect.*
+*Decided by the maintainer on 2026-12-01, from the research on #686 (option 1 there). It amends 5 and builds on 42. The command it
+describes is built (`docs/downloads/podium-hook.mjs`); the server stops taking the token on the hook route in the release that removes
+the token over HTTP (#683).*
 
 ## Context
 
@@ -39,10 +40,13 @@ What the research found, on a throwaway server with TLS on:
   loopback included. The route takes no token and no new credential, and the certificate lifetime does not change.
 - **A command makes the call.** A small command, built on `plugin/core/tls/client.mjs`, is the hook's `command`. It reads the
   event from stdin, finds the person's config the way the reporter does (`PODIUM_REPORTER_CONFIG`, the context, then the newest
-  file), posts the event over mutual TLS, renews the certificate when 30 days are left, and always exits 0. Where the command
-  lives (a `podiumctl` verb or a script in the reporter archive) is settled in its own issue.
-- **The config file lists the person's certificate first.** The reader parses by role and not by position (SPEC 5.9), so this
-  changes nothing for the reporter, and a plain `curl --cert F --cacert F` then works for a one-off call.
+  file), posts the event over mutual TLS, renews the certificate when 30 days are left, and always exits 0. It is one
+  file with no install, `docs/downloads/podium-hook.mjs`, built from `plugin/core/tls/` by `scripts/build-podium-hook.mjs`, and a test
+  fails when the file differs from its source. The docs site serves it.
+- **The config file does not change.** It still lists the CA first. A plain `curl --cert F --cacert F` with it fails (macOS `curl`
+  exits 58, because it takes the first certificate as the client certificate), so `docs/REPORTER.md` says that and shows the form
+  that works, with the file split by role. The research had suggested putting the person's certificate first; the maintainer decided
+  against changing the format.
 - **The docs' snippet is replaced** by the command, and no doc shows a token in a hook.
 
 ## Why
@@ -64,8 +68,8 @@ What the research found, on a throwaway server with TLS on:
   lapses after 90 days with nothing to renew it, and the expiry would be silent because the hook swallows errors.
 - **A longer lifetime or a non-expiring credential for hook-only people.** Rejected: the lifetime is one setting for everyone
   (30 to 365 days), and a credential that never expires is a token by another name.
-- **Remove hook ingest.** The cheapest. It loses the "no mod, no restart" beat and any use nobody has told the repo about. It is
-  the fallback if the maintainer says no one runs it.
+- **Remove hook ingest.** The cheapest. It loses the "no mod, no restart" beat and any use nobody has told the repo about. Not
+  chosen.
 - **Claude Code's `http` hook type.** Cannot present a client certificate.
 
 ## Cost
