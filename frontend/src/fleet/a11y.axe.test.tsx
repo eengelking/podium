@@ -19,6 +19,7 @@ import { RespondProvider } from "./useRespond";
 import type { RespondApi, PeersApi, RequestReadRecord } from "./respondApi";
 import type { PeersRead } from "./peers";
 import type { MyPeers } from "./useMyPeers";
+import type { RefusedReporters } from "./useRefusedReporters";
 
 // A scan takes 15 to 280 ms on an idle machine, and themes.html timed out at the 5 second default when four test runs shared it.
 vi.setConfig({ testTimeout: 30000 });
@@ -219,6 +220,27 @@ describe("axe on the console's pages (#636)", () => {
       </RespondProvider>,
     );
     await screen.findByRole("button", { name: /Show 1 more read/ });
+    expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("My reporters with a Cut off row, its disabled switch and the callout that says how to connect it again (#684)", async () => {
+    const T0 = Date.now();
+    const me = { enabled: true, signedIn: true, name: "Ed", id: 1, admin: false };
+    // One live reporter too, so the Cut off row is drawn in the full table and not only on its own.
+    const live = { key: "k1", machine: "ed-mbp", owner: "Ed", adminRespond: false, adminSecret: false, os: "macOS 26.1", peers: true, version: "1.2.0", reporterName: "podium-reporter", state: "reporting", lastSeenAt: T0 - 40_000, compat: "ok", live: [] };
+    const peers = {
+      data: { enabled: true, owner: "Ed", requests: [], reporters: [live], rights: [], serverTime: T0, serverStartedAt: 0, defaults: { trust: false, onRequest: "ask", newSend: "ask", limits: {} }, limits: { server: { roundTrips: 10, perMinute: 6, maxChars: 20000 }, effective: { roundTrips: 10, perMinute: 6, maxChars: 20000 } } } as unknown as PeersRead,
+      loadError: null, skew: 0, reload: async () => {}, change: async () => null,
+    } as MyPeers;
+    const refused = {
+      data: { refused: [{ source: "192.168.4.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0 - 3_600_000, lastAt: T0 - 60_000, count: 4 }], retainDays: 30, serverTime: T0 },
+      loadError: null,
+    } as unknown as RefusedReporters;
+    const { container } = render(<MyReportersPage me={me} peersOn peers={peers} api={{} as PeersApi} now={T0} refused={refused} />);
+    // The rows are drawn, or the scan below would pass on a page that never had them.
+    expect(screen.getByText("Cut off")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Admin may respond on office-pc" })).toBeDisabled();
+    expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
     expect(await violations(container, [])).toEqual([]);
   });
 

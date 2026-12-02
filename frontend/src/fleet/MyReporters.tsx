@@ -482,7 +482,7 @@ function RefusedRows({ read }: { read: RefusedRead }) {
             <td>
               <span className="badge bad">
                 <IconWarn />
-                <Tip className="tt" text="Podium refuses this reporter. Nothing is sent or received, and none of its sessions is listed for others to send to. Your links and rights for it are kept.">
+                <Tip className="tt" text="Nothing is sent or received. None of its sessions is listed for others to send to. Your links and rights for it are kept. Connect it again: see how in To connect this machine again, below the table.">
                   Stopped
                 </Tip>
               </span>
@@ -510,7 +510,7 @@ function cutOffNote(read: RefusedRead): string {
   const names = read.refused.map(refusedName);
   const many = names.length > 1;
   const list = many ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
-  return `${list} ${many ? "are" : "is"} cut off, so nothing an Admin sends can reach ${many ? "them" : "it"} and the switch cannot be turned on.`;
+  return `${list} ${many ? "are" : "is"} cut off, so nothing is sent or received on ${many ? "their" : "its"} links.`;
 }
 
 /** What connects a cut off machine again, and how long it stays listed. */

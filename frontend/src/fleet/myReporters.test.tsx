@@ -620,6 +620,10 @@ describe("Cut off reporters (#684)", () => {
     // Shape, word and color: an icon beside the word.
     expect(within(row).getByText("Cut off").closest(".badge")!.querySelector("svg")).not.toBeNull();
     expect(within(row).getByText("Stopped").closest(".badge")).toHaveClass("badge", "bad");
+    // The hover note carries the mockup's two rows: what stops, and how to connect it again.
+    const tip = within(row).getByRole("tooltip", { hidden: true });
+    expect(tip).toHaveTextContent("Nothing is sent or received.");
+    expect(tip).toHaveTextContent("Connect it again: see how in To connect this machine again, below the table.");
     expect(row).toHaveTextContent("Refused 2 h ago");
     expect(row.lastElementChild).toHaveTextContent("0");
     // The switch cannot be turned on while nothing reaches the machine.
@@ -642,7 +646,7 @@ describe("Cut off reporters (#684)", () => {
     expect(box).toHaveTextContent("~/.podium/");
     expect(box).toHaveTextContent("Start a new Claude Code session there.");
     expect(screen.getByText(/stays listed until it connects with a certificate, and for 30 days after its last refusal/)).toBeInTheDocument();
-    expect(screen.getByText(/office-pc and 10\.0\.0\.9 are cut off, so nothing an Admin sends can reach them/)).toBeInTheDocument();
+    expect(screen.getByText(/office-pc and 10\.0\.0\.9 are cut off, so nothing is sent or received on their links\./)).toBeInTheDocument();
   });
 
   it("names the one machine when only one is refused", async () => {
@@ -650,7 +654,7 @@ describe("Cut off reporters (#684)", () => {
     page({ server: fakeServer(baseRead(), one) });
     await flush();
     expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
-    expect(screen.getByText(/office-pc is cut off, so nothing an Admin sends can reach it/)).toBeInTheDocument();
+    expect(screen.getByText(/office-pc is cut off, so nothing is sent or received on its links\./)).toBeInTheDocument();
   });
 
   it("shows nothing about it when no reporter was refused", async () => {
