@@ -48,7 +48,14 @@ const unlocked = await admin('POST', '/unlock', { name: 'Admin', token: SECRET }
 if (unlocked.status !== 200) throw new Error(`unlock: ${unlocked.status}`);
 const made = await admin('POST', '/people', { name: `Hook Probe ${Date.now().toString(36)}` });
 if (made.status !== 201 || !made.body.config) throw new Error(`the server did not hand out a reporter config (is PODIUM_TLS=on?): ${made.status}`);
-const config = made.body.config.content;
+// Only a reporter config is written to disk: every line is a `# ` comment, a PEM marker or base64, or the script stops.
+const PEM_LINE = /^(# [ -~]*|-----(BEGIN|END) [A-Z ]+-----|[A-Za-z0-9+/=]*)$/;
+const pemOnly = (text) => {
+  const lines = String(text).split('\n');
+  if (!lines.every((l) => PEM_LINE.test(l))) throw new Error('the config holds something other than comments and PEM blocks');
+  return lines.join('\n');
+};
+const config = pemOnly(made.body.config.content);
 const file = path.join(OUT, 'reporter.config'); // a fixed name: the server's filename is not used to build a path
 writeFileSync(file, config, { mode: 0o600 });
 const server = /^# server: (.+)$/m.exec(config)?.[1];
@@ -63,7 +70,7 @@ const caBlocks = certs.slice(0, -1);
 const leaf = certs.at(-1);
 const w = (name, text) => {
   const f = path.join(OUT, name);
-  writeFileSync(f, text, { mode: 0o600 });
+  writeFileSync(f, pemOnly(text), { mode: 0o600 });
   return f;
 };
 const caFile = w('ca.pem', caBlocks.join(''));
