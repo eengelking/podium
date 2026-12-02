@@ -1192,16 +1192,18 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
   (with messaging off it counts nothing), and "· N waiting" only while N is above 0: plain **My reporters** at 0 and before the first
   read. On the My reporters page the link is left off, since the pill names it. The page and the count
   share one read, every 10 seconds on the page and every 30 seconds elsewhere.
-- **A cut-off reporter** (#684, SPEC 13.8, DECISIONS 83 and 86). A token reporter that the HTTP port refused is listed beside the live ones, with or without messaging on,
-  as a **Cut off** row (a warning badge, the machine's name or its address, **Stopped**, "Refused <time> ago", the Admin switch off and unavailable). Under the list a note says which machines are
-  cut off, and a callout titled "To connect this machine again" gives three steps: update podium-reporter there, install a reporter config in `~/.podium/` (copy the file the person's other machines use,
-  or ask an Admin; **Reissue config** stops the old file on every machine that has it), and start a new session. The row stays until that reporter connects with a certificate, and for 30 days after its
+- **A revoked reporter** (#684, SPEC 13.8, DECISIONS 83 and 86). A token reporter that the HTTP port refused is listed beside the live ones, with or without messaging on,
+  as a **Revoked** row (a red badge in the State column, the machine's name or its address, **Stopped** in the Messaging column, "Refused <time> ago", the Admin switch off and unavailable). Under the list a note reads
+  "<machine> is revoked, so nothing is sent or received on its links.", and a callout titled "To connect this machine again" ("these machines" for several) gives three steps: **Update the podium-reporter.** (with the harness's own
+  update line); **Install a reporter configuration file.** (save the file in `~/.podium/` on that machine and ensure its permissions are set to only allow you to read it; if you're unsure where your configuration file is, ask your Administrator for the file or request a new one);
+  and **Start a new agent harness session.** (a session already running does not pick the file up; the podium-reporter needs Node.js on the machine's PATH). It closes with "If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation."
+  **Reissue config** stops the old file on every machine that has it. The row stays until that reporter connects with a certificate, and for 30 days after its
   last refusal. The Admin page shows no token or certificate mark for it in this release (#683).
 - **An Admin's read of a request's words** (#1389, `mockup/podium-admin-request-read.html`; PROJECT.md "An Admin Never Reads in Silence"). While a read is live the
   top bar button carries a red **Admin reading** tag, on every page that has the bar; otherwise "· N Admin reads" counts the reads whose lines the person has not
-  seen. With messaging off the button still shows for a signed-in person, so the machines Podium cut off (#684) and an Admin's reads can be found on its page; it counts nothing then. With every feature that uses a sign-in off, the console
-  still has **Sign in** whenever authentication is on (DECISIONS 86); its dialog then reads "To see your reporters and Admin reads" and "Signing in shows the machines Podium cut off, and each time an Admin
-  read your requests." in place of the lines about responding. So the console asks `GET /respond/me` on every page with the top bar,
+  seen. With messaging off the button still shows for a signed-in person, so the machines Podium revoked (#684) and an Admin's reads can be found on its page; it counts nothing then. With every feature that uses a sign-in off, the console
+  still has **Sign in** whenever authentication is on (DECISIONS 86). Its dialog is the same in every case: the title "Sign in", no subtitle, the body "Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.", and no footer hint;
+  a wrong pair reads "The username and token do not match. Please check the username and token and try again." and empty fields "Enter your username and token to sign in." It does not mention podium-reporter or its options. So the console asks `GET /respond/me` on every page with the top bar,
   whatever the flags.
   - On the page, above everything and with messaging on or off: a red notice with no X for each thing being read now ("Dana (an Admin) is reading a held message
     in your Podium conversation between X and Y."; "Dana and Alex (Admins) are reading …" for one thing two Admins read), saying it clears about 30 seconds after

@@ -128,7 +128,7 @@ describe('my reporters', () => {
   context('with orchestrator messaging off', () => {
     before(() => cy.resetServer({ seedArgs: '--flags none' }));
     it('says messaging is off and where to turn it on', () => {
-      // Signed out, the page still says why it is empty (a person can sign in with every feature off, #684; the cut off rows are in my-reporters-cut-off.cy.js).
+      // Signed out, the page still says why it is empty (a person can sign in with every feature off, #684; the revoked rows are in my-reporters-revoked.cy.js).
       cy.visit('/#/me/reporters');
       cy.contains('Orchestrator messaging is off');
       cy.contains('Until then there is nothing to set here.');

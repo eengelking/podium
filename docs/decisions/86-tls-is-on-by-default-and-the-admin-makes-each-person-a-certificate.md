@@ -96,7 +96,12 @@ person whose reporter was refused when none of those was on. It is no longer tie
   messaging, a recording its flag. The lockout, the per-address throttling, the refusal of a revoked person and the idle end of a
   sign-in are as they were, and an Admin's read of a person's content is still told in the console and in the reporter.
 - With authentication off there is no sign-in, as before.
-- The top bar's My reporters link shows to a signed-in person with messaging off too, so the cut-off row can be found; it counts
+- The top bar's My reporters link shows to a signed-in person with messaging off too, so the revoked row can be found; it counts
   nothing then.
 - An Administrator signed in to the console can open Admin from that sign-in (215) whether or not a feature is on, because it is the
   same credential and the sign-in is no longer optional.
+
+**Addendum (2026-12-01).** The row for a refused token reporter is shown as **Revoked**, not as "Cut off". The sign-in dialog is one
+text for every case ("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your
+Administrator."); it does not mention podium-reporter or its options, because a person's console sign-in has nothing to do with the
+reporter, which signs in with a certificate. The dates and the decisions above are as they were made.

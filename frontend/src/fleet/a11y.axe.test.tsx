@@ -223,10 +223,10 @@ describe("axe on the console's pages (#636)", () => {
     expect(await violations(container, [])).toEqual([]);
   });
 
-  it("My reporters with a Cut off row, its disabled switch and the callout that says how to connect it again (#684)", async () => {
+  it("My reporters with a Revoked row, its disabled switch and the callout that says how to connect it again (#684)", async () => {
     const T0 = Date.now();
     const me = { enabled: true, signedIn: true, name: "Ed", id: 1, admin: false };
-    // One live reporter too, so the Cut off row is drawn in the full table and not only on its own.
+    // One live reporter too, so the Revoked row is drawn in the full table and not only on its own.
     const live = { key: "k1", machine: "ed-mbp", owner: "Ed", adminRespond: false, adminSecret: false, os: "macOS 26.1", peers: true, version: "1.2.0", reporterName: "podium-reporter", state: "reporting", lastSeenAt: T0 - 40_000, compat: "ok", live: [] };
     const peers = {
       data: { enabled: true, owner: "Ed", requests: [], reporters: [live], rights: [], serverTime: T0, serverStartedAt: 0, defaults: { trust: false, onRequest: "ask", newSend: "ask", limits: {} }, limits: { server: { roundTrips: 10, perMinute: 6, maxChars: 20000 }, effective: { roundTrips: 10, perMinute: 6, maxChars: 20000 } } } as unknown as PeersRead,
@@ -238,7 +238,7 @@ describe("axe on the console's pages (#636)", () => {
     } as unknown as RefusedReporters;
     const { container } = render(<MyReportersPage me={me} peersOn peers={peers} api={{} as PeersApi} now={T0} refused={refused} />);
     // The rows are drawn, or the scan below would pass on a page that never had them.
-    expect(screen.getByText("Cut off")).toBeInTheDocument();
+    expect(screen.getByText("Revoked")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Admin may respond on office-pc" })).toBeDisabled();
     expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
     expect(await violations(container, [])).toEqual([]);

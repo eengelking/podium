@@ -86,7 +86,7 @@ replacement is already running; each reporter needs its config. In short:
 
 The full steps, for a fresh install and for one with token reporters, for several machines, for one machine on loopback, and for container and standalone
 mode, are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate). The reporter side is "Over TLS" in
-[REPORTER.md](REPORTER.md#over-tls). A person whose reporter the server refused sees it on **My reporters** as **Cut off**, with the steps.
+[REPORTER.md](REPORTER.md#over-tls). A person whose reporter the server refused sees it on **My reporters** as **Revoked**, with the steps.
 
 ### The Traffic page
 

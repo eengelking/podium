@@ -310,7 +310,7 @@ function Owner({ data, peers, api, now, sessions, refused }: { data: PeersRead; 
           </ReportersTable>
           <div className="pm-note">
             <p className="hint">Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each.</p>
-            {refused && <p className="hint">{cutOffNote(refused)}</p>}
+            {refused && <p className="hint">{revokedNote(refused)}</p>}
           </div>
           {refused && <RefusedHelp read={refused} />}
           {tooOld.length + noMessaging.length > 0 && (
@@ -459,7 +459,7 @@ function ReportersTable({ children }: { children: React.ReactNode }) {
 /** What the server calls a refused machine: the name it heard from that address, or the address. */
 const refusedName = (r: RefusedRead["refused"][number]) => r.machineName ?? r.source;
 
-/** The reporters the server refuses, as rows beside the live ones (#684, mockup/podium-my-reporters-brain.html, "Cut off"). Their words are text nodes. */
+/** The reporters the server refuses, as rows beside the live ones (#684, mockup/podium-my-reporters-brain.html, "Revoked"). Their words are text nodes. */
 function RefusedRows({ read }: { read: RefusedRead }) {
   return (
     <>
@@ -470,7 +470,7 @@ function RefusedRows({ read }: { read: RefusedRead }) {
             <td>
               <span className="badge bad">
                 <IconWarn />
-                Cut off
+                Revoked
               </span>
             </td>
             <td>
@@ -505,15 +505,15 @@ function RefusedRows({ read }: { read: RefusedRead }) {
   );
 }
 
-/** One sentence for the table's note: which machines are cut off and what that does to the Admin switch. */
-function cutOffNote(read: RefusedRead): string {
+/** One sentence for the table's note: which machines are revoked and what that does to the Admin switch. */
+function revokedNote(read: RefusedRead): string {
   const names = read.refused.map(refusedName);
   const many = names.length > 1;
   const list = many ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
-  return `${list} ${many ? "are" : "is"} cut off, so nothing is sent or received on ${many ? "their" : "its"} links.`;
+  return `${list} ${many ? "are" : "is"} revoked, so nothing is sent or received on ${many ? "their" : "its"} links.`;
 }
 
-/** What connects a cut off machine again, and how long it stays listed. */
+/** What connects a revoked machine again, and how long it stays listed. */
 function RefusedHelp({ read }: { read: RefusedRead }) {
   const many = read.refused.length > 1;
   const title = many ? "To connect these machines again" : "To connect this machine again";
@@ -524,15 +524,16 @@ function RefusedHelp({ read }: { read: RefusedRead }) {
         <h3>{title}</h3>
         <ol>
           <li>
-            <b>Update podium-reporter there.</b> In Claude Code there, run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now.
+            <b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span className="mono">opencode plugin update</span>, then <span className="mono">opencode service restart</span>.
           </li>
           <li>
-            <b>Install a reporter config.</b> Save the file in <span className="mono">~/.podium/</span> on that machine and make it readable by you only (<span className="mono">chmod 600</span>). Copy the file your other machines use, or ask an Admin for a new one. Admin &gt; People &gt; Reissue config stops the old file on every machine that has it, so each then needs the new one.
+            <b>Install a reporter configuration file.</b> Save the file in <span className="mono">~/.podium/</span> on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.
           </li>
           <li>
-            <b>Start a new Claude Code session there.</b> A session already running does not pick the file up. podium-reporter needs Node.js on the machine's PATH.
+            <b>Start a new agent harness session.</b> A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.
           </li>
         </ol>
+        <p>If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation.</p>
       </div>
       <div className="pm-note">
         <p className="hint">
@@ -552,7 +553,7 @@ function RefusedOnly({ read }: { read: RefusedRead }) {
           <RefusedRows read={read} />
         </ReportersTable>
         <div className="pm-note">
-          <p className="hint">{cutOffNote(read)}</p>
+          <p className="hint">{revokedNote(read)}</p>
         </div>
         <RefusedHelp read={read} />
         <div className="apager">

@@ -27,7 +27,7 @@ describe('flags: defaults on a fresh server', () => {
   it('offers Sign in even with every feature off: a person signs in to see their reporters and Admin reads (#684)', () => {
     cy.openConsole('#/');
     cy.get('#podium-top').contains('button', 'Sign in').click();
-    cy.get('[role=dialog]').should('contain.text', 'To see your reporters and Admin reads').and('contain.text', 'Signing in shows the machines Podium cut off, and each time an Admin read your requests.');
+    cy.get('[role=dialog]').should('contain.text', 'Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.').and('not.contain.text', 'To see your reporters');
   });
 
   it('has no My usage page: the flag is off, so the address says not found', () => {

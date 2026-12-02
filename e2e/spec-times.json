@@ -39,7 +39,7 @@
     "cypress/e2e/flags/messaging-flag.cy.js": 6,
     "cypress/e2e/history/history.cy.js": 12,
     "cypress/e2e/messaging/messaging-more.cy.js": 6,
-    "cypress/e2e/messaging/my-reporters-cut-off.cy.js": 3,
+    "cypress/e2e/messaging/my-reporters-revoked.cy.js": 3,
     "cypress/e2e/messaging/my-reporters.cy.js": 20,
     "cypress/e2e/my-usage/my-usage.cy.js": 10,
     "cypress/e2e/orchestrator/agent-read-gate.cy.js": 6,

@@ -1,1 +1,1 @@
-My reporters lists a reporter that Podium refused for signing in with a token over plain HTTP as Cut off, with what connects it again (update it, install a reporter config, start a new session), whether or not messaging is on (#684).
+My reporters lists a reporter that Podium refused for signing in with a token over plain HTTP as Revoked, with what connects it again (update the podium-reporter, install a reporter configuration file, start a new agent harness session), whether or not messaging is on (#684).

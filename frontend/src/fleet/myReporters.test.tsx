@@ -610,15 +610,15 @@ const REFUSED: RefusedRead = {
   serverTime: T0,
 };
 
-describe("Cut off reporters (#684)", () => {
-  it("lists a reporter the server refused as Cut off in Your reporters, next to the live ones, with what it can and cannot do", async () => {
+describe("Revoked reporters (#684)", () => {
+  it("lists a reporter the server refused as Revoked in Your reporters, next to the live ones, with what it can and cannot do", async () => {
     page({ server: fakeServer(baseRead(), REFUSED) });
     await flush();
     const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
     const row = table.getByText("office-pc").closest("tr")!;
-    expect(within(row).getByText("Cut off").closest(".badge")).toHaveClass("badge", "bad");
+    expect(within(row).getByText("Revoked").closest(".badge")).toHaveClass("badge", "bad");
     // Shape, word and color: an icon beside the word.
-    expect(within(row).getByText("Cut off").closest(".badge")!.querySelector("svg")).not.toBeNull();
+    expect(within(row).getByText("Revoked").closest(".badge")!.querySelector("svg")).not.toBeNull();
     expect(within(row).getByText("Stopped").closest(".badge")).toHaveClass("badge", "bad");
     // The hover note carries the mockup's two rows: what stops, and how to connect it again.
     const tip = within(row).getByRole("tooltip", { hidden: true });
@@ -631,7 +631,7 @@ describe("Cut off reporters (#684)", () => {
     expect(sw).toBeDisabled();
     expect(sw).toHaveAttribute("aria-checked", "false");
     // A machine the server never heard a name from shows its address.
-    expect(table.getByText("10.0.0.9").closest("tr")).toHaveTextContent("Cut off");
+    expect(table.getByText("10.0.0.9").closest("tr")).toHaveTextContent("Revoked");
     // The live reporters stay, and the pager counts every row.
     expect(table.getByText("ed-mbp")).toBeInTheDocument();
     expect(screen.getByText("Showing 1 to 6 of 6")).toBeInTheDocument();
@@ -641,12 +641,16 @@ describe("Cut off reporters (#684)", () => {
     page({ server: fakeServer(baseRead(), REFUSED) });
     await flush();
     const box = screen.getByRole("group", { name: "To connect these machines again" });
-    expect(box).toHaveTextContent("Update podium-reporter there.");
-    expect(box).toHaveTextContent("Install a reporter config.");
-    expect(box).toHaveTextContent("~/.podium/");
-    expect(box).toHaveTextContent("Start a new Claude Code session there.");
+    const steps = within(box).getAllByRole("listitem");
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toHaveTextContent("Update the podium-reporter. In the agent harness, in Claude Code run /plugin, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run opencode plugin update, then opencode service restart.");
+    expect(steps[1]).toHaveTextContent("Install a reporter configuration file. Save the file in ~/.podium/ on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.");
+    expect(steps[2]).toHaveTextContent("Start a new agent harness session. A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.");
+    expect(box).toHaveTextContent("If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation.");
+    // Nothing of the old steps is left.
+    expect(box.textContent).not.toMatch(/chmod|Reissue|Copy the file your other machines/);
     expect(screen.getByText(/stays listed until it connects with a certificate, and for 30 days after its last refusal/)).toBeInTheDocument();
-    expect(screen.getByText(/office-pc and 10\.0\.0\.9 are cut off, so nothing is sent or received on their links\./)).toBeInTheDocument();
+    expect(screen.getByText(/office-pc and 10\.0\.0\.9 are revoked, so nothing is sent or received on their links\./)).toBeInTheDocument();
   });
 
   it("names the one machine when only one is refused", async () => {
@@ -654,13 +658,13 @@ describe("Cut off reporters (#684)", () => {
     page({ server: fakeServer(baseRead(), one) });
     await flush();
     expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
-    expect(screen.getByText(/office-pc is cut off, so nothing is sent or received on its links\./)).toBeInTheDocument();
+    expect(screen.getByText(/office-pc is revoked, so nothing is sent or received on its links\./)).toBeInTheDocument();
   });
 
   it("shows nothing about it when no reporter was refused", async () => {
     page();
     await flush();
-    expect(screen.queryByText("Cut off")).toBeNull();
+    expect(screen.queryByText("Revoked")).toBeNull();
     expect(screen.queryByRole("group", { name: /To connect/ })).toBeNull();
   });
 
@@ -678,7 +682,7 @@ describe("Cut off reporters (#684)", () => {
     await flush();
     expect(screen.getByText("Orchestrator messaging is off")).toBeInTheDocument();
     const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
-    expect(table.getByText("office-pc").closest("tr")).toHaveTextContent("Cut off");
+    expect(table.getByText("office-pc").closest("tr")).toHaveTextContent("Revoked");
     expect(screen.getByRole("group", { name: "To connect these machines again" })).toBeInTheDocument();
     expect(server.api.read).not.toHaveBeenCalled();
   });
@@ -687,7 +691,7 @@ describe("Cut off reporters (#684)", () => {
     page({ server: fakeServer({ ...baseRead(), reporters: [], rights: [], requests: [] }, REFUSED) });
     await flush();
     expect(screen.getByText("No reporters yet")).toBeInTheDocument();
-    expect(screen.getByText("office-pc").closest("tr")).toHaveTextContent("Cut off");
+    expect(screen.getByText("office-pc").closest("tr")).toHaveTextContent("Revoked");
   });
 
   it("drops the row once the server no longer lists it, on the page's next read", async () => {

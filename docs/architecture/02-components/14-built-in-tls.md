@@ -147,9 +147,9 @@ DECISIONS 86 changes three things this page described as opt-in, and adds a reco
   (`server/src/fleet/refusedToken.ts`). The gate runs before sign-in, so the noter finds the person from the token's key id, checks that the token is that
   person's own and not revoked, and writes one `reporter_refusals` row per person and source address (at most one write in 30 seconds); the token is never stored.
   A report from the same person over a certificate from that address or machine removes the row, and a row goes 30 days after its last refusal.
-  The person reads it at `GET /api/fleet/respond/peers/refused` for My reporters; there is no Admin route to it (DECISIONS 86).
+  The person reads it at `GET /api/fleet/respond/peers/refused` for My reporters, which shows it as a **Revoked** row; there is no Admin route to it (DECISIONS 86).
 - **Sign-in does not depend on a feature.** A person's console sign-in is available whenever a token is configured (DECISIONS 86), so a person whose
-  reporter was cut off can always reach My reporters.
+  reporter was revoked can always reach My reporters.
 - **Every adapter.** `reporter_refusals` and `reporters.credential_kind` exist in the SQLite, PostgreSQL and MariaDB adapters, with one contract case
   for each (`server/src/storage/contractCredentials.ts`).
 

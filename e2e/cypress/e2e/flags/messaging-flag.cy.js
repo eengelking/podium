@@ -28,7 +28,7 @@ describe('flags: orchestrator messaging', () => {
     cy.contains('.pm-note', 'has messaging off').should('not.exist');
   });
 
-  it('off: removes Chat, keeps My reporters (it also lists cut off machines), says so on their pages and stops the data', () => {
+  it('off: removes Chat, keeps My reporters (it also lists revoked machines), says so on their pages and stops the data', () => {
     cy.setFlags({ 'peer-messaging': false });
     cy.signIn('Ed');
     cy.openConsole('#/');

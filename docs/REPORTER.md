@@ -49,7 +49,7 @@ Until then, if the server uses a token (`podiumctl start` generates one), you ca
 `/plugin configure podium-reporter@eengelking-marketplace`:
 
 - If someone runs the server for a group, they make you a token in Admin. Enter it as `token`, and your
-  name as `userName`. The token is also your sign-in to the console, and that stays after 1.8.
+  name as `userName`.
 - The default Admin (the name `Admin` and the admin secret that `podiumctl token` prints) is for setting up Podium and for backups. It
   does not use `podium-reporter`: make a person and give their reporter a config instead.
 - The `token` option is secret, so it has no row in the `/config` menu.
@@ -57,7 +57,7 @@ Until then, if the server uses a token (`podiumctl start` generates one), you ca
 If the server needs a token and you send none, or send one that does not belong to your name, the reporter
 gets HTTP 401, logs it once, and tries again about once a minute. `/podium` and the status line say so. A server that has turned off
 **Allow reporters to connect over HTTP** refuses a token from any reporter that is not on its own loopback address, and your **My reporters**
-page then lists the machine as **Cut off**, with the steps to connect it again.
+page then lists the machine as **Revoked**, with the steps to connect it again.
 
 To work on the mod itself, build it and load the built folder from a checkout for one session instead:
 

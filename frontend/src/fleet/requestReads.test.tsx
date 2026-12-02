@@ -269,9 +269,8 @@ describe("sign-in for the records with every feature off (#1389)", () => {
     await flush();
     expect(offered.me).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByText("To see your reporters and Admin reads")).toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toHaveTextContent("Signing in shows the machines Podium cut off, and each time an Admin read your requests.");
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("respond");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/To see your reporters|Signing in shows|respond/);
     cleanup();
     const refused = api([], NONE);
     render(draw(refused as unknown as RespondApi));

@@ -260,7 +260,7 @@ reporter port, and the setting **Allow reporters to connect over HTTP** is gone.
 4. **Confirm it connects on the reporter port.** In the session, `/podium` shows a `Sign-in:` line that names the config file and `TLS: connected
    over HTTPS`. From the server, `podiumctl status` shows `reporters: N on a certificate, N on a token, N not yet known`: a reporter counts as
    on a certificate from its next report, and a reporter not yet heard from since the upgrade is `not yet known`. A person also sees their own
-   machines on **My reporters**, and a machine that tried a token while the switch was off is listed there as **Cut off**, with the steps to connect it.
+   machines on **My reporters**, and a machine that tried a token while the switch was off is listed there as **Revoked**, with the steps to connect it.
 5. **Turn the switch off.** Once `podiumctl status` shows no reporter on a token, turn **Allow reporters to connect over HTTP** off in Admin >
    Server > Certificates. It asks first and says how many reporters are connected over HTTP now. After that the HTTP port refuses a token reporter and
    the server remembers who was refused (for 30 days after the last refusal, or until that reporter connects with a certificate), so My reporters

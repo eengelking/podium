@@ -550,10 +550,9 @@ This is the only way anything reaches a session from Podium, so every rule here 
 **The browser's credential**
 - Reads stay open, except those named above that need a sign-in, and every respond route except `GET /respond/me` needs a respond session.
 - `GET /respond/usage/:report` (#726) reads the person from the respond session on the server, never from the request. It offers only reports whose every figure is the person's own, and it is off with the `my-usage` flag.
-- `POST /respond/sign-in` takes a name and a token, the same pair as the reporter's `userName` and `token`
-  options. It checks them the way a report's credential is checked against its `userName` (`identify` in
+- `POST /respond/sign-in` takes a name and a token. It checks them the way a report's credential is checked against its `userName` (`identify` in
   `routes.ts`): a person's token is accepted only with that person's name, compared case-insensitively, and
-  the admin secret only with the name `Admin`.
+  the admin secret only with the name `Admin`. The sign-in dialog says nothing of the reporter or its options.
 - It is available whenever authentication is on, with no feature needed (DECISIONS 86, #684): `GET /respond/me` says `enabled` when a token is
   configured, and with no token configured `POST /respond/sign-in` answers `403 { error: "authentication is off" }`. Signing in opens nothing a
   feature's switch protects; each respond route, the file diff, the stored Activity, My usage, Chat and a recording keep their own check. A person's console

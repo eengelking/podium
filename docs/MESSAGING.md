@@ -139,7 +139,7 @@ What changes on screen:
 
 ### 3. The owner gives rights
 
-1. Sign in from **Sign in** at the far right of the top bar, with the same name and token as the reporter. The top
+1. Sign in from **Sign in** at the far right of the top bar, with your username and token. The top
    bar then reads *Signed in as Ed*, **My reporters** and **Sign out**.
 2. Open **My reporters**. Under **Defaults**, decide:
    - **Trust my own reporters**: every pair of your reporters can send to each other without approval, machines you

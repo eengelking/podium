@@ -17,12 +17,6 @@ export interface RespondContext {
   diffOn: boolean;
   /** The Admin's `session-recording` flag (#353). On its own it lets a person sign in, so Record, Open replay and Delete recording work. */
   recordingOn: boolean;
-  /** Signing in is offered only to read kept Activity history (#432): the sign-in copy then says so. */
-  historyOnly?: boolean;
-  /** Signing in is offered only to choose, open and delete session recordings (#353): the sign-in copy then says so. */
-  recordingOnly?: boolean;
-  /** No feature offers a sign-in, so it is only for the records of an Admin reading the person's requests (#1389): the sign-in copy then says so. */
-  readsOnly?: boolean;
   /** A sign-in ended while the page was open (12 idle hours, a restart, a new token): the next form says so once. */
   expired: boolean;
   signIn: (name: string, token: string) => Promise<SignInResult>;
@@ -69,7 +63,7 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
   // Asked again when the Admin's flags flip, and once a minute.
   // With the Admin's flags off nobody can respond, so a provider inside a page does not ask. A person's sign-in to the console never depends on a
   // feature (#684): the server offers it whenever authentication is on, so the two page-level providers always ask (`askAlways`), to show Sign in
-  // for My reporters (the machines Podium cut off) and an Admin's reads of the person's requests (#1389).
+  // for My reporters (the machines Podium revoked) and an Admin's reads of the person's requests (#1389).
   const nothingOn = !props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn;
   useEffect(() => {
     if (nothingOn && !props.askAlways) {
@@ -121,13 +115,9 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
 
   const flagsOn = props.flagsOn;
   const diffOn = props.diffOn === true;
-  // True when the sign-in exists only to read kept Activity history: nothing to respond to, no diffs, no peers.
   const recordingOn = props.recordingOn === true;
-  const historyOnly = props.historyOn === true && !flagsOn && !diffOn && props.peersOn !== true && !recordingOn;
-  const recordingOnly = recordingOn && props.historyOn !== true && !flagsOn && !diffOn && props.peersOn !== true;
   // With nothing on, a server that offers no sign-in is as if it was never asked.
   const shownMe = nothingOn && me?.enabled === false ? null : me;
-  const readsOnly = nothingOn && props.askAlways === true;
-  const value = useMemo<RespondContext>(() => ({ me: shownMe, readsOnly, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api }), [shownMe, readsOnly, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api]);
+  const value = useMemo<RespondContext>(() => ({ me: shownMe, flagsOn, diffOn, recordingOn, expired, signIn, signOut, refresh, openFor, open, close, api }), [shownMe, flagsOn, diffOn, recordingOn, expired, signIn, signOut, refresh, openFor, open, close, api]);
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

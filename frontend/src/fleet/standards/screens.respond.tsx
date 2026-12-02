@@ -115,7 +115,7 @@ export const RESPOND_SCREENS: Record<string, Screen> = {
     await flush();
   }),
   "respond-signin-error": modal(session(), { ...fakeApi({ enabled: true, signedIn: false, name: null, id: null, admin: false }), signIn: async () => Promise.reject(new RespondError(401, { error: "wrong name or token" })) }, async () => {
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ed" } });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "Ed" } });
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: "pdm_x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flush();

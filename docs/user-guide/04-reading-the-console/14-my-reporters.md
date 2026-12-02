@@ -37,18 +37,21 @@ a time. You are always told.
 
 These stay when messaging is switched off, for the reads made while it was on. **Sign in** is always there while authentication is on. The words themselves are never in a notice.
 
-## A machine Podium cut off
+## A machine Podium revoked
 
 A reporter that connects with a token over plain HTTP is deprecated, and once an Admin turns off **Allow reporters to connect over HTTP** the server
-refuses it. Podium remembers that refusal for you, and the machine appears in **Your reporters** as a **Cut off** row, with or without messaging on:
-the name of the machine (or its address), **Stopped**, and when it was last refused. Under the list, **To connect this machine again** gives the steps:
+refuses it. Podium remembers that refusal for you, and the machine appears in **Your reporters** as a **Revoked** row, with or without messaging on:
+the name of the machine (or its address), **Stopped**, and when it was last refused. Under the list, a note reads "<machine> is revoked, so nothing is sent or received on its links."
+and **To connect this machine again** ("these machines" for several) gives the steps:
 
-1. **Update podium-reporter there**, in Claude Code with `/plugin`, the Installed tab and Update now.
-2. **Install a reporter config.** Save the file in `~/.podium/` on that machine and run `chmod 600` on it. Copy the file your other machines use, or ask an Admin
-   for a new one. **Reissue config** on Admin > People stops the old file on every machine that has it, so each then needs the new one.
-3. **Start a new Claude Code session there.** A running session does not pick the file up, and podium-reporter needs Node.js on the machine's PATH.
+1. **Update the podium-reporter.** In Claude Code, run `claude plugin marketplace update eengelking-marketplace && claude plugin update podium-reporter@eengelking-marketplace`, or use `/plugin`, the Installed tab and Update now. In OpenCode, run `opencode plugin update` and restart its service. See [Updating the mod](../09-updating-the-mod.md).
+2. **Install a reporter configuration file.** Save the file in `~/.podium/` on that machine and ensure its permissions are set to only allow you to read it. If you're unsure
+   where your configuration file is, please ask your Administrator for the file or request a new one. **Reissue config** on Admin > People stops the old file on every machine that has it, so each then needs the new one.
+3. **Start a new agent harness session.** A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.
 
-The row goes when that machine connects with a certificate, and 30 days after its last refusal. Only you see it; an Admin cannot read it. A cut-off machine has no
+The callout ends "If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation."
+
+The row goes when that machine connects with a certificate, and 30 days after its last refusal. Only you see it; an Admin cannot read it. A revoked machine has no
 live sessions, so the Admin may respond switch on its row stays off.
 
 ## Waiting for you

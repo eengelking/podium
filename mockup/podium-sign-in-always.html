@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: Sign in is always in the top bar (#684)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<style>
+/* Mockup for #684: signing in with a token never depends on an optional feature. The app today is
+   frontend/src/fleet/components/SignIn.tsx (TopBarSignIn, SignInDialog), components/TopBar.tsx and MyReporters.tsx.
+
+   What changes: on an install where authentication is on and every optional feature is off, the top bar shows the real
+   Sign in button (after the divider, at the far right), where it never did. Signing in reaches My reporters, which shows
+   the Revoked row for a reporter Podium refused. The sign-in dialog is one dialog for every feature (board 2).
+
+   Built from the app's parts only: .top, .pill, .btn, .tb-sep, .tb-me, .tb-who, .scrim, .modal.sm, .signin, .signlead,
+   .signerr, .callout, .badge, .ptab, .tw2, .pm-note, .apager, .sw, .asec, .panel, .kb-blank, .seg and the app's icons.
+   The page's own classes all start with sa- and only lay boards out. Colors come from tokens.css through var(--name);
+   this file has no :root block and no color of its own. Example data only: invented people and machines.
+
+   Departures, each stated on the page: the theme is a switch in the demo bar and not two renders side by side (the token
+   file sets a theme on <html> only, so two themes cannot sit in one page); the 400 px frames limit the width but a frame
+   is not a window, so the app's narrow-window rules (a media query) do not fire in them, and the real 400 px window is
+   checked with scripts/page-shot.mjs. */
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); }
+.podium.sa-demo { height: auto; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); position: sticky; top: 0; z-index: 60; }
+.sa-demo b { color: var(--ink); }
+.podium.sa-page { height: auto; }
+.sa-page .adminv { display: block; }
+.sa-page .apage { padding-top: 20px; overflow: visible; }
+.sa-lead { margin: 0; max-width: 70ch; color: var(--ink2); }
+.sa-board { display: grid; gap: 14px; min-width: 0; }
+.sa-board > h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; color: var(--ink); }
+.sa-board > h3 { margin: 4px 0 0; font-size: 13px; font-weight: 650; color: var(--ink); }
+.sa-board > .hint, .sa-cap { margin: 0; max-width: 70ch; }
+.sa-cap { font-size: 12px; color: var(--muted); margin-top: 6px; }
+/* One sample of the console: a bordered frame the width of the demo bar's choice. */
+.sa-frame { border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; background: var(--bg); min-width: 0; }
+.sa-frame .podium { height: auto; }
+.sa-narrow .sa-frame { max-width: 400px; }
+.sa-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.sa-two > div { min-width: 0; display: grid; gap: 6px; }
+.sa-narrow .sa-two { grid-template-columns: minmax(0, 1fr); }
+.sa-tag { font-weight: 600; color: var(--ink); }
+/* The real dialog is fixed to the window; here it sits in the frame, with the dimmed area around it. */
+.sa-stage .scrim { position: static; inset: auto; padding: 24px 12px; }
+.sa-stage .modal { max-height: none; }
+.sa-pad { padding: 16px; }
+.sa-page .asec-h h2 { font-size: 15px; }
+.sa-frame .adminv .apage { padding: 16px 16px 0; }
+</style>
+</head>
+<body>
+<div class="podium sa-demo">
+  <b>Mockup controls</b>
+  <span>Theme <span class="seg" id="sa-theme" role="group" aria-label="Theme"><button type="button" data-v="light" aria-pressed="false">Light</button><button type="button" data-v="dark" aria-pressed="true">Dark</button></span></span>
+  <span>Width <span class="seg" id="sa-width" role="group" aria-label="Width"><button type="button" data-v="full" aria-pressed="true">Full</button><button type="button" data-v="narrow" aria-pressed="false">400 px</button></span></span>
+  <span>Example data only: invented people and machines. Not connected to a server.</span>
+</div>
+
+<div class="podium sa-page" id="sa-page"><main class="adminv" aria-label="Mockup"><div class="apage"><div class="apage-in">
+
+  <section class="sa-board" aria-labelledby="sa-h0">
+    <h2 id="sa-h0">Sign in is always in the top bar</h2>
+    <p class="sa-lead">Signing in with a token never depends on an optional feature. So on an install where sign-in is on and every optional feature is off, the top bar now shows Sign in, and a person who signs in can open My reporters and see a reporter Podium revoked.</p>
+  </section>
+
+  <!-- Board 1 -->
+  <section class="sa-board" aria-labelledby="sa-h1">
+    <h2 id="sa-h1">1. Top bar, signed out, every optional feature off</h2>
+    <p class="hint">The button is the one the top bar already has. It sits after the divider at the far right, as it does when a feature needs it.</p>
+    <div class="sa-two">
+      <div>
+        <span class="sa-tag">Until now: no Sign in</span>
+        <div class="sa-frame"><div class="podium">
+          <header class="top">
+            <a class="logo" href="#sa-h1" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+            <span class="pill">Fleet</span>
+            <span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>3 reporters live</span>
+            <span class="spacer"></span>
+            <a class="btn" href="#sa-h1">Board</a><a class="btn" href="#sa-h1">History</a>
+          </header>
+        </div></div>
+      </div>
+      <div>
+        <span class="sa-tag">With this change: Sign in at the far right</span>
+        <div class="sa-frame"><div class="podium">
+          <header class="top">
+            <a class="logo" href="#sa-h1" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+            <span class="pill">Fleet</span>
+            <span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>3 reporters live</span>
+            <span class="spacer"></span>
+            <a class="btn" href="#sa-h1">Board</a><a class="btn" href="#sa-h1">History</a>
+            <span class="tb-sep" aria-hidden="true"></span>
+            <button type="button" class="btn" aria-haspopup="dialog" data-sa="open">Sign in</button>
+          </header>
+        </div></div>
+      </div>
+    </div>
+    <p class="sa-cap">Switch Width to 400 px to see the bar wrap. The button opens the dialog in board 2 (here it only scrolls to it).</p>
+  </section>
+
+  <!-- Board 2 -->
+  <section class="sa-board" aria-labelledby="sa-h2">
+    <h2 id="sa-h2">2. The sign-in dialog</h2>
+    <p class="hint">One dialog for every feature: the title Sign in, no subtitle, one body, and no hint under the fields. It replaces the dialog wording approved earlier for reads only (#1389) and the subtitles each feature had before.</p>
+    <div class="sa-two sa-stage">
+      <div>
+        <span class="sa-tag">Default</span>
+        <div class="sa-frame"><div class="podium"><div class="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="sa-t-def">
+          <div class="mh"><div class="ttl"><h2 id="sa-t-def">Sign in</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+          <div class="sbody">
+            <p class="signlead">Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.</p>
+            <div class="signin"><label for="sa-n1">Username</label><input id="sa-n1" type="text" spellcheck="false" autocomplete="off"><label for="sa-k1">Token</label><input id="sa-k1" class="mono" type="password" autocomplete="off"></div>
+          </div>
+          <div class="sfoot"><span class="grow"></span><button class="btn pri" type="button">Sign in</button></div>
+        </div></div></div></div>
+      </div>
+      <div>
+        <span class="sa-tag">Wrong username or token</span>
+        <div class="sa-frame"><div class="podium"><div class="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="sa-t-err">
+          <div class="mh"><div class="ttl"><h2 id="sa-t-err">Sign in</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+          <div class="sbody">
+            <p class="signlead">Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.</p>
+            <div class="signin"><label for="sa-n3">Username</label><input id="sa-n3" type="text" value="Ed" spellcheck="false" autocomplete="off"><label for="sa-k3">Token</label><input id="sa-k3" class="mono" type="password" autocomplete="off"></div>
+            <div class="signerr" role="alert">The username and token do not match. Please check the username and token and try again.</div>
+          </div>
+          <div class="sfoot"><span class="grow"></span><button class="btn pri" type="button">Sign in</button></div>
+        </div></div></div></div>
+      </div>
+      <div>
+        <span class="sa-tag">Username or token left empty</span>
+        <div class="sa-frame"><div class="podium"><div class="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="sa-t-emp">
+          <div class="mh"><div class="ttl"><h2 id="sa-t-emp">Sign in</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+          <div class="sbody">
+            <p class="signlead">Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.</p>
+            <div class="signin"><label for="sa-n4">Username</label><input id="sa-n4" type="text" value="Ed" spellcheck="false" autocomplete="off"><label for="sa-k4">Token</label><input id="sa-k4" class="mono" type="password" autocomplete="off"></div>
+            <div class="signerr" role="alert">Enter your username and token to sign in.</div>
+          </div>
+          <div class="sfoot"><span class="grow"></span><button class="btn pri" type="button">Sign in</button></div>
+        </div></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Board 3 -->
+  <section class="sa-board" aria-labelledby="sa-h3">
+    <h2 id="sa-h3">3. Signed in, every optional feature off</h2>
+    <p class="hint">The top bar shows who is signed in, My reporters (no count, because orchestrator messaging is off and nothing waits) and Sign out. My reporters then shows the machine Podium revoked.</p>
+    <span class="sa-tag">On the wall</span>
+    <div class="sa-frame"><div class="podium">
+      <header class="top">
+        <a class="logo" href="#sa-h3" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+        <span class="pill">Fleet</span>
+        <span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>2 reporters live</span>
+        <span class="spacer"></span>
+        <a class="btn" href="#sa-h3">Board</a><a class="btn" href="#sa-h3">History</a>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <span class="tb-me">
+          <span class="tb-who" tabindex="-1"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"></circle><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"></path></svg>Signed in as <b>Ed</b></span>
+          <a class="btn" href="#sa-h4">My reporters</a>
+          <button type="button" class="btn">Sign out</button>
+        </span>
+      </header>
+    </div></div>
+    <h3 id="sa-h4">My reporters, for a person whose reporter was refused</h3>
+    <div class="sa-frame"><div class="podium">
+      <header class="top">
+        <a class="logo" href="#sa-h4" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
+        <span class="pill">My reporters</span>
+        <span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>2 reporters live</span>
+        <span class="spacer"></span>
+        <a class="btn" href="#sa-h4">Fleet</a><a class="btn" href="#sa-h4">Board</a><a class="btn" href="#sa-h4">History</a>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <span class="tb-me">
+          <span class="tb-who" tabindex="-1"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"></circle><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"></path></svg>Signed in as <b>Ed</b></span>
+          <button type="button" class="btn">Sign out</button>
+        </span>
+      </header>
+      <main class="adminv" aria-label="My reporters"><div class="apage"><div class="apage-in">
+        <div class="kb-blank"><b>Orchestrator messaging is off</b><p class="hint">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</p></div>
+        <section class="asec" aria-labelledby="sa-mr">
+          <div class="asec-h"><div><h2 id="sa-mr">Your reporters</h2><p class="hint">Every machine that reports with your name and token. A machine Podium refuses stays listed.</p></div></div>
+          <div class="panel">
+            <div class="tw2 scroll" tabindex="0" role="region" aria-label="Table of your reporters">
+              <table class="ptab">
+                <thead><tr><th>State</th><th>Machine</th><th>System</th><th>Messaging</th><th>Reporter version</th><th>Last report</th><th class="c">Admin may respond</th><th class="n">Live orchestrators</th></tr></thead>
+                <tbody><tr>
+                  <td><span class="badge bad"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/></svg>Revoked</span></td>
+                  <td><span class="pm-name strong" title="build-pi">build-pi</span></td>
+                  <td class="muted">Unknown</td>
+                  <td><span class="badge bad"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/></svg>Stopped</span></td>
+                  <td class="muted">Unknown</td>
+                  <td class="mono muted nowrap">Refused 2 minutes ago</td>
+                  <td class="c"><div class="sw"><button type="button" role="switch" aria-checked="false" aria-label="Admin may respond on build-pi" disabled></button><span>Off</span></div></td>
+                  <td class="n mono">0</td>
+                </tr></tbody>
+              </table>
+            </div>
+            <div class="pm-note"><p class="hint">build-pi is revoked, so nothing is sent or received on its links.</p></div>
+            <div class="callout" role="group" aria-label="To connect this machine again">
+              <svg class="i wicon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/></svg>
+              <h3>To connect this machine again</h3>
+              <ol>
+                <li><b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span class="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span class="mono">opencode plugin update</span>, then <span class="mono">opencode service restart</span>.</li>
+                <li><b>Install a reporter configuration file.</b> Save the file in <span class="mono">~/.podium/</span> on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.</li>
+                <li><b>Start a new agent harness session.</b> A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.</li>
+              </ol>
+              <p>If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation.</p>
+            </div>
+            <div class="pm-note"><p class="hint">A machine Podium refuses stays listed until it connects with a certificate, and for 30 days after its last refusal.</p></div>
+            <div class="apager"><span class="hint" role="status">Showing 1 to 1 of 1</span></div>
+          </div>
+        </section>
+      </div></div></main>
+    </div></div>
+    <p class="sa-cap">The State word Revoked, the note under the table and the callout are the new wording. The rest of the page is as the app draws it today.</p>
+  </section>
+
+</div></div></main></div>
+<script>
+const root = document.documentElement;
+const page = document.getElementById("sa-page");
+function pick(group, v, apply) {
+  document.querySelectorAll(`#${group} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  apply(v);
+}
+document.getElementById("sa-theme").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick("sa-theme", b.dataset.v, (v) => { root.dataset.theme = v; }); });
+document.getElementById("sa-width").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick("sa-width", b.dataset.v, (v) => page.classList.toggle("sa-narrow", v === "narrow")); });
+document.querySelector('[data-sa="open"]').addEventListener("click", () => document.getElementById("sa-h2").scrollIntoView({ behavior: "smooth" }));
+const q = new URLSearchParams(location.search);
+if (q.get("theme")) pick("sa-theme", q.get("theme"), (v) => { root.dataset.theme = v; });
+if (q.get("width")) pick("sa-width", q.get("width"), (v) => page.classList.toggle("sa-narrow", v === "narrow"));
+</script>
+</body>
+</html>
