@@ -88,6 +88,7 @@ describe("rewriteTarget", () => {
     expect(rewriteTarget("standards/", ctx)).toBe("/docs/standards/index.html");
     expect(rewriteTarget("standards/tokens.html#x", ctx)).toBe("/docs/standards/tokens.html#x");
     expect(rewriteTarget("images/podium-chaos.png", ctx)).toBe("/images/podium-chaos.png");
+    expect(rewriteTarget("downloads/podium-hook.mjs", ctx)).toBe("/downloads/podium-hook.mjs");
     expect(rewriteTarget("atlas/podium-atlas.html", ctx)).toBe("/atlas-map/index.html");
   });
   it("sends anything else in the repository to GitHub at the version's tag", () => {
@@ -196,6 +197,8 @@ describe("prepareDocs", () => {
     fs.mkdirSync(path.join(docs, "standards"), { recursive: true });
     fs.mkdirSync(path.join(docs, "atlas"), { recursive: true });
     fs.mkdirSync(path.join(docs, "images"), { recursive: true });
+    fs.mkdirSync(path.join(docs, "downloads"), { recursive: true });
+    fs.writeFileSync(path.join(docs, "downloads/podium-hook.mjs"), "// hook");
     fs.writeFileSync(path.join(docs, "SERVER.md"), "# Server\n\nRun it. See [guide](USER_GUIDE.md).\n");
     fs.writeFileSync(path.join(docs, "USER_GUIDE.md"), "# Guide\n\nStart here.\n");
     fs.writeFileSync(path.join(docs, "standards/index.html"), "<html></html>");
@@ -216,7 +219,8 @@ describe("prepareDocs", () => {
     const out = prepareDocs({ docsDir: docs, contentDir, publicDir, base: "/", ref: "main", editBase: "e/", lastUpdatedOf: (f: string) => (f === "SERVER.md" ? "2026-10-22" : undefined) });
 
     expect((out.pages as { slug: string }[]).map((p) => p.slug)).toEqual(["user-guide", "server", "design-standards", "architecture-atlas"]);
-    expect(out.statics).toEqual(["docs/standards", "atlas-map", "images"]);
+    expect(out.statics).toEqual(["docs/standards", "atlas-map", "images", "downloads"]);
+    expect(fs.readFileSync(path.join(publicDir, "downloads/podium-hook.mjs"), "utf8")).toBe("// hook");
     expect(fs.existsSync(path.join(contentDir, "stale.md"))).toBe(false);
     expect(fs.existsSync(path.join(publicDir, "docs/standards/stale.html"))).toBe(false);
     expect(fs.readFileSync(path.join(contentDir, "server.md"), "utf8")).toContain("[guide](/user-guide/)");
