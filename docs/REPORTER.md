@@ -426,7 +426,7 @@ scratch home folder, a scrubbed environment and no other Podium server in reach.
 | A machine with no `node` at all | Does not connect, and says so: the status line shows `no node` and `/podium` shows `TLS: Podium needs node to make its secure connection and cannot find it. Install Node.js, put it on the PATH Claude Code starts with, or set PODIUM_NODE to its full path.` Nothing is sent, over https or http | Not found | Answers at once, with no helper started |
 | `PODIUM_NODE` set to a path with no file | Does not connect. `PODIUM_NODE` is used first and the PATH is not tried after it. The status line shows `no node` and `/podium` says which path `PODIUM_NODE` named (the old text blamed the PATH, #685) | Not searched | Answers at once |
 | A home folder over about 80 characters, with no `TMPDIR` set | Does not connect: `helper cannot start`, "No folder is short enough to hold the helper's socket". With `TMPDIR` set to a short folder it works | The PATH | The socket must fit in 104 bytes |
-| Claude desktop app on macOS | **NOT TESTED, needs a person** (see below) | | |
+| Claude desktop app on macOS (opened from the Dock, no `PODIUM_NODE`) | Works. `/podium` says `TLS: connected over HTTPS`, `Connection: online`, `Reports sent: 2, failed: 0`. The helper ran under the app's own plugin folder | nvm's folder (Node 26) | Not measured; about a second or less by eye |
 | Claude desktop app on Windows 11 | Works when Node.js is installed (#834); not rerun here | The PATH, `%ProgramFiles%`, `%LOCALAPPDATA%` | Not measured |
 
 What the table shows:
@@ -438,20 +438,16 @@ What the table shows:
   reporter then looks in Homebrew, `/usr/local`, `/usr/bin`, nvm and Volta. A `node` anywhere else (asdf, mise, fnm, a
   hand-made folder) is not found, and the fix is `PODIUM_NODE` set where the app reads it. On macOS that means in the
   environment of the app itself, because an export in a shell profile does not reach it (`launchctl setenv PODIUM_NODE
-  /full/path/to/node` followed by reopening the app is the usual way; it was not tried here).
+  /full/path/to/node` followed by reopening the app is the usual way). `launchctl setenv PODIUM_REPORTER_CONFIG <file>` was tried
+  that way on macOS and the app used the file after a reopen; `PODIUM_NODE` set the same way was not tried, because `node` was found.
 - **A long home folder needs a short `TMPDIR`.** On macOS `TMPDIR` is always set. On Linux it often is not, so a home folder
   over about 80 characters (a long account name or a network home) leaves the helper nowhere to put its socket. Set `TMPDIR` to a short folder
   only you can use, such as `/run/user/<id>`, before Claude Code starts.
 - **`PODIUM_NODE` wins.** If it is set and wrong, nothing else is tried. Unset it, or fix the path.
 
-**Surface still to test.** Nobody has run the Claude desktop app on macOS with a certificate, and a person with the app has to. Until
-it is recorded here, the token fallback's removal (#683) has no evidence for it. With a reporter config file in `~/.podium/`:
-
-1. Start the app the way a person normally does (from the Dock or the Start menu, not from a terminal), with no `PODIUM_NODE` set.
-2. In a session, run `/podium` and write down the `TLS:`, `Connection:`, `Home folder:`, `Sign-in:` and `Reports sent:` lines and the status line.
-3. In a terminal, run `ps -axo pid,command | grep helper.mjs` (on Windows, Task Manager > Details, `node.exe`) and write down which `node` it was started with.
-4. Note the time from opening the session to `Connection: online`.
-5. Repeat with `PODIUM_NODE` set to the full path of `node` in the app's own environment, if step 2 said `no node`.
+**Not covered by the desktop run.** It had `node` under nvm, which the reporter searches. A desktop app on a machine whose only `node` is
+under asdf, mise or fnm, or on none, was not run, and its result is expected from the CLI rows above, not seen. The config file's name
+must also match the `userName` option: a file for another name is refused and `/podium` says so.
 
 The Claude desktop app's own settings are #610 and its session reporting is #594.
 
