@@ -50,16 +50,16 @@
    - A status line sample (.code) that quotes what a session's status line says.
 
    Demo controls (not part of the page): Theme, Width (400 px draws the page in a 400 px frame), Show (Example data;
-   All off; Lots of items; Empty; Offline copy; Copy expired; Re-indexing; Not allowed on machine; Older reporter; Cut off
+   All off; Lots of items; Empty; Offline copy; Copy expired; Re-indexing; Not allowed on machine; Older reporter; Revoked
    reporter; Admin off; Long text)
-   Older reporter and Cut off reporter show the same data, with two machines from before 1.8; they differ only in which
+   Older reporter and Revoked reporter show the same data, with two machines from before 1.8; they differ only in which
    machine the Memories window opens on.
    - build-pi connects with a reporter config (a certificate) and has no brain code. It is Live, its row says Needs update,
      and every tab says why instead of offering a switch. Messaging and the rest of the reporter keep working. OPEN: spec
      13.7's three-version window would count 1.7 and 1.6 as inside it, though neither has any brain code; the mockup takes
      1.8 as the lowest reporter that can use it.
    - office-pc signs in with a token over plain HTTP, which the server refuses from 1.8 (docs/DEPRECATIONS.md, #683, #684).
-     Its row says Cut off, its last report is from before the server was updated, Messaging is Stopped, Brain is Refused
+     Its row says Revoked, its last report is from before the server was updated, Messaging is Stopped, Brain is Refused
      (the popover says to update the reporter and install a reporter config), the Admin may respond switch cannot be turned
      on, and no tab of its window offers anything that needs the machine. The connection pill does not count it.
      NEW, and no spec or issue says it yet: to show this row, the server has to remember that it refused a token reporter,
@@ -70,7 +70,7 @@
      ask an Admin, and that Reissue config stops the old file wherever it is.
      Whether a config alone reconnects a 1.7 reporter (it would unless the supported minimum version moves) is not settled;
      the page asks for both and claims neither is enough alone.
-   Cut off is also new wording for a reporter's state, and would need adding to the standards.
+   Revoked is also new wording for a reporter's state, and would need adding to the standards.
    and Memories window (Closed; Open, on the machine the state is about). The bar stays usable while the window is open.
    Lots of items: dev-laptop has many folders and directories, build-box a long outbox and many maintained projects.
    build-pi runs only OpenCode and has the brain off; build-box is in memory mode.
@@ -246,7 +246,7 @@ tr.mm-target > td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
   <b>Mockup controls</b>
   <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
   <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
-  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="alloff">All off</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="offline">Offline copy</button><button type="button" data-v="expired">Copy expired</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="option">Not allowed on machine</button><button type="button" data-v="old">Older reporter</button><button type="button" data-v="cut">Cut off reporter</button><button type="button" data-v="adminoff">Admin off</button><button type="button" data-v="long">Long text</button></span></span>
+  <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"><button type="button" data-v="normal">Example data</button><button type="button" data-v="alloff">All off</button><button type="button" data-v="lots">Lots of items</button><button type="button" data-v="empty">Empty</button><button type="button" data-v="offline">Offline copy</button><button type="button" data-v="expired">Copy expired</button><button type="button" data-v="index">Re-indexing</button><button type="button" data-v="option">Not allowed on machine</button><button type="button" data-v="old">Older reporter</button><button type="button" data-v="cut">Revoked reporter</button><button type="button" data-v="adminoff">Admin off</button><button type="button" data-v="long">Long text</button></span></span>
   <span>Memories window <span class="seg" id="d-win" role="group" aria-label="Memories window"><button type="button" data-v="closed">Closed</button><button type="button" data-v="open">Open</button></span></span>
   <span>Example data only: an invented online shop, and every project, person and machine is made up. Not connected to a server.</span>
 </div>
@@ -617,7 +617,7 @@ const S = { state: "normal", sel: "dev-laptop", rm: null, pg: {}, size: {}, sort
 let WIN = false; // the demo bar's Memories window
 const D = () => S.data;
 const adminOff = () => S.state === "adminoff";
-// The cut off machine of the demo: the last report the server accepted, from before it was updated to 1.8.
+// The revoked machine of the demo: the last report the server accepted, from before it was updated to 1.8.
 const CUT_ID = "office-pc", CUT_LAST = "Nov 24, 4:12 PM UTC";
 const rep = (id) => D().reporters.find((r) => r.id === id);
 const RANK = { off: 0, sync: 1, memory: 2 };
@@ -706,7 +706,7 @@ function messagingCell(r) {
   ]);
 }
 function contactBadge(r) {
-  if (r.refused) return badge("bad", "Cut off");
+  if (r.refused) return badge("bad", "Revoked");
   if (r.contact === "offline") return badge("serious", "Offline");
   if (r.contact === "expired") return badge("bad", "Offline");
   return badge("ok", "Live");
@@ -760,7 +760,7 @@ function reportersTable() {
   const cut = all.filter((r) => r.refused).map((r) => esc(r.id));
   return section("Your reporters", `Every machine that reports with your name and token. Memories sets what each may do with the brain.${cut.length ? " A machine Podium refuses stays listed." : ""}`,panel(`<div class="tw2"><table class="ptab mm-list mm-fixed" data-fixed><caption class="vh">Your reporters</caption><colgroup><col data-w="18"><col data-w="10"><col data-w="10"><col data-w="10"><col data-w="18"><col data-w="9"><col data-w="9"><col data-w="12"><col data-px="116"></colgroup>
     <thead><tr>${["Machine", "State", "System", "Messaging", "Brain", "Reporter version", "Last report", "Admin may respond"].map((h) => `<th scope="col">${h}</th>`).join("")}<th scope="col"><span class="vh">Memories</span></th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${note("Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each." + (cut.length ? ` ${cut.join(", ")} is cut off, so nothing an Admin sends can reach it and the switch cannot be turned on.` : ""))}${pg.html}`), "pm-mine-h");
+    ${note("Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each." + (cut.length ? ` ${cut.join(", ")} is revoked, so nothing an Admin sends can reach it and the switch cannot be turned on.` : ""))}${pg.html}`), "pm-mine-h");
 }
 // Said once, while no machine uses the brain.
 function offIntro() {
@@ -813,7 +813,7 @@ function settingsTab(r) {
   const todo = [folders && r.own !== "off" ? "Turn the harness's own memory off on the machine." : "", r.imported ? "" : "Bring its memory files in once, if you want them."].filter(Boolean);
   const next = effective(r) === "memory" && todo.length && !S.rm.ask
     ? `<div class="callout mm-ask">${warnIcon()}<h3>Left to do for memory mode</h3><p>${todo.join(" ")}</p><p class="row2">${btn("Open Harness memory", "rm-tab", "", { "data-v": "own" })}</p></div>` : "";
-  // A cut off machine: what connects it again comes before the switches, which wait for it.
+  // A revoked machine: what connects it again comes before the switches, which wait for it.
   const reconnect = r.refused ? `<div class="callout mm-ask">${warnIcon()}<h3>To connect this machine again</h3><ol>
       <li><b>Update podium-reporter there.</b> ${updateHow(r)}</li>
       <li><b>Install a reporter config.</b> Save the file in <span class="mono">~/.podium/</span> on that machine and make it readable by you only (<span class="mono">chmod 600</span>). Copy the file your other machines use, or ask an Admin for a new one. Admin &gt; People &gt; Reissue config stops the old file on every machine that has it, so each then needs the new one.</li>
@@ -841,7 +841,7 @@ function statusTab(r) {
   const e = effective(r), mem = e === "memory";
   // No status line sample here: what an old reporter's status line says when refused is its own, and is not quoted.
   if (r.refused) return kv([
-    ["Connection", `${badge("bad", "Cut off")} <span class="hint">Podium refuses what it sends.</span>`],
+    ["Connection", `${badge("bad", "Revoked")} <span class="hint">Podium refuses what it sends.</span>`],
     ["Last report", `${CUT_LAST}, before this server was updated to 1.8. Reporter ${r.version}.`],
     ["Sign-in", "A token over plain HTTP, refused from 1.8. It needs a reporter config."],
     ["Sessions", "Not shown on the wall. Podium only watches, so they are not stopped."],
@@ -1037,7 +1037,7 @@ function answer(yes) {
 }
 
 function restOfPage() {
-  const cut = D().reporters.filter((r) => r.refused).map((r) => `${esc(r.id)} is cut off, so nothing is sent or received on its links.`).join(" ");
+  const cut = D().reporters.filter((r) => r.refused).map((r) => `${esc(r.id)} is revoked, so nothing is sent or received on its links.`).join(" ");
   return section("Defaults", "What applies to all your reporters, and the limits on your links. The Admin sets the most each limit can be on this server, and yours can only be lower.", panel(note("Unchanged by the brain. The page's messaging settings follow here as they are today.")), "pm-def-h")
     + section("Who can message whom", "Messages go from orchestrator to orchestrator, never to an agent they launched. An orchestrator receives one when its turn has ended.", panel(note(`Unchanged by the brain. The Grid and Board follow here as they are today.${cut ? " " + cut : ""}`)), "pm-rights-h");
 }

@@ -208,7 +208,7 @@ body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); 
               <svg class="i wicon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/></svg>
               <h3>To connect this machine again</h3>
               <ol>
-                <li><b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span class="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span class="mono">opencode plugin update</span>, then <span class="mono">opencode service restart</span>.</li>
+                <li><b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span class="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span class="mono">opencode plugin update</span>, then <span class="mono">opencode service restart</span>; if you installed the zip, unzip the newer one over the same folder, then restart the service.</li>
                 <li><b>Install a reporter configuration file.</b> Save the file in <span class="mono">~/.podium/</span> on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.</li>
                 <li><b>Start a new agent harness session.</b> A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.</li>
               </ol>
