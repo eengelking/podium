@@ -67,9 +67,12 @@ describe('sign in', () => {
     top().contains('a, button', 'My reporters').should('exist');
   });
 
-  it('has no Sign in at all while no feature needs it', () => {
+  it('still has Sign in with every feature off, and a person who signs in sees My reporters (#684)', () => {
     cy.setFlags({ respond: false, 'peer-messaging': false, 'session-recording': false, 'file-diff': false });
     cy.openConsole('#/');
-    top().contains('button', 'Sign in').should('not.exist');
+    top().contains('button', 'Sign in').should('exist');
+    cy.signIn('Ed');
+    cy.openConsole('#/');
+    top().contains('a, button', 'My reporters').should('exist');
   });
 });

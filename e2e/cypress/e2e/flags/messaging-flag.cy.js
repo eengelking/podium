@@ -28,12 +28,12 @@ describe('flags: orchestrator messaging', () => {
     cy.contains('.pm-note', 'has messaging off').should('not.exist');
   });
 
-  it('off: removes Chat and My reporters, says so on their pages and stops the data', () => {
+  it('off: removes Chat, keeps My reporters (it also lists cut off machines), says so on their pages and stops the data', () => {
     cy.setFlags({ 'peer-messaging': false });
     cy.signIn('Ed');
     cy.openConsole('#/');
     cy.get('#podium-top').contains('a.btn', 'Chat').should('not.exist');
-    cy.get('#podium-top').contains('a, button', 'My reporters').should('not.exist');
+    cy.get('#podium-top').contains('a, button', 'My reporters').should('exist');
     cy.visit('/#/chat');
     cy.contains('Orchestrator messaging is off');
     // The server refuses Chat's read while the flag is off.
