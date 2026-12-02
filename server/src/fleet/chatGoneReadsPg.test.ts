@@ -8,6 +8,7 @@ import { TEST_PG, createTestDatabase, type TestDatabase } from '../storage/postg
 import type { Storage } from '../storage/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
@@ -51,7 +52,7 @@ describe.skipIf(!TEST_PG)('Chat over PostgreSQL', () => {
   it('shows a person, on their overview, the unseen record of a conversation an Admin read and that has since been deleted (#1051)', async () => {
     const app = express();
     const logger = createLogger({ format: 'json', level: 'debug', write: () => {} });
-    app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people: storage.people, reporters: storage.reporters, lockout: new Lockout(() => 1_800_000_000_000), respondBridge: createRespondBridge(), logger }));
+    app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people: storage.people, reporters: storage.reporters, lockout: new Lockout(() => 1_800_000_000_000), respondBridge: createRespondBridge(), logger }));
     await fleet.features.setFeature(PEER_MESSAGING, true);
     await fleet.features.setFeature(RESPOND, true);
     await fleet.features.setFeature(ACTIVITY_FEED, true);

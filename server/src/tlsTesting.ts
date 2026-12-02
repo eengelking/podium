@@ -87,7 +87,7 @@ export async function startTlsForTest(o: StartTlsForTestOptions, tries = 5): Pro
   const logger: Logger = {
     ...o.logger,
     error: (event, message, fields) => {
-      if (event === 'tls.failed') reasons.push(message);
+      if (event === 'tls.failed' || event === 'tls.openssl_missing') reasons.push(message);
       o.logger.error(event, message, fields);
     },
   };
