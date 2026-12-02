@@ -933,6 +933,7 @@ export function parseArgs(argv: string[]): Args | 'help' {
       case '--reporter-version': a.reporterVersion = val(); break;
       case '--config': a.config = val(); break;
       case '--open': a.open = true; break;
+      case '--reporter-url': val(); break; // read from argv by reporter-call.mjs
       case '--token': throw new Error('--token is gone (#683): a server with sign-in takes a report only from a client certificate. Use --config <reporter config file>, or --open against a server with no sign-in');
       case '--person': {
         const v = val();
@@ -971,6 +972,11 @@ export interface ReportClient {
 
 /** Refusals already printed, so one refusal is reported once and not every second. */
 const refused = new Set<string>();
+
+/** The people the sessions report as: the one a certificate is for (the server takes no other name over mutual TLS), else those of --person. */
+export function peopleFor(client: { user: string | null }, people: SimPerson[]): SimPerson[] {
+  return client.user ? [{ name: client.user }] : people;
+}
 
 /** A reply body as text for a log line: a string as it is, anything else as JSON. */
 const textOf = (body: unknown): string => (typeof body === 'string' ? body : JSON.stringify(body) ?? '');
@@ -1029,8 +1035,8 @@ async function main() {
   }
 
   // Before the first report: with no usable config (or no --open) the run stops here and sends nothing.
-  const client: ReportClient & { close(): void } = await reporterFor(process.argv.slice(2), { url: a.url, timeoutMs: 3000 }).catch(exitOnSetupError);
-  const sim = new Simulator({ sessions: a.sessions, seed: a.seed, chaos: a.chaos, extraAgents: a.agents, reporterVersion: a.reporterVersion, now: Date.now, home: os.homedir(), people: a.people, unnamed: a.unnamed, nested: a.nested });
+  const client: ReportClient & { user: string | null; close(): void } = await reporterFor(process.argv.slice(2), { url: a.url, timeoutMs: 3000 }).catch(exitOnSetupError);
+  const sim = new Simulator({ sessions: a.sessions, seed: a.seed, chaos: a.chaos, extraAgents: a.agents, reporterVersion: a.reporterVersion, now: Date.now, home: os.homedir(), people: peopleFor(client, a.people), unnamed: a.unnamed, nested: a.nested });
   console.log(`podium-sim: ${a.sessions} sessions, seed ${a.seed}, speed ${a.speed}${a.chaos ? ', chaos' : ''}${a.nested ? ', nested' : ''} -> ${a.url}`);
   let stopping = false;
   let failures = 0;

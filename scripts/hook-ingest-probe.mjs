@@ -10,8 +10,8 @@ const HELP = `Usage: node scripts/hook-ingest-probe.mjs --url <console url> --se
 
 Runs the settings-hook call (POST /api/fleet/hook) against a throwaway Podium server (TLS is always on), seven ways:
 the reporter config file as generated, its blocks split by role, the same file with the person's certificate first, no
-certificate (with and without the admin secret in X-Podium-Token), and over HTTP with and without that header. Probes 1 to 3 use the config the server
-makes for the person this script adds, so they are the ones that must be accepted. Probes 4 to 7 must be REFUSED (#683): a secret or a token is no
+certificate (with and without the admin secret in X-Podium-Token), and over HTTP with and without that header. Probes 1 to 3 present the config the server
+makes for the person this script adds, the way a settings hook does (whether curl takes each file layout depends on its TLS library: #686). Probes 4 to 7 must be REFUSED (#683): a secret or a token is no
 way in on a reporter route, so each line shows the refusal the server gives. There is no ~/.podium/ lookup and no --config, because the probe needs
 the config of a person made on this throwaway server. Writes the person's config and the split files to --out (mode 0600; it holds a private
 key, so use a temporary folder and delete it after).

@@ -34,7 +34,8 @@ validation.
 ## How to measure
 
 Five scripts in `scripts/` take the numbers on this page. Each starts its own throwaway server on a free port with a temporary database and
-stops everything it started. None of them touches a server you use. Build first with `npm run build`.
+stops everything it started. None of them touches a server you use. Build first with `npm run build`. Each starts its server with no sign-in and the simulator
+reports to it over plain HTTP (`--open`), so no reporter config is needed (#683).
 
 | Script | Measures |
 |---|---|

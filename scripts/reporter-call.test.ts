@@ -85,6 +85,7 @@ describe("reporter-call: options and the config text", () => {
   it("words the two options for a script's own --help, with --open only where the script has it", () => {
     expect(reporterOptionsHelp()).toContain("--config FILE");
     expect(reporterOptionsHelp()).toContain("--open");
+    expect(reporterOptionsHelp()).toContain("--reporter-url");
     expect(reporterOptionsHelp({ open: false })).not.toContain("--open");
   });
 });
@@ -172,6 +173,24 @@ describe("reporter-call: a config that cannot be used stops the script before an
     expect(m).toContain("podium.example.test:4318");
     expect(m).toContain(`127.0.0.1:${port - 1}`);
     expect(m).toContain("Nothing was sent.");
+  });
+
+  it("refuses a config for another port on the same host, so a throwaway demo cannot reach the server you use", async () => {
+    const h = homeWith({ "reporter-config-Dana-1800000000.pem": configText(`https://127.0.0.1:${port + 5}`, A.ca, A.leaf, A.leafKey) });
+    const m = await message(reporterFor([], { url: url(), env: h.env }));
+    expect(m).toContain(`127.0.0.1:${port + 5}`);
+    expect(m).toContain(`whose reporter port would be 127.0.0.1:${port}`);
+    expect(m).toContain("--reporter-url");
+    expect(m).toContain("Nothing was sent.");
+  });
+
+  it("takes --reporter-url as the address to report to, whatever the config names", async () => {
+    const h = homeWith({ "reporter-config-Dana-1800000000.pem": configText("https://127.0.0.1:1", A.ca, A.leaf, A.leafKey) });
+    const c = await reporterFor(["--reporter-url", `https://127.0.0.1:${port}`], { url: "http://127.0.0.1:7", env: h.env });
+    expect((await c.call("GET", "/")).body).toMatchObject({ ok: true, who: "leaf-a" });
+    c.close();
+    expect(await message(reporterFor(["--reporter-url", "http://127.0.0.1:1"], { url: url(), env: h.env }))).toContain("not an https address");
+    expect(await message(reporterFor(["--reporter-url", "nonsense"], { url: url(), env: h.env }))).toContain("not an https address");
   });
 
   it("treats the loopback names as one host", async () => {

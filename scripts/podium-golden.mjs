@@ -49,7 +49,7 @@ capture
                  session is the Admin's)
 ${reporterOptionsHelp({ open: false })}
                  The capture reads the mod route GET /api/fleet/sessions/:id/peers with it, over mutual TLS on the reporter port the config
-                 names (#683). It must be for the host --url names, and --person should be the same person, so those reads are the
+                 names (#683). It must be for the server --url names, and --person should be the same person, so those reads are the
                  owner's. With no usable config the capture stops before it sends anything, and says why.
   --out          where to write the snapshot (JSON)
   Volatile values (epoch-ms times, generated ids, tokens, key ids, durations, ports, versions, paths) become placeholders such

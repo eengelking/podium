@@ -101,7 +101,7 @@ for i in $(seq 1 "$CLIENTS"); do
   PIDS+=($!)
 done
 
-"$TSX" "$ROOT/scripts/podium-sim.ts" --url "$URL" --sessions "$SESSIONS" --agents "$AGENTS" --seed 21 --duration "$SECONDS_RUN" >"$TMP/sim.log" 2>&1 &
+"$TSX" "$ROOT/scripts/podium-sim.ts" --url "$URL" --open --sessions "$SESSIONS" --agents "$AGENTS" --seed 21 --duration "$SECONDS_RUN" >"$TMP/sim.log" 2>&1 &
 SIM=$!
 PIDS+=($SIM)
 T0=$(date +%s)

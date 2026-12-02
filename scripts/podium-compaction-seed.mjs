@@ -24,7 +24,7 @@ ${reporterOptionsHelp()}
 
 A server with sign-in takes a report only from a client certificate (#683). With --config (or PODIUM_REPORTER_CONFIG, or the newest
 config in ~/.podium/) the sessions report as that person over mutual TLS, on the reporter port the config names; the config must be one
-this server issued, and must be for the host --url names. With --open the server has no sign-in and the sessions go over plain HTTP.
+this server issued, and must name the reporter port of the server --url names (the port after it, or --reporter-url). With --open the server has no sign-in and the sessions go over plain HTTP.
 With neither a usable config nor --open the script stops before it sends anything and says why.
 `;
 

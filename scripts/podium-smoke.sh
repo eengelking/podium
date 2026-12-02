@@ -104,7 +104,7 @@ if [[ $VITE == 1 ]]; then
   PIDS+=($!)
 fi
 
-"$TSX" "$ROOT/scripts/podium-sim.ts" --url "http://127.0.0.1:$PORT" --sessions 4 --seed 7 --duration 20 >"$TMP/sim.log" 2>&1 &
+"$TSX" "$ROOT/scripts/podium-sim.ts" --url "http://127.0.0.1:$PORT" --open --sessions 4 --seed 7 --duration 20 >"$TMP/sim.log" 2>&1 &
 SIM=$!
 PIDS+=($SIM)
 

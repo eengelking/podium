@@ -408,7 +408,7 @@ you use.
 
 1. Start it. It builds the server and the UI from this checkout with `npm run build` each time, so what runs is the
    code in front of you; `--no-build` skips that and serves the `server/dist` and `frontend/dist` already there. It
-   prints the URL, the person's name and where the token and secret files are, never the token or the secret:
+   prints the URL, the person's name and where the token, reporter config and secret files are, never the token or the secret:
 
    ```sh
    scripts/podium-peers-e2e.sh up            # --sessions, --harness, --model, --opencode-model, --port, --dir, --no-build, --dry-run; see --help
@@ -448,6 +448,7 @@ Notes:
   (`"enabledPlugins": { "podium-reporter@eengelking-marketplace": false }`), and leaves `~/.claude/settings.json`
   alone. If you start a session by hand with `--plugin-dir`, do the same: otherwise the installed copy loads too, reads
   the same `PODIUM_USER`, and reports to its own `serverUrl`.
-- The token and the secret are read from their files inside each window and passed in the environment, never on a
-  command line that `ps` shows.
+- The secret is read from its file and passed in the environment, never on a command line that `ps` shows. Each
+  session is given the path of the person's reporter config (`PODIUM_REPORTER_CONFIG`), which this server's own CA
+  issued, and never a token: a reporter takes a certificate only.
 - The sessions cost model usage. `--model haiku` is the default.

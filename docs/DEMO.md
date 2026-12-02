@@ -146,10 +146,12 @@ One real session looks tidy. The point of Podium is many at once. With the dev s
 third terminal and start the simulator while the recording is going:
 
 ```sh
-npm run podium:sim -- --sessions 5 --chaos
+npm run podium:sim -- --open --sessions 5 --chaos
 ```
 
-Add `--token "$(podiumctl token)"` if the server has a token.
+`--open` is for the dev server, which has no sign-in. Against a server with sign-in (`podiumctl start`), leave `--open` out and pass `--config <file>`:
+the reporter config of a person that server issued (Admin > People > Reissue config, or `podiumctl person add <name>`). Every simulated session then reports
+as that one person, over mutual TLS. With no usable config the simulator stops before it sends anything and says why.
 
 The simulator posts realistic reports for five fake sessions, so the wall fills up next to your real one.
 `--chaos` makes some of them go silent (they turn stale), fail more often and overflow their context

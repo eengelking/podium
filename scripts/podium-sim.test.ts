@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { logSafe, parseArgs, post, Simulator } from './podium-sim.ts';
+import { logSafe, parseArgs, peopleFor, post, Simulator } from './podium-sim.ts';
 import { ReporterSetupError } from './reporter-call.mjs';
 import { MAIN_LOOP, validateReport, type Report } from '../server/src/fleet/protocol.ts';
 
@@ -58,6 +58,7 @@ describe('podium-sim', () => {
       sessions: 3, speed: 2, seed: 9, duration: 20, chaos: true, config: 'c.pem', url: 'http://h:1',
     });
     expect(parseArgs(['--open'])).toMatchObject({ open: true, config: null });
+    expect(() => parseArgs(['--reporter-url', 'https://h:1'])).not.toThrow();
     expect(parseArgs([])).toMatchObject({ open: false, config: null });
     expect(parseArgs(['--reporter-version', '0.1.0'])).toMatchObject({ reporterVersion: '0.1.0' });
     expect(() => parseArgs(['--sessions', 'many'])).toThrow();
@@ -70,6 +71,12 @@ describe('podium-sim', () => {
   it('says what replaced --token and a person\'s token, which no longer sign a report in (#683)', () => {
     expect(() => parseArgs(['--token', 'x'])).toThrow(/--token is gone.*--config/);
     expect(() => parseArgs(['--person', 'Ed=tok'])).toThrow(/NAME=TOKEN is gone/);
+  });
+
+  it('reports every session as the person a certificate is for, and as --person otherwise', () => {
+    const people = [{ name: 'Ed E.' }];
+    expect(peopleFor({ user: 'Dana' }, people)).toEqual([{ name: 'Dana' }]);
+    expect(peopleFor({ user: null }, people)).toBe(people);
   });
 
   it('refuses --person with --config, since a certificate is one person', () => {

@@ -30,6 +30,9 @@ export function reporterOptionsHelp({ open = true } = {}) {
     '  --config FILE  the reporter config of the person to report as (default: PODIUM_REPORTER_CONFIG, else the current context or the newest',
     '                 reporter-config-*.pem in ~/.podium/). It must be issued by THIS server: a throwaway server has its own CA, and a config from',
     '                 another server is refused at the TLS handshake. Get one with Admin > People > Reissue config or `podiumctl person add <name>`.',
+    '  --reporter-url URL  the reporter port to report to (default: the host of --url, on the port after it, which is how a throwaway server is started:',
+    '                 PORT=n, PODIUM_TLS_PORT=n+1). The config must name that same address, or the script stops: a config for another server on this',
+    '                 machine (such as the one you use) must never receive a demo. Pass it to choose the address on purpose.',
     ...(open ? ['  --open         report over plain HTTP, with no certificate, to a throwaway server started with no sign-in (PODIUM_TOKEN empty)'] : []),
   ].join('\n');
 }
@@ -80,10 +83,16 @@ export async function findReporterConfig({ flag = null, env = process.env } = {}
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-/** True when both addresses name the same host; the loopback names count as one. */
-function sameHost(a, b) {
-  const [x, y] = [new URL(a).hostname, new URL(b).hostname];
-  return x === y || (LOOPBACK.has(x) && LOOPBACK.has(y));
+/** True when both addresses name the same host and port; the loopback names count as one. */
+function sameServer(a, b) {
+  const [x, y] = [new URL(a), new URL(b)];
+  return (x.hostname === y.hostname || (LOOPBACK.has(x.hostname) && LOOPBACK.has(y.hostname))) && x.port === y.port;
+}
+
+/** The reporter address a throwaway server at the console address `url` has: the same host, on the port after it. */
+function derivedReporterOrigin(url) {
+  const u = new URL(url);
+  return `https://${u.hostname}:${Number(u.port || 80) + 1}`;
 }
 
 /** The `# server: https://host:port` line of a reporter config, or null. */
@@ -203,10 +212,24 @@ export async function reporterFor(argv, { url, env = process.env, keepAlive = fa
   if (cfg.notBefore > Date.now()) throw new ReporterSetupError(`The certificate in ${path} is not valid yet (from ${new Date(cfg.notBefore).toISOString().slice(0, 10)}); check this machine's clock, or reissue the config.\nNothing was sent.`);
   const text = fs.readFileSync(path, 'utf8');
   const server = serverOf(text);
-  if (url && server && !sameHost(server, url)) {
+  const chosen = optionValue(argv, '--reporter-url');
+  if (chosen) {
+    let ok = false;
+    try {
+      ok = new URL(chosen).protocol === 'https:';
+    } catch {
+      /* not a URL */
+    }
+    if (!ok) throw new ReporterSetupError(`--reporter-url ${chosen} is not an https address such as https://host:4392. Nothing was sent.`);
+    return reporterClient(text, { server: chosen, file: path, keepAlive, timeoutMs });
+  }
+  // The config names the server it was issued for. A demo or load run must reach the server it was pointed at, and never another one on this machine, such as the one you use.
+  const expected = url ? derivedReporterOrigin(url) : null;
+  if (expected && server && !sameServer(server, expected)) {
     throw new ReporterSetupError(
-      `The reporter config ${path} is for the server at ${new URL(server).host}, but this script was pointed at ${new URL(url).host}.\n` +
+      `The reporter config ${path} is for the server at ${new URL(server).host}, but this script was pointed at ${new URL(url).host}, whose reporter port would be ${new URL(expected).host}.\n` +
         'A config works only against the server that issued it, and a demo or load run must not reach a server you use. Use a config issued by the server you pointed the script at: --config <file> or PODIUM_REPORTER_CONFIG.\n' +
+        `If that server's reporter port is not the one after its console port, name it: --reporter-url https://host:port.\n` +
         'Nothing was sent.',
     );
   }

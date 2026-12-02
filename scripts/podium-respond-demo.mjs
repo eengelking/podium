@@ -7,11 +7,16 @@
 //
 // Never point it at a server you use: it changes the Admin's settings and adds people.
 
-import { exitOnSetupError, reporterClient } from './reporter-call.mjs';
+import { ReporterSetupError, exitOnSetupError, reporterClient } from './reporter-call.mjs';
 
-// A server that does not trust the reporter certificate stops the run with the explanation, from wherever the call was made; any other error is thrown as before.
-process.on('uncaughtException', exitOnSetupError);
-process.on('unhandledRejection', exitOnSetupError);
+// A server that does not trust the reporter certificate stops the run with the explanation, from wherever the call was made; any other error is printed and ends the run, as before.
+const stop = (err) => {
+  if (err instanceof ReporterSetupError) exitOnSetupError(err);
+  console.error(err);
+  process.exit(1);
+};
+process.on('uncaughtException', stop);
+process.on('unhandledRejection', stop);
 
 const HELP = `Usage: node scripts/podium-respond-demo.mjs --url <server> --secret <admin secret> [--seconds N]
 

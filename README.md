@@ -78,18 +78,19 @@ Open http://localhost:5173/#/. With nothing reporting yet, the wall says how to 
 To see it with simulated sessions instead of real ones, in a second terminal:
 
 ```sh
-npm run podium:sim -- --sessions 5 --chaos
+npm run podium:sim -- --open --sessions 5 --chaos
 ```
 
-`--chaos` adds sessions that go silent, more failures and more context blowouts. `--help` lists the
-other options (`--url`, `--sessions`, `--speed`, `--seed`, `--duration`, `--chaos`, `--agents`, `--nested`, `--reporter-version`, `--token`, `--person`, `--unnamed`, `--print`, `--ticks`). Stop it
+`--open` reports over plain HTTP to a server with no sign-in, which is what `npm run dev` starts. A server with sign-in takes a report only from a client certificate, so
+there the simulator needs `--config <reporter config file>` instead (a config issued by that server). `--chaos` adds sessions that go silent, more failures and more context blowouts. `--help` lists the
+other options (`--url`, `--sessions`, `--speed`, `--seed`, `--duration`, `--chaos`, `--agents`, `--nested`, `--reporter-version`, `--config`, `--open`, `--person`, `--unnamed`, `--print`, `--ticks`). Stop it
 with Ctrl-C; it ends every session it started, and they leave the console a few seconds later. If the
-server has a token (`podiumctl start` sets one), pass it: `--token "$(podiumctl token)"`.
+server has sign-in (`podiumctl start` sets it), see the `--config` note above.
 
-To see the people view, give the simulator people with a token each from Admin:
-`--person "Ed E.=<Ed's token>" --person "Priya N.=<Priya's token>" --unnamed`. Sessions go to the people in
+To see the people view, give the simulator people with `--open` (a server with no sign-in):
+`--open --person "Ed E." --person "Priya N." --unnamed`. Sessions go to the people in
 turn, each on a laptop and every third one on a build box; `--unnamed` keeps a share of sessions with no name,
-which show under Admin when they send the admin secret with `--token`.
+which show under Unassigned. A client certificate is one person, so `--person` cannot be combined with `--config`.
 
 To serve the built UI and the API without a container, `npm run build` and then `npm run start -w server`
 (http://127.0.0.1:4317). To run it as a managed service, see [Running the server](docs/SERVER.md).
