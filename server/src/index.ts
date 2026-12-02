@@ -36,7 +36,7 @@ import { publicTlsPort, startTls } from "./tlsServer.js";
 import { TlsBoot } from "./tlsBoot.js";
 import { LiveTlsSettings } from "./tlsLive.js";
 import { createTlsStatusRouter } from "./tlsStatus.js";
-import { reporterHttpGate, ReporterTransport } from "./tlsHttp.js";
+import { reporterHttpGate } from "./tlsHttp.js";
 import { refusedTokenNoter } from "./fleet/refusedToken.js";
 import { RESPOND } from "./storage/rows.js";
 import { startUpdateCheck } from "./fleet/updateCheck.js";
@@ -73,12 +73,10 @@ const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger
 });
 const people = storage.people;
 const tlsSettings = new LiveTlsSettings(storage.tlsSettings, storage.tx);
-// The TLS settings are read synchronously (by the HTTP gate on every request, and the renewer); load them before anything listens.
+// The TLS settings are read synchronously (by the renewer and the issuer); load them before anything listens.
 await tlsSettings.load();
-// Holds the listener from the turn it starts serving; the HTTP gate opens once the first-run decision is stored (tlsBoot.ts).
+// Holds the listener from the turn it starts serving (tlsBoot.ts).
 const tlsBoot = new TlsBoot();
-// Which reporters are on HTTP and which on HTTPS, for the Admin's switch and its count (#589).
-const reporterTransport = new ReporterTransport();
 // People's client certificates (#583). A certificate is trusted only if the running CA issued it; both read the listener when asked, since it starts after this.
 const personCerts = storage.personCerts;
 const trustedIssuers = () => tlsBoot.listener?.trust.trustedIssuers() ?? [];
@@ -115,8 +113,8 @@ if (fs.existsSync(pagePath)) {
 // First, ahead of every route: a name that is not ours is a page on another site rebound to this address (#256).
 app.use(hostCheck({ bind: HOST, allowed: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }));
 app.use(securityHeaders({ scriptHashes: pageScripts }));
-// With TLS on and the Admin's switch off, the HTTP listener refuses the routes a reporter calls, except from loopback (#589).
-app.use(reporterHttpGate({ active: () => tlsBoot.gateActive, allowed: () => tlsSettings.allowReportersOverHttp(), logger, refusedToken: refusedTokenNoter({ people, reporters, logger }), rejected: (source, reason) => void reporters.rejected(source, reason, Date.now()).catch((err: Error) => logger.warn("reporters.reject_note_failed", `podium: could not note a refused reporter request: ${err.message}`, { reason: err.message })) }));
+// A server with sign-in refuses the routes a reporter calls over HTTP, from every address, loopback included: a reporter uses a certificate (#683).
+app.use(reporterHttpGate({ signedIn: () => TOKEN !== null, logger, refusedToken: refusedTokenNoter({ people, reporters, logger }), rejected: (source, reason) => void reporters.rejected(source, reason, Date.now()).catch((err: Error) => logger.warn("reporters.reject_note_failed", `podium: could not note a refused reporter request: ${err.message}`, { reason: err.message })) }));
 app.use(requestLog(logger));
 // Five wrong credentials from one address lock it out of Admin's unlock and the sign-in to respond together (#206).
 // The end-to-end suite shortens the idle and lock times behind PODIUM_TEST_TIMINGS=1 (#791, DECISIONS 50); a real server never sets it.
@@ -128,10 +126,10 @@ const respondBridge = createRespondBridge();
 const plainHttp = createPlainHttpWatch({ bind: HOST, respondOn: () => fleet.features.featureOn(RESPOND), logger });
 // Failed requests from one address are limited ahead of every /api route; successful ones are never counted. PODIUM_FAILURE_LIMIT raises it.
 app.use("/api", failureLimiter({ logger, max: parseFailureLimit(process.env.PODIUM_FAILURE_LIMIT) }));
-app.use("/api/fleet", createFleetRouter(fleet, { token: TOKEN, people, reporters, logger, lockout, signInIdleMs: testTimings.signInIdleMs, respondBridge, onSignIn: plainHttp.onSignIn, certs: { store: personCerts, trustedIssuers }, transport: reporterTransport, compression: parseCompression(process.env.PODIUM_COMPRESSION) }));
+app.use("/api/fleet", createFleetRouter(fleet, { token: TOKEN, people, reporters, logger, lockout, signInIdleMs: testTimings.signInIdleMs, respondBridge, onSignIn: plainHttp.onSignIn, certs: { store: personCerts, trustedIssuers }, compression: parseCompression(process.env.PODIUM_COMPRESSION) }));
 // A reporter renews its own certificate, authenticated by the one it holds (#585).
 app.use("/api/reporter", createReporterRenewRouter({ certs: personCerts, people, tx: storage.tx, logger, now: Date.now, settings: () => tlsSettings.getReporter(), trustedIssuers, issuer: personIssuer }));
-app.use("/api/admin", createAdminRouter({ secret: TOKEN, storage, people, reporters, peers: fleet.peers, chat: fleet.chat.settings, stopOwed: (admin, ownerId, kind, what) => fleet.chat.stopOwed(admin, ownerId, kind, what), noteConversationRead: (viewer, a, b) => fleet.chat.noteConversationRead(viewer, a, b), requestReads: fleet.requestReads, activityHistory: { history: fleet.activityHistory, settings: fleet.activityHistorySettings }, onActivityHistoryChanged: () => void fleet.activityHistoryChanged(), adminActs: fleet.adminActs, recordings: { service: fleet.recordings, settings: fleet.recordingSettings, changed: (sid) => fleet.recordingChanged(sid) }, logRetainMs: fleetConfig.retention.adminLogMs, wall: fleet.wall, prices: fleet.prices, features: fleet.features, reports: reportDepsOf(fleet), certificates: { settings: tlsSettings, transport: reporterTransport, renewer: () => tlsBoot.listener?.renewer ?? null, rotation: () => tlsBoot.listener?.rotation ?? null, people: { store: personCerts, issuer: personIssuer } }, logger, lockout, idleMs: testTimings.adminIdleMs, respondBridge, onRespondOn: plainHttp.onFlagOn }));
+app.use("/api/admin", createAdminRouter({ secret: TOKEN, storage, people, reporters, peers: fleet.peers, chat: fleet.chat.settings, stopOwed: (admin, ownerId, kind, what) => fleet.chat.stopOwed(admin, ownerId, kind, what), noteConversationRead: (viewer, a, b) => fleet.chat.noteConversationRead(viewer, a, b), requestReads: fleet.requestReads, activityHistory: { history: fleet.activityHistory, settings: fleet.activityHistorySettings }, onActivityHistoryChanged: () => void fleet.activityHistoryChanged(), adminActs: fleet.adminActs, recordings: { service: fleet.recordings, settings: fleet.recordingSettings, changed: (sid) => fleet.recordingChanged(sid) }, logRetainMs: fleetConfig.retention.adminLogMs, wall: fleet.wall, prices: fleet.prices, features: fleet.features, reports: reportDepsOf(fleet), certificates: { settings: tlsSettings, renewer: () => tlsBoot.listener?.renewer ?? null, rotation: () => tlsBoot.listener?.rotation ?? null, people: { store: personCerts, issuer: personIssuer } }, logger, lockout, idleMs: testTimings.adminIdleMs, respondBridge, onRespondOn: plainHttp.onFlagOn }));
 // The header's certificate countdown: the dates and a few flags, no token, like the other reads the console makes (T8).
 app.use("/api/tls", createTlsStatusRouter({ view: () => tlsBoot.listener?.renewer.statusView() ?? null }));
 app.use(createRouter());
@@ -174,8 +172,7 @@ const server = http.createServer(app).listen(PORT, HOST, () => {
 
 // Built-in TLS (#577): HTTPS on a second port serves the reporter routes, unless PODIUM_TLS=off (#684: it is on by default). A failure, OpenSSL missing included, is logged as tls.failed and HTTP stays up.
 void startTls({ settings: () => tlsSettings.get(), env: process.env, app, dataDir: DATA_DIR, bind: HOST, httpPort: PORT, allowedHosts: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }).then(async (l) => {
-  // The first time TLS runs, an install that already has reporters keeps them working over HTTP; a fresh one does not (SPEC 6).
-  await tlsBoot.adopt(l, async () => tlsSettings.seedAllowReportersOverHttp(await reporters.hasAny()));
+  tlsBoot.adopt(l);
   // A signal that arrived while the CA was being made has already started the shutdown.
   if (closing) l?.server.close();
 }).catch((err: Error) => logger.error("tls.start_failed", `podium: could not finish starting TLS: ${err.message}`, { reason: err.message }));

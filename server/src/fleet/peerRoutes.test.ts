@@ -4,6 +4,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -35,7 +36,7 @@ async function setup(opts: { secret?: string | null; flag?: boolean; toldThrows?
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: secret, people, reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: secret, people, reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret, storage, people, reporters, peers: fleet.peers, features: fleet.features, stopOwed: async (a, o, k, w) => { if (opts.toldThrows) throw new Error('no session store'); return fleet.chat.stopOwed(a, o, k, w); }, ...(opts.noRecorder ? {} : { noteConversationRead: (v: Parameters<typeof fleet.chat.noteConversationRead>[0], a: string, b: string) => { if (opts.recordThrows) return Promise.reject(new Error('no record store')); return fleet.chat.noteConversationRead(v, a, b); } }), lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -110,13 +111,13 @@ describe('the report reply (#412)', () => {
     expect((await devReport(s)).body.peers).toBe(false);
   });
 
-  it('says peers: false with authentication off, and for a reporter on the admin secret', async () => {
+  it('says peers: false with authentication off, and takes no report from the admin secret (#683)', async () => {
     const open = await setup({ secret: null });
     expect((await request(open.app).post('/api/fleet/report').send(report('Ed', 'sess-x', 'x', MAC))).body.peers).toBe(false);
     const s = await setup();
     const r = report('Admin', 'sess-admin', 'admin-one', MAC);
     delete r.userName;
-    expect((await request(s.app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send(r)).body.peers).toBe(false);
+    expect((await request(s.app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send(r)).status).toBe(401);
   });
 
   it('says peers: false to an older reporter, which never sends the option, and never lists it', async () => {
@@ -240,7 +241,7 @@ describe('a message between two of one owner’s orchestrators (#412)', () => {
 
   it('refuses the admin secret on every mod route, and another person’s token', async () => {
     const s = await linked('send');
-    expect((await send(s, 'x', 'Tester@ci-runner-01', 'sess-dev', SECRET)).status).toBe(403);
+    expect((await send(s, 'x', 'Tester@ci-runner-01', 'sess-dev', SECRET)).status).toBe(401); // no reporter credential at all (#683)
     expect((await send(s, 'x', 'Tester@ci-runner-01', 'sess-dev', s.alex.token)).status).toBe(403);
     expect((await request(s.app).get('/api/fleet/sessions/sess-dev/peers').set('X-Podium-Token', 'pdm_nope')).status).toBe(401);
   });
@@ -311,13 +312,13 @@ describe('the session gate of the mod routes and the Chat agent routes', () => {
     const unknown = await get('sess-none', s.ed.token);
     expect([unknown.status, unknown.body]).toEqual([404, { ok: false, error: 'unknown session', path: '$.id' }]);
     const admin = await get('sess-dev', SECRET);
-    expect([admin.status, admin.body]).toEqual([403, { ok: false, error: 'a reporter on the admin secret cannot take part' }]);
+    expect(admin.status).toBe(401); // the admin secret is no reporter credential, so it never reaches the session gate (#683)
     const other = await get('sess-dev', s.alex.token);
     expect([other.status, other.body]).toEqual([403, { ok: false, error: 'not your session' }]);
     await devReport(s, { peers: false });
     const noPeers = await get('sess-dev', s.ed.token);
     expect([noPeers.status, noPeers.body]).toEqual([403, { ok: false, error: "messaging is off on this machine: turn on the reporter's peers option there" }]);
-    expect(refused(s, kind).map((l) => l.reason)).toEqual(['a reporter on the admin secret cannot take part', 'not your session', "messaging is off on this machine: turn on the reporter's peers option there"]);
+    expect(refused(s, kind).map((l) => l.reason)).toEqual(['not your session', "messaging is off on this machine: turn on the reporter's peers option there"]);
     expect(refused(s, kind).every((l) => l.session_id === 'sess-dev')).toBe(true);
     expect((await get('sess-tester', s.ed.token)).status).toBe(200);
   });

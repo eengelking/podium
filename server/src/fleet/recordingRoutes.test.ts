@@ -7,6 +7,7 @@ import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import type { PeopleStoreApi } from '../storage/types.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { MAIN_LOOP, RECORDING_LIMITS, type RecordingBatch, type RecordingEntry, type Report } from './protocol.js';
@@ -36,7 +37,7 @@ async function setup(opts: { secret?: string | null; flag?: boolean } = {}) {
   const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => clock.now, logger, { authOn: secret !== null, secret });
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: secret, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: secret, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger }));
   await fleet.init();
   closers.push(() => fleet.close());
   if (opts.flag !== false) await fleet.features.setFeature('session-recording', true);
@@ -69,7 +70,6 @@ const batch = (...entries: RecordingEntry[]): RecordingBatch => ({ v: 1, sentAt:
 const BASE = `/api/fleet/respond/sessions/${SID}/recording`;
 const MOD = `/api/fleet/sessions/${SID}/recording`;
 const post = (app: express.Express, token: string, b: unknown) => request(app).post(MOD).set('X-Podium-Token', token).send(b as object);
-const post2 = (app: express.Express, token: string, sid: string, b: unknown) => request(app).post(`/api/fleet/sessions/${sid}/recording`).set('X-Podium-Token', token).send(b as object);
 
 /** A live session of Ed's whose reporter allows recording, with Ed's browser signed in and the orchestrator and a1 chosen. */
 async function chosen(over: Parameters<typeof setup>[0] = {}, loops = [MAIN_LOOP, 'a1']) {
@@ -407,21 +407,13 @@ describe('GET /respond/sessions/:id/recording (the replay)', () => {
     expect(res.body.loops).toEqual(expect.arrayContaining([{ loop: MAIN_LOOP, name: 'Orchestrator', recorded: true }]));
   });
 
-  it("carries the owner's person id next to the name, to the owner and to an Admin, and null for a session owned by the admin secret (#1291)", async () => {
+  it("carries the owner's person id next to the name, to the owner and to an Admin (#1291)", async () => {
     const { a, app, boss, ed } = await recorded();
     expect((await a.get(BASE)).body).toMatchObject({ owner: 'Ed', ownerId: ed.person.id });
     const b = await signedIn(app, 'Boss', boss.token);
     const seen = (await b.get(BASE)).body;
     expect(seen.ownerId).toBe(ed.person.id);
     expect(seen.ownerId).not.toBe(boss.person.id);
-    // A session reported with the admin secret has no person: its id is null, and the page must say so rather than leave the key out.
-    const sid2 = 'sess-by-admin-secret';
-    expect((await send(app, SECRET, report(true, { id: sid2 }))).status).toBe(200);
-    const root = await signedIn(app, 'Admin', SECRET);
-    const base2 = `/api/fleet/respond/sessions/${sid2}/recording`;
-    expect((await root.put(base2).set(H).send({ loops: [MAIN_LOOP] })).status).toBe(200);
-    expect((await post2(app, SECRET, sid2, batch(entry(MAIN_LOOP, 1)))).status).toBe(200);
-    expect((await root.get(base2)).body).toMatchObject({ ownerId: null });
   });
 
   it('pages back with before and limit, and limits a page to one loop', async () => {

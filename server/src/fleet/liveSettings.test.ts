@@ -268,24 +268,17 @@ describe('LiveRecordingSettings and LiveActivityHistorySettings', () => {
 });
 
 describe('LiveTlsSettings', () => {
-  it('holds the stored settings, says what the switch was before a save, and seeds only once', async () => {
+  it('holds the stored settings, and a second server over the same file reads them back', async () => {
     const file = fileDb();
     const first = openSqliteStorage(file);
     const tls = new LiveTlsSettings(first.tlsSettings, first.tx);
-    expect(tls.allowReportersOverHttp()).toBe(true);
     await tls.load();
     expect(tls.get()).toEqual(SERVING_DEFAULTS);
-    expect(tls.allowReportersOverHttp()).toBe(true);
-    await tls.seedAllowReportersOverHttp(false);
-    expect(tls.allowReportersOverHttp()).toBe(false);
-    await tls.seedAllowReportersOverHttp(true); // a row that exists is left alone
-    expect(tls.allowReportersOverHttp()).toBe(false);
     expect(await tls.set({ 'tls.serving.lifetimeDays': 5 })).toMatchObject({ ok: false });
-    const out = await tls.set({ 'tls.serving.lifetimeDays': 90, 'tls.reporter.lifetimeDays': 60, 'tls.header.countdown': false, 'tls.allowReportersOverHttp': true });
-    expect(out).toMatchObject({ ok: true, wasAllowed: false });
+    const out = await tls.set({ 'tls.serving.lifetimeDays': 90, 'tls.reporter.lifetimeDays': 60, 'tls.header.countdown': false });
+    expect(out).toMatchObject({ ok: true });
     expect(tls.get()).toMatchObject({ lifetimeDays: 90, headerCountdown: false });
     expect(tls.getReporter().lifetimeDays).toBe(60);
-    expect(tls.allowReportersOverHttp()).toBe(true);
     await first.close();
 
     const second = openSqliteStorage(file);
@@ -294,17 +287,15 @@ describe('LiveTlsSettings', () => {
     await again.load();
     expect(again.get()).toEqual(tls.get());
     expect(again.getReporter()).toEqual(tls.getReporter());
-    expect(again.allowReportersOverHttp()).toBe(true);
   });
 
-  it('leaves the last of overlapping saves stored and held, each seeing the switch as the one before it left it', async () => {
+  it('leaves the last of overlapping saves stored and held', async () => {
     const storage = memory();
     const tls = new LiveTlsSettings(storage.tlsSettings, storage.tx);
     await tls.load();
-    const key = 'tls.allowReportersOverHttp';
-    const outs = await Promise.all([tls.set({ [key]: false }), tls.set({ [key]: true }), tls.set({ [key]: false })]);
-    expect(outs.map((o) => (o.ok ? o.wasAllowed : null))).toEqual([true, false, true]);
-    expect(tls.allowReportersOverHttp()).toBe(false);
-    expect(await storage.tlsSettings.allowReportersOverHttp()).toBe(false);
+    const key = 'tls.header.countdown';
+    await Promise.all([tls.set({ [key]: false }), tls.set({ [key]: true }), tls.set({ [key]: false })]);
+    expect(tls.get().headerCountdown).toBe(false);
+    expect((await storage.tlsSettings.get()).headerCountdown).toBe(false);
   });
 });

@@ -20,25 +20,13 @@ describe('LiveTlsSettings when COMMIT fails', () => {
     expect(s.sqliteHandle.prepare("SELECT value FROM settings WHERE key = 'tls.reporter.lifetimeDays'").get()).toBeUndefined();
   });
 
-  it('keeps the reporter-HTTP gate that is stored when the seed does not commit', async () => {
-    const s = openSqliteStorage(':memory:');
-    const live = new LiveTlsSettings(s.tlsSettings, s.tx);
-    await live.load();
-    expect(live.allowReportersOverHttp()).toBe(true); // a missing row reads as on
-    failCommitOn(s.sqliteHandle, 'tls.allowReportersOverHttp');
-    await expect(live.seedAllowReportersOverHttp(false)).rejects.toThrow(/FOREIGN KEY/);
-    expect(live.allowReportersOverHttp()).toBe(true);
-  });
-
   it('still holds what a write stores when it commits', async () => {
     const s = openSqliteStorage(':memory:');
     const live = new LiveTlsSettings(s.tlsSettings, s.tx);
     await live.load();
-    const out = await live.set({ 'tls.reporter.lifetimeDays': 77, 'tls.allowReportersOverHttp': false });
+    const out = await live.set({ 'tls.reporter.lifetimeDays': 77, 'tls.header.countdown': false });
     expect(out.ok).toBe(true);
     expect(live.getReporter().lifetimeDays).toBe(77);
-    expect(live.allowReportersOverHttp()).toBe(false);
-    await live.seedAllowReportersOverHttp(true); // a row that exists is left alone
-    expect(live.allowReportersOverHttp()).toBe(false);
+    expect(live.get().headerCountdown).toBe(false);
   });
 });

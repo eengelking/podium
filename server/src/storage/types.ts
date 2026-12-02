@@ -871,13 +871,9 @@ export interface ActivityHistorySettingsApi {
   set(patch: Record<string, unknown>): Promise<{ ok: true; settings: ActivityHistorySettings } | { ok: false; error: string }>;
 }
 
-/** The serving certificate and reporter certificate settings, and whether reporters may use HTTP. */
+/** The serving certificate and reporter certificate settings. */
 export interface TlsSettingsApi {
   get(): Promise<ServingSettings>;
-  /** `tls.allowReportersOverHttp`. A missing row reads as on, so nothing stops before the server has decided (SPEC 6). */
-  allowReportersOverHttp(): Promise<boolean>;
-  /** The first time TLS runs: on for an install that already has reporters, off for a fresh one. A row that exists is left alone. */
-  seedAllowReportersOverHttp(existingInstall: boolean): Promise<void>;
   /** The setting for a person's certificate. A missing or invalid row reads as its default. */
   getReporter(): Promise<ReporterSettings>;
   /** Saves the given settings, keyed as in SPEC 6. Every value is checked first and nothing is saved when one fails. */

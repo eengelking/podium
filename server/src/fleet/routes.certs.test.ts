@@ -230,7 +230,6 @@ describe('revoking', () => {
     // The token and the console are untouched: she can still sign in to Admin as an Administrator, even as the only one.
     const other = request.agent(s.app);
     expect((await other.post('/api/admin/unlock').set(H).send({ name: 'Dana', token: body.token })).status).toBe(200);
-    expect((await request(s.app).post('/api/fleet/report').set('X-Podium-Token', body.token).send({ ...(fixtureReport() as object), userName: 'Dana' })).status).toBe(200);
     expect((await logRows(s)).map((r) => r.kind)).toContain('certificate_revoked');
     // Revoking again changes nothing and logs nothing more.
     expect((await s.admin.post(`/api/admin/people/${body.person.id}/certificate/revoke`).set(H)).body).toEqual({ ok: true, revoked: 0 });
@@ -331,17 +330,10 @@ describe('reissue', () => {
 });
 
 describe('how a reporter proved who it is (#684)', () => {
-  it('records a certificate for a report over mutual TLS and a token for the same person over HTTP, the latest deciding, and never the token', async () => {
+  it('records a certificate for a report over mutual TLS, and never the token (#683: a token no longer reports)', async () => {
     const s = await setup();
     const body = await create(s, 'Dana');
     const kinds = async () => (await s.storage.reporters.list({}, Date.now())).rows.map((r) => ({ who: r.who, kind: r.credentialKind, credential: r.credential }));
-    const httpReport = () => {
-      const r = fixtureReport() as unknown as Record<string, unknown> & { session: { id: string } };
-      r.userName = 'Dana';
-      return request(s.app).post('/api/fleet/report').set('X-Podium-Token', body.token).send(r);
-    };
-    expect((await httpReport()).status).toBe(200);
-    expect(await kinds()).toEqual([{ who: 'Dana', kind: 'token', credential: expect.stringMatching(/^pdm_/) }]);
     expect((await s.reportWith(partsOf(body.config!.content), 'Dana')).status).toBe(200);
     expect((await kinds()).map((k) => k.kind)).toEqual(['certificate']);
     expect(JSON.stringify(await kinds())).not.toContain(body.token);

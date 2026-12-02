@@ -34,7 +34,7 @@ export interface PeerDeps {
   /** The reporters store, for the person's own refused token reporters (#684); absent in a test that has none. */
   reporters?: ReporterStoreApi | null;
   logger: Logger;
-  requireToken: RequestHandler<NamedParams>;
+  requireCertificate: RequestHandler<NamedParams>;
   identityOf: (res: Response) => Identity;
 }
 
@@ -150,13 +150,13 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
   const refuse = refuser(logger, 'peers.refused', { session: true });
   const modPeer = agentGate(fleet, d.identityOf, refuse, enabled);
 
-  router.get('/sessions/:id/peers', d.requireToken, asyncHandler(async (req, res) => {
+  router.get('/sessions/:id/peers', d.requireCertificate, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     res.json({ ok: true, ...(await fleet.peers.messages.list(m.row.id)) });
   }));
 
-  router.post('/sessions/:id/peers/messages', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/messages', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -176,7 +176,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     res.status(202).json(redactions > 0 ? { ...out, redactions } : out);
   }));
 
-  router.post('/sessions/:id/peers/access', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/access', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -195,7 +195,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     else res.json({ ok: true, state: 'declined', to: target.machine });
   }));
 
-  router.post('/sessions/:id/peers/requests/:requestId', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/requests/:requestId', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const answer = (req.body as { answer?: unknown } | undefined)?.answer;
@@ -217,7 +217,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     res.json({ ok: true, outcome: out.request.outcome, ...(applied ? { level: applied.level } : {}), ...(paused ? { paused: true } : {}) });
   }));
 
-  router.post('/sessions/:id/peers/deliveries/:deliveryId/result', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/deliveries/:deliveryId/result', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const result = (req.body as { result?: unknown } | undefined)?.result;

@@ -8,6 +8,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -37,7 +38,7 @@ async function setup(opts: { flag?: boolean } = {}) {
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -1135,7 +1136,7 @@ describe('an agent reads the channel it was called into (#1034)', () => {
     const s = await world();
     await say(s.edB, 'group', '@Tester@ci-runner-01 hello');
     expect((await agentRead(s, 'sess-tester', s.alex.token, 'group')).status).toBe(403);
-    expect((await agentRead(s, 'sess-tester', SECRET, 'group')).status).toBe(403);
+    expect((await agentRead(s, 'sess-tester', SECRET, 'group')).status).toBe(401); // the admin secret is no reporter credential at all (#683)
     await tester(s, { status: 'done', waitReason: null });
     s.tick(10_000);
     await s.fleet.sweep();

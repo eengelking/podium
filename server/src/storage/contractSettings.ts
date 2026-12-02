@@ -72,17 +72,14 @@ export function settingsCases(o: Openers): void {
     expect(t.get('overrides (reset)')).toEqual({});
   });
 
-  it('agrees on every adapter for the TLS settings, the reporter setting and the first-run seed of "allow reporters over HTTP"', async () => {
+  it('agrees on every adapter for the TLS settings, the reporter setting and the removed "allow reporters over HTTP" key', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const tls = s.tlsSettings;
       await rec('get (fresh)', tls.get());
       await rec('reporter (fresh)', tls.getReporter());
-      await rec('allow (missing row)', tls.allowReportersOverHttp());
-      await rec('seed fresh install', tls.seedAllowReportersOverHttp(false));
-      await rec('allow (seeded off)', tls.allowReportersOverHttp());
-      await rec('seed existing install (row exists, left alone)', tls.seedAllowReportersOverHttp(true));
-      await rec('allow (still off)', tls.allowReportersOverHttp());
       await rec('set unknown key', tls.set({ 'no.such.key': 1 }));
+      // The setting was removed with the token over HTTP (#683): a write of it is an unknown key, so nothing can turn reporters over HTTP back on.
+      await rec('set the removed allow-over-HTTP key', tls.set({ 'tls.allowReportersOverHttp': true }));
       await rec('set too low', tls.set({ 'tls.serving.lifetimeDays': 1 }));
       await rec('set all-or-nothing', tls.set({ 'tls.serving.lifetimeDays': 100, 'tls.serving.renewBeforeDays': 1 }));
       await rec('get (nothing saved)', tls.get());
@@ -91,9 +88,7 @@ export function settingsCases(o: Openers): void {
       await rec('get (after)', tls.get());
       await rec('reporter (after)', tls.getReporter());
     });
-    expect(t.get('allow (missing row)')).toBe(true);
-    expect(t.get('allow (seeded off)')).toBe(false);
-    expect(t.get('allow (still off)')).toBe(false);
+    expect(t.get('set the removed allow-over-HTTP key')).toEqual({ ok: false, error: 'unknown setting: tls.allowReportersOverHttp' });
   });
 
   it('agrees on every adapter for the peer server settings: values checked first, nothing saved on one failure', async () => {

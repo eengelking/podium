@@ -6,6 +6,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { ACTIVITY_HISTORY_PAGE, ACTIVITY_HISTORY_PAGE_MAX } from './activityHistoryTypes.js';
@@ -31,7 +32,7 @@ async function setup(opts: { secret?: string | null; policy?: 'default' | 'after
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: secret, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: secret, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
   closers.push(() => fleet.close());
   await fleet.features.setFeature('activity-feed', true);
   if (opts.policy && opts.policy !== 'default') await fleet.activityHistorySettings.set({ policy: opts.policy });

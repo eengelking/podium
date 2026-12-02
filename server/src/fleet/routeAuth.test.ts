@@ -2,7 +2,8 @@
 // The scan is in the style of `adminReads.test.ts` and `storage/neutral.test.ts`: it reads the route files, not a running server.
 //
 // A write route (`post`, `put`, `patch`, `delete`) passes when it is behind one of these gates:
-//   - token:    `requireToken` (or `d.requireToken`) is one of its arguments, so it runs before the body is parsed;
+//   - token:    `requireToken` (the operator's DELETE, with a token) or `requireCertificate` (a route a reporter calls, with its
+//               client certificate, #683), also as `d.requireCertificate`, is one of its arguments, so it runs before the body is parsed;
 //   - reporter: `authenticate` is one of its arguments (the reporter's certificate renewal, `tlsReporterRenew.ts`);
 //   - admin:    it is registered in `admin/adminRouter.ts` after the one `router.use` that requires an unlocked Admin session;
 //   - viewer:   it is a route of the browser router and its handler asks for the signed-in viewer before it does anything
@@ -31,7 +32,7 @@ const ALLOWED_WITHOUT_GATE: Record<string, string> = {
 type Write = { file: string; line: number; method: string; route: string; gate: string | null };
 
 const WRITE = new Set(['post', 'put', 'patch', 'delete']);
-const TOKEN_GATES = new Set(['requireToken', 'authenticate']);
+const TOKEN_GATES = new Set(['requireToken', 'requireCertificate', 'authenticate']);
 const VIEWER_GATE = /\b(?:viewer|viewerOf|owner|target|changeTarget|access|browserSession)\(/;
 
 /** The name an argument ends in: `requireToken` and `d.requireToken` are both `requireToken`. */
@@ -139,6 +140,10 @@ describe('write routes and their gates (#1052)', () => {
     it('passes a write route behind requireToken, whichever way it is named', () => {
       expect(writes(fleetFile, `router.put('/a', requireToken, json, h);`)[0]!.gate).toBe('token');
       expect(writes(fleetFile, `router.delete('/a', d.requireToken, h);`)[0]!.gate).toBe('token');
+    });
+    it('passes a write route behind requireCertificate, whichever way it is named (#683)', () => {
+      expect(writes(fleetFile, `router.post('/a', requireCertificate, json, h);`)[0]!.gate).toBe('token');
+      expect(writes(fleetFile, `router.put('/a', d.requireCertificate, h);`)[0]!.gate).toBe('token');
     });
     it('does not count a read, and a requireToken that is only in the handler body is no gate', () => {
       expect(writes(fleetFile, `router.get('/a', h);`)).toEqual([]);

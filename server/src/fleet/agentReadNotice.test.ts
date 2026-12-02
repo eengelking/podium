@@ -7,6 +7,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { MAIN_LOOP, type Report } from './protocol.js';
@@ -40,7 +41,7 @@ async function setup() {
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
   closers.push(() => fleet.close());
   await fleet.features.setFeature('activity-feed', true);
   await fleet.activityHistorySettings.set({ policy: 'all' }); // a feature that needs the sign-in is on, so a browser can sign in
@@ -186,7 +187,8 @@ describe.each([
   it('records nothing for an Admin reading their own session or a session nobody owns', async () => {
     const s = await setup();
     expect((await s.send(s.boss.token, report('sess-boss', 'Boss'))).status).toBe(200);
-    expect((await s.send(SECRET, report('sess-shared', 'Someone'))).status).toBe(200);
+    // A session the admin secret reported before 1.8 (it reports no more, #683): stored with the shared Admin name as its owner.
+    expect((await s.fleet.ingest(report('sess-shared', 'Someone'), 'Admin', null)).sessionId).toBe('sess-shared');
     const boss = await signedIn(s.app, 'Boss', s.boss.token);
     const own = (await s.fleet.db.getAgents('sess-boss'))[0]!.id;
     const shared = (await s.fleet.db.getAgents('sess-shared'))[0]!.id;

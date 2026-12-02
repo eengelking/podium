@@ -5,6 +5,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger, loggerFromLine, type Logger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -449,7 +450,7 @@ async function setup(opts: { secret?: string | null; respond?: boolean; onSignIn
   const lockout = new Lockout(fleet.now);
   const respondBridge = createRespondBridge();
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: secret, people, reporters: storage.reporters, lockout, respondBridge, onSignIn: opts.onSignIn, ...(opts.logger ? { logger: opts.logger } : { log: () => {} }) }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: secret, people, reporters: storage.reporters, lockout, respondBridge, onSignIn: opts.onSignIn, ...(opts.logger ? { logger: opts.logger } : { log: () => {} }) }));
   app.use('/api/admin', createAdminRouter({ secret, storage, people, features: fleet.features, lockout, respondBridge, log: () => {} }));
   closers.push(() => fleet.close());
   if (opts.respond !== false) await fleet.features.setFeature('respond', true);
@@ -677,16 +678,6 @@ describe('answering, end to end', () => {
         expect(JSON.stringify((await people.listLog({ page: 1, pageSize: 50 })).rows)).not.toContain('secret words');
       });
     }
-
-    it('names the admin secret as the actor for a delivery Admin sent', async () => {
-      const { app, people } = await setup();
-      await request(app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send({ ...report('Admin'), userName: 'Admin' });
-      const admin = await signedIn(app, 'Admin', SECRET);
-      const m = await admin.post('/api/fleet/respond/sessions/sess-ed/messages').set(H).send({ text: 'hello' });
-      await request(app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send({ ...report('Admin'), userName: 'Admin' });
-      await request(app).post(`/api/fleet/sessions/sess-ed/deliveries/${m.body.deliveryId}/result`).set('X-Podium-Token', SECRET).send({ result: 'took' });
-      expect((await people.listLog({ page: 1, pageSize: 50 })).rows.find((r) => r.kind === 'respond_result')?.actor).toBe('Admin secret');
-    });
 
     it('writes one respond_result row when the mod posts the same result for an answer twice (#327)', async () => {
       const { app, ed, people } = await setup();
@@ -1290,7 +1281,7 @@ describe('an Admin opening a waiting ask (#1073)', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
-  it('does not notice the owner\'s own open, an unknown ask, or an ask of a session the shared Admin name owns', async () => {
+  it('does not notice the owner\'s own open, or an unknown ask', async () => {
     const { app, fleet, people, ed } = await withAsk();
     const e = await signedIn(app, 'Ed', ed.token);
     expect((await e.get(askUrl)).status).toBe(200);
@@ -1299,10 +1290,6 @@ describe('an Admin opening a waiting ask (#1073)', () => {
     const admin = await signedIn(app, 'Admin', SECRET);
     expect((await admin.get(askUrl.replace('toolu_q', 'nope'))).status).toBe(404);
     expect(await fleet.chat.adminReads.list('ask:sess-ed')).toEqual([]);
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send({ ...report('Admin', 'sess-admin'), userName: 'Admin' });
-    expect((await request(app).put('/api/fleet/sessions/sess-admin/asks/toolu_q').set('X-Podium-Token', SECRET).send(QUESTION)).status).toBe(200);
-    expect((await admin.get('/api/fleet/respond/sessions/sess-admin/asks/toolu_q')).status).toBe(200);
-    expect(await fleet.chat.adminReads.list('ask:sess-admin')).toEqual([]);
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.filter((r) => r.kind === 'ask_read')).toEqual([]);
   });
 

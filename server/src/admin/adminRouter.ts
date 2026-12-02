@@ -24,9 +24,8 @@ import { stoppedFeatureCount, type ReportDeps } from '../fleet/reports.js';
 import { PEER_LEVELS, shortId, type PeerLevel } from '../fleet/protocol.js';
 import type { Actor, Refusal } from '../fleet/peerTypes.js';
 import type { RequestSubject } from '../fleet/requestReads.js';
-import { ALLOW_HTTP_KEY, type ServingRenewer } from '../tlsRenew.js';
+import type { ServingRenewer } from '../tlsRenew.js';
 import type { LiveTlsSettings } from '../tlsLive.js';
-import type { ReporterTransport } from '../tlsHttp.js';
 import type { CaRotation } from '../tlsServer.js';
 import { TlsError } from '../tlsCa.js';
 import { CROSS_DAYS } from '../tlsRotation.js';
@@ -78,8 +77,6 @@ export interface AdminRouterOptions {
     people?: { store: PersonCertsApi; issuer: () => PersonIssuer | null };
     /** Rotating and retiring the CA (#588). Null while TLS is off. */
     rotation?: () => CaRotation | null;
-    /** Which reporters are on HTTP now (#589), for the count the switch names. */
-    transport?: ReporterTransport;
   };
   /** Session recording (#353): the store, the Admin's limits and a way to tell open consoles a recording changed. Without it the recording routes answer 404. */
   recordings?: { service: SessionRecordingsApi; settings: LiveRecordingSettings; changed: (sessionId: string) => void };
@@ -1231,12 +1228,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   // ---- certificates (#577) -----------------------------------------------------------------------
 
-  /** Reporters over HTTP (#589): the switch, and how many reporters are on HTTP now out of all that reported lately. */
-  const httpView = () => ({ allow: certs?.settings.allowReportersOverHttp() ?? true, ...(certs?.transport?.count(now()) ?? { overHttp: 0, total: 0 }) });
-
   /** The renewer's view with the overlap's count of reporters still on the old CA (#588). */
   const certificatesView = async (r: ServingRenewer) => {
-    const v = { ...r.view(), overlapDays: CROSS_DAYS, canOverlap: certs?.rotation?.()?.canOverlap() ?? true, http: httpView() };
+    const v = { ...r.view(), overlapDays: CROSS_DAYS, canOverlap: certs?.rotation?.()?.canOverlap() ?? true };
     if (!v.rotation) return v;
     const oldFp = v.rotation.previousCa.fingerprintSha256;
     const counts = await certs?.people?.store.reportersByIssuer(now());
@@ -1268,12 +1262,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (!out.ok) return void res.status(400).json({ ok: false, error: out.error });
     const s = out.settings;
     const rep = certs.settings.getReporter();
-    const http = httpView();
-    if (out.changed.includes(ALLOW_HTTP_KEY) && http.allow !== out.wasAllowed) {
-      await audit(req, 'tls_http_changed', http.allow ? 'Allowed reporters to connect over HTTP' : `Stopped allowing reporters over HTTP; ${http.overHttp} reporter${http.overHttp === 1 ? '' : 's'} connected over HTTP ${http.overHttp === 1 ? 'is' : 'are'} refused`, { allow: http.allow, reporters_on_http: http.overHttp });
-    }
-    if (out.changed.some((k) => k !== ALLOW_HTTP_KEY)) await audit(req, 'tls_settings_changed', `Certificate settings: serving certificate lifetime ${s.lifetimeDays} days, renewed ${s.renewBeforeDays} days before it expires; a person's certificate lifetime ${rep.lifetimeDays} days; header countdown ${s.headerCountdown ? 'on' : 'off'}`, { changed: out.changed.join(','), lifetime_days: s.lifetimeDays, renew_before_days: s.renewBeforeDays, reporter_lifetime_days: rep.lifetimeDays, header_countdown: s.headerCountdown });
-    res.json({ ok: true, ...r.view(), reporter: rep, http });
+    await audit(req, 'tls_settings_changed', `Certificate settings: serving certificate lifetime ${s.lifetimeDays} days, renewed ${s.renewBeforeDays} days before it expires; a person's certificate lifetime ${rep.lifetimeDays} days; header countdown ${s.headerCountdown ? 'on' : 'off'}`, { changed: out.changed.join(','), lifetime_days: s.lifetimeDays, renew_before_days: s.renewBeforeDays, reporter_lifetime_days: rep.lifetimeDays, header_countdown: s.headerCountdown });
+    res.json({ ok: true, ...r.view(), reporter: rep });
   }));
 
   router.post('/certificates/renew', asyncHandler(async (req, res) => {

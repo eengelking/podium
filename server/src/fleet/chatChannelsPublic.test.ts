@@ -7,6 +7,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -34,7 +35,7 @@ async function setup(opts: { flag?: boolean } = {}) {
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -639,7 +640,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     await callIn(w.edB, 'closed');
     expect((await agentRead(w, 'sess-dev', 'closed')).status).toBe(200);
     expect((await agentRead(w, 'sess-dev', 'closed', '', w.alex.token)).status).toBe(403);
-    expect((await agentRead(w, 'sess-dev', 'closed', '', SECRET)).status).toBe(403);
+    expect((await agentRead(w, 'sess-dev', 'closed', '', SECRET)).status).toBe(401); // the admin secret is no reporter credential at all (#683)
     // A non-agent has no way in: a request with no token, and a browser's sign-in cookie (even an Administrator's), are refused and read nothing.
     const bare = await request(w.app).get('/api/fleet/sessions/sess-dev/chat/channels/closed/messages');
     expect([401, 403]).toContain(bare.status);
@@ -650,7 +651,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     }
     expect(bare.body).not.toHaveProperty('messages');
     expect((await agentPost(w, 'sess-dev', 'closed', { text: 'x' }, w.alex.token)).status).toBe(403);
-    expect((await agentPost(w, 'sess-dev', 'closed', { text: 'x' }, SECRET)).status).toBe(403);
+    expect((await agentPost(w, 'sess-dev', 'closed', { text: 'x' }, SECRET)).status).toBe(401);
     expect((await agentRead(w, 'sess-dev', 'nowhere')).status).toBe(404);
     expect((await agentPost(w, 'sess-dev', 'nowhere', { text: 'x' })).status).toBe(404);
     expect((await agentRead(w, 'sess-unknown', 'closed')).status).toBe(404);
@@ -918,7 +919,7 @@ describe('an agent lists the channels (#1035)', () => {
 
   it('refuses the admin secret, another person\'s agent, a browser sign-in, no credential, an unknown session and messaging off', async () => {
     const w = await world();
-    expect((await list(w, 'sess-dev', SECRET)).status).toBe(403);
+    expect((await list(w, 'sess-dev', SECRET)).status).toBe(401); // the admin secret is no reporter credential at all (#683)
     expect((await list(w, 'sess-dev', w.alex.token)).status).toBe(403);
     expect((await list(w, 'sess-unknown')).status).toBe(404);
     const bare = await request(w.app).get('/api/fleet/sessions/sess-dev/chat/channels');

@@ -20,7 +20,7 @@ import { mountSessionReadRoutes } from './sessionReadRoutes.js';
 import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
-import { refusableOverHttp, type ReporterTransport } from '../tlsHttp.js';
+import { REPORTER_NEEDS_CERTIFICATE as NEEDS_CERTIFICATE } from '../tlsHttp.js';
 import { asyncHandler } from './asyncHandler.js';
 import { sendJson } from '../compress.js';
 import { certAuth, type ClientSocket } from '../tlsClientAuth.js';
@@ -48,8 +48,6 @@ export interface FleetRouterOptions {
   onSignIn?: RequestHandler;
   /** Built-in TLS (#583): the certificates people authenticate with. A client certificate on the connection decides who the sender is, ahead of any token. */
   certs?: { store: PersonCertsApi; trustedIssuers: () => string[] };
-  /** Built-in TLS (#589): told which transport each reporter last used, for the Admin's count of reporters on HTTP. */
-  transport?: ReporterTransport;
   /** Gzip /state for a client that accepts it (#745). On when absent; PODIUM_COMPRESSION=off passes false. */
   compression?: boolean;
 }
@@ -164,25 +162,39 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   /** A person's token is 192 random bits, so it cannot be guessed and is never throttled; anything else could be a guess at the admin secret. */
   const mayBeGuess = (given: unknown): given is string => typeof given === 'string' && given !== '' && !(opts.people && parsePersonToken(given));
 
-  const requireToken = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const given = req.get('x-podium-token');
+  /**
+   * The credential of every route a reporter calls (#683): a client certificate on the reporter port, and nothing else. It is checked on
+   * every request, so a revoke reaches a connection that is still open. A certificate that is presented but not trusted is refused, and
+   * a token never stands in for one, over HTTP or over HTTPS (SPEC 6, *Authenticating by certificate*). A server with no sign-in has no
+   * people to hold a certificate and takes a report from anyone, as it always did.
+   */
+  const requireCertificate = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const source = machineOf(req) ?? 'unknown';
-    // A client certificate is checked on every request, so a revoke reaches a connection that is still open. One that is
-    // presented but not trusted is refused outright and never falls back to a token (SPEC 6, *Authenticating by certificate*).
+    const route = routeName(req);
+    const refuse = async (reason: string, error: string): Promise<void> => {
+      logger.warn('auth.failed', `podium: refused ${req.method} ${route} from ${source}: ${reason}`, { route, method: req.method, status: 401, reason, source: machineOf(req) });
+      await opts.reporters?.rejected(machineOf(req), reason, fleet.now());
+      res.status(401).json({ ok: false, error, path: '$' });
+    };
     if (opts.certs && opts.people) {
       const c = await certAuth(req.socket as unknown as ClientSocket, { certs: opts.certs.store, people: opts.people, trustedIssuers: opts.certs.trustedIssuers, now: fleet.now });
       if (c.kind === 'person') {
         res.locals.identity = { kind: 'person', person: c.person, via: 'certificate' } satisfies Identity;
         return next();
       }
-      if (c.kind === 'refused') {
-        const route = routeName(req);
-        logger.warn('auth.failed', `podium: refused ${req.method} ${route} from ${source}: ${c.reason}`, { route, method: req.method, status: 401, reason: c.reason, source: machineOf(req) });
-        await opts.reporters?.rejected(machineOf(req), c.reason, fleet.now());
-        res.status(401).json({ ok: false, error: 'client certificate refused', path: '$' });
-        return;
-      }
+      if (c.kind === 'refused') return refuse(c.reason, 'client certificate refused');
     }
+    if (!opts.token) {
+      res.locals.identity = { kind: 'open' } satisfies Identity;
+      return next();
+    }
+    return refuse('no client certificate', NEEDS_CERTIFICATE);
+  });
+
+  /** The credential of the operator's DELETE: a person's token for their own session, or the admin secret. It is not a route a reporter calls. */
+  const requireToken = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const given = req.get('x-podium-token');
+    const source = machineOf(req) ?? 'unknown';
     // A throttled address gets no answer for anything that could be a guess, even the right secret, or the throttle would confirm one.
     const lockedFor = opts.token && mayBeGuess(given) ? guesses.lockedFor(source) : 0;
     if (lockedFor > 0) {
@@ -218,7 +230,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   });
   const identityOf = (res: Response): Identity => res.locals.identity as Identity;
 
-  router.post('/report', requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/report', requireCertificate, json, asyncHandler(async (req, res) => {
     const result = validateReport(req.body);
     if (!result.ok) {
       logger.warn('report.rejected', `podium: rejected report at ${result.path}: ${result.error}`, {
@@ -288,7 +300,6 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
           },
           fleet.now(),
         );
-        if (key) opts.transport?.note(key, !refusableOverHttp(req), fleet.now());
         // Orchestrator messaging (#347) knows a session by its reporter, and only a person's own reporter takes part.
         if (key && id.kind === 'person' && !asHooks) await fleet.noteOrchestrator(out.sessionId, key, id.person.name, id.person.id, r);
       }
@@ -335,7 +346,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   }));
 
   // Classic settings hooks (T5.1): each hook POSTs its stdin payload here.
-  router.post('/hook', requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/hook', requireCertificate, json, asyncHandler(async (req, res) => {
     try {
       const id = identityOf(res);
       const hookSession = typeof req.body?.session_id === 'string' ? (req.body.session_id as string) : '';
@@ -353,13 +364,12 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
         return;
       }
       if (id.kind === 'person') await opts.people?.touch(id.person.id, machineOf(req), fleet.now());
-      const hookKey = await noteReporter(
+      await noteReporter(
         opts,
         logger,
         { kind: 'hooks', machineId: null, machineName: null, source: machineOf(req), owner: ownerOf(id), ownerId: ownerIdOf(id), credential: credentialOf(id), credentialKind: credentialKindOf(id), version: 'hooks', engineVersion: null, sessionId: out.sessionId },
         fleet.now(),
       );
-      if (hookKey) opts.transport?.note(hookKey, !refusableOverHttp(req), fleet.now());
       res.json({ ok: true, sessionId: out.sessionId });
     } catch (err) {
       if (err instanceof OwnerConflict) {
@@ -580,7 +590,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   }));
 
   // Orchestrator messaging (#347): the mod's routes here, the owner's on responding's browser router below.
-  const peerDeps: PeerDeps = { fleet, token: opts.token ?? null, people: opts.people ?? null, reporters: opts.reporters ?? null, logger, requireToken, identityOf };
+  const peerDeps: PeerDeps = { fleet, token: opts.token ?? null, people: opts.people ?? null, reporters: opts.reporters ?? null, logger, requireCertificate, identityOf };
   mountPeerRoutes(router, peerDeps);
   mountChatAgentRoutes(router, peerDeps);
 
@@ -598,7 +608,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     signInIdleMs: opts.signInIdleMs,
     bridge: opts.respondBridge,
     onSignIn: opts.onSignIn,
-    requireToken,
+    requireCertificate,
     identityOf,
     extendBrowser: (browser, h) => {
       mountPeerBrowserRoutes(browser, peerDeps, h);

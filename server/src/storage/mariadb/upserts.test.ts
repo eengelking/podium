@@ -60,7 +60,7 @@ describe('the upsert and insert-ignore sites', () => {
       'people.ts:person_machines:update', 'people.ts:settings:update', 'recordingSettings.ts:settings:update', 'recordings.ts:rec_sessions:update',
       'reportQueries.ts:answers_daily:update', 'reportQueries.ts:answers_daily:update', 'reportQueries.ts:fleet_daily:update', 'reportQueries.ts:hour_peaks_daily:update',
       'reporters.ts:reporter_ignores:update', 'reporters.ts:reporter_refusals:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporters:update', 'reporters.ts:settings:update',
-      'peerMessages.ts:agent_ids:update', 'schema.ts:agent_ids:update', 'schema.ts:groups:skip', 'schema.ts:person_groups:update', 'tlsSettings.ts:settings:update', 'tlsSettings.ts:settings:update', 'wallSettings.ts:settings:update',
+      'peerMessages.ts:agent_ids:update', 'schema.ts:agent_ids:update', 'schema.ts:groups:skip', 'schema.ts:person_groups:update', 'tlsSettings.ts:settings:update', 'wallSettings.ts:settings:update',
     ].sort());
   });
 
@@ -107,11 +107,11 @@ describe.skipIf(!TEST_MARIADB)('the upsert and insert-ignore sites on a database
     }
   });
 
-  it('settings: replaces one key and skips a seed that is there, leaving the others', async () => {
+  it('settings: replaces one key, leaving the others', async () => {
     await s.wallSettings.setShowBackgroundSessions(true);
-    await db.run('INSERT INTO settings (key, value) VALUES (?, ?), (?, ?)', ['tls.allowReportersOverHttp', 'false', 'neighbor', 'n']);
-    await s.tlsSettings.seedAllowReportersOverHttp(true);
-    expect(await s.tlsSettings.allowReportersOverHttp()).toBe(false);
+    await db.run('INSERT INTO settings (key, value) VALUES (?, ?), (?, ?)', ['tls.header.countdown', 'false', 'neighbor', 'n']);
+    await s.tlsSettings.set({ 'tls.header.countdown': false });
+    expect((await s.tlsSettings.get()).headerCountdown).toBe(false);
     const before = await db.all('SELECT key, value FROM settings ORDER BY key');
     await s.wallSettings.setShowBackgroundSessions(false);
     const after = await db.all<{ key: string; value: string }>('SELECT key, value FROM settings ORDER BY key');

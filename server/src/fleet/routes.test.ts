@@ -8,6 +8,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter, HISTORY_PAGE_SIZES } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { MAIN_LOOP, type Report } from './protocol.js';
 import { fixtureReport } from './testing.js';
 import { Lockout } from './lockout.js';
@@ -24,21 +25,25 @@ async function setup(token: string | null = null, cfg: Partial<typeof DEFAULT_CO
   const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', ...cfg });
   await fleet.init();
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => logs.push(l) }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => logs.push(l) }));
   closers.push(() => fleet.close());
   return { app, fleet, logs, storage };
 }
 
 const TOK = 'admin-secret';
 
-/** A server with a viewer signed in as the Admin: an agent's text and live feed need a sign-in (#1082). */
+/**
+ * A server with Dana, who reports (a reporter is a person with a certificate, #683) and reads her own agent's text and live feed in a browser
+ * signed in with her token (#1082). `post` sends a report as her.
+ */
 async function setupSignedIn(cfg: Partial<typeof DEFAULT_CONFIG> = {}) {
   const s = await setup(TOK, cfg);
+  const dana = await s.storage.people.createPerson('Dana');
   await s.fleet.features.setFeature('peer-messaging', true); // a browser can sign in only while a feature that needs it is on
   const viewer = request.agent(s.app);
-  expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Admin', token: TOK })).status).toBe(200);
+  expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Dana', token: dana.token })).status).toBe(200);
   await s.fleet.features.setFeature('peer-messaging', false); // the sign-in stays, and the flags are what the tests below expect
-  const post = (r: Report) => request(s.app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+  const post = (r: Report) => request(s.app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
   return { ...s, viewer, post };
 }
 
@@ -88,8 +93,9 @@ describe('POST /api/fleet/report', () => {
   it('stores the build and the nightly day a report carries with its reporter and its session, and clears them when a later report carries none (#1394)', async () => {
     const { storage, fleet } = await setup(TOK);
     const app = express();
-    app.use('/api/fleet', createFleetRouter(fleet, { token: TOK, people: storage.people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
-    const post = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: TOK, people: storage.people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+    const dana = await storage.people.createPerson('Dana');
+    const post = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
     const report = (extra: Record<string, unknown>) => {
       const r = fixtureReport();
       r.reporter.version = '1.8.0';
@@ -135,11 +141,13 @@ describe('POST /api/fleet/report', () => {
     expect(res.status).toBe(413);
   });
 
-  it('401 without the token when one is configured', async () => {
-    const { app } = await setup('s3cret');
+  it('401 without a certificate when the server has sign-in, whatever token it sends (#683)', async () => {
+    const { app, storage } = await setup('s3cret');
+    const dana = await storage.people.createPerson('Dana');
     expect((await request(app).post('/api/fleet/report').send(fixtureReport())).status).toBe(401);
     expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', 'nope').send(fixtureReport())).status).toBe(401);
-    expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', 's3cret').send(fixtureReport())).status).toBe(200);
+    expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', 's3cret').send(fixtureReport())).status).toBe(401);
+    expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...fixtureReport(), userName: 'Dana' })).status).toBe(200); // the stand-in for her certificate
     // reads stay open
     expect((await request(app).get('/api/fleet/state')).status).toBe(200);
   });
@@ -365,29 +373,26 @@ describe('the activity feed (#118)', () => {
   const url = (r: Report, loop: string, every = '') => `/api/fleet/sessions/${encodeURIComponent(r.session.id)}/agents/${encodeURIComponent(loop)}/activity${every}`;
 
   it('the report reply lists no loop while nobody watches, and the agent once a viewer fetches', async () => {
-    const { app, viewer } = await setupSignedIn();
+    const { viewer, post } = await setupSignedIn();
     const r = live();
-    const first = await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    const first = await post(r);
     expect(first.body.watch).toEqual([]);
     const got = await viewer.get(url(r, r.agents[0]!.id, '?every=10'));
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({ entries: [], live: true });
     expect(typeof got.body.since).toBe('number');
-    const second = await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(live());
+    const second = await post(live());
     expect(second.body.watch).toEqual([r.agents[0]!.id]);
   });
 
   it('serves what the reporter sent for a watched loop, numbered, and the orchestrator under @orchestrator', async () => {
-    const { app, viewer } = await setupSignedIn();
+    const { viewer, post } = await setupSignedIn();
     const r = live();
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    await post(r);
     await viewer.get(url(r, r.agents[0]!.id));
     await viewer.get(url(r, MAIN_LOOP));
     const at = Date.now() + 5;
-    const second = await request(app)
-      .post('/api/fleet/report')
-      .set('X-Podium-Token', TOK)
-      .send(live([{ at, kind: 'tool', text: 'Bash npm test' }, { at: at + 1, kind: 'text', text: 'Two failures.' }], [{ at, kind: 'tool', text: 'Agent Map call sites' }]));
+    const second = await post(live([{ at, kind: 'tool', text: 'Bash npm test' }, { at: at + 1, kind: 'text', text: 'Two failures.' }], [{ at, kind: 'tool', text: 'Agent Map call sites' }]));
     expect(second.body.watch.sort()).toEqual([MAIN_LOOP, r.agents[0]!.id].sort());
     const agent = await viewer.get(url(r, r.agents[0]!.id));
     expect(agent.body.entries).toEqual([
@@ -399,9 +404,9 @@ describe('the activity feed (#118)', () => {
   });
 
   it('keeps nothing for a loop nobody watches, and never puts entries in the session view', async () => {
-    const { app, fleet } = await setupSignedIn();
+    const { app, fleet, post } = await setupSignedIn();
     const r = live([{ at: Date.now(), kind: 'tool', text: 'Read a' }]);
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    await post(r);
     expect(fleet.activity.size).toBe(0);
     const view = (await request(app).get(`/api/fleet/sessions/${r.session.id}`)).body;
     expect(view.activityFeed).toBe(true);
@@ -415,19 +420,21 @@ describe('the activity feed (#118)', () => {
     await fleet.init();
     closers.push(() => fleet.close());
     const app = express();
-    app.use('/api/fleet', createFleetRouter(fleet, { token: TOK, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+    app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: TOK, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
     await fleet.features.setFeature('peer-messaging', true);
+    const dana = await storage.people.createPerson('Dana');
+    const post = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
     const viewer = request.agent(app);
-    expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Admin', token: TOK })).status).toBe(200);
+    expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Dana', token: dana.token })).status).toBe(200);
     const r = live();
     expect((await viewer.get(url(r, 'x'))).status).toBe(404);
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    await post(r);
     expect((await viewer.get(url(r, 'no-such-agent'))).status).toBe(404);
     await viewer.get(url(r, r.agents[0]!.id));
     const done = live();
     done.session.status = 'done';
     done.session.endReason = 'prompt_input_exit';
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(done);
+    await post(done);
     t += DEFAULT_CONFIG.lingerMs + 1;
     await fleet.sweep();
     expect(fleet.isLive(r.session.id)).toBe(false);
@@ -439,22 +446,22 @@ describe('the activity feed (#118)', () => {
   });
 
   it('says enabled: true while the Admin flag is on', async () => {
-    const { app, viewer } = await setupSignedIn();
+    const { app, viewer, post } = await setupSignedIn();
     const r = live();
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    await post(r);
     expect((await viewer.get(url(r, r.agents[0]!.id))).body).toMatchObject({ enabled: true, live: true });
     expect((await request(app).get('/api/fleet/state')).body.features).toEqual({ 'activity-feed': true, 'activity-output': false, respond: false, 'file-diff': false, 'peer-messaging': false, 'chat-everyone': false, 'session-recording': false, 'my-usage': false, 'background-output': false, 'update-check': true, 'activity-history': false });
   });
 
   it('with the Admin flag off: no lease, enabled: false, nothing watched, nothing kept; back on resumes', async () => {
-    const { app, fleet, viewer } = await setupSignedIn();
+    const { app, fleet, viewer, post } = await setupSignedIn();
     const r = live();
     const aid = r.agents[0]!.id;
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    await post(r);
     await viewer.get(url(r, aid, '?every=60'));
     await viewer.get(url(r, MAIN_LOOP, '?every=60'));
     const at = Date.now() + 5;
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(live([{ at, kind: 'tool', text: 'Bash npm test' }]));
+    await post(live([{ at, kind: 'tool', text: 'Bash npm test' }]));
     expect(fleet.activity.size).toBe(2);
 
     // Turning it off drops every lease and entry at once.
@@ -468,7 +475,7 @@ describe('the activity feed (#118)', () => {
     expect(typeof off.body.serverTime).toBe('number');
     expect(fleet.activity.size).toBe(0);
     // The mod is told nothing is watched, and what it sends anyway is not kept.
-    const reply = await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(live([{ at: at + 10, kind: 'tool', text: 'Read secret-ish' }]));
+    const reply = await post(live([{ at: at + 10, kind: 'tool', text: 'Read secret-ish' }]));
     expect(reply.body.watch).toEqual([]);
     expect(fleet.activity.size).toBe(0);
     // An unknown agent is still a 404 while off.
@@ -479,7 +486,7 @@ describe('the activity feed (#118)', () => {
     const on = await viewer.get(url(r, aid));
     expect(on.body).toMatchObject({ entries: [], live: true, enabled: true });
     expect(typeof on.body.since).toBe('number');
-    expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(live())).body.watch).toEqual([aid]);
+    expect((await post(live())).body.watch).toEqual([aid]);
   });
 
   it('a flag change reaches open browsers as a fresh snapshot carrying the flags', async () => {
@@ -495,9 +502,9 @@ describe('the activity feed (#118)', () => {
   });
 
   it('a session that is deleted takes its feed with it', async () => {
-    const { app, fleet, viewer } = await setupSignedIn();
+    const { fleet, viewer, post } = await setupSignedIn();
     const r = live();
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', TOK).send(r);
+    await post(r);
     await viewer.get(url(r, r.agents[0]!.id));
     expect(fleet.activity.size).toBe(1);
     await fleet.deleteSession(r.session.id);
@@ -507,9 +514,10 @@ describe('the activity feed (#118)', () => {
 
 describe('DELETE /sessions/:id', () => {
   it('removes a session; requires the token when configured; 404 when unknown', async () => {
-    const { app } = await setup('t');
+    const { app, storage } = await setup('t');
+    const dana = await storage.people.createPerson('Dana');
     const r = fixtureReport();
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', 't').send(r);
+    await request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
     expect((await request(app).delete(`/api/fleet/sessions/${r.session.id}`)).status).toBe(401);
     expect((await request(app).delete(`/api/fleet/sessions/${r.session.id}`).set('X-Podium-Token', 't')).status).toBe(200);
     expect((await request(app).delete(`/api/fleet/sessions/${r.session.id}`).set('X-Podium-Token', 't')).status).toBe(404);
@@ -520,8 +528,9 @@ describe('DELETE /sessions/:id', () => {
 describe('POST /sessions/:id/drop', () => {
   it('removes a stale session without a token; 409 while it is not stale; 404 when unknown', async () => {
     const { app, storage } = await setup('t');
+    const dana = await storage.people.createPerson('Dana');
     const r = fixtureReport();
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', 't').send(r);
+    await request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
     expect((await request(app).post(`/api/fleet/sessions/${r.session.id}/drop`)).status).toBe(409);
     expect((await request(app).post('/api/fleet/sessions/nope/drop')).status).toBe(404);
     // A restarted server treats stored sessions as stale until they report again.
