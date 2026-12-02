@@ -173,7 +173,7 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
 - **Scope:** `transport.ts`, `git.ts` and tests (both are in `plugin/core/` now, DECISIONS 57).
 - **Depends on:** T3.1.
 - **Acceptance:**
-  1. With a mocked `$.http.fetch`: a flush posts one JSON report with the right headers (`X-Podium-Token` only when configured); a 400 drops the report; a network error keeps the snapshot and events and retries with backoff 1/2/5/10 s; the queue holds at most 500 events, dropping oldest; success clears acknowledged events.
+  1. With a mocked `$.http.fetch`: a flush posts one JSON report with the right headers (no `X-Podium-Token`, #683); a 400 drops the report; a network error keeps the snapshot and events and retries with backoff 1/2/5/10 s; the queue holds at most 500 events, dropping oldest; success clears acknowledged events.
   2. `git.ts` with a mocked `$.process.run` parses: normal branch with ahead/behind, detached head, worktree (differing git-dir and common-dir), non-repo (non-zero exit → `null`), and dirty counts from porcelain output (modified, untracked, renamed lines).
   3. No function awaits the network from a tool-path hook (checked by a test that the `tool.call` hook resolves while a `fetch` promise is still pending).
 

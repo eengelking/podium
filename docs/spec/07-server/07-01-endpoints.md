@@ -346,7 +346,7 @@ On responding's `/respond` router, so they need its sign-in, `X-Podium-Respond: 
 signed-in person's own reporters: the admin secret has none (`403`). `403` too while messaging is off, except the refused-reporters read below.
 
 - `GET /api/fleet/respond/peers/refused` (#684, DECISIONS 86): `{ refused, retainDays, serverTime }`, the signed-in person's own token reporters that the HTTP port refused
-  because reporters over HTTP are off. Each row has the source address, the machine name when a reporter of that person has reported from that address, the
+  because a reporter has no token path (#683). Each row has the source address, the machine name when a reporter of that person has reported from that address, the
   count, and the first and last time. It does not depend on messaging being on, and the admin secret has none (`403`). A row goes when the person's reporter
   next reports with a certificate from that address or machine, and `retainDays` (30) after its last refusal. It is the person's own record: there is no Admin read
   of it, so it carries no Admin-read notice ([13.8](../13-the-brain/13-08-the-console.md)).

@@ -24,7 +24,7 @@ These are not vulnerabilities on their own. [Running the server](../docs/SERVER.
 | Behavior | Why it is not a bug |
 |---|---|
 | **Fleet reads are open on localhost.** `GET /api/fleet/state`, `/stream`, `/sessions/...`, `/events` and `/history` need no token; only reports, hooks and deletes do. | They show how the wall looks. A waiting session's question, plan or tool input (under `/api/fleet/respond`) is the exception: it is shown only to its owner or an Admin who has signed in. An agent's whole prompt and answer (`.../agents/:agentId/text`) and its live activity (`.../agents/:agentId/activity`) are the person's own content and are gated the same way (DECISIONS 62, #1082): they need a sign-in as the session's owner or an Admin, and are refused otherwise, even on a server where nothing else needs a sign-in. An Admin who reads one is never quiet about it. `/sessions/:id`, `/events` and `/history` stay open. |
-| **A reporter's token travels in a header over plain HTTP.** This is deprecated and removed in 1.8 ([Deprecations](../docs/DEPRECATIONS.md)). The standard connection is a reporter certificate on the reporter port, which built-in TLS provides by default (see "Built-in TLS" below). | A server reachable over a network needs a trusted network or a TLS proxy for the console and any token still in use. Move each reporter to a certificate ([steps](../docs/SERVER.md#moving-from-a-token-to-a-certificate)). |
+| **A reporter's token no longer travels over plain HTTP.** It was removed in 1.8 ([Deprecations](../docs/DEPRECATIONS.md)): the reporter routes take a client certificate on the reporter port and nothing else (see "Built-in TLS" below), with no loopback exception. A server with sign-in off takes reports from anyone who can reach it, as before. | A server reachable over a network needs a trusted network or a TLS proxy for the console. Move each reporter to a certificate ([steps](../docs/SERVER.md#moving-from-a-token-to-a-certificate)). |
 | **A person who holds a valid token can delete any session.** | Any valid credential may `DELETE` a session. |
 | **Anyone with access to your user account or to `~/.podium` can read the token and the data.** `podman inspect podium` (or `docker inspect podium`) also shows the token, because it is part of the container's environment. | The token has to live somewhere the server can read it. |
 | **`--bind` or `HOST` set to something other than `127.0.0.1` lets other machines read the dashboard,** including every person's name and machine name. | That is what binding to another address asks for. |
@@ -72,7 +72,7 @@ Podium opens a second port for reporters (#577, #665, DECISIONS 42). It is on by
 `PODIUM_TLS=off` or `podiumctl start --tls=off`. If OpenSSL is missing it does not start, the server logs `tls.failed` and HTTP keeps working. The server makes a CA and a serving certificate, and the Admin
 gives each person a reporter config file with their client certificate and key, shown once (no person is made automatically, and the default Admin does not
 report). The reporter proves who it is with that
-certificate instead of a token, which is the standard connection; a token over plain HTTP is deprecated and removed in 1.8. The port (4318 by default) is HTTPS with mutual TLS (`requestCert: true`,
+certificate instead of a token, which is the only connection for a reporter; a token over plain HTTP was removed in 1.8. The port (4318 by default) is HTTPS with mutual TLS (`requestCert: true`,
 `rejectUnauthorized: true`): a connection without a valid client certificate is dropped in the handshake, it serves only
 the routes a reporter calls, and nothing in Podium disables certificate validation. The console and Admin stay on plain
 HTTP on 4317, since Podium does not serve HTTPS to browsers. The rules are in `docs/spec/` 7.7.
@@ -89,10 +89,9 @@ HTTP on 4317, since Podium does not serve HTTPS to browsers. The rules are in `d
 |---|---|
 | **A compromised machine, or a stolen config file.** The private key is in the file. | Revoke the person's certificate and keep the file mode 0600. |
 | **A stolen console token.** | Revoke the token. |
-| **A token after only the certificate is revoked.** Revoke certificate stops the reporter that uses the certificate; the token stays a valid credential over HTTP (from loopback, or while HTTP is allowed). A stolen config file holds no token. | Use Revoke token or Revoke all to cut a person off. |
+| **A token after only the certificate is revoked.** Revoke certificate stops the reporter that uses the certificate; the token stays the person's console sign-in, and is no reporter credential. A stolen config file holds no token. | Use Revoke token or Revoke all to cut a person off. |
 | **A stolen `/data/tls`.** It holds the CA key, so it holds everything the CA signed. | Treat it as an emergency: rotate the CA with no overlap and reissue every config. Back the folder up and set its permissions like a secret. |
 | **Any process running as the same user.** It can read the config file and use the helper's socket. | The same as for any file in that account. |
-| **Plain HTTP while "Allow reporters to connect over HTTP" is on.** Name, token and reports are not encrypted. Admin says so in a warning line. | Turn the switch off when every reporter has a config (it starts on only for a server that already had reporters, and is removed in 1.8). The console stays on HTTP so an Admin can always sign in. |
 | **The console is plain HTTP.** The name and token a browser signs in with are not encrypted on the network. | Put a TLS proxy in front of the console (#305) when people reach it over a network you do not trust. Podium does not serve HTTPS to browsers. |
 
 ## Orchestrator messaging

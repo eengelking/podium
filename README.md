@@ -99,8 +99,8 @@ To serve the built UI and the API without a container, `npm run build` and then 
 The server shows sessions, and the reporter, `podium-reporter`, is what sends them. Install it on every machine where you run
 Claude Code or OpenCode, for each harness you use. The standard way to connect is a **reporter config file**: Podium starts a
 second, encrypted port for reporters by default, and the Admin makes each person a config (Admin > People, or `podiumctl person add <name>`)
-that you save in `~/.podium/`. The config names the server and you, so there is nothing else to set. Connecting with a token over plain HTTP
-(`http://127.0.0.1:4317`, the console's port) is deprecated and is removed in 1.8; see [Deprecations](docs/DEPRECATIONS.md) and
+that you save in `~/.podium/`. The config names the server and you, so there is nothing else to set. A token over plain HTTP
+(`http://127.0.0.1:4317`, the console's port) is no longer accepted from a reporter (removed in 1.8); see [Deprecations](docs/DEPRECATIONS.md) and
 [Moving from a token to a certificate](docs/SERVER.md#moving-from-a-token-to-a-certificate).
 
 ### Claude Code

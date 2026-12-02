@@ -12,8 +12,7 @@ Declare the options in `plugin.json`. The syntax is checked with `claude plugin 
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `serverUrl` | string | `http://127.0.0.1:4317` | Where to POST. |
-| `token` | string (secret, `"sensitive": true`) | empty | Sent as `X-Podium-Token` over plain HTTP when non-empty: a person's token from Admin ([7.7](../07-server/07-07-hardening.md)). Deprecated since 1.5 and removed in 1.8: the standard connection is the reporter config file below ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The admin secret is for the default Admin and is not a reporter credential. |
+| `serverUrl` | string | `http://127.0.0.1:4317` | Not used to connect (#683): the address in the reporter config file is. There is no `token` option: it was removed in 1.8, and a reporter sends no `X-Podium-Token` ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The admin secret is for the default Admin and is not a reporter credential. |
 | `userName` | string | empty | The person's name as the server owner entered it (see below). |
 | `flushIntervalMs` | number | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted waits longer, up to `heartbeatMs` ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)). |
 | `heartbeatMs` | number | `5000` | Report at least this often even when nothing changed. |
@@ -162,8 +161,8 @@ A person has one live certificate, so a person with several machines copies the 
      name.
 
   `~/.podium/` is also `podiumctl`'s home, and the names do not collide.
-- **No file.** The reporter keeps working as it did before the certificate, until 1.8: the `serverUrl` and `token` options over HTTP, if the server
-  allows reporters over HTTP. That is the deprecated token path.
+- **No file.** The reporter sends nothing and says it needs a config (status `no reporter config`, #683): there is no token and no plain
+  HTTP to fall back to.
 - **With a file.** `serverUrl` is the address in the file. The reporter never sends a credential over `http://`
   when the URL was `https://`, and never falls back to HTTP unasked.
 - **Permissions.** The file holds a private key. The reporter refuses, or tightens, a file that is group- or

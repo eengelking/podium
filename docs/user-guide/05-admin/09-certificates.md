@@ -20,13 +20,6 @@ console stays on plain HTTP, so a browser needs nothing from this page. With TLS
   renews (7 to 90), and a person's certificate lifetime (30 to 365). A certificate that has expired is not renewed, so there is no grace. A number
   saves when you leave the field; a value the server refuses stays in the box with the reason under it. Each change is
   written to the Admin log. The last switch turns the header countdown on or off.
-- **Reporters over HTTP.** One switch, **Allow reporters to connect over HTTP**. While it is on, a reporter that has
-  only its name and token (no reporter config) still reports over plain HTTP, and a warning line says that is not
-  encrypted. A token over plain HTTP is deprecated and removed in 1.8, so this switch goes then. It is on for a server that already had reporters when TLS first ran, and off for a fresh one.
-  The steps for turning it off safely are in [Moving from a token to a certificate](../../SERVER.md#moving-from-a-token-to-a-certificate).
-  Turning it on takes effect at once. Turning it off asks first and names how many reporters are connected over HTTP
-  now, since they are refused at once; a reporter with a reporter config keeps working on the reporter port, and so
-  does the console, so an Admin can always sign in. Each change is written to the Admin log.
 - **Rotate by hand.** **Renew now** issues a new serving certificate from the same CA and keeps the old one as a backup.
   **Rotate CA…** asks first, then makes a new CA that reporters pick up when they renew, while the old one keeps working through an overlap (120 days). A blue band counts the reporters still on the old CA, and **Retire old CA…** ends the overlap when none are left. **Rotate CA and end the overlap now** is for a CA key that may have leaked: every reporter then needs a reissued config, and open connections are closed.
 - **Previous certificates.** The last three serving certificates Podium replaced, kept in `/data/tls/previous`.

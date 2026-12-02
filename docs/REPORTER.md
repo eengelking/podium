@@ -44,20 +44,19 @@ described in [Over TLS](#over-tls). The server starts its reporter port by defau
 the Admin can make one for you in Admin > People or with `podiumctl person add <name>`. The steps for moving a reporter that uses a token
 to a config are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate).
 
-A token sent over plain HTTP is **deprecated**: it works through 1.7 and is removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)).
-Until then, if the server uses a token (`podiumctl start` generates one), you can enter it with
-`/plugin configure podium-reporter@eengelking-marketplace`:
+A token sent over plain HTTP was removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)): the mod has no `token`
+option, sends no `X-Podium-Token` header, and never connects over plain HTTP. The `serverUrl` option is not used to connect either: the address
+in the reporter config file is.
 
-- If someone runs the server for a group, they make you a token in Admin. Enter it as `token`, and your
-  name as `userName`.
+- With no reporter config file the mod sends nothing, and `/podium` and the status line say "no reporter config" and tell you to ask the
+  Admin for one (Admin > People > your name).
 - The default Admin (the name `Admin` and the admin secret that `podiumctl token` prints) is for setting up Podium and for backups. It
   does not use `podium-reporter`: make a person and give their reporter a config instead.
-- The `token` option is secret, so it has no row in the `/config` menu.
+- A server that has no sign-in (no token set) takes reports with no certificate, and a reporter config is not needed.
 
-If the server needs a token and you send none, or send one that does not belong to your name, the reporter
-gets HTTP 401, logs it once, and tries again about once a minute. `/podium` and the status line say so. A server that has turned off
-**Allow reporters to connect over HTTP** refuses a token from any reporter that is not on its own loopback address, and your **My reporters**
-page then lists the machine as **Revoked**, with the steps to connect it again.
+If the server refuses your certificate (revoked, expired, wrong name), the status line says "certificate refused" and the reporter tries again
+about once a minute. A machine that sent a token to a server that refuses it is listed on your **My reporters** page as **Revoked**, with the
+steps to connect it again.
 
 To work on the mod itself, build it and load the built folder from a checkout for one session instead:
 
@@ -89,11 +88,10 @@ claude plugin marketplace update eengelking-marketplace && claude plugin update 
 3. In the desktop app, open **Settings** > **Plugins** > **+ Add** > **Upload Plugin**.
 4. Drag the zip onto "Drag and drop plugin files here..." or pick it in the file browser, then choose **Upload**. This installs
    and enables Podium-Reporter.
-5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `serverUrl`, `token` and `userName`, and `sessionName` if you want one.
-   `token` is secret: once saved, Settings does not show it again.
+5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `userName` if you want to name yourself, and `sessionName` if you want one. The address comes from your reporter config file.
    Every other option is in the [Options](#options) table, which also says what each one sends off the machine.
 6. The app connects over mutual TLS, as the terminal does. Save the reporter config file an Admin gave you as in
-   [Over TLS](#over-tls); a token over plain HTTP is deprecated.
+   [Over TLS](#over-tls); a token over plain HTTP is no longer accepted.
 
 To check it: start a local session (plugins are not available in cloud or WSL sessions), send a prompt and run `/podium`. You
 should see `Connection: online`, and `Messaging: on` if `peers` is set.
@@ -142,13 +140,8 @@ command, so the reporter lives only as long as that command: a session reports `
 
 Settings come from the environment and `~/.podium/config.env`, never from `opencode.json`. The Claude Code reporter does not read that file; it takes its settings from the mod's options (see [Options](#options)).
 With a reporter config file in `~/.podium/` (see [Over TLS](#over-tls)) you set nothing else: the file names the server and the person.
-A token over plain HTTP is deprecated and is removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)); until then
-this is how a reporter without a config sets it:
-
-```sh
-PODIUM_SERVER=http://127.0.0.1:4317
-PODIUM_TOKEN=<token>
-```
+A token over plain HTTP was removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)): `PODIUM_TOKEN` is ignored, and a
+reporter without a config file sends nothing.
 
 See [what the OpenCode reporter trusts](#the-opencode-reporter-what-it-trusts), and `plugin/opencode/README.md` for what it reports.
 
@@ -160,9 +153,9 @@ five plugin options at the end of the table. `/podium config` changes four of th
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `PODIUM_SERVER` | `http://127.0.0.1:4317` | Where reports go |
-| `PODIUM_TOKEN` | empty | Sent as `X-Podium-Token` over plain HTTP. Deprecated, removed in 1.8: use a reporter config instead |
-| `PODIUM_USER` | empty | The name your token was made for |
+| `PODIUM_SERVER` | `http://127.0.0.1:4317` | Not used to connect: the address in the reporter config file is |
+| `PODIUM_TOKEN` | empty | Ignored since 1.8: a token is no longer sent. Use a reporter config |
+| `PODIUM_USER` | empty | The name in your reporter config file |
 | `PODIUM_IDLE_SECONDS` | `60` | A session is `done` after this long with no activity (at least 5), unless the OpenCode terminal UI is attached: then it stays `waiting` and keeps taking messages until it is closed or deleted (DECISIONS 59), and ends at once, not after this wait, when the last terminal UI closes (DECISIONS 65). Also the `idleSeconds` plugin option |
 | `PODIUM_REPORTER_CONFIG`, `PODIUM_REPORTER_CONTEXT` | empty | Which reporter config file to use over TLS (see [Over TLS](#over-tls)) |
 | `PODIUM_ACTIVITY_FEED` | off | The activity feed, as for Claude Code's `activityFeed` option. Answering needs it too |
@@ -199,12 +192,12 @@ off the wall, because Claude Code's background daemon also runs idle twins and s
 
 - `/podium` prints the console link, the connection state and report counts. It also says how the reporter signs in and
   why messaging is on or off (#825), from what the mod already holds; it never prints a token:
-  - `Sign-in:` is `a plain token`, `reporter config file <path> (mTLS)` or `none`.
+  - `Sign-in:` is `reporter config file <path> (mTLS)` or `none` (no reporter config file; a token is no longer accepted).
   - `Messaging:` is `on`, or `off, because <reason>`, then the facts behind it: `peers option` (`on` or `off`, as the mod
     read it), `interactive` (`yes` or `no`, with the surface the session started on: `terminal`, `desktop`, `vscode`,
     or `no surface`) and `Podium says` (`takes part`, `does not take part`, or `nothing yet` before the first reply).
     The reason is the first that applies: the session has ended; the `peers` option is off on this machine; the session
-    is not interactive (a `claude -p` run); there is no per-person token with a `userName` and no reporter config file;
+    is not interactive (a `claude -p` run); there is no reporter config file;
     the session has not reported yet; or Podium says no, which means its messaging flag is off or the reporter signs in
     with the admin secret.
   - `Option problem:` names a switch option whose value is not `true` or `false` (the text `"true"`, say). The mod does not
@@ -270,8 +263,8 @@ Limits found so far:
 - **Narrow terminals.** Below 60 columns both windows use short labels (`Respond`, `Peers`). An OpenCode dialog cuts a long line rather
   than wrapping it. At 50 columns Claude Code draws the pane as a bottom pane of about 14 rows that does not scroll, so the last rows and the
   footer are cut off; `/plugin configure podium-reporter` shows them all.
-- **Environment variables in Claude Code.** Of the settings, Claude Code takes only `PODIUM_USER` and `PODIUM_TOKEN` from the environment, at a
-  session's first start, where they win over `userName` and `token` (see
+- **Environment variables in Claude Code.** Of the settings, Claude Code takes only `PODIUM_USER` from the environment, at a
+  session's first start, where it wins over `userName` (see
   [more than one login](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). Its pane marks a row only when managed settings decide
   it ("set by managed settings"). OpenCode marks a row a `PODIUM_*` variable decides.
 
@@ -279,15 +272,13 @@ Limits found so far:
 
 Set the mod's options with `/plugin configure podium-reporter@eengelking-marketplace`, or in
 `~/.claude/settings.json` under `pluginConfigs`, `podium-reporter@eengelking-marketplace`, `options`
-(`podium-reporter` for a copy loaded with `--plugin-dir`). Claude Code keeps `token` in its secure storage
-instead. Everything except `token` also has a row in the `/config` menu. `/podium config` changes the consent and timing options from a
+(`podium-reporter` for a copy loaded with `--plugin-dir`). Every option also has a row in the `/config` menu. `/podium config` changes the consent and timing options from a
 pane (see [The settings window](#the-settings-window)).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `serverUrl` | `http://127.0.0.1:4317` | Where reports go |
-| `token` | empty | Sent as `X-Podium-Token` over plain HTTP: a per-person token from Admin. Deprecated, removed in 1.8: use a reporter config instead (see [Over TLS](#over-tls)) |
-| `userName` | empty | The name your token was made for. The server accepts a report only when the token and this name match. Leave empty when you report with the admin secret. Nothing that names you or your machine is sent until you set it. With it set, reports also carry this machine's name (see [What leaves the session](#what-leaves-the-session)) |
+| `serverUrl` | `http://127.0.0.1:4317` | Not used to connect: the address in the reporter config file is (see [Over TLS](#over-tls)) |
+| `userName` | empty | The name in your reporter config file; leave it empty and the session reports as the person the file was issued to. Nothing that names you or your machine is sent until you set it. With it set, reports also carry this machine's name (see [What leaves the session](#what-leaves-the-session)) |
 | `flushIntervalMs` | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted (tokens, cost, context, call counts) waits up to `heartbeatMs` (SPEC 6.7) |
 | `heartbeatMs` | `5000` | Report at least this often |
 | `sessionName` | empty | Display name override (below `/podium name` and the name set in Claude Code) |
@@ -321,10 +312,10 @@ run `chmod 600` on it: it holds your private key, and the reporter refuses a fil
 already closed to other accounts, so keep the file there and do not share it. The reporter finds your home folder from `HOME`,
 else `USERPROFILE`, else `HOMEDRIVE` plus `HOMEPATH`, and `/podium` shows which one it used on a `Home folder:` line (or says
 that none was found). The reporter then
-connects to the address in the file, the server's reporter port, over HTTPS with your certificate, and the certificate is what proves who you are. That port accepts only a valid certificate. A token you have set is still sent, inside the TLS connection, and the server ignores it when your certificate is present. Nothing is installed on your machine.
+connects to the address in the file, the server's reporter port, over HTTPS with your certificate, and the certificate is what proves who you are. That port accepts only a valid certificate. No token is sent. Nothing is installed on your machine.
 A session with no `userName` option and no `PODIUM_USER` reports as the name in the file's `# user:` line. If either is
 set to another name, the status line (on OpenCode, the console line below) says "wrong config for this name" and names which one: empty it, or set it to the
-file's name. Set `PODIUM_REPORTER_CONFIG` to use a file somewhere else. With no file, the reporter falls back to its token over HTTP, which is deprecated.
+file's name. Set `PODIUM_REPORTER_CONFIG` to use a file somewhere else. With no file, the reporter sends nothing and says it needs a config (a token over HTTP is gone since 1.8).
 A person has one live certificate, so on several machines copy the same file to each `~/.podium/`; a new config from **Reissue config** revokes the
 earlier one on all of them. If you use more than one Podium server, name each file with a context (below).
 The OpenCode reporter finds and uses the file the same way, with no helper: it makes the connection inside the OpenCode process, and it has no status line, so what is wrong (a file others can read, an expired or refused certificate, the wrong name) is written once to the console as a `podium-reporter:` line.

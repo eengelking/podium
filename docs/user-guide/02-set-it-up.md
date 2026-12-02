@@ -50,8 +50,8 @@ file names the server and you. Run `/podium` to check; it shows `TLS: connected 
 
 If someone else runs the server, ask them for your reporter config (Admin > People > Create user or Reissue config) and save it in `~/.podium/`
 (see [Admin](05-admin/README.md) and [Over TLS](../REPORTER.md#over-tls)). To move a reporter that uses a token, follow
-[Moving from a token to a certificate](../SERVER.md#moving-from-a-token-to-a-certificate). A token over plain HTTP (the `token` and `userName`
-options) still works until 1.8, but it is deprecated ([Deprecations](../DEPRECATIONS.md)).
+[Moving from a token to a certificate](../SERVER.md#moving-from-a-token-to-a-certificate). A token over plain HTTP is no longer accepted from a reporter
+(removed in 1.8, [Deprecations](../DEPRECATIONS.md)): with no config file the reporter sends nothing.
  To run one server for several people, see "Several people on one Podium" in
 [SERVER.md](../SERVER.md#several-people-on-one-podium). It covers the bind address, the firewall, the names the server accepts
 (`PODIUM_ALLOWED_HOSTS`, for reaching it by a name rather than an address) and what everyone who can reach the server
@@ -72,12 +72,7 @@ opencode service restart
 
 OpenCode reads its settings from the environment and `~/.podium/config.env` (the file `podiumctl start` writes) and not from
 `opencode.json`. The Claude Code reporter does not read that file. OpenCode finds your reporter config in `~/.podium/` the same way, and with it you set nothing else.
-Without a config, the deprecated token path puts a person's token there:
-
-```sh
-PODIUM_SERVER=http://127.0.0.1:4317
-PODIUM_TOKEN=<token>
-```
+Without a config the reporter sends nothing: a token over plain HTTP is no longer accepted.
 
 The archive install, every setting and what the OpenCode reporter cannot do are in
 [Install the OpenCode reporter](../REPORTER.md#install-the-opencode-reporter) and [OpenCode settings](../REPORTER.md#opencode-settings).
@@ -98,7 +93,7 @@ The terminal commands in step 2 do not work in the desktop app, which takes no m
    `token` is secret: once saved, Settings does not show it again.
    Every other option is in the [Options](../REPORTER.md#options) table, which also says what each one sends off the machine.
 6. The app connects over mutual TLS, as the terminal does. Save the reporter config file an Admin gave you as in
-   [Over TLS](../REPORTER.md#over-tls); a token over plain HTTP is deprecated.
+   [Over TLS](../REPORTER.md#over-tls); a token over plain HTTP is no longer accepted.
 
 To check it: start a local session (plugins are not available in cloud or WSL sessions), send a prompt and run `/podium`. You
 should see `Connection: online`, and `Messaging: on` if `peers` is set.
@@ -144,23 +139,16 @@ what to check if it does not connect, is in [Over TLS](../REPORTER.md#over-tls) 
 
 Most people can skip this section.
 
-The sign-in you do with `/plugin configure` holds one name and one token for the whole
-Claude config on that machine, so every terminal there shares it. Signing in again as someone else in one terminal
-changes it for the sessions you start afterwards, and cannot give two terminals different logins. This is a limit of
-Claude Code, not of Podium. It gives a reporter one set of settings per config, no place to keep a login for a single
-session, and it tells every running session when they change. A later Claude Code release may add one, and Podium will
-use it when it does (#230).
-
-To report as two Podium identities from one machine (say Admin in one terminal and yourself in another), the
-reporter's settings are not enough, for the reason above. Start each terminal with its own name and token instead:
+A reporter reports as the person its reporter config file was issued to, so the way to report as two people from one machine is two
+config files. Start each terminal with the file it should use:
 
 ```bash
-PODIUM_USER=Ed PODIUM_TOKEN=<Ed's token> claude
+PODIUM_REPORTER_CONFIG=~/.podium/reporter-config-Ed-1700000000.pem claude
 ```
 
-When either variable is set, the session uses them and ignores the `userName` and `token` options. A session keeps the
-identity it started with, so changing the options later does not turn a running session into someone else. To change
-who a session reports as, start a new one.
+`PODIUM_USER`, or the `userName` option, can only repeat the file's name: a name that is not the file's is refused. A session keeps the
+identity it started with. To change who a session reports as, start a new one. For more than one server, see
+[contexts](../REPORTER.md#contexts-more-than-one-podium-server).
 
 <!-- nav:start -->
 ---

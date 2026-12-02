@@ -57,8 +57,8 @@ asks first.
 A person signs in to the console with their name and token whenever authentication is on, with no optional feature needed, and that stays when
 reporters move to a certificate: only `podium-reporter` loses the token (in 1.8).
 
-A report over plain HTTP (deprecated) is accepted when its token belongs to the person whose name it also sends. The server decides who a report is
-from by the token, so a valid token with someone else's name is refused. A person cannot see or rotate their own token. Only an Admin can, from this page.
+A report is accepted only with the person's certificate (a token over plain HTTP is no longer accepted, since 1.8). The server decides who a report is
+from by the certificate, so a name that is not the certificate's is refused. A person cannot see or rotate their own token. Only an Admin can, from this page.
 
 <!-- nav:start -->
 ---

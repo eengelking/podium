@@ -57,7 +57,7 @@ to do travels back in the reply to a report.
 
 | Location | Item | Description |
 |---|---|---|
-| Network | HTTP :4317 | The main listener: the console, the API, Admin, and reporters that send a token. Plain HTTP, bound to `127.0.0.1` by default. |
+| Network | HTTP :4317 | The main listener: the console, the API and Admin. Reporter routes are refused here (#683). Plain HTTP, bound to `127.0.0.1` by default. |
 | Network | mTLS :4318 | Started unless `PODIUM_TLS=off` (built-in TLS is on by default, `tlsEnabled`, #684). HTTPS that requires a client certificate from the Podium CA, and answers 404 to anything but reporter routes. A valid client certificate is trusted from the first connection; the HTTP reporter gate stays open until the first-run decision about reporters over HTTP is stored. A start that fails (OpenSSL missing, a bad or taken port) logs `tls.failed` and leaves HTTP running. |
 | Network | Reverse proxy | Optional. Your own TLS-terminating proxy in front of the console, for a network you do not trust. |
 
@@ -282,7 +282,8 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `class SseHub` | The open browser streams, and broadcasts to them. In `server/src/fleet/sse.ts`. |
 | Server | `SseEventName` | The stream's event names, with chat, replay and reads. In `server/src/fleet/sse.ts`. |
 | Server | `replayChanged` | Tells open consoles an Admin's replay opened, paged or ended, with a counter and nothing else. In `server/src/fleet/fleet.ts`. |
-| Server | `requireToken` | Turns a token, the admin secret or open access into an owner. In `server/src/fleet/routes.ts`. |
+| Server | `requireCertificate` | Turns a client certificate, or open access with no sign-in, into an owner. In `server/src/fleet/routes.ts`. |
+| Server | `requireToken` | A token or the admin secret, for the operator's DELETE only. In `server/src/fleet/routes.ts`. |
 | Server | `credentialKindOf` | Certificate or token, how the request proved who it is. In `server/src/fleet/routes.ts`. |
 | Server | `ownerIdOf` | The person's people.id from the token, or null for the admin secret; the id a report is stored under. In `server/src/fleet/routes.ts`. |
 | Server | `certAuth` | Checks the client certificate on every request. In `server/src/tlsClientAuth.ts`. |

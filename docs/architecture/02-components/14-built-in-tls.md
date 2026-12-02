@@ -21,15 +21,13 @@ starts `https.createServer` on the reporter port (`4318`, `PODIUM_TLS_PORT`) wit
 handshake (the `tlsClientError` log line is `tls.handshake_failed`). `reporterPortOnly` lets through only the paths
 `isReporterRoute` names and `POST /api/reporter/renew` (`isRenewRoute`), and answers any other path with a `404`, so the
 console and Admin are not reachable on it. Nothing sets `rejectUnauthorized: false`, which is what CodeQL's
-`js/disabling-certificate-validation` flagged before #665. Whether the HTTP listener serves reporter routes is the `tls.allowReportersOverHttp` setting (#589). `tlsHttp.ts`
-has `reporterHttpGate`, mounted in `index.ts` ahead of the routers. It acts only when the HTTPS listener is running, the
-socket is not encrypted (the socket, never a forwarded header), the route is one the mod calls (`isReporterRoute`: report,
-hook, and the peers, asks, deliveries, diffs and recording routes under a session), the setting is off and `req.ip` is not
-loopback (`req.ip` follows `X-Forwarded-For` only from a hop named in `PODIUM_TRUST_PROXY`). It answers `403`, logs
-`tls.http_refused` and adds the source to the Reporters page's refused list. The console is never gated. A missing
-setting row reads as on; `index.ts` writes it once when TLS first runs, on if any reporter has ever reported
-(`ReporterStore.hasAny`). `ReporterTransport` is a memory-only map from reporter key to the transport of its last report
-(set by `/report` and `/hook`), and gives the Admin the count of reporters heard from in the last 2 minutes over HTTP.
+`js/disabling-certificate-validation` flagged before #665. The HTTP listener never serves reporter routes once the server has sign-in (#683): the `tls.allowReportersOverHttp` setting
+(#589), the loopback exception and the `ReporterTransport` map that counted reporters over HTTP are gone. `tlsHttp.ts`
+has `reporterHttpGate`, mounted in `index.ts` ahead of the routers. It acts only when the socket is not encrypted (the socket, never a forwarded
+header), the route is one the mod calls (`isReporterRoute`: report, hook, and the peers, asks, deliveries, diffs and recording routes
+under a session) and the server has sign-in. It answers `403` with `REPORTER_NEEDS_CERTIFICATE`, logs
+`tls.http_refused` and adds the source to the Reporters page's refused list. The console is never gated. Behind the gate, `requireCertificate` in
+`routes.ts` takes a certificate and nothing else on those routes; `requireToken` is left only on the operator's `DELETE /sessions/:id`.
 
 **Serving certificate renewal (#582).** `tlsRenew.ts` has `ServingRenewer`, made by `startTls` for the listener it
 starts. It checks at start, before the first connection, and then every day on an unref'd timer; the check renews when
@@ -71,13 +69,14 @@ and the CA. `PersonCertsApi` (`storage/types.ts`; the SQLite class is `PersonCer
 (primary key), serial, issuer fingerprint, person, the certificate PEM, dates and revocation. A reissue stores the
 new row and revokes the earlier live ones in one transaction. The rows go with the person (`ON DELETE CASCADE`).
 
-**Who is calling.** `requireToken` in `routes.ts` turns a request into an identity before it reads a body. With TLS
-the socket's client certificate is checked first, on every request, by `certAuth` (`tlsClientAuth.ts`): the
+**Who is calling.** `requireCertificate` in `routes.ts` turns a reporter request into an identity before it reads a body (the token
+check that used to follow it is gone, #683). The
+socket's client certificate is checked on every request by `certAuth` (`tlsClientAuth.ts`): the
 connection must be `socket.authorized` (so Node verified it against the Podium CA), the fingerprint must be a stored
 one, not revoked, not past its dates and issued by a CA the server currently trusts. A certificate that was presented
-and fails is a 401 with `client certificate refused` and never falls back to a token; no certificate at all goes on
-to the token check as before. The same `userName` match applies. Revoking only the certificate leaves the token
-(and the console sign-in) working; revoking the token also revokes the certificate. Because the row is read on every request,
+and fails is a 401 with `client certificate refused`; no certificate at all is a 401 that says a reporter needs one. A server with sign-in off
+takes the report as before. The same `userName` match applies. Revoking only the certificate leaves the console sign-in working; revoking the
+token also revokes the certificate. Because the row is read on every request,
 a revoke reaches a keep-alive connection that is still open and no socket has to be destroyed.
 
 **Renewing a person's certificate (#585).** `tlsReporterRenew.ts` serves `POST /api/reporter/renew`, mounted at
