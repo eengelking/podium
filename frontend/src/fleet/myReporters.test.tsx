@@ -643,7 +643,7 @@ describe("Revoked reporters (#684)", () => {
     const box = screen.getByRole("group", { name: "To connect these machines again" });
     const steps = within(box).getAllByRole("listitem");
     expect(steps).toHaveLength(3);
-    expect(steps[0]).toHaveTextContent("Update the podium-reporter. In the agent harness, in Claude Code run /plugin, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run opencode plugin update, then opencode service restart.");
+    expect(steps[0]).toHaveTextContent("Update the podium-reporter. In the agent harness, in Claude Code run /plugin, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run opencode plugin update, then opencode service restart; if you installed the zip, unzip the newer one over the same folder, then restart the service.");
     expect(steps[1]).toHaveTextContent("Install a reporter configuration file. Save the file in ~/.podium/ on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.");
     expect(steps[2]).toHaveTextContent("Start a new agent harness session. A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.");
     expect(box).toHaveTextContent("If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation.");

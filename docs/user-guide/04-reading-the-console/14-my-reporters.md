@@ -44,7 +44,7 @@ refuses it. Podium remembers that refusal for you, and the machine appears in **
 the name of the machine (or its address), **Stopped**, and when it was last refused. Under the list, a note reads "<machine> is revoked, so nothing is sent or received on its links."
 and **To connect this machine again** ("these machines" for several) gives the steps:
 
-1. **Update the podium-reporter.** In Claude Code, run `claude plugin marketplace update eengelking-marketplace && claude plugin update podium-reporter@eengelking-marketplace`, or use `/plugin`, the Installed tab and Update now. In OpenCode, run `opencode plugin update` and restart its service. See [Updating the mod](../09-updating-the-mod.md).
+1. **Update the podium-reporter.** In Claude Code, run `claude plugin marketplace update eengelking-marketplace && claude plugin update podium-reporter@eengelking-marketplace`, or use `/plugin`, the Installed tab and Update now. In OpenCode, run `opencode plugin update` and restart its service; if you installed the zip, unzip the newer one over the same folder, then restart the service. See [Updating the mod](../09-updating-the-mod.md).
 2. **Install a reporter configuration file.** Save the file in `~/.podium/` on that machine and ensure its permissions are set to only allow you to read it. If you're unsure
    where your configuration file is, please ask your Administrator for the file or request a new one. **Reissue config** on Admin > People stops the old file on every machine that has it, so each then needs the new one.
 3. **Start a new agent harness session.** A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.

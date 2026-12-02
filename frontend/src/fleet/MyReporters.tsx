@@ -524,7 +524,7 @@ function RefusedHelp({ read }: { read: RefusedRead }) {
         <h3>{title}</h3>
         <ol>
           <li>
-            <b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span className="mono">opencode plugin update</span>, then <span className="mono">opencode service restart</span>.
+            <b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span className="mono">opencode plugin update</span>, then <span className="mono">opencode service restart</span>; if you installed the zip, unzip the newer one over the same folder, then restart the service.
           </li>
           <li>
             <b>Install a reporter configuration file.</b> Save the file in <span className="mono">~/.podium/</span> on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.

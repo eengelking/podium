@@ -1,0 +1,1 @@
+The "To connect this machine again" callout on My reporters now says what to do for an OpenCode reporter installed from the zip: unzip the newer `podium-opencode-<version>.zip` over the same folder, then restart the service, beside `opencode plugin update` for a Git install (#684).
