@@ -17,7 +17,7 @@ The issue before the last of milestone v<X.Y>. Every other v<X.Y> issue, the doc
 
 ## Definition of Done
 
-- The `release-prep/<X.Y.0>` PR is merged into `development`, and `development` has no known failing test, check or regression.
+- The `release-prep/<X.Y.0>` PR is merged into `development`, and `development` has no known failing test, check or regression, apart from a flaky test that passed alone while the rest of the whole pass passed (named with its open `flaky-test` issue).
 - Every versioned file carries <X.Y.0>, `CHANGELOG.md` has a dated `[<X.Y.0>]` section with a fresh empty `[Unreleased]` above it, `changelog.d/` holds only its `README.md`, and `dist/` equals a clean build.
 - The run record has no row without a result, and its audit passed.
 - A `documentation-sync` pass has run against every commit in this issue's branch (stale, invalid, or missing doc coverage) — see the `documentation-sync` skill.
