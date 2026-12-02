@@ -854,9 +854,9 @@ export const SAMPLES: Sample[] = [
   {
     id: "admin-certificates",
     title: "Certificates",
-    files: ["admin/CertificatesTab.tsx", "admin/CertStatusPanel.tsx", "admin/CertSettings.tsx", "admin/CertHttp.tsx", "admin/CertIcons.tsx", "admin/NamesModal.tsx"],
-    purpose: "Podium's own certificate authority and the certificate it serves with: a status band, the CA and serving rows with a status badge each, the renewal settings, the switch for reporters over HTTP, and the certificates kept. The names a certificate carries open in a dialog.",
-    use: ["Seeing when a certificate ends, renewing it, and choosing whether reporters may still use HTTP."],
+    files: ["admin/CertificatesTab.tsx", "admin/CertStatusPanel.tsx", "admin/CertSettings.tsx", "admin/CertIcons.tsx", "admin/NamesModal.tsx"],
+    purpose: "Podium's own certificate authority and the certificate it serves with: a status band, the CA and serving rows with a status badge each, the renewal settings, and the certificates kept. The names a certificate carries open in a dialog.",
+    use: ["Seeing when a certificate ends and renewing it."],
     avoid: ["A status said by color alone. The badge is a shape, a word and a color.", "Showing the page as an error when TLS is off. It says so quietly."],
     a11y: "The status table is named. A setting saves when its field is left and shows a refused value in place with its reason. The names dialog is a dialog that returns focus to its button.",
     cases: [
