@@ -13,14 +13,15 @@ line, and `/podium` shows it.
 
 | You see | Likely cause and fix |
 |---|---|
-| `/podium` says offline, `HTTP 401` | The token is missing, wrong or revoked, or it does not belong to the `userName` setting. Run `podiumctl token`, then `/plugin configure`. On a shared server, ask the owner for a new token |
+| `/podium` says offline, `HTTP 401` | The token is missing, wrong or revoked, or it does not belong to the `userName` setting. A reporter config file in `~/.podium/` replaces the token (see [Over TLS](../REPORTER.md#over-tls)). Otherwise ask the Admin for a new token (the token path is deprecated) |
+| `/podium` says offline and **My reporters** lists the machine as **Cut off** | The server refuses a token over plain HTTP (**Allow reporters to connect over HTTP** is off). Save a reporter config in `~/.podium/` and start a new session: [Moving from a token to a certificate](../SERVER.md#moving-from-a-token-to-a-certificate) |
 | `/podium` says offline, no 401 | The server is not running. Run `podiumctl status`, then `podiumctl start` |
 | The wall is empty | No session has the mod loaded yet, its token is wrong, or none has been sent a prompt |
 | A new session is not on the wall, or its status line says `podium ● 0 live` | It has not done anything yet. Send a prompt |
 | A session I closed is still on the wall | It moved to the background. `claude agents` lists it and `claude stop <id>` ends it. See [Closing a background session](04-reading-the-console/09-closing-a-background-session.md) |
 | A card turned stale | The session stopped reporting (closed, crashed or lost the connection). It goes away by itself, or press Remove |
 | I changed the config and nothing happened | Run `podiumctl restart` |
-| The status line names a certificate, the config file or `node` | Your server uses built-in TLS. See [what each message means](../REPORTER.md#over-tls) |
+| The status line names a certificate, the config file or `node` | That is the reporter's certificate connection, the standard one. See [what each message means](../REPORTER.md#over-tls) |
 | The browser cannot open the `https://…:4318` address | That port is for reporters only and needs a reporter certificate. Open the console at `http://<host>:4317`. See [Built-in TLS](../SERVER.md#built-in-tls) |
 | `/podium` says `offline, retrying` with `Last error: HTTP 502` | The reporter's connection helper answered, not the server. If the `TLS:` line gives a reason, such as an expired certificate, follow it ([what each message means](../REPORTER.md#over-tls)). If it gives none, the helper could not reach the server: open the reporter config file and check that its `# server:` line is an address this machine reaches, not `localhost` (see [the gotcha](../gotchas/on-windows-podium-says-offline-http-502-when-the-config-names-localhost.md)) |
 | On Windows 11, `/podium` says `no node` | Install Node.js 20.17 or later, then quit the Claude desktop app and start it again. If `node` is somewhere else, set `PODIUM_NODE` to the full path of `node.exe` |

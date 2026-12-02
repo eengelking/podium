@@ -12,8 +12,9 @@ decide which of them may see and message each other. Only your own reporters are
 who wants to message one of your agents asks you first, below. `mockup/podium-my-reporters.html` shows every case. To set messaging up from the start, follow
 [MESSAGING.md](../../MESSAGING.md); this section is a tour of the page.
 
-It needs authentication on and the Admin's **Orchestrator messaging** switch (Admin > Settings > Feature flags). Sign in
-with your name and token from **Sign in** at the far right of the top bar. The top bar then reads *Signed in as Ed*,
+Sign in with your name and token from **Sign in** at the far right of the top bar. Signing in needs authentication on and nothing else, so
+you can always see this page; the lists of your reporters and the rights between them need the Admin's **Orchestrator messaging** switch
+(Admin > Settings > Feature flags). The top bar then reads *Signed in as Ed*,
 **My reporters** and **Sign out**. While requests wait for you, the link reads **My reporters · N waiting**, where N is
 how many.
 
@@ -34,8 +35,21 @@ a time. You are always told.
 - **If you were not looking**, the button reads **My reporters · 1 Admin read** until you have seen the line, and your next session says it too.
 - A held message's reads also show on its Direct Message in [Chat](16-chat.md).
 
-These stay when messaging is switched off, for the reads made while it was on. **Sign in** stays too while the server keeps a record of such a read, even if
-nothing else on it needs a sign-in. The words themselves are never in a notice.
+These stay when messaging is switched off, for the reads made while it was on. **Sign in** is always there while authentication is on. The words themselves are never in a notice.
+
+## A machine Podium cut off
+
+A reporter that connects with a token over plain HTTP is deprecated, and once an Admin turns off **Allow reporters to connect over HTTP** the server
+refuses it. Podium remembers that refusal for you, and the machine appears in **Your reporters** as a **Cut off** row, with or without messaging on:
+the name of the machine (or its address), **Stopped**, and when it was last refused. Under the list, **To connect this machine again** gives the steps:
+
+1. **Update podium-reporter there**, in Claude Code with `/plugin`, the Installed tab and Update now.
+2. **Install a reporter config.** Save the file in `~/.podium/` on that machine and run `chmod 600` on it. Copy the file your other machines use, or ask an Admin
+   for a new one. **Reissue config** on Admin > People stops the old file on every machine that has it, so each then needs the new one.
+3. **Start a new Claude Code session there.** A running session does not pick the file up, and podium-reporter needs Node.js on the machine's PATH.
+
+The row goes when that machine connects with a certificate, and 30 days after its last refusal. Only you see it; an Admin cannot read it. A cut-off machine has no
+live sessions, so the Admin may respond switch on its row stays off.
 
 ## Waiting for you
 

@@ -17,6 +17,7 @@ Contents:
   - [Admin and per-person tokens](#admin-and-per-person-tokens)
   - [Several people on one Podium](#several-people-on-one-podium)
   - [Built-in TLS](#built-in-tls)
+  - [Moving from a token to a certificate](#moving-from-a-token-to-a-certificate)
   - [Orchestrator messaging](#orchestrator-messaging)
   - [Session recording](#session-recording)
   - [The release check](#the-release-check)
@@ -73,9 +74,11 @@ The first `start` generates a random token and saves it as `PODIUM_TOKEN` in `~/
 (mode 0600).
 
 - `podiumctl token` shows it at any time. `podiumctl token --rotate` makes a new one.
-- This is the **admin secret**. It opens the Admin section (below). On a one-person setup you can also enter
-  it in the mod's `token` option (or, for OpenCode, as `PODIUM_TOKEN` in `~/.podium/config.env`; see [REPORTER.md](REPORTER.md)) and in the `X-Podium-Token` header of the
-  settings hooks ([REPORTER.md](REPORTER.md#sessions-without-the-mod)).
+- This is the **admin secret**. It opens the Admin section (below), for setting Podium up and as a backup way in. The default Admin
+  does not use `podium-reporter`: make a person (below) and give their reporter a config
+  ([Moving from a token to a certificate](#moving-from-a-token-to-a-certificate)). A reporter can still send the admin secret over plain HTTP
+  until 1.8, in the mod's `token` option or as `PODIUM_TOKEN` in OpenCode's `~/.podium/config.env`, but that is the deprecated token path
+  ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)).
 - To run without auth, `podiumctl config set PODIUM_TOKEN=` (empty on purpose). Admin is switched off then,
   because nothing would protect it.
 
@@ -83,12 +86,14 @@ The first `start` generates a random token and saves it as `PODIUM_TOKEN` in `~/
 
 When several people report to one Podium, open **Admin** (`#/admin`, or the button in the top bar's upper
 right once you are signed in to the console as an Administrator) and sign in with the name `Admin` and the
-admin secret. Admin creates a token for each person, shown once. A token only works with the name it was made
-for, so a leaked token alone cannot claim someone else's name.
+admin secret. No person is made for you: Admin creates each person, with their console token (shown once) and, with TLS on, their reporter
+config. A token only works with the name it was made for, so a leaked token alone cannot claim someone else's name. A person signs in to
+the console with their name and token whenever authentication is on, and that stays; only `podium-reporter` moves from the token to the
+certificate.
 
-Reporting with the admin secret keeps working, and those sessions show under the owner **Admin**. Tokens are
-stored hashed, so Podium cannot show one again. They travel in a header, so a server reachable over a network
-needs a trusted network or a TLS proxy.
+Until 1.8 a reporter that sends the admin secret over plain HTTP is still let in, and those sessions show under the owner **Admin**. That is the
+deprecated token path too, not a way to run Podium. Tokens are stored hashed, so Podium cannot show one again. They travel in a header, so a token
+over HTTP needs a trusted network or a TLS proxy, which is one reason the certificate replaces it.
 
 Admin locks after 10 idle minutes, and five wrong names or tokens lock it for 15 minutes. Admin's pages (people,
 groups, reporters, settings, model prices, certificates, the admin log) are in the "Admin" section of
@@ -112,9 +117,11 @@ report to it:
    podiumctl restart
    ```
 
-4. Make each person a token in Admin. They give their reporter `http://<your host>:4317`, their token and the
-   name you gave them: `serverUrl`, `token` and `userName` in Claude Code, or `PODIUM_SERVER`, `PODIUM_TOKEN` and
-   `PODIUM_USER` in OpenCode (see [REPORTER.md](REPORTER.md)).
+4. Make each person in Admin > People (or with `podiumctl person add <name> --host <the name or address they reach the server by>`).
+   Give them their console token and their reporter config, which names the reporter port. They save the config in `~/.podium/` (see
+   [Moving from a token to a certificate](#moving-from-a-token-to-a-certificate) and [REPORTER.md](REPORTER.md#over-tls)). A token over
+   plain HTTP (`serverUrl`, `token` and `userName` in Claude Code, `PODIUM_SERVER`, `PODIUM_TOKEN` and `PODIUM_USER` in OpenCode) still works
+   until 1.8, and is deprecated.
 5. Once a session reports with a person's token, the console groups the wall by person (see "People" in
    [docs/user-guide/](user-guide/README.md)).
 
@@ -122,8 +129,9 @@ report to it:
 names, machines, paths, branches, plan steps, commands from failed calls and the excerpts listed under
 [What leaves the session](REPORTER.md#what-leaves-the-session).
 
-- Tokens and reports cross the network in plain HTTP, so use a network you trust, turn on [built-in TLS](#built-in-tls)
-  or put a TLS proxy in front.
+- Console tokens and the console itself cross the network in plain HTTP, so use a network you trust or put a TLS proxy in front. Reports
+  and answers are encrypted on the reporter port by [built-in TLS](#built-in-tls), which is on by default; a token reporter over plain HTTP is not
+  (and is deprecated).
 - Anyone with a valid token can delete any session.
 - The name shown on a session comes from the token that sent it. With the shared admin secret every session
   shows as Admin, and with the server's auth turned off every session is Unassigned, because then anyone
@@ -134,18 +142,25 @@ names, machines, paths, branches, plan steps, commands from failed calls and the
 
 Podium can open a second port for reporters, with its own certificate authority (CA), so reports and answers are
 encrypted on the network and each reporter proves who it is with a certificate. The console and Admin stay on plain HTTP:
-Podium does not serve HTTPS to browsers, and a person who wants it puts a proxy in front. It is off until you turn it on. The design is in [docs/spec/](spec/07-server/07-07-hardening.md) (*Built-in TLS*) and
-DECISIONS 42. This section is the walk-through, in the order you do it.
+Podium does not serve HTTPS to browsers, and a person who wants it puts a proxy in front. It is **on by default** (DECISIONS 86): the
+reporter certificate is the standard way to connect, and a token over plain HTTP is deprecated and removed in 1.8
+([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)). The design is in [docs/spec/](spec/07-server/07-07-hardening.md) (*Built-in TLS*) and
+DECISIONS 42 and 86. This section is the walk-through, in the order you do it. To move reporters that use a token, follow
+[Moving from a token to a certificate](#moving-from-a-token-to-a-certificate).
 
-**1. Turn it on.**
+**1. It is on.**
 
 ```sh
-podiumctl start --tls          # or: podiumctl config set PODIUM_TLS=on, then podiumctl restart
-podiumctl status               # the "tls:" line shows the reporter port
+podiumctl start                # TLS is on unless you opt out; run it directly with the same default
+podiumctl status               # the "tls:" line shows the reporter port; "reporters:" counts certificate and token
 ```
 
+To opt out, run `podiumctl start --tls=off` or `podiumctl config set PODIUM_TLS=off`, then `podiumctl restart` (on a server you run
+directly, set `PODIUM_TLS=off`). `podiumctl start --tls` turns it back on. If `openssl` is not installed (or the reporter port is taken),
+the server logs `tls.failed` with the reason, does not start the reporter port, and keeps working on HTTP. Install `openssl` and restart.
+
 The first start makes a CA and a serving certificate. HTTP stays on `4317` for the console, Admin and any reporter that uses
-a token. The reporter port is `4318` (change it with `PODIUM_TLS_PORT`): HTTPS that accepts only a valid reporter
+a token (see step 4). The reporter port is `4318` (change it with `PODIUM_TLS_PORT`): HTTPS that accepts only a valid reporter
 certificate, and serves only what a reporter calls. If people reach the server by a name, set `PODIUM_ALLOWED_HOSTS=box.lan` before the first start, since
 the serving certificate carries `localhost`, `127.0.0.1` and those names, plus the bind address in standalone mode. In container mode the server binds `0.0.0.0` inside, so `--bind` adds nothing: list every name or address people type. Adding a name later needs **Renew now**
 on Admin > Server > Certificates. The CA lives in `~/.podium/tls` (container mode) or `data/tls` beside the database
@@ -157,7 +172,20 @@ warning. The reporter never needs one installed either: it reads the CA from its
 your machine. To check which CA a config carries, open Admin > Server > Certificates, copy the CA's SHA-256 fingerprint and
 compare it with the one in the config.
 
-**3. Give each person a reporter config.** In Admin > People, **Create user** (or **Reissue config** on an existing
+**3. Give each person a reporter config.** No person is made for you, and the default Admin (the admin secret) does not report. After
+`podiumctl start` or `status` on a server with TLS on and no people, `podiumctl` says: `No people yet. Create the first person with: podiumctl person add <name>.`
+Do that, or use Admin > People:
+
+```sh
+podiumctl person add <name> [--out FILE] [--host NAME]
+```
+
+It signs in with the admin secret from `config.env`, creates the person, prints `Console token (shown once, keep it safe): <token>`
+and writes the reporter config to `~/.podium/reporter-config-<name>-<epoch>.pem` (mode 0600, in a 0700 folder). It never overwrites a file and never
+prints the key. `--out FILE` writes the config somewhere else, for another machine (copy it into `~/.podium` there). `--host NAME` sets the address the
+config names, which must be one the server accepts (`PODIUM_ALLOWED_HOSTS`). Give the person the token; the config goes on the machine that runs their reporter.
+
+In Admin > People, **Create user** (or **Reissue config** on an existing
 person) shows a `reporter-config-<name>-<epoch>.pem` file once. Podium keeps no copy of the key, so save it then. The
 person puts it in `~/.podium/` (`%USERPROFILE%\.podium` on Windows, where there is no `chmod`), runs `chmod 600` on it, and starts Claude Code or OpenCode on a machine that has `node`. A session with no name of its own takes the file's name, so
 nothing else needs setting. A name the session already has (the `userName` option or `PODIUM_USER`) must be the file's
@@ -165,10 +193,11 @@ name, or the status line (on OpenCode, a console line) says "wrong config for th
 browser used when you created the person, plus the reporter port, so create people from the address they will reach. A person with files for more than one server chooses between them with a
 context ([REPORTER.md](REPORTER.md#contexts-more-than-one-podium-server)). The
 steps and the errors the status line (or OpenCode's console line) can show are in [REPORTER.md](REPORTER.md#over-tls).
+A person has one live certificate. For several machines, copy the same file to each; a reissue revokes the earlier certificate on all of them.
 
 **4. Decide about plain HTTP.** Admin > Server > Certificates has **Allow reporters to connect over HTTP**. It is on for
-a server that already had reporters when you turned TLS on, so nothing stops, and a warning line stays until you turn
-it off. A fresh server starts with it off. Turn it off once every reporter has its config: the HTTP port then refuses
+a server that already had reporters when TLS first ran, so no session is lost, and a warning line stays until you turn
+it off. A fresh server starts with it off, because there is nothing to keep. Turn it off once every reporter has its config: the HTTP port then refuses
 reporter traffic from anywhere but the server's own loopback address, so reporters must use the reporter port. A server in a container is the exception to "this machine": a reporter on the same host reaches it through the published port and arrives from the container network, so it needs its reporter config. The console on loopback stays on HTTP either way, so an Admin can
 always sign in.
 
@@ -200,6 +229,55 @@ reissue for everyone. [.github/SECURITY.md](../.github/SECURITY.md#built-in-tls)
 
 **A real name.** A server with a public name can already sit behind a TLS proxy ([Behind a reverse proxy](#behind-a-reverse-proxy)).
 Uploading your own certificate to Podium, and ACME, are not supported.
+
+### Moving from a token to a certificate
+
+This is the one place that owns the steps. A reporter that connects with a token over plain HTTP is deprecated and stops working in 1.8
+([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)); from then on a reporter connects with a reporter config (a certificate) on the
+reporter port, and the setting **Allow reporters to connect over HTTP** is gone. Nothing here stops a session while you do it.
+
+**Where you start.**
+
+- **A fresh install.** TLS is on, the switch **Allow reporters to connect over HTTP** is off, and there are no people. Go to step 2 and make the
+  first person.
+- **An existing install with token reporters.** After the upgrade TLS is on and the switch is on, so every token reporter keeps working. The
+  people already exist; give each one a config in step 2 with **Reissue config**, not **Create user**.
+
+**The steps.**
+
+1. **TLS on.** It is the default. Run `podiumctl status` and look for the `tls:` line with the reporter port. If it says TLS is off, remove
+   the opt-out (`podiumctl config set PODIUM_TLS=on`, then `podiumctl restart`). If the server logged `tls.failed`, fix the cause (`openssl` missing,
+   the port taken) and restart. In a container the reporter port has to be published (`podiumctl` does it).
+2. **Make the person's config.** For a new person, `podiumctl person add <name>` (see "Give each person a reporter config" above), or Admin > People >
+   **Create user**. For an existing person, Admin > People > **Reissue config**. The Admin's own default sign-in (the admin secret) is not a person
+   and does not report. The person's console token and the config are two different things: the token stays their console sign-in, the config
+   is what their reporter uses.
+3. **Put it where the reporter finds it.** Save the file in `~/.podium/` on the machine that runs the reporter (`chmod 600`), or point
+   `PODIUM_REPORTER_CONFIG` at it. The reporter looks in this order: `PODIUM_REPORTER_CONFIG`, the context `PODIUM_REPORTER_CONTEXT` names, the
+   current context in `~/.podium/contexts.json`, then the newest `reporter-config-*.pem` in `~/.podium/`. Start a new session: one already running
+   does not pick it up.
+4. **Confirm it connects on the reporter port.** In the session, `/podium` shows a `Sign-in:` line that names the config file and `TLS: connected
+   over HTTPS`. From the server, `podiumctl status` shows `reporters: N on a certificate, N on a token, N not yet known`: a reporter counts as
+   on a certificate from its next report, and a reporter not yet heard from since the upgrade is `not yet known`. A person also sees their own
+   machines on **My reporters**, and a machine that tried a token while the switch was off is listed there as **Cut off**, with the steps to connect it.
+5. **Turn the switch off.** Once `podiumctl status` shows no reporter on a token, turn **Allow reporters to connect over HTTP** off in Admin >
+   Server > Certificates. It asks first and says how many reporters are connected over HTTP now. After that the HTTP port refuses a token reporter and
+   the server remembers who was refused (for 30 days after the last refusal, or until that reporter connects with a certificate), so My reporters
+   can tell the person that the machine needs a config.
+
+**Several machines.** A person has one live certificate. Copy the same config file to each machine's `~/.podium/` (or write it elsewhere with
+`podiumctl person add <name> --out FILE`, then copy it). **Reissue config** makes a new certificate and revokes the earlier one on every machine
+that has it, so after a reissue each machine needs the new file. Podium does not make one certificate per machine.
+
+**A single machine on loopback.** The server and the reporter on one machine need a config too. With the server run directly
+(`--mode standalone`), a request from the server's own loopback address is not refused by the switch until 1.8, so the token still works there
+until then; move it anyway, because from 1.8 there is no loopback exception. With the server in a container, a reporter on the same host
+reaches the published port and arrives from the container network, so it is refused as soon as the switch is off and needs its config first.
+`podiumctl person add` writes the config to `~/.podium/` on that machine, where the reporter finds it with no setting.
+
+**Container and standalone mode.** The steps are the same. `podiumctl` runs both with TLS on, keeps the CA in `~/.podium/tls` (container) or
+`~/.podium/data/tls` (standalone), and `person add` works in both. It signs in to the running server, so the server must be started first. The
+console stays on plain HTTP in both ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md)).
 
 ### Orchestrator messaging
 
@@ -330,7 +408,7 @@ These are environment variables (see `.env.example`). Under `podiumctl` you set 
 | `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database: the TLS CA (`tls/`) and `server-version.json`, the version a [backup](#backup-and-restore) records. Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
 | `PODIUM_HOST_HOME` | the server's own home | Home directory to show as `~` in session paths. `podiumctl` sets it to your home in the container, where the server's own home is `/home/node`. Ignored unless it is an absolute path |
 | `PODIUM_TOKEN` | empty | The admin secret. When set, `POST /api/fleet/report`, `POST /api/fleet/hook` and `DELETE` require `X-Podium-Token` (this or a person's token), and it opens Admin |
-| `PODIUM_TLS` | `off` | `on` makes the server create a CA and open a second port for reporters (HTTPS, client certificate required) beside the HTTP console. `podiumctl start --tls` sets it. Container mode keeps the CA in `~/.podium/tls` on your machine (standalone: `data/tls` beside the database): back that folder up and keep it private, because it holds the CA key. `podiumctl rm` keeps it unless you add `--purge-tls --yes`. Under rootless Podman on Linux the folder belongs to the container's user, so read or delete it with `podman unshare` |
+| `PODIUM_TLS` | `on` | On by default (DECISIONS 86): the server creates a CA and opens a second port for reporters (HTTPS, client certificate required) beside the HTTP console. `off` opts out (`podiumctl start --tls=off`, or `podiumctl config set PODIUM_TLS=off` then restart); if OpenSSL is missing the server logs `tls.failed` and keeps working on HTTP. Container mode keeps the CA in `~/.podium/tls` on your machine (standalone: `data/tls` beside the database): back that folder up and keep it private, because it holds the CA key. `podiumctl rm` keeps it unless you add `--purge-tls --yes`. Under rootless Podman on Linux the folder belongs to the container's user, so read or delete it with `podman unshare` |
 | `PODIUM_TLS_PORT` | `4318` | The reporter port on your machine (`podiumctl` maps it to 4318 inside the container and tells the server the port on your machine, so a reporter config names that one) |
 | `PODIUM_TLS_PUBLIC_PORT` | the listening reporter port | The reporter port people reach the server on, which goes into each reporter config. `podiumctl` sets it in container mode to your `PODIUM_TLS_PORT`. Set it yourself only when something else maps the port (a forwarder or a container you run by hand) |
 | `PODIUM_ALLOWED_HOSTS` | empty | Extra `Host` names the server accepts, comma-separated (see [A page on another site](#a-page-on-another-site)) |

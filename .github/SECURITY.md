@@ -24,7 +24,7 @@ These are not vulnerabilities on their own. [Running the server](../docs/SERVER.
 | Behavior | Why it is not a bug |
 |---|---|
 | **Fleet reads are open on localhost.** `GET /api/fleet/state`, `/stream`, `/sessions/...`, `/events` and `/history` need no token; only reports, hooks and deletes do. | They show how the wall looks. A waiting session's question, plan or tool input (under `/api/fleet/respond`) is the exception: it is shown only to its owner or an Admin who has signed in. An agent's whole prompt and answer (`.../agents/:agentId/text`) and its live activity (`.../agents/:agentId/activity`) are the person's own content and are gated the same way (DECISIONS 62, #1082): they need a sign-in as the session's owner or an Admin, and are refused otherwise, even on a server where nothing else needs a sign-in. An Admin who reads one is never quiet about it. `/sessions/:id`, `/events` and `/history` stay open. |
-| **Tokens travel in a header over plain HTTP, unless built-in TLS is on.** | Plain HTTP is the default for a fresh install. A server reachable over a network needs a trusted network, a TLS proxy or built-in TLS (see "Built-in TLS" below). |
+| **A reporter's token travels in a header over plain HTTP.** This is deprecated and removed in 1.8 ([Deprecations](../docs/DEPRECATIONS.md)). The standard connection is a reporter certificate on the reporter port, which built-in TLS provides by default (see "Built-in TLS" below). | A server reachable over a network needs a trusted network or a TLS proxy for the console and any token still in use. Move each reporter to a certificate ([steps](../docs/SERVER.md#moving-from-a-token-to-a-certificate)). |
 | **A person who holds a valid token can delete any session.** | Any valid credential may `DELETE` a session. |
 | **Anyone with access to your user account or to `~/.podium` can read the token and the data.** `podman inspect podium` (or `docker inspect podium`) also shows the token, because it is part of the container's environment. | The token has to live somewhere the server can read it. |
 | **`--bind` or `HOST` set to something other than `127.0.0.1` lets other machines read the dashboard,** including every person's name and machine name. | That is what binding to another address asks for. |
@@ -43,7 +43,7 @@ owner both turn it on. What it exposes:
 | Topic | How it works |
 |---|---|
 | **Identity** | Each person gets a server-generated token, `pdm_<12 hex key id>_<48 hex secret>`: 192 bits of randomness, shown once, stored only as a SHA-256 hash and compared in constant time. The token decides who you are; the name is only a consistency check. One shared secret, `PODIUM_TOKEN`, works only under the name `Admin` and is meant as a break-glass path. |
-| **The browser's sign-in** | The browser signs in with a name and a token, the same pair as the reporter's `userName` and `token`. That starts a random server-side session in an `HttpOnly; SameSite=Strict` cookie scoped to `/api`, held in the server's memory. It ends after 12 hours without use, on sign-out, on restart, and when the person's token is rotated or revoked. |
+| **The browser's sign-in** | The browser signs in with a name and a token, the same pair as the reporter's `userName` and `token`. The sign-in is available whenever authentication is on, with no optional feature needed (DECISIONS 86), and signing in opens nothing a feature's own switch protects. That starts a random server-side session in an `HttpOnly; SameSite=Strict` cookie scoped to `/api`, held in the server's memory. It ends after 12 hours without use, on sign-out, on restart, and when the person's token is rotated or revoked. |
 | **Who can respond** | Only the session's owner (the person whose token reports it) or an Admin (the admin secret, or a person in Administrators). A session owned by `Admin` can be answered only by an Admin. Anyone who holds a person's token, or the admin secret, can put text into that person's sessions, as far as each session's `respond` level allows. |
 | **What it needs** | All of these on: authentication (`PODIUM_TOKEN`), the Admin's Respond from Podium flag, the Admin's activity feed flag, and on the session's machine the reporter's `respond` option and `activityFeed` option. `respond` is `off` by default. |
 | **Browser requests** | Every change needs the header `X-Podium-Respond: 1` and, when the browser sends an `Origin`, that Origin must name this server. No CORS is offered. The server refuses a `Host` it does not expect. |
@@ -68,10 +68,11 @@ If you think you have found something like this, please report it rather than op
 
 ## Built-in TLS
 
-Podium can open a second port for reporters (#577, #665, DECISIONS 42). It is off until the Admin turns it on with
-`PODIUM_TLS=on` or `podiumctl start --tls`. The server then makes a CA and a serving certificate, and gives each
-person a reporter config file with their client certificate and key, shown once. The reporter proves who it is with that
-certificate instead of a token. The port (4318 by default) is HTTPS with mutual TLS (`requestCert: true`,
+Podium opens a second port for reporters (#577, #665, DECISIONS 42). It is on by default (#684, DECISIONS 86) and is turned off with
+`PODIUM_TLS=off` or `podiumctl start --tls=off`. If OpenSSL is missing it does not start, the server logs `tls.failed` and HTTP keeps working. The server makes a CA and a serving certificate, and the Admin
+gives each person a reporter config file with their client certificate and key, shown once (no person is made automatically, and the default Admin does not
+report). The reporter proves who it is with that
+certificate instead of a token, which is the standard connection; a token over plain HTTP is deprecated and removed in 1.8. The port (4318 by default) is HTTPS with mutual TLS (`requestCert: true`,
 `rejectUnauthorized: true`): a connection without a valid client certificate is dropped in the handshake, it serves only
 the routes a reporter calls, and nothing in Podium disables certificate validation. The console and Admin stay on plain
 HTTP on 4317, since Podium does not serve HTTPS to browsers. The rules are in `docs/spec/` 7.7.
@@ -91,7 +92,7 @@ HTTP on 4317, since Podium does not serve HTTPS to browsers. The rules are in `d
 | **A token after only the certificate is revoked.** Revoke certificate stops the reporter that uses the certificate; the token stays a valid credential over HTTP (from loopback, or while HTTP is allowed). A stolen config file holds no token. | Use Revoke token or Revoke all to cut a person off. |
 | **A stolen `/data/tls`.** It holds the CA key, so it holds everything the CA signed. | Treat it as an emergency: rotate the CA with no overlap and reissue every config. Back the folder up and set its permissions like a secret. |
 | **Any process running as the same user.** It can read the config file and use the helper's socket. | The same as for any file in that account. |
-| **Plain HTTP while "Allow reporters to connect over HTTP" is on.** Name, token and reports are not encrypted. Admin says so in a warning line. | Turn the switch off when every reporter has a config. The console stays on HTTP so an Admin can always sign in. |
+| **Plain HTTP while "Allow reporters to connect over HTTP" is on.** Name, token and reports are not encrypted. Admin says so in a warning line. | Turn the switch off when every reporter has a config (it starts on only for a server that already had reporters, and is removed in 1.8). The console stays on HTTP so an Admin can always sign in. |
 | **The console is plain HTTP.** The name and token a browser signs in with are not encrypted on the network. | Put a TLS proxy in front of the console (#305) when people reach it over a network you do not trust. Podium does not serve HTTPS to browsers. |
 
 ## Orchestrator messaging

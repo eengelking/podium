@@ -16,8 +16,21 @@ git clone https://github.com/eengelking/podium.git && cd podium && npm link
 podiumctl start
 ```
 
-The first start builds the container image, generates an auth token and saves it to `~/.podium/config.env`. The
-console is at http://127.0.0.1:4317/#/.
+The first start builds the container image, generates an admin secret (the auth token) and saves it to `~/.podium/config.env`. The
+console is at http://127.0.0.1:4317/#/. Podium also opens a second, encrypted port for reporters (4318) and makes its own certificate
+authority; that is on by default, and `podiumctl start --tls=off` turns it off.
+
+The default Admin (the name `Admin` and that secret) is for setting up and as a backup way in. It does not use the reporter. No
+person is made for you, so make the first one:
+
+```sh
+podiumctl person add <your name>
+```
+
+It prints your console token once and saves your reporter config in `~/.podium/`, where the reporter finds it. Or do the same in the
+console, under Admin > People. More in [Built-in TLS](../SERVER.md#built-in-tls).
+
+Two options for the server:
 
 - **Plain Node process instead of a container.** Run `podiumctl build --mode standalone` once, then
   `podiumctl start --mode standalone`.
@@ -32,13 +45,14 @@ In Claude Code:
 /plugin install podium-reporter@eengelking-marketplace
 ```
 
-Then give it the token:
+With the reporter config from step 1 in `~/.podium/` on this machine, start a new Claude Code session: there is nothing to enter, because the
+file names the server and you. Run `/podium` to check; it shows `TLS: connected over HTTPS`.
 
-1. Print the token with `podiumctl token`.
-2. Enter it with `/plugin configure podium-reporter@eengelking-marketplace`.
-
-If someone else runs the server, ask them for your own token and enter it as `token`, with your name as `userName`
-(see [Admin](05-admin/README.md)). To run one server for several people, see "Several people on one Podium" in
+If someone else runs the server, ask them for your reporter config (Admin > People > Create user or Reissue config) and save it in `~/.podium/`
+(see [Admin](05-admin/README.md) and [Over TLS](../REPORTER.md#over-tls)). To move a reporter that uses a token, follow
+[Moving from a token to a certificate](../SERVER.md#moving-from-a-token-to-a-certificate). A token over plain HTTP (the `token` and `userName`
+options) still works until 1.8, but it is deprecated ([Deprecations](../DEPRECATIONS.md)).
+ To run one server for several people, see "Several people on one Podium" in
 [SERVER.md](../SERVER.md#several-people-on-one-podium). It covers the bind address, the firewall, the names the server accepts
 (`PODIUM_ALLOWED_HOSTS`, for reaching it by a name rather than an address) and what everyone who can reach the server
 can see. If you put a TLS proxy in front of it, see [Behind a reverse proxy](../SERVER.md#behind-a-reverse-proxy), so that
@@ -57,7 +71,8 @@ opencode service restart
 ```
 
 OpenCode reads its settings from the environment and `~/.podium/config.env` (the file `podiumctl start` writes) and not from
-`opencode.json`. The Claude Code reporter does not read that file: you set it up with `/plugin configure`, as in step 2. Put the token there, from `podiumctl token`:
+`opencode.json`. The Claude Code reporter does not read that file. OpenCode finds your reporter config in `~/.podium/` the same way, and with it you set nothing else.
+Without a config, the deprecated token path puts a person's token there:
 
 ```sh
 PODIUM_SERVER=http://127.0.0.1:4317
@@ -82,8 +97,8 @@ The terminal commands in step 2 do not work in the desktop app, which takes no m
 5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `serverUrl`, `token` and `userName`, and `sessionName` if you want one.
    `token` is secret: once saved, Settings does not show it again.
    Every other option is in the [Options](../REPORTER.md#options) table, which also says what each one sends off the machine.
-6. The app connects over mutual TLS, as the terminal does. If your server uses built-in TLS, save the reporter config file an Admin gave you as in
-   [Over TLS](../REPORTER.md#over-tls) instead of using a token.
+6. The app connects over mutual TLS, as the terminal does. Save the reporter config file an Admin gave you as in
+   [Over TLS](../REPORTER.md#over-tls); a token over plain HTTP is deprecated.
 
 To check it: start a local session (plugins are not available in cloud or WSL sessions), send a prompt and run `/podium`. You
 should see `Connection: online`, and `Messaging: on` if `peers` is set.
@@ -111,7 +126,7 @@ orchestrator page also show the first eight characters of the session id. Click 
 
 ## Reporting from Windows 11 with a reporter config file
 
-This is for the Claude desktop app on Windows 11 when your server uses built-in TLS and an Admin gave you a reporter config file
+This is for the Claude desktop app on Windows 11 when an Admin gave you a reporter config file
 (`reporter-config-<name>-<epoch>.pem`). The server itself does not run on Windows.
 
 1. Install Node.js 20.17 or later from nodejs.org. Quit the Claude desktop app and start it again, so it sees `node`.

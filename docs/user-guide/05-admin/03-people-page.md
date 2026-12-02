@@ -13,12 +13,15 @@ asks first.
 
 - Podium shows the token once, above the page (it stays there when you switch pages), with the settings to paste into
   that person's reporter: `userName`, `token` and `serverUrl`. Copy them before you choose "I have saved it", because
-  Podium keeps only a hash and cannot show the token again. With TLS on, the same box also gives the person's reporter
+  Podium keeps only a hash and cannot show the token again. No person is made for you, and the default Admin does not
+  report, so this is where each person and their reporter config start (`podiumctl person add <name>` does the same from a shell). With TLS on, which is the default, the same box also gives the person's reporter
   config, one file named `reporter-config-<name>-<epoch>.pem`: choose **Download reporter config**, save it in
   `~/.podium/` on the machine where Claude Code runs, and start a new Claude Code session. A session that is already
   running does not pick it up, and podium-reporter needs Node.js on the machine's PATH. A person who uses more than one
   Podium server names each file with a context (`/podium context add`; see [REPORTER.md](../../REPORTER.md#contexts-more-than-one-podium-server)). Podium keeps only the
-  certificate, so the file is shown once.
+  certificate, so the file is shown once. A person has one live certificate: for several machines, copy the same file to each, and
+  remember that **Reissue config** stops the earlier file on every machine. The steps for a person who still uses a token are in
+  [Moving from a token to a certificate](../../SERVER.md#moving-from-a-token-to-a-certificate).
 - The list has a **Reporter certificate** cell and a **Console token** cell, each with its own badge. Hover a badge (or
   tab to it) for the note: the certificate's date and what happens next, or the token's `pdm_` key id. "created" is
   under Last report. With TLS off the certificate cell says so. The certificate badge
@@ -51,7 +54,10 @@ asks first.
 - The search finds a person by name, group or machine.
 - A person in the Administrators group has their name in orange.
 
-A report is accepted when its token belongs to the person whose name it also sends. The server decides who a report is
+A person signs in to the console with their name and token whenever authentication is on, with no optional feature needed, and that stays when
+reporters move to a certificate: only `podium-reporter` loses the token (in 1.8).
+
+A report over plain HTTP (deprecated) is accepted when its token belongs to the person whose name it also sends. The server decides who a report is
 from by the token, so a valid token with someone else's name is refused. A person cannot see or rotate their own token. Only an Admin can, from this page.
 
 <!-- nav:start -->

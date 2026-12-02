@@ -12,7 +12,8 @@ The **Admin** button in the top bar's upper right shows only when you are signed
 sign-in.
 
 Anyone else goes to `#/admin`, which asks for a name and a token. Use your own name and token if you are in
-Administrators, or the name **Admin** and the admin secret, which `podiumctl token` prints.
+Administrators, or the name **Admin** and the admin secret, which `podiumctl token` prints. The default Admin is for setting up and as a
+backup way in; it is not a person and does not use `podium-reporter`. Make the first person under People (or with `podiumctl person add <name>`).
 
 - Admin locks again after 10 minutes without activity. Activity is what you do, such as opening a page, turning a
   page or saving. A page that updates by itself does not count, so Admin locks even while one is open. An

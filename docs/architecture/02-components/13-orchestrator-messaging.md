@@ -41,7 +41,7 @@ so a proposal or a pause is logged once.
 
 **Routes.** The mod's routes are on the fleet router. The owner's routes go on responding's browser router through
 `RespondDeps.extendBrowser`, so they share its sign-in cookie, cross-site check and no-store header, and
-`RespondDeps.alsoSignIn` lets a browser sign in while only messaging needs it. The Admin's routes are in
+the sign-in is open whenever authentication is on (DECISIONS 86), so a browser can sign in while only messaging needs it. The Admin's routes are in
 `adminRouter.ts`, which gets the service as `peers`.
 
 **Where it departs from the design.** The issue left the meaning of a link to the build, and the design says "round
@@ -238,8 +238,8 @@ the History and Admin top bar) reads `/respond/request-reads` when the stream's 
 top bar, Chat and Traffic all draw from it, filtering by `sessions` for a conversation, and report only the lines they drew as seen. The `requestReads` field of
 the conversation routes holds the same records, and the console does not read it.
 
-The records outlive the feature, so the sign-in does too: `alsoSignIn` (`routes.ts`) also answers yes while `AdminReads.requestReadsKept` finds a `request:` thread
-(the existing `threads` store call). No flag in the stream says that, so the two page-level `RespondProvider`s (`FleetApp`, `StreamTopBar`) pass `askAlways` and ask
+The records outlive the feature, and so does the sign-in, because the sign-in no longer depends on a feature (DECISIONS 86): the server offers it whenever
+authentication is on. The two page-level `RespondProvider`s (`FleetApp`, `StreamTopBar`) pass `askAlways` and ask
 `/respond/me` with every flag off; the one History nests inside its page does not.
 
 **The agent's side of the channels.** The reporter-token routes are in `chatAgentRoutes.ts` and the

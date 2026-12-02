@@ -22,12 +22,13 @@ For each reporter a person sets:
 - For a maintainer, **Agent may act as maintainer**, per project, off by default.
 
 Turning a mode on says in plain words what it does. Turning `memory` on offers the one-time import ([13.12](13-12-memory-mode.md)).
-Brain is one of the features that turns console sign-in on. `memory` mode says that the harness's own memory should be turned off, how, and
+Console sign-in is open whenever authentication is on (DECISIONS 86), so Brain does not turn it on. `memory` mode says that the harness's own memory should be turned off, how, and
 whether the reporter sees that it is.
 
 These are set in a window opened from the reporter's row. A reporter from before 1.8 shows that it needs an update. One that
-still uses a token, which 1.8 refuses, shows as refused and says that it needs a reporter config
-([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
+still uses a token, which 1.8 refuses, shows as refused (a **Cut off** row) and says that it needs a reporter config
+([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md), and 86 for how the server remembers it: the person's own record, kept until that reporter
+connects with a certificate and for 30 days after its last refusal; [7.1](../07-server/07-01-endpoints.md) has the route).
 
 ## 13.8 My memories
 

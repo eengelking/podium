@@ -23,7 +23,7 @@ pages, responding, the orchestrator page and the right panel.
 - History and Admin draw this same top bar (#452, #468), so their buttons, connection pill and Sign in match the
   other pages. Neither has a Hide top bar control or wall mode button, because they have no wall and the bar is one
   line; the `\` shortcut does nothing there. The Chat link shows while orchestrator messaging is on, signed in
-  or not, and the My reporters link while it is on and a person is signed in (#470). The My usage link (#726) sits beside it while the `my-usage` flag is on and a person is signed in, and is left off My usage itself.
+  or not, and the My reporters link while a person is signed in (#470, #684: with messaging off it counts nothing, but a cut-off reporter and an Admin's reads are on its page). The My usage link (#726) sits beside it while the `my-usage` flag is on and a person is signed in, and is left off My usage itself.
 - On Admin the bar's Sign in is the sign-in to respond, the same as everywhere. It does not unlock Admin: the
   Admin session is its own unlock, with its own form on the locked screen and Lock Admin at the bottom of the Admin
   menu. The locked, disabled and checking screens keep the same bar. There is no "Back to fleet" link; Fleet is
@@ -625,7 +625,7 @@ menu and the page scroll on their own.
 - With built-in TLS off the page is one panel: "TLS is off. Start Podium with built-in TLS to manage certificates here." Otherwise it has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
 - *Status*: a band when something needs attention, then a table (Certificate, Expires, Renewal, Status) with a row for the CA (valid for years, time left, renewed By hand, with its fingerprint as a button that copies it), a row for the old CA while a rotation overlaps (retiring, kept for the overlap, with the date its chain stays verified) and a row for the serving certificate (expiry, the date it renews itself, and a badge: valid, renewal due, lapses soon, expired, or "not trusted: the CA expired"). An expired CA or serving certificate adds a **To restore access** note. A **CA fingerprint** note says every reporter config carries this CA, so comparing fingerprints shows which CA signed a config. While an overlap runs, **Retire old CA…** ends it, after a confirmation ("Retire the old CA?"), and says how many reporters then need a new reporter config.
 - *Renewal and lifetimes* (help: the serving certificate renews itself and keeps the one it replaced as a backup, reporters renew their own, a change saves when the field is left or the switch flipped and is written to the Admin log): three number rows, **Serving certificate lifetime** (default 365 days, 30 to 825), **Renew when this many days remain** (7 to 90) and **Reporter certificate lifetime** (default 90 days, 30 to 365; a reporter renews its own certificate when 30 days remain, or half its lifetime when that is shorter), and the switch **Show the expiry countdown in the header** (a failed renewal and an expired certificate always show).
-- *Reporters over HTTP*: the switch **Allow reporters to connect over HTTP** (a reporter may still use its name and token on the console port, with no certificate), with how many of the reporters are connected over HTTP now and a warning bar. Turning it off first asks, in a warning-bordered confirmation ("Stop allowing reporters over HTTP?", **Stop allowing HTTP** and **Cancel**), and says that reporters connected over HTTP are refused at once until their person saves a reporter config and starts a new session, and that the console on the loopback address keeps working over HTTP so an Admin can always sign in.
+- *Reporters over HTTP*: the switch **Allow reporters to connect over HTTP** (a reporter may still use its name and token on the console port, with no certificate; deprecated, removed in 1.8, and on only for a server that already had reporters when TLS first ran), with how many of the reporters are connected over HTTP now and a warning bar. Turning it off first asks, in a warning-bordered confirmation ("Stop allowing reporters over HTTP?", **Stop allowing HTTP** and **Cancel**), and says that reporters connected over HTTP are refused at once until their person saves a reporter config and starts a new session, and that the console on the loopback address keeps working over HTTP so an Admin can always sign in.
 - *Rotate by hand* (help: for a change of host name, or if a private key may have been exposed): **Renew now** (a new serving certificate from the same CA, the old one kept as a backup, reporters need nothing; primary when the serving certificate has expired and the CA has not) and **Rotate CA…**, which opens a confirmation: **Rotate CA** (a new CA with an overlap of 120 days, during which the serving certificate chains to both CAs and each reporter picks up the new CA when it renews; disabled while a rotation is in progress, or when the CA was made before overlap was possible), **Rotate CA and end the overlap now** (every reporter then needs a new reporter config and open connections are closed) and **Cancel**, which has focus when the question opens. A result line says what happened.
 - *Previous certificates* (help: kept as a backup in `/data/tls/previous`, the last 3): a table of Certificate, Valid, Serial and Status ("kept"), or "No earlier certificate has been replaced yet."
 
@@ -766,7 +766,7 @@ a map of it.
   page's status band, with the reply icon and, for a question, the number of questions in the ask.
 - It shows only while the session waits on its person with an open ask whose kind the session accepts (or,
   idle, with `message` in `accepts`), and only while `features.respond` and `features["activity-feed"]` are on
-  and `GET /respond/me` says `enabled` (a token is set and a feature that needs the sign-in is on; the flags
+  and `GET /respond/me` says `enabled` (a token is set: the sign-in is open whenever authentication is on, DECISIONS 86; the flags
   above are what make it mean responding).
 - It is never on a blue band (waiting on background work).
 - It is gone when responding is off and when the reporter can't answer (`respond` null, or the ask's kind
@@ -791,7 +791,7 @@ a map of it.
 - Signed out, Respond opens the modal with the feed and the sign-in form (Name, Token, Sign in) in the answer
   panel, and no message box.
 - The top bar's far end, after a divider that follows History, Chat, the wall mode button and Admin,
-  has **Sign in** (shown only while `GET /respond/me` says `enabled`), which opens a small Sign in dialog with the same form. Signed in, that spot shows "Signed in
+  has **Sign in** (shown while `GET /respond/me` says `enabled`, which is whenever authentication is on), which opens a small Sign in dialog with the same form. Signed in, that spot shows "Signed in
   as `<name>`" and **Sign out**.
 - These go after the spacer, at the end of the bar, so the controls before them don't move. Nothing is added
   next to the connection pill.
@@ -1189,14 +1189,19 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
 
 - The top bar reads *Signed in as Ed*, then **My reporters · N waiting**, then **Sign out**, with 16 px between the
   name and the button (approved on #347). **My reporters** shows once a person (not the admin secret) is signed in
-  with messaging on, and "· N waiting" only while N is above 0: plain **My reporters** at 0 and before the first
+  (with messaging off it counts nothing), and "· N waiting" only while N is above 0: plain **My reporters** at 0 and before the first
   read. On the My reporters page the link is left off, since the pill names it. The page and the count
   share one read, every 10 seconds on the page and every 30 seconds elsewhere.
+- **A cut-off reporter** (#684, SPEC 13.8, DECISIONS 83 and 86). A token reporter that the HTTP port refused is listed beside the live ones, with or without messaging on,
+  as a **Cut off** row (a warning badge, the machine's name or its address, **Stopped**, "Refused <time> ago", the Admin switch off and unavailable). Under the list a note says which machines are
+  cut off, and a callout titled "To connect this machine again" gives three steps: update podium-reporter there, install a reporter config in `~/.podium/` (copy the file the person's other machines use,
+  or ask an Admin; **Reissue config** stops the old file on every machine that has it), and start a new session. The row stays until that reporter connects with a certificate, and for 30 days after its
+  last refusal. The Admin page shows no token or certificate mark for it in this release (#683).
 - **An Admin's read of a request's words** (#1389, `mockup/podium-admin-request-read.html`; PROJECT.md "An Admin Never Reads in Silence"). While a read is live the
   top bar button carries a red **Admin reading** tag, on every page that has the bar; otherwise "· N Admin reads" counts the reads whose lines the person has not
-  seen. With messaging off the button shows, for a signed-in person, only while a read is live or unseen. With every feature that offers a sign-in off, the console
-  still has **Sign in** while the server keeps any person's record of such a read; its dialog then reads "To see when an Admin read your requests" and "Signing in shows
-  you each time an Admin read your requests." in place of the lines about responding. So the console asks `GET /respond/me` on every page with the top bar,
+  seen. With messaging off the button still shows for a signed-in person, so the machines Podium cut off (#684) and an Admin's reads can be found on its page; it counts nothing then. With every feature that uses a sign-in off, the console
+  still has **Sign in** whenever authentication is on (DECISIONS 86); its dialog then reads "To see your reporters and Admin reads" and "Signing in shows the machines Podium cut off, and each time an Admin
+  read your requests." in place of the lines about responding. So the console asks `GET /respond/me` on every page with the top bar,
   whatever the flags.
   - On the page, above everything and with messaging on or off: a red notice with no X for each thing being read now ("Dana (an Admin) is reading a held message
     in your Podium conversation between X and Y."; "Dana and Alex (Admins) are reading …" for one thing two Admins read), saying it clears about 30 seconds after

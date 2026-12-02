@@ -74,7 +74,8 @@ Nothing here protects against someone with access to the database or the server'
 - **The brain does not run an agent.** Podium never starts, stops or resumes a session or an agent (section 1).
 - **An Admin never edits a person's memory and never touches a person's machine.** An Admin reads and deletes one with the person
   told, and an Admin who is not a member of a project reads its memories with the maintainers told ([13.3](13-03-who-can-read-and-write.md)).
-- **Brain is one of the features that turns console sign-in on.**
+- **Brain needs no sign-in of its own.** The console sign-in is open whenever authentication is on (DECISIONS 86), so Brain's pages and routes check the
+  person's sign-in and their own switch, and do not turn it on.
 - **No graph database, no extraction by a model, no multi-step traversal.** Linked memories and derived references only.
 - **There is no search by meaning in the first version.** Embeddings are deferred
   ([section 11](../11-out-of-scope-and-deferred.md), DECISIONS 81).

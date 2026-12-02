@@ -15,9 +15,9 @@ order: 7
 - If `PODIUM_TOKEN` is set, `POST /report`, `DELETE` and `POST /hook` require `X-Podium-Token`. Reads and the
   `drop` route stay open on localhost, except the reads that need a sign-in as the session's owner or an Admin: a file's diff, an agent's full text and live activity, stored activity, recordings and Chat.
 - Over plain HTTP, tokens and the admin secret travel in a header, so a server reachable over a network needs
-  a trusted network or a TLS proxy. With built-in TLS on, the server opens a second port for reporters, which needs a
-  client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). The console stays on
-  plain HTTP, and plain HTTP also serves reporters while the Admin allows it. Podium does not serve HTTPS to browsers;
+  a trusted network or a TLS proxy. Built-in TLS is on by default (DECISIONS 86): the server opens a second port for reporters, which needs a
+  client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). That is the standard connection. The console stays on
+  plain HTTP, and plain HTTP also serves a token reporter while the Admin allows it, which is deprecated and ends in 1.8 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). Podium does not serve HTTPS to browsers;
   a person who wants it puts a proxy in front (#305).
 
 ## Built-in TLS (#577)
@@ -27,10 +27,12 @@ person a client certificate in one generated config file ([5.9](../05-mod-api/05
 `kubeadm` and `kubectl` do. A person's machine trusts nothing new and installs nothing. The certificates are for
 `podium-reporter` only: the TLS port serves no console and no browser (#665).
 
-**Enabling.** TLS is opt-in and off by default. `PODIUM_TLS=on`, or `podiumctl start --tls`, makes the first start
-create a CA and a serving certificate when none exist. A fresh install without it stays on plain HTTP, with
-loopback as the default bind. A CA that exists is never overwritten. A missing or unreadable key stops TLS with a
-log line and leaves HTTP working.
+**Enabling.** TLS is on by default (DECISIONS 86, #684; it was opt-in in DECISIONS 42). The first start creates a CA and a serving
+certificate when none exist, unless `PODIUM_TLS=off` (`podiumctl start --tls=off`, or `podiumctl config set PODIUM_TLS=off`). With it off the server stays
+on plain HTTP, with loopback as the default bind. A CA that exists is never overwritten. A missing or unreadable key, OpenSSL not installed or a port that
+cannot be opened stops TLS with a `tls.failed` log line that names the reason and leaves HTTP working. No person is made for the Admin: the Admin creates
+each person and their reporter config, and the default Admin (the admin secret) does not use `podium-reporter`. A person has one live certificate, so
+a second machine uses the same file and a reissue revokes the earlier certificate on all of them.
 
 **Ports.** HTTP keeps `4317` and serves the console, Admin and any reporter that uses a token. The reporter port is
 `4318`, changed with `PODIUM_TLS_PORT`, and is HTTPS with mutual TLS. `podiumctl` publishes both and the
@@ -78,8 +80,9 @@ the Admin log.
 orange at 10, red at 5, and reads "Certificate expired" after that. It tracks the CA and the serving certificate,
 whichever expires first, and never a person's certificate. A failed renewal and an expired certificate always show.
 
-**Reporters over HTTP.** `tls.allowReportersOverHttp` defaults to **off** on a fresh install that enables TLS and
-to **on** for an existing install, so nothing stops when TLS is turned on. While it is on, the Admin page shows a
+**Reporters over HTTP.** `tls.allowReportersOverHttp` defaults to **off** on a fresh install and
+to **on** for an existing install that already has reporters, so nothing stops when TLS first runs. The setting and the exception for loopback are
+removed in 1.8, when the HTTP port refuses a token reporter with no exception ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). While it is on, the Admin page shows a
 warning that name, token and everything the reporter sends are not encrypted. Turning it off asks first, names how
 many reporters it will refuse, and says the console on loopback keeps working. With it off, the HTTP port (4317)
 refuses reporter routes except on loopback, so reporters must use the reporter port (4318) with a reporter config. The console on loopback stays on HTTP so an Admin can always sign in,
@@ -551,6 +554,10 @@ This is the only way anything reaches a session from Podium, so every rule here 
   options. It checks them the way a report's credential is checked against its `userName` (`identify` in
   `routes.ts`): a person's token is accepted only with that person's name, compared case-insensitively, and
   the admin secret only with the name `Admin`.
+- It is available whenever authentication is on, with no feature needed (DECISIONS 86, #684): `GET /respond/me` says `enabled` when a token is
+  configured, and with no token configured `POST /respond/sign-in` answers `403 { error: "authentication is off" }`. Signing in opens nothing a
+  feature's switch protects; each respond route, the file diff, the stored Activity, My usage, Chat and a recording keep their own check. A person's console
+  sign-in is not part of the move of reporters to a certificate (DECISIONS 85, #683): only the reporter loses the token.
 - A person in Administrators signs in with their own name and token and can respond to every session.
 - It starts a session whose random 32-byte id is in a cookie, `podium_respond`,
   `HttpOnly; SameSite=Strict; Path=/api` (and `Secure` over HTTPS). The path is wide so that
@@ -658,7 +665,7 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
 - With the flag off, the report reply says `peers: false`, no tool is offered, My reporters hides its messaging
   sections and Traffic leaves the top bar. Every message still waiting is dropped and Podium's notices are cleared.
   The rights stay.
-- A browser can sign in for My reporters while the flag is on, even with responding off.
+- A browser can sign in for My reporters with responding off, because the sign-in is open whenever authentication is on (DECISIONS 86).
 - An older reporter sends no `peers`. Its sessions are never listed, never resolved as a `to`, and never sent a
   message.
 
@@ -859,9 +866,9 @@ an owner reading their own tells no one, and the admin secret, which is no perso
   the level and the target machine), never the words. A read is live for 30 seconds after it was confirmed or last pinged.
 - **Console.** The owner's console gets the live readers and the record lines from `GET /api/fleet/respond/request-reads`, whether or not messaging is still on,
   and is woken by the stream's `reads` counter. A record is seen one at a time, when its line has been drawn. The same records are on the owner's Chat and
-  Traffic views of the conversation a held message belongs to. So that the owner can get there, a browser can sign in while any such record is kept, seen or not,
-  even with every feature that offers a sign-in off; retention removes the records, and the sign-in with them. A sign-in opened this way is an ordinary one (it
-  can open Admin for an Administrator), and every other route keeps its own flag. A server with no record offers nothing new.
+  Traffic views of the conversation a held message belongs to. So that the owner can get there, a browser can sign in with every feature off, because the sign-in is open
+  whenever authentication is on (DECISIONS 86, #684; before that it was offered only while a record was kept); retention removes the records. The sign-in is an ordinary one (it
+  can open Admin for an Administrator), and every other route keeps its own flag.
 - **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
   reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
   read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at

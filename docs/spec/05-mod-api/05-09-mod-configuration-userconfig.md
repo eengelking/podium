@@ -13,7 +13,7 @@ Declare the options in `plugin.json`. The syntax is checked with `claude plugin 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `serverUrl` | string | `http://127.0.0.1:4317` | Where to POST. |
-| `token` | string (secret, `"sensitive": true`) | empty | Sent as `X-Podium-Token` when non-empty: a person's token from Admin ([7.7](../07-server/07-07-hardening.md)), or the admin secret. |
+| `token` | string (secret, `"sensitive": true`) | empty | Sent as `X-Podium-Token` over plain HTTP when non-empty: a person's token from Admin ([7.7](../07-server/07-07-hardening.md)). Deprecated since 1.5 and removed in 1.8: the standard connection is the reporter config file below ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The admin secret is for the default Admin and is not a reporter credential. |
 | `userName` | string | empty | The person's name as the server owner entered it (see below). |
 | `flushIntervalMs` | number | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted waits longer, up to `heartbeatMs` ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)). |
 | `heartbeatMs` | number | `5000` | Report at least this often even when nothing changed. |
@@ -135,8 +135,9 @@ per-session login or a way to tell which session a sign-in came from, the mod sh
 
 ## The reporter config file (#577)
 
-With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), a reporter authenticates with a certificate instead of a token.
-Everything it needs is in one file the Admin gives the person once. Designed in DECISIONS 42.
+TLS is on by default ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*, DECISIONS 86), and a reporter authenticates with a certificate instead of a token:
+this is the standard connection, and from 1.8 the only one. Everything it needs is in one file the Admin gives the person once. Designed in DECISIONS 42.
+A person has one live certificate, so a person with several machines copies the same file to each, and a reissue revokes the earlier certificate on all of them.
 
 - **Name.** `reporter-config-<name>-<epoch>.pem`, where `<epoch>` is the second the file was issued.
 - **Format.** A PEM-style text file, in this order:
@@ -161,8 +162,8 @@ Everything it needs is in one file the Admin gives the person once. Designed in 
      name.
 
   `~/.podium/` is also `podiumctl`'s home, and the names do not collide.
-- **No file.** The reporter keeps working as today: the `serverUrl` and `token` options over HTTP, if the server
-  allows reporters over HTTP.
+- **No file.** The reporter keeps working as it did before the certificate, until 1.8: the `serverUrl` and `token` options over HTTP, if the server
+  allows reporters over HTTP. That is the deprecated token path.
 - **With a file.** `serverUrl` is the address in the file. The reporter never sends a credential over `http://`
   when the URL was `https://`, and never falls back to HTTP unasked.
 - **Permissions.** The file holds a private key. The reporter refuses, or tightens, a file that is group- or

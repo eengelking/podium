@@ -9,9 +9,10 @@ order: 14
 
 Built (#578 to #590, then #665, #667 and #668). #591, a CA option on `$.http.fetch` that would retire the helper, is
 blocked on the engine. This records the structure so the sub-issues agree. The rules are in
-`docs/spec/` 5.9, 6, 7.1 and 7.7, and the reasoning is in DECISIONS 42.
+`docs/spec/` 5.9, 6, 7.1 and 7.7, and the reasoning is in DECISIONS 42. DECISIONS 86 (#684) made TLS the default, and the
+section "On by default, and the refused token reporter" at the end of this page says what that changed.
 
-**Listeners.** `server/src/index.ts` has one `http.createServer(app).listen`. With `PODIUM_TLS=on`, `tlsServer.ts` (`startTls`) also
+**Listeners.** `server/src/index.ts` has one `http.createServer(app).listen`. Unless `PODIUM_TLS=off` (`tlsEnabled` in `tlsStorage.ts`), `tlsServer.ts` (`startTls`) also
 starts `https.createServer` on the reporter port (`4318`, `PODIUM_TLS_PORT`) with the same Express app behind
 `reporterPortOnly`, next to the HTTP listener (`4317`), after `tlsCa.ts` (`ensureTls`) has made or read the CA and serving certificate. Any failure there
 (openssl missing, a half-present CA, a bad or busy port) logs `tls.failed` and leaves HTTP running. The Host check
@@ -128,6 +129,29 @@ token are still returned, with a `configError`, since the token is shown once to
 Revoke all, is refused for the last active Administrator (`PeopleStore.assertNotLastAdministrator`); revoking only the
 certificate needs no guard, because the console sign-in does not use it.
 The Certificates page and the header pill, and the reworked People page, are in `frontend/src/fleet/admin/`.
+
+## On by default, and the refused token reporter (#684)
+
+DECISIONS 86 changes three things this page described as opt-in, and adds a record of who was turned away.
+
+- **On by default.** `tlsEnabled(env)` is true unless `PODIUM_TLS=off`, and `startTls` and the settings seeding both ask it. `podiumctl` reads a
+  config with no `PODIUM_TLS` as on, and `--tls=off` or `config set PODIUM_TLS=off` opts out (`bin/podiumctl`). A server that cannot start TLS
+  (OpenSSL missing, a bad or busy port) still logs `tls.failed` and keeps HTTP running, so the default never stops the console.
+- **No person is made automatically.** The first start makes the CA and the serving certificate and nothing else; the Admin creates a person and
+  their reporter config on Admin > People, or with `podiumctl person add <name>`, which signs in as the default Admin with the secret in `config.env`
+  and calls the same `POST /api/admin/people`. `podiumctl start` and `status` say so when TLS is on and there are no people.
+- **How a reporter connected.** `reporters.credential_kind` holds `certificate` or `token` for each row, set from the request that reported
+  (`credentialKindOf` in `routes.ts`; `Identity.via` is `certificate` only for a request that `certAuth` accepted). A row from before it was recorded
+  holds none until the reporter reports again. `podiumctl status` counts the three.
+- **A refused token reporter.** When `reporterHttpGate` refuses a request that carries an `X-Podium-Token`, it calls `refusedTokenNoter`
+  (`server/src/fleet/refusedToken.ts`). The gate runs before sign-in, so the noter finds the person from the token's key id, checks that the token is that
+  person's own and not revoked, and writes one `reporter_refusals` row per person and source address (at most one write in 30 seconds); the token is never stored.
+  A report from the same person over a certificate from that address or machine removes the row, and a row goes 30 days after its last refusal.
+  The person reads it at `GET /api/fleet/respond/peers/refused` for My reporters; there is no Admin route to it (DECISIONS 86).
+- **Sign-in does not depend on a feature.** A person's console sign-in is available whenever a token is configured (DECISIONS 86), so a person whose
+  reporter was cut off can always reach My reporters.
+- **Every adapter.** `reporter_refusals` and `reporters.credential_kind` exist in the SQLite, PostgreSQL and MariaDB adapters, with one contract case
+  for each (`server/src/storage/contractCredentials.ts`).
 
 <!-- nav:start -->
 ---

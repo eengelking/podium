@@ -65,9 +65,28 @@ trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings)
   1.8, with no loopback exception. A settings hook that posts with `curl` and `X-Podium-Token` to port 4317 stops working then. Save
   the one-file command and point the hook at it instead; it posts with your reporter config over mutual TLS and renews the
   certificate ([REPORTER.md](REPORTER.md#sessions-without-the-mod), [DECISIONS 85](decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md)).
-- **What to do:** turn on built-in TLS, give each person a reporter config in Admin > People (a reporter on the server's own machine needs one too), and turn off **Allow reporters to connect
-  over HTTP** once every reporter has its config. The steps are under "Decide about plain HTTP" in [SERVER.md](SERVER.md#built-in-tls).
-  The reporter side is "Over TLS" in [REPORTER.md](REPORTER.md#over-tls).
+- **There is no loopback exception in 1.8.** Until the removal (#683) lands, the HTTP port lets a request from the server's own loopback address through even with
+  **Allow reporters to connect over HTTP** off; from 1.8 it does not, so a reporter on the same machine as a standalone server needs its config
+  too. A server in a container never had the exception for a reporter on its host, because that reporter arrives from the container network.
+- **What keeps working in 1.8:** a person's sign-in to the console with their name and token. Only `podium-reporter` loses the token. The default
+  Admin (the admin secret) is for setting up and as a backup way in and does not use `podium-reporter`.
+- **What to do:** see [Moving to a certificate](#moving-to-a-certificate) below.
+
+#### Moving to a certificate
+
+TLS is on by default ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md)), so the
+replacement is already running; each reporter needs its config. In short:
+
+1. Make the person's config: `podiumctl person add <name>` for a new person, or **Reissue config** in Admin > People for one who exists.
+2. Put it in `~/.podium/` on the machine that runs the reporter, or set `PODIUM_REPORTER_CONFIG`. For several machines copy the same file to each: a person has
+   one live certificate, and a reissue stops the earlier one on all of them.
+3. Check that the reporter connects: `/podium` shows `TLS: connected over HTTPS`, and `podiumctl status` counts the reporters on a certificate and on a token.
+4. Turn **Allow reporters to connect over HTTP** off. A fresh install starts with it off; an install that already had reporters starts with it on, so no
+   session is lost.
+
+The full steps, for a fresh install and for one with token reporters, for several machines, for one machine on loopback, and for container and standalone
+mode, are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate). The reporter side is "Over TLS" in
+[REPORTER.md](REPORTER.md#over-tls). A person whose reporter the server refused sees it on **My reporters** as **Cut off**, with the steps.
 
 ### The Traffic page
 

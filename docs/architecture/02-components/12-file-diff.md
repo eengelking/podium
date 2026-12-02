@@ -39,10 +39,9 @@ the redaction count is for what is sent.
 second time with Markdown taken off. A new rule goes in that list with a name and a case in `diffRedact.test.ts`, which fails
 otherwise.
 
-**Server.** `DiffBroker` is the only holder of a diff, and only while a browser waits. The sign-in routes stay
-available when only `file-diff` is on (`signInEnabled` in `respondRoutes.ts`); the respond routes still need their
-own flags. `GET /respond/me` reports `enabled` when any feature that needs the sign-in is on (Respond, File diff, Activity history or My usage, and through
-`alsoSignIn` messaging, recording, or a kept record of an Admin reading a person's requests, #1389), so the top bar offers the sign-in.
+**Server.** `DiffBroker` is the only holder of a diff, and only while a browser waits. The sign-in routes are available
+whenever authentication is on (`signInEnabled` in `respondRoutes.ts`, DECISIONS 86); the respond routes and the diff still need their
+own flags. `GET /respond/me` reports `enabled` when a token is configured, so the top bar always offers the sign-in then.
 
 **Console.** `FilesList` decides with `diffAccess` whether a row is a button, a plain row with a line saying why, or
 unchanged. `FileDiffModal` builds on `Modal` and draws `parseDiff` rows as text nodes, twice: two panes and one column.
