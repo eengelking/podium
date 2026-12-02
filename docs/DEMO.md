@@ -171,8 +171,10 @@ later with no refresh. That is the last shot of this beat.
 
 This makes the point that you do not have to restart anything.
 
-1. Add the settings hooks from "Sessions without the mod" in
-   [REPORTER.md](REPORTER.md#sessions-without-the-mod) to `~/.claude/settings.json`.
+1. Save the hook command and add the settings hooks from "Sessions without the mod" in
+   [REPORTER.md](REPORTER.md#sessions-without-the-mod) to `~/.claude/settings.json`. The demo server needs
+   built-in TLS and your reporter config file in `~/.podium/`, because the hook posts over mutual TLS with
+   your certificate.
 2. Start a plain `claude` session in another terminal and send a prompt.
 3. It shows up marked "settings hooks" with the session, directory, model and agents, and with the context,
    cost and plan left empty.
