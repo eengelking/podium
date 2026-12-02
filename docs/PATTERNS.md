@@ -46,7 +46,8 @@ A pattern changes only on an exceptional argument. A feature or fix PR never cha
 - The maintainer's approval before any code is written.
 - Every use of the old pattern updated across the codebase in the same effort, not left as a mix.
 - A full pass showing nothing broke: `npm test`, `npm run test:core`, every harness's `test:mod:<harness>` and `typecheck:mod:<harness>`, the e2e suite, and the adapter contract
-  where storage is involved.
+  where storage is involved. One flaky test that passes alone, with the rest passing, does not fail the pass; it is named with
+  its issue (`.claude/PROJECT.md`, "The whole pass and a flaky test").
 
 A change that finds code departing from a pattern files an issue for the departure and leaves the code as it is.
 
