@@ -36,7 +36,7 @@ export interface PeerReporter {
 }
 
 /** A reporter of the person's that connected with a token over plain HTTP and was refused (#684, GET /respond/peers/refused). */
-export interface RefusedReporter {
+interface RefusedReporter {
   /** The address it came from. */
   source: string;
   /** The machine's name when a reporter of this person reported from the same address before; null when the server never heard one. */

@@ -236,7 +236,6 @@ export const ADMIN_SECRET = 'admin secret';
 
 /** How a reporter proved who it is (#684): a reporter certificate (mutual TLS on the reporter port) or a token (`X-Podium-Token`). */
 export type CredentialKind = 'certificate' | 'token';
-export const CREDENTIAL_KINDS: readonly CredentialKind[] = ['certificate', 'token'];
 
 /**
  * A reporter that connected with a token and was refused because the Admin has turned reporters over HTTP off (#684, DECISIONS 83 and 86).

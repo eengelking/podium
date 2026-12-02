@@ -22,7 +22,7 @@ import { asyncHandler } from './asyncHandler.js';
 const BATCH_BODY_LIMIT = '512kb';
 
 /** Authentication on and the Admin's flag (#353). The reporter's `sessionRecording` option is checked per session. */
-export const recordingEnabled = (fleet: Fleet, token: string | null): boolean => token !== null && fleet.recordings.enabled();
+const recordingEnabled = (fleet: Fleet, token: string | null): boolean => token !== null && fleet.recordings.enabled();
 
 
 /** The Admin log row and the server log line for one recording event, never any text of the recording. */
