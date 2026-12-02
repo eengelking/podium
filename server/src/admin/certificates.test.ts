@@ -24,7 +24,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-async function setup(tlsOn = true, openssl?: string) {
+async function setup(withCerts = true, openssl?: string) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-certroutes-'));
   dirs.push(root);
   const dir = path.join(root, 'tls');
@@ -38,7 +38,7 @@ async function setup(tlsOn = true, openssl?: string) {
   const logger = createLogger({ format: 'json', write: () => {} });
   const renewer = new ServingRenewer({ dir, names, server: { setSecureContext: (o) => swaps.push(o) }, serving: material.serving, settings: () => settings.get(), logger, openssl, caCert: material.caCert }, material.cert);
   const app = express();
-  app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: { settings, renewer: () => (tlsOn ? renewer : null) } }));
+  app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: withCerts ? { settings, renewer: () => renewer } : undefined }));
   const agent = request.agent(app);
   expect((await agent.post('/api/admin/unlock').set(H).send({ name: 'Admin', token: SECRET })).status).toBe(200);
   return { agent, people, material, swaps, settings };
@@ -70,8 +70,11 @@ describe('GET /api/admin/certificates', () => {
     expect((await agent.get('/api/admin/certificates').set(H)).body.reporter).toEqual({ lifetimeDays: 120 });
   });
 
-  it('answers 404 when TLS is off, on all the routes', async () => {
+  it('answers 404 on all the routes when it was given no certificates, and has no "TLS is off" answer (#683)', async () => {
     const { agent } = await setup(false);
+    const res = await agent.get('/api/admin/certificates').set(H);
+    expect(res.status).toBe(404);
+    expect(res.body.error).not.toMatch(/TLS is off/);
     expect((await agent.get('/api/admin/certificates').set(H)).status).toBe(404);
     expect((await agent.put('/api/admin/certificates').set(H).send({ 'tls.serving.lifetimeDays': 90 })).status).toBe(404);
     expect((await agent.post('/api/admin/certificates/renew').set(H)).status).toBe(404);
@@ -207,7 +210,7 @@ describe('a failure while answering', () => {
 });
 
 describe('rotating and retiring the CA (#588)', () => {
-  async function rotatable(tlsOn = true, legacy = false) {
+  async function rotatable(withCerts = true, legacy = false) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-carot-'));
     dirs.push(root);
     const dir = path.join(root, 'tls');
@@ -240,13 +243,13 @@ describe('rotating and retiring the CA (#588)', () => {
       }),
     };
     const app = express();
-    app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: { settings, renewer: () => (tlsOn ? renewer : null), rotation: () => (tlsOn ? rotation : null), people: { store, issuer: () => null } } }));
+    app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: withCerts ? { settings, renewer: () => renewer, rotation: () => rotation, people: { store, issuer: () => ({}) as never } } : undefined }));
     const agent = request.agent(app);
     expect((await agent.post('/api/admin/unlock').set(H).send({ name: 'Admin', token: SECRET })).status).toBe(200);
     return { agent, people, store, dir, trust, swaps, material };
   }
 
-  it('answers 404 when TLS is off', async () => {
+  it('answers 404 when it was given no certificates', async () => {
     const { agent } = await rotatable(false);
     expect((await agent.post('/api/admin/certificates/rotate-ca').set(H).send({ endOverlap: false })).status).toBe(404);
     expect((await agent.post('/api/admin/certificates/retire-ca').set(H)).status).toBe(404);

@@ -53,7 +53,7 @@ function setup(over: Partial<Parameters<typeof createAdminRouter>[0]> = {}) {
       storage: { tx },
       people: slow(storage.people),
       reporters: slow(storage.reporters),
-      certificates: { settings: new LiveTlsSettings(storage.tlsSettings, storage.tx), renewer: () => null, people: { store: certStore, issuer: () => ({}) as never } },
+      certificates: { settings: new LiveTlsSettings(storage.tlsSettings, storage.tx), renewer: () => ({}) as never, people: { store: certStore, issuer: () => ({}) as never } },
       now: () => 1_000_000,
       log: () => undefined,
       ...over,

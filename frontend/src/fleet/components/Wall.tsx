@@ -263,8 +263,8 @@ export function Wall(props: {
         <div className="none">
           <b>No Claude Code sessions are reporting.</b>
           <br />
-          Build the reporter mod with <code>npm run plugin:build</code>, then start one: <code>claude --plugin-dir dist-dev/claudecode</code>. Or run the simulator:{" "}
-          <code>npm run podium:sim</code>.
+          Build the reporter mod with <code>npm run plugin:build</code>, then start one: <code>claude --plugin-dir dist-dev/claudecode</code>. Or run the simulator with a reporter config:{" "}
+          <code>npm run podium:sim -- --config &lt;file&gt;</code>.
         </div>
       )}
       <NoticeStack items={notices} onClose={(n) => props.onCloseNotice?.(n)} />

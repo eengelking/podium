@@ -14,9 +14,8 @@ export interface CertCell {
   downloadable: boolean;
 }
 
-/** The certificate cell for a person, or null when TLS is off and the column has nothing to say. */
-export function certCell(p: PersonRow, tls: boolean, now: number): CertCell | null {
-  if (!tls) return null;
+/** The certificate cell for a person. */
+export function certCell(p: PersonRow, now: number): CertCell {
   const c = p.certificate;
   if (!c) return { stage: "off", text: "none", note: "No certificate yet. Reissue config makes one.", live: false, downloadable: false };
   if (c.revoked) return { stage: "off", text: "revoked", note: "Revoked. The reporter is refused.", live: false, downloadable: false };

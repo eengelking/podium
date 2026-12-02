@@ -373,7 +373,7 @@ recording) answers `404`.
 | `POST /unlock/from-respond` | Sign in with no second prompt from a browser signed in to respond as an Administrator. | `unlock` |
 | `POST /lock` | End the session and hold this browser's sign-in to respond shut. | none |
 | `GET /people` | List people, paged, searched by name, group or machine, and sorted. | none |
-| `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once when TLS is on. | `person_created`; `group_member_added` for each group; `certificate_issued` with TLS |
+| `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once. | `person_created`; `group_member_added` for each group; `certificate_issued` |
 | `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated` |
 | `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked` |
 | `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` when it restored one |

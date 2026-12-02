@@ -124,7 +124,8 @@ describe('admin: people and groups', () => {
       createUser('Priya');
       // TLS is on (#683), so a new person's box holds the token and the reporter config.
       cy.contains('Token and reporter config for Priya');
-      cy.contains('button', 'Copy token settings');
+      cy.contains('button', 'Copy token');
+      cy.contains('button', 'Copy token settings').should('not.exist');
       cy.contains('button', 'Download reporter config');
       saved();
       cy.contains('Token and reporter config for Priya').should('not.exist');

@@ -479,10 +479,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     pageLimit: 50,
     rules: [] as { id: number; kind: string; pattern: string; createdAt: number }[],
     forget: { enabled: false, days: 30 },
-    /** Certificates (#586): null while TLS is off, which answers 404 "TLS is off". A test replaces it with `fakeCerts()`. */
-    certs: null as CertsView | null,
-    /** People's certificates (#587): whether TLS is on for the People list, and the reporter config a new person or a reissue gets. */
-    tls: false,
+    /** Certificates (#586): what the Certificates page reads. A test changes it; null answers 404, as a route that is not there does. */
+    certs: fakeCerts() as CertsView | null,
     certBodies: [] as Record<string, unknown>[],
     /** While set, saving a certificate setting is refused with this message and a 400; a renewal fails with it and a 500. */
     certError: "",
@@ -550,7 +548,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     ] as { key: string; state: string; name: string; named: boolean; who: string; credential: string | null; adminSecret: boolean; version: string; reporterName: string; compat: string; firstSeenAt: number; lastSeenAt: number; sessions: number; live: number }[],
   };
   const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
-  const row = (p: P) => ({ ...membershipOf(state, p), credential: "pdm_0123456789ab", createdAt: 1, rotatedAt: null, lastReportAt: null, machineCount: p.machines?.length ?? 0, certificate: state.tls ? (p.certificate ?? null) : null });
+  const row = (p: P) => ({ ...membershipOf(state, p), credential: "pdm_0123456789ab", createdAt: 1, rotatedAt: null, lastReportAt: null, machineCount: p.machines?.length ?? 0, certificate: p.certificate ?? null });
   /** The sessions of one page of a reporter's details: session-1 is the newest. */
   const recentPage = (total: number, url: URL) => {
     const size = Number(url.searchParams.get("pageSize") ?? 50);
@@ -593,7 +591,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     }
     if (path === "/people" && method === "GET") {
       const list = listed(url, state.people.map(row), { groups: (p) => p.groupCount, machines: (p) => p.machineCount, token: (p) => (p.revokedAt === null ? 0 : 1) });
-      return json(200, { ...list, groups: state.groups, tls: state.tls });
+      return json(200, { ...list, groups: state.groups });
     }
     const grouped = groupRoutes(state, url, path, method, () => JSON.parse(String(init?.body)) as unknown);
     if (grouped) return json(...grouped);
@@ -612,7 +610,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       const { name } = body;
       const p: P = { id: state.people.length + 1, name, groupIds: body.groupIds ?? [], revokedAt: null };
       state.people.push(p);
-      return json(201, { ok: true, person: row(p), token: "pdm_aaaaaaaaaaaa_" + "b".repeat(48), ...(state.tls ? { config: fakeConfig(name) } : {}) });
+      return json(201, { ok: true, person: row(p), token: "pdm_aaaaaaaaaaaa_" + "b".repeat(48), config: fakeConfig(name) });
     }
     const act = /^\/people\/(\d+)\/(rotate|revoke|revoke-all|certificate\/revoke|certificate\/reissue)$/.exec(path);
     if (act && method === "POST") {
@@ -727,7 +725,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     }
     if (path.startsWith("/certificates")) {
       const c = state.certs;
-      if (!c) return json(404, { ok: false, error: "TLS is off" });
+      if (!c) return json(404, { ok: false, error: "not found" });
       if (path === "/certificates/renew" && method === "POST") {
         state.renewals += 1;
         if (state.certError) return json(500, { ok: false, error: state.certError });

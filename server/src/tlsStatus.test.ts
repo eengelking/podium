@@ -25,12 +25,8 @@ const view = (ca: number, serving: number, failed = false, countdown = true) => 
 });
 
 describe('tlsStatus', () => {
-  it('is only { enabled: false } when TLS is off', () => {
-    expect(tlsStatus(null, NOW)).toEqual({ enabled: false });
-  });
-
   it('reports the serving certificate when it expires first', () => {
-    expect(tlsStatus(view(3000, 28.5), NOW)).toEqual({ enabled: true, expiresAt: cert(28.5).notAfter, subject: 'serving', daysLeft: 28, stage: 'soon', renewalFailed: false, showCountdown: true });
+    expect(tlsStatus(view(3000, 28.5), NOW)).toEqual({ expiresAt: cert(28.5).notAfter, subject: 'serving', daysLeft: 28, stage: 'soon', renewalFailed: false, showCountdown: true });
   });
 
   it('reports the CA when it expires first', () => {
@@ -51,14 +47,14 @@ describe('tlsStatus', () => {
   it('carries the failure flag and the setting, and nothing else', () => {
     const out = tlsStatus(view(3000, 200, true, false), NOW);
     expect(out).toMatchObject({ renewalFailed: true, showCountdown: false, stage: 'ok' });
-    expect(Object.keys(out).sort()).toEqual(['daysLeft', 'enabled', 'expiresAt', 'renewalFailed', 'showCountdown', 'stage', 'subject']);
+    expect(Object.keys(out).sort()).toEqual(['daysLeft', 'expiresAt', 'renewalFailed', 'showCountdown', 'stage', 'subject']);
     const text = JSON.stringify(out);
     for (const leak of ['AA:BB', 'secret', 'serial']) expect(text).not.toContain(leak);
   });
 });
 
 describe('GET /api/tls/status cache', () => {
-  function counted(v: ReturnType<typeof view> | null, clock: { t: number }) {
+  function counted(v: ReturnType<typeof view>, clock: { t: number }) {
     const calls = { n: 0 };
     const a = express();
     a.use('/api/tls', createTlsStatusRouter({ view: () => { calls.n++; return v; }, now: () => clock.t }));
@@ -72,7 +68,8 @@ describe('GET /api/tls/status cache', () => {
     clock.t += STATUS_CACHE_MS - 1;
     const res = await request(a).get('/api/tls/status');
     expect(calls.n).toBe(1);
-    expect(res.body).toMatchObject({ enabled: true, stage: 'ok' });
+    expect(res.body).toMatchObject({ stage: 'ok' });
+    expect(res.body).not.toHaveProperty('enabled');
   });
 
   it('reads again once the window has passed', async () => {
@@ -94,17 +91,10 @@ describe('GET /api/tls/status cache', () => {
     expect(res.body).toMatchObject({ stage: 'expired' });
   });
 
-  it('caches the answer for TLS off too', async () => {
-    const clock = { t: NOW };
-    const { a, calls } = counted(null, clock);
-    await request(a).get('/api/tls/status');
-    await request(a).get('/api/tls/status');
-    expect(calls.n).toBe(1);
-  });
 });
 
 describe('GET /api/tls/status', () => {
-  const app = (v: ReturnType<typeof view> | null) => {
+  const app = (v: ReturnType<typeof view>) => {
     const a = express();
     a.use('/api/tls', createTlsStatusRouter({ view: () => v, now: () => NOW }));
     return a;
@@ -113,13 +103,7 @@ describe('GET /api/tls/status', () => {
   it('answers without any credential', async () => {
     const res = await request(app(view(3000, 4))).get('/api/tls/status');
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ enabled: true, stage: 'critical', daysLeft: 4 });
+    expect(res.body).toMatchObject({ stage: 'critical', daysLeft: 4 });
     expect(JSON.stringify(res.body)).not.toContain('PRIVATE KEY');
-  });
-
-  it('answers { enabled: false } when TLS is off', async () => {
-    const res = await request(app(null)).get('/api/tls/status');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ enabled: false });
   });
 });

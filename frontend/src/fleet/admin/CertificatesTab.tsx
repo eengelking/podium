@@ -11,9 +11,6 @@ import { plural } from "../tlsStatus";
 import { Panel, Section } from "./Page";
 import { failText, useList } from "./useList";
 
-/** What GET /certificates answers while TLS is off. */
-const TLS_OFF = "TLS is off";
-
 export function CertificatesTab({ api, onLocked, now = Date.now }: { api: AdminApi; onLocked: () => void; now?: () => number }) {
   const list = useList<CertsView>(api, "/certificates", onLocked);
   const [busy, setBusy] = useState(false);
@@ -86,13 +83,6 @@ export function CertificatesTab({ api, onLocked, now = Date.now }: { api: AdminA
   };
   const retire = () => caAction("/certificates/retire-ca", undefined, (r) => `Retired the old CA. ${r.refused ? `${plural(r.refused, "reporter")} now need${r.refused === 1 ? "s" : ""} a new reporter config from Admin > People.` : "No reporter was using it."}`);
 
-  if (list.error === TLS_OFF) {
-    return (
-      <Panel>
-        <div className="empty">TLS is off. Start Podium with built-in TLS to manage certificates here.</div>
-      </Panel>
-    );
-  }
   if (!view) {
     return list.error ? (
       <div className="errbox" role="alert">

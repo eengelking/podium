@@ -11,10 +11,10 @@ Under **Create user**, type a name and choose Create user. **Groups (optional)**
 of groups, and they show as one row of chips, each with an X, with the rest behind **+N more**. Picking Administrators
 asks first.
 
-- Podium shows the token once, above the page (it stays there when you switch pages), with the settings to paste into
-  that person's reporter: `userName`, `token` and `serverUrl`. Copy them before you choose "I have saved it", because
-  Podium keeps only a hash and cannot show the token again. No person is made for you, and the default Admin does not
-  report, so this is where each person and their reporter config start (`podiumctl person add <name>` does the same from a shell). The same box also gives the person's reporter
+- Podium shows the token once, above the page (it stays there when you switch pages). The token is for the person's
+  console sign-in, and a reporter does not use it: **Copy token** copies the token alone. Copy it before you choose "I
+  have saved it", because Podium keeps only a hash and cannot show the token again. No person is made for you, and the
+  default Admin does not report, so this is where each person and their reporter config start (`podiumctl person add <name>` does the same from a shell). The same box also gives the person's reporter
   config, one file named `reporter-config-<name>-<epoch>.pem`: choose **Download reporter config**, save it in
   `~/.podium/` on the machine where Claude Code runs, and start a new Claude Code session. A session that is already
   running does not pick it up, and podium-reporter needs Node.js on the machine's PATH. A person who uses more than one

@@ -13,15 +13,13 @@ import { failText, useList } from "./useList";
 import { SortArrow, useHeldColumns } from "./heldColumns";
 import { useReporterMessaging, WarnIcon } from "./ReporterMessaging";
 import { useFleet, type UseFleetOptions } from "../useFleet";
-import { DESKTOP_OPTIONS, harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD, SETUP_HARNESSES, type SetupHarness } from "../pluginOptions";
+import { harnessesOnMachine, harnessesToShow } from "../pluginOptions";
 
 export interface ReporterPaging {
   page: number;
   pageSize: number;
   q: string;
   state: "" | ReporterState;
-  /** Only the reporters that use the admin secret. */
-  admin: boolean;
   sort: ReporterSort;
   dir: 1 | -1;
 }
@@ -88,19 +86,8 @@ function nameDetail(r: Pick<ReporterRow, "name" | "named" | "key">): string | un
 const IGNORE_HINT = "Ignore… asks what to ignore first: this reporter only, everything from its address, or every reporter on its version. Nothing happens until you confirm.";
 const REMOVE_HINT = "Remove from list takes the row away and nothing else: the sessions stay, and the reporter comes back the next time it reports. To keep one off the list, ignore it. That turns its reports away.";
 
-const ADMIN_HINT =
-  "This reporter sends the admin secret instead of a token made for one person. Anyone holding the secret can report as anyone, and its sessions belong to no one. Make a token for the person in Admin > People, then enter it, and their name, in the reporter's options.";
-
-/** The token a reporter uses. The admin secret is a warning, always: an icon and words, focusable, with its reason. */
-function Token({ r }: { r: Pick<ReporterRow, "adminSecret" | "credential"> }) {
-  if (r.adminSecret) {
-    return (
-      <Tip className="admsec" text={ADMIN_HINT}>
-        <WarnIcon />
-        Admin secret
-      </Tip>
-    );
-  }
+/** The token a reporter used. A row an older Podium recorded with the admin secret reads as its credential, "admin secret", like any other. */
+function Token({ r }: { r: Pick<ReporterRow, "credential"> }) {
   return r.credential ? <span className="tokid mono">{r.credential}</span> : <span className="tokid">none</span>;
 }
 
@@ -147,10 +134,10 @@ export function ReportersTab(props: {
   const [selAll, setSelAll] = useState(false);
   const [pending, setPending] = useState<{ count: number; body: RemoveBody } | null>(null);
   const [err, setErr] = useState("");
-  // A sort keeps the columns where they were (#1144); another search, state, Admin filter or page size is different content and sizes them again.
-  const held = useHeldColumns(`${paging.q}|${paging.state}|${paging.admin}|${paging.pageSize}`);
+  // A sort keeps the columns where they were (#1144); another search, state or page size is different content and sizes them again.
+  const held = useHeldColumns(`${paging.q}|${paging.state}|${paging.pageSize}`);
   const rules = useList<{ rules: IgnoreRule[] }>(api, "/reporters/ignores", props.onLocked);
-  const list = useList<ReporterList>(api, `/reporters${query({ page: paging.page, pageSize: paging.pageSize, q: paging.q, state: paging.state, sort: paging.sort, dir: paging.dir, admin: paging.admin ? 1 : "" })}`, props.onLocked);
+  const list = useList<ReporterList>(api, `/reporters${query({ page: paging.page, pageSize: paging.pageSize, q: paging.q, state: paging.state, sort: paging.sort, dir: paging.dir })}`, props.onLocked);
   useRefresh(list.refresh, open === null);
   const total = list.data?.counts.all;
   useEffect(() => {
@@ -160,7 +147,7 @@ export function ReportersTab(props: {
   useEffect(() => {
     setSelAll(false);
     setPending(null);
-  }, [paging.q, paging.state, paging.admin]);
+  }, [paging.q, paging.state]);
   useEffect(() => {
     if (search === paging.q) return;
     const t = setTimeout(() => onPaging({ q: search, page: 1 }), 250);
@@ -170,7 +157,7 @@ export function ReportersTab(props: {
   if (open !== null) return <Detail api={api} id={open} onBack={() => (setOpen(null), list.reload())} onLocked={props.onLocked} onWords={props.onWords} fleetOptions={props.fleetOptions} />;
 
   const data = list.data;
-  const filterOf = () => ({ ...(paging.q ? { q: paging.q } : {}), ...(paging.state ? { state: paging.state } : {}), ...(paging.admin ? { admin: true } : {}) });
+  const filterOf = () => ({ ...(paging.q ? { q: paging.q } : {}), ...(paging.state ? { state: paging.state } : {}) });
   const removePending = async () => {
     if (!pending) return;
     try {
@@ -223,20 +210,6 @@ export function ReportersTab(props: {
             </button>
           ))}
         </div>
-        {(data?.adminSecret ?? 0) > 0 && (
-          <div className="warnbar" role="status" aria-label="Reporters using the admin secret">
-            <WarnIcon />
-            <div className="tx">
-              <b>
-                {data!.adminSecret} {data!.adminSecret === 1 ? "reporter uses" : "reporters use"} the admin secret.
-              </b>{" "}
-              They should each use a token made for one person, so their sessions have an owner and the admin secret stays private.
-            </div>
-            <button type="button" className="btn sm" aria-pressed={paging.admin} onClick={() => onPaging({ admin: !paging.admin, page: 1 })}>
-              {paging.admin ? "Show all reporters" : "Show only these"}
-            </button>
-          </div>
-        )}
         <div className="tool">
           <div className="f grow inline">
             <label htmlFor="reporters-search">Search reporters</label>
@@ -462,53 +435,6 @@ function IgnoreRules(props: { api: AdminApi; rules: IgnoreRule[] | undefined; er
   );
 }
 
-/**
- * The steps that move a reporter off the admin secret (#857, mockup/podium-reporter-harness-picker.html). The steps differ by harness: Claude Code
- * sets options with a command or the desktop app, OpenCode with `PODIUM_*` in a file and a service restart. The picker opens on the harness the
- * machine's sessions run, and on Claude Code when that is none or both.
- */
-function FixSteps({ source, known }: { source: string | null; known: readonly SetupHarness[] }) {
-  const [picked, setPicked] = useState<SetupHarness | null>(null);
-  const harness: SetupHarness = picked ?? (known.length === 1 ? known[0]! : "claude-code");
-  const where = source ? `On ${source}, open` : "Open";
-  return (
-    <>
-      <p className="f inline">
-        <b>To fix it:</b>
-        <span className="seg" role="group" aria-label={source ? `Harness on ${source}` : "Harness"}>
-          {SETUP_HARNESSES.map((h) => (
-            <button type="button" key={h.id} aria-pressed={harness === h.id} onClick={() => setPicked(h.id)}>
-              {h.name}
-            </button>
-          ))}
-        </span>
-      </p>
-      <ol>
-        <li>In Admin &gt; People, make a person for whoever runs this reporter, and copy their token.</li>
-        {harness === "opencode" ? (
-          <>
-            <li>
-              {where} <span className="mono">{OPENCODE_SETTINGS_FILE}</span> and set <span className="mono">PODIUM_TOKEN</span> to that token and <span className="mono">PODIUM_USER</span> to the person's name.
-            </li>
-            <li>
-              Run <span className="mono">{OPENCODE_RESTART}</span>, so OpenCode loads the new settings.
-            </li>
-          </>
-        ) : (
-          <>
-            <li>
-              {where} the reporter's options. In Claude Code, run <span className="mono">{OPTION_CMD}</span>. In the Claude desktop app, open {DESKTOP_OPTIONS}.
-            </li>
-            <li>
-              Enter that token as <span className="mono">token</span> and the person's name as <span className="mono">userName</span>.
-            </li>
-          </>
-        )}
-      </ol>
-    </>
-  );
-}
-
 function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked: () => void; onWords?: (open: boolean) => void; fleetOptions?: UseFleetOptions }) {
   const { api, id } = props;
   const path = `/reporters/${encodeURIComponent(id)}`;
@@ -585,7 +511,6 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
       <div className="dhead">
         <h2>
           {d.name} <StateBadge r={d} serverTime={d.serverTime} serverStartedAt={d.serverStartedAt} />
-          {d.adminSecret && <Token r={d} />}
         </h2>
         <div className="dacts">
           {messaging.pause}
@@ -661,16 +586,6 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
           {err}
         </div>
       )}
-      {d.adminSecret && (
-        <div className="callout" role="alert">
-          <WarnIcon />
-          <h3>This reporter is using the admin secret</h3>
-          <p>
-            {d.name} reports with the admin secret instead of a token made for one person. Its {d.sessions} {d.sessions === 1 ? "session belongs" : "sessions belong"} to no one, and anyone who holds that secret can report as anyone. On a server only you use this is allowed, but it is not meant to stay that way.
-          </p>
-          <FixSteps source={d.source} known={known} />
-        </div>
-      )}
       <div className="dgrid">
         <section className="dsec" aria-labelledby="rep-h1">
           <h3 id="rep-h1">Reporter</h3>
@@ -692,7 +607,7 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
             ["Machine id", d.machineId ? <span key="m" className="mono">{d.machineId}</span> : <span key="m" className="tt" title="The reporter has no user name set, so it sends no machine id and is matched by source address.">Not sent</span>],
             ["Source address", <span key="a" className="mono">{d.source ?? "unknown"}</span>],
             ["Person", d.who],
-            ["Token", d.adminSecret ? <Token key="t" r={d} /> : d.credential ? <span key="t" className="mono tt" title="The token's key id, which finds the person. The secret part is never shown or kept.">{d.credential}</span> : "none"],
+            ["Token", d.credential ? <span key="t" className="mono tt" title="The token's key id, which finds the person. The secret part is never shown or kept.">{d.credential}</span> : "none"],
           ])}
         </section>
       </div>

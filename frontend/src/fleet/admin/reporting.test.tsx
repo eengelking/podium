@@ -491,5 +491,10 @@ describe("Security", () => {
     expect(screen.queryByText("Allow reporters to use the admin secret")).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reporting and security" })).toBeNull();
+    // A reporter proves who it is with its certificate, not a token (#683): the page says so, and no longer says tokens travel as they do.
+    expect(screen.getByText("What proves who a reporter is, and what protects the tokens and certificates.")).toBeInTheDocument();
+    expect(screen.getByText("A reporter connects with its client certificate. Podium decides who a report is from by the person the certificate was made for, not by the name in it.")).toBeInTheDocument();
+    expect(screen.queryByText(/Tokens travel as they do today/)).toBeNull();
+    expect(screen.getByText("Reporters connect over TLS on their own port. The console is served over HTTP, so put a proxy in front of it for HTTPS.")).toBeInTheDocument();
   });
 });

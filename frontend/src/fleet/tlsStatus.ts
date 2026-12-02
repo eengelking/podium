@@ -3,9 +3,14 @@
 import { useEffect, useState } from "react";
 
 export type TlsStage = "ok" | "soon" | "serious" | "critical" | "expired";
-export type TlsStatus =
-  | { enabled: false }
-  | { enabled: true; expiresAt: string; subject: "ca" | "serving"; daysLeft: number; stage: TlsStage; renewalFailed: boolean; showCountdown: boolean };
+export interface TlsStatus {
+  expiresAt: string;
+  subject: "ca" | "serving";
+  daysLeft: number;
+  stage: TlsStage;
+  renewalFailed: boolean;
+  showCountdown: boolean;
+}
 
 /** Where the pill and the Admin menu lead. Admin already follows `#/admin/<page>` for Settings (the wall's notices). */
 export const CERTS_HASH = "#/admin/certificates";
@@ -29,7 +34,7 @@ export const dayWord = (days: number) => (days <= 0 ? "today" : `in ${plural(day
  * countdown follows the Admin's switch; a failed renewal and an expired certificate always show (decision 12).
  */
 export function pillOf(s: TlsStatus | null): PillView | null {
-  if (!s?.enabled) return null;
+  if (!s) return null;
   const what = s.subject === "ca" ? "The CA" : "The serving certificate";
   const open = "Open Admin > Server > Certificates.";
   const date = s.expiresAt.slice(0, 10);
@@ -47,8 +52,8 @@ export function pillOf(s: TlsStatus | null): PillView | null {
 
 /** The shape the route answers; anything else (another route's reply, a proxy's page) is ignored. */
 function isTlsStatus(b: unknown): b is TlsStatus {
-  const s = b as { enabled?: boolean; expiresAt?: unknown; stage?: unknown } | null;
-  return s?.enabled === false || (s?.enabled === true && typeof s.expiresAt === "string" && typeof s.stage === "string");
+  const s = b as { expiresAt?: unknown; stage?: unknown } | null;
+  return typeof s?.expiresAt === "string" && typeof s.stage === "string";
 }
 
 /** Reads the status once, then every few minutes. A failed read keeps what was known and shows nothing new. */

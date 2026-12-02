@@ -10,6 +10,8 @@ describe('admin: server pages', () => {
       cy.get('main[aria-label=Admin] [role=switch]').should('not.exist');
       cy.contains('Allow reporters to use the admin secret').should('not.exist');
       cy.contains('Tokens are stored hashed. Podium cannot show one again.');
+      cy.contains('A reporter connects with its client certificate.');
+      cy.contains('Tokens travel as they do today').should('not.exist');
       cy.contains('Wrong guesses at the admin secret are limited and logged in the Admin log.');
     });
   });

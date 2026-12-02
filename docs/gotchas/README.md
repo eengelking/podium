@@ -47,7 +47,6 @@ The feature is in [REPLAY.md](../REPLAY.md).
 <!-- entries:start -->
 **Connecting the mod**
 
-- [/podium says "offline" and "Last error: HTTP 401"](podium-offline-http-401.md): The server wants a token and the mod sends none or a wrong one; get yours with podiumctl token and enter it in the plugin settings.
 - [The status line says "update mod", "update available" or "upgrade server"](status-line-update-mod-or-upgrade-server.md): The mod and server versions are out of step; update the mod and run /reload-plugins, or upgrade the server.
 - [The status line has a warning sign in front of podium v0.11.1 ● 1 live](warning-sign-before-the-status-line.md): Claude Code puts the warning sign and the mod's name on every pinned mod line; it is not a Podium warning and nothing removes it.
 - [The effort shown is the old one after I run /effort](effort-shows-the-old-level-after-effort.md): The mod reads effort from each model request and has no event for the change; send your next prompt and the new level shows.

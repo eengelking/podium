@@ -6,12 +6,12 @@ import type { TlsListener } from './tlsServer.js';
 export class TlsBoot {
   private current: TlsListener | null = null;
 
-  /** The running listener, or null while it is off, failed to start, or has not started. */
+  /** The running listener, or null until it has started (TLS is always on, so it is never off, #683). */
   get listener(): TlsListener | null {
     return this.current;
   }
 
-  /** Takes the listener, or null when TLS is off or could not start. */
+  /** Takes the listener, or null when it did not start: the process then exits, so nothing serves without it. */
   adopt(listener: TlsListener | null): void {
     this.current = listener;
   }

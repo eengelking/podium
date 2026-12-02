@@ -10,7 +10,7 @@ export const OPENCODE_SETTINGS_FILE = "~/.podium/config.env";
 export const OPENCODE_RESTART = "opencode service restart";
 
 /** The harnesses that have a reporter, in the order a picker lists them. */
-export const SETUP_HARNESSES = [
+const SETUP_HARNESSES = [
   { id: "claude-code", name: "Claude Code" },
   { id: "opencode", name: "OpenCode" },
 ] as const;

@@ -483,7 +483,7 @@ footer.end{margin-top:90px;padding-top:24px;border-top:1px solid var(--line);col
             <li>The pid file is trusted only if that pid's command line is Podium's.</li>
             <li><code>enable</code> writes a launchd plist or a systemd user unit.</li>
             <li>The mod is not containerized; it posts to the server's URL.</li>
-            <li>The same in both modes: <code>podiumctl person add NAME</code> makes a person on the running server with the admin secret, prints their console token once and, with TLS on, saves their reporter config (<code>--out</code>, <code>--host</code>); <code>podiumctl status</code> shows how many reporters are on a certificate and how many on a token, and the first step on a fresh install.</li>
+            <li>The same in both modes: <code>podiumctl person add NAME</code> makes a person on the running server with the admin secret, prints their console token once and saves their reporter config (<code>--out</code>, <code>--host</code>); <code>podiumctl status</code> shows how many reporters are on a certificate and how many on a token, and the first step on a fresh install.</li>
           </ul>
         </div>
       </div>
@@ -592,7 +592,7 @@ const N=[
  {id:"p4317",l:"network",col:"n",row:1,name:"HTTP :4317",role:"Console, Admin, token reports",file:"server/src/index.ts",
   what:"The main listener. Serves the built console, the API, Admin, and reporters that authenticate with a token.",
   why:"Zero setup for one person on one machine: no certificates, nothing to trust in a browser.",
-  how:["Binds <code>127.0.0.1</code> by default. <code>--bind 0.0.0.0</code> opens it to a team.","Plain HTTP: console tokens cross the network unencrypted on this port, even with TLS on, unless a proxy is in front. Reporter routes are refused here, loopback included (#683)."]},
+  how:["Binds <code>127.0.0.1</code> by default. <code>--bind 0.0.0.0</code> opens it to a team.","Plain HTTP: console tokens cross the network unencrypted on this port unless a proxy is in front. Reporter routes are refused here, loopback included (#683)."]},
  {id:"p4318",l:"network",col:"n",row:2,name:"mTLS :4318",role:"Reporters with a certificate",file:"tlsServer.ts",
   what:"A second listener, always started and before the HTTP one opens (#683: TLS cannot be turned off). HTTPS that requires a valid client certificate from the Podium CA. If it cannot start (openssl missing, a CA folder that cannot be written, a bad or busy port) the server logs the error with its code and exits.",
   why:"Reports and answers are encrypted, and each reporter proves who it is with a certificate instead of a token that could be sniffed.",
@@ -1031,7 +1031,6 @@ const STAGES=[
  ["Identity","Certificate, then token","Presented certificate wins; a bad one never falls back."],
  ["Route handler","The actual work","Validates and acts."]];
 const SC=[
- {n:"Teammate's session reports (plain HTTP, valid token)",stop:null,res:["","","host ok","set","pass","logged (debug)","ok","token → owner","accepted"],v:"Accepted. The token became an owner and the report was validated and stored."},
  {n:"A web page on evil.example rebinds its name to 127.0.0.1",stop:2,res:["","","403","","","","","",""],v:"Stopped at the Host check with 403. The browser sent a Host the server does not expect, which is the signature of DNS rebinding. Logged as <b>http.host_refused</b> with the host and nothing else, at most once a minute per host."},
  {n:"Someone reads the console with no token",stop:null,res:["","","host ok","set","not a reporter route","logged (debug)","ok","open read","200 · state"],v:"Allowed. Reading the console needs no token by design, which is why you should keep the port on a network you trust or behind a proxy."},
  {n:"A reporter uses HTTP",stop:4,res:["","","host ok","set","403","","","",""],v:"Stopped at the reporter gate with 403 and logged as <b>tls.http_refused</b>. The source also appears on the Reporters page's refused list, and when the request carried a person's own live token, in that person's My reporters as a reporter that needs a reporter config. Loopback is no exception: a reporter on the server's own host uses its certificate on the reporter port."},
@@ -1054,7 +1053,7 @@ function runGauntlet(){
  const rows=STAGES.map((st,i)=>{const li=el("li",{},[el("span",{class:"mark","aria-hidden":"true"},[String(i+1)]),el("div",{},[el("div",{class:"nm"},[st[0]]),el("div",{class:"wh"},[st[1]+". "+st[2]])]),el("span",{class:"res"},[""])]);pipe.append(li);return li});
  $("#verdict").innerHTML="Running…";
  let i=0;
- const skip=(k)=>(k===0&&!(scIx===8||scIx===6||scIx===7||scIx===5))||(k===1&&!(scIx===4||scIx===5||scIx===6||scIx===7||scIx===8));
+ const skip=(k)=>(k===0&&!(scIx===7||scIx===5||scIx===6||scIx===4))||(k===1&&!(scIx===3||scIx===4||scIx===5||scIx===6||scIx===7));
  function next(){
   while(i<STAGES.length&&(skip(i)||s.res[i]==="NR")&&!(s.stop===i)){rows[i].querySelector(".res").textContent=s.res[i]==="NR"?"not run on this port":"not applicable";rows[i].classList.add("seen");rows[i].querySelector(".mark").textContent="–";i++}
   if(i>=STAGES.length){finish();return}

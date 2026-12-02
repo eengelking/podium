@@ -72,7 +72,7 @@ export function CreateUser(props: { api: AdminApi; onCreated: (c: Created) => vo
   };
 
   return (
-    <Section id="admin-create-h" title="Create user" help="Adds the person and makes their token and, with TLS on, their reporter config. Both are shown once, right after you create them.">
+    <Section id="admin-create-h" title="Create user" help="Adds the person and makes their token and their reporter config. Both are shown once, right after you create them.">
       <Panel className="mm-pop">
         <form ref={form} className="tool alone sg-create" onSubmit={submit} autoComplete="off">
           <div className="f grow">

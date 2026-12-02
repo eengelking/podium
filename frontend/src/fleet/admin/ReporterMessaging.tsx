@@ -78,7 +78,7 @@ function cannot(r: PeerRef, harnesses: readonly SetupHarness[]): ReactNode {
   if (r.adminSecret) {
     return (
       <Blank title="The admin secret cannot take part">
-        {r.machine} reports with the admin secret, so its sessions belong to no one, and messaging only joins one person's own reporters. Once it reports with a person's token, its rights can be proposed here.
+        {r.machine} was recorded as reporting with the admin secret, so its sessions belong to no one, and messaging only joins one person's own reporters.
       </Blank>
     );
   }

@@ -7,15 +7,14 @@ import { CERTS_HASH, pillOf, TLS_POLL_MS, type TlsStage, type TlsStatus } from "
 const NOW = Date.UTC(2026, 9, 20, 12);
 const DAY = 86_400_000;
 
-function status(over: Partial<Extract<TlsStatus, { enabled: true }>> = {}): TlsStatus {
+function status(over: Partial<TlsStatus> = {}): TlsStatus {
   const daysLeft = over.daysLeft ?? 28;
-  return { enabled: true, expiresAt: new Date(NOW + daysLeft * DAY).toISOString(), subject: "serving", daysLeft, stage: "soon", renewalFailed: false, showCountdown: true, ...over };
+  return { expiresAt: new Date(NOW + daysLeft * DAY).toISOString(), subject: "serving", daysLeft, stage: "soon", renewalFailed: false, showCountdown: true, ...over };
 }
 
 describe("pillOf", () => {
-  it("shows nothing while TLS is off or no answer has come", () => {
+  it("shows nothing until an answer has come", () => {
     expect(pillOf(null)).toBeNull();
-    expect(pillOf({ enabled: false })).toBeNull();
   });
 
   it("shows nothing for a healthy certificate with no failed renewal", () => {
@@ -94,7 +93,7 @@ describe("CertPill", () => {
     expect(await screen.findByRole("link", { name: "Certificate expires in 9 days" })).toHaveClass("serious");
   });
 
-  it("shows nothing when TLS is off, when the route answers an error, and when the read fails", async () => {
+  it("shows nothing when the answer is not a status, when the route answers an error, and when the read fails", async () => {
     vi.stubGlobal("fetch", answer({ enabled: false }));
     const { container } = render(<CertPill />);
     await act(async () => {});

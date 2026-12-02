@@ -25,13 +25,11 @@ export interface PersonRow extends PersonMembership {
   rotatedAt: number | null;
   lastReportAt: number | null;
   machineCount: number;
-  /** The person's reporter certificate (#587): null with TLS off, or when they never had one. Never a key. */
+  /** The person's reporter certificate (#587): null when they never had one. Never a key. */
   certificate?: { notBefore?: string; notAfter: string; revoked: boolean } | null;
 }
-/** What `GET /people` answers: the page, and whether TLS is on (#587). */
-export interface PeopleList extends Paged<PersonRow> {
-  tls?: boolean;
-}
+/** What `GET /people` answers: the page. */
+export type PeopleList = Paged<PersonRow>;
 /** How a list of #1390 is sorted: the column, as the server names it, and which way. */
 export interface Sorting {
   sort: string;

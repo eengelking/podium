@@ -43,7 +43,7 @@ const PAGES: Record<TabId, { name: string; lead: string }> = {
   people: { name: "People", lead: "Each person gets a token that only works with their own name. A report is accepted when the two match." },
   groups: { name: "Groups", lead: "Arrange people into groups. The fleet wall shows a band per group." },
   reporters: { name: "Reporters", lead: "Every reporter this server has heard from, and whether it is still reporting." },
-  reporting: { name: "Security", lead: "Control how reporters prove who they are, and what protects the tokens." },
+  reporting: { name: "Security", lead: "What proves who a reporter is, and what protects the tokens and certificates." },
   settings: { name: "Settings", lead: "Server-wide choices. A change applies to everyone on this server." },
   certs: { name: "Certificates", lead: "Podium's own certificate authority (CA) and the certificates it signs. Reporters trust the CA and connect on the reporter port, which accepts only a valid reporter certificate. The console is served over HTTP; put a proxy in front of it for HTTPS." },
   prices: { name: "Model prices", lead: "What Podium charges each model per million tokens, in dollars. It uses these to work out what a session cost." },
@@ -130,7 +130,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const [paging, setPaging] = useState({
     people: { page: 1, pageSize: 50, q: "", sort: "name", dir: "asc" } as PeoplePaging,
     groups: { page: 1, pageSize: 50, sort: "name", dir: "asc" } as GroupPaging,
-    reporters: { page: 1, pageSize: 50, q: "", state: "", admin: false, sort: "last", dir: -1 } as ReporterPaging,
+    reporters: { page: 1, pageSize: 50, q: "", state: "", sort: "last", dir: -1 } as ReporterPaging,
     log: { page: 1, pageSize: 50 },
   });
 

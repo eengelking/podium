@@ -39,7 +39,8 @@ longer than the lifetime renews once a day and not at every check. `renewServing
 new one in; `setSecureContext` puts it on the running server. Only one renewal runs at a time. A failure is logged as
 `tls.renew_failed`, kept as `lastFailure` and retried by the next daily check. The two settings are `settings` rows
 named by their SPEC keys (`TlsSettingsStore`). `adminRouter.ts` serves `GET` and `PUT /api/admin/certificates` and
-`POST /api/admin/certificates/renew`. There is no state with TLS off to answer 404 in: the server does not start without it (DECISIONS 87).
+`POST /api/admin/certificates/renew`. They answer from the running listener's renewer: the server does not start without TLS (DECISIONS 87), so there is no
+TLS-off answer, and `GET /api/tls/status` answers the header pill's fields with no `enabled` flag.
 
 **CA rotation (#588).** `tlsRotation.ts` has `TrustStore`, the one list of trusted CAs: `ca.crt`, and during an overlap
 `previous-ca.crt`, `cross.crt` and `rotation.json`. The listener's `ca`, the renewer's `setSecureContext`, `trustedIssuers`
@@ -141,7 +142,7 @@ DECISIONS 86 changes three things this page described as opt-in, and adds a reco
   shows the log line that says why, and `podiumctl status` shows it as `problem:` while the server is stopped.
 - **No person is made automatically.** The first start makes the CA and the serving certificate and nothing else; the Admin creates a person and
   their reporter config on Admin > People, or with `podiumctl person add <name>`, which signs in as the default Admin with the secret in `config.env`
-  and calls the same `POST /api/admin/people`. `podiumctl start` and `status` say so when TLS is on and there are no people.
+  and calls the same `POST /api/admin/people`. `podiumctl start` and `status` say so when there are no people.
 - **How a reporter connected.** `reporters.credential_kind` holds `certificate` or `token` for each row, set from the request that reported
   (`credentialKindOf` in `routes.ts`; `Identity.via` is `certificate` only for a request that `certAuth` accepted). A row from before it was recorded
   holds none until the reporter reports again. `podiumctl status` counts the three.

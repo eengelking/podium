@@ -23,8 +23,11 @@ describe('admin: reporters, versions and restarts', () => {
   });
 
   // A reporter that sends the admin secret is no longer possible (#683): the reporter routes take a certificate and nothing else, so the
-  // seed cannot make an Admin-secret reporter and the band, its details and its fix steps have nothing to show here. The page still
-  // renders them for a reporter row from before 1.8, which frontend/src/fleet/admin/ReportersTab tests cover.
+  // page has no band, filter or callout for one. A row from before 1.8 reads like any other (frontend/src/fleet/admin/admin.test.tsx).
+  it('has no admin-secret band, filter or callout', () => {
+    cy.contains('uses the admin secret').should('not.exist');
+    cy.contains('button', 'Show only these').should('not.exist');
+  });
 
   it('explains an outdated reporter in its details, and that it cannot message until it is updated', () => {
     cy.get('button[aria-label="Open details for old-box"]').click();

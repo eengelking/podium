@@ -357,7 +357,7 @@ describe("Create user with groups", () => {
     fireEvent.blur(input);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana" } });
     click("Create user");
-    await screen.findByText(/token: pdm_/);
+    await screen.findByText(/^pdm_/);
     expect(s.createBodies).toEqual([{ name: "Dana", groupIds: [2, 3] }]);
     expect(chips()).toEqual([]);
     expect(screen.getByLabelText("Name")).toHaveValue("");
@@ -398,7 +398,7 @@ describe("Create user with groups", () => {
     s.createError = null;
     click("Create user");
     click("Create Administrator");
-    await screen.findByText(/token: pdm_/);
+    await screen.findByText(/^pdm_/);
   });
 
   it("works the list from the keyboard", async () => {

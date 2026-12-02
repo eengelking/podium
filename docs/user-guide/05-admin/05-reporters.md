@@ -19,7 +19,7 @@ The strip on top counts reporters by state and filters the list:
 | **Silent** | Heard from longer ago. It means only that nothing has arrived: Podium cannot tell a reporter that is turned off from one that cannot reach it (hover or focus the state for this) |
 | **Not since restart** | Last heard before the server started. After a restart, most rows read this until they report again. Hover or focus it to read why |
 
-Each row shows the machine, the person, the token it uses, the reporter version (with a warning when it is older or newer
+Each row shows the machine, the person, the token key id it was last heard with (older reporters only), the reporter version (with a warning when it is older or newer
 than this Podium supports), the last report and the number of sessions.
 
 Select a row for its details: version and compatibility, machine id, source address, the token's key id (never the
@@ -30,13 +30,10 @@ A reporter with no user name (the `userName` option) sends no machine id. Its ro
 address, with "no name set" beside it, and it is matched by its sessions, so a container that comes back on a new address
 stays one row. Hover or focus a state, or "no name set", for what it means for that row.
 
-**Admin secret warning.** A reporter that reports with the admin secret instead of a token made for one person is always
-flagged:
-
-- an amber **Admin secret** badge in the Token column,
-- a band above the list that counts them (**Show only these** filters to them),
-- a warning at the top of its details with the steps to fix it: make a person in People, then enter their token and name
-  in the reporter's options.
+**Rows from before 1.8.** The admin secret can no longer report, so there is no warning, band or filter for it. A row
+an older Podium recorded with the admin secret stays on the list and reads like any other: its Token column says
+`admin secret` and its person is `Admin`. It stops being heard from, because a reporter now connects with a certificate.
+Remove it from the list when you no longer want to see it.
 
 **Removing and ignoring.**
 

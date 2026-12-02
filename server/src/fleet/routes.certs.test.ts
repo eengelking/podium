@@ -26,8 +26,8 @@ afterEach(async () => {
   for (const f of cleanup.splice(0)) await f();
 });
 
-async function setup(opts: { tlsOn?: boolean; openssl?: string; publicPort?: string } = {}) {
-  const tlsOn = opts.tlsOn ?? true;
+async function setup(opts: { withCerts?: boolean; openssl?: string; publicPort?: string } = {}) {
+  const withCerts = opts.withCerts ?? true;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-certe2e-'));
   cleanup.push(() => fs.rmSync(root, { recursive: true, force: true }));
   const storage = openSqliteStorage(':memory:');
@@ -51,11 +51,13 @@ async function setup(opts: { tlsOn?: boolean; openssl?: string; publicPort?: str
       storage,
       people,
       logger,
-      certificates: {
-        settings: tlsSettings,
-        renewer: () => listener?.renewer ?? null,
-        people: { store, issuer: () => (tlsOn && listener ? { dir: path.join(root, 'tls'), port: publicTlsPort(opts.publicPort, listener.port), caCerts: () => [listener!.material.caCert], openssl } : null) },
-      },
+      certificates: withCerts
+        ? {
+            settings: tlsSettings,
+            renewer: () => listener!.renewer,
+            people: { store, issuer: () => ({ dir: path.join(root, 'tls'), port: publicTlsPort(opts.publicPort, listener!.port), caCerts: () => [listener!.material.caCert], openssl }) },
+          }
+        : undefined,
     }),
   );
   listener = await startTlsForTest({ app, dataDir: root, logger });
@@ -138,8 +140,8 @@ describe('creating a person with TLS on', () => {
     expect(pem.text.startsWith(parts.cert)).toBe(true);
   });
 
-  it('puts no config in the response when TLS is off, and answers 404 on the certificate routes', async () => {
-    const s = await setup({ tlsOn: false });
+  it('puts no config in the response when the router was given no certificates, and answers 404 on the certificate routes', async () => {
+    const s = await setup({ withCerts: false });
     const body = await create(s, 'Dana');
     expect(body.config).toBeUndefined();
     expect(body.configError).toBeUndefined();
@@ -159,7 +161,7 @@ describe('creating a person with TLS on', () => {
 });
 
 describe('the People list (#587)', () => {
-  const list = async (s: Awaited<ReturnType<typeof setup>>) => (await s.admin.get('/api/admin/people').set(H)).body as { tls: boolean; rows: { name: string; certificate: { notBefore: string; notAfter: string; revoked: boolean } | null }[] };
+  const list = async (s: Awaited<ReturnType<typeof setup>>) => (await s.admin.get('/api/admin/people').set(H)).body as { rows: { name: string; certificate: { notBefore: string; notAfter: string; revoked: boolean } | null }[] };
 
   it('says each person\'s certificate: its expiry while live, revoked after, and none for a person without one', async () => {
     const s = await setup();
@@ -168,7 +170,6 @@ describe('the People list (#587)', () => {
     await s.admin.post(`/api/admin/people/${b.person.id}/certificate/revoke`).set(H);
     await s.people.createPerson('Cy', null, Date.now());
     const out = await list(s);
-    expect(out.tls).toBe(true);
     expect(out).not.toHaveProperty('graceDays');
     const by = Object.fromEntries(out.rows.map((r) => [r.name, r.certificate]));
     expect(by.Alma).toEqual({ notBefore: new Date((await s.store.current(a.person.id))!.notBefore).toISOString(), notAfter: new Date((await s.store.current(a.person.id))!.notAfter).toISOString(), revoked: false });
@@ -177,12 +178,10 @@ describe('the People list (#587)', () => {
     expect(JSON.stringify(out)).not.toContain('PRIVATE KEY');
   });
 
-  it('says TLS is off and gives every person no certificate', async () => {
-    const s = await setup({ tlsOn: false });
+  it('says nothing of TLS being on or off: TLS is always on, so the answer has no such field (#683)', async () => {
+    const s = await setup();
     await create(s, 'Dana');
-    const out = await list(s);
-    expect(out.tls).toBe(false);
-    expect(out.rows.every((r) => r.certificate === null)).toBe(true);
+    expect(await list(s)).not.toHaveProperty('tls');
   });
 });
 

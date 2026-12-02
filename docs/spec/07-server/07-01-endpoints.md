@@ -541,12 +541,12 @@ is read at its next step on both harnesses (#1264): OpenCode takes it with `stee
 
 ## Certificate routes (#577)
 
-Names and shapes are confirmed in the design (DECISIONS 42). They exist only while TLS is on, and the Admin routes
+Names and shapes are confirmed in the design (DECISIONS 42). TLS is always on (DECISIONS 87), and the Admin routes
 need the unlocked Admin session like the rest of the Admin API.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/tls/status` | The header pill's data (the `{ enabled: false }` answer, for no TLS, is not reached now that TLS is always on): the first of the CA and the serving certificate to end (`subject`, `expiresAt`, `daysLeft`, `stage`), `renewalFailed` and `showCountdown`. No fingerprint, name or path, so it is open like the console's other reads. Reused for 30 seconds, never past the moment a certificate ends. |
+| `GET /api/tls/status` | The header pill's data: the first of the CA and the serving certificate to end (`subject`, `expiresAt`, `daysLeft`, `stage`), `renewalFailed` and `showCountdown`. No fingerprint, name or path, so it is open like the console's other reads. Reused for 30 seconds, never past the moment a certificate ends. |
 | `POST /api/reporter/renew` | The reporter renews its certificate ([6](../06-reporter-protocol/06-08-version-compatibility.md#authenticating-by-certificate-577)). Authenticated by the client certificate. Body: the new public key. Reply: the new certificate, and for a planned CA rotation the added CA and its cross certificate. `429` with `Retry-After` when the person's certificate was renewed less than an hour ago. |
 | `GET /api/admin/certificates` | The CA, the serving certificate, their dates and fingerprint, the names, the settings, the last renewal failure and the previous certificates. |
 | `PUT /api/admin/certificates` | Change the `tls.*` settings ([7.7](07-07-hardening.md)). A value outside its range is a `400` that names the range. |
@@ -554,14 +554,14 @@ need the unlocked Admin session like the rest of the Admin API.
 | `POST /api/admin/certificates/rotate-ca` | Rotate the CA. Body `{ endOverlap }`: false is a planned rotation with an overlap, true is the hard cutover. |
 | `POST /api/admin/certificates/retire-ca` | Retire the old CA after a planned rotation. Answers `409` when there is none. The reply names how many reporters were still on it (`refused`) and how many connections it closed. |
 | `GET /api/admin/certificates/ca.pem` | The CA certificate, for a person who wants to check it. No key. The page no longer links it (#665). |
-| `GET /api/admin/people` | Also answers `tls` (whether TLS is on) and, on each row, `certificate`: `{ notBefore, notAfter, revoked }` for the person's live certificate, or the newest revoked one, and null when TLS is off or they never had one. Never a key. |
+| `GET /api/admin/people` | Also answers, on each row, `certificate`: `{ notBefore, notAfter, revoked }` for the person's live certificate, or the newest revoked one, and null when they never had one. Never a key. |
 | `POST /api/admin/people` | Also returns the reporter config file, once, with the token. It cannot be fetched again. |
 | `POST /api/admin/people/:id/certificate/reissue` | A new config file, once. The earlier certificate is revoked. A revoked person is restored (their token is unchanged), since a certificate for a revoked person is refused. |
 | `POST /api/admin/people/:id/certificate/revoke` | Revoke the person's certificate. Their token and console sign-in are unchanged. |
 | `GET /api/admin/people/:id/certificate.pem` | The person's public certificate and the CA. Never a key. |
 | `POST /api/admin/people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last active Administrator. |
 
-`POST people/:id/revoke`, in the list below, is still the token's revoke, and with TLS on it also revokes the person's certificate ([7.7](07-07-hardening.md), *Revocation*).
+`POST people/:id/revoke`, in the list below, is still the token's revoke, and it also revokes the person's certificate ([7.7](07-07-hardening.md), *Revocation*).
 
 ## Mod route for session recording (#353)
 

@@ -26,7 +26,7 @@ async function unlock() {
   fireEvent.click(screen.getByRole("button", { name: "Unlock Admin" }));
   await screen.findByRole("navigation", { name: "Admin sections" });
 }
-async function open(certs: CertsView | null = fakeCerts()) {
+async function open(certs: CertsView = fakeCerts()) {
   const srv = fakeServer();
   srv.certs = certs;
   render(<AdminView />);
@@ -47,18 +47,10 @@ describe("Admin > Server > Certificates (#586)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Certificates" })).toBeInTheDocument();
   });
 
-  it("says so quietly when TLS is off", async () => {
-    await open(null);
-    expect(await screen.findByText("TLS is off. Start Podium with built-in TLS to manage certificates here.")).toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "Certificate status" })).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   it("says why when the certificates cannot be read", async () => {
     const srv = await open();
     await screen.findByRole("table", { name: "Certificate status" });
     cleanup();
-    srv.certs = null;
     srv.unlocked = true;
     const orig = globalThis.fetch;
     vi.stubGlobal("fetch", (u: RequestInfo | URL, i?: RequestInit) => (String(u).endsWith("/certificates") ? Promise.resolve(new Response(JSON.stringify({ error: "boom" }), { status: 500 })) : orig(u, i)));

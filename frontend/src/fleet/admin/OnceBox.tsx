@@ -34,10 +34,9 @@ function save(f: ConfigFile) {
 
 export function OnceBox({ c, onDone }: { c: Created; onDone: () => void }) {
   const [msg, setMsg] = useState("");
-  const text = c.token === undefined ? "" : `userName: ${c.name}\ntoken: ${c.token}\nserverUrl: ${window.location.origin}`;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(c.token ?? "");
       setMsg("Copied.");
     } catch {
       setMsg("Could not copy. Select the text and copy it.");
@@ -54,7 +53,7 @@ export function OnceBox({ c, onDone }: { c: Created; onDone: () => void }) {
       )}
       {c.token !== undefined && (
         <pre className="code" id="admin-once-code">
-          {text}
+          {c.token}
         </pre>
       )}
       {c.config && (
@@ -78,7 +77,7 @@ export function OnceBox({ c, onDone }: { c: Created; onDone: () => void }) {
       <div className="row2">
         {c.token !== undefined && (
           <button type="button" className="btn" onClick={copy}>
-            Copy token settings
+            Copy token
           </button>
         )}
         {c.config && (
