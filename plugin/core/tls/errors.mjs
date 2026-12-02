@@ -22,3 +22,18 @@ export function retryDelayMs(header, usual = RENEW_RETRY_MS) {
   const secs = Number(Array.isArray(header) ? header[0] : header);
   return Number.isFinite(secs) && secs > 0 ? Math.min(Math.max(secs * 1000, usual), DAY_MS) : usual;
 }
+
+/** The oldest Node the helper runs on: its Windows mailbox needs `stream.duplexPair` (#834). The one place this number is written in code (#685). */
+export const HELPER_NODE_MIN = "20.17";
+
+/**
+ * Reads what `node --version` printed (`v22.2.0`) and says whether it is at least HELPER_NODE_MIN. `version` is null when the output is not a version,
+ * which means the file is not a working node (a `PODIUM_NODE` that names `/usr/bin/false` prints nothing).
+ */
+export function checkNodeVersion(output) {
+  const m = /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})/.exec(typeof output === "string" ? output.trim() : "");
+  if (!m) return { version: null, ok: false };
+  const [minMajor, minMinor] = HELPER_NODE_MIN.split(".").map(Number);
+  const major = Number(m[1]);
+  return { version: `${m[1]}.${m[2]}.${m[3]}`, ok: major > minMajor || (major === minMajor && Number(m[2]) >= minMinor) };
+}

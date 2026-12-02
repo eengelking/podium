@@ -18,6 +18,8 @@ interface Fake {
   written: { path: string; text: string }[]
   /** The sleeps that are waiting, resolved by the test. */
   sleeps: { ms: number; wake: () => void }[]
+  /** The `--version` runs the link made. */
+  versionRuns: { argv: readonly string[]; timeoutMs?: number }[]
 }
 
 /** A stand-in for `$`: files by path, the PATH's `node`, what the helper prints, and what the helper answers. */
@@ -25,6 +27,8 @@ function fake(o: {
   files?: Record<string, string>
   env?: Record<string, string>
   pathNode?: string | null
+  /** What `<node> --version` prints (default a new one), or 'throws' when it cannot be run (#685). */
+  nodeVersion?: string | 'throws'
   helperOut?: string[]
   helperExits?: boolean
   answers?: Array<{ status: number; headers?: Record<string, string> }>
@@ -47,6 +51,7 @@ function fake(o: {
   }
   const written: Fake['written'] = []
   const sleeps: Fake['sleeps'] = []
+  const versionRuns: Fake['versionRuns'] = []
   const answers = [...(o.answers ?? [])]
   const $: LinkEngine = {
     env: { get: async (n) => o.env?.[n] },
@@ -71,7 +76,12 @@ function fake(o: {
       },
     },
     process: {
-      run: async () => {
+      run: async (argv, init) => {
+        if (argv[1] === '--version') {
+          versionRuns.push({ argv, timeoutMs: init?.timeoutMs })
+          if (o.nodeVersion === 'throws') throw new Error('EACCES')
+          return { exitCode: 0, stdout: o.nodeVersion ?? 'v22.2.0\n' }
+        }
         if (o.pathNode) return { exitCode: 0, stdout: `${o.pathNode}\n` }
         throw new Error('ENOENT')
       },
@@ -106,7 +116,7 @@ function fake(o: {
     clock: { sleep: (ms) => new Promise<void>((wakeUp) => sleeps.push({ ms, wake: wakeUp })) },
     plugin: { root: '/plugin' },
   }
-  return { $, fetched, spawned, finishHelper: () => end(), emit, written, sleeps }
+  return { $, fetched, spawned, finishHelper: () => end(), emit, written, sleeps, versionRuns }
 }
 
 const found = (user = 'Dana Lee', expires = '2026-04-01T00:00:00.000Z'): FoundConfig => ({
@@ -407,6 +417,47 @@ describe('starting the helper (#584)', () => {
     await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow(/node/)
     expect(f.spawned).toEqual([])
     expect(f.fetched).toEqual([])
+  })
+
+  test('a node older than the helper needs is not started, and says which one and what to do (#685)', async () => {
+    const f = fake({ pathNode: '/p/node', nodeVersion: 'v18.19.0\n' })
+    const link = await startLink(f.$, found(), env, opts)
+    expect(link.problem()?.code).toBe('NODE_TOO_OLD')
+    expect(link.problem()?.status).toBe('old node')
+    expect(link.problem()?.text).toBe('node 18.19.0 is older than the 20.17 the helper needs. Install a newer Node.js or set PODIUM_NODE to one.')
+    await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow(/older than the 20\.17/)
+    expect(f.versionRuns).toEqual([{ argv: ['/p/node', '--version'], timeoutMs: 3000 }])
+    expect(f.spawned).toEqual([])
+    expect(f.fetched).toEqual([])
+  })
+
+  test('20.17 itself and anything newer starts the helper', async () => {
+    for (const nodeVersion of ['v20.17.0\n', 'v24.1.0\n']) {
+      const f = fake({ pathNode: '/p/node', nodeVersion })
+      const link = await startLink(f.$, found(), env, opts)
+      await link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })
+      expect(link.problem()).toBeNull()
+      expect(f.spawned).toHaveLength(1)
+    }
+  })
+
+  test('a PODIUM_NODE that is not a working node says so, and the helper is not started (#685)', async () => {
+    for (const nodeVersion of ['', 'throws'] as const) {
+      const f = fake({ files: { '/usr/bin/false': '' }, nodeVersion })
+      const link = await startLink(f.$, found(), { ...env, node: '/usr/bin/false' }, opts)
+      expect(link.problem()?.code).toBe('NODE_UNUSABLE')
+      expect(link.problem()?.status).toBe('no node')
+      expect(link.problem()?.text).toBe('PODIUM_NODE is set to /usr/bin/false, and that file is not a working node: `--version` printed no version. Fix that path, or unset it so the PATH and the usual places are searched.')
+      expect(f.spawned).toEqual([])
+    }
+  })
+
+  test('a node found by the PATH that prints no version says so without naming PODIUM_NODE', async () => {
+    const f = fake({ pathNode: '/p/node', nodeVersion: '' })
+    const link = await startLink(f.$, found(), env, opts)
+    expect(link.problem()?.code).toBe('NODE_UNUSABLE')
+    expect(link.problem()?.text).toBe('/p/node is not a working node: `--version` printed no version. Install Node.js, or set PODIUM_NODE to a working one.')
+    expect(f.spawned).toEqual([])
   })
 
   test('a file for another name is refused before anything starts', async () => {

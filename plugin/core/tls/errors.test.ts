@@ -1,6 +1,6 @@
 // errors.mjs: what the helper calls a failure, and how long it waits after a 429 (#584, #585, #948).
 import { describe, expect, test } from "claude-code/testing";
-import { DAY_MS, RENEW_RETRY_MS, classifyError, retryDelayMs } from "./errors.mjs";
+import { DAY_MS, HELPER_NODE_MIN, RENEW_RETRY_MS, checkNodeVersion, classifyError, retryDelayMs } from "./errors.mjs";
 
 describe("errors.mjs: classifyError", () => {
   test("names the failures a person can act on", () => {
@@ -39,5 +39,23 @@ describe("errors.mjs: retryDelayMs", () => {
     expect(DAY_MS).toBe(86_400_000);
     expect(retryDelayMs(undefined)).toBe(60_000);
     expect(retryDelayMs("120")).toBe(120_000);
+  });
+});
+
+describe("errors.mjs: checkNodeVersion (#685)", () => {
+  test("the least Node the helper runs on is 20.17", () => {
+    expect(HELPER_NODE_MIN).toBe("20.17");
+  });
+
+  test("reads the version `node --version` prints and says whether it is new enough", () => {
+    expect(checkNodeVersion("v20.17.0\n")).toEqual({ version: "20.17.0", ok: true });
+    expect(checkNodeVersion("v22.2.0")).toEqual({ version: "22.2.0", ok: true });
+    expect(checkNodeVersion("v21.0.0")).toEqual({ version: "21.0.0", ok: true });
+    expect(checkNodeVersion("v20.16.9")).toEqual({ version: "20.16.9", ok: false });
+    expect(checkNodeVersion("v18.19.0")).toEqual({ version: "18.19.0", ok: false });
+  });
+
+  test("output that is not a version is not a working node", () => {
+    for (const out of ["", "\n", "hello", "v20", "node 20.17.0", undefined, null]) expect(checkNodeVersion(out)).toEqual({ version: null, ok: false });
   });
 });

@@ -55,6 +55,8 @@ interface World {
   gitAt: Record<string, Record<string, string> | null>
   /** The commit the mod's own folder is a dev checkout at (#400); null is an installed copy, which has no repository. */
   devBuild: { value: string | null }
+  /** What `<node> --version` prints (#685). */
+  nodeVersion: { value: string }
   /** What `hostname` and macOS's `scutil --get LocalHostName` print; `local` null is a machine with no `scutil` (it exits 1). */
   hosts: { hostname: string; local: string | null }
   /** What `claude agents --json` lists (#595); null is a machine where the command fails. */
@@ -118,6 +120,7 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   const place: World['place'] = { cwd: CWD, root: CWD, repo: { root: '/Users/dev/app', remote: 'git@github.com:acme/app.git', internal: false, name: null } }
   const gitAt: World['gitAt'] = {}
   const devBuild: World['devBuild'] = { value: null }
+  const nodeVersion: World['nodeVersion'] = { value: 'v22.2.0\n' }
   const hosts: World['hosts'] = { hostname: 'Devs-MBP.local\n', local: null }
   hostTokens = 120_000
   hostCost = 1.25
@@ -164,6 +167,8 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
     if (e.argv[0] === 'claude' && e.argv[1] === 'agents') {
       return { value: { exitCode: agents.value === null ? 1 : 0, stdout: agents.value === null ? '' : JSON.stringify(agents.value), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    // the version check on the node the link found (#685): a new one, so the helper starts
+    if (e.argv[1] === '--version') return { value: { exitCode: 0, stdout: nodeVersion.value, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv[1] === '-C') {
       // the mod's own folder: a dev checkout names a commit, an installed copy is no repository (#400)
       const sub = e.argv.slice(3).join(' ')
@@ -232,7 +237,7 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   on('classic.Notification', () => ({}))
   on('classic.SessionStart', () => ({}))
   on('classic.UserPromptSubmit', () => ({}))
-  return { posts, headers, clock, lastToolUseId: () => toolUseId, sessionId, fetchMode, surfaces, ran, watch, watchOutput, watchBackground, mtimes, reads, bash, chunks, files: kept, place, gitAt, devBuild, hosts, agents, statuses, serverBuild, fetched, toasts }
+  return { posts, headers, clock, lastToolUseId: () => toolUseId, sessionId, fetchMode, surfaces, ran, watch, watchOutput, watchBackground, mtimes, reads, bash, chunks, files: kept, place, gitAt, devBuild, nodeVersion, hosts, agents, statuses, serverBuild, fetched, toasts }
 }
 
 type StepArgs = Parameters<Engine['turn']['step']>[0]
@@ -1836,6 +1841,18 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(w.statuses.at(-1)).toContain('no node')
     const info = await $.command.run(podium(''))
     expect(info.text).toContain('TLS: Podium needs node')
+  })
+
+  test('a node older than the helper needs is not started, and the status line and /podium say so (#685)', async ($, on) => {
+    const { w, spawned } = helperWorld(on, { files: { [CONFIG_PATH]: configText('Dana') }, node: '/usr/local/bin/node' })
+    w.nodeVersion.value = 'v18.19.0\n'
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(spawned).toEqual([])
+    expect(w.fetched).toEqual([])
+    expect(w.statuses.at(-1)).toContain('old node')
+    const info = await $.command.run(podium(''))
+    expect(info.text).toContain('node 18.19.0 is older than the 20.17 the helper needs. Install a newer Node.js or set PODIUM_NODE to one.')
   })
 
   test('a config file for another name than the session’s is refused, and the status line says so', { options: { userName: 'Ed', token: 't' } }, async ($, on) => {

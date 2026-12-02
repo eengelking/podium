@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOP_HEADERS, createTlsClient } from './client.mjs';
 import { StartError } from './config.mjs';
-import { classifyError } from './errors.mjs';
+import { HELPER_NODE_MIN, classifyError } from './errors.mjs';
 import { reporterTarget } from './routes.mjs';
 
 const PARENT_POLL_MS = 1000;
@@ -99,7 +99,7 @@ const refusal = (code, status, message) => ({ status, headers: { 'content-type':
  * Files left by an earlier helper are removed unanswered.
  */
 function serveMailbox(server, dir) {
-  if (typeof duplexPair !== 'function') return fail('MAILBOX_UNSUPPORTED', 'the mailbox needs Node 20.17 or later');
+  if (typeof duplexPair !== 'function') return fail('MAILBOX_UNSUPPORTED', `the mailbox needs Node ${HELPER_NODE_MIN} or later`);
   try {
     fs.mkdirSync(dir, { recursive: true });
     for (const name of fs.readdirSync(dir)) if (name.startsWith('req-')) fs.rmSync(path.join(dir, name), { force: true });
