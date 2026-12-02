@@ -53,8 +53,11 @@ describe('warnIfTlsNotPersistent', () => {
     expect(events[0]).toMatchObject({ level: 'warn', event: 'tls.storage_not_persistent', dir: '/data/tls' });
   });
 
+  it('warns with PODIUM_TLS unset too, because TLS is on by default (#684)', () => {
+    expect(run({}, line('/', '/'))).toHaveLength(1);
+  });
+
   it('says nothing with TLS off, with a persistent folder, or when mountinfo cannot be read', () => {
-    expect(run({}, line('/', '/'))).toEqual([]);
     expect(run({ PODIUM_TLS: 'off' }, line('/', '/'))).toEqual([]);
     expect(run({ PODIUM_TLS: 'on' }, line('/h/tls', '/data/tls'))).toEqual([]);
     expect(run({ PODIUM_TLS: 'on' }, null)).toEqual([]);

@@ -2,7 +2,7 @@
 // machine id the reporter sends, or on its source address when it sends none. A method that reads and then writes is one transaction,
 // which is what the SQLite lock gave it. All statements are parameterized.
 import { checkReporter } from '../../fleet/compat.js';
-import { checkTime, keyOf, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTER_STATES, ADMIN_SECRET, sameAccount, IGNORE_KINDS, type ReporterSeen, type ReporterState, type ReporterSort, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
+import { checkTime, keyOf, REFUSED_TOKEN_RETAIN_MS, type CredentialKind, type RefusedTokenReporter, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTER_STATES, ADMIN_SECRET, sameAccount, IGNORE_KINDS, type ReporterSeen, type ReporterState, type ReporterSort, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
 import type { ReporterStoreApi } from '../types.js';
 import { asciiLower, LIKE_ESCAPE, type MariaDbConn } from './conn.js';
 import { mariaPeerLookup, STATE_SQL } from './peerLookup.js';
@@ -28,6 +28,7 @@ interface DbReporter {
   owner: string | null;
   owner_id: number | null;
   credential: string | null;
+  credential_kind: CredentialKind | null;
   reporter_version: string;
   reporter_build: string | null;
   reporter_nightly: string | null;
@@ -153,10 +154,10 @@ export class MariaReporterStore implements ReporterStoreApi {
       await this.takeover(key, s);
       const peers = s.peers === undefined || s.peers === null ? null : Number(s.peers);
       await this.db.run(
-        `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, reporter_version, engine_version, first_seen_at, last_seen_at, reporter_build, reporter_nightly, os, peers)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, credential_kind, reporter_version, engine_version, first_seen_at, last_seen_at, reporter_build, reporter_nightly, os, peers)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE kind = VALUES(kind), reporter_name = VALUES(reporter_name), machine_name = VALUES(machine_name), source_address = VALUES(source_address),
-           owner = VALUES(owner), owner_id = VALUES(owner_id), credential = VALUES(credential), reporter_version = VALUES(reporter_version),
+           owner = VALUES(owner), owner_id = VALUES(owner_id), credential = VALUES(credential), credential_kind = VALUES(credential_kind), reporter_version = VALUES(reporter_version),
            engine_version = VALUES(engine_version), last_seen_at = VALUES(last_seen_at),
            reporter_build = VALUES(reporter_build), reporter_nightly = VALUES(reporter_nightly),
            os = COALESCE(VALUES(os), reporters.os), peers = COALESCE(VALUES(peers), reporters.peers)`,
@@ -170,6 +171,7 @@ export class MariaReporterStore implements ReporterStoreApi {
           s.owner,
           s.ownerId ?? null,
           s.credential,
+          s.credentialKind ?? null,
           s.version.slice(0, 64),
           s.engineVersion?.slice(0, 64) ?? null,
           now,
@@ -185,6 +187,10 @@ export class MariaReporterStore implements ReporterStoreApi {
          ON DUPLICATE KEY UPDATE peers = COALESCE(VALUES(peers), reporter_sessions.peers)`,
         [key, s.sessionId, peers],
       );
+      // A person's reporter that now connects with a certificate is no longer a refused token reporter (#684): its record goes, by source address or machine name.
+      if (s.credentialKind === 'certificate' && s.ownerId !== undefined && s.ownerId !== null) {
+        await this.db.run('DELETE FROM reporter_refusals WHERE person_id = ? AND (source_address = ? OR (machine_name IS NOT NULL AND machine_name = ?))', [s.ownerId, s.source?.slice(0, SOURCE_MAX) ?? null, s.machineName?.slice(0, 64) ?? null]);
+      }
       // The reporter takes part while any live session does (#838): a session that reports false (a `claude -p` run) leaves it On.
       if (peers === 0) {
         await this.db.run(
@@ -234,6 +240,30 @@ export class MariaReporterStore implements ReporterStoreApi {
     if (this.rejections.length > MAX_REJECTED) this.rejections.splice(0, this.rejections.length - MAX_REJECTED);
   }
 
+  /** Remembers a token reporter refused over HTTP, by person and source address (#684). One transaction: the cleanup of old rows, the machine name lookup and the upsert. */
+  noteRefusedToken(r: { personId: number; source: string; reason: string }, now: number): Promise<void> {
+    checkTime(now, 'A refusal time');
+    const source = r.source.slice(0, SOURCE_MAX);
+    return this.db.tx(async () => {
+      await this.db.run('DELETE FROM reporter_refusals WHERE last_at < ?', [now - REFUSED_TOKEN_RETAIN_MS]);
+      const machine = await this.db.get<{ machine_name: string }>('SELECT machine_name FROM reporters WHERE owner_id = ? AND source_address = ? AND machine_name IS NOT NULL ORDER BY last_seen_at DESC, key LIMIT 1', [r.personId, source]);
+      await this.db.run(
+        `INSERT INTO reporter_refusals (person_id, source_address, machine_name, reason, first_at, last_at, refusals) VALUES (?, ?, ?, ?, ?, ?, 1)
+         ON DUPLICATE KEY UPDATE machine_name = COALESCE(VALUES(machine_name), reporter_refusals.machine_name), reason = VALUES(reason), last_at = VALUES(last_at), refusals = reporter_refusals.refusals + 1`,
+        [r.personId, source, machine?.machine_name ?? null, r.reason.slice(0, 200), now, now],
+      );
+    });
+  }
+
+  /** The person's refused token reporters, newest refusal first (#684). */
+  async refusedTokenReporters(personId: number, now: number): Promise<RefusedTokenReporter[]> {
+    const rows = await this.db.all<{ source: string; machine_name: string | null; reason: string; first_at: number; last_at: number; refusals: number }>(
+      'SELECT source_address AS source, machine_name, reason, first_at, last_at, refusals FROM reporter_refusals WHERE person_id = ? AND last_at > ? ORDER BY last_at DESC, source_address',
+      [personId, now - REFUSED_TOKEN_RETAIN_MS],
+    );
+    return rows.map((x) => ({ source: x.source, machineName: x.machine_name, reason: x.reason, firstAt: Number(x.first_at), lastAt: Number(x.last_at), count: Number(x.refusals) }));
+  }
+
   private toRow(r: DbReporter): ReporterRow {
     return {
       key: r.key,
@@ -244,6 +274,7 @@ export class MariaReporterStore implements ReporterStoreApi {
       whoId: r.owner_id ?? null,
       credential: r.credential,
       adminSecret: r.credential === ADMIN_SECRET,
+      credentialKind: r.credential_kind,
       version: r.reporter_version,
       build: r.reporter_build,
       nightly: r.reporter_nightly,

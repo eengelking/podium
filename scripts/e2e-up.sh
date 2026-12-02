@@ -182,7 +182,8 @@ LIMITS=()
 [[ -n "${E2E_MEMORY:-}" ]] && LIMITS+=(--memory "$E2E_MEMORY")
 
 ( umask 077
-  printf 'PORT=%s\nHOST=0.0.0.0\nPODIUM_TOKEN=%s\nPODIUM_ALLOWED_HOSTS=%s\nPODIUM_LOG=info\nPODIUM_FAILURE_LIMIT=100000\n' "$PORT" "$SECRET" "$SRV" >"$WORK/server.env"
+  # TLS is on by default (#684), and a fresh server then refuses reporter calls over HTTP from another address, which is how the seeding reaches it: the suite runs with it off.
+  printf 'PORT=%s\nHOST=0.0.0.0\nPODIUM_TOKEN=%s\nPODIUM_ALLOWED_HOSTS=%s\nPODIUM_LOG=info\nPODIUM_FAILURE_LIMIT=100000\nPODIUM_TLS=off\n' "$PORT" "$SECRET" "$SRV" >"$WORK/server.env"
   # A seeded session stays on the wall for the whole run: long stale, linger and drop times, so no spec depends on a clock.
   printf 'STALE_AFTER_MS=7200000\nHOOK_STALE_AFTER_MS=7200000\nDROP_AFTER_MS=14400000\nLINGER_MS=7200000\nDETACHED_HIDE_AFTER_MS=7200000\n' >>"$WORK/server.env"
   if [[ "$DB_KIND" != sqlite ]]; then

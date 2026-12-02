@@ -66,6 +66,8 @@ export interface ReporterHttpGateOptions {
   logger: Logger;
   /** Told of every refusal, for the Reporters page's rejected list. */
   rejected?: (source: string | null, reason: string) => void;
+  /** Told of the `X-Podium-Token` a refused request carried, with its source and the reason, so the person it belongs to can be told (#684). The gate runs before sign-in, so it cannot say whose it is; the caller checks the token. Never logged here. */
+  refusedToken?: (token: string, source: string | null, reason: string) => void;
 }
 
 const HTTP_REFUSED = 'reporters must use a reporter config over HTTPS; the Admin has turned off reporters over HTTP';
@@ -78,6 +80,8 @@ export function reporterHttpGate(o: ReporterHttpGateOptions): RequestHandler {
     if (!refusableOverHttp(req)) return next();
     o.logger.warn('tls.http_refused', `podium: refused ${req.method} ${req.path} from ${ip || 'unknown'} over HTTP: ${HTTP_REFUSED}`, { route: req.path, method: req.method, status: 403, source: ip || null });
     o.rejected?.(ip || null, HTTP_REFUSED);
+    const token = req.get('x-podium-token');
+    if (token) o.refusedToken?.(token, ip || null, HTTP_REFUSED);
     res.status(403).json({ ok: false, error: HTTP_REFUSED, path: '$' });
   };
 }

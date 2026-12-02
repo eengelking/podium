@@ -43,7 +43,7 @@ async function setup(opts: { tlsOn?: boolean; openssl?: string; publicPort?: str
   let listener: TlsListener | null = null;
   let openssl = opts.openssl;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, logger, certs: { store, trustedIssuers: () => (listener ? [listener.material.ca.fingerprintSha256] : []) } }));
+  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, logger, certs: { store, trustedIssuers: () => (listener ? [listener.material.ca.fingerprintSha256] : []) } }));
   app.use(
     '/api/admin',
     createAdminRouter({
@@ -82,7 +82,7 @@ async function setup(opts: { tlsOn?: boolean; openssl?: string; publicPort?: str
       req.on('error', reject);
       req.end(data);
     });
-  return { root, db, fleet, people, store, admin, port, listener, reportWith, app, setOpenssl: (b: string | undefined) => (openssl = b) };
+  return { root, db, storage, fleet, people, store, admin, port, listener, reportWith, app, setOpenssl: (b: string | undefined) => (openssl = b) };
 }
 
 /** The certificate and key blocks of a config file, found by type and role and not by position (SPEC 5.9). */
@@ -327,5 +327,23 @@ describe('reissue', () => {
     expect(res.body.error).toMatch(/earlier one is still valid/);
     expect((await s.store.listFor(body.person.id))).toHaveLength(1);
     expect((await s.reportWith(parts, 'Dana')).status).toBe(200);
+  });
+});
+
+describe('how a reporter proved who it is (#684)', () => {
+  it('records a certificate for a report over mutual TLS and a token for the same person over HTTP, the latest deciding, and never the token', async () => {
+    const s = await setup();
+    const body = await create(s, 'Dana');
+    const kinds = async () => (await s.storage.reporters.list({}, Date.now())).rows.map((r) => ({ who: r.who, kind: r.credentialKind, credential: r.credential }));
+    const httpReport = () => {
+      const r = fixtureReport() as unknown as Record<string, unknown> & { session: { id: string } };
+      r.userName = 'Dana';
+      return request(s.app).post('/api/fleet/report').set('X-Podium-Token', body.token).send(r);
+    };
+    expect((await httpReport()).status).toBe(200);
+    expect(await kinds()).toEqual([{ who: 'Dana', kind: 'token', credential: expect.stringMatching(/^pdm_/) }]);
+    expect((await s.reportWith(partsOf(body.config!.content), 'Dana')).status).toBe(200);
+    expect((await kinds()).map((k) => k.kind)).toEqual(['certificate']);
+    expect(JSON.stringify(await kinds())).not.toContain(body.token);
   });
 });

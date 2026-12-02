@@ -849,6 +849,20 @@ ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
 `),
   },
+  {
+    version: 40,
+    // A reporter row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the server refused over HTTP is remembered by the person it belongs to (#684, DECISIONS 86). See SQLite migration 65. A step that stopped half way runs again: the column, the table and the index are made only if missing.
+    statements: steps(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS credential_kind TXT;
+CREATE TABLE IF NOT EXISTS reporter_refusals (
+  person_id INT NOT NULL, source_address K(255) NOT NULL, machine_name TXT, reason TXT NOT NULL,
+  first_at INT NOT NULL, last_at INT NOT NULL, refusals INT NOT NULL,
+  PRIMARY KEY (person_id, source_address),
+  CONSTRAINT fk_reporter_refusals_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS reporter_refusals_last ON reporter_refusals(last_at);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

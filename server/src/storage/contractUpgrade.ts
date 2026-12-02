@@ -227,6 +227,8 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const { rows } = await s.reporters.list({ sort: 'last', dir: 1 }, T0 + 40);
       // A reporter stored before the build and the nightly day were kept has neither (#1394): a later report sets them.
       expect(rows.map((r) => [r.build, r.nightly])).toEqual([[null, null], [null, null], [null, null]]);
+      // Nor did it keep how a reporter proved who it is (#684): null until it reports again, and a certificate report then sets it.
+      expect(rows.map((r) => r.credentialKind)).toEqual([null, null, null]);
       expect(rows.map((r) => [r.key, r.reporterName, r.version, r.firstSeenAt, r.lastSeenAt, r.who])).toEqual([
         ['ma', 'podium-reporter-claudecode', '1.2.0', T0, T0 + 10, 'ed'],
         ['ma#eve', 'podium-reporter-claudecode', '1.3.0', T0 + 1, T0 + 20, 'eve'],
@@ -236,6 +238,8 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const same = await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', engineVersion: null, sessionId: 'x1' }, T0 + 50);
       expect(same).toBe('ma');
       expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ build: null, nightly: null });
+      await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', credentialKind: 'certificate', version: '1.4.0', engineVersion: null, sessionId: 'x5' }, T0 + 51);
+      expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ credentialKind: 'certificate' });
       await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', build: 'a1b2c3d4', nightly: '20261201', engineVersion: null, sessionId: 'x4' }, T0 + 51);
       expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ version: '1.4.0', build: 'a1b2c3d4', nightly: '20261201' });
       // The Claude Code reporter's new wire name lands on the same row as the legacy one, with the same key (#967).

@@ -11,7 +11,7 @@
 // - An orchestrator is a session's main loop. Only an orchestrator sends or receives; a session is one.
 
 import type { PeerLevel, PeerAnswer, PeerRequest, PeerRequestKind, PeerResult, PeerDelivery, ReporterCompat } from './protocol.js';
-import type { PeerLimits, ReporterState } from '../storage/rows.js';
+import type { CredentialKind, PeerLimits, ReporterState } from '../storage/rows.js';
 
 
 /** `<a>|<b>` with the two keys sorted, so a link has one name whichever way a message goes. */
@@ -59,6 +59,8 @@ export interface ReporterRef {
   ownerId: number | null;
   /** True when it reports with the admin secret: such a reporter belongs to no one and never takes part. */
   adminSecret: boolean;
+  /** How the reporter last proved who it is, a certificate or a token (#684); null until it reports again after the server learned to record it. */
+  credentialKind?: CredentialKind | null;
   os: string | null;
   /** The `peers` option as last reported; null from a reporter too old to send it. */
   peers: boolean | null;

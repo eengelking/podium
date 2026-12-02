@@ -13,7 +13,7 @@ import type { ReportQueries } from './reportQueries.js';
 import type {
   AdminPeersView, ActivityHistoryOpts, AgentRow, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
   PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
-  ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
+  ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RefusedTokenReporter, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 
@@ -213,6 +213,14 @@ export interface ReporterStoreApi {
   hasAny(): Promise<boolean>;
   /** Keeps a short, memory-only list of refused reports by source address, for the detail view. The reason is one of the server's own fixed phrases. */
   rejected(source: string | null, reason: string, now: number): Promise<void>;
+  /**
+   * Remembers that a reporter of this person (known from a verified token's key id, never the token) was refused over HTTP (#684): one row per person and source,
+   * with the first and last time and a count. The machine name is the one a reporter of that person last reported from the same source, or null.
+   * Rows past `REFUSED_TOKEN_RETAIN_MS` since their last refusal go in the same write.
+   */
+  noteRefusedToken(r: { personId: number; source: string; reason: string }, now: number): Promise<void>;
+  /** The person's refused token reporters, newest refusal first, left out once past `REFUSED_TOKEN_RETAIN_MS`. A report with a certificate from the same source or machine name clears the row (see `record`). */
+  refusedTokenReporters(personId: number, now: number): Promise<RefusedTokenReporter[]>;
   /**
    * How many reporters run each version, among the mod reporters heard from at or after `since` (a hooks-only sender has no version and is left out),
    * one row per reporter name as stored, version, build and nightly day, ordered by those four as text (#862, #1394). The caller sorts the versions as numbers.

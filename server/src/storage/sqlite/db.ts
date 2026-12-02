@@ -1140,6 +1140,20 @@ ALTER TABLE reporters ADD COLUMN reporter_build TEXT;
 ALTER TABLE reporters ADD COLUMN reporter_nightly TEXT;
 ALTER TABLE sessions ADD COLUMN reporter_nightly TEXT;`,
   },
+  {
+    version: 65,
+    // A reporter row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the server refused over HTTP is remembered by the person it belongs to (#684, DECISIONS 86).
+    // A row stored before holds no kind: it is null until the reporter reports again. `reporter_refusals` holds one row per person and source address, never a token, and goes with the person.
+    // The same step is PostgreSQL step 40 and MariaDB step 40.
+    sql: `
+ALTER TABLE reporters ADD COLUMN credential_kind TEXT;
+CREATE TABLE reporter_refusals (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, source_address TEXT NOT NULL, machine_name TEXT, reason TEXT NOT NULL,
+  first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, refusals INTEGER NOT NULL,
+  PRIMARY KEY (person_id, source_address)
+);
+CREATE INDEX reporter_refusals_last ON reporter_refusals(last_at);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 
