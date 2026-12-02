@@ -168,7 +168,7 @@ reporter, and the reporter's own check above still covers the mod.
 
 ## Authenticating by certificate (#577)
 
-Designed in DECISIONS 42; on by default since DECISIONS 86 (#684). This is the standard connection, and from 1.8 the only one. With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
+Designed in DECISIONS 42; on by default since DECISIONS 86 (#684) and always on since DECISIONS 87 (#683). This is the standard connection, and from 1.8 the only one. With TLS ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
 other route the mod calls can be made over mutual TLS, through the helper ([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)), on
 the reporter port (4318 by default). That port serves only those routes and the renewal route, and only to a client
 with a valid certificate. The console is on the HTTP port.

@@ -5,6 +5,11 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// A reporter has no token path (#683): the seed reports over mutual TLS with the config the server hands the new person. The stand-in
+// server here has no reporter port, so the client is replaced by one that answers every call with success; what this file checks is the
+// Admin flags the seed sets.
+vi.mock("./reporter-call.mjs", () => ({ reporterClient: () => ({ call: async () => ({ status: 200, body: { ok: true, peerDeliveries: [] } }) }) }));
+
 const SEED = path.join(__dirname, "podium-peers-seed.mjs");
 const servers: http.Server[] = [];
 let runs = 0;
@@ -23,7 +28,7 @@ async function seed(...options: string[]): Promise<{ features: Record<string, bo
       res.setHeader("content-type", "application/json");
       // The sign-in must set a cookie, and creating a person must answer with a token and the stored name.
       if (req.url?.endsWith("/sign-in")) res.setHeader("set-cookie", "podium_respond=abc; Path=/");
-      res.end(JSON.stringify({ ok: true, token: "tok", person: { name: "Ed" }, peerDeliveries: [] }));
+      res.end(JSON.stringify({ ok: true, token: "tok", person: { name: "Ed" }, config: { filename: "reporter-config-Ed-1.pem", content: "# server: https://127.0.0.1:4318\n" }, peerDeliveries: [] }));
     });
   });
   servers.push(server);

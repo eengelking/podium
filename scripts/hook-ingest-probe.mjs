@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const HELP = `Usage: node scripts/hook-ingest-probe.mjs --url <console url> --secret <admin secret> --out <empty folder>
 
-Runs the settings-hook call (POST /api/fleet/hook) against a throwaway Podium server started with PODIUM_TLS=on, seven ways:
+Runs the settings-hook call (POST /api/fleet/hook) against a throwaway Podium server (TLS is always on), seven ways:
 the reporter config file as generated, its blocks split by role, the same file with the person's certificate first, no
 certificate (with and without the admin secret), and over HTTP with and without the token. Writes the person's config and the split files to --out (mode 0600; it holds a private
 key, so use a temporary folder and delete it after).
@@ -47,7 +47,7 @@ async function admin(method, p, body) {
 const unlocked = await admin('POST', '/unlock', { name: 'Admin', token: SECRET });
 if (unlocked.status !== 200) throw new Error(`unlock: ${unlocked.status}`);
 const made = await admin('POST', '/people', { name: `Hook Probe ${Date.now().toString(36)}` });
-if (made.status !== 201 || !made.body.config) throw new Error(`the server did not hand out a reporter config (is PODIUM_TLS=on?): ${made.status}`);
+if (made.status !== 201 || !made.body.config) throw new Error(`the server did not hand out a reporter config (did the server start its TLS?): ${made.status}`);
 // Only a reporter config is written to disk: every line is a `# ` comment, a PEM marker or base64, or the script stops.
 const PEM_LINE = /^(# [ -~]*|-----(BEGIN|END) [A-Z ]+-----|[A-Za-z0-9+/=]*)$/;
 const pemOnly = (text) => {

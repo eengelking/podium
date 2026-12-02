@@ -85,7 +85,7 @@ The first `start` generates a random token and saves it as `PODIUM_TOKEN` in `~/
 
 When several people report to one Podium, open **Admin** (`#/admin`, or the button in the top bar's upper
 right once you are signed in to the console as an Administrator) and sign in with the name `Admin` and the
-admin secret. No person is made for you: Admin creates each person, with their console token (shown once) and, with TLS on, their reporter
+admin secret. No person is made for you: Admin creates each person, with their console token (shown once) and their reporter
 config. A token only works with the name it was made for, so a leaked token alone cannot claim someone else's name. A person signs in to
 the console with their name and token whenever authentication is on, and that stays; only `podium-reporter` moves from the token to the
 certificate.
@@ -148,16 +148,19 @@ DECISIONS 42 and 86. This section is the walk-through, in the order you do it. T
 **1. It is on.**
 
 ```sh
-podiumctl start                # TLS is on unless you opt out; run it directly with the same default
+podiumctl start                # TLS is always on; run it directly and it is on too
 podiumctl status               # the "tls:" line shows the reporter port; "reporters:" counts certificate and token
 ```
 
-To opt out, run `podiumctl start --tls=off` or `podiumctl config set PODIUM_TLS=off`, then `podiumctl restart` (on a server you run
-directly, set `PODIUM_TLS=off`). `podiumctl start --tls` turns it back on. If `openssl` is not installed (or the reporter port is taken),
-the server logs `tls.failed` with the reason, does not start the reporter port, and keeps working on HTTP. Install `openssl` and restart.
+There is no setting that turns TLS off (DECISIONS 87). The server needs `openssl` to make its CA, and the container image has it. If
+`openssl` is not installed, or the CA folder cannot be written, or the reporter port is taken, the server does not start: it logs an error
+with a stable code and the cause (`tls.openssl_missing` for a missing `openssl`, with how to install it; `tls.failed` with a `code` of
+`TLS_CERTIFICATE`, `TLS_PORT` or `TLS_LISTEN` for the rest) and exits with status 1, and the console does not come up on HTTP either.
+`podiumctl start` shows that line, and `podiumctl status` shows it as `problem:` while the server is stopped. Fix the cause and start
+again. A `PODIUM_TLS` left in an old `config.env` is not read: `podiumctl` says so once, and `podiumctl config unset PODIUM_TLS` removes it.
 
-The first start makes a CA and a serving certificate. HTTP stays on `4317` for the console, Admin and any reporter that uses
-a token (see step 4). The reporter port is `4318` (change it with `PODIUM_TLS_PORT`): HTTPS that accepts only a valid reporter
+The first start makes a CA and a serving certificate. HTTP stays on `4317` for the console and Admin; a reporter is refused there
+on a server with sign-in. The reporter port is `4318` (change it with `PODIUM_TLS_PORT`): HTTPS that accepts only a valid reporter
 certificate, and serves only what a reporter calls. If people reach the server by a name, set `PODIUM_ALLOWED_HOSTS=box.lan` before the first start, since
 the serving certificate carries `localhost`, `127.0.0.1` and those names, plus the bind address in standalone mode. In container mode the server binds `0.0.0.0` inside, so `--bind` adds nothing: list every name or address people type. Adding a name later needs **Renew now**
 on Admin > Server > Certificates. The CA lives in `~/.podium/tls` (container mode) or `data/tls` beside the database
@@ -170,7 +173,7 @@ your machine. To check which CA a config carries, open Admin > Server > Certific
 compare it with the one in the config.
 
 **3. Give each person a reporter config.** No person is made for you, and the default Admin (the admin secret) does not report. After
-`podiumctl start` or `status` on a server with TLS on and no people, `podiumctl` says: `No people yet. Create the first person with: podiumctl person add <name>.`
+`podiumctl start` or `status` on a server with no people, `podiumctl` says: `No people yet. Create the first person with: podiumctl person add <name>.`
 Do that, or use Admin > People:
 
 ```sh
@@ -237,9 +240,9 @@ reporter port, and the setting **Allow reporters to connect over HTTP** is gone.
 
 **The steps.**
 
-1. **TLS on.** It is the default. Run `podiumctl status` and look for the `tls:` line with the reporter port. If it says TLS is off, remove
-   the opt-out (`podiumctl config set PODIUM_TLS=on`, then `podiumctl restart`). If the server logged `tls.failed`, fix the cause (`openssl` missing,
-   the port taken) and restart. In a container the reporter port has to be published (`podiumctl` does it).
+1. **TLS is on.** It always is. Run `podiumctl status` and look for the `tls:` line with the reporter port. If the server is not running and
+   `status` shows a `problem:` line, the server could not make its certificates (`tls.openssl_missing` or `tls.failed`): fix the cause
+   (`openssl` missing, the CA folder not writable, the port taken) and start again. In a container the reporter port has to be published (`podiumctl` does it).
 2. **Make the person's config.** For a new person, `podiumctl person add <name>` (see "Give each person a reporter config" above), or Admin > People >
    **Create user**. For an existing person, Admin > People > **Reissue config**. The Admin's own default sign-in (the admin secret) is not a person
    and does not report. The person's console token and the config are two different things: the token stays their console sign-in, the config
@@ -261,7 +264,7 @@ that has it, so after a reissue each machine needs the new file. Podium does not
 server in a container, a reporter on the same host reaches the published port and arrives from the container network, and needs its config
 as well. `podiumctl person add` writes the config to `~/.podium/` on that machine, where the reporter finds it with no setting.
 
-**Container and standalone mode.** The steps are the same. `podiumctl` runs both with TLS on, keeps the CA in `~/.podium/tls` (container) or
+**Container and standalone mode.** The steps are the same. `podiumctl` runs both with TLS on (always), keeps the CA in `~/.podium/tls` (container) or
 `~/.podium/data/tls` (standalone), and `person add` works in both. It signs in to the running server, so the server must be started first. The
 console stays on plain HTTP in both ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md)).
 
@@ -394,7 +397,7 @@ These are environment variables (see `.env.example`). Under `podiumctl` you set 
 | `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database: the TLS CA (`tls/`) and `server-version.json`, the version a [backup](#backup-and-restore) records. Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
 | `PODIUM_HOST_HOME` | the server's own home | Home directory to show as `~` in session paths. `podiumctl` sets it to your home in the container, where the server's own home is `/home/node`. Ignored unless it is an absolute path |
 | `PODIUM_TOKEN` | empty | The admin secret. When set, `POST /api/fleet/report`, `POST /api/fleet/hook` and `DELETE` require `X-Podium-Token` (this or a person's token), and it opens Admin |
-| `PODIUM_TLS` | `on` | On by default (DECISIONS 86): the server creates a CA and opens a second port for reporters (HTTPS, client certificate required) beside the HTTP console. `off` opts out (`podiumctl start --tls=off`, or `podiumctl config set PODIUM_TLS=off` then restart); if OpenSSL is missing the server logs `tls.failed` and keeps working on HTTP. Container mode keeps the CA in `~/.podium/tls` on your machine (standalone: `data/tls` beside the database): back that folder up and keep it private, because it holds the CA key. `podiumctl rm` keeps it unless you add `--purge-tls --yes`. Under rootless Podman on Linux the folder belongs to the container's user, so read or delete it with `podman unshare` |
+| `PODIUM_TLS` | not read | Removed in #683 (DECISIONS 87): TLS is always on, and a value here, `off` included, changes nothing. The server creates a CA and opens a second port for reporters (HTTPS, client certificate required) beside the HTTP console. If it cannot (OpenSSL missing, the CA folder not writable, the port taken) it logs the error with its code and exits with status 1, and the console does not come up. Container mode keeps the CA in `~/.podium/tls` on your machine (standalone: `data/tls` beside the database): back that folder up and keep it private, because it holds the CA key. `podiumctl rm` keeps it unless you add `--purge-tls --yes`. Under rootless Podman on Linux the folder belongs to the container's user, so read or delete it with `podman unshare` |
 | `PODIUM_TLS_PORT` | `4318` | The reporter port on your machine (`podiumctl` maps it to 4318 inside the container and tells the server the port on your machine, so a reporter config names that one) |
 | `PODIUM_TLS_PUBLIC_PORT` | the listening reporter port | The reporter port people reach the server on, which goes into each reporter config. `podiumctl` sets it in container mode to your `PODIUM_TLS_PORT`. Set it yourself only when something else maps the port (a forwarder or a container you run by hand) |
 | `PODIUM_ALLOWED_HOSTS` | empty | Extra `Host` names the server accepts, comma-separated (see [A page on another site](#a-page-on-another-site)) |

@@ -349,6 +349,10 @@ describe("the show-once box", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
     const box = (await screen.findByRole("heading", { name: "Token for Dana" })).closest("section")!;
     expect(within(box).queryByRole("button", { name: "Download reporter config" })).toBeNull();
+    // A token is only for the console (#683): the box does not send the token to a reporter, and says where the reporter's config comes from.
+    expect(box).not.toHaveTextContent("Put these settings in Dana’s reporter");
+    expect(box).toHaveTextContent("This is the only time the token is shown. It is for Dana’s console sign-in, and a reporter does not use it.");
+    expect(box).toHaveTextContent("Dana’s reporter needs a reporter config, which you give them: choose Reissue config for Dana on Admin > People.");
     fireEvent.click(within(box).getByRole("button", { name: "Copy token settings" }));
     expect(await within(box).findByText("Copied.")).toBeInTheDocument();
     expect(write.mock.calls[0]![0]).toMatch(/^userName: Dana\ntoken: pdm_aaaaaaaaaaaa_/);

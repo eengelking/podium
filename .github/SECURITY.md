@@ -68,8 +68,8 @@ If you think you have found something like this, please report it rather than op
 
 ## Built-in TLS
 
-Podium opens a second port for reporters (#577, #665, DECISIONS 42). It is on by default (#684, DECISIONS 86) and is turned off with
-`PODIUM_TLS=off` or `podiumctl start --tls=off`. If OpenSSL is missing it does not start, the server logs `tls.failed` and HTTP keeps working. The server makes a CA and a serving certificate, and the Admin
+Podium opens a second port for reporters (#577, #665, DECISIONS 42). It is always on (#683, DECISIONS 87; it was on by default in DECISIONS 86) and
+cannot be turned off. If OpenSSL is missing, or the CA or serving certificate cannot be made, the server logs an error with its code and the cause (`tls.openssl_missing`, `tls.failed`) and exits with status 1, and does not open the console on HTTP. The server makes a CA and a serving certificate, and the Admin
 gives each person a reporter config file with their client certificate and key, shown once (no person is made automatically, and the default Admin does not
 report). The reporter proves who it is with that
 certificate instead of a token, which is the only connection for a reporter; a token over plain HTTP was removed in 1.8. The port (4318 by default) is HTTPS with mutual TLS (`requestCert: true`,

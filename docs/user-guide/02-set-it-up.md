@@ -18,7 +18,8 @@ podiumctl start
 
 The first start builds the container image, generates an admin secret (the auth token) and saves it to `~/.podium/config.env`. The
 console is at http://127.0.0.1:4317/#/. Podium also opens a second, encrypted port for reporters (4318) and makes its own certificate
-authority; that is on by default, and `podiumctl start --tls=off` turns it off.
+authority; that is always on and cannot be turned off. It needs `openssl`, which the container image has; if a server you run directly has no
+`openssl`, it says so in its log, exits, and `podiumctl start` shows that line.
 
 The default Admin (the name `Admin` and that secret) is for setting up and as a backup way in. It does not use the reporter. No
 person is made for you, so make the first one:

@@ -16,7 +16,7 @@ export interface Created {
 const hintOf = (c: Created): string => {
   if (c.kind === "reissued") return `This is the only time this reporter config is shown. It replaces ${c.name}’s old certificate, which stops working now. It holds the new private key, and Podium keeps only the certificate.`;
   if (c.kind === "rotated") return `This is the only time the new token is shown. ${c.name}’s old token stops working now.`;
-  if (!c.config) return `This is the only time the token is shown. Put these settings in ${c.name}’s reporter. The token does nothing without the matching name. It stays here while you switch tabs.`;
+  if (!c.config) return `This is the only time the token is shown. It is for ${c.name}’s console sign-in, and a reporter does not use it. ${c.name}’s reporter needs a reporter config, which you give them: choose Reissue config for ${c.name} on Admin > People. It stays here while you switch tabs.`;
   return `This is the only time the token and the reporter config are shown. The token is for ${c.name}’s console sign-in. The reporter config is for their reporter: it holds the server address, the CA, their name, their certificate and its private key, and Podium keeps only the certificate.`;
 };
 

@@ -12,7 +12,7 @@ import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
-  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
+  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -730,26 +730,22 @@ describe("a nightly's source tarball names its commit and day (#1394)", () => {
 
 describe("podiumctl built-in TLS (#580)", () => {
   const tlsDir = "/home/me/.podium/tls";
-  const on = resolveConfig({ PODIUM_TLS: "on" }, {}, ["podman"]);
+  const on = resolveConfig({}, {}, ["podman"]);
 
-  it("is on unless --tls=off or PODIUM_TLS=off (#684), and the HTTPS port defaults to 4318", () => {
-    expect(resolveConfig({}, {}, ["podman"])).toMatchObject({ tls: true, tlsPort: 4318 });
-    expect(resolveConfig({ PODIUM_TLS: "" }).tls).toBe(true);
-    expect(resolveConfig({ PODIUM_TLS: "off" }).tls).toBe(false);
-    expect(resolveConfig({ PODIUM_TLS: "on" }).tls).toBe(true);
-    expect(resolveConfig({}, { tls: true }).tls).toBe(true);
-    expect(resolveConfig({}, { tls: "off" }).tls).toBe(false);
-    expect(resolveConfig({ PODIUM_TLS: "on", PODIUM_TLS_PORT: "8443" }).tlsPort).toBe(8443);
+  it("is always on (#683): there is no tls setting, a leftover PODIUM_TLS changes nothing, and the HTTPS port defaults to 4318", () => {
+    expect(resolveConfig({}, {}, ["podman"])).toMatchObject({ tlsPort: 4318 });
+    for (const v of ["", "off", "on", "yes"]) expect(resolveConfig({ PODIUM_TLS: v }), v).toEqual(resolveConfig({}));
+    expect(resolveConfig({}, {})).not.toHaveProperty("tls");
+    expect(resolveConfig({ PODIUM_TLS_PORT: "8443" }).tlsPort).toBe(8443);
   });
 
-  it("rejects a TLS value that is not on or off, a bad HTTPS port, and the HTTP port reused", () => {
-    expect(() => resolveConfig({ PODIUM_TLS: "yes" })).toThrow(/PODIUM_TLS must be on or off/);
+  it("rejects a bad HTTPS port and the HTTP port reused", () => {
     expect(() => resolveConfig({ PODIUM_TLS_PORT: "0" })).toThrow(/HTTPS port/);
-    expect(() => resolveConfig({ PODIUM_TLS: "on" }, { port: "4318" })).toThrow(/different/);
+    expect(() => resolveConfig({}, { port: "4318" })).toThrow(/different/);
   });
 
   it("an HTTP port that clashes with the HTTPS port only matters to the commands that publish ports (#684)", () => {
-    expect(resolveConfig({ PODIUMCTL_PORT: "4318" }, {}, ["podman"], { strictPorts: false })).toMatchObject({ port: 4318, tls: true, tlsPort: 4318 });
+    expect(resolveConfig({ PODIUMCTL_PORT: "4318" }, {}, ["podman"], { strictPorts: false })).toMatchObject({ port: 4318, tlsPort: 4318 });
     expect(() => resolveConfig({ PODIUMCTL_PORT: "4318" }, {}, ["podman"], { strictPorts: true })).toThrow(/different/);
     // Still refused when the HTTPS port itself is invalid.
     expect(() => resolveConfig({ PODIUM_TLS_PORT: "0" }, {}, ["podman"], { strictPorts: false })).toThrow(/HTTPS port/);
@@ -770,9 +766,6 @@ describe("podiumctl built-in TLS (#580)", () => {
         const r = old(...args);
         expect(r.stderr, args.join(" ")).not.toContain("must be different");
       }
-      const off = old("config", "set", "PODIUM_TLS=off");
-      expect(off.status).toBe(0);
-      expect(off.file).toContain("PODIUM_TLS=off");
     });
 
     it("start and restart refuse with the clear message", () => {
@@ -780,32 +773,46 @@ describe("podiumctl built-in TLS (#580)", () => {
         const r = old(cmd);
         expect(r.status, cmd).toBe(1);
         expect(r.stderr, cmd).toContain("must be different");
-        expect(r.stderr, cmd).toContain("PODIUM_TLS=off");
+        expect(r.stderr, cmd).toContain("PODIUM_TLS_PORT");
       }
     });
   });
 
-  it("reads --tls=off as off, and a saved PODIUM_TLS=on loses to it", () => {
-    expect(resolveConfig({ PODIUM_TLS: "on" }, { tls: "off" }).tls).toBe(false);
-    expect(resolveConfig({}, { tls: "on" }).tls).toBe(true);
-    expect(parseArgs(["start", "--tls=off"]).flags.tls).toBe("off");
+  it("no longer accepts --tls or --tls=off: TLS is always on (#683)", () => {
+    for (const a of ["--tls", "--tls=off", "--tls=on"]) expect(() => parseArgs(["start", a]), a).toThrow(/--tls is no longer an option: TLS is always on/);
+    const r = ctl(fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-")), "start", "--tls=off");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("TLS is always on");
   });
 
-  it("saves --tls and --tls=off in config.env", () => withEngine("[]", (home, run) => {
-    run("build", "--mode", "standalone", "--tls");
-    expect(parseEnvFile(fs.readFileSync(path.join(home, "config.env"), "utf8")).PODIUM_TLS).toBe("on");
-    run("build", "--mode", "standalone", "--tls=off");
-    expect(parseEnvFile(fs.readFileSync(path.join(home, "config.env"), "utf8")).PODIUM_TLS).toBe("off");
-  }));
-
-  it("takes PODIUM_TLS and PODIUM_TLS_PORT with `config set`", () => {
-    expect(OWN_KEYS).toEqual(expect.arrayContaining(["PODIUM_TLS", "PODIUM_TLS_PORT"]));
+  it("refuses `config set PODIUM_TLS` as retired, and `config` says in one line that a leftover PODIUM_TLS is no longer used", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-left-"));
+    try {
+      const set = ctl(home, "config", "set", "PODIUM_TLS=off");
+      expect(set.status).toBe(1);
+      expect(set.stderr).toContain("PODIUM_TLS is no longer used");
+      fs.writeFileSync(path.join(home, "config.env"), "PODIUMCTL_MODE=standalone\nPODIUM_TLS=off\nPODIUM_TOKEN=abc\n");
+      const r = ctl(home, "config");
+      expect(r.status).toBe(0);
+      const lines = r.stderr.split("\n").filter((l) => l.includes("PODIUM_TLS"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("no longer used");
+      expect(lines[0]).toContain("TLS is always on");
+      expect(lines[0]).toContain("podiumctl config unset PODIUM_TLS");
+      const unset = ctl(home, "config", "unset", "PODIUM_TLS");
+      expect(unset.status).toBe(0);
+      expect(fs.readFileSync(path.join(home, "config.env"), "utf8")).not.toContain("PODIUM_TLS");
+      expect(ctl(home, "config").stderr).not.toContain("PODIUM_TLS");
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
 
-  it("publishes the HTTPS port and mounts the TLS folder only with TLS on", () => {
-    const off = containerRunArgs(resolveConfig({ PODIUM_TLS: "off" }, {}, ["podman"]), [], tlsDir);
-    expect(off.join(" ")).not.toContain("4318");
-    expect(off.join(" ")).not.toContain("/data/tls");
+  it("takes PODIUM_TLS_PORT with `config set`, and PODIUM_TLS is retired", () => {
+    expect(OWN_KEYS).toContain("PODIUM_TLS_PORT");
+    expect(OWN_KEYS).not.toContain("PODIUM_TLS");
+    expect(RETIRED_KEYS).toContain("PODIUM_TLS");
+  });
+
+  it("always publishes the HTTPS port and mounts the TLS folder", () => {
     const args = containerRunArgs(on, [], tlsDir);
     expect(args).toContain("127.0.0.1:4317:4317");
     expect(args).toContain("127.0.0.1:4318:4318");
@@ -813,19 +820,19 @@ describe("podiumctl built-in TLS (#580)", () => {
   });
 
   it("maps the host HTTPS port to the inner one, and uses no :U under docker", () => {
-    const docker = resolveConfig({ PODIUM_TLS: "on", PODIUM_TLS_PORT: "8443" }, { bind: "0.0.0.0" }, ["docker"]);
+    const docker = resolveConfig({ PODIUM_TLS_PORT: "8443" }, { bind: "0.0.0.0" }, ["docker"]);
     const args = containerRunArgs(docker, [], tlsDir);
     expect(args).toContain("0.0.0.0:8443:4318");
     expect(args).toContain(`${tlsDir}:/data/tls`);
-    expect(serverEnv(docker, true)).toMatchObject({ PODIUM_TLS: "on", PODIUM_TLS_PORT: "4318" });
-    expect(serverEnv(docker, false)).toMatchObject({ PODIUM_TLS: "on", PODIUM_TLS_PORT: "8443" });
+    expect(serverEnv(docker, true)).toMatchObject({ PODIUM_TLS_PORT: "4318" });
+    expect(serverEnv(docker, false)).toMatchObject({ PODIUM_TLS_PORT: "8443" });
     // The container listens on 4318, but a person reaches it on the host's port, and that is what a config file must name (#649).
     expect(serverEnv(docker, true)).toMatchObject({ PODIUM_TLS_PUBLIC_PORT: "8443" });
     expect(serverEnv(docker, false)).not.toHaveProperty("PODIUM_TLS_PUBLIC_PORT");
-    // The server's own default is on, so an opt-out has to be passed (#684).
-    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), true)).toMatchObject({ PODIUM_TLS: "off" });
-    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), true)).not.toHaveProperty("PODIUM_TLS_PORT");
-    expect(serverEnv(resolveConfig({}), true)).toMatchObject({ PODIUM_TLS: "on" });
+    // TLS is always on and the server reads no PODIUM_TLS (#683): podiumctl passes none, even for a leftover one in config.env.
+    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), true)).not.toHaveProperty("PODIUM_TLS");
+    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), false)).not.toHaveProperty("PODIUM_TLS");
+    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), true)).toMatchObject({ PODIUM_TLS_PORT: "4318" });
   });
 
   it("warns when a started container has no mount at /data/tls, and only then", () => {
@@ -842,9 +849,12 @@ describe("podiumctl built-in TLS (#580)", () => {
     expect(runtime.indexOf("openssl")).toBeLessThan(runtime.indexOf("USER node"));
   });
 
-  it("documents --tls and the TLS folder in --help", () => {
+  it("documents the TLS folder in --help, says TLS is always on, and no longer offers --tls", () => {
     const r = ctl(fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-")), "--help");
-    expect(r.stdout).toContain("--tls");
+    expect(r.stdout).not.toMatch(/--tls\b/);
+    expect(r.stdout).not.toMatch(/turn it off|--tls=off|PODIUM_TLS +on/);
+    expect(r.stdout).toContain("always on");
+    expect(r.stdout).toContain("openssl");
     expect(r.stdout).toContain("--purge-tls");
     expect(r.stdout).toContain("PODIUM_TLS_PORT");
   });
@@ -1917,12 +1927,12 @@ describe("podiumctl person add, the first-person line and the credential counts 
   }
 
   /** Runs podiumctl with its own home and its own HOME (where the reporter looks), against the fake. */
-  async function run(f: Fake, args: string[], opts: { secret?: string | null; tls?: "on" | "off" } = {}) {
+  async function run(f: Fake, args: string[], opts: { secret?: string | null } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-person-"));
     const home = path.join(root, "podium-home");
     fs.mkdirSync(home);
     const secret = opts.secret === undefined ? SECRET : opts.secret;
-    fs.writeFileSync(path.join(home, "config.env"), `PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=${f.port}\nPODIUM_TLS=${opts.tls ?? "on"}\n${secret === null ? "" : `PODIUM_TOKEN=${secret}\n`}`);
+    fs.writeFileSync(path.join(home, "config.env"), `PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=${f.port}\n${secret === null ? "" : `PODIUM_TOKEN=${secret}\n`}`);
     const userHome = path.join(root, "user");
     fs.mkdirSync(userHome);
     const r = await promisify(execFile)(process.execPath, [BIN, ...args], { env: { PATH: process.env.PATH, HOME: userHome, PODIUMCTL_HOME: home }, encoding: "utf8" })
@@ -2040,17 +2050,6 @@ describe("podiumctl person add, the first-person line and the credential counts 
     } finally { r.cleanup(); await f.close(); }
   });
 
-  it("with TLS off there is no certificate: it prints the token and says reporters use it over HTTP", async () => {
-    const f = await fake({ people: () => [201, { ok: true, person: { id: 1, name: "Alice" }, token: "pdm_tok_ABC" }] });
-    const r = await run(f, ["person", "add", "Alice"], { tls: "off" });
-    try {
-      expect(r.code).toBe(0);
-      expect(r.stdout).toContain("pdm_tok_ABC");
-      expect(r.stdout).toContain("TLS is off");
-      expect(configsIn(path.join(r.userHome, ".podium"))).toEqual([]);
-    } finally { r.cleanup(); await f.close(); }
-  });
-
   it("keeps the token and says what to do when the server could not make the certificate", async () => {
     const f = await fake({ people: () => [201, { ok: true, person: { id: 1, name: "Alice" }, token: "pdm_tok_ABC", configError: "Podium could not make the certificate. Reissue the config from the person once the server log shows why." }] });
     const r = await run(f, ["person", "add", "Alice"]);
@@ -2104,18 +2103,37 @@ describe("podiumctl person add, the first-person line and the credential counts 
   });
 
   it("gives the next step only for a TLS-on install with no people", () => {
-    expect(firstPersonHint({ tls: true, people: 0 })).toBe("No people yet. Create the first person with: podiumctl person add <name>. The default Admin is for setup and backups only, and does not use podium-reporter.");
-    expect(firstPersonHint({ tls: true, people: 1 })).toBeNull();
-    expect(firstPersonHint({ tls: false, people: 0 })).toBeNull();
-    expect(firstPersonHint({ tls: true, people: null })).toBeNull();
+    expect(firstPersonHint({ people: 0 })).toBe("No people yet. Create the first person with: podiumctl person add <name>. The default Admin is for setup and backups only, and does not use podium-reporter.");
+    expect(firstPersonHint({ people: 1 })).toBeNull();
+    expect(firstPersonHint({ people: null })).toBeNull();
+  });
+
+  it("finds the line where the server said it will not start without TLS, in a log", () => {
+    const log = "Podium server listening\npodium: openssl is not installed or not on PATH. Podium needs it to make its CA and certificates and will not start without TLS. Install it and start again.\n";
+    expect(tlsRefusal(log)).toBe("podium: openssl is not installed or not on PATH. Podium needs it to make its CA and certificates and will not start without TLS. Install it and start again.");
+    expect(tlsRefusal("Podium server listening\nReceived SIGTERM, shutting down\n")).toBeNull();
+    expect(tlsRefusal("")).toBeNull();
+  });
+
+  it("status of a stopped standalone server shows the TLS refusal from its log as the problem, and exits 3", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-refused-"));
+    try {
+      fs.writeFileSync(path.join(home, "config.env"), "PODIUMCTL_MODE=standalone\nPODIUM_TOKEN=abc\n");
+      fs.writeFileSync(path.join(home, "podium.log"), "podium: TLS is not started: x; Podium will not start without TLS (fix the cause and start again)\n");
+      const r = ctl(home, "status");
+      expect(r.status).toBe(3);
+      expect(r.stdout).toContain("state:    stopped");
+      expect(r.stdout).toContain("problem:  podium: TLS is not started: x; Podium will not start without TLS");
+      expect(r.stdout).toContain("podiumctl logs");
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
 
   /** A process whose command line says podiumctl, so `status` reads the pid file as a running standalone server. */
-  async function status(f: Fake, o: { tls?: "on" | "off" } = {}) {
+  async function status(f: Fake) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-status-"));
     const home = path.join(root, "podium-home");
     fs.mkdirSync(home);
-    fs.writeFileSync(path.join(home, "config.env"), `PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=${f.port}\nPODIUM_TLS=${o.tls ?? "on"}\nPODIUM_TOKEN=${SECRET}\n`);
+    fs.writeFileSync(path.join(home, "config.env"), `PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=${f.port}\nPODIUM_TOKEN=${SECRET}\n`);
     const child = spawn(process.execPath, ["-e", "setTimeout(()=>{},60000)", "podiumctl"], { stdio: "ignore" });
     fs.writeFileSync(path.join(home, "podium.pid"), String(child.pid));
     try {
@@ -2134,12 +2152,11 @@ describe("podiumctl person add, the first-person line and the credential counts 
     } finally { await f.close(); }
   });
 
-  it("status leaves the new lines out when TLS is off or the server cannot be asked, and keeps the rest", async () => {
+  it("status always says TLS is on with the reporter port, even with a leftover PODIUM_TLS=off in config.env (#683)", async () => {
     const f = await fake({ rows: [{ credentialKind: "token" }], peopleTotal: 0 });
-    const off = await status(f, { tls: "off" });
-    expect(off.stdout).toContain("reporters: 0 on a certificate, 1 on a token, 0 not yet known");
-    expect(off.stdout).not.toContain("podiumctl person add");
-    expect(off.stdout).toContain("tls:      off");
+    const r = await status(f);
+    expect(r.stdout).toContain("tls:      on (reporter port 4318, mutual TLS, always on)");
+    expect(r.stdout).not.toMatch(/tls: +off/);
     await f.close();
   });
 });

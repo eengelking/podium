@@ -168,7 +168,7 @@ async function oneRun(pool, n) {
     const out = openSync(path.join(dir, 'server.log'), 'w');
     child = spawn(process.execPath, [...(PG ? ['--import', preload] : []), path.join(ROOT, 'server/dist/index.js')], {
       cwd: ROOT,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: dbUrl, PODIUM_DATA_DIR: dir, PODIUM_TOKEN: token, PODIUM_TLS: 'off', PODIUM_LOG_LEVEL: 'warn' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: dbUrl, PODIUM_DATA_DIR: dir, PODIUM_TOKEN: token, PODIUM_TLS_PORT: String(port + 1), PODIUM_LOG_LEVEL: 'warn' },
       stdio: ['ignore', out, out],
     });
     let up = false;

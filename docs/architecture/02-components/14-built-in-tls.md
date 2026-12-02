@@ -12,10 +12,12 @@ blocked on the engine. This records the structure so the sub-issues agree. The r
 `docs/spec/` 5.9, 6, 7.1 and 7.7, and the reasoning is in DECISIONS 42. DECISIONS 86 (#684) made TLS the default, and the
 section "On by default, and the refused token reporter" at the end of this page says what that changed.
 
-**Listeners.** `server/src/index.ts` has one `http.createServer(app).listen`. Unless `PODIUM_TLS=off` (`tlsEnabled` in `tlsStorage.ts`), `tlsServer.ts` (`startTls`) also
+**Listeners.** `server/src/index.ts` has one `http.createServer(app).listen`. Always (DECISIONS 87), and before that listener opens, `tlsServer.ts` (`startTls`)
 starts `https.createServer` on the reporter port (`4318`, `PODIUM_TLS_PORT`) with the same Express app behind
 `reporterPortOnly`, next to the HTTP listener (`4317`), after `tlsCa.ts` (`ensureTls`) has made or read the CA and serving certificate. Any failure there
-(openssl missing, a half-present CA, a bad or busy port) logs `tls.failed` and leaves HTTP running. The Host check
+(openssl missing, a CA folder that cannot be written, a half-present CA, a bad or busy port) is logged as an error with a stable `code` (`tls.openssl_missing`
+for a missing openssl, `tls.failed` with `TLS_CERTIFICATE`, `TLS_PORT` or `TLS_LISTEN` for the rest), and `index.ts` exits with status 1 without opening
+the HTTP listener, so the server never runs without TLS. The Host check
 (`hostCheck.ts`) runs on both ([DECISIONS 33](../../decisions/33-refusing-a-host-the-server-does-not-expect.md)). The reporter server requires a client certificate (`requestCert: true`,
 `rejectUnauthorized: true`, `ca` set to the Podium CA or CAs), so Node drops a connection without a valid one in the
 handshake (the `tlsClientError` log line is `tls.handshake_failed`). `reporterPortOnly` lets through only the paths
@@ -133,9 +135,10 @@ The Certificates page and the header pill, and the reworked People page, are in 
 
 DECISIONS 86 changes three things this page described as opt-in, and adds a record of who was turned away.
 
-- **On by default.** `tlsEnabled(env)` is true unless `PODIUM_TLS=off`, and `startTls` and the settings seeding both ask it. `podiumctl` reads a
-  config with no `PODIUM_TLS` as on, and `--tls=off` or `config set PODIUM_TLS=off` opts out (`bin/podiumctl`). A server that cannot start TLS
-  (OpenSSL missing, a bad or busy port) still logs `tls.failed` and keeps HTTP running, so the default never stops the console.
+- **On by default, then always on.** DECISIONS 86 made it the default, with `tlsEnabled(env)` true unless `PODIUM_TLS=off`. DECISIONS 87 (#683) removed
+  that: `tlsEnabled`, `--tls` and `PODIUM_TLS` are gone, a `PODIUM_TLS` in the environment or in `config.env` is not read (`podiumctl` says once that it is no
+  longer used, and `config unset PODIUM_TLS` clears it), and a server that cannot start TLS exits instead of running on HTTP alone. `podiumctl start`
+  shows the log line that says why, and `podiumctl status` shows it as `problem:` while the server is stopped.
 - **No person is made automatically.** The first start makes the CA and the serving certificate and nothing else; the Admin creates a person and
   their reporter config on Admin > People, or with `podiumctl person add <name>`, which signs in as the default Admin with the secret in `config.env`
   and calls the same `POST /api/admin/people`. `podiumctl start` and `status` say so when TLS is on and there are no people.

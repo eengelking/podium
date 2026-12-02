@@ -83,7 +83,7 @@ describe('the entry point', () => {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, 'activity.sqlite'), 'this is not a database, so opening it fails'.repeat(50));
     fs.writeFileSync(path.join(dir, VERSION_FILE), '{"version":"0.0.1"}');
-    const env = { ...process.env, PORT: String(await freePort()), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS: 'off' };
+    const env = { ...process.env, PORT: String(await freePort()), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS_PORT: String(await freePort()) };
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: path.resolve(__dirname, '..'), env });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
@@ -103,7 +103,7 @@ describe('the entry point', () => {
     const dir = tmp();
     const port = await freePort();
     const file = path.join(dir, 'podium.sqlite');
-    const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: file, PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS: 'off' };
+    const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: file, PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS_PORT: String(await freePort()) };
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: path.resolve(__dirname, '..'), env });
     try {
       let out = '';

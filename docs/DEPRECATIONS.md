@@ -95,7 +95,7 @@ travelled in a header that anyone on the network path could read, so it was the 
 
 #### Moving to a certificate
 
-TLS is on by default ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md)), so the
+TLS is always on ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md), [87](decisions/87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md)), so the
 replacement is already running; each reporter needs its config. In short:
 
 1. Make the person's config: `podiumctl person add <name>` for a new person, or **Reissue config** in Admin > People for one who exists.

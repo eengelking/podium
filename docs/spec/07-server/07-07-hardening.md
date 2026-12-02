@@ -28,10 +28,12 @@ person a client certificate in one generated config file ([5.9](../05-mod-api/05
 `kubeadm` and `kubectl` do. A person's machine trusts nothing new and installs nothing. The certificates are for
 `podium-reporter` only: the TLS port serves no console and no browser (#665).
 
-**Enabling.** TLS is on by default (DECISIONS 86, #684; it was opt-in in DECISIONS 42). The first start creates a CA and a serving
-certificate when none exist, unless `PODIUM_TLS=off` (`podiumctl start --tls=off`, or `podiumctl config set PODIUM_TLS=off`). With it off the server stays
-on plain HTTP, with loopback as the default bind. A CA that exists is never overwritten. A missing or unreadable key, OpenSSL not installed or a port that
-cannot be opened stops TLS with a `tls.failed` log line that names the reason and leaves HTTP working. No person is made for the Admin: the Admin creates
+**Enabling.** TLS is always on (DECISIONS 87, #683; it was on by default in DECISIONS 86 and opt-in in DECISIONS 42), and there is no
+setting that turns it off. The first start creates a CA and a serving certificate when none exist. A CA that exists is never overwritten.
+A missing or unreadable key, OpenSSL not installed, a CA folder that cannot be written or a port that cannot be opened stops the server:
+it logs an error with a stable `code` and the cause (`tls.openssl_missing`, with how to install OpenSSL, or `tls.failed` with `TLS_CERTIFICATE`,
+`TLS_PORT` or `TLS_LISTEN`), exits with status 1 and does not open the console on HTTP, so a Podium is never up without TLS. A `PODIUM_TLS` set
+in the environment is not read. No person is made for the Admin: the Admin creates
 each person and their reporter config, and the default Admin (the admin secret) does not use `podium-reporter`. A person has one live certificate, so
 a second machine uses the same file and a reissue revokes the earlier certificate on all of them.
 

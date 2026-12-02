@@ -208,7 +208,7 @@ class Server {
     const out = openSync(this.logFile, 'w');
     this.child = spawn(process.execPath, [path.join(ROOT, 'server/dist/index.js')], {
       cwd: ROOT,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(this.port), HOST: '127.0.0.1', PODIUM_DB: this.main, PODIUM_TOKEN: this.token, PODIUM_TLS: 'off', PODIUM_LOG_LEVEL: 'info' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(this.port), HOST: '127.0.0.1', PODIUM_DB: this.main, PODIUM_TOKEN: this.token, PODIUM_TLS_PORT: String(this.port + 1), PODIUM_LOG_LEVEL: 'info' },
       stdio: ['ignore', out, out],
     });
     this.exited = new Promise((r) => this.child.once('exit', r));

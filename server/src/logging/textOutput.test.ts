@@ -38,8 +38,9 @@ describe('the default text output', () => {
       HOST: '127.0.0.1',
       PODIUM_DB: db,
       PODIUM_TOKEN: TOKEN,
-      // TLS is on by default (#684), and these lines are the HTTP server's own.
-      PODIUM_TLS: 'off',
+      // TLS is always on (#683); its own lines are filtered out below, since these are the HTTP server's, and its port must be free.
+      PODIUM_TLS_PORT: String(await freePort()),
+      PODIUM_TLS: 'off', // a leftover setting, which is not read
       // A session goes stale and is dropped within the test; an ended one leaves at once.
       STALE_AFTER_MS: '300',
       DROP_AFTER_MS: '300',
@@ -76,7 +77,7 @@ describe('the default text output', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
     // Node's own warning about node:sqlite is not the server's output.
-    const lines = out.split('\n').filter((l) => l && !l.startsWith('(node:') && !l.startsWith('(Use `node'));
+    const lines = out.split('\n').filter((l) => l && !l.startsWith('(node:') && !l.startsWith('(Use `node') && !/^(Podium HTTPS listening|podium: made a )/.test(l));
     expect(lines).toEqual([
       `Podium server listening on http://127.0.0.1:${port}`,
       `Podium fleet console: http://127.0.0.1:${port}/#/  (database ${db})`,

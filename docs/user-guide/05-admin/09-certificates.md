@@ -7,9 +7,10 @@ order: 9
 
 # Certificates
 
-Built-in TLS is on by default (turn it off with `podiumctl start --tls=off`), and this page shows Podium's own certificate authority (CA) and the
+TLS is always on, and this page shows Podium's own certificate authority (CA) and the
 serving certificate it signs. Reporters connect on their own port, which accepts only a valid reporter certificate; the
-console stays on plain HTTP, so a browser needs nothing from this page. With TLS off it says so and has nothing else.
+console stays on plain HTTP, so a browser needs nothing from this page. A server that cannot make its certificates does not start, so
+there is no state of this page without them.
 
 - **Status.** The CA and the serving certificate, each with its expiry date, how the certificate renews and a status
   that is a shape, a word and a color. A band at the top is blue at 30 days or fewer, orange at 10 and red at 5, and red

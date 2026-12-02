@@ -58,7 +58,7 @@ if (TOKEN && TOKEN.length < 24) {
   logger.warn("server.weak_token", `podium: PODIUM_TOKEN is only ${TOKEN.length} characters; use at least 24 (podiumctl makes a long one for you)`, { length: TOKEN.length });
 }
 
-warnIfTlsNotPersistent({ env: process.env, dataDir: DATA_DIR, logger });
+warnIfTlsNotPersistent({ dataDir: DATA_DIR, logger });
 
 const fleetConfig = configFromEnv(process.env, { home: os.homedir(), dbPath: DB_PATH, dbKind: DB_SPEC.kind });
 // The data folder keeps the version that last migrated the data, for `podiumctl backup` (#1392). It is written only once every
@@ -136,6 +136,21 @@ app.use(createRouter());
 
 serveSpa(app, frontendDist, {}, parseCompression(process.env.PODIUM_COMPRESSION));
 
+// Built-in TLS (#577): HTTPS on a second port serves the reporter routes, always (#683, DECISIONS 87: there is no way to turn it off). It is
+// started before the console opens, because Podium never runs without it: when the CA or the serving certificate cannot be made (OpenSSL
+// missing, a folder that cannot be written), startTls has logged the error with its code and the cause, and the process exits non-zero.
+const tlsListener = await startTls({ settings: () => tlsSettings.get(), env: process.env, app, dataDir: DATA_DIR, bind: HOST, httpPort: PORT, allowedHosts: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }).catch((err: Error) => {
+  logger.error("tls.failed", `podium: TLS is not started: ${err.message}; Podium will not start without TLS`, { code: "TLS_CERTIFICATE", reason: err.message });
+  return null;
+});
+if (!tlsListener) {
+  fleet.close();
+  await storage.close().catch(() => undefined);
+  await logging.close(1000);
+  process.exit(1);
+}
+tlsBoot.adopt(tlsListener);
+
 // http.createServer(app).listen is what Express 4's app.listen did. Express 5's also hands a listen error to the callback, which would
 // log "listening" for a port that is taken and leave the process running; here the error stays uncaught and stops the process (#392).
 const server = http.createServer(app).listen(PORT, HOST, () => {
@@ -169,13 +184,6 @@ const server = http.createServer(app).listen(PORT, HOST, () => {
   logger.info("server.console", `Podium fleet console: http://${HOST}:${PORT}/#/  (database ${DB_PATH})`, { url: `http://${HOST}:${PORT}/#/` });
   plainHttp.atStart();
 });
-
-// Built-in TLS (#577): HTTPS on a second port serves the reporter routes, unless PODIUM_TLS=off (#684: it is on by default). A failure, OpenSSL missing included, is logged as tls.failed and HTTP stays up.
-void startTls({ settings: () => tlsSettings.get(), env: process.env, app, dataDir: DATA_DIR, bind: HOST, httpPort: PORT, allowedHosts: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }).then(async (l) => {
-  tlsBoot.adopt(l);
-  // A signal that arrived while the CA was being made has already started the shutdown.
-  if (closing) l?.server.close();
-}).catch((err: Error) => logger.error("tls.start_failed", `podium: could not finish starting TLS: ${err.message}`, { reason: err.message }));
 
 let closing = false;
 function shutdown(signal: string) {

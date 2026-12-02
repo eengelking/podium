@@ -69,6 +69,9 @@ export interface TlsMaterial {
 
 export class TlsError extends Error {}
 
+/** The openssl program is not there (#683): the server cannot make its CA, so it does not start. */
+export class OpensslMissingError extends TlsError {}
+
 export interface EnsureTlsOptions {
   dir: string;
   names: ServerNames;
@@ -167,7 +170,7 @@ export async function openssl(bin: string, args: string[], cwd: string): Promise
     await run(bin, args, { cwd, timeout: 30_000 });
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stderr?: string };
-    if (e.code === 'ENOENT') throw new TlsError(`${bin} is not installed or not on PATH; built-in TLS needs it to make certificates`);
+    if (e.code === 'ENOENT') throw new OpensslMissingError(`${bin} is not installed or not on PATH; TLS needs it to make certificates`);
     throw new TlsError(`${bin} ${args[0]} failed: ${(e.stderr ?? e.message).toString().trim().split('\n')[0]}`);
   }
 }

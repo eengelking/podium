@@ -47,8 +47,8 @@ trap 'exit 1' INT TERM
 PORT="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")"
 URL="http://127.0.0.1:$PORT"
 
-# No PODIUM_TOKEN (#683): a server with sign-in takes a report only from a client certificate, which the simulator has none of, so this one has no sign-in and TLS off.
-PODIUM_TLS=off PODIUM_DB="$TMP/podium.sqlite" PODIUM_DATA_DIR="$TMP" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
+# No PODIUM_TOKEN (#683): a server with sign-in takes a report only from a client certificate, which the simulator has none of, so this one has no sign-in. TLS is always on (its own port beside the HTTP one).
+PODIUM_TLS_PORT=$((PORT + 1)) PODIUM_DB="$TMP/podium.sqlite" PODIUM_DATA_DIR="$TMP" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 80); do curl -sf "$URL/api/health" >/dev/null && break; sleep 0.25; done
 curl -sf "$URL/api/health" >/dev/null || { echo "server did not start" >&2; cat "$TMP/server.log" >&2; exit 1; }

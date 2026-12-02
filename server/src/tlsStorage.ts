@@ -7,9 +7,6 @@ import type { Logger } from './logging/logger.js';
 /** The CA's folder: `tls` in the data directory, so /data/tls in the container and data/tls in standalone mode. */
 export const tlsDir = (dataDir: string): string => path.join(dataDir, 'tls');
 
-/** TLS is on unless `PODIUM_TLS=off` (#684, DECISIONS 86); an unset or any other value leaves it on. `podiumctl` is the one that rejects a value that is neither. */
-export const tlsEnabled = (env: NodeJS.ProcessEnv): boolean => env.PODIUM_TLS !== 'off';
-
 // The anonymous volume a `docker run` without -v gets from the image's VOLUME /data is named by 64 hex digits, and goes
 // with the container's removal; a named volume or a bind mount is a person's choice to keep the data.
 const ANONYMOUS_VOLUME = /\/volumes\/[0-9a-f]{64}\//;
@@ -28,12 +25,10 @@ export function tlsStorageProblem(mountinfo: string, dir: string): string | null
 }
 
 export function warnIfTlsNotPersistent(o: {
-  env: NodeJS.ProcessEnv;
   dataDir: string;
   logger: Logger;
   readMountinfo?: () => string | null;
 }): void {
-  if (!tlsEnabled(o.env)) return;
   const read = o.readMountinfo ?? (() => { try { return fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { return null; } });
   const text = read();
   if (text === null) return;
