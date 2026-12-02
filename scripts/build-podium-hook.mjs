@@ -27,7 +27,15 @@ const BANNER = `// podium-hook.mjs: posts a Claude Code settings hook's event to
 export function bundle() {
   const built = buildSync({
     stdin: {
-      contents: "import { main } from './plugin/core/tls/hookCommand.mjs';\nawait main({ argv: process.argv.slice(2) });\n// The client keeps its connection alive; leave now. The exit code is 0 whatever happened.\nprocess.exit(0);\n",
+      contents: [
+        "import { main } from './plugin/core/tls/hookCommand.mjs';",
+        'await main({ argv: process.argv.slice(2) });',
+        '// The exit code is 0 whatever happened. Let the process end on its own so a message on a pipe is not cut off; the client stops its',
+        '// connections, and if anything still holds the process open it leaves one second later, after stderr has taken what was written.',
+        'process.exitCode = 0;',
+        "setTimeout(() => process.stderr.write('', () => process.exit(0)), 1000).unref();",
+        '',
+      ].join('\n'),
       resolveDir: ROOT,
       sourcefile: 'podium-hook-entry.mjs',
       loader: 'js',

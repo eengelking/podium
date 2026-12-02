@@ -655,12 +655,15 @@ What the command does:
   current one, then the newest `reporter-config-*.pem` in `~/.podium/` (see [Over TLS](#over-tls)). It refuses a file others can read.
 - When 30 days or fewer are left on the certificate, it renews it first, under the same lock and with the same rules as the
   reporter, and writes the new certificate into the file. Two sessions that run it at once renew once.
-- It always exits 0, prints nothing on stdout (a hook's stdout can become context for the model), and stops after 8 seconds, so a
-  stopped server or a slow network never gets in the session's way. It never prints your key, certificate or CA.
-- When something is wrong it says so in one line on stderr: no config file, a file others
+- It always exits 0, prints nothing on stdout (a hook's stdout can become context for the model), and stops after 3 seconds, so a
+  stopped server or a slow network never holds up the session's turn for long. A renewal that has not finished by then is dropped,
+  and the event goes with the old certificate or is skipped. It never prints your key, certificate or CA.
+- When something is wrong it writes one line on stderr: no config file, a file others
   can read, a certificate that has expired (ask an Admin for a new config file; an expired certificate cannot be renewed), a server
-  that cannot be reached, or a refusal. A hook that only swallowed errors would stop reporting without a word at the end of the
-  certificate's life, which is why the command says so.
+  that cannot be reached, or a refusal. Claude Code does not show the stderr of a hook that exits 0, so the line appears only in
+  its verbose mode or in the transcript. Nothing in the console tells you that a hook-only certificate has expired: the one sign is
+  that the session stops appearing on the wall. Check the certificate's end date when you receive the file, and ask for a new one
+  before it lapses.
 
 The file is built from the reporter's own connection code (`plugin/core/tls/`) by `node scripts/build-podium-hook.mjs`, and a test
 fails when it differs from its source. Run it with `--help` for its usage. The OpenCode reporter has no settings hooks and does not use it:

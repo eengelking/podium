@@ -744,7 +744,7 @@ async function findConfig($, env, held) {
 
 // plugin/core/tls/hookCommand.mjs
 var HOOK_PATH = "/api/fleet/hook";
-var BUDGET_MS = 8e3;
+var BUDGET_MS = 3e3;
 var MAX_EVENT_BYTES = 2 * 1024 * 1024;
 var USAGE = `Usage: node podium-hook.mjs < event.json
 
@@ -843,4 +843,5 @@ async function main({ argv = [], stdin = process.stdin, env = process.env, home 
 
 // podium-hook-entry.mjs
 await main({ argv: process.argv.slice(2) });
-process.exit(0);
+process.exitCode = 0;
+setTimeout(() => process.stderr.write("", () => process.exit(0)), 1e3).unref();

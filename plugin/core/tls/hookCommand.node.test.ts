@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, test } from "claude-code/testing";
-import { HOOK_PATH, main, runHook } from "./hookCommand.mjs";
+import { BUDGET_MS, HOOK_PATH, main, runHook } from "./hookCommand.mjs";
 import { parseConfig } from "./config.mjs";
 
 const made: string[] = [];
@@ -204,6 +204,10 @@ describe("hookCommand.mjs: posting the event", () => {
       expect(r.err).not.toMatch(SECRET);
       expect(hits).toHaveLength(0);
     });
+  });
+
+  test("the whole command keeps to 3 seconds: a synchronous hook holds the person's turn for that long", () => {
+    expect(BUDGET_MS).toBe(3000);
   });
 
   test("gives up inside its time budget when the server does not answer, and exits 0", async () => {

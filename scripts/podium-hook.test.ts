@@ -1,6 +1,6 @@
 // The one-file settings-hook command (#686, DECISIONS 85): docs/downloads/podium-hook.mjs is built from plugin/core/tls/hookCommand.mjs
 // and the reporter's TLS client by scripts/build-podium-hook.mjs. This fails when the committed file has drifted from them.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,5 +56,17 @@ describe("docs/downloads/podium-hook.mjs", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(/no reporter config file/);
+  });
+
+  it("with stderr on a pipe, the whole diagnostic line arrives before it exits 0, and it ends on its own", async () => {
+    const home = tmp();
+    const child = spawn(process.execPath, [OUTPUT], { env: { HOME: home, PATH: "" }, stdio: ["pipe", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (t: string) => (stderr += t));
+    child.stdin.end("{}");
+    const code = await new Promise<number | null>((done) => child.on("close", done));
+    expect(code).toBe(0);
+    expect(stderr).toMatch(/^podium-hook: no reporter config file[^\n]*\n$/);
   });
 });

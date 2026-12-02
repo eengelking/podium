@@ -4,7 +4,7 @@
 // the lock and the renewal are the ones the mod uses.
 //
 // It must never get in the session's way. It prints nothing on stdout (a hook's stdout can become context for the model), says what went
-// wrong in one line on stderr, keeps to a time budget, and always exits 0. It never prints a key, a certificate or a CA.
+// wrong in one line on stderr (Claude Code shows that only in verbose mode or the transcript), keeps to a time budget, and always exits 0. It never prints a key, a certificate or a CA.
 //
 // `scripts/podium-hook.mjs` is this file and what it imports, bundled into one file by `scripts/build-podium-hook.mjs`, so a person can
 // save one file and run it with `node`. A test fails when that file is not what the build produces.
@@ -13,8 +13,12 @@ import { createTlsClient } from './client.mjs';
 import { findConfig, readEnv } from './findConfig.ts';
 
 export const HOOK_PATH = '/api/fleet/hook';
-/** The whole command, renewal included, stays inside this: a hook holds Claude Code's turn while it runs. */
-const BUDGET_MS = 8000;
+/**
+ * The whole command, renewal included, stays inside this. A synchronous hook (UserPromptSubmit, Stop) holds the person's turn while it
+ * runs, and the curl hook this replaces gave up after 2 seconds. A renewal that does not finish in time is dropped and the event goes
+ * with the old certificate, or is skipped.
+ */
+export const BUDGET_MS = 3000;
 /** An event is a small JSON object; a larger input is not one. */
 const MAX_EVENT_BYTES = 2 * 1024 * 1024;
 

@@ -42,7 +42,9 @@ What the research found, on a throwaway server with TLS on:
   event from stdin, finds the person's config the way the reporter does (`PODIUM_REPORTER_CONFIG`, the context, then the newest
   file), posts the event over mutual TLS, renews the certificate when 30 days are left, and always exits 0. It is one
   file with no install, `docs/downloads/podium-hook.mjs`, built from `plugin/core/tls/` by `scripts/build-podium-hook.mjs`, and a test
-  fails when the file differs from its source. The docs site serves it.
+  fails when the file differs from its source. The docs site serves it. The whole command keeps to 3 seconds, because a synchronous
+  hook holds the person's turn. It writes a problem on stderr, which Claude Code shows only in verbose mode or the transcript for a
+  hook that exits 0, so the end of a hook-only certificate is not announced anywhere: the session stops appearing on the wall.
 - **The config file does not change.** It still lists the CA first. A plain `curl --cert F --cacert F` with it fails (macOS `curl`
   exits 58, because it takes the first certificate as the client certificate), so `docs/REPORTER.md` says that and shows the form
   that works, with the file split by role. The research had suggested putting the person's certificate first; the maintainer decided
