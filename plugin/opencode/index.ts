@@ -21,7 +21,7 @@ import { Reporter } from './reporter.ts';
 import { MESSAGING_TOOLS, podiumTools } from './tools.ts';
 import type { FetchLike } from '../core/transport.ts';
 import { EVENT_TYPES, type BusEvent } from './state.ts';
-import { homeOf, openLink, withLink, type TlsLink } from './tls.ts';
+import { hasConfigFile, homeOf, openLink, withLink, type TlsLink } from './tls.ts';
 import { NO_CONFIG_PROBLEM } from '../core/tls/problems.ts';
 import { explainWith } from './explainModel.ts';
 import { windowFromList } from './window.ts';
@@ -198,8 +198,9 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
               version: options.version,
               build: options.build,
               nightly: options.nightly,
-              signIn: { configPath: link?.configPath || null },
-              signedIn: !!link?.configPath,
+              // A link that stands in for an unusable config file carries the path it was told, but holds no credentials: signed out, as in Claude Code.
+              signIn: { configPath: hasConfigFile(link) ? link!.configPath : null },
+              signedIn: hasConfigFile(link),
               context: link?.context ?? null,
             });
             const waiting = reporter.waitingRequests();

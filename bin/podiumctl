@@ -396,11 +396,12 @@ function writeConfigFile(obj) {
 const installedEngines = () => ENGINES.filter((e) => spawnSync(e, ['--version'], { stdio: 'ignore' }).status === 0);
 
 let noted = false;
-function loadCfg(flags,{ persist, strictPorts = true }) {
+function loadCfg(flags, { persist, strictPorts = true, notify = false }) {
   const file = readConfigFile();
   const cfg = resolveConfig(file, flags, installedEngines(), { strictPorts });
-  // One line, on stderr, so a person who set it long ago learns it does nothing now (#683).
-  if (file.PODIUM_TLS !== undefined && !noted) {
+  // One line, on stderr, so a person who set it long ago learns it does nothing now (#683). Only from the commands a person reads
+  // (`notify`): a script that runs `token` or `url` every minute would otherwise get it every time.
+  if (notify && file.PODIUM_TLS !== undefined && !noted) {
     noted = true;
     console.error('podiumctl: PODIUM_TLS in config.env is no longer used: TLS is always on and cannot be turned off. Remove it with: podiumctl config unset PODIUM_TLS');
   }
@@ -686,13 +687,18 @@ async function cmdStart(cfg) {
   }
   // Only report success for the process we spawned: if it exits while we wait, whatever answers is not ours.
   // A container that stopped is the same as a standalone process that exited: the server refuses to run without TLS (#683), and its log says why.
-  const containerGone = () => cfg.mode === 'container' && /^(exited|dead|created)/.test(containerState(cfg.engine) ?? 'exited');
-  const up = await waitHealthy(cfg, 30, () => exited || containerGone());
-  if (exited || containerGone()) {
+  // The container runs with `--restart unless-stopped`, which a server that exits at start-up turns into a crash loop (state `restarting`,
+  // or `running` between two tries), so the state alone is not enough: `containerStartVerdict` also reads the log for the refusal.
+  // The policy stays, because it is what brings Podium back after a reboot; a refusal stops the container instead.
+  const containerLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '15', CONTAINER]); return `${l.stdout ?? ''}${l.stderr ?? ''}`.trimEnd(); };
+  const containerFailed = () => cfg.mode === 'container' && containerStartVerdict(containerState(cfg.engine), containerLog()).failed;
+  const up = await waitHealthy(cfg, 30, () => exited || containerFailed());
+  if (exited || containerFailed()) {
     let tail;
     if (cfg.mode === 'container') {
-      const l = ce(cfg.engine, ['logs', '--tail', '15', CONTAINER]);
-      tail = `${l.stdout ?? ''}${l.stderr ?? ''}`.trimEnd();
+      tail = containerLog();
+      // Stop the crash loop, so it does not keep restarting and rewriting the CA folder every few seconds; `podiumctl start` runs it again.
+      if (tlsRefusal(tail)) ce(cfg.engine, ['stop', '-t', '1', CONTAINER], { stdio: 'ignore' });
     } else {
       fs.rmSync(pidPath(), { force: true });
       tail = logTail(logFrom);
@@ -707,6 +713,17 @@ async function cmdStart(cfg) {
   // A fresh install has nobody to report yet: say the next step (#684).
   const hint = firstPersonHint({ people: (await serverFacts(cfg))?.people ?? null });
   if (hint) say(hint);
+}
+
+/**
+ * Whether a container that `start` just ran has failed to come up, from the engine's state (`exited 0`, `restarting`, `running healthy`,
+ * or null when there is no container) and the tail of its log. A state that is not running has failed; so has a running one whose log holds
+ * the TLS refusal (#683), because that is a crash loop caught between two restarts.
+ */
+export function containerStartVerdict(state, log) {
+  const refusal = tlsRefusal(log);
+  const stopped = state === null || /^(exited|dead|created|restarting)/.test(state);
+  return { failed: stopped || refusal !== null, refusal };
 }
 
 /** The line of a server log where it said it will not start without TLS (#683: openssl missing, a CA folder it cannot write, a port it cannot open), or null. */
@@ -1624,7 +1641,7 @@ export async function main(argv) {
   if (cmd === 'context') { cmdContext(args); return 0; }
   const persist = ['build', 'start', 'restart', 'enable'].includes(cmd);
   // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports.
-  const cfg = loadCfg(flags, { persist, strictPorts: ['start', 'restart', 'run', 'enable'].includes(cmd) });
+  const cfg = loadCfg(flags, { persist, strictPorts: ['start', 'restart', 'run', 'enable'].includes(cmd), notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
   switch (cmd) {
     case 'build': await cmdBuild(cfg); return 0;
     case 'start': await cmdStart(cfg); return 0;

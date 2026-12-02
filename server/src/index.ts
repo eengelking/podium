@@ -33,6 +33,7 @@ import { parseTrustProxy } from "./trustProxy.js";
 import { tlsDir, warnIfTlsNotPersistent } from "./tlsStorage.js";
 import { createReporterRenewRouter } from "./tlsReporterRenew.js";
 import { publicTlsPort, startTls } from "./tlsServer.js";
+import { holdSignalsDuringStart } from "./startupSignals.js";
 import { TlsBoot } from "./tlsBoot.js";
 import { LiveTlsSettings } from "./tlsLive.js";
 import { createTlsStatusRouter } from "./tlsStatus.js";
@@ -139,15 +140,22 @@ serveSpa(app, frontendDist, {}, parseCompression(process.env.PODIUM_COMPRESSION)
 // Built-in TLS (#577): HTTPS on a second port serves the reporter routes, always (#683, DECISIONS 87: there is no way to turn it off). It is
 // started before the console opens, because Podium never runs without it: when the CA or the serving certificate cannot be made (OpenSSL
 // missing, a folder that cannot be written), startTls has logged the error with its code and the cause, and the process exits non-zero.
+// A signal that arrives while the CA is being made is held until it is written (startupSignals.ts), and then stops the server cleanly below.
+const startHold = holdSignalsDuringStart(process, (event, signal) => logger.info(event, `Received ${signal} while starting; stopping as soon as TLS is made`, { signal }));
 const tlsListener = await startTls({ settings: () => tlsSettings.get(), env: process.env, app, dataDir: DATA_DIR, bind: HOST, httpPort: PORT, allowedHosts: parseAllowedHosts(process.env.PODIUM_ALLOWED_HOSTS), logger }).catch((err: Error) => {
   logger.error("tls.failed", `podium: TLS is not started: ${err.message}; Podium will not start without TLS`, { code: "TLS_CERTIFICATE", reason: err.message });
   return null;
 });
-if (!tlsListener) {
+startHold.release();
+const stoppedDuringStart = startHold.received();
+if (!tlsListener || stoppedDuringStart) {
+  // Either TLS could not start (exit 1) or a signal asked to stop while it was being made (exit 0): the HTTP listener never opens, and the
+  // reporter listener, if it came up, and the databases close first.
+  tlsListener?.server.close();
   fleet.close();
   await storage.close().catch(() => undefined);
   await logging.close(1000);
-  process.exit(1);
+  process.exit(tlsListener ? 0 : 1);
 }
 tlsBoot.adopt(tlsListener);
 

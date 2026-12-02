@@ -14,7 +14,7 @@ import { StartError } from '../core/tls/config.mjs';
 import { Reporter, DEFAULTS } from './reporter.ts';
 import { optionsOf } from './options.ts';
 import plugin from './index.ts';
-import { homeOf, nodeSource, openLink, scrub, withLink, type TlsLink } from './tls.ts';
+import { hasConfigFile, homeOf, nodeSource, openLink, scrub, withLink, type TlsLink } from './tls.ts';
 
 // The real client, with its start and stop counted.
 const seen = vi.hoisted(() => ({ made: [] as string[], starts: 0, stops: 0 }));
@@ -188,6 +188,27 @@ describe('finding the reporter config file (#948)', () => {
     const { link: byName } = await link(home, { reporterContext: 'work' });
     expect(byName?.context).toBe('work');
     byName?.stop();
+  });
+
+  it('holds a config file only when one was read, as the Claude Code reporter does with its headers: an unusable named file is signed out (#683)', async () => {
+    const home = tmp();
+    // No file at all, and a named file that does not parse: both stand in, with no credentials. The second carries the path it was told.
+    expect(hasConfigFile((await link(home)).link)).toBe(false);
+    const garbage = path.join(home, 'garbage.pem');
+    fs.writeFileSync(garbage, 'not a reporter config\n', { mode: 0o600 });
+    const bad = (await link(home, { reporterConfig: garbage })).link;
+    expect(bad?.configPath).toBe(garbage);
+    expect(bad?.problem()).not.toBeNull();
+    expect(hasConfigFile(bad)).toBe(false);
+    expect(hasConfigFile(null)).toBe(false);
+    // A file that parses is a config, whether the link then works or not (a name that does not match is the Claude Code `brokenLink` case).
+    const file = putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'https://good.example:4318'));
+    const good = (await link(home, { reporterConfig: file })).link;
+    expect(hasConfigFile(good)).toBe(true);
+    good?.stop();
+    const mismatch = (await link(home, { reporterConfig: file, userName: 'Someone Else' })).link;
+    expect(mismatch?.problem()).not.toBeNull();
+    expect(hasConfigFile(mismatch)).toBe(true);
   });
 
   it('says when a context cannot be used, and uses the newest file instead', async () => {
@@ -773,6 +794,29 @@ describe('the plugin entry tells the person what is wrong (#969)', () => {
       });
     } finally {
       globalThis.fetch = realFetch;
+      warn.mockRestore();
+    }
+  });
+
+  it('reads Sign-in as none for a named config file that cannot be used, as the Claude Code /podium does (#683)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const home = tmp();
+      const garbage = path.join(home, 'garbage.pem');
+      fs.writeFileSync(garbage, 'not a reporter config\n', { mode: 0o600 });
+      await withEnv({ ...PODIUM_ENV, HOME: home, PODIUM_REPORTER_CONFIG: garbage }, async () => {
+        const setup = (plugin as unknown as { setup: Setup }).setup;
+        const ctx = fakeCtx({}, '/loc/w');
+        const stop = await setup(ctx);
+        await ctx.commands[0]!.execute({});
+        const shown = ctx.emitted.filter((e) => e.name === 'notice').map((e) => e.data.message as string);
+        const text = shown[shown.length - 1]!;
+        expect(text).toContain('Sign-in: none');
+        expect(text).not.toContain('signed in');
+        expect(text).not.toContain(`reporter config file ${garbage}`);
+        await stop();
+      });
+    } finally {
       warn.mockRestore();
     }
   });

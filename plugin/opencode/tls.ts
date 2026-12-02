@@ -73,6 +73,15 @@ export function nodeSource(env: Env, home: string, trusted: { reporterConfig: st
   };
 }
 
+/**
+ * True when a reporter config file was read and parsed, whether or not the link then works. A link that stands in for a file that could not
+ * be used (or for none) has no name (`user` is ''), though it may carry the path it was told. The Claude Code reporter asks the same of its
+ * link with `!!link.headers`, so a corrupt PODIUM_REPORTER_CONFIG reads as signed out in both harnesses.
+ */
+export function hasConfigFile(link: TlsLink | null | undefined): boolean {
+  return !!link && link.user !== '';
+}
+
 /** A link that never connects and says why: nothing is sent, over https or http. */
 function stoodIn(serverUrl: string, user: string, configPath: string, context: string | null, problem: Problem): TlsLink {
   return { serverUrl, user, context, configPath, fetch: () => Promise.reject(new Error(scrub(problem.text))), problem: () => problem, start: () => undefined, stop: () => undefined };

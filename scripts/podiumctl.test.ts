@@ -12,7 +12,7 @@ import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
-  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
+  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, containerStartVerdict, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -799,6 +799,9 @@ describe("podiumctl built-in TLS (#580)", () => {
       expect(lines[0]).toContain("no longer used");
       expect(lines[0]).toContain("TLS is always on");
       expect(lines[0]).toContain("podiumctl config unset PODIUM_TLS");
+      // Only the commands a person reads say it: a script running `token`, `url` or `health` gets nothing on stderr.
+      for (const cmd of ["token", "url", "health", "logs"]) expect(ctl(home, cmd).stderr, cmd).not.toContain("PODIUM_TLS");
+      expect(ctl(home, "status").stderr).toContain("PODIUM_TLS in config.env is no longer used");
       const unset = ctl(home, "config", "unset", "PODIUM_TLS");
       expect(unset.status).toBe(0);
       expect(fs.readFileSync(path.join(home, "config.env"), "utf8")).not.toContain("PODIUM_TLS");
@@ -2106,6 +2109,19 @@ describe("podiumctl person add, the first-person line and the credential counts 
     expect(firstPersonHint({ people: 0 })).toBe("No people yet. Create the first person with: podiumctl person add <name>. The default Admin is for setup and backups only, and does not use podium-reporter.");
     expect(firstPersonHint({ people: 1 })).toBeNull();
     expect(firstPersonHint({ people: null })).toBeNull();
+  });
+
+  it("decides from a container's state and log whether `start` has failed, and treats a crash-looping container as failed (#683)", () => {
+    const refusal = "podium: openssl is not installed or not on PATH. Podium needs it and will not start without TLS. Install it.";
+    // --restart unless-stopped keeps a container whose server exits in `restarting` or `running`, never `exited`.
+    for (const state of ["exited 0", "dead", "created", "restarting", "restarting "]) expect(containerStartVerdict(state, ""), state).toEqual({ failed: true, refusal: null });
+    expect(containerStartVerdict("running starting", "")).toEqual({ failed: false, refusal: null });
+    expect(containerStartVerdict("running healthy", "")).toEqual({ failed: false, refusal: null });
+    // A running container whose log holds the refusal is between two restarts: failed, with the line.
+    expect(containerStartVerdict("running starting", `Podium started\n${refusal}\n`)).toEqual({ failed: true, refusal });
+    expect(containerStartVerdict("restarting", refusal)).toEqual({ failed: true, refusal });
+    // No container at all (state unknown) is failed too.
+    expect(containerStartVerdict(null, "")).toEqual({ failed: true, refusal: null });
   });
 
   it("finds the line where the server said it will not start without TLS, in a log", () => {
