@@ -233,7 +233,7 @@ describe("axe on the console's pages (#636)", () => {
       loadError: null, skew: 0, reload: async () => {}, change: async () => null,
     } as MyPeers;
     const refused = {
-      data: { refused: [{ source: "192.168.4.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0 - 3_600_000, lastAt: T0 - 60_000, count: 4 }], retainDays: 30, serverTime: T0 },
+      data: { refused: [{ source: "192.0.2.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0 - 3_600_000, lastAt: T0 - 60_000, count: 4 }], retainDays: 30, serverTime: T0 },
       loadError: null,
     } as unknown as RefusedReporters;
     const { container } = render(<MyReportersPage me={me} peersOn peers={peers} api={{} as PeersApi} now={T0} refused={refused} />);

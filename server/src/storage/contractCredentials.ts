@@ -74,7 +74,7 @@ export function credentialCases(o: Openers): void {
     const ed = await person(s, 'Ed');
     await s.reporters.record(seen('m-a', 'laptop', ed.id, { source: '10.0.0.5', credentialKind: 'token' }), T0);
     await s.reporters.noteRefusedToken({ personId: ed.id, source: '10.0.0.5', reason: 'refused over HTTP' }, T0 + 1);
-    await s.reporters.record(seen('m-a', 'laptop', ed.id, { source: '192.168.1.20', credentialKind: 'certificate' }), T0 + 2);
+    await s.reporters.record(seen('m-a', 'laptop', ed.id, { source: '192.0.2.20', credentialKind: 'certificate' }), T0 + 2);
     expect(await s.reporters.refusedTokenReporters(ed.id, T0 + 3)).toEqual([]);
   });
 

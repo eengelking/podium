@@ -44,7 +44,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/text`**
 - Body: `{ prompt: string | null, answer: string | null }`.
-- 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and it is refused the same on a server where no feature offers a sign-in. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
+- 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and with no token configured nobody can sign in (403 `authentication is off`), so the route is refused there too. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/activity?every=`**
 - Body: `{ entries: (ActivityEntry & { seq })[], since, live, enabled, serverTime }`. `@orchestrator` is the main

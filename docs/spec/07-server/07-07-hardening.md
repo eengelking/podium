@@ -88,6 +88,8 @@ many reporters it will refuse, and says the console on loopback keeps working. W
 refuses reporter routes except on loopback, so reporters must use the reporter port (4318) with a reporter config. The console on loopback stays on HTTP so an Admin can always sign in,
 and the Administrators group always keeps a member, so a server whose certificate expired can be recovered.
 
+When the HTTP gate refuses a request that carries a live person's own token, the server notes the refusal for that person and source address (at most one write per 30 seconds for each, and never the token itself). The note is kept 30 days after the last refusal and is cleared when that reporter reports with a certificate. It is shown to that person only, in My reporters (`GET /api/fleet/respond/peers/refused`, owner-only), and no Admin route reads it (DECISIONS 86, #684). How it works is in [Built-in TLS](../../architecture/02-components/14-built-in-tls.md).
+
 **Mapping a certificate to a person.** The reporter port runs `https.createServer` with `requestCert: true`,
 `rejectUnauthorized: true` and `ca` set to the Podium CA(s), so Node drops a client without a valid certificate in the
 handshake. `ca` matters: without it Node verifies against the public roots. Nothing in Podium sets

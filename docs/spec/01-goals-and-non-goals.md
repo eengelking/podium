@@ -109,7 +109,7 @@ view early ([7.5](07-server/07-05-lifecycle-timers.md)). Neither sends anything 
   default. In the container image it listens on all interfaces inside the container, and the port is published
   only on the host's `127.0.0.1` ([4.4](04-architecture.md#44-packaging-running-and-distribution)). Reaching it from other
   machines is an explicit choice (`--bind`). Over plain HTTP it needs a trusted network or a TLS proxy. With
-  built-in TLS turned on ([7.7](07-server/07-07-hardening.md), *Built-in TLS*) the server opens a second port, for reporters only, that
+  built-in TLS, which is on by default and is turned off with `PODIUM_TLS=off` ([7.7](07-server/07-07-hardening.md), *Built-in TLS*), the server opens a second port, for reporters only, that
   needs a client certificate. The console stays on plain HTTP.
 - No hosted deployment, accounts, or cloud sync. A container on the same machine is not a hosted deployment.
 

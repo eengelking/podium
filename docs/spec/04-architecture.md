@@ -131,8 +131,9 @@ Container mode uses Podman when it is installed and Docker otherwise; `--engine 
 - `status` exits 3 when the server is stopped.
 - `--mode`, `--engine`, `--port` and `--bind` are saved in `~/.podium/config.env` (mode 0600, home overridable with
   `PODIUMCTL_HOME`).
-- `--tls` (saved as `PODIUM_TLS=on`; `config set PODIUM_TLS=off` turns it off again) enables built-in TLS
-  ([7.7](07-server/07-07-hardening.md)). With it, container mode also publishes the reporter port (`PODIUM_TLS_PORT`, default 4318, mutual TLS) on
+- Built-in TLS ([7.7](07-server/07-07-hardening.md)) is on by default: a config with no `PODIUM_TLS` value means on.
+  `--tls=off` (saved as `PODIUM_TLS=off`, as is `config set PODIUM_TLS=off`) opts out, and `--tls` turns it back on.
+  While it is on, container mode also publishes the reporter port (`PODIUM_TLS_PORT`, default 4318, mutual TLS) on
   the `--bind` address and bind-mounts the host folder `~/.podium/tls` (mode 0700) at `/data/tls`, so the CA survives
   a restart, a rebuild and a removed volume, and a person can find it and back it up. After the container starts,
   `podiumctl` checks that the mount is there and warns when it is not; the server logs `tls.storage_not_persistent`

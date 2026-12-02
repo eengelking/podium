@@ -234,7 +234,6 @@ export type ReporterSort = 'state' | 'name' | 'who' | 'token' | 'ver' | 'last' |
 export const ADMIN_SECRET = 'admin secret';
 
 
-/** What one accepted report says about its sender. Never a token: `credential` is a key id or the words "admin secret". */
 /** How a reporter proved who it is (#684): a reporter certificate (mutual TLS on the reporter port) or a token (`X-Podium-Token`). */
 export type CredentialKind = 'certificate' | 'token';
 export const CREDENTIAL_KINDS: readonly CredentialKind[] = ['certificate', 'token'];
@@ -259,6 +258,7 @@ export interface RefusedTokenReporter {
 /** How long a refused-token record is kept after its last refusal: a reporter that stopped trying is not shown for ever (#684). */
 export const REFUSED_TOKEN_RETAIN_MS = 30 * 24 * 60 * 60_000;
 
+/** What one accepted report says about its sender. Never a token: `credential` is a key id or the words "admin secret". */
 export interface ReporterSeen {
   kind: 'mod' | 'hooks';
   /** Which reporter sent it (`reporter.name` of the report). Absent means the Claude Code reporter (`CLAUDE_REPORTER_NAME`). A machine running two reporters is two rows (#849). */

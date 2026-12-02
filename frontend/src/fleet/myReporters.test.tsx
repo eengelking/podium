@@ -603,7 +603,7 @@ describe("Your reporters", () => {
 
 const REFUSED: RefusedRead = {
   refused: [
-    { source: "192.168.4.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0 - 3 * 24 * HOUR, lastAt: T0 - 2 * HOUR, count: 41 },
+    { source: "192.0.2.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0 - 3 * 24 * HOUR, lastAt: T0 - 2 * HOUR, count: 41 },
     { source: "10.0.0.9", machineName: null, reason: "token over plain HTTP", firstAt: T0 - HOUR, lastAt: T0 - 5 * 60_000, count: 3 },
   ],
   retainDays: 30,
