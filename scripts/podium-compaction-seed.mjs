@@ -6,8 +6,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { ReporterSetupError, reporterFor, reporterOptionsHelp } from './reporter-call.mjs';
 
-export const HELP = `Usage: node scripts/podium-compaction-seed.mjs --url <server> [--token <PODIUM_TOKEN>] [--keep]
+export const HELP = `Usage: node scripts/podium-compaction-seed.mjs --url <server> [--config <reporter config file> | --open] [--keep]
 
 Posts three sessions to a throwaway Podium server, built from docs/fixtures/report.sample.json:
   compacted-only   two automatic compactions at 22% and 25% fill, no blowout
@@ -16,11 +17,15 @@ Posts three sessions to a throwaway Podium server, built from docs/fixtures/repo
 
 Never point it at a server you use: it adds sessions.
 
-  --url     the throwaway server, such as http://127.0.0.1:4391
-  --token   sent as X-Podium-Token. A server with sign-in (PODIUM_TOKEN) refuses every report that has no client certificate (#683),
-            so run this against a throwaway server that has no PODIUM_TOKEN
+  --url     the throwaway server's console address, such as http://127.0.0.1:4391
+${reporterOptionsHelp()}
   --keep    keep reporting every 8 seconds so the sessions stay live
   -h        show this help
+
+A server with sign-in takes a report only from a client certificate (#683). With --config (or PODIUM_REPORTER_CONFIG, or the newest
+config in ~/.podium/) the sessions report as that person over mutual TLS, on the reporter port the config names; the config must be one
+this server issued, and must be for the host --url names. With --open the server has no sign-in and the sessions go over plain HTTP.
+With neither a usable config nor --open the script stops before it sends anything and says why.
 `;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -64,7 +69,7 @@ export function buildAll(sample, now) {
 
 /** Runs the script. `io` stands in for the clock, the network, the output and the timer, so a test can drive it. */
 export async function main(args, io = {}) {
-  const { log = console.log, error = console.error, fetchFn = fetch, now = Date.now, every = setInterval } = io;
+  const { log = console.log, error = console.error, reporterFn = reporterFor, now = Date.now, every = setInterval, stop = clearInterval } = io;
   if (args.includes('-h') || args.includes('--help')) {
     log(HELP);
     return 0;
@@ -78,27 +83,44 @@ export async function main(args, io = {}) {
     error('--url is required (a throwaway server, never one you use). See --help.');
     return 2;
   }
-  const token = flag('--token');
   const reports = buildAll(loadSample(), now());
+  let reporter;
+  try {
+    reporter = await reporterFn(args, { url });
+  } catch (e) {
+    if (!(e instanceof ReporterSetupError)) throw e;
+    error(e.message);
+    return 2;
+  }
 
   const post = async (r) => {
-    const res = await fetchFn(new URL('/api/fleet/report', url), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(token ? { 'x-podium-token': token } : {}) },
-      body: JSON.stringify({ ...r, sentAt: now() }),
-    });
-    if (!res.ok) throw new Error(`${r.session.name}: ${res.status} ${await res.text()}`);
+    const res = await reporter.call('POST', '/api/fleet/report', { ...r, sentAt: now() });
+    if (res.status < 200 || res.status > 299) throw new Error(`${r.session.name}: ${res.status} ${typeof res.body === 'string' ? res.body : JSON.stringify(res.body)}`);
   };
   const round = async () => {
     for (const r of reports) await post(r);
   };
 
-  await round();
+  try {
+    await round();
+  } catch (e) {
+    error(e.message);
+    reporter.close();
+    return e instanceof ReporterSetupError ? 2 : 1;
+  }
   log(`posted ${reports.length} sessions to ${url}`);
   if (args.includes('--keep')) {
     log('reporting every 8 seconds; stop with Ctrl-C');
-    every(() => round().catch((e) => error(e.message)), 8000);
-  }
+    const timer = every(
+      () =>
+        round().catch((e) => {
+          error(e.message);
+          // A server that does not trust the certificate is not going to: say so once and stop reporting.
+          if (e instanceof ReporterSetupError) stop(timer);
+        }),
+      8000,
+    );
+  } else reporter.close();
   return 0;
 }
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { logSafe, parseArgs, post, Simulator } from './podium-sim.ts';
+import { ReporterSetupError } from './reporter-call.mjs';
 import { MAIN_LOOP, validateReport, type Report } from '../server/src/fleet/protocol.ts';
 
 function run(seed: number, ticks: number, chaos = false): Report[] {
@@ -53,15 +54,29 @@ describe('podium-sim', () => {
 
   it('parses its flags', () => {
     expect(parseArgs(['--help'])).toBe('help');
-    expect(parseArgs(['--sessions', '3', '--speed', '2', '--seed', '9', '--duration', '20', '--chaos', '--token', 'x', '--url', 'http://h:1/'])).toMatchObject({
-      sessions: 3, speed: 2, seed: 9, duration: 20, chaos: true, token: 'x', url: 'http://h:1',
+    expect(parseArgs(['--sessions', '3', '--speed', '2', '--seed', '9', '--duration', '20', '--chaos', '--config', 'c.pem', '--url', 'http://h:1/'])).toMatchObject({
+      sessions: 3, speed: 2, seed: 9, duration: 20, chaos: true, config: 'c.pem', url: 'http://h:1',
     });
+    expect(parseArgs(['--open'])).toMatchObject({ open: true, config: null });
+    expect(parseArgs([])).toMatchObject({ open: false, config: null });
     expect(parseArgs(['--reporter-version', '0.1.0'])).toMatchObject({ reporterVersion: '0.1.0' });
     expect(() => parseArgs(['--sessions', 'many'])).toThrow();
     // Up to 200 sessions, so the browser can be measured at a large fleet (#758).
     expect(parseArgs(['--sessions', '200'])).toMatchObject({ sessions: 200 });
     expect(() => parseArgs(['--sessions', '201'])).toThrow();
     expect(() => parseArgs(['--bogus'])).toThrow();
+  });
+
+  it('says what replaced --token and a person\'s token, which no longer sign a report in (#683)', () => {
+    expect(() => parseArgs(['--token', 'x'])).toThrow(/--token is gone.*--config/);
+    expect(() => parseArgs(['--person', 'Ed=tok'])).toThrow(/NAME=TOKEN is gone/);
+  });
+
+  it('refuses --person with --config, since a certificate is one person', () => {
+    expect(() => parseArgs(['--config', 'c.pem', '--person', 'Ed'])).toThrow(/one person/);
+    expect(() => parseArgs(['--person', 'Ed', '--config', 'c.pem'])).toThrow(/one person/);
+    expect(() => parseArgs(['--unnamed', '--config', 'c.pem'])).toThrow(/one person/);
+    expect(parseArgs(['--open', '--person', 'Ed'])).toMatchObject({ open: true });
   });
 
   it('drops trailing slashes from --url, in linear time (#362)', () => {
@@ -74,19 +89,19 @@ describe('podium-sim', () => {
   });
 
   it('parses people and the unnamed share', () => {
-    expect(parseArgs(['--person', 'Ed E.=pdm_a_b', '--person', 'Priya N.', '--unnamed'])).toMatchObject({
-      people: [{ name: 'Ed E.', token: 'pdm_a_b' }, { name: 'Priya N.', token: null }],
+    expect(parseArgs(['--person', 'Ed E.', '--person', 'Priya N.', '--unnamed'])).toMatchObject({
+      people: [{ name: 'Ed E.' }, { name: 'Priya N.' }],
       unnamed: true,
     });
     expect(parseArgs([])).toMatchObject({ people: [], unnamed: false });
-    expect(() => parseArgs(['--person', '=tok'])).toThrow();
+    expect(() => parseArgs(['--person', ' '])).toThrow();
   });
 
-  it('reports as people in turn, each on a laptop and a build box, with their own token, plus unnamed sessions', () => {
+  it('reports as people in turn, each on a laptop and a build box, plus unnamed sessions', () => {
     let t = 1_800_000_000_000;
     const sim = new Simulator({
       sessions: 9, seed: 2, chaos: false, extraAgents: 0, now: () => t, home: '/Users/sim',
-      people: [{ name: 'Ed E.', token: 'tok-ed' }, { name: 'Priya N.', token: null }], unnamed: true,
+      people: [{ name: 'Ed E.' }, { name: 'Priya N.' }], unnamed: true,
     });
     t += 1000;
     const reports = sim.step();
@@ -104,14 +119,11 @@ describe('podium-sim', () => {
     expect(new Set(ed.filter((r) => r.machine!.name.endsWith('-build')).map((r) => r.machine!.os))).toEqual(new Set(['Ubuntu 24.04']));
     expect(new Set(ed.filter((r) => r.machine!.name.endsWith('-laptop')).map((r) => r.machine!.os)).size).toBe(1);
     const systems = new Set(Array.from({ length: 40 }, (_, i) => {
-      const one = new Simulator({ sessions: 1, seed: 2, chaos: false, extraAgents: 0, now: () => 1000, home: '/Users/sim', people: [{ name: `Person ${i}`, token: null }] });
+      const one = new Simulator({ sessions: 1, seed: 2, chaos: false, extraAgents: 0, now: () => 1000, home: '/Users/sim', people: [{ name: `Person ${i}` }] });
       return one.step()[0]!.machine!.os ?? null;
     }));
     expect(systems.has(null)).toBe(true);
     expect([...systems].filter((o) => o !== null).length).toBeGreaterThan(1);
-    expect(sim.tokenFor(ed[0]!.session.id)).toBe('tok-ed');
-    expect(sim.tokenFor(reports[1]!.session.id)).toBeNull();
-    expect(sim.tokenFor(reports[2]!.session.id)).toBeNull();
   });
 
   it('with --nested keeps a session whose agents launch agents, in every shape a real run produced (#101)', () => {
@@ -195,14 +207,10 @@ describe('logSafe', () => {
   describe('post', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    /** Runs post() against a server that answers with `status` and `text`, and returns what was logged. */
-    async function logged(status: number, text: string, userName?: string): Promise<string> {
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(text, { status })));
+    /** Runs post() against a client whose server answers with `status` and `body`, and returns what was logged. */
+    async function logged(status: number, body: unknown, userName?: string): Promise<string> {
       const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const args = parseArgs([]);
-      if (args === 'help') throw new Error('unexpected help');
-      await post(args, { userName, events: [] } as unknown as Report);
-      vi.unstubAllGlobals();
+      await post({ call: async () => ({ status, body }) }, { userName, events: [] } as unknown as Report);
       return err.mock.calls.map((c) => String(c[0])).join('\n');
     }
 
@@ -214,6 +222,22 @@ describe('logSafe', () => {
     it('prints a rejected reply on one line', async () => {
       const out = await logged(400, 'no\r\nFAKE');
       expect(out).toBe('podium-sim: report rejected: no  FAKE');
+    });
+
+    it('prints a rejected JSON reply as text', async () => {
+      expect(await logged(400, { error: 'bad' })).toBe('podium-sim: report rejected: {"error":"bad"}');
+    });
+
+    it('answers what the server acked and the sessions it wants watched', async () => {
+      expect(await post({ call: async () => ({ status: 200, body: { ackedEvents: 3, watch: ['a', 7] } }) }, { events: [] } as unknown as Report)).toEqual({ acked: 3, watch: ['a'] });
+      expect(await post({ call: async () => ({ status: 200, body: null }) }, { events: [] } as unknown as Report)).toEqual({ acked: 0, watch: [] });
+      expect(await post({ call: async () => ({ status: 500, body: null }) }, { events: [] } as unknown as Report)).toBeNull();
+      expect(await post({ call: async () => { throw new Error('refused'); } }, { events: [] } as unknown as Report)).toBeNull();
+    });
+
+    it('lets a trust failure through, so the run stops instead of retrying', async () => {
+      const stop = new ReporterSetupError('the server does not trust the certificate');
+      await expect(post({ call: async () => { throw stop; } }, { events: [] } as unknown as Report)).rejects.toBe(stop);
     });
   });
 });
