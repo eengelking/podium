@@ -63,7 +63,7 @@ const port = await freePort();
 let serverLog = ''; // the server's output, kept in memory
 const server = spawn(process.execPath, [path.join(ROOT, 'server/dist/index.js')], {
   cwd: ROOT,
-  env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: token, PODIUM_LOG_LEVEL: 'info' },
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: token, PODIUM_TLS: 'off', PODIUM_LOG_LEVEL: 'info' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 for (const stream of [server.stdout, server.stderr]) stream.on('data', (c) => (serverLog += c));

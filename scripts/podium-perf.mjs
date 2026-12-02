@@ -152,7 +152,7 @@ class Server {
     const out = openSync(path.join(this.dir, 'server.log'), 'w');
     this.child = spawn(process.execPath, ['--import', this.preload, path.join(ROOT, 'server/dist/index.js')], {
       cwd: ROOT,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(this.port), HOST: '127.0.0.1', PODIUM_DB: this.db, PODIUM_DATA_DIR: this.dir, PODIUM_TOKEN: this.token, PODIUM_LOG_LEVEL: 'info' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(this.port), HOST: '127.0.0.1', PODIUM_DB: this.db, PODIUM_DATA_DIR: this.dir, PODIUM_TOKEN: this.token, PODIUM_TLS: 'off', PODIUM_LOG_LEVEL: 'info' },
       stdio: ['ignore', out, out],
     });
     this.exited = new Promise((r) => this.child.once('exit', r));

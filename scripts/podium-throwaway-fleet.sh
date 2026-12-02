@@ -48,7 +48,7 @@ PORT="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>
 URL="http://127.0.0.1:$PORT"
 TOKEN="$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))")"
 
-PODIUM_DB="$TMP/podium.sqlite" PODIUM_DATA_DIR="$TMP" PODIUM_TOKEN="$TOKEN" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
+PODIUM_TLS=off PODIUM_DB="$TMP/podium.sqlite" PODIUM_DATA_DIR="$TMP" PODIUM_TOKEN="$TOKEN" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 80); do curl -sf "$URL/api/health" >/dev/null && break; sleep 0.25; done
 curl -sf "$URL/api/health" >/dev/null || { echo "server did not start" >&2; cat "$TMP/server.log" >&2; exit 1; }

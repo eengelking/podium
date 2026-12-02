@@ -70,7 +70,7 @@ TOKEN="$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))
 
 [[ -f "$ROOT/server/dist/index.js" && -d "$ROOT/frontend/dist" ]] || { echo "build first: npm run build" >&2; exit 1; }
 
-PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PODIUM_TOKEN="$TOKEN" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
+PODIUM_TLS=off PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PODIUM_TOKEN="$TOKEN" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 80); do curl -sf "$URL/api/health" >/dev/null && break; sleep 0.25; done
 curl -sf "$URL/api/health" >/dev/null || { echo "server did not start"; cat "$TMP/server.log"; exit 1; }

@@ -84,7 +84,7 @@ fi
 PORT="$(free_port)"
 echo "podium-smoke: server on 127.0.0.1:$PORT, temp $TMP"
 
-PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" LINGER_MS="$LINGER_MS" "$TSX" "$ROOT/server/src/index.ts" >"$TMP/server.log" 2>&1 &
+PODIUM_TLS=off PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" LINGER_MS="$LINGER_MS" "$TSX" "$ROOT/server/src/index.ts" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$PORT/api/fleet/health" >/dev/null && break; sleep 0.25; done
 curl -sf "http://127.0.0.1:$PORT/api/fleet/health" >/dev/null || { echo "server did not start:"; cat "$TMP/server.log"; FAILED=1; exit 2; }

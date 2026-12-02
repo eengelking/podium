@@ -46,6 +46,7 @@ import { reportersLive, type FleetState } from "./store";
 import { RespondProvider, useRespond } from "./useRespond";
 import { ReplayReadsProvider } from "./replayReads";
 import { peersApi, type PeersApi, type RespondApi } from "./respondApi";
+import { useRefusedReporters } from "./useRefusedReporters";
 import { useMyPeers } from "./useMyPeers";
 import { MyReportersPage } from "./MyReporters";
 import { MyUsagePage } from "./MyUsage";
@@ -235,6 +236,8 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   // requests wait; often while the page is open. The admin secret has no reporters of its own.
   const peersOn = state.features["peer-messaging"] === true;
   const peers = useMyPeers(peersApiProp ?? peersApi, peersOn && me !== null, myReporters, state.chatRev);
+  // The reporters the server refuses (#684): read only while My reporters is open, and with messaging on or off.
+  const refused = useRefusedReporters(peersApiProp ?? peersApi, myReporters && me !== null);
   // Direct Messages concluded because an agent in them ended (#1283): a notice each on the wall, read again whenever the console's chat signal moves.
   // The Chat page draws from the same list, so it is read here once for both (#1311). It is also read for a signed-in Admin with no person of their own on Chat, as the page did.
   const concluded = useConcluded(chatApiProp ?? chatApi, peersOn && (me !== null || (chat && signedIn?.signedIn === true)), state.chatRev);
@@ -583,7 +586,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
             ) : myUsage ? (
               <MyUsagePage me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
             ) : myReporters ? (
-              <MyReportersPage me={signedIn ?? null} peersOn={peersOn} peers={peers} api={peersApiProp ?? peersApi} now={now} notice={notice} sessions={all} />
+              <MyReportersPage me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} now={now} notice={notice} sessions={all} />
             ) : (
               <main className="main" id="podium-main">
                 {/* An open orchestrator and a replay carry their own h1; the wall and the board get one a screen reader can find (#636). */}

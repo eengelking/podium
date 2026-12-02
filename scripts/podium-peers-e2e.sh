@@ -297,7 +297,7 @@ up() {
   if (( ! DRY )); then
     (
       cd "$ROOT"
-      PODIUM_TOKEN="$(cat "$SECRET_FILE")" PORT="$PORT" HOST=127.0.0.1 PODIUM_DB="$db" PODIUM_DATA_DIR="$DIR" \
+      PODIUM_TLS=off PODIUM_TOKEN="$(cat "$SECRET_FILE")" PORT="$PORT" HOST=127.0.0.1 PODIUM_DB="$db" PODIUM_DATA_DIR="$DIR" \
         nohup node server/dist/index.js >"$LOG_FILE" 2>&1 &
       echo $! >"$PID_FILE"
     )

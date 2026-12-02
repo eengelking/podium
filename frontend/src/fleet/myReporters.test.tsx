@@ -7,7 +7,7 @@ import { makeEvent, makeSession } from "./fixtures";
 import { stateFrom } from "./testState";
 import { RespondError, type PeersApi, type RespondApi } from "./respondApi";
 import { gridCellId, VIEW_KEY } from "./components/PeerRights";
-import type { PeerLevel, PeerLimitsView, PeerReporter, PeerRequestView, PeersRead } from "./peers";
+import type { PeerLevel, PeerLimitsView, PeerReporter, PeerRequestView, PeersRead, RefusedRead } from "./peers";
 import type { RespondMe } from "./types";
 
 const ED: RespondMe = { enabled: true, signedIn: true, name: "Ed", id: 1, admin: false };
@@ -63,9 +63,11 @@ function baseRead(): PeersRead {
 }
 
 /** A fake server: it keeps the rights, defaults and requests it is sent, as the real one would. */
-function fakeServer(start: PeersRead = baseRead()) {
+function fakeServer(start: PeersRead = baseRead(), refusedStart: RefusedRead = { refused: [], retainDays: 30, serverTime: T0 }) {
   let db: PeersRead = structuredClone(start);
+  let refusedDb: RefusedRead = structuredClone(refusedStart);
   const api = {
+    refused: vi.fn(async () => structuredClone(refusedDb)),
     read: vi.fn(async () => structuredClone(db)),
     setRight: vi.fn(async (from: string, to: string, level: PeerLevel) => {
       db.rights = db.rights.filter((r) => !(r.from === from && r.to === to));
@@ -97,7 +99,7 @@ function fakeServer(start: PeersRead = baseRead()) {
       return { ok: true as const, outcome: how === "decline" ? "declined" : "allowed" };
     }),
   } satisfies PeersApi;
-  return { api, get db() { return db; } };
+  return { api, get db() { return db; }, setRefused: (r: RefusedRead) => void (refusedDb = structuredClone(r)) };
 }
 
 function respondApi(me: RespondMe = ED): RespondApi {
@@ -596,6 +598,124 @@ describe("Your reporters", () => {
     const names = screen.getAllByTitle(long);
     expect(names.length).toBeGreaterThan(1);
     expect(names.some((n) => n.classList.contains("pm-name"))).toBe(true);
+  });
+});
+
+const REFUSED: RefusedRead = {
+  refused: [
+    { source: "192.168.4.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0 - 3 * 24 * HOUR, lastAt: T0 - 2 * HOUR, count: 41 },
+    { source: "10.0.0.9", machineName: null, reason: "token over plain HTTP", firstAt: T0 - HOUR, lastAt: T0 - 5 * 60_000, count: 3 },
+  ],
+  retainDays: 30,
+  serverTime: T0,
+};
+
+describe("Cut off reporters (#684)", () => {
+  it("lists a reporter the server refused as Cut off in Your reporters, next to the live ones, with what it can and cannot do", async () => {
+    page({ server: fakeServer(baseRead(), REFUSED) });
+    await flush();
+    const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
+    const row = table.getByText("office-pc").closest("tr")!;
+    expect(within(row).getByText("Cut off").closest(".badge")).toHaveClass("badge", "bad");
+    // Shape, word and color: an icon beside the word.
+    expect(within(row).getByText("Cut off").closest(".badge")!.querySelector("svg")).not.toBeNull();
+    expect(within(row).getByText("Stopped").closest(".badge")).toHaveClass("badge", "bad");
+    expect(row).toHaveTextContent("Refused 2 h ago");
+    expect(row.lastElementChild).toHaveTextContent("0");
+    // The switch cannot be turned on while nothing reaches the machine.
+    const sw = within(row).getByRole("switch", { name: "Admin may respond on office-pc" });
+    expect(sw).toBeDisabled();
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    // A machine the server never heard a name from shows its address.
+    expect(table.getByText("10.0.0.9").closest("tr")).toHaveTextContent("Cut off");
+    // The live reporters stay, and the pager counts every row.
+    expect(table.getByText("ed-mbp")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 to 6 of 6")).toBeInTheDocument();
+  });
+
+  it("says how to connect it again, and how long a refused machine stays listed", async () => {
+    page({ server: fakeServer(baseRead(), REFUSED) });
+    await flush();
+    const box = screen.getByRole("group", { name: "To connect these machines again" });
+    expect(box).toHaveTextContent("Update podium-reporter there.");
+    expect(box).toHaveTextContent("Install a reporter config.");
+    expect(box).toHaveTextContent("~/.podium/");
+    expect(box).toHaveTextContent("Start a new Claude Code session there.");
+    expect(screen.getByText(/stays listed until it connects with a certificate, and for 30 days after its last refusal/)).toBeInTheDocument();
+    expect(screen.getByText(/office-pc and 10\.0\.0\.9 are cut off, so nothing an Admin sends can reach them/)).toBeInTheDocument();
+  });
+
+  it("names the one machine when only one is refused", async () => {
+    const one: RefusedRead = { ...REFUSED, refused: [REFUSED.refused[0]!] };
+    page({ server: fakeServer(baseRead(), one) });
+    await flush();
+    expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
+    expect(screen.getByText(/office-pc is cut off, so nothing an Admin sends can reach it/)).toBeInTheDocument();
+  });
+
+  it("shows nothing about it when no reporter was refused", async () => {
+    page();
+    await flush();
+    expect(screen.queryByText("Cut off")).toBeNull();
+    expect(screen.queryByRole("group", { name: /To connect/ })).toBeNull();
+  });
+
+  it("draws the machine's words as text, never as HTML", async () => {
+    const evil: RefusedRead = { ...REFUSED, refused: [{ ...REFUSED.refused[0]!, machineName: '<img src=x onerror="alert(1)">' }] };
+    const { container } = page({ server: fakeServer(baseRead(), evil) });
+    await flush();
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText('<img src=x onerror="alert(1)">')).toBeInTheDocument();
+  });
+
+  it("is shown while orchestrator messaging is off, since the person's reporters are refused whatever that says", async () => {
+    const server = fakeServer(baseRead(), REFUSED);
+    page({ server, peersFlag: false });
+    await flush();
+    expect(screen.getByText("Orchestrator messaging is off")).toBeInTheDocument();
+    const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
+    expect(table.getByText("office-pc").closest("tr")).toHaveTextContent("Cut off");
+    expect(screen.getByRole("group", { name: "To connect these machines again" })).toBeInTheDocument();
+    expect(server.api.read).not.toHaveBeenCalled();
+  });
+
+  it("is shown when the person has no live reporter at all", async () => {
+    page({ server: fakeServer({ ...baseRead(), reporters: [], rights: [], requests: [] }, REFUSED) });
+    await flush();
+    expect(screen.getByText("No reporters yet")).toBeInTheDocument();
+    expect(screen.getByText("office-pc").closest("tr")).toHaveTextContent("Cut off");
+  });
+
+  it("drops the row once the server no longer lists it, on the page's next read", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(T0);
+    const server = fakeServer(baseRead(), REFUSED);
+    page({ server });
+    await flush();
+    expect(screen.getByText("office-pc")).toBeInTheDocument();
+    server.setRefused({ ...REFUSED, refused: [REFUSED.refused[1]!] });
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    await flush();
+    expect(screen.queryByText("office-pc")).toBeNull();
+    expect(screen.getByText("10.0.0.9")).toBeInTheDocument();
+  });
+
+  it("says so in words when the list of refused machines cannot be read, and keeps the rest of the page", async () => {
+    const server = fakeServer();
+    server.api.refused.mockRejectedValue(new RespondError(500, { error: "disk full" }));
+    page({ server });
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load the machines Podium refuses: disk full. It tries again by itself every few seconds.");
+    expect(within(screen.getByRole("region", { name: "Table of your reporters" })).getByText("ed-mbp")).toBeInTheDocument();
+  });
+
+  it("does not ask for it on the other pages, where the page is not open", async () => {
+    const server = fakeServer(baseRead(), REFUSED);
+    page({ server, myReporters: false });
+    await flush();
+    expect(server.api.refused).not.toHaveBeenCalled();
   });
 });
 

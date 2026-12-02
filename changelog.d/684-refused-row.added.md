@@ -1,0 +1,1 @@
+My reporters lists a reporter that Podium refused for signing in with a token over plain HTTP as Cut off, with what connects it again (update it, install a reporter config, start a new session), whether or not messaging is on (#684).

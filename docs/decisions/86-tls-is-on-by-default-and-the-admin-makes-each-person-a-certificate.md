@@ -37,9 +37,9 @@ for setting up and a backup, not a person who reports.
 - **An install that already has reporters keeps working.** The first time TLS runs on such an install, `tls.allowReportersOverHttp`
   is seeded on, so no session is lost, and the Admin or the person turns it off after the reporters have moved. A fresh install seeds
   it off: there is nothing to keep.
-- **One person, several machines.** Reissuing a config revokes the earlier certificate, so a second machine is either the same
-  config file copied to it, or its own certificate: the Admin issues one per machine, and each stays valid until it expires or is
-  revoked.
+- **One person, several machines.** A person has one live certificate. Reissuing a config revokes the earlier one, so a second
+  machine uses the same config file, copied to it. A certificate for each machine would need the server to hold more than one live
+  certificate per person, which it does not do today.
 - **The server remembers a refused token reporter.** A request over HTTP that carries a person's token and is refused because
   reporters over HTTP are off is recorded for that person (the token's key id decides who; the token is never stored), with its source
   address, the machine name when a reporter of that person has reported from the same address, a count and the first and last time.
@@ -79,6 +79,5 @@ for setting up and a backup, not a person who reports.
 - Podium holds a CA key, which has to be on a volume and backed up (42, 580). Losing it means every config is reissued. The server
   warns at start when the folder would not survive its container, and now does so without `PODIUM_TLS` being set.
 - A private key is shown once. A person who loses their config needs it reissued, which revokes the earlier certificate.
-- A person with several machines copies the file or has one certificate per machine, and a reissue for one machine ends the others'
-  unless they were issued separately.
+- A person with several machines copies the same file to each, and a reissue ends the earlier certificate on all of them.
 - A new table (`reporter_refusals`) and a column (`reporters.credential_kind`) in every storage adapter.

@@ -12,7 +12,7 @@ import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
-  bootUnitStale, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
+  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -732,11 +732,13 @@ describe("podiumctl built-in TLS (#580)", () => {
   const tlsDir = "/home/me/.podium/tls";
   const on = resolveConfig({ PODIUM_TLS: "on" }, {}, ["podman"]);
 
-  it("is off unless --tls or PODIUM_TLS=on, and the HTTPS port defaults to 4318", () => {
-    expect(resolveConfig({}, {}, ["podman"])).toMatchObject({ tls: false, tlsPort: 4318 });
+  it("is on unless --tls=off or PODIUM_TLS=off (#684), and the HTTPS port defaults to 4318", () => {
+    expect(resolveConfig({}, {}, ["podman"])).toMatchObject({ tls: true, tlsPort: 4318 });
+    expect(resolveConfig({ PODIUM_TLS: "" }).tls).toBe(true);
     expect(resolveConfig({ PODIUM_TLS: "off" }).tls).toBe(false);
     expect(resolveConfig({ PODIUM_TLS: "on" }).tls).toBe(true);
     expect(resolveConfig({}, { tls: true }).tls).toBe(true);
+    expect(resolveConfig({}, { tls: "off" }).tls).toBe(false);
     expect(resolveConfig({ PODIUM_TLS: "on", PODIUM_TLS_PORT: "8443" }).tlsPort).toBe(8443);
   });
 
@@ -764,7 +766,7 @@ describe("podiumctl built-in TLS (#580)", () => {
   });
 
   it("publishes the HTTPS port and mounts the TLS folder only with TLS on", () => {
-    const off = containerRunArgs(resolveConfig({}, {}, ["podman"]), [], tlsDir);
+    const off = containerRunArgs(resolveConfig({ PODIUM_TLS: "off" }, {}, ["podman"]), [], tlsDir);
     expect(off.join(" ")).not.toContain("4318");
     expect(off.join(" ")).not.toContain("/data/tls");
     const args = containerRunArgs(on, [], tlsDir);
@@ -783,7 +785,10 @@ describe("podiumctl built-in TLS (#580)", () => {
     // The container listens on 4318, but a person reaches it on the host's port, and that is what a config file must name (#649).
     expect(serverEnv(docker, true)).toMatchObject({ PODIUM_TLS_PUBLIC_PORT: "8443" });
     expect(serverEnv(docker, false)).not.toHaveProperty("PODIUM_TLS_PUBLIC_PORT");
-    expect(serverEnv(resolveConfig({}), true)).not.toHaveProperty("PODIUM_TLS");
+    // The server's own default is on, so an opt-out has to be passed (#684).
+    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), true)).toMatchObject({ PODIUM_TLS: "off" });
+    expect(serverEnv(resolveConfig({ PODIUM_TLS: "off" }), true)).not.toHaveProperty("PODIUM_TLS_PORT");
+    expect(serverEnv(resolveConfig({}), true)).toMatchObject({ PODIUM_TLS: "on" });
   });
 
   it("warns when a started container has no mount at /data/tls, and only then", () => {
@@ -1826,4 +1831,243 @@ describe("podiumctl says which folders count as the data (#1392)", () => {
     expect(r.stderr).toContain(`inside ${path.join(root, "work")}`);
     expect(r.stderr).toContain("the database file's folder");
   }));
+});
+
+describe("podiumctl person add, the first-person line and the credential counts (#684)", () => {
+  const SECRET = "s3cret-admin-value";
+  const KEY = "-----BEGIN PRIVATE KEY-----\nTOPSECRETKEYBODY\n-----END PRIVATE KEY-----";
+  const CONFIG = `# podium-reporter-config v1\n# user: Alice\n# server: https://box.lan:4318\n# issued-at: 2026-12-01T00:00:00.000Z 1796083200\n-----BEGIN CERTIFICATE-----\nCERTBODY\n-----END CERTIFICATE-----\n${KEY}\n`;
+
+  interface Fake {
+    port: number;
+    calls: { method: string; url: string; host: string | undefined; admin: string | undefined; cookie: string | undefined; body: string }[];
+    close: () => Promise<void>;
+  }
+  /** A stand-in for the Admin API. `people` answers POST /people; `rows` and `peopleTotal` answer the two reads. */
+  async function fake(o: { people?: (name: string) => [number, unknown]; rows?: unknown[]; peopleTotal?: number; pageSize?: number } = {}): Promise<Fake> {
+    const calls: Fake["calls"] = [];
+    const server = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => { body += c; });
+      req.on("end", () => {
+        calls.push({ method: req.method ?? "", url: req.url ?? "", host: req.headers.host, admin: req.headers["x-podium-admin"] as string | undefined, cookie: req.headers.cookie, body });
+        const send = (code: number, json: unknown, extra: Record<string, string> = {}) => { res.writeHead(code, { "content-type": "application/json", ...extra }); res.end(JSON.stringify(json)); };
+        const url = new URL(req.url ?? "/", "http://x");
+        if (url.pathname === "/api/health") return send(200, { ok: true });
+        if (url.pathname === "/api/admin/unlock") {
+          const b = JSON.parse(body || "{}");
+          if (b.name === "Admin" && b.token === SECRET && req.headers["x-podium-admin"] === "1") return send(200, { ok: true }, { "set-cookie": "podium_admin=sid123; Path=/api/admin; HttpOnly; SameSite=Strict" });
+          return send(401, { ok: false, error: "wrong name or token" });
+        }
+        if (!String(req.headers.cookie).includes("podium_admin=sid123")) return send(401, { ok: false, error: "locked" });
+        if (url.pathname === "/api/admin/people" && req.method === "POST") {
+          const [code, json] = (o.people ?? (() => [201, { ok: true, person: { id: 1, name: "Alice" }, token: "pdm_tok_ABC", config: { filename: "reporter-config-Alice-1796083200.pem", content: CONFIG, expires: "2027-12-01T00:00:00.000Z", fingerprint: "ab:cd" } }]))(JSON.parse(body).name);
+          return send(code, json);
+        }
+        if (url.pathname === "/api/admin/people") return send(200, { rows: [], total: o.peopleTotal ?? 0, page: 1, pageSize: 1, tls: true, groups: [] });
+        if (url.pathname === "/api/admin/reporters") {
+          const all = o.rows ?? [];
+          const size = o.pageSize ?? 100;
+          const page = Number(url.searchParams.get("page") ?? 1);
+          return send(200, { rows: all.slice((page - 1) * size, page * size), total: all.length, page, pageSize: size, counts: {}, adminSecret: 0 });
+        }
+        return send(404, { ok: false });
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    return { port: (server.address() as net.AddressInfo).port, calls, close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }) };
+  }
+
+  /** Runs podiumctl with its own home and its own HOME (where the reporter looks), against the fake. */
+  async function run(f: Fake, args: string[], opts: { secret?: string | null; tls?: "on" | "off" } = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-person-"));
+    const home = path.join(root, "podium-home");
+    fs.mkdirSync(home);
+    const secret = opts.secret === undefined ? SECRET : opts.secret;
+    fs.writeFileSync(path.join(home, "config.env"), `PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=${f.port}\nPODIUM_TLS=${opts.tls ?? "on"}\n${secret === null ? "" : `PODIUM_TOKEN=${secret}\n`}`);
+    const userHome = path.join(root, "user");
+    fs.mkdirSync(userHome);
+    const r = await promisify(execFile)(process.execPath, [BIN, ...args], { env: { PATH: process.env.PATH, HOME: userHome, PODIUMCTL_HOME: home }, encoding: "utf8" })
+      .then((o) => ({ code: 0, stdout: o.stdout, stderr: o.stderr }), (e: { code: number; stdout: string; stderr: string }) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }));
+    return { ...r, root, userHome, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  }
+  const configsIn = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.startsWith("reporter-config-")) : []);
+
+  it("makes the person, prints the console token once and saves the config at mode 0600 in a 0700 ~/.podium", async () => {
+    const f = await fake();
+    const r = await run(f, ["person", "add", "Alice"]);
+    try {
+      expect(r.code).toBe(0);
+      const dir = path.join(r.userHome, ".podium");
+      const [name] = configsIn(dir);
+      expect(name).toBe("reporter-config-Alice-1796083200.pem");
+      expect(fs.statSync(path.join(dir, name)).mode & 0o777).toBe(0o600);
+      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+      expect(fs.readFileSync(path.join(dir, name), "utf8")).toBe(CONFIG);
+      expect(r.stdout.split("pdm_tok_ABC").length - 1).toBe(1);
+      expect(r.stdout).toContain("Console token (shown once");
+      expect(r.stdout).toContain(path.join(dir, name));
+      expect(r.stdout + r.stderr).not.toContain("TOPSECRETKEYBODY");
+      expect(r.stdout + r.stderr).not.toContain(SECRET);
+      expect(r.stdout).toContain("the machine that runs the reporter");
+      expect(r.stdout).toContain("revokes the earlier certificate");
+      // It signed in as Admin with the secret, then used the cookie, and said who it is to the server.
+      expect(f.calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST /api/admin/unlock", "POST /api/admin/people"]);
+      expect(JSON.parse(f.calls[0].body)).toEqual({ name: "Admin", token: SECRET });
+      expect(JSON.parse(f.calls[1].body)).toEqual({ name: "Alice" });
+      expect(f.calls[1].cookie).toContain("podium_admin=sid123");
+      expect(f.calls[1].admin).toBe("1");
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("writes to --out, which may be on another machine's path, and says where it went", async () => {
+    const f = await fake();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-out-"));
+    const out = path.join(root, "alice.pem");
+    const r = await run(f, ["person", "add", "Alice", "--out", out]);
+    try {
+      expect(r.code).toBe(0);
+      expect(fs.readFileSync(out, "utf8")).toBe(CONFIG);
+      expect(fs.statSync(out).mode & 0o777).toBe(0o600);
+      expect(r.stdout).toContain(out);
+      expect(configsIn(path.join(r.userHome, ".podium"))).toEqual([]);
+      expect(r.stdout).toContain("copy it into ~/.podium");
+    } finally { r.cleanup(); fs.rmSync(root, { recursive: true, force: true }); await f.close(); }
+  });
+
+  it("never overwrites a file: --out that exists is refused before the server is asked, and a default name that exists gets a suffix", async () => {
+    const f = await fake();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-out-"));
+    const out = path.join(root, "alice.pem");
+    fs.writeFileSync(out, "mine");
+    const refused = await run(f, ["person", "add", "Alice", "--out", out]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("already exists");
+    expect(fs.readFileSync(out, "utf8")).toBe("mine");
+    expect(f.calls.filter((c) => c.url === "/api/admin/people")).toEqual([]);
+    refused.cleanup();
+    fs.rmSync(root, { recursive: true, force: true });
+    // Two adds into the same ~/.podium in the same second: the second file is a new one.
+    const first = await run(f, ["person", "add", "Alice"]);
+    const dir = path.join(first.userHome, ".podium");
+    fs.writeFileSync(path.join(dir, "reporter-config-Alice-1796083200.pem"), "older");
+    const second = await promisify(execFile)(process.execPath, [BIN, "person", "add", "Alice"], { env: { PATH: process.env.PATH, HOME: first.userHome, PODIUMCTL_HOME: path.join(first.root, "podium-home") }, encoding: "utf8" });
+    try {
+      expect(fs.readFileSync(path.join(dir, "reporter-config-Alice-1796083200.pem"), "utf8")).toBe("older");
+      expect(configsIn(dir).length).toBe(2);
+      expect(second.stdout).toContain("reporter-config-Alice-1796083200-2.pem");
+    } finally { first.cleanup(); await f.close(); }
+  });
+
+  it("sends the Host header the person's machine uses with --host, so the config names that address", async () => {
+    const f = await fake();
+    const r = await run(f, ["person", "add", "Alice", "--host", "box.lan"]);
+    try {
+      expect(r.code).toBe(0);
+      expect(f.calls[1].host).toBe(`box.lan:${f.port}`);
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("with TLS off there is no certificate: it prints the token and says reporters use it over HTTP", async () => {
+    const f = await fake({ people: () => [201, { ok: true, person: { id: 1, name: "Alice" }, token: "pdm_tok_ABC" }] });
+    const r = await run(f, ["person", "add", "Alice"], { tls: "off" });
+    try {
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("pdm_tok_ABC");
+      expect(r.stdout).toContain("TLS is off");
+      expect(configsIn(path.join(r.userHome, ".podium"))).toEqual([]);
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("keeps the token and says what to do when the server could not make the certificate", async () => {
+    const f = await fake({ people: () => [201, { ok: true, person: { id: 1, name: "Alice" }, token: "pdm_tok_ABC", configError: "Podium could not make the certificate. Reissue the config from the person once the server log shows why." }] });
+    const r = await run(f, ["person", "add", "Alice"]);
+    try {
+      expect(r.code).toBe(1);
+      expect(r.stdout).toContain("pdm_tok_ABC");
+      expect(r.stderr).toContain("Podium could not make the certificate");
+      expect(r.stderr).toContain("Admin > People");
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("reports a name that is taken, a wrong secret, no secret and a server that is not there", async () => {
+    const f = await fake({ people: () => [409, { ok: false, error: "That name is already taken" }] });
+    const taken = await run(f, ["person", "add", "Alice"]);
+    expect(taken.code).toBe(1);
+    expect(taken.stderr).toContain("That name is already taken");
+    taken.cleanup();
+    const wrong = await run(f, ["person", "add", "Alice"], { secret: "not-the-secret" });
+    expect(wrong.code).toBe(1);
+    expect(wrong.stderr).toContain("did not accept the admin secret");
+    wrong.cleanup();
+    const none = await run(f, ["person", "add", "Alice"], { secret: "" });
+    expect(none.code).toBe(1);
+    expect(none.stderr).toContain("auth is off");
+    none.cleanup();
+    const noName = await run(f, ["person", "add"]);
+    expect(noName.code).toBe(1);
+    expect(noName.stderr).toContain("usage: podiumctl person add <name>");
+    noName.cleanup();
+    await f.close();
+    const down = await run(f, ["person", "add", "Alice"]);
+    expect(down.code).toBe(1);
+    expect(down.stderr).toContain("is not answering");
+    down.cleanup();
+  });
+
+  it("rejects an unknown person command", async () => {
+    const f = await fake();
+    const r = await run(f, ["person", "remove", "Alice"]);
+    try {
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("usage: podiumctl person add <name>");
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("counts reporters by credential: a certificate, a token, and not yet known", () => {
+    expect(credentialCounts([{ credentialKind: "certificate" }, { credentialKind: "certificate" }, { credentialKind: "token" }, { credentialKind: null }, {}])).toEqual({ certificate: 2, token: 1, unknown: 2 });
+    expect(credentialLine({ certificate: 2, token: 1, unknown: 2 })).toBe("2 on a certificate, 1 on a token, 2 not yet known");
+    expect(credentialLine({ certificate: 0, token: 0, unknown: 0 })).toBe("none yet");
+    expect(credentialLine({ certificate: 1, token: 0, unknown: 0 })).toBe("1 on a certificate, 0 on a token, 0 not yet known");
+  });
+
+  it("gives the next step only for a TLS-on install with no people", () => {
+    expect(firstPersonHint({ tls: true, people: 0 })).toBe("No people yet. Create the first person with: podiumctl person add <name>. The default Admin is for setup and backups only, and does not use podium-reporter.");
+    expect(firstPersonHint({ tls: true, people: 1 })).toBeNull();
+    expect(firstPersonHint({ tls: false, people: 0 })).toBeNull();
+    expect(firstPersonHint({ tls: true, people: null })).toBeNull();
+  });
+
+  /** A process whose command line says podiumctl, so `status` reads the pid file as a running standalone server. */
+  async function status(f: Fake, o: { tls?: "on" | "off" } = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-status-"));
+    const home = path.join(root, "podium-home");
+    fs.mkdirSync(home);
+    fs.writeFileSync(path.join(home, "config.env"), `PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=${f.port}\nPODIUM_TLS=${o.tls ?? "on"}\nPODIUM_TOKEN=${SECRET}\n`);
+    const child = spawn(process.execPath, ["-e", "setTimeout(()=>{},60000)", "podiumctl"], { stdio: "ignore" });
+    fs.writeFileSync(path.join(home, "podium.pid"), String(child.pid));
+    try {
+      const r = await promisify(execFile)(process.execPath, [BIN, "status"], { env: { PATH: process.env.PATH, HOME: root, PODIUMCTL_HOME: home }, encoding: "utf8" }).then((o) => ({ code: 0, ...o }), (e: { code: number; stdout: string; stderr: string }) => e);
+      return r;
+    } finally { child.kill(); fs.rmSync(root, { recursive: true, force: true }); }
+  }
+
+  it("status shows the reporters on a certificate and on a token, paging through every row, and the first-person line", async () => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({ credentialKind: i < 2 ? "certificate" : i === 2 ? "token" : null }));
+    const f = await fake({ rows, pageSize: 2, peopleTotal: 0 });
+    const r = await status(f);
+    try {
+      expect(r.stdout).toContain("reporters: 2 on a certificate, 1 on a token, 2 not yet known");
+      expect(r.stdout).toContain("next:     No people yet. Create the first person with: podiumctl person add <name>.");
+    } finally { await f.close(); }
+  });
+
+  it("status leaves the new lines out when TLS is off or the server cannot be asked, and keeps the rest", async () => {
+    const f = await fake({ rows: [{ credentialKind: "token" }], peopleTotal: 0 });
+    const off = await status(f, { tls: "off" });
+    expect(off.stdout).toContain("reporters: 0 on a certificate, 1 on a token, 0 not yet known");
+    expect(off.stdout).not.toContain("podiumctl person add");
+    expect(off.stdout).toContain("tls:      off");
+    await f.close();
+  });
 });
