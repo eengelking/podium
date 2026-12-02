@@ -177,13 +177,14 @@ compare it with the one in the config.
 Do that, or use Admin > People:
 
 ```sh
-podiumctl person add <name> [--out FILE] [--host NAME]
+podiumctl person add <name> [--out FILE] [--host NAME[:PORT]]
 ```
 
 It signs in with the admin secret from `config.env`, creates the person, prints `Console token (shown once, keep it safe): <token>`
 and writes the reporter config to `~/.podium/reporter-config-<name>-<epoch>.pem` (mode 0600, in a 0700 folder). It never overwrites a file and never
 prints the key. `--out FILE` writes the config somewhere else, for another machine (copy it into `~/.podium` there). `--host NAME` sets the address the
-config names, which must be one the server accepts (`PODIUM_ALLOWED_HOSTS`). Give the person the token; the config goes on the machine that runs their reporter.
+config names, which must be one the server accepts (`PODIUM_ALLOWED_HOSTS`); `--host NAME:PORT` is sent as it is, for a console reached on another port (a proxy),
+and `NAME` alone uses the console's HTTP port. podiumctl locks the Admin session again when it is done. Give the person the token; the config goes on the machine that runs their reporter.
 
 In Admin > People, **Create user** (or **Reissue config** on an existing
 person) shows a `reporter-config-<name>-<epoch>.pem` file once. Podium keeps no copy of the key, so save it then. The

@@ -187,9 +187,9 @@ export class PgReporterStore implements ReporterStoreApi {
          ON CONFLICT(reporter_key, session_id) DO UPDATE SET peers = COALESCE(excluded.peers, reporter_sessions.peers)`,
         [key, s.sessionId, peers],
       );
-      // A person's reporter that now connects with a certificate is no longer a refused token reporter (#684): its record goes, by source address or machine name.
+      // A person's reporter that now connects with a certificate is no longer a refused token reporter (#684): its record goes, by machine name when the record has one, and by source address only when it has none (two machines behind one address do not clear each other).
       if (s.credentialKind === 'certificate' && s.ownerId !== undefined && s.ownerId !== null) {
-        await this.db.run('DELETE FROM reporter_refusals WHERE person_id = ? AND (source_address = ? OR (machine_name IS NOT NULL AND machine_name = ?))', [s.ownerId, s.source?.slice(0, SOURCE_MAX) ?? null, s.machineName?.slice(0, 64) ?? null]);
+        await this.db.run('DELETE FROM reporter_refusals WHERE person_id = ? AND ((machine_name IS NOT NULL AND machine_name = ?) OR (machine_name IS NULL AND source_address = ?))', [s.ownerId, s.machineName?.slice(0, 64) ?? null, s.source?.slice(0, SOURCE_MAX) ?? null]);
       }
       // The reporter takes part while any live session does (#838): a session that reports false (a `claude -p` run) leaves it On.
       if (peers === 0) {

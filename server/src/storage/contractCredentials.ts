@@ -78,6 +78,37 @@ export function credentialCases(o: Openers): void {
     expect(await s.reporters.refusedTokenReporters(ed.id, T0 + 3)).toEqual([]);
   });
 
+  onEachAdapter(o, 'a certificate report clears by machine name when the refused record has one, so two machines behind one address do not clear each other (#684)', async (s) => {
+    const ed = await person(s, 'Ed');
+    // Two machines of Ed behind one NAT address: both refused over HTTP from 10.0.0.5, which holds one row, named for the machine seen there.
+    await s.reporters.record(seen('m-lap', 'laptop', ed.id, { source: '10.0.0.5', credentialKind: 'token' }), T0);
+    await s.reporters.noteRefusedToken({ personId: ed.id, source: '10.0.0.5', reason: 'refused over HTTP' }, T0 + 1);
+    await s.reporters.record(seen('m-desk', 'desk', ed.id, { source: '10.0.0.6', credentialKind: 'token' }), T0 + 2);
+    await s.reporters.noteRefusedToken({ personId: ed.id, source: '10.0.0.6', reason: 'refused over HTTP' }, T0 + 3);
+    const left = async () => (await s.reporters.refusedTokenReporters(ed.id, T0 + 20)).map((r) => `${r.source}:${r.machineName}`).sort();
+    expect(await left()).toEqual(['10.0.0.5:laptop', '10.0.0.6:desk']);
+    // The desk moves to a certificate and reports from the shared address: its own row goes, the laptop's row (same source, other name) stays.
+    await s.reporters.record(seen('m-desk', 'desk', ed.id, { source: '10.0.0.5', credentialKind: 'certificate' }), T0 + 4);
+    expect(await left()).toEqual(['10.0.0.5:laptop']);
+  });
+
+  onEachAdapter(o, 'a certificate report with no machine name clears only the record with no machine name from the same source (#684)', async (s) => {
+    const ed = await person(s, 'Ed');
+    await s.reporters.record(seen('m-lap', 'laptop', ed.id, { source: '10.0.0.5', credentialKind: 'token' }), T0);
+    await s.reporters.noteRefusedToken({ personId: ed.id, source: '10.0.0.5', reason: 'refused over HTTP' }, T0 + 1); // named laptop
+    await s.reporters.noteRefusedToken({ personId: ed.id, source: '10.0.0.7', reason: 'refused over HTTP' }, T0 + 2); // no machine name
+    const left = async () => (await s.reporters.refusedTokenReporters(ed.id, T0 + 20)).map((r) => r.source).sort();
+    // A nameless certificate report from an unrelated address clears nothing.
+    await s.reporters.record(seen('m-x', null, ed.id, { source: '10.0.0.9', credentialKind: 'certificate' }), T0 + 3);
+    expect(await left()).toEqual(['10.0.0.5', '10.0.0.7']);
+    // From the nameless record's source it clears that record, and still not the named one at another source.
+    await s.reporters.record(seen('m-y', null, ed.id, { source: '10.0.0.7', credentialKind: 'certificate' }), T0 + 4);
+    expect(await left()).toEqual(['10.0.0.5']);
+    // A nameless certificate report from the named record's source leaves it: the name, not the address, decides.
+    await s.reporters.record(seen('m-z', null, ed.id, { source: '10.0.0.5', credentialKind: 'certificate' }), T0 + 5);
+    expect(await left()).toEqual(['10.0.0.5']);
+  });
+
   onEachAdapter(o, 'drops a refused record 30 days after its last refusal, on read and in the next write (#684)', async (s) => {
     const ed = await person(s, 'Ed');
     await s.reporters.noteRefusedToken({ personId: ed.id, source: '10.0.0.5', reason: 'r' }, T0);

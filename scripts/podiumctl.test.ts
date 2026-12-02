@@ -748,6 +748,43 @@ describe("podiumctl built-in TLS (#580)", () => {
     expect(() => resolveConfig({ PODIUM_TLS: "on" }, { port: "4318" })).toThrow(/different/);
   });
 
+  it("an HTTP port that clashes with the HTTPS port only matters to the commands that publish ports (#684)", () => {
+    expect(resolveConfig({ PODIUMCTL_PORT: "4318" }, {}, ["podman"], { strictPorts: false })).toMatchObject({ port: 4318, tls: true, tlsPort: 4318 });
+    expect(() => resolveConfig({ PODIUMCTL_PORT: "4318" }, {}, ["podman"], { strictPorts: true })).toThrow(/different/);
+    // Still refused when the HTTPS port itself is invalid.
+    expect(() => resolveConfig({ PODIUM_TLS_PORT: "0" }, {}, ["podman"], { strictPorts: false })).toThrow(/HTTPS port/);
+  });
+
+  describe("an install from before TLS was the default, with PODIUMCTL_PORT=4318 and no PODIUM_TLS", () => {
+    const old = (...args: string[]) => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), "podiumctl-clash-"));
+      fs.writeFileSync(path.join(home, "config.env"), "PODIUMCTL_MODE=standalone\nPODIUMCTL_PORT=4318\nPODIUM_TOKEN=abc\n");
+      const r = spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, PODIUMCTL_HOME: home } });
+      const file = fs.readFileSync(path.join(home, "config.env"), "utf8");
+      fs.rmSync(home, { recursive: true, force: true });
+      return { ...r, file };
+    };
+
+    it("still runs config, stop, status, url, token, logs, health and rm", () => {
+      for (const args of [["config"], ["config", "set", "PODIUM_LOG_LEVEL=debug"], ["stop"], ["status"], ["url"], ["token"], ["health"], ["logs"], ["rm"]]) {
+        const r = old(...args);
+        expect(r.stderr, args.join(" ")).not.toContain("must be different");
+      }
+      const off = old("config", "set", "PODIUM_TLS=off");
+      expect(off.status).toBe(0);
+      expect(off.file).toContain("PODIUM_TLS=off");
+    });
+
+    it("start and restart refuse with the clear message", () => {
+      for (const cmd of ["start", "restart", "run", "enable"]) {
+        const r = old(cmd);
+        expect(r.status, cmd).toBe(1);
+        expect(r.stderr, cmd).toContain("must be different");
+        expect(r.stderr, cmd).toContain("PODIUM_TLS=off");
+      }
+    });
+  });
+
   it("reads --tls=off as off, and a saved PODIUM_TLS=on loses to it", () => {
     expect(resolveConfig({ PODIUM_TLS: "on" }, { tls: "off" }).tls).toBe(false);
     expect(resolveConfig({}, { tls: "on" }).tls).toBe(true);
@@ -1844,7 +1881,7 @@ describe("podiumctl person add, the first-person line and the credential counts 
     close: () => Promise<void>;
   }
   /** A stand-in for the Admin API. `people` answers POST /people; `rows` and `peopleTotal` answer the two reads. */
-  async function fake(o: { people?: (name: string) => [number, unknown]; rows?: unknown[]; peopleTotal?: number; pageSize?: number } = {}): Promise<Fake> {
+  async function fake(o: { people?: (name: string) => [number, unknown]; rows?: unknown[]; peopleTotal?: number; pageSize?: number; lockStatus?: number } = {}): Promise<Fake> {
     const calls: Fake["calls"] = [];
     const server = http.createServer((req, res) => {
       let body = "";
@@ -1860,6 +1897,7 @@ describe("podiumctl person add, the first-person line and the credential counts 
           return send(401, { ok: false, error: "wrong name or token" });
         }
         if (!String(req.headers.cookie).includes("podium_admin=sid123")) return send(401, { ok: false, error: "locked" });
+        if (url.pathname === "/api/admin/lock" && req.method === "POST") return send(o.lockStatus ?? 200, { ok: true });
         if (url.pathname === "/api/admin/people" && req.method === "POST") {
           const [code, json] = (o.people ?? (() => [201, { ok: true, person: { id: 1, name: "Alice" }, token: "pdm_tok_ABC", config: { filename: "reporter-config-Alice-1796083200.pem", content: CONFIG, expires: "2027-12-01T00:00:00.000Z", fingerprint: "ab:cd" } }]))(JSON.parse(body).name);
           return send(code, json);
@@ -1911,8 +1949,10 @@ describe("podiumctl person add, the first-person line and the credential counts 
       expect(r.stdout + r.stderr).not.toContain(SECRET);
       expect(r.stdout).toContain("the machine that runs the reporter");
       expect(r.stdout).toContain("revokes the earlier certificate");
-      // It signed in as Admin with the secret, then used the cookie, and said who it is to the server.
-      expect(f.calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST /api/admin/unlock", "POST /api/admin/people"]);
+      // It signed in as Admin with the secret, then used the cookie, said who it is to the server, and locked the session again.
+      expect(f.calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST /api/admin/unlock", "POST /api/admin/people", "POST /api/admin/lock"]);
+      expect(f.calls[2].cookie).toContain("podium_admin=sid123");
+      expect(f.calls[2].admin).toBe("1");
       expect(JSON.parse(f.calls[0].body)).toEqual({ name: "Admin", token: SECRET });
       expect(JSON.parse(f.calls[1].body)).toEqual({ name: "Alice" });
       expect(f.calls[1].cookie).toContain("podium_admin=sid123");
@@ -1965,6 +2005,38 @@ describe("podiumctl person add, the first-person line and the credential counts 
     try {
       expect(r.code).toBe(0);
       expect(f.calls[1].host).toBe(`box.lan:${f.port}`);
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("uses --host NAME:PORT verbatim, for a console behind a proxy on another port", async () => {
+    const f = await fake();
+    const r = await run(f, ["person", "add", "Alice", "--host", "box.lan:8443"]);
+    try {
+      expect(r.code).toBe(0);
+      expect(f.calls[1].host).toBe("box.lan:8443");
+    } finally { r.cleanup(); await f.close(); }
+  });
+
+  it("locks the Admin session after status reads its facts, and a failed lock never fails the command", async () => {
+    const f = await fake({ rows: [], peopleTotal: 1 });
+    const r = await status(f);
+    expect(r.stdout).toContain("reporters:");
+    expect(f.calls.map((c) => `${c.method} ${c.url}`).filter((u) => u.includes("/api/admin/")).pop()).toBe("POST /api/admin/lock");
+    expect(f.calls.filter((c) => c.url === "/api/admin/lock")[0].cookie).toContain("podium_admin=sid123");
+    await f.close();
+    const g = await fake({ rows: [], peopleTotal: 1, lockStatus: 500 });
+    const bad = await status(g);
+    expect(bad.stdout).toContain("reporters:");
+    expect(g.calls.some((c) => c.url === "/api/admin/lock")).toBe(true);
+    await g.close();
+  });
+
+  it("person add still succeeds when the lock fails", async () => {
+    const f = await fake({ lockStatus: 500 });
+    const r = await run(f, ["person", "add", "Alice"]);
+    try {
+      expect(r.code).toBe(0);
+      expect(f.calls.some((c) => c.url === "/api/admin/lock")).toBe(true);
     } finally { r.cleanup(); await f.close(); }
   });
 
