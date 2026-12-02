@@ -62,9 +62,10 @@ describe('the switches', () => {
   it('refuses with the flag off, and with authentication off', async () => {
     const off = await setup({ fileDiff: false });
     await send(off.app, off.ed.token, report('Ed'));
-    const a = await signedIn(off.app, 'Ed', off.ed.token).catch(() => null);
-    // Sign-in itself is closed while neither feature is on.
-    expect(a).toBeNull();
+    // A person signs in all the same (#684); the flag gates the diff, not the sign-in.
+    const a = await signedIn(off.app, 'Ed', off.ed.token);
+    const refused = await a.get(DIFF_URL);
+    expect([refused.status, refused.body.error]).toEqual([403, 'file diff is off']);
     const noAuth = await setup({ secret: null });
     expect((await request(noAuth.app).get(DIFF_URL)).status).toBe(403);
   });

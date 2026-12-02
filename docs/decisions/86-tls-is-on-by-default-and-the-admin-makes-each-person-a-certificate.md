@@ -81,3 +81,22 @@ for setting up and a backup, not a person who reports.
 - A private key is shown once. A person who loses their config needs it reissued, which revokes the earlier certificate.
 - A person with several machines copies the same file to each, and a reissue ends the earlier certificate on all of them.
 - A new table (`reporter_refusals`) and a column (`reporters.credential_kind`) in every storage adapter.
+
+## A person's sign-in to the console never depends on a feature (#684)
+
+There are two kinds of sign-in, and only one of them moves to the certificate. A person's sign-in to the console, with their name and
+token, stays: as long as authentication is on (a token is configured) and the person's account is not disabled or revoked, they can
+sign in. It was tied to the optional features before this (responding, file diff, a keep policy for the Activity history, My usage,
+messaging, recording, or a kept record of an Admin's read), which hid My reporters, and the row for a refused reporter on it, from a
+person whose reporter was refused when none of those was on. It is no longer tied to any of them.
+
+- The token stays the person's console credential. Only `podium-reporter` moves to the certificate (#683).
+- Signing in gives access to nothing a feature gate protects. Each feature keeps its own check and its own refusal: the respond routes
+  need responding on, a file diff its flag, My usage its setting, the stored Activity a keep policy, My reporters' lists and Chat
+  messaging, a recording its flag. The lockout, the per-address throttling, the refusal of a revoked person and the idle end of a
+  sign-in are as they were, and an Admin's read of a person's content is still told in the console and in the reporter.
+- With authentication off there is no sign-in, as before.
+- The top bar's My reporters link shows to a signed-in person with messaging off too, so the cut-off row can be found; it counts
+  nothing then.
+- An Administrator signed in to the console can open Admin from that sign-in (215) whether or not a feature is on, because it is the
+  same credential and the sign-in is no longer optional.

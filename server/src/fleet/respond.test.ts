@@ -498,7 +498,9 @@ describe('the switches', () => {
 
     const feedOff = await setup();
     await feedOff.fleet.features.setFeature('activity-feed', false);
-    expect((await request(feedOff.app).get('/api/fleet/respond/me')).body.enabled).toBe(false);
+    // A person's sign-in does not depend on it (#684), but responding does: the reply to a report says so.
+    expect((await request(feedOff.app).get('/api/fleet/respond/me')).body.enabled).toBe(true);
+    expect((await request(feedOff.app).post('/api/fleet/report').set('X-Podium-Token', feedOff.ed.token).send(report('Ed'))).body).toMatchObject({ respond: false });
   });
 
   it('drops every ask and answer it held when the Respond flag goes off', async () => {
@@ -507,6 +509,63 @@ describe('the switches', () => {
     expect(fleet.respond.summaries('sess-ed')).toHaveLength(1);
     await fleet.features.setFeature('respond', false);
     expect(fleet.respond.summaries('sess-ed')).toEqual([]);
+  });
+});
+
+describe("a person's sign-in is not an optional feature (#684)", () => {
+  it('works with authentication on and every optional feature off, and /me says so', async () => {
+    const { app, fleet, ed } = await setup({ respond: false });
+    expect(fleet.respondFlagsOn()).toBe(false);
+    const anon = request.agent(app);
+    expect((await anon.get('/api/fleet/respond/me')).body).toEqual({ enabled: true, signedIn: false, name: null, id: null, admin: false, myUsage: false });
+    const agent = await signedIn(app, 'Ed', ed.token);
+    expect((await agent.get('/api/fleet/respond/me')).body).toEqual({ enabled: true, signedIn: true, name: 'Ed', id: ed.person.id, admin: false, myUsage: false });
+    expect((await signedIn(app, 'Admin', SECRET).then((a) => a.get('/api/fleet/respond/me'))).body).toMatchObject({ enabled: true, signedIn: true, admin: true });
+  });
+
+  it('still refuses a wrong token, locks out, and refuses a revoked person, with every feature off', async () => {
+    const { app, people, ed, alex } = await setup({ respond: false });
+    expect((await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: 'nope' })).status).toBe(401);
+    await people.revoke(alex.person.id);
+    expect((await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Alex', token: alex.token })).status).toBe(401);
+    for (let i = 0; i < 4; i++) await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: 'nope' });
+    expect((await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: ed.token })).status).toBe(429);
+  });
+
+  it('is not offered with authentication off', async () => {
+    const { app, ed } = await setup({ secret: null, respond: false });
+    expect((await request(app).get('/api/fleet/respond/me')).body.enabled).toBe(false);
+    expect((await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: ed.token })).status).toBe(403);
+  });
+
+  it('gives a signed-in person nothing a feature gate protects: each gate still refuses as it did', async () => {
+    const { app, fleet, ed } = await setup({ respond: false });
+    await request(app).post('/api/fleet/report').set('X-Podium-Token', ed.token).send(report('Ed'));
+    const a = await signedIn(app, 'Ed', ed.token);
+    const r = '/api/fleet/respond';
+    // responding: answers, messages and discards
+    const msg = await a.post(`${r}/sessions/sess-ed/messages`).set(H).send({ text: 'hi' });
+    expect([msg.status, msg.body.error]).toEqual([403, 'responding is off']);
+    const ans = await a.post(`${r}/sessions/sess-ed/asks/toolu_q/answer`).set(H).send({});
+    expect([ans.status, ans.body.error]).toEqual([403, 'responding is off']);
+    expect((await a.get(`${r}/sessions/sess-ed/asks/toolu_q`)).status).toBe(403);
+    expect((await a.delete(`${r}/deliveries/d1`).set(H)).status).toBe(403);
+    // file diff
+    const diff = await a.get(`${r}/sessions/sess-ed/files/diff?path=a.ts`);
+    expect([diff.status, diff.body.error]).toEqual([403, 'file diff is off']);
+    expect((await a.post(`${r}/sessions/sess-ed/files/diff/opened`).set(H).send({ path: 'a.ts' })).status).toBe(403);
+    // My usage
+    expect((await a.get(`${r}/usage/summary`)).status).toBe(404);
+    // the Activity history
+    const hist = await a.get(`${r}/sessions/sess-ed/activity-history`);
+    expect([hist.status, hist.body.error]).toEqual([404, 'no activity is kept']);
+    // orchestrator messaging, Chat and recording
+    const peers = await a.get(`${r}/peers`);
+    expect([peers.status, peers.body.error]).toEqual([403, 'orchestrator messaging is off']);
+    expect((await a.get(`${r}/chat`)).status).toBe(403);
+    expect((await a.get(`${r}/peers/conversations/x/y`)).status).toBe(403);
+    expect((await a.get(`${r}/sessions/sess-ed/recording`)).status).toBe(404);
+    expect(fleet.respondFlagsOn()).toBe(false);
   });
 });
 
@@ -1124,13 +1183,11 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(200);
   });
 
-  it('opens Admin from a sign-in made only for the Activity history: respond off, a keep policy on (#432)', async () => {
+  it('opens Admin from a sign-in made with every optional feature off (#432, #684)', async () => {
     const { app, fleet, people } = await setup({ respond: false });
+    expect(fleet.respondFlagsOn()).toBe(false);
     const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
     const priya = await people.createPerson('Priya', admins.id);
-    // nothing needs a sign-in yet
-    expect((await request(app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Priya', token: priya.token })).status).toBe(403);
-    expect(await fleet.activityHistorySettings.set({ policy: 'all' })).toMatchObject({ ok: true });
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(200);
     expect((await agent.get('/api/admin/people').set(AH)).status).toBe(200);
@@ -1140,15 +1197,14 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
     expect((await ed.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(401);
   });
 
-  it('refuses it when respond is off and no keep policy is on, even for a sign-in made earlier (#432)', async () => {
-    const { app, fleet, people } = await setup({ respond: false });
+  it('refuses it once the Administrator is revoked, even for a sign-in made earlier', async () => {
+    const { app, people } = await setup({ respond: false });
     const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
     const priya = await people.createPerson('Priya', admins.id);
-    await fleet.activityHistorySettings.set({ policy: 'all' });
     const agent = await signedIn(app, 'Priya', priya.token);
-    await fleet.activityHistorySettings.set({ policy: 'default' });
+    await people.revoke(priya.person.id);
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(401);
-    expect((await agent.get('/api/fleet/respond/me')).body).toMatchObject({ enabled: false, signedIn: false });
+    expect((await agent.get('/api/fleet/respond/me')).body).toMatchObject({ enabled: true, signedIn: false });
   });
 
   it('does not hold another browser signed in as the same Administrator (#272)', async () => {

@@ -162,14 +162,14 @@ describe("the top bar", () => {
     expect(link.compareDocumentPosition(out) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("shows the link on the fleet page too, not as the current page, and not at all while messaging is off", async () => {
+  it("shows the link on the fleet page too, not as the current page, and with no count while messaging is off (#684)", async () => {
     page({ myReporters: false });
     await flush();
     expect(await screen.findByRole("link", { name: "My reporters · 3 waiting" })).not.toHaveAttribute("aria-current");
     cleanup();
     page({ myReporters: false, peersFlag: false });
     await flush();
-    expect(screen.queryByRole("link", { name: /My reporters/ })).toBeNull();
+    expect(await screen.findByRole("link", { name: "My reporters" })).toHaveAttribute("href", "#/me/reporters");
   });
 
   it("reads plain My reporters before the first read lands (#415)", async () => {

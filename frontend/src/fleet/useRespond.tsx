@@ -67,10 +67,9 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
   }, [api]);
 
   // Asked again when the Admin's flags flip, and once a minute.
-  // With the Admin's flags off nobody can respond, so a provider inside a page does not ask. Orchestrator messaging (#415) also
-  // lets a person sign in, for My reporters, even with responding off; so does kept Activity history (#432), to read it. The
-  // server also offers it while it keeps a record of an Admin reading a person's requests (#1389), which no flag says, so the
-  // two page-level providers always ask (`askAlways`).
+  // With the Admin's flags off nobody can respond, so a provider inside a page does not ask. A person's sign-in to the console never depends on a
+  // feature (#684): the server offers it whenever authentication is on, so the two page-level providers always ask (`askAlways`), to show Sign in
+  // for My reporters (the machines Podium cut off) and an Admin's reads of the person's requests (#1389).
   const nothingOn = !props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn;
   useEffect(() => {
     if (nothingOn && !props.askAlways) {

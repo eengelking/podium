@@ -298,14 +298,13 @@ describe('an Admin reading the words of a request (#1389)', () => {
     expect((await s.told(s.dev())).map((n) => n.text)).toEqual([`Admin secret (an Admin) is reading ${HELD}.`]);
   });
 
-  it('keeps sign-in open for the records when messaging is switched off and no other feature offers it, and only then', async () => {
-    // Messaging is the only feature of these servers that offers a sign-in, so switching it off leaves none.
+  it('keeps the records readable after messaging is switched off, and a person can always sign in (#684)', async () => {
     const me = async (agent: ReturnType<typeof request.agent>) => (await agent.get('/api/fleet/respond/me')).body as { enabled: boolean; signedIn: boolean };
-    // Nothing is on record here, so nobody can sign in.
+    // Nothing is on record and no feature is on, and a person signs in all the same.
     const nothing = await held();
     await nothing.fleet.features.setFeature(PEER_MESSAGING, false);
-    expect(await me(request.agent(nothing.app))).toMatchObject({ enabled: false, signedIn: false });
-    expect((await request(nothing.app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: nothing.ed.token })).status).toBe(403);
+    expect(await me(request.agent(nothing.app))).toMatchObject({ enabled: true, signedIn: false });
+    expect((await request(nothing.app).post('/api/fleet/respond/sign-in').set(H).send({ name: 'Ed', token: nothing.ed.token })).status).toBe(200);
 
     const s = await held();
     await s.read(s.admin, s.messageId);
@@ -316,12 +315,13 @@ describe('an Admin reading the words of a request (#1389)', () => {
     expect(await me(later)).toMatchObject({ enabled: true, signedIn: true });
     const records = (await later.get('/api/fleet/respond/request-reads')).body.records as { id: string }[];
     expect(records).toHaveLength(1);
-    // Seen records stay readable, so the sign-in stays too: it ends when retention removes them.
+    // Seen records stay readable until retention removes them (`maintain`), which does not end the sign-in.
     expect((await later.post('/api/fleet/respond/request-reads/seen').set(H).send({ ids: [records[0]!.id] })).body).toEqual({ ok: true, seen: 1 });
     expect(await me(later)).toMatchObject({ enabled: true, signedIn: true });
     s.tick(91 * 86_400_000);
     await s.storage.chat({ now: s.now }).adminReads.purge(s.now());
-    expect(await me(request.agent(s.app))).toMatchObject({ enabled: false });
+    expect(await me(request.agent(s.app))).toMatchObject({ enabled: true, signedIn: false });
+    expect((await request.agent(s.app).get('/api/fleet/respond/request-reads')).status).toBe(401);
   });
 
   it("shows an Administrator their own request's words with no record, by person id, and the list says it is theirs", async () => {

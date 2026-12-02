@@ -15,9 +15,9 @@ import { GuessThrottle, Lockout } from './lockout.js';
 import type { AdminNotice } from './chatAdminNotices.js';
 import { mountRespondRoutes, replyFor, type RespondAccess } from './respondRoutes.js';
 import { mountChatAgentRoutes, mountChatBrowserRoutes } from './chatRoutes.js';
-import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, peersEnabled, type PeerDeps } from './peerRoutes.js';
+import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, type PeerDeps } from './peerRoutes.js';
 import { mountSessionReadRoutes } from './sessionReadRoutes.js';
-import { mountRecordingBrowserRoutes, mountRecordingRoutes, recordingEnabled, wireRecordingLogs } from './recordingRoutes.js';
+import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
 import { refusableOverHttp, type ReporterTransport } from '../tlsHttp.js';
@@ -600,8 +600,6 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     onSignIn: opts.onSignIn,
     requireToken,
     identityOf,
-    // The records of an Admin's reads of a person's requests outlive messaging (#1389): the person signs in to see them.
-    alsoSignIn: async () => peersEnabled(fleet, opts.token ?? null) || recordingEnabled(fleet, opts.token ?? null) || (!!opts.token && (await fleet.chat.adminReads.requestReadsKept())),
     extendBrowser: (browser, h) => {
       mountPeerBrowserRoutes(browser, peerDeps, h);
       mountChatBrowserRoutes(browser, peerDeps, h);

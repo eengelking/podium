@@ -21,7 +21,7 @@ function SignInLead() {
   const recordingOnly = ctx?.recordingOnly === true;
   return (
     <p className="signlead">
-      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. {ctx?.readsOnly ? "Signing in shows you each time an Admin read your requests." : `Only the session's owner, or an Admin, can ${historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.`}
+      Use your name and token, the same ones as your podium-reporter's <code>userName</code> and <code>token</code> options. {ctx?.readsOnly ? "Signing in shows the machines Podium cut off, and each time an Admin read your requests." : `Only the session's owner, or an Admin, can ${historyOnly ? "open stored activity" : recordingOnly ? "choose, open and delete a recording" : "respond"}.`}
     </p>
   );
 }
@@ -139,7 +139,7 @@ function SignInDialog(props: { onClose: () => void; onSignedIn: () => void }) {
   const historyOnly = ctx?.historyOnly === true;
   const recordingOnly = ctx?.recordingOnly === true;
   return (
-    <Modal titleId="signInTitle" title="Sign in" sub={ctx?.readsOnly ? "To see when an Admin read your requests" : historyOnly ? "To read the stored activity of your own sessions" : recordingOnly ? "To record, and to open the recordings of, your own sessions" : "To answer and message your own sessions"} onClose={props.onClose} className="sm">
+    <Modal titleId="signInTitle" title="Sign in" sub={ctx?.readsOnly ? "To see your reporters and Admin reads" : historyOnly ? "To read the stored activity of your own sessions" : recordingOnly ? "To record, and to open the recordings of, your own sessions" : "To answer and message your own sessions"} onClose={props.onClose} className="sm">
       <div className="sbody">
         <SignInLead />
         {f.fields}
@@ -156,7 +156,7 @@ function SignInDialog(props: { onClose: () => void; onSignedIn: () => void }) {
 export interface MyReportersLink {
   count: number | null;
   current: boolean;
-  /** Orchestrator messaging is off, so the link shows only while an Admin's read is live or not yet seen (#1389). */
+  /** Orchestrator messaging is off: the link still shows to a signed-in person (their cut-off reporters and Admin reads are on its page, #684, #1389) but counts nothing. */
   off?: boolean;
 }
 
@@ -207,7 +207,7 @@ export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReporte
               My usage
             </a>
           )}
-          {myReporters && !myReporters.current && (!myReporters.off || reading || unseen > 0) && (
+          {myReporters && !myReporters.current && (
             <a className={`btn${reading ? " ar-marked" : ""}`} href="#/me/reporters">
               {/* The count only while something waits: plain "My reporters" at 0 and before the first read (#415). */}
               <span>
