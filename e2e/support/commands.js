@@ -178,6 +178,12 @@ Cypress.Commands.add('cards', () => cy.get('button.card.sc'));
 /** Sets the browser's viewport to a named width the suite checks: 400 (phone), 760, 1040 (the stacked-layout edge) or 1440. */
 Cypress.Commands.add('atWidth', (w) => cy.viewport(w, w <= 500 ? 800 : 900));
 
+/**
+ * A call as a seeded person's reporter (#683): their reporter config over mutual TLS on the reporter port, run in Node by a task, since the
+ * browser cannot present a client certificate and a token is no reporter credential. Yields { status, body } whatever the status.
+ */
+Cypress.Commands.add('asReporter', (method, path, body, who = 'Ed') => cy.task('mod:call', { who, method, path, body }, { log: false }));
+
 /** Adds a person through Admin's route and yields { name, token } (the token is a fake one the server just made). */
 Cypress.Commands.add('addPerson', (name) => {
   cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {

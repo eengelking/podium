@@ -17,7 +17,8 @@ Posts three sessions to a throwaway Podium server, built from docs/fixtures/repo
 Never point it at a server you use: it adds sessions.
 
   --url     the throwaway server, such as http://127.0.0.1:4391
-  --token   its PODIUM_TOKEN, sent as X-Podium-Token
+  --token   sent as X-Podium-Token. A server with sign-in (PODIUM_TOKEN) refuses every report that has no client certificate (#683),
+            so run this against a throwaway server that has no PODIUM_TOKEN
   --keep    keep reporting every 8 seconds so the sessions stay live
   -h        show this help
 `;

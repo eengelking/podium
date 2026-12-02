@@ -28,7 +28,8 @@ Options:
   --nested          Keep one session running the nested-agents scenario: a subagent under a subagent,
                     a fork under a subagent, a subagent under a fork, four levels deep (#101)
   --reporter-version V  Version the reports claim (default 0.1.0-sim, which the server cannot read, so no warning); try 0.1.0 or 0.99.0 to see a mismatch
-  --token T         Send X-Podium-Token: T
+  --token T         Send X-Podium-Token: T. A server with sign-in refuses a report with no client certificate (#683), whatever it sends, so
+                    point the simulator at a throwaway server with no PODIUM_TOKEN
   --person NAME[=TOKEN]  Report some sessions as this person (repeat for more people). Sessions go to
                     the people in turn. With TOKEN they send that person's token from Admin; without
                     it they send --token. Each person reports from two machines.

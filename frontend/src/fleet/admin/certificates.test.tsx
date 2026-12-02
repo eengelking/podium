@@ -165,7 +165,7 @@ describe("Admin > Server > Certificates (#586)", () => {
     await open(fakeCerts({ ca: null }));
     const t = await screen.findByRole("table", { name: "Certificate status" });
     expect(within(t).getAllByRole("row")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Copy the CA fingerprint" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy the CA fingerprint/ })).toBeNull();
   });
 
   describe("the CA fingerprint", () => {
@@ -173,7 +173,7 @@ describe("Admin > Server > Certificates (#586)", () => {
       const write = vi.fn(() => Promise.resolve());
       vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
       await open();
-      const fp = await screen.findByRole("button", { name: "Copy the CA fingerprint" });
+      const fp = await screen.findByRole("button", { name: /^Copy the CA fingerprint/ });
       expect(fp).toHaveTextContent(/^SHA-256 3F:9A:C4:1D:7E:52:B8:06:A1:EE:90:4B:D3:68:2C:F7:0B:5D:E1:93:4A:8C:27:BE:61:D0:F5:39:AC:12:84:6E$/);
       fireEvent.click(fp);
       await waitFor(() => expect(fp).toHaveTextContent("Copied"));
@@ -187,7 +187,7 @@ describe("Admin > Server > Certificates (#586)", () => {
     it("says so when the copy fails", async () => {
       vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: () => Promise.reject(new Error("no")) } });
       await open();
-      const fp = await screen.findByRole("button", { name: "Copy the CA fingerprint" });
+      const fp = await screen.findByRole("button", { name: /^Copy the CA fingerprint/ });
       fireEvent.click(fp);
       await waitFor(() => expect(fp).toHaveTextContent("Copy failed"));
     });

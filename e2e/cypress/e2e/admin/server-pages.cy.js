@@ -21,9 +21,12 @@ describe('admin: server pages', () => {
   });
 
   context('Certificates', () => {
-    it('says TLS is off and what to do', () => {
+    // TLS is on in the suite (#683): a reporter connects with a certificate, so the page has the CA and the serving certificate and no switch for HTTP.
+    it('shows the certificate status and no switch that lets reporters use HTTP', () => {
       cy.openAdmin('Certificates');
-      cy.contains('TLS is off. Start Podium with built-in TLS to manage certificates here.');
+      cy.get('table[aria-label="Certificate status"]').should('contain.text', 'Podium CA');
+      cy.contains('Allow reporters to connect over HTTP').should('not.exist');
+      cy.contains('Reporters over HTTP').should('not.exist');
     });
   });
 

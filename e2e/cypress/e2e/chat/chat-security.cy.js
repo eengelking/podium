@@ -3,7 +3,7 @@
 // red banner, then the quiet record line), and what the server refuses (a conversation of someone else answers 404, a reporter with respond off, an own-agent message over the limit,
 // Traffic's routes giving an Admin nothing of Chat).
 // Order: in each describe the tests run in order on one server, and a later one reads what an earlier one left (named where it matters); each describe resets the server once, in `before`.
-import { personDmRow, personKey, seeded } from '../../../support/commands';
+import { personDmRow, personKey } from '../../../support/commands';
 
 const API = '/api/fleet/respond/chat';
 const H = { 'X-Podium-Respond': '1' };
@@ -18,7 +18,6 @@ const openArm = () => {
   cy.chatRow(`a:${ARM}`).find('button.ch-row').click();
   cy.get('#th-h').should('have.text', 'arm64-check');
 };
-const agentToken = () => ({ 'X-Podium-Token': seeded().people.Ed.token });
 
 describe('chat: slash commands in a message to your own agent', () => {
   before(() => cy.resetServer({ seedArgs: '--talk' }));
@@ -101,7 +100,7 @@ describe('chat: who wrote a General message', () => {
     cy.signIn('Ed');
     cy.request({ method: 'POST', url: `${API}/channels/general/messages`, headers: H, body: { text: '@invoice-v2@ed-mbp @Tester@ci-runner-01 report here' }, log: false }).its('status', { log: false }).should('eq', 201);
   });
-  const say = (session, text) => cy.request({ method: 'POST', url: `/api/fleet/sessions/${session}/chat/channels/general/messages`, headers: agentToken(), body: { text }, log: false }).its('status', { log: false }).should('eq', 201);
+  const say = (session, text) => cy.asReporter('POST', `/api/fleet/sessions/${session}/chat/channels/general/messages`, { text }).its('status', { log: false }).should('eq', 201);
   const general = () => {
     cy.signIn('Ed');
     cy.openConsole('#/chat');
@@ -147,11 +146,11 @@ describe('chat: who wrote a General message', () => {
 
 describe('chat: an agent answers only a channel that called it in', () => {
   before(() => cy.resetServer({ seedArgs: '--talk' }));
-  const agentPost = (text, failOnStatusCode = true) => cy.request({ method: 'POST', url: `/api/fleet/sessions/${INVOICE}/chat/channels/general/messages`, headers: agentToken(), body: { text }, failOnStatusCode, log: false });
+  const agentPost = (text) => cy.asReporter('POST', `/api/fleet/sessions/${INVOICE}/chat/channels/general/messages`, { text });
 
   it('refuses an agent that was not called into General, and shows nothing of its words', () => {
     cy.signIn('Ed');
-    agentPost('I was not asked.', false).then((r) => {
+    agentPost('I was not asked.').then((r) => {
       expect(r.status).to.eq(403);
       expect(r.body.error).to.eq('You were not called into this channel in the last hour.');
     });

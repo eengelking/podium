@@ -1,6 +1,6 @@
-// SPEC 8.1 Reporters page (#142): versions that are out of range, the admin-secret warning, details, ignore and remove from a reporter's page, selection, and the state a restart leaves.
+// SPEC 8.1 Reporters page (#142): versions that are out of range, details, ignore and remove from a reporter's page, selection, and the state a restart leaves.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
-describe('admin: reporters, versions, the admin secret and restarts', () => {
+describe('admin: reporters, versions and restarts', () => {
   before(() => cy.resetServer({ seedArgs: '--reporters' }));
   beforeEach(() => cy.openAdmin('Reporters'));
 
@@ -22,32 +22,9 @@ describe('admin: reporters, versions, the admin secret and restarts', () => {
     row('Hooks only').should('contain.text', 'no machine id, matched by address').and('contain.text', 'hooks').and('contain.text', 'no mod').and('contain.text', 'Ed');
   });
 
-  it('shows a band for reporters using the admin secret and "Show only these" narrows the list to them', () => {
-    cy.get('[role=status][aria-label="Reporters using the admin secret"]').should('contain.text', '1 reporter uses the admin secret');
-    cy.contains('button', 'Show only these').click();
-    cy.get('table tbody tr').should('have.length', 1).and('contain.text', 'secret-box').and('contain.text', 'Admin secret');
-  });
-
-  it('opens the admin-secret reporter\'s details with the steps to fix it, and says it cannot take part in messaging', () => {
-    cy.get('button[aria-label="Open details for secret-box"]').click();
-    cy.contains('h3', 'This reporter is using the admin secret');
-    cy.contains('To fix it:');
-    cy.contains('In Admin > People, make a person for whoever runs this reporter');
-    cy.contains('The admin secret cannot take part');
-  });
-
-  it('switches the steps to fix it between Claude Code and OpenCode with the harness picker', () => {
-    cy.get('button[aria-label="Open details for secret-box"]').click();
-    cy.contains('To fix it:');
-    cy.get('[role=group][aria-label^="Harness"]').as('pick');
-    cy.get('@pick').contains('button', 'OpenCode').click().should('have.attr', 'aria-pressed', 'true');
-    cy.contains('li', 'PODIUM_TOKEN').should('contain.text', '~/.podium/config.env');
-    cy.contains('li', 'opencode service restart');
-    cy.get('@pick').contains('button', 'Claude Code').click().should('have.attr', 'aria-pressed', 'true');
-    cy.contains('li', '/plugin configure podium-reporter@eengelking-marketplace');
-    cy.contains('li', 'PODIUM_TOKEN').should('not.exist');
-    cy.contains('Compatibility').parent().should('contain.text', 'Supported');
-  });
+  // A reporter that sends the admin secret is no longer possible (#683): the reporter routes take a certificate and nothing else, so the
+  // seed cannot make an Admin-secret reporter and the band, its details and its fix steps have nothing to show here. The page still
+  // renders them for a reporter row from before 1.8, which frontend/src/fleet/admin/ReportersTab tests cover.
 
   it('explains an outdated reporter in its details, and that it cannot message until it is updated', () => {
     cy.get('button[aria-label="Open details for old-box"]').click();

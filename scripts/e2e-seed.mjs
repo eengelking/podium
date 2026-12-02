@@ -6,6 +6,7 @@
 // Never point it at a server you use: it changes the Admin's settings and adds people.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { reporterClient } from './reporter-call.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -26,8 +27,8 @@ The secret is PODIUM_E2E_SECRET or PODIUM_TOKEN when --secret is not given. The 
                    and record an ended session, old-run, whose recording is kept (needs session-recording)
   --rich           also report rich-plan (a 23-step plan, 47 changed files, eight tools, nested agents, 30 events) and many-steps
                    (30 pending steps), for plan order and paging, Files paging, Tools used, the activity list and Board paging
-  --reporters      also report sessions from reporters of other versions (old-box 0.1.0, future-box 99.0.0) and one that reports
-                   with the admin secret, for Admin > Reporters
+  --reporters      also report sessions from reporters of other versions (old-box 0.1.0, future-box 99.0.0) and one settings hook (no mod),
+                   for Admin > Reporters
   --stored         also turn the Admin's Activity history to "Keep everything" and report stored-run (60 distinct activity entries over
                    three reports) and stored-two (5), so the history is stored (needs a token; the feed's Show older, Stored activity)
   --compaction     also report comp-only (two automatic compactions), comp-blown (one, beside a blowout) and comp-none, for the
@@ -107,6 +108,13 @@ export function flagList(text) {
   return list;
 }
 
+const reporters = new Map();
+/** The mutual-TLS client of a person's reporter config, made once for each config text. */
+const reporterOf = (config) => {
+  if (!reporters.has(config)) reporters.set(config, reporterClient(config));
+  return reporters.get(config);
+};
+
 /** A tiny HTTP client that keeps cookies per path family, like a browser would. */
 export function client(origin) {
   const jar = { admin: '', respond: '' };
@@ -130,7 +138,8 @@ export function client(origin) {
     call,
     admin: (m, p, b) => call(m, `/api/admin${p}`, { 'X-Podium-Admin': '1', cookie: jar.admin }, b),
     browser: (m, p, b) => call(m, `/api/fleet/respond${p}`, { 'X-Podium-Respond': '1', cookie: jar.respond }, b),
-    mod: (token, m, p, b) => call(m, `/api/fleet${p}`, { 'X-Podium-Token': token }, b),
+    // A reporter's call (#683): a person's reporter config over mutual TLS on the reporter port, the address the config names. There is no token path.
+    mod: (config, m, p, b) => reporterOf(config).call(m, `/api/fleet${p}`, b),
   };
 }
 
@@ -309,13 +318,10 @@ export function fleetReports(manifest, opts = {}) {
   if (opts.reporters) {
     const old = { id: 'e2e0000old01', name: 'old-box', os: 'Debian 11' };
     const future = { id: 'e2e0000fut01', name: 'future-box', os: 'Fedora 45' };
-    const sec = { id: 'e2e0000sec01', name: 'secret-box', os: 'Ubuntu 22.04' };
     out.push({ who: ed, key: 'oldbox', body: sessionReport(ed, old, 'e2e-s-old-box', 'old-session', {}, { reporterVersion: '0.1.0' }) });
     out.push({ who: ed, key: 'futurebox', body: sessionReport(ed, future, 'e2e-s-future-box', 'future-session', {}, { reporterVersion: '99.0.0' }) });
-    out.push({ who: 'Admin', key: 'secretbox', body: sessionReport('Admin', sec, 'e2e-s-secret-box', 'secret-session', {}) });
     SESSIONS.oldbox = 'e2e-s-old-box';
     SESSIONS.futurebox = 'e2e-s-future-box';
-    SESSIONS.secretbox = 'e2e-s-secret-box';
   }
   if (opts.compaction) {
     // Automatic compactions are stored `compact` events with trigger auto; the server counts them into the session view (#805).
@@ -359,19 +365,21 @@ export async function seed({ url, secret, flags = 'all', bulk = 0, ended = 0, ta
   const people = {};
   for (const name of ['Ed', 'Alex']) {
     const made = must(await c.admin('POST', '/people', { name }), `person ${name}`);
-    people[name] = { id: made.body.person.id, name: made.body.person.name, token: made.body.token };
+    // The reporter config (a certificate and its key) is how this person's reports reach the server (#683); it comes back once, with the token.
+    if (!made.body.config?.content) throw new Error(`person ${name}: the server made no reporter config (is TLS on?): ${JSON.stringify(made.body.configError ?? null)}`);
+    people[name] = { id: made.body.person.id, name: made.body.person.name, token: made.body.token, config: made.body.config.content };
   }
   const group = must(await c.admin('POST', '/groups', { name: 'Platform' }), 'group');
   must(await c.admin('PUT', `/people/${people.Alex.id}/groups/${group.body.id}`), 'group member');
 
   const reports = fleetReports({}, { bulk, ended, rich, reporters, compaction });
-  for (const r of reports) must(await c.mod(r.who === 'Admin' ? secret : people[r.who].token, 'POST', '/report', r.body), `report ${r.key}`);
+  for (const r of reports) must(await c.mod(people[r.who].config, 'POST', '/report', r.body), `report ${r.key}`);
   keptStarts(reports, must(await c.call('GET', '/api/fleet/state'), 'fleet state').body.sessions);
 
   if (on.includes('peer-messaging')) await seedPeers(c, people, talk);
   if (recording) await seedRecording(c, people);
   if (stored) await seedStored(c, people);
-  if (reporters) must(await c.call('POST', '/api/fleet/hook', { 'X-Podium-Token': people.Ed.token }, { hook_event_name: 'SessionStart', session_id: 'e2e-s-hook-only', transcript_path: '/Users/dev/.claude/projects/x/hook.jsonl', cwd: '/Users/dev/hooky', permission_mode: 'default', source: 'startup', model: 'claude-sonnet-5-5' }), 'hook-only session');
+  if (reporters) must(await c.mod(people.Ed.config, 'POST', '/hook', { hook_event_name: 'SessionStart', session_id: 'e2e-s-hook-only', transcript_path: '/Users/dev/.claude/projects/x/hook.jsonl', cwd: '/Users/dev/hooky', permission_mode: 'default', source: 'startup', model: 'claude-sonnet-5-5' }), 'hook-only session');
 
   const manifest = { url: origin, people, sessions: { ...SESSIONS }, machines: MACHINES, group: { id: group.body.id, name: 'Platform' }, flags: listed ? on : 'defaults', version: VERSION };
   return manifest;
@@ -385,7 +393,7 @@ async function seedStored(c, people) {
   const post = async (key, id, name, from, count) => {
     const entries = Array.from({ length: count }, (_, i) => ({ at: base + (from + i) * 1000, kind: i % 5 === 4 ? 'text' : 'tool', text: i % 5 === 4 ? `Thought ${from + i}` : `Read src/file${from + i}.ts` }));
     const r = sessionReport('Ed', MACHINES.mbp, id, name, { activity: entries });
-    must(await c.mod(ed.token, 'POST', '/report', r), `stored report ${key}`);
+    must(await c.mod(ed.config, 'POST', '/report', r), `stored report ${key}`);
   };
   SESSIONS.stored = 'e2e-s-stored-run';
   SESSIONS.stored2 = 'e2e-s-stored-two';
@@ -418,8 +426,8 @@ export function recordingRows(loops, { filler = 0 } = {}) {
   return out;
 }
 
-async function sendRows(c, token, id, rows) {
-  for (let i = 0; i < rows.length; i += 150) must(await c.mod(token, 'POST', `/sessions/${id}/recording`, { v: 1, sentAt: Date.now(), entries: rows.slice(i, i + 150) }), `recording rows of ${id}`);
+async function sendRows(c, config, id, rows) {
+  for (let i = 0; i < rows.length; i += 150) must(await c.mod(config, 'POST', `/sessions/${id}/recording`, { v: 1, sentAt: Date.now(), entries: rows.slice(i, i + 150) }), `recording rows of ${id}`);
 }
 
 async function seedRecording(c, people) {
@@ -428,16 +436,16 @@ async function seedRecording(c, people) {
   // The invoice session records its orchestrator and two agents; its fork-built agent e2e-a-fail is left out, so the layer names a loop that is not recorded.
   const loops = ['@orchestrator', 'e2e-a-port', 'e2e-a-map'];
   must(await c.browser('PUT', `/sessions/${SESSIONS.invoice}/recording`, { loops }), 'start recording the invoice session');
-  await sendRows(c, ed.token, SESSIONS.invoice, recordingRows(loops, { filler: 110 }));
+  await sendRows(c, ed.config, SESSIONS.invoice, recordingRows(loops, { filler: 110 }));
   // An ended session whose recording is kept: History lists it.
   const old = 'e2e-s-old-run';
   SESSIONS.oldrun = old;
   const r = sessionReport('Ed', MACHINES.mbp, old, 'old-run', { sessionRecording: true });
-  must(await c.mod(ed.token, 'POST', '/report', r), 'report old-run');
+  must(await c.mod(ed.config, 'POST', '/report', r), 'report old-run');
   must(await c.browser('PUT', `/sessions/${old}/recording`, { loops: ['@orchestrator'] }), 'start recording old-run');
-  await sendRows(c, ed.token, old, recordingRows(['@orchestrator']));
+  await sendRows(c, ed.config, old, recordingRows(['@orchestrator']));
   const ended = sessionReport('Ed', MACHINES.mbp, old, 'old-run', { status: 'done', endReason: 'prompt_input_exit', sessionRecording: true });
-  must(await c.mod(ed.token, 'POST', '/report', ended), 'end old-run');
+  must(await c.mod(ed.config, 'POST', '/report', ended), 'end old-run');
 }
 
 async function seedPeers(c, people, talk) {
@@ -449,10 +457,10 @@ async function seedPeers(c, people, talk) {
   }
   must(await c.browser('PUT', '/peers/links', { a: mbp.id, b: mbp.id, paused: true }), 'pause');
   must(await c.admin('POST', `/reporters/${pi.id}/peers/propose`, { to: mbp.id, level: 'ask' }), 'proposal');
-  must(await c.mod(ed.token, 'POST', `/sessions/${SESSIONS.tester}/peers/access`, { to: pi.name, right: 'send', reason: 'I need the arm64 build tested on a Raspberry Pi before the release.' }), 'access request');
+  must(await c.mod(ed.config, 'POST', `/sessions/${SESSIONS.tester}/peers/access`, { to: pi.name, right: 'send', reason: 'I need the arm64 build tested on a Raspberry Pi before the release.' }), 'access request');
   if (talk) {
     must(await c.admin('PUT', '/settings', { peerMessaging: { perMinute: 60 } }), 'limits');
-    const send = (from, to, text) => c.mod(ed.token, 'POST', `/sessions/${from}/peers/messages`, { to, text });
+    const send = (from, to, text) => c.mod(ed.config, 'POST', `/sessions/${from}/peers/messages`, { to, text });
     const exchange = [
       [SESSIONS.invoice, `Tester@${ci.name}`, 'Please run the unit tests on this branch.'],
       [SESSIONS.tester, `invoice-v2@${mbp.name}`, '2 of 14 failed on Ubuntu 24.04.'],

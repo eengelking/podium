@@ -77,7 +77,7 @@ function registerTasks(on, config) {
       if (steps && body.session.plan) body.session.plan = { ...body.session.plan, steps: body.session.plan.steps.map((st) => (steps[st.id] ? { ...st, state: steps[st.id] } : st)) };
       // `agents` maps an agent id to the fields to change on it.
       if (agents) body.agents = r.body.agents.map((a) => (agents[a.id] ? { ...a, ...agents[a.id] } : a));
-      const res = await seed.client(origin).mod(m.people[who ?? r.who].token, 'POST', '/report', body);
+      const res = await seed.client(origin).mod(m.people[who ?? r.who].config, 'POST', '/report', body);
       if (res.status >= 300) throw new Error(`report ${key}: ${res.status} ${JSON.stringify(res.body)}`);
       return res.body;
     },
@@ -92,7 +92,7 @@ function registerTasks(on, config) {
         costUsd: null, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: { tokens: null, window: null, percent: null },
         status: end ? 'done' : 'waiting', waitReason: end ? null : 'input', endReason: end ? 'launched' : null, startedAt: Date.now(),
       };
-      const res = await seed.client(origin).mod(m.people[who ?? r.who].token, 'POST', '/report', { ...r.body, sentAt: Date.now(), session, agents: [], events: [] });
+      const res = await seed.client(origin).mod(m.people[who ?? r.who].config, 'POST', '/report', { ...r.body, sentAt: Date.now(), session, agents: [], events: [] });
       if (res.status >= 300) throw new Error(`launch ${id}: ${res.status} ${JSON.stringify(res.body)}`);
       return res.body;
     },
@@ -106,23 +106,30 @@ function registerTasks(on, config) {
       if (login.status !== 200) throw new Error(`sign-in as ${as}: ${login.status}`);
       return c.browser(method ?? 'POST', path, body);
     },
-    /** Posts as the reporter mod of a seeded person (their token), under /api/fleet: for a delivery's result, which the feed turns into a note. */
+    /** Posts as the reporter mod of a seeded person (their reporter config, over mutual TLS), under /api/fleet: for a delivery's result, which the feed turns into a note. */
     async 'mod:post'({ who, path, body }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
-      return seed.client(origin).mod(m.people[who ?? 'Ed'].token, 'POST', path, body);
+      return seed.client(origin).mod(m.people[who ?? 'Ed'].config, 'POST', path, body);
     },
-    /** Reads as the reporter mod of a seeded person (their token), under /api/fleet: the answer to an ask is read this way (the hook's long poll). Yields { status, body }. */
+    /** Calls as the reporter mod of a seeded person with any method, under /api/fleet: a chat agent's post or read (#683). Yields { status, body }, whatever the status. */
+    async 'mod:call'({ who, method, path, body }) {
+      const seed = await seedModule();
+      const m = manifest ?? readManifest();
+      // `path` is the whole path, as a spec writes it; `mod` adds the /api/fleet prefix itself.
+      return seed.client(origin).mod(m.people[who ?? 'Ed'].config, method ?? 'GET', path.replace(/^\/api\/fleet/, ''), body);
+    },
+    /** Reads as the reporter mod of a seeded person (their reporter config), under /api/fleet: the answer to an ask is read this way (the hook's long poll). Yields { status, body }. */
     async 'mod:get'({ who, path }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
-      return seed.client(origin).mod(m.people[who ?? 'Ed'].token, 'GET', path);
+      return seed.client(origin).mod(m.people[who ?? 'Ed'].config, 'GET', path);
     },
     /** Starts answering the console's diff requests for the invoice session, as the reporter mod would. */
     async 'diffs:start'(over) {
       const m = manifest ?? readManifest();
       await stopDiffs?.();
-      stopDiffs = startDiffMod(origin, m.people.Ed.token, await seedModule(), over ?? {});
+      stopDiffs = startDiffMod(origin, m.people.Ed.config, await seedModule(), over ?? {});
       return null;
     },
     async 'diffs:stop'() {

@@ -182,8 +182,8 @@ LIMITS=()
 [[ -n "${E2E_MEMORY:-}" ]] && LIMITS+=(--memory "$E2E_MEMORY")
 
 ( umask 077
-  # TLS is on by default (#684), and a fresh server then refuses reporter calls over HTTP from another address, which is how the seeding reaches it: the suite runs with it off.
-  printf 'PORT=%s\nHOST=0.0.0.0\nPODIUM_TOKEN=%s\nPODIUM_ALLOWED_HOSTS=%s\nPODIUM_LOG=info\nPODIUM_FAILURE_LIMIT=100000\nPODIUM_TLS=off\n' "$PORT" "$SECRET" "$SRV" >"$WORK/server.env"
+  # TLS is on, the default (#684): a reporter connects with a certificate on the reporter port and nothing else (#683), so the seeding and the specs report as the people's config files do, to $SRV, a name the serving certificate carries.
+  printf 'PORT=%s\nHOST=0.0.0.0\nPODIUM_TOKEN=%s\nPODIUM_ALLOWED_HOSTS=%s\nPODIUM_LOG=info\nPODIUM_FAILURE_LIMIT=100000\n' "$PORT" "$SECRET" "$SRV" >"$WORK/server.env"
   # A seeded session stays on the wall for the whole run: long stale, linger and drop times, so no spec depends on a clock.
   printf 'STALE_AFTER_MS=7200000\nHOOK_STALE_AFTER_MS=7200000\nDROP_AFTER_MS=14400000\nLINGER_MS=7200000\nDETACHED_HIDE_AFTER_MS=7200000\n' >>"$WORK/server.env"
   if [[ "$DB_KIND" != sqlite ]]; then
@@ -330,7 +330,7 @@ server_fresh() {
 
 server_seed() {
   # shellcheck disable=SC2086
-  $E run --rm --label "$LABEL=$RUN" --network "$NET" --env-file "$WORK/seed.env" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/package.json:/repo/package.json:ro" -v "$CTL:/ctl" \
+  $E run --rm --label "$LABEL=$RUN" --network "$NET" --env-file "$WORK/seed.env" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" -v "$CTL:/ctl" \
     --entrypoint node "$SERVER_IMAGE" /repo/scripts/e2e-seed.mjs --url "$URL" --out /ctl/seed.json ${SEED_ARGS:-} >"$WORK/seed.log" 2>&1 \
     || { fail "the seed failed"; sed "s/$SECRET_RE/[secret]/g" "$WORK/seed.log" >&2; return 1; }
 }
@@ -443,7 +443,7 @@ CTL_PID=$!
 
 say "running Cypress $CYPRESS_IMAGE"
 $E run --rm --name "$CYC" --label "$LABEL=$RUN" --network "$NET" --shm-size=1g ${LIMITS[@]+"${LIMITS[@]}"} --env-file "$WORK/cypress.env" \
-  -v "$ROOT/e2e:/e2e-src:ro" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/package.json:/repo/package.json:ro" \
+  -v "$ROOT/e2e:/e2e-src:ro" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" \
   -v "$ROOT/node_modules/axe-core/axe.min.js:/repo/axe.min.js:ro" -v "$CTL:/ctl" -v "$OUT:/out" \
   --entrypoint sh -w / "$CYPRESS_IMAGE" -c \
   'mkdir -p /e2e && cp -R /e2e-src/cypress /e2e-src/support /e2e-src/cypress.config.cjs /e2e/ && cd /e2e && exec cypress run --project . --config-file cypress.config.cjs --browser chrome "$@"' sh ${REST[@]+"${REST[@]}"} \

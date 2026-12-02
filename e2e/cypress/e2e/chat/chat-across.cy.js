@@ -1,7 +1,7 @@
 // SPEC 8.1 Chat page (#1034), a conversation with another person's agent: Alex addresses Ed's agent in General, the first message waits for Ed in My reporters (Allow opens a link,
 // Decline delivers nothing), either of them can then pause or remove the link, only the one who paused it can resume it, only Ed opens a removed one, and the agent can answer.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
-import { personDmRow, seeded } from '../../../support/commands';
+import { personDmRow } from '../../../support/commands';
 
 const GENERAL = 'c:general';
 const AGENT = () => personDmRow('e2e-s-invoice', 'Alex');
@@ -126,7 +126,7 @@ describe('chat: a person writes to another person\'s agent', () => {
     cy.openConsole('#/chat');
     cy.chatRow(AGENT()).find('.unread').should('not.exist');
     // The agent answers through its reporter's route, as podium_send to the person does.
-    cy.request({ method: 'POST', url: '/api/fleet/sessions/e2e-s-invoice/peers/messages', headers: { 'X-Podium-Token': seeded().people.Ed.token }, body: { to: 'person:alex', text: 'Unit tests pass: 14 of 14.' }, log: false }).its('status', { log: false }).should('eq', 202);
+    cy.asReporter('POST', '/api/fleet/sessions/e2e-s-invoice/peers/messages', { to: 'person:alex', text: 'Unit tests pass: 14 of 14.' }).its('status', { log: false }).should('eq', 202);
     cy.chatRow(AGENT()).find('.unread').should('have.text', '1').and('have.attr', 'aria-label', '1 new');
     cy.chatRow(AGENT()).find('button.ch-row').click();
     cy.tid('chat-message').last().should('contain.text', 'invoice-v2').and('contain.text', 'Unit tests pass: 14 of 14.').and('not.contain.text', 'You');
