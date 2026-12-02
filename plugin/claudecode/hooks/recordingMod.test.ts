@@ -1,5 +1,6 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, On, TurnStepChunk } from 'claude-code'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import { MAIN_LOOP, type RecordingBatch, type RecordingEntry, type RecordingGrant, type Report } from '../../core/protocol.ts'
 
 // Session recording in the reporter (#353, SPEC 5.3 "Session recording from the reporter"). The world beneath the plugin is a fake
@@ -73,10 +74,13 @@ function world(on: On) {
     if (e.to !== 'debug') logs.push(e.text)
     return { value: undefined }
   })
-  on('fs.read', () => {
+  installTls(on, 'Ed')
+  on('fs.read', (_$, e) => {
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
     throw new Error('ENOENT')
   })
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', (_$, e) => tlsRun(e.argv) ?? { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('http.fetch', (_$, e) => {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'
@@ -212,7 +216,7 @@ describe('session recording', () => {
     const posts = recPosts(w)
     expect(posts[0]!.path).toBe(`/api/fleet/sessions/${SID}/recording`)
     expect(posts[0]!.method).toBe('POST')
-    expect(posts[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(posts[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect((posts[0]!.body as RecordingBatch).v).toBe(1)
     // the transcript told the owner again after the compaction
     expect(w.logs.filter((l) => l.startsWith('This session is being recorded')).length).toBe(2)

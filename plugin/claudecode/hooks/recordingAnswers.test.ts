@@ -1,5 +1,6 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import { MAIN_LOOP, type Ask, type Delivery, type RecordingBatch, type RecordingEntry, type RecordingGrant, type Report } from '../../core/protocol.ts'
 
 // Answers and approvals sent from Podium in a recording (#353): a question's answer, a plan's approval, a tool's allow or deny, and
@@ -61,10 +62,13 @@ function world(on: On, grant: RecordingGrant | null = GRANT) {
   const stub = on as unknown as (event: string, handler: () => unknown) => void
   for (const [event, value] of Object.entries(values)) stub(event, () => ({ value }))
   on('ui.log', () => ({ value: undefined }))
-  on('fs.read', () => {
+  installTls(on, 'Ed')
+  on('fs.read', (_$, e) => {
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
     throw new Error('ENOENT')
   })
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', (_$, e) => tlsRun(e.argv) ?? { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('http.fetch', (_$, e) => {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'

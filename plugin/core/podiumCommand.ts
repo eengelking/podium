@@ -16,9 +16,8 @@ export function contextArgs(args: string): string | null {
   return trimmed.startsWith('context') && (trimmed.length === 7 || /\s/.test(trimmed.charAt(7))) ? trimmed.slice(7) : null;
 }
 
-/** The `Sign-in:` line: a plain token or a reporter config file (mTLS), and which file. */
-export function connectionLine(c: { configPath: string | null; tokenSet: boolean }): string {
+/** The `Sign-in:` line: the reporter config file (mTLS) and which file; a token is no way to connect (#683). */
+export function connectionLine(c: { configPath: string | null }): string {
   if (c.configPath) return `Sign-in: reporter config file ${c.configPath} (mTLS)`;
-  if (c.tokenSet) return 'Sign-in: a plain token (not a reporter config file)';
-  return 'Sign-in: none (no token and no reporter config file)';
+  return 'Sign-in: none (no reporter config file; a token is no longer accepted)';
 }

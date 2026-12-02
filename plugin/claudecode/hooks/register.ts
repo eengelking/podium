@@ -64,6 +64,7 @@ import { bumpSignals, reportSignals, type Signals } from '../../core/signals.ts'
 import { CLAUDE_FIELDS } from './signals.ts';
 import { findLinkConfig, startLink, unusableLink, type Link } from './tlsLink.ts';
 import { readHome } from '../../core/tls/findConfig.ts';
+import { NO_CONFIG_PROBLEM } from '../../core/tls/problems.ts';
 import { contextArgs } from '../../core/podiumCommand.ts';
 import { isConfigArgs } from '../../core/settingsWindow.ts';
 import { registerConfigPane } from './configPane.tsx';
@@ -196,8 +197,6 @@ interface Runtime {
   lastStatus: string | null;
   toastedOk: boolean;
   toastedFail: boolean;
-  /** Whether the plain-HTTP notice has been toasted in this session (#306). */
-  toastedPlain: boolean;
   /** The refusal notice last toasted, so a later refusal is news again once a report has gone through. */
   toastedRefusal: string | null;
   /** The version notice last toasted, so each distinct one shows once. */
@@ -254,7 +253,7 @@ let rt: Runtime | null = null;
 let nameSource = '';
 /** True when that name is a setting the person can empty (the option or PODIUM_USER), false for the held identity. */
 let nameIsSetting = false;
-/** The helper that makes the TLS connection, when a reporter config file exists (#584); null sends reports as before, through `$.http.fetch`. */
+/** The helper that makes the TLS connection, when a reporter config file exists (#584). With none, nothing is sent (#683): a stand-in link says what is missing. */
 let link: Link | null = null;
 /** The context the link was chosen by and the reason a named one was not used (#606); both belong to the link and end with it. */
 let linkContext: { name: string | null; problem: string | null } = { name: null, problem: null };
@@ -464,7 +463,7 @@ function messagingFacts(r: Runtime): MessagingFacts {
     interactive: r.interactive,
     surface: r.hostSurface,
     serverSays: t.peers,
-    signedIn: !!link?.headers || (who.userName.trim() !== '' && who.token.trim() !== ''),
+    signedIn: !!link?.headers,
     reported: t.sent > 0,
     ended: r.state.ended,
   };
@@ -556,17 +555,6 @@ function toastRefusalOnce($: Engine, r: Runtime): void {
   }
 }
 
-function toastPlainHttpOnce($: Engine, r: Runtime): void {
-  const notice = r.transport.plainHttpNotice();
-  if (!notice || r.toastedPlain) return;
-  r.toastedPlain = true;
-  try {
-    $.ui.toast(`Podium: ${notice}`);
-  } catch {
-    // no toasts on this host
-  }
-}
-
 function toastVersionOnce($: Engine, r: Runtime): void {
   const notice = r.transport.versionNotice();
   if (!notice) {
@@ -624,7 +612,6 @@ async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Pr
   // A report held back for being a large one that only counted (#752) is still owed: the next flush builds it again.
   else if (outcome === 'busy' || outcome === 'held') r.state = { ...r.state, dirty: true };
   toastVersionOnce($, r);
-  toastPlainHttpOnce($, r);
   showStatus($, r);
 }
 
@@ -1007,7 +994,7 @@ function serverBase(): string {
 /** The shared answering client over this hook's own fetch (Esc aborts a hook's fetches, so each call brings its own) and clock. */
 function responderFor($: Engine, afterSend?: () => Promise<void>): Responder {
   return new Responder(
-    (url, init) => (link ? link.fetch(url, init) : $.http.fetch(url, init)),
+    (url, init) => (link ? link.fetch(url, init) : Promise.reject(new Error(NO_CONFIG_PROBLEM.text))),
     responderConfig,
     { now: nowMs, sleep: (ms) => pause($, ms) },
     respondState,
@@ -1026,20 +1013,17 @@ function responderFor($: Engine, afterSend?: () => Promise<void>): Responder {
   );
 }
 
-/** The server and the token are read when a call is made, because they are settled after register. */
+/** The server is read when a call is made, because it is settled after register. */
 const responderConfig = {
   get serverUrl(): string {
     return serverBase();
-  },
-  get token(): string {
-    return who.token;
   },
 };
 
 /** For queueing only: a call waiting for the flush timer needs no engine, and this one cannot make a call or wait. */
 const queuer = (): Responder => new Responder(() => Promise.reject(new Error('queue only')), responderConfig, { now: nowMs, sleep: async () => false }, respondState);
 
-/** One request to the server with the reporter's token; null when it could not be made (offline, or aborted by Esc). */
+/** One request to the server over the reporter's certificate connection; null when it could not be made (offline, or aborted by Esc). */
 function podiumCall($: Engine, method: string, path: string, body?: unknown): Promise<{ status: number; text: string } | null> {
   return responderFor($).call(method, path, body);
 }
@@ -1797,19 +1781,21 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
       if (found) linkHome = { home: found.env.home, from: found.env.homeFrom, note: found.homeNote };
       if (found?.problem) link = unusableLink(found.env.config ?? '', opts.serverUrl, found.problem);
       else if (found?.found) link = await startLink($ as never, found.found, found.env, { sessionName: who.userName.trim(), nameSource, nameIsSetting, now: nowMs, log: (line) => void remember('tls', line) });
+      // No config file: nothing goes out over plain HTTP any more (#683), and the link says why.
+      else link = unusableLink(found?.env.config ?? '', opts.serverUrl, NO_CONFIG_PROBLEM);
     })().finally(() => {
       linking = null;
     });
     await linking;
   }
   if (link?.headers && !who.userName.trim() && link.problem()?.code !== 'NAME_MISMATCH') who = { ...who, userName: link.user };
-  const fetch: FetchLike = (url, init) => (link ? link.fetch(url, init) : $.http.fetch(url, init));
+  const fetch: FetchLike = (url, init) => (link ? link.fetch(url, init) : Promise.reject(new Error(NO_CONFIG_PROBLEM.text)));
   // Looked up once per load: the folder does not move, and a reload starts over.
   const build = rt ? rt.build : await findBuild($);
   const nightly = rt ? rt.nightly : build ? await findNightly($) : null;
   const transport =
     rt?.transport ??
-    new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, token: who.token, heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
+    new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
   rt = {
     state,
     transport,
@@ -1835,7 +1821,6 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
     lastStatus: null,
     toastedOk: rt?.toastedOk ?? false,
     toastedFail: rt?.toastedFail ?? false,
-    toastedPlain: rt?.toastedPlain ?? false,
     toastedRefusal: rt?.toastedRefusal ?? null,
     toastedVersion: rt?.toastedVersion ?? null,
     skillCalls: 0,
@@ -1972,7 +1957,7 @@ async function podiumCommand($: Engine, args: string): Promise<string> {
     `Connection: ${t.online === null ? 'not tried yet' : t.online ? 'online' : 'offline, retrying'}${t.liveSessions !== null ? ` (${t.liveSessions} live sessions)` : ''}`,
     versionsLine({ version: VERSION, build: r.build, nightly: r.nightly }, { version: t.serverVersion, build: t.serverBuild, nightly: t.serverNightly }),
     t.ownerNotice() ?? t.versionNotice() ?? t.updateNotice() ?? '',
-    connectionLine({ configPath: link?.headers ? link.configPath : null, tokenSet: who.token.trim() !== '' }),
+    connectionLine({ configPath: link?.headers ? link.configPath : null }),
     messagingLine(messagingFacts(r)),
     ...badOptions.map(optionProblem),
     `Reports sent: ${t.sent}, failed: ${t.failed}, rejected: ${t.rejected}; events queued: ${t.queue.length}${t.dropped ? `, dropped: ${t.dropped}` : ''}`,

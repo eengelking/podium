@@ -2,6 +2,7 @@ import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, CommandRunInput, On, TurnStepChunk } from 'claude-code'
 import { MAIN_LOOP, type Report } from '../../core/protocol.ts'
 import { VERSION } from './register.ts'
+import { TLS_HOME, TLS_NODE, tlsConfigPath, tlsConfigText } from './tlsWorld.ts'
 
 // The test runner has a console; the hooks sandbox's declarations do not.
 declare const console: { log: (...args: unknown[]) => void }
@@ -69,6 +70,8 @@ interface World {
   fetched: { url: string; socketPath?: string }[]
   /** Every toast the plugin showed. */
   toasts: string[]
+  /** The environment variables the plugin reads; a test sets one with `Object.assign(w.env, ...)` before the session starts. */
+  env: Record<string, string | undefined>
 }
 
 const GIT: Record<string, string> = {
@@ -85,7 +88,7 @@ let hostTokens = 120_000
 /** The cost the stubbed host answers `session.usage` with; world() resets it. */
 let hostCost = 1.25
 
-function world(on: On, store: Record<string, unknown> = {}, files: Record<string, string> = {}): World {
+function world(on: On, store: Record<string, unknown> = {}, files: Record<string, string> = {}, tls = true): World {
   const posts: Report[] = []
   const headers: Record<string, string>[] = []
   const sessionId = { value: SID }
@@ -99,12 +102,13 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   const reads: string[] = []
   on('fs.read', (_$, e) => {
     reads.push(e.path)
-    if (kept.broken || !(stampKey(e.path) in kept.text)) throw new Error('ENOENT')
+    // `broken` is about the machine-id and name files; the reporter config file (#683) stays readable, or nothing would be sent at all.
+    if ((kept.broken && !e.path.includes('/.podium/reporter-config-')) || !(stampKey(e.path) in kept.text)) throw new Error('ENOENT')
     return { value: kept.text[stampKey(e.path)]! }
   })
   // A path under `/links/` is a link to the same name under `/tmp/` (#897); a path kept in `files` is a file, and a path that is a folder of one is a dir.
   on('fs.stat', (_$, e) => {
-    if (kept.broken) throw new Error('EACCES')
+    if (kept.broken && !e.path.includes('/.podium/reporter-config-')) throw new Error('EACCES')
     const isLink = e.path.startsWith('/links/')
     const real = isLink ? e.path.replace('/links/', '/tmp/') : stampKey(e.path)
     const isDir = Object.keys(kept.text).some((k) => k.startsWith(`${real}/`))
@@ -237,7 +241,23 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   on('classic.Notification', () => ({}))
   on('classic.SessionStart', () => ({}))
   on('classic.UserPromptSubmit', () => ({}))
-  return { posts, headers, clock, lastToolUseId: () => toolUseId, sessionId, fetchMode, surfaces, ran, watch, watchOutput, watchBackground, mtimes, reads, bash, chunks, files: kept, place, gitAt, devBuild, nodeVersion, hosts, agents, statuses, serverBuild, fetched, toasts }
+  // A reporter connects by a config file only (#683): the world holds Dana's, a node that answers `--version`, and a helper that says `ready`.
+  const env: Record<string, string | undefined> = { HOME: TLS_HOME, PODIUM_NODE: TLS_NODE }
+  if (tls) {
+    if (!Object.keys(kept.text).some((f) => f.includes('/.podium/reporter-config-'))) kept.text[tlsConfigPath('Dana')] = tlsConfigText('Dana')
+    on('env.get', (_$, e) => ({ value: env[e.name] }))
+    on('fs.list', (_$, e) => {
+      const names = Object.keys(kept.text).filter((f) => f.startsWith(`${e.path}/`)).map((f) => ({ name: f.slice(e.path.length + 1), kind: 'file' as const, size: 0, mtimeMs: 0, isLink: false }))
+      if (!names.length) throw new Error('ENOENT')
+      return { value: names }
+    })
+    on('fs.exists', (_$, e) => ({ value: e.path === TLS_NODE || stampKey(e.path) in kept.text }))
+    on('process.spawn', async function* () {
+      yield { stream: 'stdout' as const, text: 'ready\n' }
+      await new Promise(() => {})
+    })
+  }
+  return { posts, headers, clock, lastToolUseId: () => toolUseId, sessionId, fetchMode, surfaces, ran, watch, watchOutput, watchBackground, mtimes, reads, bash, chunks, files: kept, place, gitAt, devBuild, nodeVersion, hosts, agents, statuses, serverBuild, fetched, toasts, env }
 }
 
 type StepArgs = Parameters<Engine['turn']['step']>[0]
@@ -369,11 +389,11 @@ describe('podium-reporter end to end', () => {
     expect(w.posts.length).toBe(before + 1)
   })
 
-  test('the token header is sent only when configured', { options: { token: 's3cret' } }, async ($, on) => {
+  test('no token header is sent, whatever the token option holds (#683)', { options: { token: 's3cret' } }, async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
-    expect(w.headers[0]!['X-Podium-Token']).toBe('s3cret')
+    expect(w.headers[0]!['X-Podium-Token']).toBeUndefined()
   })
 
   // A tool's result must be text, content blocks or nothing: Claude Code turns any other shape into an error,
@@ -581,7 +601,7 @@ describe('podium-reporter end to end', () => {
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     const info = await $.command.run(podium(''))
-    expect(info.text).toContain('Podium fleet console: http://127.0.0.1:5999/#/')
+    expect(info.text).toContain('Podium fleet console: https://podium.lan:4318/#/') // the address in the config file, not the serverUrl option (#683)
     expect(info.text).toContain('Connection: online (3 live sessions)')
     expect(info.text).toContain('Reports sent: 1, failed: 0')
     expect(info.text).toContain('Last error: none')
@@ -610,7 +630,6 @@ describe('podium-reporter end to end', () => {
 
   test('a nightly\'s archive reports its commit and its day, and a stamp without a day sends none (#1394)', async ($, on) => {
     const w = world(on)
-    on('fs.exists', (_$, e) => ({ value: stampKey(e.path) === STAMP && STAMP in w.files.text }))
     w.files.text[STAMP] = JSON.stringify({ commit: 'a1b2c3d4', tag: '', dirty: false, nightly: '20261201' })
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
@@ -621,7 +640,6 @@ describe('podium-reporter end to end', () => {
 
   test('a developer\'s stamp has no day, so the report sends no nightly (#1394)', async ($, on) => {
     const w = world(on)
-    on('fs.exists', (_$, e) => ({ value: stampKey(e.path) === STAMP && STAMP in w.files.text }))
     w.files.text[STAMP] = JSON.stringify({ commit: 'a1b2c3d4', tag: '', dirty: false })
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
@@ -980,29 +998,28 @@ describe('podium-reporter end to end', () => {
     expect(w.posts[0]!.userName).toBe('Dana')
   })
 
-  test('PODIUM_USER and PODIUM_TOKEN name this terminal ahead of the shared options (#226)', { options: { userName: 'Admin', token: 'admin-secret' } }, async ($, on) => {
-    const w = world(on)
-    mock.env(on, { PODIUM_USER: 'Ed', PODIUM_TOKEN: 'ed-token' })
+  test('PODIUM_USER names this terminal ahead of the shared options (#226), and no token header is sent (#683)', { options: { userName: 'Admin', token: 'admin-secret' } }, async ($, on) => {
+    const w = world(on, undefined, { [tlsConfigPath('Ed')]: tlsConfigText('Ed') })
+    Object.assign(w.env, { PODIUM_USER: 'Ed', PODIUM_TOKEN: 'ed-token' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.userName).toBe('Ed')
-    expect(w.headers[0]!['X-Podium-Token']).toBe('ed-token')
+    expect(w.headers[0]!['X-Podium-Token']).toBeUndefined()
   })
 
-  test('without PODIUM_USER the shared options apply, so a single terminal works as before (#226)', { options: { userName: 'Dana', token: 'dana-token' } }, async ($, on) => {
+  test('without PODIUM_USER the shared options apply, so a single terminal works as before (#226), and no token header is sent (#683)', { options: { userName: 'Dana', token: 'dana-token' } }, async ($, on) => {
     const w = world(on)
-    mock.env(on, {})
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.userName).toBe('Dana')
-    expect(w.headers[0]!['X-Podium-Token']).toBe('dana-token')
+    expect(w.headers[0]!['X-Podium-Token']).toBeUndefined()
   })
 
-  test('no userName is sent when the option is empty', async ($, on) => {
+  test('when the userName option is empty the report names the person the config file was issued to (#683)', async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
-    expect('userName' in w.posts[0]!).toBe(false)
+    expect(w.posts[0]!.userName).toBe('Dana')
   })
 
   test('with a userName the report names the machine: its short host name and a random id that stays', { options: { userName: 'Dana' } }, async ($, on) => {
@@ -1029,7 +1046,7 @@ describe('podium-reporter end to end', () => {
 
   test('the Claude file wins over ~/.podium/machine-id, so an existing install never changes id, and the winner is shared (#967)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'aaaaaaaaaaaa' }, { [PODIUM_SHARED]: 'dddddddddddd\n', [SHARED]: 'cccccccccccc\n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('cccccccccccc')
@@ -1038,7 +1055,7 @@ describe('podium-reporter end to end', () => {
 
   test('the id in this load\'s store wins over ~/.podium/machine-id when there is no Claude file, and replaces it (#967)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'aaaaaaaaaaaa' }, { [PODIUM_SHARED]: 'dddddddddddd\n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('aaaaaaaaaaaa')
@@ -1047,7 +1064,7 @@ describe('podium-reporter end to end', () => {
 
   test('with no Claude file and no id in the store, an id another reporter shared is adopted (#967)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, undefined, { [PODIUM_SHARED]: 'dddddddddddd\n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('dddddddddddd')
@@ -1055,7 +1072,7 @@ describe('podium-reporter end to end', () => {
 
   test('an id the Claude install already made is copied to ~/.podium/machine-id and kept (#856)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'aaaaaaaaaaaa' }, { [SHARED]: 'cccccccccccc\n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('cccccccccccc')
@@ -1064,7 +1081,7 @@ describe('podium-reporter end to end', () => {
 
   test('a machine id in the shared file wins over the one in this load\'s store, so two plugin loads agree (#267)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'aaaaaaaaaaaa' }, { [SHARED]: 'cccccccccccc\n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('cccccccccccc')
@@ -1072,7 +1089,7 @@ describe('podium-reporter end to end', () => {
 
   test('an id from this load\'s store is kept and shared, so the next load adopts it (#267)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'abcdef012345' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('abcdef012345')
@@ -1081,7 +1098,7 @@ describe('podium-reporter end to end', () => {
 
   test('a new id is written to the shared file and reported (#267)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on)
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     const id = w.posts[0]!.machine!.id
@@ -1091,7 +1108,7 @@ describe('podium-reporter end to end', () => {
 
   test('the shared file is under CLAUDE_CONFIG_DIR when that is set (#267)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on)
-    mock.env(on, { HOME: '/Users/dev', CLAUDE_CONFIG_DIR: '/cfg' })
+    Object.assign(w.env, { HOME: '/Users/dev', CLAUDE_CONFIG_DIR: '/cfg' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.files.text['/cfg/podium-machine-id']!.trim()).toBe(w.posts[0]!.machine!.id)
@@ -1100,7 +1117,7 @@ describe('podium-reporter end to end', () => {
 
   test('a junk shared file is ignored and the store id is used (#267)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'abcdef012345' }, { [SHARED]: '<b>not-mine</b>' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.id).toBe('abcdef012345')
@@ -1108,7 +1125,7 @@ describe('podium-reporter end to end', () => {
 
   test('when the shared file cannot be read or written the store id still works (#267)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'abcdef012345' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     w.files.broken = true
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
@@ -1126,7 +1143,7 @@ describe('podium-reporter end to end', () => {
 
   test('on a Mac the name is LocalHostName, not `hostname`, which follows the network and can read "Mac" (#715)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on)
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     w.hosts.hostname = 'Mac\n'
     w.hosts.local = 'Dana-MacBook-Pro\n'
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
@@ -1136,7 +1153,7 @@ describe('podium-reporter end to end', () => {
 
   test('the name is kept in a shared file, so a load started after the host name changed reports the first name (#715)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, {}, { [NAME_FILE]: 'Dana-MacBook-Pro\n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     w.hosts.hostname = 'Mac\n'
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
@@ -1146,7 +1163,7 @@ describe('podium-reporter end to end', () => {
 
   test('the first name read is written to the shared file beside the id file, under CLAUDE_CONFIG_DIR when set (#715)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on)
-    mock.env(on, { HOME: '/Users/dev', CLAUDE_CONFIG_DIR: '/cfg' })
+    Object.assign(w.env, { HOME: '/Users/dev', CLAUDE_CONFIG_DIR: '/cfg' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.name).toBe('Devs-MBP')
@@ -1155,7 +1172,7 @@ describe('podium-reporter end to end', () => {
 
   test('a junk name file is ignored and the live name is used and written over it (#715)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, {}, { [NAME_FILE]: '   \n' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine!.name).toBe('Devs-MBP')
@@ -1164,19 +1181,19 @@ describe('podium-reporter end to end', () => {
 
   test('where the name file cannot be used the live name is reported as before (#715)', { options: { userName: 'Dana' } }, async ($, on) => {
     const w = world(on, { machineId: 'abcdef012345' })
-    mock.env(on, { HOME: '/Users/dev' })
+    Object.assign(w.env, { HOME: '/Users/dev' })
     w.files.broken = true
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.machine).toEqual({ name: 'Devs-MBP', id: 'abcdef012345' })
   })
 
-  test('without a userName nothing about the machine is read or sent', async ($, on) => {
+  test('with no userName option the person is the file\'s, so the machine is named as for any person (#683)', async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
-    expect('machine' in w.posts[0]!).toBe(false)
-    expect(w.ran.some((argv) => argv[0] === 'hostname')).toBe(false)
+    expect(w.posts[0]!.userName).toBe('Dana')
+    expect(w.posts[0]!.machine).toBeDefined()
   })
 
   test('the sessionName option names the session', { options: { sessionName: 'from-option' } }, async ($, on) => {
@@ -1801,7 +1818,7 @@ function helperWorld(on: On, o: { files: Record<string, string>; node: string | 
     for (const text of o.helperSays ?? ['ready\n']) yield { stream: 'stdout' as const, text }
     await new Promise(() => {})
   })
-  const w = world(on, {}, o.files)
+  const w = world(on, {}, o.files, false)
   seen = w
   return { w, spawned }
 }
@@ -1823,13 +1840,16 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(w.posts[0]?.userName).toBe('Dana')
   })
 
-  test('with no config file nothing is spawned and reports go out as before', async ($, on) => {
+  test('with no config file nothing is spawned and nothing is sent, over http or otherwise; the status line and /podium say a config is needed (#683)', { options: { token: 'old-token' } }, async ($, on) => {
     const { w, spawned } = helperWorld(on, { files: {}, node: '/usr/local/bin/node' })
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     expect(spawned).toEqual([])
-    expect(w.fetched[0]?.url).toBe('http://127.0.0.1:4317/api/fleet/report')
-    expect(w.fetched[0]?.socketPath).toBeUndefined()
+    expect(w.fetched).toEqual([])
+    expect(w.posts).toEqual([])
+    expect(w.statuses.at(-1)).toContain('no reporter config')
+    const info = await $.command.run(podium(''))
+    expect(info.text).toContain('No reporter config file was found')
   })
 
   test('with a config file and no node, the status line and /podium say so, and nothing is sent', async ($, on) => {

@@ -14,7 +14,7 @@ export interface MessagingFacts {
   surface: string | null;
   /** What the last reply said about taking part; meaningless until `reported`. */
   serverSays: boolean;
-  /** Whether the session reports as a person: a per-person token with a userName, or a reporter config file. */
+  /** Whether the session reports as a person: it has a reporter config file (#683). */
   signedIn: boolean;
   /** Whether Podium has answered a report from this session. */
   reported: boolean;
@@ -32,7 +32,7 @@ export function messagingOffReason(f: MessagingFacts): string | null {
   if (f.ended) return 'the session has ended';
   if (!f.option) return "the peers option is off on this machine: turn it on in podium-reporter's settings";
   if (!f.interactive) return 'the session is not interactive (a `claude -p` run has no client on it), so it never takes part';
-  if (!f.signedIn) return "there is no per-person token with a userName, or reporter config file: messaging is only between one person's own reporters, so set both";
+  if (!f.signedIn) return "there is no reporter config file: messaging is only between one person's own reporters, so put the person's reporter config in ~/.podium/";
   if (!f.reported) return 'the session has not reported yet: send it a prompt';
   if (!f.serverSays) return SERVER_FLAG_OFF;
   return null;

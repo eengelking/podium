@@ -61,6 +61,16 @@ export function problemFor(code: string, host: string, clock?: ClockView, expire
 }
 
 /**
+ * There is no reporter config file, and a token over HTTP is no longer a way to connect (#683): nothing is sent until a config file is in place.
+ * Shared by every reporter, so the same words show in each.
+ */
+export const NO_CONFIG_PROBLEM: Problem = {
+  code: 'NO_CONFIG',
+  status: 'no reporter config',
+  text: 'No reporter config file was found, and a token over HTTP is no longer accepted. Ask the Admin for your reporter config (Admin > People > your name) and put it in ~/.podium/ (or set PODIUM_REPORTER_CONFIG).',
+};
+
+/**
  * The file is for one person and this session reports as another (#948). `nameSource` says where the session's name came from, in words;
  * `nameIsSetting` is true when that is a setting the person can empty. The words are the Claude reporter's.
  */

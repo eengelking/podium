@@ -9,7 +9,7 @@ const DELIVERY: Delivery = { id: 'd1', askId: 'per_1', by: 'Ed', at: 5, kind: 'a
 interface Call { method: string; url: string; body: unknown; token: string | undefined }
 
 /** A responder over a fake server that answers each request with the next scripted reply (an Error is a network failure). */
-function world(replies: ({ status: number; text?: string } | Error)[], token = 'tok') {
+function world(replies: ({ status: number; text?: string } | Error)[]) {
   const calls: Call[] = []
   const sleeps: number[] = []
   let sleepOk = true
@@ -19,22 +19,23 @@ function world(replies: ({ status: number; text?: string } | Error)[], token = '
     if (r instanceof Error) throw r
     return { status: r.status, ok: r.status < 300, text: r.text ?? '' }
   }
-  const r = new Responder(fetch, { serverUrl: 'http://podium.test/', token }, { now: () => 42, sleep: async (ms) => { sleeps.push(ms); return sleepOk } })
+  const r = new Responder(fetch, { serverUrl: 'http://podium.test/' }, { now: () => 42, sleep: async (ms) => { sleeps.push(ms); return sleepOk } })
   return { r, calls, sleeps, stopSleeping: () => { sleepOk = false } }
 }
 
 const delivery = (d: Partial<Delivery> = {}) => ({ status: 200, text: JSON.stringify({ delivery: { ...DELIVERY, ...d } }) })
 
 describe('Responder: calls and announce (#858)', () => {
-  test('announce puts the ask with the token and returns the status', async () => {
+  test('announce puts the ask, with no token header, and returns the status', async () => {
     const w = world([{ status: 200 }])
     expect(await w.r.announce('s 1', ASK)).toBe(200)
-    expect(w.calls[0]).toMatchObject({ method: 'PUT', url: `http://podium.test${sessionPath('s 1')}/asks/per_1`, token: 'tok', body: ASK })
+    expect(w.calls[0]).toMatchObject({ method: 'PUT', url: `http://podium.test${sessionPath('s 1')}/asks/per_1`, body: ASK })
+    expect(w.calls[0]!.token).toBeUndefined()
     expect(w.calls[0]!.url).toContain('s%201')
   })
 
-  test('an unreachable server is status 0, and no token sends no token header', async () => {
-    const w = world([new Error('offline')], '')
+  test('an unreachable server is status 0', async () => {
+    const w = world([new Error('offline')])
     expect(await w.r.announce('s', ASK)).toBe(0)
     expect(w.calls[0]!.token).toBeUndefined()
   })
@@ -180,7 +181,7 @@ describe('Responder.wait', () => {
 describe('Responder: what a reporter with its own plumbing adds (#971)', () => {
   const always = () => true
   const clock = { now: () => 42, sleep: async () => true }
-  const cfg = { serverUrl: 'http://podium.test', token: 't' }
+  const cfg = { serverUrl: 'http://podium.test' }
 
   test('a wait hands a delivery that `other` takes over and goes on', async () => {
     const w = world([delivery({ id: 'fb', kind: 'plan-feedback' }), delivery({ id: 'ok' })])

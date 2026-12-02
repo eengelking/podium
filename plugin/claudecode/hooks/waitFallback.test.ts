@@ -1,6 +1,7 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Report } from '../../core/protocol.ts'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 
 // #741: on a Team or Enterprise login Claude Code skips classic.Notification and classic.PermissionRequest, so a
 // session waiting on a permission prompt is read from tool.check's `ask` instead.
@@ -13,7 +14,10 @@ function world(on: On) {
   const check = { decision: 'ask' as 'ask' | 'allow' }
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
   mock.store(on, {})
-  on('fs.read', () => {
+  installTls(on, 'Ed')
+  on('fs.read', (_$, e) => {
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
     throw new Error('ENOENT')
   })
   on('fs.write', () => ({ value: undefined }))
@@ -33,7 +37,7 @@ function world(on: On) {
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', (_$, e) => tlsRun(e.argv) ?? { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('http.fetch', (_$, e) => {
     const body = JSON.parse(typeof e.init?.body === 'string' ? e.init.body : '{}') as Report
     // Responding adds calls of its own (an ask's announcement, its answer poll): only the report is a report.

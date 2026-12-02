@@ -2,6 +2,7 @@ import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { ENDED_NOTICE_MARK, type AdminNotice, type Ask, type Delivery, type PeerDelivery, type PeerRequest, type Report } from '../../core/protocol.ts'
 import { HELD_LEAD } from './midTurn.ts'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import { CHANNEL_ADDRESS_REFUSAL, CONVO_ADDRESS_REFUSAL, CHAT_READ_REFUSAL, MID_TURN_NOTE, SUBAGENT_CHAT_READ, SUBAGENT_SEND } from '../../core/peers.ts'
 import { PEER_TOOLS, peerToolDefinitions } from '../../core/peerTools.ts'
 import { assertKeptApart, assertSubmittedFramed, type AfterPeerMessage } from './peerChecks.ts'
@@ -92,12 +93,17 @@ function world(on: On) {
     if (e.to !== 'debug') logs.push(e.text)
     return { value: undefined }
   })
+  installTls(on, 'Ed')
   on('fs.read', (_$, e) => {
     if (e.path === '/etc/os-release' && os.osRelease !== null) return { value: os.osRelease }
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
     throw new Error('ENOENT')
   })
   on('fs.write', () => ({ value: undefined }))
   on('process.run', (_$, e) => {
+    const version = tlsRun(e.argv)
+    if (version) return version
     if (e.argv[0] === 'hostname') return run('ed-mbp.local\n')
     if (e.argv[0] === 'sw_vers') {
       if (os.swVers === null) throw new Error('Executable not found in $PATH: "sw_vers"')
@@ -254,7 +260,7 @@ describe('peers: when the mod takes part', () => {
     await started($, w)
     const info = (await $.command.run(podium(''))).text ?? ''
     expect(info).toContain('Messaging: on. peers option: on; interactive: yes (started on terminal); Podium says: takes part')
-    expect(info).toContain('Sign-in: a plain token (not a reporter config file)')
+    expect(info).toContain('Sign-in: reporter config file /Users/dev/.podium/reporter-config-Ed-1767225600.pem (mTLS)')
   })
 
   test('/podium: with the option off and no surface, says so (#825)', async ($, on) => {
@@ -264,12 +270,6 @@ describe('peers: when the mod takes part', () => {
     const info = (await $.command.run(podium(''))).text ?? ''
     expect(info).toContain('Messaging: off, because the peers option is off on this machine')
     expect(info).toContain('interactive: no (started on no surface)')
-  })
-
-  test('/podium: a token without a userName says to set both', { options: { peers: true, token: 'tok-admin' } }, async ($, on) => {
-    const w = world(on)
-    await started($, w)
-    expect((await $.command.run(podium(''))).text).toContain('Messaging: off, because there is no per-person token with a userName')
   })
 
   test('/podium: the server saying no after a report names the flag and the admin secret', { options: ON }, async ($, on) => {
@@ -323,7 +323,7 @@ describe('peers: the tools', () => {
     const sent = peerCallsTo(w, '/messages')
     expect(sent).toHaveLength(1)
     expect(sent[0]!.body).toEqual({ to: 'Tester@ci-runner-01', text: 'Run it. Token [redacted] is for the registry.' })
-    expect(sent[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(sent[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect(answer).toBe(
       'Sent to Tester on ci-runner-01. Podium hands it over within seconds. If Tester is in the middle of a turn, it reads the message at its next step, after the tool call it is on. Its answer arrives here as a new message. Before it left this machine, 1 value that looked like a secret was replaced with [redacted].',
     )
@@ -421,7 +421,7 @@ describe('peers: the tools', () => {
     await w.clock.advance(1000)
     await settle(w)
     expect(peerCallsTo(w, '/messages')).toHaveLength(1)
-    expect(peerCallsTo(w, '/messages')[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(peerCallsTo(w, '/messages')[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     // An early flush, not an extra report: none was due.
     expect(w.posts.length).toBe(reports)
     expect(((await call) as { result: string }).result).toBe(SENT_ANSWER)
@@ -852,7 +852,7 @@ describe('peers: requests in the terminal', () => {
     expect(w.registered.commands).toEqual([{ name: 'podium', immediate: true }])
     await $.turn.start({ text: 'go', turnId: 't1' })
     const info = (await $.command.run(podium(''))).text ?? ''
-    expect(info).toContain('Podium fleet console: http://127.0.0.1:4317/#/')
+    expect(info).toContain('Podium fleet console: https://podium.lan:4318/#/')
     expect(info).toContain('Connection: online')
     expect((await $.command.run(podium('name build checker'))).text).toBe('Podium: this session is now named "build checker".')
     await w.clock.advance(1000)
@@ -954,7 +954,7 @@ describe('podium_send: an addressed agent answers in the channel that called it 
     const group = await callTool($, w, 'podium_send', { to: 'channel:group', text: 'Done, 14 of 14 pass.' })
     expect(group).toBe('Posted in My group. Everyone who can read the channel sees it, and Ed can too.')
     expect(postsOf(w, 'group')).toHaveLength(1)
-    expect(postsOf(w, 'group')[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(postsOf(w, 'group')[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect(postsOf(w, 'group')[0]!.body).toEqual({ text: 'Done, 14 of 14 pass.' })
     expect(await callTool($, w, 'podium_send', { to: 'Channel:General', text: 'hello all' })).toContain('Posted in General.')
     expect(postsOf(w, 'general')).toHaveLength(1)
@@ -988,7 +988,7 @@ describe('podium_send: an addressed agent answers in the channel that called it 
     expect(await callTool($, w, 'podium_send', { to: 'convo:cnv_ab12', text: 'password=hunter2 works' })).toContain('Posted in the conversation.')
     const posts = w.calls.filter((c) => c.method === 'POST' && c.path === `/api/fleet/sessions/${SID}/chat/conversations/cnv_ab12/messages`)
     expect(posts).toHaveLength(1)
-    expect(posts[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(posts[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect(posts[0]!.body).toEqual({ text: 'password=[redacted] works' })
     expect(await callTool($, w, 'podium_send', { to: 'convo:cnv_cd34', text: 'hi' })).toBe('Not sent. Nobody has written to you in this conversation in the last hour, so Podium did not post your answer.')
     expect(await callTool($, w, 'podium_send', { to: 'convo:', text: 'hi' })).toBe(CONVO_ADDRESS_REFUSAL)
@@ -1041,7 +1041,7 @@ describe('podium_chat_read: an addressed agent reads the last hour of its channe
     await started($, w)
     const answer = await callTool($, w, 'podium_chat_read', { channel: 'group' })
     expect(readsOf(w)).toHaveLength(1)
-    expect(readsOf(w)[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(readsOf(w)[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect(answer.startsWith(FRAME)).toBe(true)
     expect(answer).toContain('"Ed" (a person):\n> run the unit tests')
     expect(answer).toContain('That is everything from the last hour.')
@@ -1104,7 +1104,7 @@ describe('public channels: the agent lists, reads in pages and posts (#1035)', (
     await started($, w)
     const answer = await callTool($, w, 'podium_chat_read', {})
     expect(listsOf(w)).toHaveLength(1)
-    expect(listsOf(w)[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(listsOf(w)[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect(answer).toContain('- general: 12 messages.')
     expect(answer).toContain('- issue-1035: 4 messages. Description: "The channels issue.". For issue #1035. Opened by Alex.')
     expect(answer).toContain('only when an @ called you into it in the last hour')
@@ -1151,7 +1151,7 @@ describe('public channels: the agent lists, reads in pages and posts (#1035)', (
     await started($, w)
     const answer = await callTool($, w, 'podium_send', { to: ' Channel:Issue-1035 ', text: 'password=hunter2 works' })
     expect(postsOf(w, 'issue-1035')).toHaveLength(1)
-    expect(postsOf(w, 'issue-1035')[0]!.headers['X-Podium-Token']).toBe('tok-ed')
+    expect(postsOf(w, 'issue-1035')[0]!.headers['X-Podium-Token']).toBeUndefined() // the certificate is the credential (#683)
     expect(postsOf(w, 'issue-1035')[0]!.body).toEqual({ text: 'password=[redacted] works' })
     expect(answer).toContain('Posted in the public channel issue-1035.')
     expect(answer).toContain('replaced with [redacted]')

@@ -14,7 +14,7 @@ function reporter(reply: { status: number; text: string }, log: (l: string) => v
   return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test:4317/', PODIUM_TOKEN: 't' }, null), idleMs: 600_000 });
 }
 
-const sign = { signIn: { configPath: null, tokenSet: true }, signedIn: true, context: null };
+const sign = { signIn: { configPath: null }, signedIn: true, context: null };
 
 describe('dedupe: a warning is said once (#969)', () => {
   it('passes a line on the first time and drops the same line after', () => {
@@ -119,7 +119,7 @@ describe('statusChange and noticeOf: the toast (#969)', () => {
   });
 
   it('shows a problem as a warning and a good state as information', () => {
-    expect(noticeOf('podium v1 ○ token refused')).toEqual({ title: 'Podium', message: 'podium v1 ○ token refused', variant: 'warning' });
+    expect(noticeOf('podium v1 ○ certificate refused')).toEqual({ title: 'Podium', message: 'podium v1 ○ certificate refused', variant: 'warning' });
     expect(noticeOf('podium v1 ● 1 live')).toEqual({ title: 'Podium', message: 'podium v1 ● 1 live', variant: 'info' });
   });
 });
@@ -153,11 +153,11 @@ describe('podiumText: sign-in, messaging, context and the commands (#987)', () =
 
   it('says how the reporter signs in and the commands it takes, and never a token', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();
-    const t = podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: '/h/.podium/a.pem', tokenSet: true }, signedIn: true, context: null });
+    const t = podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: '/h/.podium/a.pem' }, signedIn: true, context: null });
     expect(t).toContain('Sign-in: reporter config file /h/.podium/a.pem (mTLS)');
     expect(t).toContain('Name this session: /podium name <text>. Contexts (which Podium server): /podium context');
     expect(t).not.toContain('Context:');
-    expect(podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: null, tokenSet: false }, signedIn: false, context: null })).toContain('Sign-in: none');
+    expect(podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: null }, signedIn: false, context: null })).toContain('Sign-in: none');
   });
   it('says the label on the Versions line, the server\'s too, and the number alone for a release (#1394)', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();
@@ -177,7 +177,7 @@ describe('podiumText: sign-in, messaging, context and the commands (#987)', () =
   it('gives the reason messaging is off, the first that holds, and says on when nothing stops it', () => {
     expect(messagingOffReason({ ...on, option: false }, true)).toContain('PODIUM_PEERS is off');
     expect(messagingOffReason({ ...on, canPrompt: false }, true)).toContain('cannot submit a prompt');
-    expect(messagingOffReason(on, false)).toContain('no per-person token');
+    expect(messagingOffReason(on, false)).toContain('no reporter config file');
     expect(messagingOffReason({ ...on, reported: false }, true)).toContain('no session has reported yet');
     expect(messagingOffReason({ ...on, serverSays: false }, true)).toContain("messaging flag is off");
     expect(messagingOffReason(on, true)).toBeNull();

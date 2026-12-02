@@ -11,7 +11,7 @@ import { trimTrailingSlashes } from '../core/machine.ts';
 import { StartError } from '../core/tls/config.mjs';
 import { createTlsClient, type TlsClient } from '../core/tls/client.mjs';
 import { findConfig, readEnv, type ConfigSource, type FoundConfig } from '../core/tls/findConfig.ts';
-import { configProblemFor, nameMismatchProblem, problemFor, type Problem } from '../core/tls/problems.ts';
+import { configProblemFor, nameMismatchProblem, NO_CONFIG_PROBLEM, problemFor, type Problem } from '../core/tls/problems.ts';
 import type { FetchLike } from '../core/transport.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -89,8 +89,8 @@ function startProblem(err: unknown, path: string): Problem {
 }
 
 /**
- * Finds the config file and makes the link, or null when there is no file (the reporter then works as it does without one, over the
- * configured server). Never rejects: a file that cannot be used becomes a link that says why.
+ * Finds the config file and makes the link. With no file the link is one that says so and sends nothing (#683); null only when the look
+ * itself failed outright. Never rejects: a file that cannot be used becomes a link that says why.
  */
 export async function openLink(i: LinkInputs): Promise<TlsLink | null> {
   const warn = i.warn ?? ((line: string) => console.warn(line));
@@ -116,7 +116,11 @@ export async function openLink(i: LinkInputs): Promise<TlsLink | null> {
     say(found.problem);
     return stoodIn(i.options.serverUrl, '', found.env.config ?? '', null, found.problem);
   }
-  if (!found.found) return null;
+  // No file: nothing goes out over plain HTTP any more (#683), and the link says what is missing.
+  if (!found.found) {
+    say(NO_CONFIG_PROBLEM);
+    return stoodIn(i.options.serverUrl, '', found.env.config ?? '', null, NO_CONFIG_PROBLEM);
+  }
   return makeLink(i, found.found, say);
 }
 

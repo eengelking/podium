@@ -188,7 +188,7 @@ export class Reporter {
   ) {
     const a = deps.answering;
     // Also the way a file diff goes back to the server, so it exists with answering off.
-    this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl, token: opts.token }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
+    this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
     this.answering = a ? new Answering(this.responder, a.host, a.consent, deps.now, deps.log) : null;
     this.peers = opts.peers && deps.prompt ? new Peers({ responder: this.responder, prompt: deps.prompt, notify: deps.notify, now: deps.now, owner: () => opts.userName, machine: () => opts.machine?.name ?? null, callMs: deps.peerCallMs, log: deps.log }) : null;
   }
@@ -355,7 +355,7 @@ export class Reporter {
   private transportOf(root: Root): Transport {
     let t = this.transports.get(root.id);
     if (!t) {
-      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, token: this.opts.token, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build, nightly: this.opts.nightly }, this.deps.log);
+      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build, nightly: this.opts.nightly }, this.deps.log);
       this.transports.set(root.id, t);
     }
     return t;
