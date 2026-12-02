@@ -92,7 +92,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
   } else if (!me.signedIn) {
     body = (
       <Blank title="Sign in to see your reporters">
-        Use Sign in at the top right, with your name and token: the same ones as your podium-reporter's userName and token options.
+        Use Sign in at the top right, with your username and token.
       </Blank>
     );
   } else if (me.name?.toLowerCase() === ADMIN.toLowerCase()) {
