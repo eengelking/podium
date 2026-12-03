@@ -210,8 +210,8 @@ holds the names at the time, so a record of who gave or took access outlives the
 
 ## The brain's switches (#1395)
 
-`Storage.brainAccess` (`BrainAccessApi`) keeps two tables ([SPEC 7.2](../../spec/07-server/07-02-database.md), SQLite migration 67, PostgreSQL and MariaDB step 42): `brain_reporters`, the mode a person set for one of
-their reporters (`sync` or `memory`; no row is `off`, so turning a mode off deletes the row), and `brain_agent_maintainers`, the permission for a reporter's agents to act as maintainer in one project. The rules live once, in
+`Storage.brainAccess` (`BrainAccessApi`) keeps two tables ([SPEC 7.2](../../spec/07-server/07-02-database.md), SQLite migration 67, PostgreSQL and MariaDB step 42): `brain_reporters`, the mode a person chose for one of
+their reporters (`sync` or `memory`) with whether the brain is on for it (`enabled`; no row is off, and turning it off keeps the mode, so turning it on returns to what they chose), and `brain_agent_maintainers`, the permission for a reporter's agents to act as maintainer in one project. The rules live once, in
 `brainAccessStoreOver` (`brainAccessStore.ts`), over a `BrainAccessDb` each adapter writes as one plain query for each method. A reporter key is not a foreign key to `reporters`, so a reporter taken off the list keeps
 what its person set; a person's delete and a project's delete take their rows with them. Whether a session has the brain is not stored: `BrainSwitches` (`server/src/brain/switches.ts`) holds, in memory, what the last
 report of each session said (its reporter, its person and the machine's option) and reads the Admin's flag and the person's mode at every call, so a switch turned off stops the next call. `contractBrainAccess.ts` holds the cases.

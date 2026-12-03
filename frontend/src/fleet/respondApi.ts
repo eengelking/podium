@@ -218,8 +218,10 @@ export interface BrainReporter {
   version: string;
   /** What the machine allows (`brain` option), as the reporter last said; null when it has not said since the server started, or it is too old to have the option. */
   option: BrainMode | null;
-  /** The mode the person set for it: `off` until they turn it on. */
-  mode: BrainMode;
+  /** The mode the person chose for it, `sync` until they pick: kept while the brain is off. */
+  mode: Exclude<BrainMode, "off">;
+  /** Whether the person turned the brain on for it: off until they do. */
+  on: boolean;
   /** What its sessions do now: the lowest of the Admin's switch, the machine's option and the person's mode. */
   effective: BrainMode;
 }
@@ -238,7 +240,10 @@ export interface BrainAccess {
 
 export const brainSwitchesApi = {
   access: () => callRespond<BrainAccess>("GET", "/brain/access"),
-  setMode: (reporterKey: string, mode: BrainMode) => callRespond<{ ok: true; mode: BrainMode }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { mode }),
+  /** Chooses the mode and turns the brain on. */
+  setMode: (reporterKey: string, mode: Exclude<BrainMode, "off">) => callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { mode }),
+  /** Turns the brain on, back to the mode they chose, or off, keeping it. */
+  setOn: (reporterKey: string, on: boolean) => callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { on }),
   setAgent: (reporterKey: string, projectId: number, allow: boolean) => callRespond<{ ok: true; allow: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}/agents/${projectId}`, { allow }),
 };
 

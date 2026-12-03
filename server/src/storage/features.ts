@@ -132,7 +132,7 @@ export const FEATURES: readonly FeatureDef[] = [
     id: BRAIN,
     name: 'Brain',
     description:
-      "Lets a person's agents find, and with their say save, memories that follow the work across machines, harnesses and projects. A session needs three things: this switch, the reporter's brain option on its machine (off, sync or memory), and the person's own mode for that reporter in My reporters. It does the lowest of them. A session with no person behind it never has the brain. Turning this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default.",
+      "Agents can keep and find memories. Nothing happens until a person turns a mode on in My reporters, and the machine's own brain option (off, sync or memory) must allow it too. A session does the lowest of the three. A session with no person behind it never has the brain. Turning this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default.",
     defaultOn: false,
   },
   {
