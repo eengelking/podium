@@ -122,7 +122,7 @@ export function DirectoryRules({ api, reporters }: { api: BrainApi; reporters: {
           </div>
         )}
         {data && data.rules.total > 0 && (
-          <div className="tw2 scroll" tabIndex={0} aria-label="Directories you have given a project">
+          <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Directories you have given a project" /* NOSONAR S6845: a focusable scroll region, by design */>
             <table className="ptab sg-fixed" aria-label="Directories you have given a project" data-testid="dirs-table">
               <colgroup>
                 <col />

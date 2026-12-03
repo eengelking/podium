@@ -115,7 +115,7 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
                     </select>
                   </div>
                 </div>
-                <div className="tw2" tabIndex={0} aria-label="Memory projects">
+                <div className="tw2">
                   <table className="ptab mm-list mm-fixed" aria-label="Memory projects" data-testid="projects-table">
                     <colgroup>
                       <col />
