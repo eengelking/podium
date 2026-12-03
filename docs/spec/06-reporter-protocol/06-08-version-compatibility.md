@@ -133,6 +133,18 @@ and the `sessionRecording` option ([5.9](../05-mod-api/05-09-mod-configuration-u
   ([DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)), which moves `plugin.json`, `VERSION`
   and, on a new minor, `max` in each reporter's entry of `REPORTER_SUPPORT` (`podium-reporter-claudecode`, `podium-reporter-opencode`). A feature PR for #353 changes none of them.
 
+## The brain's option and the range (#1395)
+
+The brain adds `session.brain` (`off`, `sync` or `memory`, [6.2](06-02-the-report.md)), the reporter's `brain` option
+([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)) and the brain routes ([13.11](../13-the-brain/13-11-interfaces.md)),
+all of them ignorable by the other side.
+
+- An older mod sends no `session.brain`, so the server reads its sessions as having the brain off, and the console says
+  the reporter needs an update.
+- An older server does not know `session.brain` and ignores it.
+- Which release carries it is the one of the cycle it merges in ([DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)).
+  A feature PR for #1395 changes no version.
+
 ## The release check (#499, `mockup/podium-update-notice.html`, `mockup/podium-update-check-admin.html`)
 
 Podium has no registry, so people update by pulling the new release and running `podiumctl build`. The server tells
