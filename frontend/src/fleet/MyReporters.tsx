@@ -11,7 +11,7 @@ import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmente
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
 import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RefusedRead, type RightsModel } from "./peers";
 import type { BrainApi, BrainSwitchesApi, PeersApi } from "./respondApi";
-import { BrainSwitches } from "./BrainSwitches";
+import { BrainCell, BrainIntro, BrainReporters, MemoriesButton, MemoriesDialog, useBrainAccess, type BrainState } from "./BrainSwitches";
 import { DirectoryRules } from "./DirectoryRules";
 import { ADMIN } from "./people";
 import type { MyPeers } from "./useMyPeers";
@@ -75,6 +75,11 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 /** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
 export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
+  // The brain's switches (#1395): read for a signed-in person whether or not messaging is on, since the Brain column and the Memories window are the person's own.
+  const brainOn = props.brainOn === true;
+  const person0 = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
+  const brainState = useBrainAccess(props.switches, person0, brainOn);
+  const [memOpen, setMemOpen] = useState<{ key: string; el: HTMLElement | null } | null>(null);
   // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
   const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
   const refusedRead = person ? (props.refused?.data ?? null) : null;
@@ -87,6 +92,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       <>
         <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>
         {refusedRows && <RefusedOnly read={refusedRows} />}
+        {person0 && props.switches && <BrainReporters state={brainState} adminOn={brainOn} onOpen={(key, el) => setMemOpen({ key, el })} />}
       </>
     );
   } else if (!me) {
@@ -117,7 +123,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       </>
     );
   } else {
-    body = <Owner data={peers.data} peers={peers} api={props.api} brain={props.brain} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
+    body = <Owner data={peers.data} peers={peers} api={props.api} brain={props.brain} bs={props.switches ? brainState : null} brainOn={brainOn} onMemories={(key, el) => setMemOpen({ key, el })} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
   }
   return (
     <main className="adminv" aria-label="My reporters">
@@ -130,13 +136,14 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
           )}
           <h1 className="vh">My reporters</h1>
           <RequestReadNotes records={reads} />
+          {person && props.switches && <BrainIntro data={brainState.data} />}
           {person && props.refused?.loadError && (
             <div className="errbox" role="alert">
               Could not load the machines Podium refuses: {props.refused.loadError.text}. It tries again by itself every few seconds.
             </div>
           )}
           {body}
-          {person && props.switches && <BrainSwitches api={props.switches} on brainOn={props.brainOn === true} />}
+          {person && props.switches && memOpen && <MemoriesDialog reporterKey={memOpen.key} state={brainState} adminOn={brainOn} sessions={props.sessions ?? []} opener={memOpen.el} onClose={() => setMemOpen(null)} />}
         </div>
       </div>
     </main>
@@ -145,7 +152,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Owner({ data, peers, api, brain, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; brain?: BrainApi; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
+function Owner({ data, peers, api, brain, bs, brainOn, onMemories, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; brain?: BrainApi; bs: BrainState | null; brainOn: boolean; onMemories: (key: string, el: HTMLElement) => void; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -293,6 +300,9 @@ function Owner({ data, peers, api, brain, now, sessions, refused }: { data: Peer
                         )}
                       </td>
                       <td>
+                        {bs ? <BrainCell r={bs.data?.reporters.find((x) => x.key === r.key)} adminOn={brainOn} /> : <span className="muted">Not shown</span>}
+                      </td>
+                      <td>
                         <Version r={r} />
                       </td>
                       <td className="mono muted nowrap">{ago(data.serverTime, r.lastSeenAt)}</td>
@@ -306,6 +316,9 @@ function Owner({ data, peers, api, brain, now, sessions, refused }: { data: Peer
                         </span>
                       </td>
                       <td className="n mono">{r.live.length}</td>
+                      <td className="n">
+                        {bs && <MemoriesButton machine={r.machine} onOpen={(el) => onMemories(r.key, el)} />}
+                      </td>
                     </tr>
                   );
                 })}
@@ -446,12 +459,16 @@ function ReportersTable({ children }: { children: React.ReactNode }) {
             <th>Machine</th>
             <th>System</th>
             <th>Messaging</th>
+            <th>Brain</th>
             <th>Reporter version</th>
             <th>Last report</th>
             <th className="c" id="pm-adm-h">
               Admin may respond
             </th>
             <th className="n">Live orchestrators</th>
+            <th>
+              <span className="vh">Memories</span>
+            </th>
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -491,6 +508,14 @@ function RefusedRows({ read }: { read: RefusedRead }) {
                 </Tip>
               </span>
             </td>
+            <td>
+              <span className="badge bad">
+                <IconWarn />
+                <Tip className="tt" text="This machine signs in with a token over plain HTTP, which Podium refuses from 1.8, so it cannot use the brain. Connect it again first.">
+                  Refused
+                </Tip>
+              </span>
+            </td>
             <td className="muted">Unknown</td>
             <td className="mono muted nowrap" title={`Refused ${num(r.count)} ${r.count === 1 ? "time" : "times"} since ${ago(read.serverTime, r.firstAt)}`}>
               Refused {ago(read.serverTime, r.lastAt)}
@@ -502,6 +527,7 @@ function RefusedRows({ read }: { read: RefusedRead }) {
               </div>
             </td>
             <td className="n mono">0</td>
+            <td />
           </tr>
         );
       })}

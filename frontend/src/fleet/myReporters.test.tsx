@@ -500,7 +500,7 @@ describe("Your reporters", () => {
     expect(mac).toHaveTextContent("macOS 26.1");
     expect(within(mac).getByText("On")).toHaveClass("badge", "ok");
     expect(mac).toHaveTextContent("40 s ago");
-    expect(mac.lastElementChild).toHaveTextContent("1");
+    expect(mac.querySelector("td.n.mono")).toHaveTextContent("1");
     const win = table.getByText("win-lab").closest("tr")!;
     const offWord = within(win).getByText("Off on the machine");
     expect(offWord.closest(".badge")).toHaveClass("badge", "off");
@@ -621,11 +621,14 @@ describe("Revoked reporters (#684)", () => {
     expect(within(row).getByText("Revoked").closest(".badge")!.querySelector("svg")).not.toBeNull();
     expect(within(row).getByText("Stopped").closest(".badge")).toHaveClass("badge", "bad");
     // The hover note carries the mockup's two rows: what stops, and how to connect it again.
-    const tip = within(row).getByRole("tooltip", { hidden: true });
+    const [tip, brainTip] = within(row).getAllByRole("tooltip", { hidden: true });
     expect(tip).toHaveTextContent("Nothing is sent or received.");
+    // The Brain column says Refused too: a machine Podium refuses cannot use the brain (mockup, "Revoked").
+    expect(within(row).getByText("Refused").closest(".badge")).toHaveClass("badge", "bad");
+    expect(brainTip).toHaveTextContent("cannot use the brain");
     expect(tip).toHaveTextContent("Connect it again: see how in To connect this machine again, below the table.");
     expect(row).toHaveTextContent("Refused 2 h ago");
-    expect(row.lastElementChild).toHaveTextContent("0");
+    expect(row.querySelector("td.n.mono")).toHaveTextContent("0");
     // The switch cannot be turned on while nothing reaches the machine.
     const sw = within(row).getByRole("switch", { name: "Admin may respond on office-pc" });
     expect(sw).toBeDisabled();

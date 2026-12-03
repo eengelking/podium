@@ -144,15 +144,19 @@ Previous: [Session recording](13-session-recording.md) · Up: [Reading the conso
 
 ## Brain
 
-The brain is memories that follow your work. This section lists each of your machines with three things: what **the machine allows** (its podium-reporter's `brain`
-option, `off`, `sync` or `memory`, as the machine last reported it), **your mode** for it, and what **sessions do** there now.
+The brain is memories that follow your work. It is set for each machine in your table of reporters.
 
-- **Your mode is off until you turn it on,** for each machine. **Sync** lets agents there ask for memories with a tool while the harness keeps its own memory.
-  **Memory** lets the brain take the place of the harness's own memory. Only you can set it: an Admin cannot, and nobody sees another person's machines here.
-- **Sessions do the lowest of three switches:** the Admin's **Brain** flag in Admin > Settings, the machine's option and your mode (off, then sync, then memory).
-  A browser alone can never turn on more than the machine allows, so a machine set to `sync` runs Sync even when you choose Memory, and the row says so. Set the machine's
-  option in Claude Code with `/plugin configure podium-reporter@eengelking-marketplace`, or for OpenCode with `PODIUM_BRAIN=sync` or `PODIUM_BRAIN=memory` in `~/.podium/config.env`.
-  A machine whose reporter is too old, or that has not reported since the server started, shows **Not said**.
-- **When the Admin turns the brain off,** the section says so, sessions do nothing, and your choices are kept. A session with no person behind it never has the brain.
-- **Agent may act as maintainer** appears when you maintain a project. For each of your machines and each such project it is off until you turn it on, and it lets that machine's
-  agents act as you would in that project. An agent never approves a request from a session of its own person. Leaving the project ends the role and the permission.
+- **The Brain column** is one word, what sessions on that machine do now: **Off**, **Sync** or **Memory**. When it reads Off for a reason you did not choose, point at the word or tab to it: your
+  Admin turned the brain off, the machine has not allowed it, or the machine has not said what it allows yet (its reporter may be older than the brain, which needs 1.8 or later). A machine
+  Podium refuses shows **Refused**. Above the table, a note says so while the brain is off on every machine.
+- **The Memories button** opens a window for that machine with two tabs.
+  - **Settings** has **Brain** (**Off** or **On**) and **Mode** (**Sync** or **Memory**). Your choice is off until you turn it on, and turning Brain on starts in Sync. **Sync** lets agents there ask for memories
+    with a tool while the harness keeps its own memory. **Memory** lets the brain take the place of the harness's own memory. Only you can set it: an Admin cannot, and nobody sees another person's machines here.
+    A note at the top of the window says what is in the way: the Admin's switch, the machine's own option, or that the machine allows only Sync.
+  - **Maintainer** appears with a switch for each project you maintain: **Agent may act as maintainer**. It is off until you turn it on, for one machine and one project. It lets that machine's agents act as you
+    would in that project, and an agent never decides a request from a session of its own person. Leaving the project ends the role and the permission. The switches wait while the brain is off for the machine, and keep what you chose.
+- **Sessions do the lowest of three switches:** the Admin's **Brain** flag in Admin > Settings, the machine's own `brain` option and your mode (Off, then Sync, then Memory). A browser alone can never turn on more than
+  the machine allows, so a machine set to `sync` runs Sync even when you chose Memory, and the window says so. Set the machine's option in Claude Code with `/plugin configure podium-reporter@eengelking-marketplace`,
+  or for OpenCode with `PODIUM_BRAIN=sync` or `PODIUM_BRAIN=memory` in `~/.podium/config.env`. A session with no person behind it never has the brain.
+- **When messaging is off** the table has the Brain column and the Memories button without the messaging columns.
+- **Not here yet:** the choice between read and read and write, the sync of memory folders and the window's Status, Folders and Harness memory tabs come with the issues that build what they show.

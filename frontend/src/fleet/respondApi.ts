@@ -232,6 +232,8 @@ export interface BrainAccess {
   projects: { id: number; name: string }[];
   /** The reporter and project pairs whose agents the person allowed to act as maintainer. */
   agents: { reporterKey: string; projectId: number }[];
+  /** The names of the projects the person is a member of and does not maintain. */
+  others: string[];
 }
 
 export const brainSwitchesApi = {

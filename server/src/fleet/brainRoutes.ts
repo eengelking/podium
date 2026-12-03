@@ -82,6 +82,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
           return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, effective: fleet.brain.effective(mode, option) };
         }),
       projects: maintained,
+      others: projects.filter((p) => !p.maintainer).map((p) => p.name),
       // Only where the person is still a maintainer: leaving the project ends the permission (SPEC 13.3).
       agents: grants.filter((g) => maintained.some((p) => p.id === g.projectId)).map((g) => ({ reporterKey: g.reporterKey, projectId: g.projectId })),
     });
