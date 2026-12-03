@@ -615,7 +615,7 @@ watches or, if the Admin keeps Activity history, whenever the agent runs.
 
 This is the threat note for the OpenCode reporter (`plugin/opencode/`, #856). It says what the reporter relies on and what it does not.
 
-**Where settings come from.** The reporter config file that is used (`PODIUM_REPORTER_CONFIG` and `PODIUM_REPORTER_CONTEXT`), the user name and every consent option are read only from `PODIUM_*` environment
+**Where settings come from.** The reporter config file that is used (`PODIUM_REPORTER_CONFIG` and `PODIUM_REPORTER_CONTEXT`), the user name, the brain's mode (`PODIUM_BRAIN`, which is not a true-only switch: `off`, `sync` or `memory`) and every consent option are read only from `PODIUM_*` environment
 variables and from `~/.podium/config.env`. They are never read from `opencode.json`, in the project or in the user's config. The server address is not a setting: it comes from the reporter config file, which also holds the certificate, so a reporter sends nothing to a server the file does not name. A project's
 `opencode.json` is part of a clone, so whoever wrote the repo wrote it: if it could name the config file it could send the person's reports and certificate to the server in a file of its own choosing, and
 if it could set a consent option it could turn on answering or recording without the person knowing. The only plugin options still read are
