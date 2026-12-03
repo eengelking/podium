@@ -57,7 +57,8 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 | `GET /conflicts`, `POST /conflicts/:id/resolve`, `POST /duplicates/:id/resolve` | Conflicts and possible duplicates |
 | `GET /imports`, `POST /imports/:id/approve`, `POST /pauses/:id/approve` | A dry run, a paused sync and their approval |
 | `POST /folders/:id/relink` | A folder that moved |
-| `GET /projects`, `PUT /projects/:id` | The person's projects, and a rename by a member |
+| `GET /projects`, `PUT /projects/:id` | The person's projects, and a rename by a member. Only the name shown changes, and a person who is not a member is refused with 403. The admin secret has no projects of its own and is refused |
+| `GET /projects/access/:reporterKey`, `PUT /projects/access/:reporterKey`, `DELETE /projects/access/:reporterKey` | The directory rules of one of the person's own reporters and the folders that still need one, a rule set by `directory` and `name` in the body, and a rule removed by `?directory=` (#1396). A reporter that is not the person's is a 404 |
 | `DELETE /review/runs/:id` | End a run |
 | `GET /access`, `PUT /access/:reporterKey` | The mode, sync direction, folders, directory rules and maintainer-agent permission |
 | `PUT /settings` | Reviewer |
@@ -72,7 +73,10 @@ is recorded with `audit()`, and each read of a person's content is in the Admin 
 |---|---|
 | `GET /settings`, `PUT /settings` | The settings of 13.8 |
 | `GET /projects`, `POST /projects`, `PUT /projects/:id`, `DELETE /projects/:id` | Projects: names and counts. A project with memories is not deleted |
-| `PUT /projects/:id/groups`, `/maintainers`, `/names` | The groups, maintainers and repository names of a project |
+| `GET /projects/pick`, `GET /projects/changes`, `GET /projects/:id` | A short list to pick a project from, the record of changes of access (groups assigned or removed, maintainers appointed or removed, with who made each) and one project |
+| `GET /projects/:id/groups`, `PUT /projects/:id/groups/:groupId`, `DELETE /projects/:id/groups/:groupId` | The groups a project is assigned to, and assigning or taking one off |
+| `GET /projects/:id/maintainers`, `GET /projects/:id/maintainers/pick`, `PUT /projects/:id/maintainers/:personId`, `DELETE /projects/:id/maintainers/:personId` | The maintainers, the members who can be appointed, and appointing or ending an appointment. Only a member can be appointed |
+| `PUT /projects/:id/names`, `DELETE /projects/:id/names/:name` | Add a repository name (`name` in the body), move one to this project from another (`name` and `move: true`), and remove one. A name that belongs to another project is refused with 409, and so is removing or moving a project's last name |
 | `GET /projects/:id/memories`, `GET /memories/:id`, `DELETE /memories/:id` | Told reads for a non-member or a personal memory, and a told delete |
 | `GET /projects/:id/log` | A project's log; told for a non-member |
 | `POST /purge/:id` | Purge an exposed secret at once, logged and told as that |
@@ -108,6 +112,10 @@ The `code` of a refusal, with its status:
 | `over-limit` | 422 | A write over a limit, which is named |
 | `rate-limited` | 429 | With `Retry-After` |
 | `indexing` | 503 | The index is building, with `Retry-After` |
+| `name-taken` | 409 | A project name or a repository name that another project has, with the `owner` project |
+| `last-name` | 409 | Removing or moving the only repository name of a project |
+| `holds-memories` | 409 | Deleting a project that holds memories, counting Recently deleted |
+| `admin-maintainer` | 409 | Ending the appointment of an Admin who is a member, because they are a maintainer already |
 
 ## 13.11 Code interfaces
 

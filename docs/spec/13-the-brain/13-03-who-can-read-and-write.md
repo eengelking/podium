@@ -20,17 +20,17 @@ Two rules govern this page.
 A **project** is anything one or more people work on. It belongs to nobody.
 
 - **A project is found by repository name.** For `git@github.com:eengelking/podium.git` the name is `podium`. A fork has the same
-  name and so is the same project. Names are ASCII and compared by a key folded in code.
+  name and so is the same project. Names are ASCII and compared by a key folded in code. A repository name is ASCII letters, digits, dots, underscores and hyphens, 1 to 100 of them, and not only dots. A project is made the first time a session reports a repository name that no project has.
 - **An Admin can give a project several names,** so that several repositories share it and a rename on the host does not strand its memories. A name belongs to one project, and an
-  Admin can move it to another. **Two unrelated repositories with the same name are one project;** names cannot tell them apart.
-- **A session keeps the project it started in,** whatever directory it moves to.
-- **A directory with no git remote has a project only when a person names it** in **My reporters**, or an Admin names it. A name
-  someone types is letters, digits and hyphens, at most 60.
-- **A member or an Admin can change the name shown.** A project that holds memories cannot be deleted.
+  Admin can move it to another. **Two unrelated repositories with the same name are one project;** names cannot tell them apart. A project always keeps at least one name, so the last cannot be removed or moved away.
+- **A session keeps the project it started in,** whatever directory it moves to. The server decides it once, at the session's first report, and never again: a name or a rule added later applies to sessions that start after it, and a session that found no project has none for its life.
+- **A directory with no git remote has a project only when a person names it** in **My reporters**. An Admin can add a project by a typed name so that a person's rule can pick it, and never maps a person's folder to a project: that would show the Admin a person's paths. A name
+  someone types is letters, digits and hyphens, at most 60. A person's rule is for one folder (the session's project root, or its working directory when it has none) on one machine, at most 500 rules on a machine, and a person is offered only a folder their sessions have started in on that machine with no `origin`. A session whose folder has no `origin` and no rule has no project. A rule's name is found as a repository name is, so it joins the project that has that name, or makes one.
+- **A member or an Admin can change the name shown.** The name shown is what is renamed: its repository names, its groups and its maintainers do not change. A project that holds memories cannot be deleted.
 - **A project's name is not private content.**
 
 The server takes a session's project from what the reporter reports about its directory, **never from a tool's argument**. The
-reporter sends the repository name from the `origin` remote as its own field, or nothing.
+reporter sends the repository name from the `origin` remote as its own field (`originRepo`, [6.2](../06-reporter-protocol/06-02-the-report.md)), or nothing. The server reads it, and a person's rule for the folder, at the session's first report only, and the reporter holds that first report up to about two seconds for the repository's origin. The repository's name wins over a rule. A field that is not a repository name is read as no name.
 
 ## 13.3 Members, groups and maintainers
 

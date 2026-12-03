@@ -19,6 +19,8 @@ import { mariaRecordingSettings } from './recordingSettings.js';
 import { mariaActivityHistorySettings } from './activityHistorySettings.js';
 import { mariaTlsSettings } from './tlsSettings.js';
 import { mariaPersonCerts } from './personCerts.js';
+import { projectStoreOver } from '../projectStore.js';
+import { mariaProjectDb } from './projects.js';
 
 const MAIN_POOL = 10;
 const ACTIVITY_POOL = 4;
@@ -78,6 +80,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     chat: (opts) => mariaChat(main, opts),
     tlsSettings: mariaTlsSettings(main),
     personCerts: mariaPersonCerts(main),
+    projects: projectStoreOver(mariaProjectDb(main)),
     tx: (fn) => main.tx(fn),
     close: async () => {
       if (closed) return;

@@ -23,6 +23,25 @@ describe('protocol', () => {
     expect(none.ok && none.report.signals).toBeUndefined();
   });
 
+  it('keeps the repository name of the origin as its own field and drops one that is no repository name, without refusing the report (#1396)', () => {
+    const base = loadFixture() as { session: Record<string, unknown> };
+    const withOrigin = (originRepo: unknown) => validateReport({ ...base, session: { ...base.session, originRepo } });
+    const origin = (v: unknown) => { const r = withOrigin(v); return r.ok ? r.report.session.originRepo : 'refused'; };
+    expect(origin('Podium')).toBe('Podium');
+    expect(origin(null)).toBeNull();
+    expect(origin('café')).toBeNull();
+    expect(origin('a'.repeat(101))).toBeNull();
+    expect(origin('two words')).toBeNull();
+    expect(origin(42)).toBeNull();
+    const { originRepo: _kept, ...without } = base.session;
+    const absent = validateReport({ ...base, session: without });
+    expect(absent.ok && 'originRepo' in absent.report.session).toBe(false);
+    // The sample report carries the field, as the spec's example does.
+    expect(base.session.originRepo).toBe('billing-service');
+    const sample = validateReport(base);
+    expect(sample.ok && sample.report.session.originRepo).toBe('billing-service');
+  });
+
   it('accepts the shared fixture', () => {
     const r = validateReport(loadFixture());
     expect(r.ok).toBe(true);

@@ -10,7 +10,8 @@ import { ago, StateBadge, Version } from "./admin/ReportersTab";
 import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmented, SystemTag, useRightsLayout } from "./components/PeerRights";
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
 import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RefusedRead, type RightsModel } from "./peers";
-import type { PeersApi } from "./respondApi";
+import type { BrainApi, PeersApi } from "./respondApi";
+import { DirectoryRules } from "./DirectoryRules";
 import { ADMIN } from "./people";
 import type { MyPeers } from "./useMyPeers";
 import type { RefusedReporters } from "./useRefusedReporters";
@@ -71,7 +72,7 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 /** `notice` is the console's own message, such as a failed Remove in the rail (#446), shown at the top of the page as on the wall. */
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
 /** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
-export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
+export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
   // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
   const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
@@ -115,7 +116,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       </>
     );
   } else {
-    body = <Owner data={peers.data} peers={peers} api={props.api} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
+    body = <Owner data={peers.data} peers={peers} api={props.api} brain={props.brain} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
   }
   return (
     <main className="adminv" aria-label="My reporters">
@@ -142,7 +143,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Owner({ data, peers, api, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
+function Owner({ data, peers, api, brain, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; brain?: BrainApi; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -334,6 +335,7 @@ function Owner({ data, peers, api, now, sessions, refused }: { data: PeersRead; 
           </div>
         </Panel>
       </Section>
+      {brain && <DirectoryRules api={brain} reporters={data.reporters.map((r) => ({ key: r.key, machine: r.machine }))} />}
       <Section id="pm-def-h" title="Defaults" help={LIMITS_HELP}>
         <Panel>
           <div className="pm-defs">

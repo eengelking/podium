@@ -514,3 +514,40 @@
 .adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .adminv .read-notes .ch-nav > .btn, .adminv .read-notes .ch-nav > .x { flex: none; margin-left: auto; }
 .adminv .ar-more { justify-self: start; }
+
+/* Memory projects (#1396, mockup/podium-admin-memories.html): a project's name opens it, its repository names sit under it, and the list stacks by its own width with a Sort by select. */
+.adminv .mm-open { font: inherit; font-weight: 600; color: var(--ink); text-align: left; overflow-wrap: anywhere; background: none; border: 0; padding: 0; cursor: pointer; }
+.adminv .mm-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.adminv .mm-cell { display: grid; gap: 4px; min-width: 0; }
+.adminv .mm-titleline { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+.adminv .mm-desc { color: var(--ink2); font-size: 12.5px; overflow-wrap: anywhere; }
+.adminv .ptab th.mm-num, .adminv .ptab td.mm-num { text-align: right; font-variant-numeric: tabular-nums; }
+.adminv table.mm-fixed { table-layout: fixed; width: 100%; }
+@container (min-width: 901px) { .adminv table.mm-fixed th, .adminv table.mm-fixed td { padding-left: 12px; padding-right: 12px; } }
+.adminv table.mm-fixed td { overflow-wrap: anywhere; }
+.adminv table.mm-fixed .badge { white-space: normal; align-items: flex-start; }
+.adminv table.mm-fixed .thbtn { text-align: left; }
+.adminv table.mm-fixed th.mm-num .thbtn { text-align: right; width: 100%; justify-content: flex-end; }
+/* A list of rows, each with its words and its button. */
+.adminv .mm-rows { list-style: none; margin: 0; padding: 0; }
+.adminv .mm-rows > li { display: flex; gap: 8px 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.adminv .mm-rows > li:last-child { border-bottom: 0; }
+.adminv .mm-rows > li > div { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.adminv .mm-rows .sub { display: block; color: var(--muted); font-size: 12px; }
+.adminv .mm-rows .chip { margin-left: 8px; }
+.adminv .mm-filter { flex: 1 1 240px; max-width: 360px; }
+/* The Admin menu takes the rail's width from the page, so a table stacks by its own width and not only by the window's. */
+.adminv .mm-tbox { container-type: inline-size; }
+.adminv .tool.mm-sortsel { display: none; }
+@container (max-width: 900px) {
+  .adminv .tool.mm-sortsel { display: flex; }
+  .adminv .mm-list thead { display: none; }
+  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv .mm-list tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv .mm-list tr:last-child { border-bottom: 0; }
+  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
+  .adminv .mm-list td.name { display: block; padding-right: 0; }
+  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv .mm-list td.n { display: block; padding-top: 6px; }
+  .adminv .mm-list td .acts { justify-content: flex-start; }
+}

@@ -176,3 +176,35 @@ export const peersApi = {
 };
 
 export type PeersApi = typeof peersApi;
+
+/** A folder the person gave a project, and when (#1396). */
+export interface DirectoryRule {
+  directory: string;
+  project: string;
+  createdAt: number;
+}
+/** One reporter's directory rules, and the directories its sessions started in with no remote and no rule yet. */
+export interface DirectoryRules {
+  rules: { total: number; page: number; pageSize: number; rows: DirectoryRule[] };
+  unruled: { total: number; rows: string[] };
+}
+
+/**
+ * The projects of the brain, for the signed-in person's own reporters (#1396, SPEC 13.11). A directory with no git remote belongs to no project until the person names one
+ * here, and what they name applies to sessions that start after it. It is the person's own data: there is no Admin route to it.
+ */
+export const brainApi = {
+  /** The projects the person is a member of, for the names a directory can be given. */
+  projects: () => callRespond<{ projects: { id: number; name: string }[] }>("GET", "/brain/projects"),
+  rules: (reporterKey: string, opts: { sort?: string; dir?: string; page?: number; pageSize?: number } = {}) => {
+    const q = Object.entries(opts)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+      .join("&");
+    return callRespond<DirectoryRules>("GET", `/brain/projects/access/${encodeURIComponent(reporterKey)}${q ? `?${q}` : ""}`);
+  },
+  setRule: (reporterKey: string, directory: string, name: string) => callRespond<{ ok: true } & DirectoryRule>("PUT", `/brain/projects/access/${encodeURIComponent(reporterKey)}`, { directory, name }),
+  removeRule: (reporterKey: string, directory: string) => callRespond<{ ok: true; removed: boolean }>("DELETE", `/brain/projects/access/${encodeURIComponent(reporterKey)}?directory=${encodeURIComponent(directory)}`),
+};
+
+export type BrainApi = typeof brainApi;

@@ -18,6 +18,8 @@ import { APP_NAME } from "../types";
 import { AdminError, makeApi } from "./adminApi";
 import { CertificatesTab } from "./CertificatesTab";
 import { GroupsTab, type GroupPaging } from "./GroupsTab";
+import { ProjectsTab, type ProjectPaging } from "./ProjectsTab";
+import { PROJECTS_LEAD } from "./projectsApi";
 import { LogTab } from "./LogTab";
 import { ModelPricesTab } from "./ModelPricesTab";
 import { AdminFoot, PageHeader } from "./Page";
@@ -38,7 +40,7 @@ import { StoredActivityTab } from "./StoredActivityTab";
 import { AboutTab } from "./AboutTab";
 
 type Status = "checking" | "locked" | "open" | "disabled";
-type TabId = "people" | "groups" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about";
+type TabId = "people" | "groups" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects";
 const PAGES: Record<TabId, { name: string; lead: string }> = {
   people: { name: "People", lead: "Each person gets a token that only works with their own name. A report is accepted when the two match." },
   groups: { name: "Groups", lead: "Arrange people into groups. The fleet wall shows a band per group." },
@@ -59,20 +61,23 @@ const PAGES: Record<TabId, { name: string; lead: string }> = {
   kept: { name: "Data", lead: "What Podium stores, for how long, and what you can remove. Reports read this, never the live stream alone." },
   stored: { name: "Stored activity", lead: "The Activity history Podium has kept, by session. Delete what you no longer need, in bulk." },
   about: { name: "About", lead: "What software this server and its reporters are running." },
+  projects: { name: "Memory projects", lead: PROJECTS_LEAD },
 };
 /** The side menu: pages in groups, in the order they are listed. */
 const NAV: { name: string; icon: GroupIconName; ids: TabId[] }[] = [
   { name: "People and access", icon: "access", ids: ["people", "groups", "reporters"] },
   { name: "Server", icon: "server", ids: ["settings", "prices", "reporting", "certs", "kept", "stored", "about"] },
   { name: "Reporting", icon: "reporting", ids: ["usage", "spend", "rpeople", "sessions", "tools", "harness", "failures", "activity"] },
+  // The Memories group sits before Activity, as the accepted mockup has it (mockup/podium-admin-memories.html). Its other pages are #1395's.
+  { name: "Memories", icon: "memories", ids: ["projects"] },
   { name: "Activity", icon: "activity", ids: ["log"] },
 ];
 /** Reporting pages draw their own header, which carries Export (#484). */
 const REPORT_TABS: ReadonlySet<TabId> = new Set(["usage", "spend", "rpeople", "sessions", "tools", "harness", "failures", "activity"]);
 /** Pages that draw their own header, because it carries an action: the reports' Export (#484) and About's Copy details (#862). */
-const OWN_HEADER: ReadonlySet<TabId> = new Set([...REPORT_TABS, "about"]);
+const OWN_HEADER: ReadonlySet<TabId> = new Set([...REPORT_TABS, "about", "projects"]);
 
-type GroupIconName = "access" | "server" | "reporting" | "activity";
+type GroupIconName = "access" | "server" | "reporting" | "activity" | "memories";
 /** Outline glyphs that lead a menu group's heading; on the narrow strip they stand in for the heading. */
 const GROUP_ICON: Record<GroupIconName, ReactNode> = {
   access: (
@@ -87,6 +92,12 @@ const GROUP_ICON: Record<GroupIconName, ReactNode> = {
       <rect x="2" y="2.5" width="12" height="4.5" rx="1" />
       <rect x="2" y="9" width="12" height="4.5" rx="1" />
       <path d="M4.5 4.75h.01M4.5 11.25h.01" />
+    </>
+  ),
+  memories: (
+    <>
+      <path d="M3 3.5h7a3 3 0 0 1 3 3v6H6a3 3 0 0 1-3-3z" />
+      <path d="M5.5 6.5h5M5.5 9h3" />
     </>
   ),
   reporting: <path d="M3 13V8M7 13V4M11 13V6M2 13.5h12" />,
@@ -130,6 +141,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const [paging, setPaging] = useState({
     people: { page: 1, pageSize: 50, q: "", sort: "name", dir: "asc" } as PeoplePaging,
     groups: { page: 1, pageSize: 50, sort: "name", dir: "asc" } as GroupPaging,
+    projects: { page: 1, pageSize: 50, sort: "name", dir: "asc" } as ProjectPaging,
     reporters: { page: 1, pageSize: 50, q: "", state: "", sort: "last", dir: -1 } as ReporterPaging,
     log: { page: 1, pageSize: 50 },
   });
@@ -226,6 +238,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const onCountPeople = useMemo(() => setCount("people"), []);
   const onCountGroups = useMemo(() => setCount("groups"), []);
   const onCountReporters = useMemo(() => setCount("reporters"), []);
+  const onCountProjects = useMemo(() => setCount("projects"), []);
+  const onProjectPaging = useCallback((p: Partial<ProjectPaging>) => setPaging((s) => ({ ...s, projects: { ...s.projects, ...p } })), []);
   const onCountSpend = useMemo(() => setCount("spend"), []);
   const onCountLog = useMemo(() => setCount("log"), []);
   const onCountStored = useMemo(() => setCount("stored"), []);
@@ -306,6 +320,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
                   {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
                   {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
+                  {tab === "projects" && <ProjectsTab api={api} {...paging.projects} onPaging={onProjectPaging} onCount={onCountProjects} onLocked={onLocked} />}
                   {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} onWords={onWords} fleetOptions={fleetOptions} />}
                   {tab === "reporting" && <ReportingTab />}
                   {tab === "settings" && <SettingsTab api={api} onLocked={onLocked} />}

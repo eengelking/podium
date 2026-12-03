@@ -89,6 +89,18 @@ tries is refused and you are told, in the console and in your session. An Admin 
 or tool request, and you are told of that read too, as [Answering a session from Podium](12-answering-a-session-from-podium.md) says. A session an Admin owns is
 theirs to answer without the switch.
 
+## Directories with no git remote
+
+Podium finds a session's project by the name of its git repository (see [Memory projects](../05-admin/15-memory-projects.md)). A folder with no `origin` remote has no
+repository name, so a session there has no project until you name one. This section lists the folders your sessions have started in on a machine that have no
+remote and no project yet. Pick a **Reporter** (a machine), pick a **Directory**, type **Its project** (letters, digits and hyphens, up to 60) and save it. You
+can have up to 500 of these on one machine.
+
+- **It applies to sessions that start after you save it.** A session keeps the project it started in.
+- **It joins a project of that name or makes one.** If a repository has that name, your folder's sessions share its project.
+- **A folder with a remote needs nothing here.** Its project is the repository's name, and the repository's name wins over a rule.
+- **Remove a rule** with its row's action. New sessions there then work in no project. Memories are not deleted.
+
 ## Defaults
 
 - **Trust my own reporters.** Every reporter of yours can send to every other one, without approval, including

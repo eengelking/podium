@@ -834,6 +834,40 @@ CREATE TABLE IF NOT EXISTS reporter_refusals (
 CREATE INDEX IF NOT EXISTS reporter_refusals_last ON reporter_refusals(last_at);
 `),
   },
+  {
+    version: 41,
+    // Projects of the brain, their names, groups, maintainers, sessions, directory rules and the record of changes of access (#1396). See SQLite migration 66.
+    sql: typed(`
+CREATE TABLE projects (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name TXT NOT NULL, created_at INT NOT NULL);
+CREATE TABLE project_names (
+  name_key TXT PRIMARY KEY, name TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, added_at INT NOT NULL
+);
+CREATE INDEX project_names_project ON project_names(project_id, added_at);
+CREATE TABLE project_groups (
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, assigned_at INT NOT NULL,
+  PRIMARY KEY (project_id, group_id)
+);
+CREATE INDEX project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE project_maintainers (
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  appointed_at INT NOT NULL, by_id INT, by_name TXT NOT NULL,
+  PRIMARY KEY (project_id, person_id)
+);
+CREATE TABLE session_projects (
+  session_id TXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, project_id INT REFERENCES projects(id) ON DELETE SET NULL,
+  owner_id INT, machine_id TXT NOT NULL, root TXT NOT NULL, origin TXT, started_at INT NOT NULL
+);
+CREATE INDEX session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE directory_rules (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine_id TXT NOT NULL, directory TXT NOT NULL, project_name TXT NOT NULL, created_at INT NOT NULL,
+  PRIMARY KEY (person_id, machine_id, directory)
+);
+CREATE TABLE project_changes (
+  id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, kind TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT,
+  person_id INT, person_name TXT, by_id INT, by_name TXT NOT NULL
+);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

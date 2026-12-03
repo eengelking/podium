@@ -425,6 +425,12 @@ export interface SessionReport {
   cwd: string;
   projectRoot: string | null;
   repoName: string | null;
+  /**
+   * The name of the repository behind the `origin` remote (`podium` for `git@github.com:eengelking/podium.git`), as its own field (#1396), or null when the directory has no `origin`.
+   * `repoName` above is for display and falls back to the folder's name; this never does, because a folder is not a repository. Absent from a reporter older than the release that adds it.
+   * The server takes the session's project from this field and a person's directory rule, never from a tool's argument.
+   */
+  originRepo?: string | null;
   git: GitInfo | null;
   model: string | null;
   /** The company or service behind the model, such as `anthropic` (v2). Omitted when the harness does not say. */

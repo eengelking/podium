@@ -863,6 +863,46 @@ CREATE TABLE IF NOT EXISTS reporter_refusals (
 CREATE INDEX IF NOT EXISTS reporter_refusals_last ON reporter_refusals(last_at);
 `),
   },
+  {
+    version: 41,
+    // Projects of the brain, their names, groups, maintainers, sessions, directory rules and the record of changes of access (#1396). See SQLite migration 66. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS projects (id AUTO_ID, name TXT NOT NULL, created_at INT NOT NULL) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS project_names (
+  name_key K(100) PRIMARY KEY, name TXT NOT NULL, project_id INT NOT NULL, added_at INT NOT NULL,
+  CONSTRAINT fk_project_names_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS project_names_project ON project_names(project_id, added_at);
+CREATE TABLE IF NOT EXISTS project_groups (
+  project_id INT NOT NULL, group_id INT NOT NULL, assigned_at INT NOT NULL,
+  PRIMARY KEY (project_id, group_id),
+  CONSTRAINT fk_project_groups_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_groups_group FOREIGN KEY (group_id) REFERENCES "groups"(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE IF NOT EXISTS project_maintainers (
+  project_id INT NOT NULL, person_id INT NOT NULL, appointed_at INT NOT NULL, by_id INT, by_name TXT NOT NULL,
+  PRIMARY KEY (project_id, person_id),
+  CONSTRAINT fk_project_maintainers_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_maintainers_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS session_projects (
+  session_id ${ID} PRIMARY KEY, project_id INT, owner_id INT, machine_id K(255) NOT NULL, root TXT NOT NULL, origin TXT, started_at INT NOT NULL,
+  CONSTRAINT fk_session_projects_session FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_session_projects_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE IF NOT EXISTS directory_rules (
+  person_id INT NOT NULL, machine_id K(255) NOT NULL, directory K(255) NOT NULL, project_name TXT NOT NULL, created_at INT NOT NULL,
+  PRIMARY KEY (person_id, machine_id, directory),
+  CONSTRAINT fk_directory_rules_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS project_changes (
+  id AUTO_ID, t INT NOT NULL, kind K(32) NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT,
+  person_id INT, person_name TXT, by_id INT, by_name TXT NOT NULL
+) TABLE_OPTIONS;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

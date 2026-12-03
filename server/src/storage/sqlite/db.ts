@@ -1154,6 +1154,42 @@ CREATE TABLE reporter_refusals (
 );
 CREATE INDEX reporter_refusals_last ON reporter_refusals(last_at);`,
   },
+  {
+    version: 66,
+    // Projects of the brain (#1396, SPEC 13.3). A project has a shown name and is found by its repository names (`project_names`, one row per name key, so a name belongs to one project; the key is the name folded to lower case
+    // in code, which is ASCII only). A group assigned to a project makes its people members (`project_groups`); an Admin appoints maintainers (`project_maintainers`). `session_projects` keeps the project a session
+    // started in, with the folder and the repository name its first report gave, and `directory_rules` a person's name for a folder with no remote on one machine. `project_changes` records every group assigned or removed and
+    // every maintainer appointed or removed, with the names at the time and no foreign key, so it outlives them (the notices of #1433 read it). All are new, so no row is rewritten. The same step is PostgreSQL step 41 and MariaDB step 41.
+    sql: `
+CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE project_names (
+  name_key TEXT PRIMARY KEY, name TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, added_at INTEGER NOT NULL
+);
+CREATE INDEX project_names_project ON project_names(project_id, added_at);
+CREATE TABLE project_groups (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, assigned_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, group_id)
+);
+CREATE INDEX project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE project_maintainers (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  appointed_at INTEGER NOT NULL, by_id INTEGER, by_name TEXT NOT NULL,
+  PRIMARY KEY (project_id, person_id)
+);
+CREATE TABLE session_projects (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  owner_id INTEGER, machine_id TEXT NOT NULL, root TEXT NOT NULL, origin TEXT, started_at INTEGER NOT NULL
+);
+CREATE INDEX session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE directory_rules (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine_id TEXT NOT NULL, directory TEXT NOT NULL, project_name TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, machine_id, directory)
+);
+CREATE TABLE project_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, kind TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL, group_id INTEGER, group_name TEXT,
+  person_id INTEGER, person_name TEXT, by_id INTEGER, by_name TEXT NOT NULL
+);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 
