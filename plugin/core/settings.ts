@@ -8,7 +8,7 @@
 // so `PODIUM_RESPOND` has no effect on Claude Code (#1011).
 
 import { trimTrailingSlashes } from './machine.ts';
-import type { RespondLevel } from './protocol.ts';
+import { brainModeOf, type BrainMode, type RespondLevel } from './protocol.ts';
 
 /** The folder under the home directory that holds the person's own Podium files. */
 const PODIUM_DIR_NAME = '.podium';
@@ -45,6 +45,8 @@ export interface TrustedSettings {
    * so turning answering on never grants permission replies by itself. Anything else is `off`.
    */
   respondLevel: RespondLevel;
+  /** `PODIUM_BRAIN` (#1395): what this machine allows the brain to do, `off`, `sync` or `memory`. Anything else is `off`. Like the consent options it comes only from a trusted source. */
+  brain: BrainMode;
   /** The only source of a consent decision. A reporter that answers or records must read it here, never from a project option. */
   consent: Consent;
 }
@@ -95,6 +97,7 @@ export function trustedSettings(env: Env, fileText: string | null | undefined): 
     reporterConfig: get('PODIUM_REPORTER_CONFIG'),
     reporterContext: get('PODIUM_REPORTER_CONTEXT'),
     respondLevel,
+    brain: brainModeOf(get('PODIUM_BRAIN')),
     consent,
   };
 }

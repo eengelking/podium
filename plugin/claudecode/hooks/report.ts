@@ -10,7 +10,7 @@ import { resumeWindowDays } from '../../core/resumeWindow.ts';
 import { family, windowOf } from './models.ts';
 import { reportStats } from '../../core/toolStats.ts';
 import { toPlan } from '../../core/plan.ts';
-import type { ActivityEvent, AgentReport, Ask, BackgroundItem, Failure, LoopReport, MachineInfo, ModelUsage, Report, RespondInfo } from '../../core/protocol.ts';
+import type { ActivityEvent, AgentReport, Ask, BackgroundItem, BrainMode, Failure, LoopReport, MachineInfo, ModelUsage, Report, RespondInfo } from '../../core/protocol.ts';
 import { bgItems } from './background.ts';
 import { mergeUsage, resolveOwners, type AgentState, type LoopStats, type SessionState } from './state.ts';
 
@@ -65,6 +65,8 @@ export interface ReportMeta {
   clearedFrom?: string | null;
   /** The `peers` option, for an interactive session (#347, #414): whether this orchestrator may take part in messaging. */
   peers?: boolean;
+  /** The `brain` option, `off`, `sync` or `memory` (#1395): what this machine allows the brain to do. Sent in every report. */
+  brain?: BrainMode;
 }
 
 /** Display name (SPEC 6.6): /podium name, Claude Code's session name, the option, a worktree's branch or folder, the repo folder, the id. */
@@ -196,6 +198,7 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
       fileDiff: meta.fileDiff === true,
       fileDiffPreload: meta.fileDiff === true && meta.fileDiffPreload !== false,
       sessionRecording: meta.sessionRecording === true,
+      brain: meta.brain ?? 'off',
       ...(activity && s.main.activity.length ? { activity: feed(s.main.activity, meta.activityOutput === true) } : {}),
       ...(mainBackground ? { backgroundItems: mainBackground } : {}),
       ...(meta.respond ? { respond: meta.respond } : {}),

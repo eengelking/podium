@@ -47,6 +47,8 @@ export function optionsOf(projectOptions: Readonly<Record<string, any>> | null |
     respondLevel: t.respondLevel,
     explainFailures: t.consent.explainFailures,
     peers: t.consent.peers,
+    // What this machine allows the brain to do (#1395); the server takes the lower of it and the person's mode for this reporter.
+    brain: t.brain,
     fileDiff: t.consent.fileDiff,
     activityFeed: t.consent.activityFeed,
     // A shell call's output goes out only with the feed on as well, as in the Claude Code reporter.

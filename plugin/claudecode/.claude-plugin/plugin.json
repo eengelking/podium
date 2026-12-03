@@ -108,6 +108,17 @@
       "title": "Allow session recording",
       "description": "Let this machine's sessions be recorded whole when the Podium Admin has turned recording on and someone with the right (you or an Admin) chooses to record a session. A recording keeps every prompt, what the model wrote, each tool call with its whole input, and each tool's whole result (file contents, command output), for the orchestrator and every agent under it, until the Admin's retention period ends. Anything that looks like a secret is replaced with [redacted] before it leaves this machine, and .env, key and credentials files are never sent, but this is best effort and not a guarantee: a secret of a shape the rules do not know, or personal data, is kept. The model's thinking text is never sent. Turning this off ends any recording of this machine at once. Off by default.",
       "default": false
+    },
+    "brain": {
+      "type": "string",
+      "title": "Allow the brain",
+      "description": "What this machine allows Podium's brain to do for its sessions. off: Nothing. The default. sync: Agents can search and save memories with tools, and memory files are synced, while Claude Code keeps its own memory. memory: The brain takes the place of Claude Code's own memory. Memories are loaded when a session starts and every prompt you submit is searched. A session does the lowest of this option, the Podium server's Brain switch, and the mode you set for this machine in Podium > My reporters, and one with no person behind it never has the brain. The tools and the sync come in later releases; this option only says what the machine allows.",
+      "options": [
+        "off",
+        "sync",
+        "memory"
+      ],
+      "default": "off"
     }
   }
 }

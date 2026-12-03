@@ -76,7 +76,7 @@ import { nameArg, pickIdentity, worthHolding, type Identity } from './identity.t
 import { pinnedMachineName, readOsName, type HostIO } from '../../core/machineHost.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
 import { chooseMachineId, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
-import { MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
+import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
 import { isRecordingGrant } from '../../core/transport.ts';
 import { forSession, makeHeld, withHeldContext } from './midTurn.ts';
 import { limitLine, Recorder, refusedLine, startLine, stoppedLine, unframeSent } from './recording.ts';
@@ -155,6 +155,8 @@ interface Options {
   peers: boolean;
   /** The owner's consent to a recording of this machine's sessions (#353): off by default, enforced here and never by the server. */
   sessionRecording: boolean;
+  /** What this machine allows the brain to do (#1395): `off`, `sync` or `memory`. A value that is none of the three reads as `off`. The server does the lower of it and the person's mode for this reporter. */
+  brain: BrainMode;
 }
 
 interface HookStat {
@@ -235,6 +237,7 @@ export function readOptions(o: Record<string, unknown>): Options {
     respond: respondLevel(o.respond),
     peers: o.peers === true,
     sessionRecording: o.sessionRecording === true,
+    brain: brainModeOf(o.brain),
   };
 }
 
@@ -508,6 +511,7 @@ function metaOf(r: Runtime, now: number) {
     fileDiff: opts.fileDiff,
     fileDiffPreload: opts.fileDiffPreload,
     sessionRecording: opts.sessionRecording,
+    brain: opts.brain,
     respond: respondNow(r),
     asks: r.transport.respond && opts.respond !== 'off' ? openAsks(r) : null,
     clearedFrom: r.clearedFrom,
