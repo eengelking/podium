@@ -141,3 +141,18 @@ the link is paused, and **Proposed** means an Admin's change is waiting for you.
 
 Previous: [Session recording](13-session-recording.md) · Up: [Reading the console](README.md) · Next: [Traffic](15-traffic.md)
 <!-- nav:end -->
+
+## Brain
+
+The brain is memories that follow your work. This section lists each of your machines with three things: what **the machine allows** (its podium-reporter's `brain`
+option, `off`, `sync` or `memory`, as the machine last reported it), **your mode** for it, and what **sessions do** there now.
+
+- **Your mode is off until you turn it on,** for each machine. **Sync** lets agents there ask for memories with a tool while the harness keeps its own memory.
+  **Memory** lets the brain take the place of the harness's own memory. Only you can set it: an Admin cannot, and nobody sees another person's machines here.
+- **Sessions do the lowest of three switches:** the Admin's **Brain** flag in Admin > Settings, the machine's option and your mode (off, then sync, then memory).
+  A browser alone can never turn on more than the machine allows, so a machine set to `sync` runs Sync even when you choose Memory, and the row says so. Set the machine's
+  option in Claude Code with `/plugin configure podium-reporter@eengelking-marketplace`, or for OpenCode with `PODIUM_BRAIN=sync` or `PODIUM_BRAIN=memory` in `~/.podium/config.env`.
+  A machine whose reporter is too old, or that has not reported since the server started, shows **Not said**.
+- **When the Admin turns the brain off,** the section says so, sessions do nothing, and your choices are kept. A session with no person behind it never has the brain.
+- **Agent may act as maintainer** appears when you maintain a project. For each of your machines and each such project it is off until you turn it on, and it lets that machine's
+  agents act as you would in that project. An agent never approves a request from a session of its own person. Leaving the project ends the role and the permission.

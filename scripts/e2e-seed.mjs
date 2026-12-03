@@ -219,6 +219,8 @@ export function fleetReports(manifest, opts = {}) {
   add(ed, MACHINES.mbp, 'invoice', 'invoice-v2', {
     effort: 'xhigh', costUsd: 12.84, context: { tokens: 410_000, window: 1_000_000, percent: 41 },
     git: { branch: 'refactor/invoice-v2', detached: false, isWorktree: true, worktreePath: '/Users/dev/billing/.claude/worktrees/invoice-v2', ahead: 7, behind: 0, dirty: 3 },
+    // The machine's brain option (#1395): ed-mbp allows memory mode.
+    brain: 'memory',
     peers: true, fileDiff: true, fileDiffPreload: true, activityOutput: true, sessionRecording: true,
     rateLimits: [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-10-10T18:00:00Z' }],
     plan: {
@@ -281,7 +283,7 @@ export function fleetReports(manifest, opts = {}) {
   add(ed, MACHINES.mbp, 'long', 'a-very-long-session-name-that-keeps-going-to-test-how-cards-and-the-rail-cut-long-names-without-breaking',
     { git: { branch: 'feature/a-very-long-branch-name-for-testing-truncation-in-the-card-and-the-rail-and-the-header', detached: false, isWorktree: false, worktreePath: null, ahead: 0, behind: 0, dirty: 0 } });
   add('Alex', MACHINES.alex, 'alex', 'alex-session', {
-    status: 'waiting', waitReason: 'input', waitNote: null,
+    status: 'waiting', waitReason: 'input', waitNote: null, brain: 'sync',
     asks: [{ id: 'toolu_e2e_alexq', kind: 'question', agentId: null, openedAt: now - 30_000, questions: [{ question: 'Ship it?', header: 'Ship', multiSelect: false, options: [{ label: 'Yes', description: 'Ship.', preview: null }, { label: 'No', description: 'Hold.', preview: null }] }] }],
   });
   add(ed, MACHINES.ci, 'tester', 'Tester', { status: 'waiting', waitReason: 'input', peers: true });

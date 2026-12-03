@@ -66,6 +66,7 @@ interface Report {
     clearedFrom?: string | null;        // the session id this one continues after a /clear (5.8); null or absent otherwise
     peers?: boolean;                    // whether the reporter's `peers` option is on (#347, 5.9); absent from an older reporter, whose sessions are never listed as peers and never get a message
     sessionRecording?: boolean;         // whether the reporter's `sessionRecording` option is on (#353, 5.9); absent from an older reporter, which is never recorded
+    brain?: "off" | "sync" | "memory"; // the reporter's `brain` option (#1395, 13.1): what this machine allows the brain to do, sent in every report; absent from an older reporter, which has the brain off
   };
   agents: AgentReport[];                // every agent seen this session, running or finished
   events: ActivityEvent[];              // not yet acknowledged
