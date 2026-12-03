@@ -6,7 +6,7 @@ import { BRAIN_MODES, brainModeOf } from '../../../plugin/core/protocol.js';
 import type { BrainAccessApi, BrainSetting } from './types.js';
 
 /** The longest reporter key a table holds on every database (`reporters.key`). */
-export const REPORTER_KEY_MAX = 383;
+const REPORTER_KEY_MAX = 383;
 
 export interface DbBrainMode { reporter_key: string; person_id: number; mode: string; enabled: number; updated_at: number }
 export interface DbBrainAgent { reporter_key: string; person_id: number; project_id: number; granted_at: number }

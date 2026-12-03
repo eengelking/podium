@@ -12,7 +12,7 @@ import type { BrainAccessApi } from '../storage/types.js';
 /** The most sessions held, so a flood of ids cannot grow the map without end; the oldest is forgotten first and is known again by its next report. */
 const MAX_SESSIONS = 5000;
 
-export type BrainRefusalCode = 'brain-off' | 'no-person';
+type BrainRefusalCode = 'brain-off' | 'no-person';
 
 /** A refused brain call: `error` is in words the model can be shown (SPEC 13.11). */
 export interface BrainRefusal {
@@ -31,10 +31,10 @@ export interface BrainGrant {
 }
 
 export const NO_PERSON_WORDS = 'The brain is for a person: this session has no person behind it.';
-export const ADMIN_OFF_WORDS = 'The brain is off: the Podium Admin has not turned it on.';
-export const OPTION_OFF_WORDS = "The brain is off on this machine: set the reporter's brain option to sync or memory.";
-export const MODE_OFF_WORDS = 'The brain is off for this machine: its person has not turned it on in My reporters.';
-export const OPTION_UNKNOWN_WORDS = 'The brain is off until this reporter next reports what its machine allows.';
+const ADMIN_OFF_WORDS = 'The brain is off: the Podium Admin has not turned it on.';
+const OPTION_OFF_WORDS = "The brain is off on this machine: set the reporter's brain option to sync or memory.";
+const MODE_OFF_WORDS = 'The brain is off for this machine: its person has not turned it on in My reporters.';
+const OPTION_UNKNOWN_WORDS = 'The brain is off until this reporter next reports what its machine allows.';
 
 interface Held {
   reporterKey: string | null;
