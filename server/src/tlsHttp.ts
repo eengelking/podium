@@ -1,9 +1,8 @@
-// Reporters over HTTP (#577, T11). With TLS on, the HTTP listener serves the reporter routes only while the Admin allows
-// it (`tls.allowReportersOverHttp`) or the caller is on loopback; the console is never touched, so an Admin can always sign in.
+// Reporters over HTTP (#577, T11, #683). A reporter connects with a certificate on the reporter port and nothing else, so the HTTP
+// listener never serves the routes a reporter calls once a server has sign-in: no Admin setting allows it and loopback is no exception.
+// The console is never touched, so an Admin can always sign in.
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { Logger } from './logging/logger.js';
-import { isLoopback } from './hostCheck.js';
-import { REPORTING_MS } from './storage/rows.js';
 import { REPORTER_ROUTES as REPORTER_ROUTE_TEMPLATES } from '../../plugin/core/tls/routes.mjs';
 
 /**
@@ -31,38 +30,12 @@ export const isRenewRoute = (path: string): boolean => trimTrailingSlashes(path.
 /** Whether a request came in over the HTTPS listener (the socket, never a forwarded header). */
 const isEncrypted = (req: Pick<Request, 'socket'>): boolean => (req.socket as { encrypted?: boolean }).encrypted === true;
 
-/** Whether a request is one the gate can refuse: plain HTTP from an address that is not loopback. Loopback and HTTPS are never refused, so they are not counted as on HTTP. */
-export const refusableOverHttp = (req: Pick<Request, 'socket' | 'ip'>): boolean => !isEncrypted(req) && !isLoopback((req.ip ?? '').replace(/^::ffff:/, ''));
-
-/** Which reporters were heard from lately, and over which transport, for "the 3 reporters connected over HTTP". Held in memory: it describes who is connected now. */
-export class ReporterTransport {
-  private readonly seen = new Map<string, { https: boolean; at: number }>();
-
-  /** `https` is true for any request the gate would not refuse: HTTPS, or loopback. */
-  note(key: string, https: boolean, now: number): void {
-    this.seen.set(key, { https, at: now });
-  }
-
-  count(now: number): { overHttp: number; total: number } {
-    let overHttp = 0;
-    let total = 0;
-    for (const [key, s] of this.seen) {
-      if (now - s.at >= REPORTING_MS) {
-        this.seen.delete(key);
-        continue;
-      }
-      total++;
-      if (!s.https) overHttp++;
-    }
-    return { overHttp, total };
-  }
-}
+/** What a reporter is told when it presents anything but a certificate: what to do, in words the reporter shows as they are (SPEC 6, #683). */
+export const REPORTER_NEEDS_CERTIFICATE = 'reporters connect with a reporter config over HTTPS on the reporter port; a token is not accepted (Admin > People makes the config, or: podiumctl person add <name>)';
 
 export interface ReporterHttpGateOptions {
-  /** True while the HTTPS listener runs. With TLS off, or failed to start, nothing is refused. */
-  active: () => boolean;
-  /** `tls.allowReportersOverHttp`, read each time. */
-  allowed: () => boolean;
+  /** Whether the server has sign-in (a token is configured). A server with none takes reports from anyone and refuses nothing. Read each time. */
+  signedIn: () => boolean;
   logger: Logger;
   /** Told of every refusal, for the Reporters page's rejected list. */
   rejected?: (source: string | null, reason: string) => void;
@@ -70,18 +43,15 @@ export interface ReporterHttpGateOptions {
   refusedToken?: (token: string, source: string | null, reason: string) => void;
 }
 
-const HTTP_REFUSED = 'reporters must use a reporter config over HTTPS; the Admin has turned off reporters over HTTP';
-
 export function reporterHttpGate(o: ReporterHttpGateOptions): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (isEncrypted(req) || !isReporterRoute(req.method, req.path) || !o.active() || o.allowed()) return next();
-    // `req.ip` follows X-Forwarded-For only from a hop named in PODIUM_TRUST_PROXY (#305), so a header cannot claim loopback.
+    if (isEncrypted(req) || !isReporterRoute(req.method, req.path) || !o.signedIn()) return next();
+    // `req.ip` follows X-Forwarded-For only from a hop named in PODIUM_TRUST_PROXY (#305), so a header cannot claim a source.
     const ip = req.ip ?? '';
-    if (!refusableOverHttp(req)) return next();
-    o.logger.warn('tls.http_refused', `podium: refused ${req.method} ${req.path} from ${ip || 'unknown'} over HTTP: ${HTTP_REFUSED}`, { route: req.path, method: req.method, status: 403, source: ip || null });
-    o.rejected?.(ip || null, HTTP_REFUSED);
+    o.logger.warn('tls.http_refused', `podium: refused ${req.method} ${req.path} from ${ip || 'unknown'} over HTTP: ${REPORTER_NEEDS_CERTIFICATE}`, { route: req.path, method: req.method, status: 403, source: ip || null });
+    o.rejected?.(ip || null, REPORTER_NEEDS_CERTIFICATE);
     const token = req.get('x-podium-token');
-    if (token) o.refusedToken?.(token, ip || null, HTTP_REFUSED);
-    res.status(403).json({ ok: false, error: HTTP_REFUSED, path: '$' });
+    if (token) o.refusedToken?.(token, ip || null, REPORTER_NEEDS_CERTIFICATE);
+    res.status(403).json({ ok: false, error: REPORTER_NEEDS_CERTIFICATE, path: '$' });
   };
 }

@@ -133,10 +133,11 @@ describe("tokens", () => {
     await unlock();
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Dana" } });
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
-    const code = await screen.findByText(/token: pdm_aaaaaaaaaaaa_/);
-    expect(code).toHaveTextContent("userName: Dana");
+    const code = await screen.findByText(/pdm_aaaaaaaaaaaa_/);
+    // The box holds the token alone: no reporter settings to paste (#683).
+    expect(code.textContent).toMatch(/^pdm_aaaaaaaaaaaa_\w+$/);
     fireEvent.click(screen.getByRole("button", { name: /Admin log/ }));
-    expect(screen.getByText(/token: pdm_aaaaaaaaaaaa_/)).toBeInTheDocument();
+    expect(screen.getByText(/pdm_aaaaaaaaaaaa_/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "I have saved it" }));
     expect(screen.queryByText(/pdm_aaaaaaaaaaaa_/)).toBeNull();
     // After it, the list names the token by its key id, `pdm_<key id>`, with none of the secret.
@@ -151,7 +152,7 @@ describe("tokens", () => {
     await unlock();
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Dana" } });
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
-    await screen.findByText(/token: pdm_/);
+    await screen.findByText(/^pdm_/);
     const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
     expect(stored).not.toContain("pdm_");
     expect(stored).not.toContain("right");
@@ -163,7 +164,7 @@ describe("tokens", () => {
     await unlock();
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Dana" } });
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
-    await screen.findByText(/token: pdm_/);
+    await screen.findByText(/^pdm_/);
     s.expire = true;
     fireEvent.click(screen.getByRole("button", { name: /Admin log/ }));
     expect(await screen.findByLabelText("Token")).toBeInTheDocument();
@@ -577,52 +578,23 @@ describe("Reporters tab (#142)", () => {
     expect(await screen.findByText("Why unnamed")).toBeInTheDocument();
   });
 
-  it("warns about a reporter that uses the admin secret: a badge, a banner that filters, and a callout in the detail (issue #166)", async () => {
+  it("lists an old admin-secret reporter like any other: its credential as plain text, with no warning, banner, filter or callout (#683)", async () => {
     const state = await openReporters();
     const rows = within(screen.getByRole("table")).getAllByRole("row");
-    expect(within(rows[1]!).queryByText("Admin secret")).toBeNull();
     expect(within(rows[1]!).getByText("pdm_3f9a1c07b2e4")).toBeInTheDocument();
-    const badge = within(rows[2]!).getByText("Admin secret");
-    expect(badge).toHaveAttribute("tabindex", "0");
-    expect(badge).toHaveAccessibleDescription(expect.stringContaining("Admin > People"));
+    const cred = within(rows[2]!).getByText("admin secret");
+    expect(cred).not.toHaveAttribute("tabindex");
     expect(within(rows[2]!).getByText("Admin")).toBeInTheDocument();
-    const banner = screen.getByRole("status", { name: "Reporters using the admin secret" });
-    expect(banner).toHaveTextContent("1 reporter uses the admin secret.");
-    fireEvent.click(within(banner).getByRole("button", { name: "Show only these" }));
-    await waitFor(() => expect(state.calls.some((c) => c.includes("/reporters") && c.includes("admin=1"))).toBe(true));
-    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2));
-    expect(within(screen.getByRole("status", { name: "Reporters using the admin secret" })).getByRole("button", { name: "Show all reporters" })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: /Open details/ }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("This reporter is using the admin secret");
-    expect(alert).toHaveTextContent("In Claude Code, run /plugin configure podium-reporter@eengelking-marketplace");
-    expect(alert).toHaveTextContent("In the Claude desktop app, open Settings > Plugins > Podium-Reporter > Settings");
-    // The picker opens on Claude Code when no session says otherwise, and OpenCode's steps replace the whole list (#857).
-    const picker = within(alert).getByRole("group", { name: /^Harness on / });
-    expect(within(picker).getByRole("button", { name: "Claude Code" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(within(picker).getByRole("button", { name: "OpenCode" }));
-    expect(within(picker).getByRole("button", { name: "OpenCode" })).toHaveAttribute("aria-pressed", "true");
-    expect(alert).toHaveTextContent("~/.podium/config.env and set PODIUM_TOKEN to that token and PODIUM_USER to the person's name.");
-    expect(alert).toHaveTextContent("Run opencode service restart, so OpenCode loads the new settings.");
-    expect(alert).not.toHaveTextContent("/plugin configure");
-    fireEvent.click(within(picker).getByRole("button", { name: "Claude Code" }));
-    expect(alert).toHaveTextContent("/plugin configure podium-reporter@eengelking-marketplace");
-  });
-
-  it("opens the callout's picker on the harness the reporter's machine runs (#857)", async () => {
-    fakeServer();
-    const body = makeState({ sessions: [makeSession({ id: "oc", harness: "opencode", machine: { name: "10.4.0.52", id: "addr:10.4.0.52" } })] }); // NOSONAR S1313: the made-up private address of the fake admin server's admin-secret reporter, never connected to
-    const quiet: FleetSource = new QuietSource() as unknown as FleetSource;
-    render(<AdminView fleetOptions={{ open: () => quiet, fetchState: async () => body }} />);
-    await unlock();
-    fireEvent.click(screen.getByRole("button", { name: /Reporters/ }));
-    await screen.findByRole("table");
-    fireEvent.click(within(screen.getByRole("status", { name: "Reporters using the admin secret" })).getByRole("button", { name: "Show only these" }));
-    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2));
-    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: /Open details/ }));
-    const alert = await screen.findByRole("alert");
-    await waitFor(() => expect(within(alert).getByRole("button", { name: "OpenCode" })).toHaveAttribute("aria-pressed", "true"));
-    expect(alert).toHaveTextContent("PODIUM_TOKEN");
+    // The admin secret can no longer report (#683): no banner, no filter, and no call with an admin filter.
+    expect(screen.queryByRole("status", { name: "Reporters using the admin secret" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show only these" })).toBeNull();
+    expect(state.calls.some((c) => c.includes("admin=1"))).toBe(false);
+    // The old row still opens, reads its state like any reporter, and has no callout or steps to fix it.
+    fireEvent.click(within(rows[2]!).getByRole("button", { name: /Open details/ }));
+    expect(await screen.findByText("Why unnamed")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("This reporter is using the admin secret")).toBeNull();
+    expect(screen.queryByText("To fix it:")).toBeNull();
   });
 
   it("pages a reporter's recent sessions and shows them and the turned-away reports as their own panels (issue #188)", async () => {
@@ -642,15 +614,6 @@ describe("Reporters tab (#142)", () => {
     fireEvent.change(within(sessions).getByLabelText("Rows per page"), { target: { value: "100" } });
     expect(await within(sessions).findByText("session-100")).toBeInTheDocument();
     expect(state.calls.some((c) => c.includes("pageSize=100") && c.includes("page=1"))).toBe(true);
-  });
-
-  it("shows no admin-secret warning when no reporter uses it", async () => {
-    const state = await openReporters();
-    state.reporters = state.reporters.map((r) => ({ ...r, adminSecret: false, credential: "pdm_3f9a1c07b2e4" }));
-    expect(screen.getByRole("status", { name: "Reporters using the admin secret" })).toBeInTheDocument();
-    // The next fetch (here, picking a state) comes back with no admin-secret reporter, and the banner goes.
-    fireEvent.click(within(screen.getByRole("group", { name: "Filter by state" })).getByRole("button", { name: /Silent/ }));
-    await waitFor(() => expect(screen.queryByRole("status", { name: "Reporters using the admin secret" })).toBeNull());
   });
 
   it("filters by state through the server, and searches after a pause", async () => {

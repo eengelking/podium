@@ -9,6 +9,7 @@ import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from '../fleet/fleet.js';
 import { LiveFeatureFlags, LiveWallSettings } from '../fleet/liveSettings.js';
 import { createFleetRouter } from '../fleet/routes.js';
+import { standIn } from '../fleet/testCertificates.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { startSweeper } from '../fleet/sweeper.js';
 import { fixtureReport } from '../fleet/testing.js';
@@ -58,7 +59,7 @@ async function stack(opts: { level?: Level; hang?: boolean; clock?: { t: number 
   const app = express();
   app.set('trust proxy', false);
   app.use(requestLog(logger));
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, wall, features, logger }));
   cleanups.push(() => fleet.close(), () => shipper.close(50));
   const records = () => local.map((l) => JSON.parse(l) as Rec);
@@ -110,7 +111,8 @@ describe('no secret and no typed text in a log line or a shipped batch', () => {
 describe('the events', () => {
   it('report.rejected carries the reason and the path, at warn', async () => {
     const s = await stack();
-    await request(s.app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send({ ...fixtureReport(), v: 3 });
+    const dana = await s.people.createPerson('Dana');
+    await request(s.app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...fixtureReport(), v: 3 });
     const rec = s.records().find((r) => r.event === 'report.rejected')!;
     expect(rec).toMatchObject({ level: 'warn', reason: 'unsupported protocol version', path: '$.v', status: 400 });
   });
@@ -119,13 +121,14 @@ describe('the events', () => {
     const s = await stack();
     await request(s.app).post('/api/fleet/report').send(fixtureReport());
     const rec = s.records().find((r) => r.event === 'auth.failed')!;
-    expect(rec).toMatchObject({ level: 'warn', route: '/api/fleet/report', status: 401, reason: 'missing token' });
+    expect(rec).toMatchObject({ level: 'warn', route: '/api/fleet/report', status: 401, reason: 'no client certificate' });
     expect(typeof rec.source).toBe('string');
   });
 
   it('hook.rejected carries the reason and path', async () => {
     const s = await stack();
-    await request(s.app).post('/api/fleet/hook').set('X-Podium-Token', SECRET).send({ hook_event_name: 'SessionStart' });
+    const dana = await s.people.createPerson('Dana');
+    await request(s.app).post('/api/fleet/hook').set('X-Podium-Token', dana.token).send({ hook_event_name: 'SessionStart' });
     expect(s.records().find((r) => r.event === 'hook.rejected')).toMatchObject({ level: 'warn', status: 400 });
   });
 
@@ -291,9 +294,10 @@ describe('the events', () => {
 describe('a dead log endpoint', () => {
   it('does not hold up POST /api/fleet/report', async () => {
     const s = await stack({ hang: true });
+    const dana = await s.people.createPerson('Dana');
     const t0 = Date.now();
     for (let i = 0; i < 10; i++) {
-      const res = await request(s.app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send(reportFor(null, `sess-${i}`));
+      const res = await request(s.app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send(reportFor('Dana', `sess-${i}`));
       expect(res.status).toBe(200);
       void s.shipper.flush(); // a flush hangs on the dead endpoint; reports must not wait for it
     }

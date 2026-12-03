@@ -498,7 +498,7 @@ export interface Report {
   session: SessionReport;
   agents: AgentReport[];
   events: ActivityEvent[];
-  /** The person this reporter is configured as. The server checks it against the token's owner and refuses a mismatch. Omitted or null when none is set. */
+  /** The person this reporter is configured as. The server checks it against the certificate's person and refuses a mismatch. Omitted or null when none is set. */
   userName?: string | null;
   /** The machine the session runs on. Sent only with a userName, so nothing identifying leaves an unnamed reporter. Omitted or null from a reporter older than 0.9.0. */
   machine?: MachineInfo | null;

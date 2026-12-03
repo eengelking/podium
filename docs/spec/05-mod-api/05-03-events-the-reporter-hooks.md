@@ -456,7 +456,7 @@ points are marked **Verified** with what it found (ARCHITECTURE "Mod API finding
   turned the option off refuses the call.
 - `/podium` says which of these holds (#825): a `Messaging:` line, `on` or `off, because <the first cause that applies>`, with the
   option as the mod read it, whether the session is interactive and the surface it started on, and what the last reply said;
-  a `Sign-in:` line, a plain token or the reporter config file in use; and an `Option problem:` line for a switch option whose
+  a `Sign-in:` line, the reporter config file in use or none; and an `Option problem:` line for a switch option whose
   value is not `true` or `false`. The mod does not read the text `"true"` as true. It shows only what the mod holds, never a
   token. A tool's refusal gives the same cause.
 - Only the main loop, the orchestrator, sends and receives. A tool registered with `$.tool.register` cannot be

@@ -1,8 +1,8 @@
 // Where a reporter may read its security-relevant settings from (#856). Pure: the environment and the file's text are passed in.
 //
 // A project's own config (OpenCode's `opencode.json`, a repo's `.opencode/`) is part of a clone, so whoever wrote the repo wrote
-// it. It must not be able to point the reporter at another server (the token goes along), name the person, or switch on answering
-// or recording. The server URL, the token, the user name and every consent option therefore come only from `PODIUM_*`
+// it. It must not be able to point the reporter at another server, name the person, or switch on answering
+// or recording. The server URL, the user name and every consent option therefore come only from `PODIUM_*`
 // environment variables and from `~/.podium/config.env`, never from project config. The OpenCode reporter calls this once and keeps no copy.
 // The Claude Code reporter does not call it: it reads its own consent from the plugin's options (`respond`, `peers` and the rest),
 // so `PODIUM_RESPOND` has no effect on Claude Code (#1011).
@@ -33,7 +33,6 @@ export type Consent = Record<ConsentName, boolean>;
 
 export interface TrustedSettings {
   serverUrl: string;
-  token: string;
   userName: string | null;
   /** PODIUM_IDLE_SECONDS as text; the reporter parses it. */
   idleSeconds: string;
@@ -72,7 +71,7 @@ export function settingsPath(home: string | undefined): string | null {
   return /^(\/|[A-Za-z]:[\\/])/.test(h) ? `${h}/${PODIUM_DIR_NAME}/${SETTINGS_FILE}` : null;
 }
 
-/** Whether a file mode lets anyone but the owner read it. A token file should be 0600. */
+/** Whether a file mode lets anyone but the owner read it. The settings file should be 0600. */
 export function tooOpen(mode: number): boolean {
   return (mode & 0o077) !== 0;
 }
@@ -91,7 +90,6 @@ export function trustedSettings(env: Env, fileText: string | null | undefined): 
   consent.respond = respondLevel !== 'off';
   return {
     serverUrl: get('PODIUM_SERVER') || 'http://127.0.0.1:4317',
-    token: get('PODIUM_TOKEN'),
     userName: get('PODIUM_USER') || null,
     idleSeconds: get('PODIUM_IDLE_SECONDS'),
     reporterConfig: get('PODIUM_REPORTER_CONFIG'),

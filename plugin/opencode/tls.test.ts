@@ -14,18 +14,29 @@ import { StartError } from '../core/tls/config.mjs';
 import { Reporter, DEFAULTS } from './reporter.ts';
 import { optionsOf } from './options.ts';
 import plugin from './index.ts';
-import { homeOf, nodeSource, openLink, scrub, withLink, type TlsLink } from './tls.ts';
+import { hasConfigFile, homeOf, nodeSource, openLink, scrub, withLink, type TlsLink } from './tls.ts';
 
 // The real client, with its start and stop counted.
 const seen = vi.hoisted(() => ({ made: [] as string[], starts: 0, stops: 0 }));
 vi.mock('../core/tls/client.mjs', async (original) => {
   const m = await original<typeof import('../core/tls/client.mjs')>();
+  const realGlobalFetch = globalThis.fetch;
   return {
     ...m,
     createTlsClient: (o: Parameters<typeof m.createTlsClient>[0]) => {
       const c = m.createTlsClient(o);
       seen.made.push(o.configPath);
-      return { ...c, start: () => { seen.starts++; c.start(); }, stop: () => { seen.stops++; c.stop(); } };
+      return {
+        ...c,
+        // A test that stands in for Podium by replacing the global fetch gets that stand-in's answers through the real link: the config file and the link are real, the network is not.
+        fetch: async (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => {
+          if (globalThis.fetch === realGlobalFetch) return c.fetch(url, init);
+          const r = await globalThis.fetch(url, init);
+          return { status: r.status, ok: r.ok, text: await r.text(), headers: {} };
+        },
+        start: () => { seen.starts++; c.start(); },
+        stop: () => { seen.stops++; c.stop(); },
+      };
     },
   };
 });
@@ -82,6 +93,12 @@ function putConfig(home: string, name: string, text: string, mode = 0o600): stri
   fs.chmodSync(file, mode);
   return file;
 }
+/** A home folder holding `user`'s reporter config file, whose server is https://podium.test:4317: a reporter connects by file only (#683). */
+const homeWithConfig = (user = 'Dana'): string => {
+  const h = tmp();
+  putConfig(h, `reporter-config-${user}-1700000200.pem`, configText(user, 'https://podium.test:4317'));
+  return h;
+};
 
 // ---- a server that asks for a client certificate ------------------------------------------------------------------------
 interface Up {
@@ -173,6 +190,27 @@ describe('finding the reporter config file (#948)', () => {
     byName?.stop();
   });
 
+  it('holds a config file only when one was read, as the Claude Code reporter does with its headers: an unusable named file is signed out (#683)', async () => {
+    const home = tmp();
+    // No file at all, and a named file that does not parse: both stand in, with no credentials. The second carries the path it was told.
+    expect(hasConfigFile((await link(home)).link)).toBe(false);
+    const garbage = path.join(home, 'garbage.pem');
+    fs.writeFileSync(garbage, 'not a reporter config\n', { mode: 0o600 });
+    const bad = (await link(home, { reporterConfig: garbage })).link;
+    expect(bad?.configPath).toBe(garbage);
+    expect(bad?.problem()).not.toBeNull();
+    expect(hasConfigFile(bad)).toBe(false);
+    expect(hasConfigFile(null)).toBe(false);
+    // A file that parses is a config, whether the link then works or not (a name that does not match is the Claude Code `brokenLink` case).
+    const file = putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'https://good.example:4318'));
+    const good = (await link(home, { reporterConfig: file })).link;
+    expect(hasConfigFile(good)).toBe(true);
+    good?.stop();
+    const mismatch = (await link(home, { reporterConfig: file, userName: 'Someone Else' })).link;
+    expect(mismatch?.problem()).not.toBeNull();
+    expect(hasConfigFile(mismatch)).toBe(true);
+  });
+
   it('says when a context cannot be used, and uses the newest file instead', async () => {
     const home = tmp();
     const file = putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'https://newest.example:4318'));
@@ -184,11 +222,14 @@ describe('finding the reporter config file (#948)', () => {
     l?.stop();
   });
 
-  it('is no link at all without a file, so the reporter works as before', async () => {
+  it('is a link that says a config is needed and sends nothing when there is no file (#683)', async () => {
     const home = tmp();
-    expect((await link(home)).link).toBeNull();
-    fs.mkdirSync(path.join(home, '.podium'));
-    expect((await link(home)).link).toBeNull();
+    for (const h of [home, (() => { fs.mkdirSync(path.join(home, '.podium')); return home; })()]) {
+      const { link: l, said } = await link(h, { serverUrl: 'http://127.0.0.1:4317' });
+      expect(l?.problem()).toMatchObject({ code: 'NO_CONFIG', status: 'no reporter config' });
+      expect(said[0]).toContain('No reporter config file');
+      expect((await rejection(l!.fetch(`http://127.0.0.1:4317${REPORT}`, POST))).message).toContain('No reporter config file');
+    }
     const o = { serverUrl: 'http://127.0.0.1:4317', userName: 'Dana' };
     expect(withLink(o, null)).toBe(o);
   });
@@ -290,7 +331,7 @@ describe('the handshake (#948)', () => {
   it('a file whose server is http is not a config file, and a client that refuses http leaves a link that sends nothing', async () => {
     const home = tmp();
     putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'http://127.0.0.1:4318'));
-    expect((await link(home)).link).toBeNull();
+    expect((await link(home)).link?.problem()?.code).toBe('NO_CONFIG');
     const refuse = () => { throw new StartError('INSECURE_URL', 'http://127.0.0.1:4318 is not https'); };
     putConfig(home, 'reporter-config-Dana-1700000300.pem', configText('Dana', 'https://127.0.0.1:4318'));
     const { link: l, said } = await link(home, {}, { createClient: refuse });
@@ -532,24 +573,23 @@ describe('the Reporter over the link (#948)', () => {
     l!.stop();
   });
 
-  it('shows the problem in the status when the file cannot be used, and a plain http server with a token works as before', async () => {
-    const posts: Array<{ token: string | undefined; url: string }> = [];
+  it('shows the problem in the status when the file cannot be used, and sends nothing to a plain http server with a token (#683)', async () => {
+    const posts: string[] = [];
     const server = http.createServer((req, res) => {
-      posts.push({ token: req.headers['x-podium-token'] as string | undefined, url: req.url ?? '' });
+      posts.push(req.url ?? '');
       res.end(JSON.stringify({ ackedEvents: 1 }));
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
       const home = tmp();
-      expect((await link(home)).link).toBeNull();
-      const plainFetch = async (u: string, init: { method: string; headers: Record<string, string>; body?: string }) => { const r = await fetch(u, init); return { status: r.status, ok: r.ok, text: await r.text() }; };
-      const opts = withLink(optionsOf(null, null, { PODIUM_SERVER: url, PODIUM_TOKEN: 'secret-token', PODIUM_USER: 'Dana' }, null), null);
-      const reporter = new Reporter({ fetch: plainFetch, now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, opts);
+      const { link: none } = await link(home, { serverUrl: url });
+      const opts = withLink(optionsOf(null, null, { PODIUM_SERVER: url, PODIUM_TOKEN: 'secret-token', PODIUM_USER: 'Dana' }, null), none);
+      const reporter = new Reporter({ fetch: none!.fetch, now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, problem: none!.problem }, opts);
       reporter.handle({ id: 'a', type: 'session.created', data: { sessionID: 's1' }, created: 1, location: { directory: '/w' } });
       await reporter.tick();
-      expect(posts).toEqual([{ token: 'secret-token', url: REPORT }]);
-      expect(reporter.statusText()).toMatch(/● 1 live$/);
+      expect(posts).toEqual([]);
+      expect(reporter.statusText()).toMatch(/○ no reporter config$/);
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
@@ -734,26 +774,49 @@ describe('the plugin entry tells the person what is wrong (#969)', () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => new Response('{"error":"no"}', { status: 401 })) as typeof fetch;
     try {
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_SERVER: 'http://podium.test:4317' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig() }, async () => {
         const setup = (plugin as unknown as { setup: Setup }).setup;
         const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/u', events);
         const stop = await setup(ctx);
         for (let waited = 0; !ctx.emitted.some((e) => e.name === 'notice') && waited < 5000; waited += 100) await new Promise((r) => setTimeout(r, 100));
         const toast = ctx.emitted.find((e) => e.name === 'notice');
         expect(toast?.data).toMatchObject({ title: 'Podium', variant: 'warning' });
-        expect(toast?.data.message).toContain('token refused');
+        expect(toast?.data.message).toContain('certificate refused');
         expect(warn.mock.calls.filter((c) => String(c[0]).includes('refused this reporter'))).toHaveLength(1);
         expect(ctx.commands.map((c) => c.name)).toEqual(['podium']);
         await ctx.commands[0]!.execute({});
         const shown = ctx.emitted.filter((e) => e.name === 'notice').map((e) => e.data.message as string);
         const text = shown[shown.length - 1]!;
-        expect(text).toContain('Podium fleet console: http://podium.test:4317/#/');
+        expect(text).toContain('Podium fleet console: https://podium.test:4317/#/');
         expect(text).toContain('Home folder:');
         expect(text).toContain('Reports sent: 0');
         await stop();
       });
     } finally {
       globalThis.fetch = realFetch;
+      warn.mockRestore();
+    }
+  });
+
+  it('reads Sign-in as none for a named config file that cannot be used, as the Claude Code /podium does (#683)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const home = tmp();
+      const garbage = path.join(home, 'garbage.pem');
+      fs.writeFileSync(garbage, 'not a reporter config\n', { mode: 0o600 });
+      await withEnv({ ...PODIUM_ENV, HOME: home, PODIUM_REPORTER_CONFIG: garbage }, async () => {
+        const setup = (plugin as unknown as { setup: Setup }).setup;
+        const ctx = fakeCtx({}, '/loc/w');
+        const stop = await setup(ctx);
+        await ctx.commands[0]!.execute({});
+        const shown = ctx.emitted.filter((e) => e.name === 'notice').map((e) => e.data.message as string);
+        const text = shown[shown.length - 1]!;
+        expect(text).toContain('Sign-in: none');
+        expect(text).not.toContain('signed in');
+        expect(text).not.toContain(`reporter config file ${garbage}`);
+        await stop();
+      });
+    } finally {
       warn.mockRestore();
     }
   });
@@ -782,7 +845,7 @@ describe('the plugin entry reports what an idle session still runs (#987)', () =
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => { bodies.push(JSON.parse(String(init?.body))); return new Response('{}', { status: 200 }); }) as typeof fetch;
     try {
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_SERVER: 'http://podium.test:4317', PODIUM_TOKEN: 'tok' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig() }, async () => {
         const setup = (plugin as unknown as { setup: Setup }).setup;
         const events = [{ id: 'b1', type: 'session.created', data: { sessionID: 'ses_b', slug: 'x', version: '2.2.5' }, created: Date.now(), location: { directory: '/loc/b2' } }];
         const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/b2', events);
@@ -811,7 +874,7 @@ describe('the plugin entry answers /podium name and /podium context (#987)', () 
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => { bodies.push(JSON.parse(String(init?.body))); return new Response('{}', { status: 200 }); }) as typeof fetch;
     try {
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_SERVER: 'http://podium.test:4317', PODIUM_TOKEN: 'tok' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig() }, async () => {
         const setup = (plugin as unknown as { setup: Setup }).setup;
         const events = [{ id: 'n1', type: 'session.created', data: { sessionID: 'ses_nm', slug: 'x', version: '2.2.5' }, created: Date.now(), location: { directory: '/loc/nm' } }];
         const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/nm', events);
@@ -919,7 +982,7 @@ describe('the plugin entry adds tools, explains failures and answers requests (#
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({ peers }), { status: 200 })) as typeof fetch;
     try {
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_PEERS: 'true', PODIUM_SERVER: 'http://podium.test:4317', PODIUM_TOKEN: 'tok', PODIUM_USER: 'Dana' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig(), PODIUM_PEERS: 'true', PODIUM_USER: 'Dana' }, async () => {
         const events = [{ id: 't3', type: 'session.created', data: { sessionID: 'ses_t3m', slug: 'x', version: '2.2.5' }, created: Date.now(), location: { directory: '/loc/t3' } }];
         const ctx = fakeCtx({ flushIntervalMs: 200, heartbeatMs: 1000 }, '/loc/t3', events);
         const stop = await setup(ctx);
@@ -944,7 +1007,7 @@ describe('the plugin entry adds tools, explains failures and answers requests (#
     const delivery = { id: 'pd9', kind: 'message', at, text: 'hello there', from: { name: 'build-pi', machine: 'pi', owner: 'Ed', id: 'ab12' } };
     const req = { id: 'prq_0123456789abcdef01234567', kind: 'access', at, from: { machine: 'pi', name: 'build-pi' }, to: { machine: 'mac', name: null }, level: 'send', by: 'build-pi', reason: 'r', text: null };
     await withPodium({ peers: true, peerDeliveries: [delivery], peerRequests: [req] }, async () => {
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_PEERS: 'true', PODIUM_USER: 'Ed', PODIUM_TOKEN: 'tok', PODIUM_SERVER: 'http://podium.test:4317' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig('Ed'), PODIUM_PEERS: 'true', PODIUM_USER: 'Ed' }, async () => {
         const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/t3', sessionEvents('t3'));
         const stop = await setup(ctx);
         await until(() => ctx.prompts.length > 0 && ctx.emitted.some((e) => e.name === 'notice' && String(e.data.message).includes('asks to send')));
@@ -974,7 +1037,7 @@ describe('the plugin entry adds tools, explains failures and answers requests (#
       { id: `${dir}6`, type: 'session.execution.failed', data: { sessionID: `ses_${dir}k` }, created: at, location: { directory: `/loc/${dir}` } },
     ]);
     await withPodium({}, async () => {
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_EXPLAIN_FAILURES: 'true', PODIUM_SERVER: 'http://podium.test:4317' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig(), PODIUM_EXPLAIN_FAILURES: 'true' }, async () => {
         const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/e1', failing('e1'));
         const stop = await setup(ctx);
         await until(() => ctx.generated.length > 0);
@@ -982,7 +1045,7 @@ describe('the plugin entry adds tools, explains failures and answers requests (#
         expect((ctx.generated[0] as { model?: unknown }).model).toEqual({ providerID: 'local', id: 'qwen-mini' });
         await stop();
       });
-      await withEnv({ ...PODIUM_ENV, HOME: tmp(), PODIUM_EXPLAIN_FAILURES: undefined, PODIUM_SERVER: 'http://podium.test:4317' }, async () => {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig(), PODIUM_EXPLAIN_FAILURES: undefined }, async () => {
         const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/e2', failing('e2'));
         const stop = await setup(ctx);
         await new Promise((r) => setTimeout(r, 700));

@@ -12,12 +12,13 @@ order: 7
 
 - Bind `127.0.0.1` by default. The container image listens on `0.0.0.0` inside the container, and `podiumctl`
   publishes it on the host's `127.0.0.1` ([4.4](../04-architecture.md#44-packaging-running-and-distribution)).
-- If `PODIUM_TOKEN` is set, `POST /report`, `DELETE` and `POST /hook` require `X-Podium-Token`. Reads and the
+- If `PODIUM_TOKEN` is set, `POST /report` and `POST /hook` (and the other reporter routes) require a client certificate on the reporter port,
+  and no token or admin secret is a reporter credential (#683); `DELETE` requires `X-Podium-Token`. Reads and the
   `drop` route stay open on localhost, except the reads that need a sign-in as the session's owner or an Admin: a file's diff, an agent's full text and live activity, stored activity, recordings and Chat.
 - Over plain HTTP, tokens and the admin secret travel in a header, so a server reachable over a network needs
   a trusted network or a TLS proxy. Built-in TLS is on by default (DECISIONS 86): the server opens a second port for reporters, which needs a
-  client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). That is the standard connection. The console stays on
-  plain HTTP, and plain HTTP also serves a token reporter while the Admin allows it, which is deprecated and ends in 1.8 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). Podium does not serve HTTPS to browsers;
+  client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). That is the only connection for a reporter. The console stays on
+  plain HTTP; a reporter route on plain HTTP is refused, loopback included, and the token-over-HTTP path ended in 1.8 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). Podium does not serve HTTPS to browsers;
   a person who wants it puts a proxy in front (#305).
 
 ## Built-in TLS (#577)
@@ -27,14 +28,16 @@ person a client certificate in one generated config file ([5.9](../05-mod-api/05
 `kubeadm` and `kubectl` do. A person's machine trusts nothing new and installs nothing. The certificates are for
 `podium-reporter` only: the TLS port serves no console and no browser (#665).
 
-**Enabling.** TLS is on by default (DECISIONS 86, #684; it was opt-in in DECISIONS 42). The first start creates a CA and a serving
-certificate when none exist, unless `PODIUM_TLS=off` (`podiumctl start --tls=off`, or `podiumctl config set PODIUM_TLS=off`). With it off the server stays
-on plain HTTP, with loopback as the default bind. A CA that exists is never overwritten. A missing or unreadable key, OpenSSL not installed or a port that
-cannot be opened stops TLS with a `tls.failed` log line that names the reason and leaves HTTP working. No person is made for the Admin: the Admin creates
+**Enabling.** TLS is always on (DECISIONS 87, #683; it was on by default in DECISIONS 86 and opt-in in DECISIONS 42), and there is no
+setting that turns it off. The first start creates a CA and a serving certificate when none exist. A CA that exists is never overwritten.
+A missing or unreadable key, OpenSSL not installed, a CA folder that cannot be written or a port that cannot be opened stops the server:
+it logs an error with a stable `code` and the cause (`tls.openssl_missing`, with how to install OpenSSL, or `tls.failed` with `TLS_CERTIFICATE`,
+`TLS_PORT` or `TLS_LISTEN`), exits with status 1 and does not open the console on HTTP, so a Podium is never up without TLS. A `PODIUM_TLS` set
+in the environment is not read. No person is made for the Admin: the Admin creates
 each person and their reporter config, and the default Admin (the admin secret) does not use `podium-reporter`. A person has one live certificate, so
 a second machine uses the same file and a reissue revokes the earlier certificate on all of them.
 
-**Ports.** HTTP keeps `4317` and serves the console, Admin and any reporter that uses a token. The reporter port is
+**Ports.** HTTP keeps `4317` and serves the console and Admin, and refuses reporter routes. The reporter port is
 `4318`, changed with `PODIUM_TLS_PORT`, and is HTTPS with mutual TLS. `podiumctl` publishes both and the
 Containerfile exposes both. The port a reporter config names is the one people reach, `PODIUM_TLS_PUBLIC_PORT` when it
 is set and the listening port otherwise; `podiumctl` sets it in container mode to the host's `PODIUM_TLS_PORT`, since
@@ -74,18 +77,16 @@ the Admin log.
 | `tls.serving.renewBeforeDays` | 30 | 7 to 90 |
 | `tls.reporter.lifetimeDays` | 90 | 30 to 365 |
 | `tls.header.countdown` | true | on or off |
-| `tls.allowReportersOverHttp` | see below | on or off |
 
 `tls.header.countdown` hides only the healthy countdown in the header pill. The pill is blue at 30 days or fewer,
 orange at 10, red at 5, and reads "Certificate expired" after that. It tracks the CA and the serving certificate,
 whichever expires first, and never a person's certificate. A failed renewal and an expired certificate always show.
 
-**Reporters over HTTP.** `tls.allowReportersOverHttp` defaults to **off** on a fresh install and
-to **on** for an existing install that already has reporters, so nothing stops when TLS first runs. The setting and the exception for loopback are
-removed in 1.8, when the HTTP port refuses a token reporter with no exception ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). While it is on, the Admin page shows a
-warning that name, token and everything the reporter sends are not encrypted. Turning it off asks first, names how
-many reporters it will refuse, and says the console on loopback keeps working. With it off, the HTTP port (4317)
-refuses reporter routes except on loopback, so reporters must use the reporter port (4318) with a reporter config. The console on loopback stays on HTTP so an Admin can always sign in,
+**Reporters over HTTP (removed in 1.8, #683).** The setting `tls.allowReportersOverHttp` and the exception for loopback are gone
+([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)); `PUT /certificates` with that key answers `unknown setting`. The HTTP port (4317)
+refuses every reporter route with no exception, so reporters must use the reporter port (4318) with a reporter config, and a route
+that is answered on the reporter port needs a client certificate that is a live person's, with no token and no admin secret as a substitute.
+A server with sign-in off has no identity to prove and takes reports as before. The console stays on HTTP so an Admin can always sign in,
 and the Administrators group always keeps a member, so a server whose certificate expired can be recovered.
 
 When the HTTP gate refuses a request that carries a live person's own token, the server notes the refusal for that person and source address (at most one write per 30 seconds for each, and never the token itself). The note is kept 30 days after the last refusal and is cleared when that reporter reports with a certificate. It is shown to that person only, in My reporters (`GET /api/fleet/respond/peers/refused`, owner-only), and no Admin route reads it (DECISIONS 86, #684). How it works is in [Built-in TLS](../../architecture/02-components/14-built-in-tls.md).
@@ -155,7 +156,7 @@ its own certificate's end needs a reissue.
   certificate and keep the file mode 0600); a stolen console token (revoke it); **a stolen `/data/tls`**, which
   holds the CA key and so everything it signs (an emergency rotation, a hard cutover and a reissue, and the folder
   must be backed up and permissioned like a secret); any process running as the same user (it can read the config
-  and use the helper's socket); and plain HTTP while reporters are allowed over HTTP.
+  and use the helper's socket).
 
 **Browsers.** Browsers do not use this TLS (#665). The console and Admin are plain HTTP on the console port, with the
 name-and-token sign-in, and a person who wants HTTPS for them puts a proxy in front. No browser needs the CA, so the
@@ -372,7 +373,7 @@ recording) answers `404`.
 | `POST /unlock/from-respond` | Sign in with no second prompt from a browser signed in to respond as an Administrator. | `unlock` |
 | `POST /lock` | End the session and hold this browser's sign-in to respond shut. | none |
 | `GET /people` | List people, paged, searched by name, group or machine, and sorted. | none |
-| `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once when TLS is on. | `person_created`; `group_member_added` for each group; `certificate_issued` with TLS |
+| `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once. | `person_created`; `group_member_added` for each group; `certificate_issued` |
 | `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated` |
 | `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked` |
 | `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` when it restored one |
@@ -414,7 +415,7 @@ recording) answers `404`.
 | `POST /stored-activity/delete` | Delete stored sessions by `ids`, a `match` filter or `all`. The owners are told. | `activity_deleted`; `recording_deleted` for recordings |
 | `GET /certificates` | The CA, the serving certificate and the settings (TLS on). | none |
 | `GET /certificates/ca.pem` | The CA certificate. | none |
-| `PUT /certificates` | Change the `tls.*` settings. | `tls_settings_changed`; `tls_http_changed` for the HTTP switch |
+| `PUT /certificates` | Change the `tls.*` settings. | `tls_settings_changed` |
 | `POST /certificates/renew` | Renew the serving certificate now. | `tls_serving_renewed`; `tls_serving_renew_failed` |
 | `POST /certificates/rotate-ca` | Rotate the CA (`{ endOverlap }`). | `tls_ca_rotated` |
 | `POST /certificates/retire-ca` | Retire the old CA. | `tls_ca_retired` |
@@ -428,7 +429,6 @@ recording) answers `404`.
 
 | Key | Admin log kind |
 |---|---|
-| `allowAdminSecretReporting` | `admin_reporting_changed` |
 | `forgetReporters` | `reporters_forget_changed` |
 | `peerMessaging` | `peer_limits_changed` |
 | `chat` | `chat_settings_changed` |
@@ -576,12 +576,11 @@ This is the only way anything reaches a session from Podium, so every rule here 
 - No CORS is enabled. Every response carries `Cache-Control: no-store`. JSON bodies over 64 KB are refused.
 
 **The mod's routes**
-- Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) need `X-Podium-Token`, checked as for
-  `POST /report`.
-- The credential must be the session's owner: a person's token for that person's session, the admin secret for
-  a session owned by `Admin`.
-- A wrong credential is `401`, another owner's session `403`. They need no `Origin` check, since a page on
-  another site has no token to send.
+- Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) are answered on the reporter port to a client
+  certificate, checked as for `POST /report`; no token is a reporter credential (#683).
+- The certificate must be the session's owner's: the person in it owns the session.
+- No certificate is refused at the TLS handshake, another owner's session is `403`. They need no `Origin` check, since a page on
+  another site has no client certificate to send.
 
 **The mod never trusts the server**
 - It acts only within its own `accepts` ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)), only on an ask it has open and a hook

@@ -16,7 +16,7 @@ function CertPillView({ view }: { view: PillView }) {
 
 /**
  * The header's certificate pill (#586): the CA or the serving certificate, whichever expires first, never a person's
- * certificate. Shows nothing while TLS is off, while the certificates are healthy, and when the Admin has switched the
+ * certificate. Shows nothing until an answer has come, while the certificates are healthy, and when the Admin has switched the
  * countdown off (a failed renewal and an expired certificate always show).
  */
 export function CertPill() {

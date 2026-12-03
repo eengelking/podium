@@ -23,7 +23,7 @@ function rig(explain: ((prompt: string) => Promise<string | null>) | undefined, 
   const t = { now: 10_000 };
   const r = new Reporter(
     { fetch: async (_u, init) => { reports.push(JSON.parse(init.body!) as Report); return { status: 200, ok: true, text: '{}' }; }, now: () => t.now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, ...(explain ? { explain } : {}), ...over },
-    { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', ...(on ? { PODIUM_EXPLAIN_FAILURES: 'true' } : {}) }), idleMs: 600_000 },
+    { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', ...(on ? { PODIUM_EXPLAIN_FAILURES: 'true' } : {}) }), idleMs: 600_000 },
   );
   r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
   r.handle(ev('session.created', { sessionID: KID, parentID: ROOT }, 10_001));

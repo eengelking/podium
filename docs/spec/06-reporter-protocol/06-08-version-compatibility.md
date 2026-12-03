@@ -168,7 +168,7 @@ reporter, and the reporter's own check above still covers the mod.
 
 ## Authenticating by certificate (#577)
 
-Designed in DECISIONS 42; on by default since DECISIONS 86 (#684). This is the standard connection, and from 1.8 the only one. With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
+Designed in DECISIONS 42; on by default since DECISIONS 86 (#684) and always on since DECISIONS 87 (#683). This is the standard connection, and from 1.8 the only one. With TLS ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
 other route the mod calls can be made over mutual TLS, through the helper ([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)), on
 the reporter port (4318 by default). That port serves only those routes and the renewal route, and only to a client
 with a valid certificate. The console is on the HTTP port.
@@ -178,12 +178,12 @@ with a valid certificate. The console is on the HTTP port.
   and the Podium CA(s) as `ca`, so a connection with no certificate, an expired one or one from another CA is dropped
   in the handshake and no route runs. The server then looks the certificate up by its SHA-256 fingerprint and checks it
   is not revoked, which the handshake cannot know. The report's `userName` must still equal that person (DECISIONS 20).
-- **The token.** A reporter that has a config file is identified by its certificate. A token set in the options or
-  in `PODIUM_TOKEN` is still sent with its requests, inside the TLS connection, and the server ignores it when a
-  certificate is present. A reporter without a file sends its token over HTTP, while the Admin allows reporters
-  over HTTP; that is deprecated and removed in 1.8 ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The console signs in with a name and a token as before,
-  and that stays in 1.8: only the reporter loses the token.
-- **The server remembers a refused token reporter.** A request over HTTP that carries a person's token and is refused because reporters over HTTP are off
+- **The token.** A reporter is identified by its certificate and nothing else (#683): it sends no `X-Podium-Token`, a token in the
+  options or in `PODIUM_TOKEN` is ignored, and a reporter without a config file sends nothing. The reporter routes on the HTTP port
+  are refused with no loopback exception, and a token or the admin secret is no reporter credential on any route
+  ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The console signs in with a name and a token as before:
+  only the reporter lost the token. A server with sign-in off takes reports with no certificate.
+- **The server remembers a refused token reporter.** A reporter request over HTTP that carries a person's token and is refused
   is recorded for that person (the token's key id decides who, and the token is never stored): its source address, the machine name when a reporter of that person has reported from the same address,
   a count and the first and last time. The record goes when the same person's reporter next reports with a certificate from that address or machine,
   and 30 days after the last refusal. Only the person reads it, on My reporters ([13.8](../13-the-brain/13-08-the-console.md), DECISIONS 83 and 86).
@@ -215,8 +215,7 @@ with a valid certificate. The console is on the HTTP port.
 
 The reporter that reads a config file and starts the helper is a new minor version of the mod, so it ships with
 a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0`
-when its version is set. A mod without it keeps working against a server with TLS on while the Admin allows
-reporters over HTTP, and a mod with it keeps working against a server with TLS off by using no config file.
+when its version is set. A mod without it no longer works against a server with sign-in (a reporter needs a certificate, #683), and a mod with it keeps working against a server with no sign-in by using no config file.
 The renewal response carries no new `reporterSupport` field.
 
 <!-- nav:start -->

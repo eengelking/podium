@@ -59,7 +59,7 @@ describe('finding the reporter config on Windows (#834)', () => {
     expect(r.env.homeFrom).toBe('HOME')
   })
 
-  test('no home folder at all is said, not silent, and does not block the plain-token path', async () => {
+  test('no home folder at all is said, not silent, and does not throw', async () => {
     const r = await findConfig(fake({}).$)
     expect(r.found).toBeNull()
     expect(r.problem).toBeNull()

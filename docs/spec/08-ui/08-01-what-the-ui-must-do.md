@@ -455,7 +455,7 @@ menu and the page scroll on their own.
 
 **People** (`mockup/podium-several-groups.html`, #1390)
 - **Create user**: a Name field, a **Groups (optional)** search field and a **Create user** button. The token it makes
-  is shown once, and with TLS on so is the person's reporter config file (see *The show-once box*). The groups field is
+  is shown once, and so is the person's reporter config file (see *The show-once box*). The groups field is
   a search-to-pick: at most eight entries, "Showing N of M", an entry already picked greyed with "Already chosen". The
   picks are one row of chips with an X each that never wraps, as many whole chips as fit and one **+N more** button
   (**N groups** when not even the first fits beside it), which opens a list dialog titled "Groups for the new person"
@@ -483,8 +483,7 @@ menu and the page scroll on their own.
   "N machines, at most 10 kept", and the footer says a machine unseen for 30 days is dropped at their next report.
 - **The certificate badge** reads *valid*, *renewal due* (30 days or fewer left, or half the certificate's lifetime when that is shorter, the point where the reporter renews it itself),
   *lapses soon* (the certificate is close to its end and the reporter has not renewed it, so reissue the config in
-  time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*. With TLS off the cell says "TLS is off" and the certificate actions
-  are disabled.
+  time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*.
 - **The Actions menu**: each row has one menu, grouped Console token (Rotate token, Revoke token, or Issue new
   token for a revoked token), Reporter certificate (Download certificate, Reissue config…, Revoke certificate) and
   Person (Revoke all…, Delete…). An action that does not apply is disabled, not hidden. Up, Down, Home, End and
@@ -492,15 +491,17 @@ menu and the page scroll on their own.
   Reissue config and Issue new token each open a warning-bordered confirmation in a full-width row under the
   person that says what will happen; Delete opens the dialog. Revoke token's confirmation says the reporter is
   refused too, since revoking the token revokes the certificate ([7.7](../07-server/07-07-hardening.md), *Revocation*). Issue new
-  token's says, while TLS is on and the person's certificate is revoked, that their reporter stays refused until Reissue
+  token's says, while the person's certificate is revoked, that their reporter stays refused until Reissue
   config (#629).
   **Download certificate** gives the public certificate and the CA, never a key.
 - **The show-once box** (after Create user, Reissue config or a token rotation) is headed "Token and reporter
-  config for `<name>`" (or "Token for `<name>`" when TLS is off). It holds the token settings (`userName`, `token`,
-  `serverUrl`), and with TLS on the file `reporter-config-<name>-<epoch>.pem` with **Download reporter config**, the
+  config for `<name>`". It holds the token, which is for the person's console sign-in and which a reporter does not use,
+  and the file `reporter-config-<name>-<epoch>.pem` with **Download reporter config**, the
   two steps (save it in `~/.podium/`; optionally set `PODIUM_REPORTER_CONFIG`) and the note that a running
   session does not pick it up and podium-reporter needs Node.js on the PATH. A reissue shows only the file and a
-  rotation only the token. Its buttons are **Copy token settings**, **Download reporter config** and **I have saved
+  rotation only the token, headed "Token for `<name>`". When the certificate could not be made, the person is still
+  created and the box is headed "Token for `<name>`" with the error, and says that a reporter config comes from Reissue
+  config on this page. Its buttons are **Copy token** (the token alone), **Download reporter config** and **I have saved
   it**; none is primary, since Create user is the page's primary button. The file cannot be fetched again.
 
 **Groups**
@@ -617,15 +618,14 @@ menu and the page scroll on their own.
   - **Admin activity**: the Admin log filtered by kind and period, read from `admin_log` (90 days).
 - Names are untrusted text, drawn as text nodes. A CSV cell is neutralized as in [7.7](../07-server/07-07-hardening.md).
 
-**Security (#484)** (lead: "Control how reporters prove who they are, and what protects the tokens."; it is `admin/ReportingTab.tsx`, the page that was "Reporting and security")
-- *Reporting with the admin secret*: one switch row, **Allow reporters to use the admin secret**. On, its description says that reporters sending the admin secret show in the Admin band and that anyone who has the secret can also open Admin, so keep it to the Admin's own machine and give everyone else a token. Off, it says reporters that still send the admin secret are refused and a token should be created for them first. A failed load or save shows an error box.
-- *What protects this*: a plain list: tokens are stored hashed and cannot be shown again; Podium decides who a report is from by its token, not by the name in it; revoking takes effect on the next report; wrong guesses at the admin secret are limited and logged in the Admin log; tokens travel as they do today, so on a network use a trusted network or a TLS proxy.
+**Security (#484)** (lead: "What proves who a reporter is, and what protects the tokens and certificates."; it is `admin/ReportingTab.tsx`, the page that was "Reporting and security")
+- There is no switch for the admin secret: it is no reporter credential, because every reporter route takes a client certificate and nothing else (#683, DECISIONS 87), so the page has nothing to turn on or off for it.
+- *What protects this*: a plain list: tokens are stored hashed and cannot be shown again; a reporter connects with its client certificate, and Podium decides who a report is from by the person the certificate was made for, not by the name in it; revoking takes effect on the next report; wrong guesses at the admin secret are limited and logged in the Admin log; reporters connect over TLS on their own port, and the console is served over HTTP, so put a proxy in front of it for HTTPS.
 
 **Certificates (#586, `mockup/podium-tls-certificates.html`)** (Server group; lead: "Podium's own certificate authority (CA) and the certificates it signs. Reporters trust the CA and connect on the reporter port, which accepts only a valid reporter certificate. The console is served over HTTP; put a proxy in front of it for HTTPS.")
-- With built-in TLS off the page is one panel: "TLS is off. Start Podium with built-in TLS to manage certificates here." Otherwise it has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
+- The page has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
 - *Status*: a band when something needs attention, then a table (Certificate, Expires, Renewal, Status) with a row for the CA (valid for years, time left, renewed By hand, with its fingerprint as a button that copies it), a row for the old CA while a rotation overlaps (retiring, kept for the overlap, with the date its chain stays verified) and a row for the serving certificate (expiry, the date it renews itself, and a badge: valid, renewal due, lapses soon, expired, or "not trusted: the CA expired"). An expired CA or serving certificate adds a **To restore access** note. A **CA fingerprint** note says every reporter config carries this CA, so comparing fingerprints shows which CA signed a config. While an overlap runs, **Retire old CA…** ends it, after a confirmation ("Retire the old CA?"), and says how many reporters then need a new reporter config.
 - *Renewal and lifetimes* (help: the serving certificate renews itself and keeps the one it replaced as a backup, reporters renew their own, a change saves when the field is left or the switch flipped and is written to the Admin log): three number rows, **Serving certificate lifetime** (default 365 days, 30 to 825), **Renew when this many days remain** (7 to 90) and **Reporter certificate lifetime** (default 90 days, 30 to 365; a reporter renews its own certificate when 30 days remain, or half its lifetime when that is shorter), and the switch **Show the expiry countdown in the header** (a failed renewal and an expired certificate always show).
-- *Reporters over HTTP*: the switch **Allow reporters to connect over HTTP** (a reporter may still use its name and token on the console port, with no certificate; deprecated, removed in 1.8, and on only for a server that already had reporters when TLS first ran), with how many of the reporters are connected over HTTP now and a warning bar. Turning it off first asks, in a warning-bordered confirmation ("Stop allowing reporters over HTTP?", **Stop allowing HTTP** and **Cancel**), and says that reporters connected over HTTP are refused at once until their person saves a reporter config and starts a new session, and that the console on the loopback address keeps working over HTTP so an Admin can always sign in.
 - *Rotate by hand* (help: for a change of host name, or if a private key may have been exposed): **Renew now** (a new serving certificate from the same CA, the old one kept as a backup, reporters need nothing; primary when the serving certificate has expired and the CA has not) and **Rotate CA…**, which opens a confirmation: **Rotate CA** (a new CA with an overlap of 120 days, during which the serving certificate chains to both CAs and each reporter picks up the new CA when it renews; disabled while a rotation is in progress, or when the CA was made before overlap was possible), **Rotate CA and end the overlap now** (every reporter then needs a new reporter config and open connections are closed) and **Cancel**, which has focus when the question opens. A result line says what happened.
 - *Previous certificates* (help: kept as a backup in `/data/tls/previous`, the last 3): a table of Certificate, Valid, Serial and Status ("kept"), or "No earlier certificate has been replaced yet."
 
@@ -1085,14 +1085,12 @@ like the rest of Admin.
   - "no name set" under an unnamed reporter's name explains the same way and is also in the detail.
 - Under it, a **Search reporters** label with its field to the right, which searches machine, person, address,
   machine id and version after a 250 ms pause.
-- When any reporter uses the admin secret, a warning band under the strip says how many and has **Show only
-  these** (**Show all reporters** to undo; `aria-pressed`).
 - The table columns:
   - State.
   - Machine (with its machine id, or "no machine id, matched by address ...").
   - Person ("Admin" for the admin secret).
-  - Token: the token's key id, or an **Admin secret** badge with a warning icon, in the warning color and with
-    a focusable tooltip that says what is wrong and to make a token for the person in Admin > People.
+  - Token: the token's key id, or `admin secret` as plain text on a row an older Podium recorded with it (the admin
+    secret can no longer report, #683, so there is no warning, band or filter for it).
   - Reporter version: a warning with "outdated" or "newer" beside a version outside the supported range, "no
     mod" for the settings hooks.
   - Last report ("3 h ago", counted from the server's `serverTime`).
@@ -1137,14 +1135,10 @@ like the rest of Admin.
 - Selecting a row opens its detail in place with an **All reporters** link.
 - The header has the name, state and **Remove from list**, which asks "Remove X from the list? It comes back if
   it reports again. Its sessions are not touched." with **Remove reporter** and **Keep it**.
-- For a reporter on the admin secret, a warning callout, **This reporter is using the admin secret**, gives the
-  three steps to fix it: make a person in Admin > People, open the reporter's options (in Claude Code, run
-  `/plugin configure podium-reporter@eengelking-marketplace`; in the Claude desktop app, open Settings > Plugins >
-  Podium-Reporter > Settings), enter `token` and `userName`.
 - **Reporter** shows version, compatibility, Claude Code version, first seen, last report, and sessions seen
   (with a tooltip).
 - **Where it comes from** shows machine, machine id, source address, person, and token as `pdm_<key id>` or
-  "admin secret" (with a tooltip saying the secret is never shown).
+  "admin secret" on an old row.
 - Below the details, **Recent sessions** and **Reports the server turned away** are each their own section with
   a title, a help line and a panel, like the other Admin pages (#188).
   - Recent sessions has the shared pager (**Rows per page** 25, 50 or 100, 50 by default, **Previous**,

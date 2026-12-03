@@ -104,7 +104,7 @@ describe('/podium config in Claude Code (#1001)', () => {
       expect(await ui.find({ type: 'Text', text: /set by managed settings/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /Change it where it is set/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /http:\/\/127\.0\.0\.1:4317/ })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: /Token and server: \/plugin configure podium-reporter/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Server and name: \/plugin configure podium-reporter/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /Switch it with \/podium context use/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /Changes take effect at the next start/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /No keyboard here\? Click the pane, or use \/plugin configure podium-reporter/ })).toBeDefined()

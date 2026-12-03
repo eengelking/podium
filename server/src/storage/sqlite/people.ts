@@ -560,18 +560,6 @@ export class PeopleStore {
 
   // ---- settings and log -----------------------------------------------------------------------
 
-  adminReportingAllowed(): boolean {
-    const r = this.stmt("SELECT value FROM settings WHERE key = 'allow_admin_secret_reporting'").get() as { value: string } | undefined;
-    return r ? r.value === '1' : true;
-  }
-
-  setAdminReporting(on: boolean): void {
-    this.stmt(
-      `INSERT INTO settings (key, value) VALUES ('allow_admin_secret_reporting', ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    ).run(on ? '1' : '0');
-  }
-
   /** Never pass a token or the admin secret in `detail`. */
   log(kind: string, detail: string, source: string, now = Date.now(), actor: string | null = null): void {
     checkTime(now, 'A log time');

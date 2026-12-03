@@ -56,7 +56,7 @@ describe('startTlsForTest', () => {
   });
 
   it('fails with the reason startTls logged when the listener cannot start for another cause', async () => {
-    await expect(startTlsForTest({ ...setup(), openssl: path.join(os.tmpdir(), 'podium-no-such-openssl') })).rejects.toThrow(/startTls returned null.*TLS is not started/s);
+    await expect(startTlsForTest({ ...setup(), openssl: path.join(os.tmpdir(), 'podium-no-such-openssl') })).rejects.toThrow(/startTls returned null.*openssl is not installed/s);
   });
 
   it('does not retry a failure that is not a taken port', async () => {

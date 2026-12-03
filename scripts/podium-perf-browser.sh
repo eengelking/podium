@@ -9,6 +9,7 @@ Usage: scripts/podium-perf-browser.sh [--sessions N] [--agents N] [--seconds N] 
 Starts a throwaway Podium server (built server/dist, a free port, a temp database), runs the simulator against it, opens the wall
 in headless Chrome (scripts/page-shot.mjs) and, over --seconds, reports as JSON: DOM node count, JS heap, long tasks (over 50 ms)
 and how many frames the page drew. Needs `npm run build` first.
+The server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports over plain HTTP (--open) and no reporter config is needed (#683).
 
   --sessions N   Simulated sessions (default 20, max 200)
   --agents N     Extra agents per session (default 10)
@@ -66,16 +67,15 @@ if node "$ROOT/scripts/throwaway-db.mjs" is-server "${PODIUM_DB:-}"; then
 fi
 PORT="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")"
 URL="http://127.0.0.1:$PORT"
-TOKEN="$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))")"
 
 [[ -f "$ROOT/server/dist/index.js" && -d "$ROOT/frontend/dist" ]] || { echo "build first: npm run build" >&2; exit 1; }
 
-PODIUM_TLS=off PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PODIUM_TOKEN="$TOKEN" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
+PODIUM_TLS_PORT=$((PORT + 1)) PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 80); do curl -sf "$URL/api/health" >/dev/null && break; sleep 0.25; done
 curl -sf "$URL/api/health" >/dev/null || { echo "server did not start"; cat "$TMP/server.log"; exit 1; }
 
-"$ROOT/node_modules/.bin/tsx" "$ROOT/scripts/podium-sim.ts" --url "$URL" --token "$TOKEN" --sessions "$SESSIONS" --agents "$AGENTS" --seed 682 --duration $((SECONDS_RUN + 60)) >/dev/null 2>&1 &
+"$ROOT/node_modules/.bin/tsx" "$ROOT/scripts/podium-sim.ts" --url "$URL" --open --sessions "$SESSIONS" --agents "$AGENTS" --seed 682 --duration $((SECONDS_RUN + 60)) >/dev/null 2>&1 &
 PIDS+=($!)
 sleep 10
 

@@ -21,7 +21,8 @@ import { Reporter } from './reporter.ts';
 import { MESSAGING_TOOLS, podiumTools } from './tools.ts';
 import type { FetchLike } from '../core/transport.ts';
 import { EVENT_TYPES, type BusEvent } from './state.ts';
-import { homeOf, openLink, withLink, type TlsLink } from './tls.ts';
+import { hasConfigFile, homeOf, openLink, withLink, type TlsLink } from './tls.ts';
+import { NO_CONFIG_PROBLEM } from '../core/tls/problems.ts';
 import { explainWith } from './explainModel.ts';
 import { windowFromList } from './window.ts';
 
@@ -75,16 +76,13 @@ const apiOf = (ctx: Plugin.Context): Api => ({
   compact: (i) => ctx.session.compact({ sessionID: i.sessionID, id: i.id, delivery: 'queue' }),
 });
 
-/** The plain fetch the reporter uses when there is no reporter config file: the token goes in a header to the configured server. */
-const plainFetch: FetchLike = async (url, init) => {
-  const r = await fetch(url, init);
-  return { status: r.status, ok: r.ok, text: await r.text() };
-};
+/** What the reporter uses when the look for a reporter config file failed outright: nothing is sent, and never over plain HTTP (#683). */
+const noConnection: FetchLike = () => Promise.reject(new Error(NO_CONFIG_PROBLEM.text));
 
 /** One reporter for a location: its options, the secure connection when a reporter config file is found, and the flush timer. */
 async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   const settings = readSettingsFile();
-  // The token is in that file: say once per location when anyone but the owner can read it. The message holds no secret.
+  // The file holds the person's consent choices and the reporter config's path: say once per location when anyone but the owner can read it. The message holds no secret.
   if (settings.open) console.warn('podium-reporter: ~/.podium/config.env can be read by other users; run chmod 600 on it.');
   const trusted = optionsOf(ctx.options, null, process.env, settings.text);
   // A reporter config file (#948) is found from the environment and ~/.podium only, never from the project's options.
@@ -124,7 +122,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   // Everything sent to Podium, the answering calls included, goes through the link when there is one, and never falls back to http.
   const reporter = new Reporter(
     {
-      fetch: link ? link.fetch : plainFetch,
+      fetch: link ? link.fetch : noConnection,
       now: () => Date.now(),
       runIn,
       log: dedupe((line) => console.warn(line)),
@@ -200,8 +198,9 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
               version: options.version,
               build: options.build,
               nightly: options.nightly,
-              signIn: { configPath: link?.configPath ?? null, tokenSet: options.token.trim() !== '' },
-              signedIn: !!link || (!!options.userName?.trim() && options.token.trim() !== ''),
+              // A link that stands in for an unusable config file carries the path it was told, but holds no credentials: signed out, as in Claude Code.
+              signIn: { configPath: hasConfigFile(link) ? link!.configPath : null },
+              signedIn: hasConfigFile(link),
               context: link?.context ?? null,
             });
             const waiting = reporter.waitingRequests();

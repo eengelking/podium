@@ -5,6 +5,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 
 const closers: (() => void)[] = [];
@@ -19,7 +20,7 @@ async function setup(adminSecret: string | null = 'admin-secret') {
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: adminSecret, people, log: (l) => logs.push(l) }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: adminSecret, people, log: (l) => logs.push(l) }));
   closers.push(() => fleet.close());
   return { app, fleet, people, logs };
 }
@@ -147,17 +148,17 @@ describe('session ownership', () => {
   });
 });
 
-describe('reporting with the admin secret', () => {
-  it('puts the session in the Admin band whatever name it carries', async () => {
+describe('the admin secret is no reporter credential (#683)', () => {
+  it('is refused whatever name it carries, with the words that say what to do, and stores nothing', async () => {
     const { app } = await setup();
     const res = await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report('Dana'));
-    expect(res.status).toBe(200);
-    expect(await owners(app)).toEqual(['Admin']);
+    expect(res.status).toBe(401);
+    expect(res.body.error).toMatch(/reporter config/);
+    expect((await request(app).get('/api/fleet/state')).body.sessions).toHaveLength(0);
   });
 
-  it('is refused once the owner turns admin-secret reporting off, while person tokens keep working', async () => {
+  it('is refused with no name too', async () => {
     const { app, people } = await setup();
-    await people.setAdminReporting(false);
     expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report(null))).status).toBe(401);
     const a = await people.createPerson('Dana');
     expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', a.token).send(report('Dana'))).status).toBe(200);
@@ -189,12 +190,11 @@ describe('the owner id on the wall (#1284)', () => {
   const ownerIds = async (app: express.Express) =>
     Object.fromEntries(((await request(app).get('/api/fleet/state')).body.sessions as { id: string; ownerId: number | null }[]).map((s) => [s.id, s.ownerId]));
 
-  it('carries the person id for a person, and null for the admin secret, so the console never compares names', async () => {
+  it('carries the person id for a person, so the console never compares names', async () => {
     const { app, people } = await setup();
     const dana = await people.createPerson('Dana K.');
     await request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send(report('Dana K.', 'd1'));
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report(null, 'x1'));
-    expect(await ownerIds(app)).toEqual({ d1: dana.person.id, x1: null });
+    expect(await ownerIds(app)).toEqual({ d1: dana.person.id });
   });
 
   it('shows null once the person is deleted, and a same-named newcomer gets a different id', async () => {
@@ -221,8 +221,7 @@ describe('the people view fields (issue #34)', () => {
     await request(app).post('/api/fleet/report').set('X-Podium-Token', priya.token).send(withMachine(report('Priya N.', 'p1'), 'priya-mbp', 'aaaa1111'));
     await request(app).post('/api/fleet/report').set('X-Podium-Token', priya.token).send(withMachine(report('Priya N.', 'p2'), 'build-01', 'bbbb2222'));
     await request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send(report('Dana K.', 'd1'));
-    await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report(null, 'x1'));
-    const body = (await request(app).get('/api/fleet/state')).body as {
+    const body =(await request(app).get('/api/fleet/state')).body as {
       sessions: { id: string; owner: string | null; ownerGroup: string | null; machine: { name: string; id: string } | null; costUsd: number }[];
       kpis: { costToday: number; costTodayByOwner: { owner: string | null; group: string | null; costUsd: number }[] };
     };
@@ -230,11 +229,9 @@ describe('the people view fields (issue #34)', () => {
     expect(byId.p1).toMatchObject({ owner: 'Priya N.', ownerGroup: 'Backend', machine: { name: 'priya-mbp', id: 'aaaa1111' } });
     expect(byId.p2).toMatchObject({ owner: 'Priya N.', ownerGroup: 'Backend', machine: { name: 'build-01', id: 'bbbb2222' } });
     expect(byId.d1).toMatchObject({ owner: 'Dana K.', ownerGroup: null, machine: null });
-    expect(byId.x1).toMatchObject({ owner: 'Admin', ownerGroup: null, machine: null });
     const cost = byId.p1!.costUsd;
     expect(body.kpis.costTodayByOwner).toEqual([
       { owner: 'Priya N.', group: 'Backend', costUsd: cost * 2 },
-      { owner: 'Admin', group: null, costUsd: cost },
       { owner: 'Dana K.', group: null, costUsd: cost },
     ]);
     expect(body.kpis.costTodayByOwner.reduce((n, r) => n + r.costUsd, 0)).toBeCloseTo(body.kpis.costToday);
@@ -250,8 +247,8 @@ describe('the people view fields (issue #34)', () => {
 });
 
 describe('guessing the admin secret through X-Podium-Token (#255)', () => {
-  const guess = (app: express.Express, n: number) =>
-    request(app).post('/api/fleet/report').set('X-Podium-Token', `guess-${n}`).send(report(null));
+  // The only route left that takes the admin secret or a person's token is the operator's DELETE (#683): no reporter route does.
+  const guess = (app: express.Express, n: number) => request(app).delete('/api/fleet/sessions/nope').set('X-Podium-Token', `guess-${n}`);
 
   it('ends many different wrong secrets from one address in 429s with Retry-After, and a person token still works', async () => {
     const { app, people, logs } = await setup();
@@ -261,8 +258,8 @@ describe('guessing the admin secret through X-Podium-Token (#255)', () => {
       const res = await guess(app, i);
       statuses.push(res.status);
       if (res.status === 429) expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
-      const ok = await request(app).post('/api/fleet/report').set('X-Podium-Token', token).send(report('Dana'));
-      expect(ok.status).toBe(200);
+      const ok = await request(app).delete('/api/fleet/sessions/nope').set('X-Podium-Token', token);
+      expect(ok.status).toBe(404); // accepted, and there is no such session
     }
     expect(statuses.slice(0, 5)).toEqual([401, 401, 401, 401, 401]);
     expect(statuses.slice(5).every((s) => s === 429)).toBe(true);
@@ -272,15 +269,15 @@ describe('guessing the admin secret through X-Podium-Token (#255)', () => {
   it('refuses even the right secret from a throttled address, so a guess cannot be confirmed', async () => {
     const { app } = await setup();
     for (let i = 0; i < 6; i++) await guess(app, i);
-    const res = await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report(null));
+    const res = await request(app).delete('/api/fleet/sessions/nope').set('X-Podium-Token', 'admin-secret');
     expect(res.status).toBe(429);
   });
 
-  it('does not count one stale credential sent again and again, so a misconfigured reporter locks nobody out', async () => {
+  it('does not count one stale credential sent again and again, so a misconfigured client locks nobody out', async () => {
     const { app } = await setup();
     for (let i = 0; i < 20; i++) expect((await guess(app, 0)).status).toBe(401);
-    const res = await request(app).post('/api/fleet/report').set('X-Podium-Token', 'admin-secret').send(report(null));
-    expect(res.status).toBe(200);
+    const res = await request(app).delete('/api/fleet/sessions/nope').set('X-Podium-Token', 'admin-secret');
+    expect(res.status).toBe(404);
   });
 
   it('does not count a revoked or unknown person token', async () => {
@@ -289,9 +286,9 @@ describe('guessing the admin secret through X-Podium-Token (#255)', () => {
     const eli = await people.createPerson('Eli');
     await people.revoke(dana.person.id);
     for (let i = 0; i < 10; i++) {
-      expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send(report('Dana'))).status).toBe(401);
+      expect((await request(app).delete('/api/fleet/sessions/nope').set('X-Podium-Token', dana.token)).status).toBe(401);
     }
-    expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', eli.token).send(report('Eli'))).status).toBe(200);
+    expect((await request(app).delete('/api/fleet/sessions/nope').set('X-Podium-Token', eli.token)).status).toBe(404);
   });
 });
 

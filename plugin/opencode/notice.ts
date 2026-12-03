@@ -29,9 +29,9 @@ export interface PodiumFacts {
   build?: string | null;
   /** The day of the nightly this reporter is (#1394), or null/absent. */
   nightly?: string | null;
-  /** How the reporter signs in: the reporter config file, and whether there is a plain token (#987). Never the token. */
-  signIn: { configPath: string | null; tokenSet: boolean };
-  /** Whether the person is signed in as someone: a reporter config file, or a user name with a token. Messaging needs it. */
+  /** How the reporter signs in: the reporter config file (#987, #683). */
+  signIn: { configPath: string | null };
+  /** Whether the person is signed in as someone: a reporter config file. Messaging needs it. */
   signedIn: boolean;
   /** The context that chose the reporter config file, or null. */
   context: string | null;
@@ -43,7 +43,7 @@ const connection = (online: boolean | null): string => (online === null ? 'not t
 export function messagingOffReason(m: Summary['messaging'], signedIn: boolean): string | null {
   if (!m.option) return 'PODIUM_PEERS is off on this machine: turn it on in the environment or ~/.podium/config.env';
   if (!m.canPrompt) return 'this OpenCode cannot submit a prompt, so no message could enter a session';
-  if (!signedIn) return "there is no per-person token with a user name, or reporter config file: messaging is only between one person's own reporters, so set both";
+  if (!signedIn) return "there is no reporter config file: messaging is only between one person's own reporters, so put the person's reporter config in ~/.podium/";
   if (!m.reported) return 'no session has reported yet: send it a prompt';
   if (!m.serverSays) return SERVER_FLAG_OFF;
   return null;

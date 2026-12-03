@@ -20,8 +20,8 @@ Admin is for the person who runs the server.
 - [Reporters](05-reporters.md): Check which machines have reported to the server and filter them by state.
 - [Settings](06-settings.md): Turn features on or off for everyone on this server and change its settings.
 - [Model prices](07-model-prices.md): Edit the per-model prices that every cost in Podium is worked out from.
-- [Security](08-security.md): Decide whether reporters may keep using the admin secret.
-- [Certificates](09-certificates.md): View the built-in certificate authority and serving certificate when TLS is on.
+- [Security](08-security.md): What protects the tokens, and why the admin secret cannot report.
+- [Certificates](09-certificates.md): View the built-in certificate authority and serving certificate (TLS is always on).
 - [Data](10-data.md): See what Podium stores, for how long, and what you can remove.
 - [Stored activity](11-stored-activity.md): Filter the stored Activity history by session, owner or age and delete what you no longer need.
 - [Reporting](12-reporting.md): Report who used Podium, what it cost and what went wrong for a period you pick.

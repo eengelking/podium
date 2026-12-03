@@ -138,7 +138,8 @@ describe('the lists', () => {
   it('sorts and searches the People list over the whole of it, with counts and no group names', async () => {
     const { agent, web } = await filled();
     const res = await agent.get(`${A}/people?sort=groups&dir=desc&pageSize=1`);
-    expect(res.body).toMatchObject({ total: 2, page: 1, pageSize: 1, tls: false });
+    expect(res.body).toMatchObject({ total: 2, page: 1, pageSize: 1 });
+    expect(res.body).not.toHaveProperty('tls');
     expect(res.body.rows[0]).toMatchObject({ name: 'Jo', groupCount: 2, machineCount: 2, inAdministrators: false, soleOtherGroup: null, certificate: null });
     expect(res.body.rows[0]).not.toHaveProperty('tokenHash');
     expect(res.body.groups.find((g: { id: number }) => g.id === web.id)).toEqual({ id: web.id, name: 'Web', builtIn: false });

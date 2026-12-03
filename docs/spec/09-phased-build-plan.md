@@ -81,7 +81,7 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
 - **Scope:** `server/src/fleet/routes.ts`, `server/src/index.ts`, tests with supertest.
 - **Depends on:** T1.4.
 - **Acceptance:**
-  1. All endpoints in 7.1 except `history` and `hook` exist and behave as specified, including 400 with `{ ok:false, error, path }`, 413 over 512 KB, 401 without the token when `PODIUM_TOKEN` is set, 404 for an unknown session.
+  1. All endpoints in 7.1 except `history` and `hook` exist and behave as specified, including 400 with `{ ok:false, error, path }`, 413 over 512 KB, no connection without a client certificate on the reporter port (and 403 on the reporter routes over plain HTTP) when `PODIUM_TOKEN` is set, 404 for an unknown session.
   2. `GET /api/fleet/events` pages correctly with `before` and `limit`, newest first.
   3. `GET /api/health` still answers. (The old `/api/claude-code` and `/api/api-usage` routes were removed in issue #30.)
   4. The server starts with `npm run dev -w server`, creates `data/podium.sqlite`, and logs the URL. It binds `127.0.0.1`.
@@ -90,12 +90,12 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
 - **Scope:** `scripts/podium-sim.ts`.
 - **Depends on:** T1.5 (can start once T0.1 is done, finish after T1.5).
 - **Acceptance:**
-  1. `--help` documents flags: `--url`, `--sessions N`, `--speed X`, `--seed N`, `--duration S`, `--chaos` (random stale sessions, failures, blowouts), `--token`, and for the people view (#34) `--person NAME[=TOKEN]` (repeatable: sessions go to the people in turn, each sends that person's `userName`, a `machine` (a laptop, and a build box for every third session) and its own token, else `--token`) and `--unnamed` (also keep a share of sessions with no name), and `--nested` (keep one session running agents that launch agents: a subagent under a subagent, a fork under a subagent and a subagent under a fork, four levels deep, #101).
+  1. `--help` documents flags: `--url`, `--sessions N`, `--speed X`, `--seed N`, `--duration S`, `--chaos` (random stale sessions, failures, blowouts), `--config FILE` (the reporter config of the person to report as, over mutual TLS) or `--open` (plain HTTP to a throwaway server with no sign-in), and for the people view (#34) `--person NAME` (repeatable, with `--open` only: sessions go to the people in turn, each sends that person's `userName` and a `machine` (a laptop, and a build box for every third session); a certificate is one person, so not with `--config`) and `--unnamed` (also keep a share of sessions with no name), and `--nested` (keep one session running agents that launch agents: a subagent under a subagent, a fork under a subagent and a subagent under a fork, four levels deep, #101).
   2. It POSTs full reports once a second per simulated session using the exact `Report` type, with sessions that start, spawn subagents and forks, load skills, fail, blow out context (haiku-sized windows blow out often), finish, and get replaced, as in the mockup's simulation.
   3. A seeded run is deterministic (same seed, same sequence of reports apart from timestamps).
   4. It exits 0 on `--duration` expiry and leaves no sessions running; sessions it created are ended with `status: "done"` on exit and on SIGINT.
 
-**Exit criterion:** start the server and `npm run podium:sim -- --sessions 5 --chaos`; `curl -s localhost:4317/api/fleet/state` shows five sessions with agents, plans and series; `curl -N localhost:4317/api/fleet/stream` prints `snapshot`, then `session`, `activity` and `tick` messages; stopping the simulator ends its sessions and they leave the live set within the linger time.
+**Exit criterion:** start the server and `npm run podium:sim -- --config <file> --sessions 5 --chaos` (or `--open` against a throwaway server with no sign-in); `curl -s localhost:4317/api/fleet/state` shows five sessions with agents, plans and series; `curl -N localhost:4317/api/fleet/stream` prints `snapshot`, then `session`, `activity` and `tick` messages; stopping the simulator ends its sessions and they leave the live set within the linger time.
 
 ## Phase 2: Frontend
 
@@ -173,7 +173,7 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
 - **Scope:** `transport.ts`, `git.ts` and tests (both are in `plugin/core/` now, DECISIONS 57).
 - **Depends on:** T3.1.
 - **Acceptance:**
-  1. With a mocked `$.http.fetch`: a flush posts one JSON report with the right headers (`X-Podium-Token` only when configured); a 400 drops the report; a network error keeps the snapshot and events and retries with backoff 1/2/5/10 s; the queue holds at most 500 events, dropping oldest; success clears acknowledged events.
+  1. With a mocked `$.http.fetch`: a flush posts one JSON report with the right headers (no `X-Podium-Token`, #683); a 400 drops the report; a network error keeps the snapshot and events and retries with backoff 1/2/5/10 s; the queue holds at most 500 events, dropping oldest; success clears acknowledged events.
   2. `git.ts` with a mocked `$.process.run` parses: normal branch with ahead/behind, detached head, worktree (differing git-dir and common-dir), non-repo (non-zero exit → `null`), and dirty counts from porcelain output (modified, untracked, renamed lines).
   3. No function awaits the network from a tool-path hook (checked by a test that the `tool.call` hook resolves while a `fetch` promise is still pending).
 

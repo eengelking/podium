@@ -39,8 +39,8 @@ These stay when messaging is switched off, for the reads made while it was on. *
 
 ## A machine Podium revoked
 
-A reporter that connects with a token over plain HTTP is deprecated, and once an Admin turns off **Allow reporters to connect over HTTP** the server
-refuses it. Podium remembers that refusal for you, and the machine appears in **Your reporters** as a **Revoked** row, with or without messaging on:
+A reporter that tries to connect with a token over plain HTTP is always refused: a token is not a way to report, and no setting allows it.
+Podium remembers that refusal for you, and the machine appears in **Your reporters** as a **Revoked** row, with or without messaging on:
 the name of the machine (or its address), **Stopped**, and when it was last refused. Under the list, a note reads "<machine> is revoked, so nothing is sent or received on its links."
 and **To connect this machine again** ("these machines" for several) gives the steps:
 

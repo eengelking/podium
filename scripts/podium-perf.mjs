@@ -8,7 +8,6 @@
 // and per event type, what the same stream would cost with gzip (one stream, flushed after every chunk the way an SSE response
 // would be), and the size of the full snapshot (`/api/fleet/state`) raw and gzipped.
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,6 +30,7 @@ const HELP = `Usage: node scripts/podium-perf.mjs [options]
 
 Measures the cost of the Podium server at several fleet sizes against a throwaway server that the script starts, and stops, itself.
 It never touches a server, port or data folder you use. Build the server first (npm run build -w server).
+Its server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports over plain HTTP (--open) and no reporter config is needed (#683).
 
 Options
   --fleet <f>      idle, small, medium, large or all (default all). small is 5 sessions x 3 agents, medium 20 x 10, large 50 x 20
@@ -134,7 +134,6 @@ process.on('SIGUSR2', () => {
 class Server {
   constructor() {
     this.dir = mkdtempSync(path.join(tmpdir(), 'podium-perf-'));
-    this.token = randomBytes(24).toString('hex');
     this.elFile = path.join(this.dir, 'eventloop.json');
     this.preload = path.join(this.dir, 'preload.mjs');
   }
@@ -152,7 +151,7 @@ class Server {
     const out = openSync(path.join(this.dir, 'server.log'), 'w');
     this.child = spawn(process.execPath, ['--import', this.preload, path.join(ROOT, 'server/dist/index.js')], {
       cwd: ROOT,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(this.port), HOST: '127.0.0.1', PODIUM_DB: this.db, PODIUM_DATA_DIR: this.dir, PODIUM_TOKEN: this.token, PODIUM_TLS: 'off', PODIUM_LOG_LEVEL: 'info' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(this.port), HOST: '127.0.0.1', PODIUM_DB: this.db, PODIUM_DATA_DIR: this.dir, PODIUM_TLS_PORT: String(this.port + 1), PODIUM_LOG_LEVEL: 'info' },
       stdio: ['ignore', out, out],
     });
     this.exited = new Promise((r) => this.child.once('exit', r));
@@ -288,7 +287,7 @@ async function runOnce(name, fleet, run) {
     await server.start();
     for (let i = 0; i < CLIENTS; i++) clients.push(new SseClient(server.url, i === 0).start());
     if (fleet.sessions > 0) {
-      sim = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), [path.join(ROOT, 'scripts/podium-sim.ts'), '--url', server.url, '--token', server.token, '--sessions', String(fleet.sessions), '--agents', String(fleet.agents), '--seed', String(SEED), '--duration', String(WARMUP + DURATION + 30)], { stdio: 'ignore', detached: true });
+      sim = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), [path.join(ROOT, 'scripts/podium-sim.ts'), '--url', server.url, '--open', '--sessions', String(fleet.sessions), '--agents', String(fleet.agents), '--seed', String(SEED), '--duration', String(WARMUP + DURATION + 30)], { stdio: 'ignore', detached: true });
     }
     log(`${name} run ${run}: warming up ${WARMUP}s`);
     await sleep(WARMUP * 1000);

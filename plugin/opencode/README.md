@@ -71,15 +71,15 @@ Off unless `PODIUM_RESPOND` is `true` (or a level: `questions`, `questions-and-p
 ## Settings
 
 Settings are read only from the environment and `~/.podium/config.env`, never from `opencode.json` (a repo can ship that): `PODIUM_SERVER` (default
-`http://127.0.0.1:4317`), `PODIUM_TOKEN`, `PODIUM_USER`, `PODIUM_IDLE_SECONDS` (at least 5; also accepted as the `idleSeconds` plugin option) and the consent
+`http://127.0.0.1:4317`; not used to connect, the config file's address is), `PODIUM_USER` (`PODIUM_TOKEN` is ignored since 1.8, #683), `PODIUM_IDLE_SECONDS` (at least 5; also accepted as the `idleSeconds` plugin option) and the consent
 options (`PODIUM_RESPOND`, `PODIUM_ACTIVITY_FEED`, `PODIUM_ACTIVITY_OUTPUT`, `PODIUM_FULL_PROMPTS`, `PODIUM_SESSION_RECORDING`, `PODIUM_FILE_DIFF`, `PODIUM_PEERS` and `PODIUM_EXPLAIN_FAILURES`, each off unless exactly `true`). Five plugin options, named and bounded as in the Claude Code reporter, are the only others read from `opencode.json`: `idleSeconds`, `flushIntervalMs` (default 1000, at least 200),
 `heartbeatMs` (default 5000, at least 1000), `sessionName` (empty; it names a session OpenCode has not named, and OpenCode's own title wins) and `fileDiffPreload` (on; `false` stops the diffs sent ahead of a request and never turns one on). PR #978 found that an auto-discovered plugin, which every documented install is, gets no options, so they may not reach the reporter at all; that is not confirmed with a live run. A Podium server with built-in TLS needs a client certificate: save the reporter config file the Admin gives you (`reporter-config-<name>-<epoch>.pem`) in `~/.podium/`
-and run `chmod 600` on it, and the reporter connects to the address in it over HTTPS with your certificate (no token needed). `PODIUM_REPORTER_CONFIG` and `PODIUM_REPORTER_CONTEXT`, from the
-same two places, choose another file; with no file nothing changes. The client starts with the reporter, renews the certificate when it is due, and stops when the plugin is cleaned up. What this trusts and why is in [the threat note](../../docs/REPORTER.md#the-opencode-reporter-what-it-trusts).
+and run `chmod 600` on it, and the reporter connects to the address in it over HTTPS with your certificate (no token is sent). `PODIUM_REPORTER_CONFIG` and `PODIUM_REPORTER_CONTEXT`, from the
+same two places, choose another file; with no file nothing is sent and the console says a reporter config is needed (#683). The client starts with the reporter, renews the certificate when it is due, and stops when the plugin is cleaned up. What this trusts and why is in [the threat note](../../docs/REPORTER.md#the-opencode-reporter-what-it-trusts).
 
 ## What it tells you
 
-- The transport's notices (token refused, session belongs to someone else or to another harness, server too old for report version 2) are written once each to the
+- The transport's notices (certificate refused, session belongs to someone else or to another harness, server too old for report version 2) are written once each to the
   console as `podium-reporter:` lines.
 - The TUI part shows `Reporter.statusText()` as a toast when the connection changes (not for a change in the live-session count), and keeps it in the prompt's footer (`prompt.footer.status`) where the host lets it claim the slot (#987).
 - `/podium` shows the console address, the home folder, the secure connection, the context that chose the config file, the connection state, the versions, how the reporter signs in (`Sign-in:`), whether messaging is on and why not (`Messaging:`), reports sent, failed and rejected, events queued, the

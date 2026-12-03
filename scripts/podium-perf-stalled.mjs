@@ -4,7 +4,6 @@
 // stream client and N stalled ones (a raw socket that sends the request and never reads), samples the server's resident memory,
 // and stops everything it started. It never touches a server, port or data folder you use.
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import net from 'node:net';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +18,7 @@ if (args.includes('-h') || args.includes('--help')) {
 Starts a throwaway server and the simulator, opens one healthy stream client and <n> clients that never read (default 3), and for
 <s> seconds (default 60) prints the server's resident memory every 2 s plus the server log lines that end a client. Build the
 server first (npm run build -w server). Everything it starts is stopped at the end.
+Its server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports over plain HTTP (--open) and no reporter config is needed (#683).
 
   --stalled <n>    clients that send the request and never read (default 3)
   --seconds <s>    seconds measured after the warm-up (default 60)
@@ -58,12 +58,11 @@ const freePort = () =>
 
 if (!existsSync(path.join(ROOT, 'server/dist/index.js'))) throw new Error('server/dist is missing: run npm run build -w server first');
 const dir = mkdtempSync(path.join(tmpdir(), 'podium-stalled-'));
-const token = randomBytes(24).toString('hex');
 const port = await freePort();
 let serverLog = ''; // the server's output, kept in memory
 const server = spawn(process.execPath, [path.join(ROOT, 'server/dist/index.js')], {
   cwd: ROOT,
-  env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: token, PODIUM_TLS: 'off', PODIUM_LOG_LEVEL: 'info' },
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TLS_PORT: String(port + 1), PODIUM_LOG_LEVEL: 'info' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 for (const stream of [server.stdout, server.stderr]) stream.on('data', (c) => (serverLog += c));
@@ -85,7 +84,7 @@ try {
     } catch { /* not up yet */ }
     await sleep(100);
   }
-  sim = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), [path.join(ROOT, 'scripts/podium-sim.ts'), '--url', `http://127.0.0.1:${port}`, '--token', token, '--sessions', String(SESSIONS), '--agents', String(AGENTS), '--seed', '682', '--duration', String(WARMUP + SECONDS + 30)], { stdio: 'ignore', detached: true });
+  sim = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), [path.join(ROOT, 'scripts/podium-sim.ts'), '--url', `http://127.0.0.1:${port}`, '--open', '--sessions', String(SESSIONS), '--agents', String(AGENTS), '--seed', '682', '--duration', String(WARMUP + SECONDS + 30)], { stdio: 'ignore', detached: true });
   log(`server pid ${server.pid}, large fleet ${SESSIONS}x${AGENTS}, warm-up ${WARMUP}s`);
   await sleep(WARMUP * 1000);
 

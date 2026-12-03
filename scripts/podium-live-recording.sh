@@ -2,17 +2,19 @@
 # Live check of session recording (#353) with a real Claude Code session in tmux against a THROWAWAY Podium server.
 # It never touches your own Podium: the server binds 127.0.0.1 on its own port with a temp data dir and a random
 # secret, and the test session loads no user settings (--setting-sources project), so an installed podium-reporter
-# is not loaded. Run `--help` for the steps. Needs tmux, jq, curl, node 22+, and `claude` logged in.
+# is not loaded. The session reports as a person the `server` step makes (Live353), with the reporter config the server hands out for
+# them, named by PODIUM_REPORTER_CONFIG (a reporter takes a certificate only, #683; no config from your ~/.podium/ is read or sent). Run `--help` for the steps. Needs tmux, jq, curl, node 22+, and `claude` logged in.
 
 usage() {
   cat <<'EOF'
 Usage: scripts/podium-live-recording.sh <command> [args]
 
-  server [port]           start a throwaway server (default port 4793) in the background; prints the work dir
+  server [port]           start a throwaway server (default port 4793) in the background and make the person Live353 (their token and reporter
+                          config go in 0600 files in the work dir); prints the work dir
   session <dir> [name]    start one contained Claude Code session in tmux (default name p353-live-a) on haiku,
                           with the mod from this checkout, respond=everything, activityFeed and sessionRecording on
   api <dir> <METHOD> <path> [json]
-                          call the server as the signed-in Admin (respond and admin headers sent)
+                          call the server (respond and admin headers sent): Admin for /api/admin, and the person Live353 for respond routes
   stop <dir> [name]       kill that tmux session; with no name, kills every p353-live-* session
   clean <dir>             stop the server and delete the work dir (only if it was made by `server`); drops its throwaway database (PostgreSQL or MariaDB), if any
 
@@ -52,10 +54,17 @@ case "${1:-}" in
       printf '%s\n' "$db" > "$dir/database-url"
       echo "database: $(node "$HERE/scripts/throwaway-db.mjs" label "$db") (throwaway)"
     fi
-    PODIUM_TLS=off HOST=127.0.0.1 PORT="$port" PODIUM_DB="$db" PODIUM_DATA_DIR="$dir/data" PODIUM_TOKEN="$(cat "$dir/secret")" \
+    PODIUM_TLS_PORT=$((port + 1)) HOST=127.0.0.1 PORT="$port" PODIUM_DB="$db" PODIUM_DATA_DIR="$dir/data" PODIUM_TOKEN="$(cat "$dir/secret")" \
       nohup node "$HERE/server/dist/index.js" > "$dir/server.log" 2>&1 &
     echo $! > "$dir/server.pid"
     sleep 2
+    "$0" api "$dir" SIGNIN > /dev/null
+    # The person the session reports as: their reporter config is what the session reports with (a token is no way in, #683).
+    made="$("$0" api "$dir" POST /api/admin/people '{"name":"Live353"}')"
+    ( umask 077
+      printf '%s' "$made" | jq -r '.config.content // empty' > "$dir/reporter-config.pem"
+      printf '%s' "$made" | jq -r '.token // empty' > "$dir/person-token" )
+    [[ -s "$dir/reporter-config.pem" && -s "$dir/person-token" ]] || die "the server did not make the person Live353 with a reporter config (is its TLS up?): $made"
     "$0" api "$dir" SIGNIN > /dev/null
     "$0" api "$dir" PUT /api/admin/settings '{"features":{"respond":true}}' > /dev/null
     "$0" api "$dir" PUT /api/admin/settings '{"features":{"session-recording":true}}' > /dev/null
@@ -66,10 +75,13 @@ case "${1:-}" in
     [[ -f "$dir/secret" ]] || die "not a work dir: $dir"
     port="$(cat "$dir/port")"; base="http://127.0.0.1:$port"
     if [[ "$method" == "SIGNIN" ]]; then
-      creds="{\"name\":\"Admin\",\"token\":\"$(cat "$dir/secret")\"}"
-      for p in /api/fleet/respond/sign-in /api/admin/unlock; do
+      # The Admin unlocks with the admin secret. Respond signs in as the person the session reports as, once `server` has made them.
+      admin_creds="{\"name\":\"Admin\",\"token\":\"$(cat "$dir/secret")\"}"
+      respond_creds="$admin_creds"
+      [[ -s "$dir/person-token" ]] && respond_creds="{\"name\":\"Live353\",\"token\":\"$(cat "$dir/person-token")\"}"
+      for pair in "/api/fleet/respond/sign-in|$respond_creds" "/api/admin/unlock|$admin_creds"; do
         curl -s -m 20 -X POST -b "$dir/jar" -c "$dir/jar" -H 'X-Podium-Respond: 1' -H 'X-Podium-Admin: 1' \
-          -H 'Content-Type: application/json' -H "Origin: $base" --data "$creds" "$base$p"; echo
+          -H 'Content-Type: application/json' -H "Origin: $base" --data "${pair#*|}" "$base${pair%%|*}"; echo
       done
       exit 0
     fi
@@ -82,12 +94,13 @@ case "${1:-}" in
     [[ -f "$dir/secret" ]] || die "not a work dir: $dir"
     case "$name" in p353-live-*) ;; *) die "name must start with p353-live-" ;; esac
     port="$(cat "$dir/port")"
-    # Settings for this session only: the installed reporter off, this mod's options, the token as the env override.
+    # Settings for this session only: the installed reporter off, this mod's options, the person's reporter config named in the env.
+    [[ -s "$dir/reporter-config.pem" ]] || die "no reporter config in $dir: start the server with 'server' first"
     cat > "$dir/settings.json" <<EOF
 {
   "enabledPlugins": { "podium-reporter@eengelking-marketplace": false },
   "pluginConfigs": { "podium-reporter": { "options": { "serverUrl": "http://127.0.0.1:$port", "userName": "", "respond": "everything", "activityFeed": true, "sessionRecording": true, "flushIntervalMs": 500, "heartbeatMs": 2000 } } },
-  "env": { "PODIUM_TOKEN": "$(cat "$dir/secret")" }
+  "env": { "PODIUM_REPORTER_CONFIG": "$dir/reporter-config.pem" }
 }
 EOF
     echo '{"mcpServers":{}}' > "$dir/mcp.json"

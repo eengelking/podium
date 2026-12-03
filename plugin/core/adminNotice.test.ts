@@ -54,7 +54,7 @@ describe('the callouts of an agent\'s whole text and live Activity (#1082)', () 
 
 describe('the transport carries the callouts of a reply', () => {
   async function reply(extra: object): Promise<Transport> {
-    const t = new Transport(async () => ({ status: 200, ok: true, text: JSON.stringify({ ok: true, ackedEvents: 0, ...extra }) }), { serverUrl: 'http://h:1', token: '', heartbeatMs: 5000, version: '0.11.0' });
+    const t = new Transport(async () => ({ status: 200, ok: true, text: JSON.stringify({ ok: true, ackedEvents: 0, ...extra }) }), { serverUrl: 'http://h:1', heartbeatMs: 5000, version: '0.11.0' });
     await t.send(() => ({ v: 1, events: [] }) as unknown as Report, 0);
     return t;
   }

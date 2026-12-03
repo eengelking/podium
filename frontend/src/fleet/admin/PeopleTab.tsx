@@ -23,15 +23,15 @@ type Pending = { id: number; kind: Ask } | null;
 const COLS = 8;
 
 /** The words of each confirmation: its heading, what will happen, and the button. A revoke of the token ends the certificate too (SPEC 7.7). */
-function wording(kind: Ask, name: string, tls: boolean, admin: boolean, certRevoked: boolean): { title: string; body: string; button: string; danger: boolean } {
+function wording(kind: Ask, name: string, admin: boolean, certRevoked: boolean): { title: string; body: string; button: string; danger: boolean } {
   const locks = admin ? " Their open Admin session locks." : "";
   switch (kind) {
     case "rotate":
       return { title: `Rotate ${name}’s token?`, body: "Their console sign-in stops until they have the new token, which is shown once. Their reporter keeps working.", button: "Rotate token", danger: false };
     case "issue":
-      return { title: `Issue ${name}’s token?`, body: `A new token replaces the revoked one and is shown once. They can sign in to the console with it.${tls && certRevoked ? " Their reporter stays refused until you choose Reissue config." : ""}`, button: "Issue new token", danger: false };
+      return { title: `Issue ${name}’s token?`, body: `A new token replaces the revoked one and is shown once. They can sign in to the console with it.${certRevoked ?" Their reporter stays refused until you choose Reissue config." : ""}`, button: "Issue new token", danger: false };
     case "revoke-token":
-      return { title: `Revoke ${name}’s token?`, body: `They can no longer sign in to the console.${tls ? " Their reporter is refused too, because revoking the token revokes the certificate." : " Their reporter is refused at once."}${locks}`, button: "Revoke token", danger: true };
+      return { title: `Revoke ${name}’s token?`, body: `They can no longer sign in to the console. Their reporter is refused too, because revoking the token revokes the certificate.${locks}`, button: "Revoke token", danger: true };
     case "revoke-cert":
       return { title: `Revoke ${name}’s certificate?`, body: "This stops the reporter that uses the certificate. Their token still works until you revoke it, and they can still sign in to the console. Revoke token or Revoke all cuts them off.", button: "Revoke certificate", danger: true };
     case "revoke-all":
@@ -42,20 +42,20 @@ function wording(kind: Ask, name: string, tls: boolean, admin: boolean, certRevo
 }
 
 /** The Actions menu of one row: an action that does not apply is disabled, not hidden. */
-function menuOf(p: PersonRow, tls: boolean, cert: ReturnType<typeof certCell>): MenuGroup[] {
+function menuOf(p: PersonRow, cert: ReturnType<typeof certCell>): MenuGroup[] {
   const tokenRevoked = p.revokedAt !== null;
-  const certLive = Boolean(cert?.live);
+  const certLive = cert.live;
   return [
     { heading: "Console token", items: tokenRevoked ? [{ label: "Issue new token", act: "issue" }] : [{ label: "Rotate token", act: "rotate" }, { label: "Revoke token", act: "revoke-token", danger: true }] },
     {
       heading: "Reporter certificate",
       items: [
-        { label: "Download certificate", act: "download", disabled: !cert?.downloadable },
-        { label: "Reissue config…", act: "reissue", disabled: !tls },
+        { label: "Download certificate", act: "download", disabled: !cert.downloadable },
+        { label: "Reissue config…", act: "reissue" },
         { label: "Revoke certificate", act: "revoke-cert", danger: true, disabled: !certLive },
       ],
     },
-    { heading: "Person", items: [{ label: "Revoke all…", act: "revoke-all", danger: true, disabled: !tls || (tokenRevoked && !certLive) }, { label: "Delete…", act: "delete", danger: true }] },
+    { heading: "Person", items: [{ label: "Revoke all…", act: "revoke-all", danger: true, disabled: tokenRevoked && !certLive }, { label: "Delete…", act: "delete", danger: true }] },
   ];
 }
 
@@ -164,7 +164,6 @@ export function PeopleTab(
   };
 
   const rows = list.data?.rows ?? [];
-  const tls = list.data?.tls ?? false;
   const now = Date.now();
   const picked = rows.filter((r) => sel.includes(r.id));
   const pageAllSelected = rows.length > 0 && rows.every((r) => sel.includes(r.id));
@@ -281,10 +280,10 @@ export function PeopleTab(
                     {rows.map((p) => {
                       const revoked = p.revokedAt !== null;
                       const pend = pending && pending.id === p.id ? pending : null;
-                      const cert = certCell(p, tls, now);
+                      const cert = certCell(p, now);
                       // A person with neither credential in use reads as gone, as a revoked person did.
-                      const dead = revoked && (!tls || !cert?.live);
-                      const w = pend ? wording(pend.kind, p.name, tls, p.inAdministrators, p.certificate?.revoked === true) : null;
+                      const dead = revoked && !cert.live;
+                      const w = pend ? wording(pend.kind, p.name, p.inAdministrators, p.certificate?.revoked === true) : null;
                       return (
                         <Fragment key={p.id}>
                           <tr className={`${dead ? "revoked" : ""}${sel.includes(p.id) ? " sel" : ""}`.trim()}>
@@ -309,17 +308,13 @@ export function PeopleTab(
                               )}
                             </td>
                             <td>
-                              {cert ? (
-                                <Tip text={cert.note}>
-                                  {cert.stage === "off" ? (
-                                    <span className="badge off">{cert.text}</span>
-                                  ) : (
-                                    <CertBadge notAfter={p.certificate!.notAfter} now={now} stage={cert.stage} text={cert.text} />
-                                  )}
-                                </Tip>
-                              ) : (
-                                <span className="hint">TLS is off</span>
-                              )}
+                              <Tip text={cert.note}>
+                                {cert.stage === "off" ? (
+                                  <span className="badge off">{cert.text}</span>
+                                ) : (
+                                  <CertBadge notAfter={p.certificate!.notAfter} now={now} stage={cert.stage} text={cert.text} />
+                                )}
+                              </Tip>
                             </td>
                             <td>
                               <Tip text={revoked ? `Revoked. Token ${p.credential}.` : `Token ${p.credential}.`}>
@@ -341,7 +336,7 @@ export function PeopleTab(
                               <span className="hint">created {when(p.createdAt)}</span>
                             </td>
                             <td>
-                              <RowMenu label={`Actions for ${p.name}`} groups={menuOf(p, tls, cert)} onChoose={(act) => choose(p, act)} />
+                              <RowMenu label={`Actions for ${p.name}`} groups={menuOf(p, cert)} onChoose={(act) => choose(p, act)} />
                             </td>
                           </tr>
                           {pend && w && (

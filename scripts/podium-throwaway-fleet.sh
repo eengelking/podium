@@ -9,6 +9,7 @@ Usage: scripts/podium-throwaway-fleet.sh [--sessions N] [--agents N] [--speed X]
 
 Starts a throwaway Podium server (built server/dist, a free port, a temp database) and the simulator against it, prints the wall URL
 on one line, and keeps both running until Ctrl-C or SIGTERM, then stops them and removes the temp files. Needs `npm run build`.
+Its server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports over plain HTTP (--open) and no reporter config is needed (#683).
 
   --sessions N   Simulated sessions (default 10, max 200)
   --agents N     Extra agents per session (default 10)
@@ -46,16 +47,16 @@ trap 'exit 1' INT TERM
 [[ -f "$ROOT/server/dist/index.js" && -d "$ROOT/frontend/dist" ]] || { echo "build first: npm run build" >&2; exit 1; }
 PORT="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")"
 URL="http://127.0.0.1:$PORT"
-TOKEN="$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))")"
 
-PODIUM_TLS=off PODIUM_DB="$TMP/podium.sqlite" PODIUM_DATA_DIR="$TMP" PODIUM_TOKEN="$TOKEN" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
+# No PODIUM_TOKEN (#683): a server with sign-in takes a report only from a client certificate, which the simulator has none of, so this one has no sign-in. TLS is always on (its own port beside the HTTP one).
+PODIUM_TLS_PORT=$((PORT + 1)) PODIUM_DB="$TMP/podium.sqlite" PODIUM_DATA_DIR="$TMP" PORT="$PORT" HOST=127.0.0.1 node "$ROOT/server/dist/index.js" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 80); do curl -sf "$URL/api/health" >/dev/null && break; sleep 0.25; done
 curl -sf "$URL/api/health" >/dev/null || { echo "server did not start" >&2; cat "$TMP/server.log" >&2; exit 1; }
 
 DURATION=()
 (( FROZEN )) && DURATION=(--duration 15)
-"$ROOT/node_modules/.bin/tsx" "$ROOT/scripts/podium-sim.ts" --url "$URL" --token "$TOKEN" --sessions "$SESSIONS" --agents "$AGENTS" --speed "$SPEED" --seed 280 ${DURATION[@]+"${DURATION[@]}"} >/dev/null 2>&1 &
+"$ROOT/node_modules/.bin/tsx" "$ROOT/scripts/podium-sim.ts" --url "$URL" --open --sessions "$SESSIONS" --agents "$AGENTS" --speed "$SPEED" --seed 280 ${DURATION[@]+"${DURATION[@]}"} >/dev/null 2>&1 &
 PIDS+=($!)
 
 echo "$URL/"

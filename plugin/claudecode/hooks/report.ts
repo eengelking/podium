@@ -37,7 +37,7 @@ export interface ReportMeta {
   optionName: string | null;
   /** The days Claude Code lets a person resume a closed session (its `cleanupPeriodDays`, #1113); absent means the default. */
   resumeWindowDays?: number | null;
-  /** The `userName` option: the person this reporter is configured as. The server checks it against the token. */
+  /** The `userName` option: the person this reporter is configured as. The server checks it against the certificate's person. */
   userName?: string | null;
   /** This machine; sent only together with a userName. */
   machine?: MachineInfo | null;

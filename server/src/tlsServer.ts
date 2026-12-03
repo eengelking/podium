@@ -6,11 +6,11 @@ import https from 'node:https';
 import type { RequestListener } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import type { Logger } from './logging/logger.js';
-import { ensureTls, serverNames, type CertInfo, type TlsMaterial } from './tlsCa.js';
+import { ensureTls, OpensslMissingError, serverNames, type CertInfo, type TlsMaterial } from './tlsCa.js';
 import { isRenewRoute, isReporterRoute } from './tlsHttp.js';
 import { ServingRenewer, SERVING_DEFAULTS, type ServingSettings } from './tlsRenew.js';
 import { caCanOverlap, retireCa, rotateCa, TrustStore } from './tlsRotation.js';
-import { tlsDir, tlsEnabled } from './tlsStorage.js';
+import { tlsDir } from './tlsStorage.js';
 
 const DEFAULT_TLS_PORT = 4318;
 
@@ -29,6 +29,9 @@ export interface StartTlsOptions {
   /** How often the renewal check runs; a day unless a test says otherwise. */
   checkEveryMs?: number;
 }
+
+/** Why TLS could not start: `TLS_OPENSSL_MISSING`, `TLS_PORT` (a bad reporter port), `TLS_CERTIFICATE` (the CA or the serving certificate could not be made or read: a folder that cannot be written, an openssl error) or `TLS_LISTEN` (the port is in use). The `code` field of the log line. */
+type TlsFailureCode = 'TLS_OPENSSL_MISSING' | 'TLS_PORT' | 'TLS_CERTIFICATE' | 'TLS_LISTEN';
 
 /** Rotating and retiring the CA of a running listener (#588). */
 export interface CaRotation {
@@ -85,14 +88,18 @@ export function shortReason(message: string): string {
   return m?.[1] ?? message;
 }
 
-/** Starts HTTPS unless `PODIUM_TLS=off`. Resolves to null when it is off or could not start (OpenSSL missing, a bad port, a port in use: logged as `tls.failed`); HTTP is never touched. */
+/**
+ * Starts HTTPS. There is no way to turn it off (#683, DECISIONS 87): `PODIUM_TLS` is not read. Resolves to null when it could not start
+ * (OpenSSL missing, a folder that cannot be written, a bad port, a port in use): logged as an error with a stable `code` (event
+ * `tls.openssl_missing` for a missing OpenSSL, `tls.failed` for the rest), and the caller must stop the server: Podium never runs without TLS.
+ */
 export async function startTls(o: StartTlsOptions): Promise<TlsListener | null> {
-  if (!tlsEnabled(o.env)) return null;
-  const p = tlsPortFrom(o.env.PODIUM_TLS_PORT, o.httpPort);
-  if ('error' in p) {
-    o.logger.error('tls.failed', `podium: TLS is not started: ${p.error}; HTTP keeps working`, { reason: p.error });
+  const fail = (code: TlsFailureCode, message: string, reason: string, extra: Record<string, unknown> = {}): null => {
+    o.logger.error(code === 'TLS_OPENSSL_MISSING' ? 'tls.openssl_missing' : 'tls.failed', message, { ...extra, code, reason });
     return null;
-  }
+  };
+  const p = tlsPortFrom(o.env.PODIUM_TLS_PORT, o.httpPort);
+  if ('error' in p) return fail('TLS_PORT', `podium: TLS is not started: ${p.error}; Podium will not start without TLS (set PODIUM_TLS_PORT to a free port)`, p.error);
   const dir = tlsDir(o.dataDir);
   const settings = o.settings ?? (() => SERVING_DEFAULTS);
   const names = serverNames(o.bind, o.allowedHosts);
@@ -101,8 +108,10 @@ export async function startTls(o: StartTlsOptions): Promise<TlsListener | null> 
     material = await ensureTls({ dir, names, servingDays: settings().lifetimeDays, openssl: o.openssl });
   } catch (err) {
     const reason = (err as Error).message;
-    o.logger.error('tls.failed', `podium: TLS is not started: ${reason}; HTTP keeps working`, { dir, reason });
-    return null;
+    if (err instanceof OpensslMissingError) {
+      return fail('TLS_OPENSSL_MISSING', `podium: openssl is not installed or not on PATH. Podium needs it to make its CA and certificates and will not start without TLS. Install it (Debian and Ubuntu: apt-get install openssl; macOS: brew install openssl; the Podium container image already has it) and start again.`, reason, { dir });
+    }
+    return fail('TLS_CERTIFICATE', `podium: TLS is not started: ${reason}; Podium will not start without TLS (fix the cause and start again)`, reason, { dir });
   }
   if (material.createdCa) {
     o.logger.info('tls.ca_created', `podium: made a CA in ${dir}; back the folder up and keep it private (it holds the CA key)`, { dir, fingerprint_sha256: material.ca.fingerprintSha256, not_after: material.ca.notAfter });
@@ -179,9 +188,8 @@ export async function startTls(o: StartTlsOptions): Promise<TlsListener | null> 
     });
   } catch (err) {
     const reason = (err as Error).message;
-    o.logger.error('tls.failed', `podium: HTTPS could not listen on port ${p.port}: ${reason}; HTTP keeps working`, { port: p.port, reason });
     renewer.stop();
-    return null;
+    return fail('TLS_LISTEN', `podium: HTTPS could not listen on port ${p.port}: ${reason}; Podium will not start without TLS (free the port or set PODIUM_TLS_PORT)`, reason, { port: p.port });
   }
   // Without a handler a later socket-level error would be an uncaught exception that takes HTTP down with it.
   server.on('error', (err) => o.logger.error('tls.server_error', `podium: the HTTPS server reported an error: ${err.message}`, { reason: err.message }));

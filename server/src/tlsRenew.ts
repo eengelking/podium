@@ -19,8 +19,6 @@ export interface ServingSettings {
 }
 
 export const COUNTDOWN_KEY = 'tls.header.countdown';
-/** `tls.allowReportersOverHttp` (#589): whether the HTTP listener serves the routes a reporter calls. */
-export const ALLOW_HTTP_KEY = 'tls.allowReportersOverHttp';
 
 /** The settings this issue owns, by the key SPEC 6 gives them. */
 export const FIELDS = {

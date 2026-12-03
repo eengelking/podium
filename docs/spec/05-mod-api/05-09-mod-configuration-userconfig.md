@@ -12,8 +12,7 @@ Declare the options in `plugin.json`. The syntax is checked with `claude plugin 
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `serverUrl` | string | `http://127.0.0.1:4317` | Where to POST. |
-| `token` | string (secret, `"sensitive": true`) | empty | Sent as `X-Podium-Token` over plain HTTP when non-empty: a person's token from Admin ([7.7](../07-server/07-07-hardening.md)). Deprecated since 1.5 and removed in 1.8: the standard connection is the reporter config file below ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The admin secret is for the default Admin and is not a reporter credential. |
+| `serverUrl` | string | `http://127.0.0.1:4317` | Not used to connect (#683): the address in the reporter config file is. There is no `token` option: it was removed in 1.8, and a reporter sends no `X-Podium-Token` ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The admin secret is for the default Admin and is not a reporter credential. |
 | `userName` | string | empty | The person's name as the server owner entered it (see below). |
 | `flushIntervalMs` | number | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted waits longer, up to `heartbeatMs` ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)). |
 | `heartbeatMs` | number | `5000` | Report at least this often even when nothing changed. |
@@ -37,7 +36,7 @@ A boolean option holds `true` or `false`. A value of another type, such as the t
 ## Notes on seven options
 
 **`userName`**
-- Sent as `Report.userName`, with `Report.machine`. The server accepts a report made with a person's token
+- Sent as `Report.userName`, with `Report.machine`. The server accepts a report made with a person's certificate
   only when the name matches. Empty sends neither.
 - Claude Code keeps it in `~/.claude/settings.json` under
   `pluginConfigs["podium-reporter@eengelking-marketplace"].options` (the key is `podium-reporter` for a
@@ -111,14 +110,15 @@ A boolean option holds `true` or `false`. A value of another type, such as the t
 
 - The options are one set per Claude config directory, so two terminals on one machine share them, and a
   config change reloads every running session's module.
-- A session's name and token are therefore taken once, at `session.start`, and held in `$.state`
+- A session's name is therefore taken once, at `session.start`, and held in `$.state`
   (`podium-reporter.identity`, declared in the mod's `types/index.d.ts`) for the rest of the session. A reload
-  with different options does not change them.
+  with different options does not change it. The name is the whole identity: a reporter signs in with its
+  certificate (#683), so there is no token to hold beside it.
 - At that first start the mod uses, in order:
-  1. the terminal's `PODIUM_USER` and `PODIUM_TOKEN` environment variables, taken together (when either is
-     set, the shared `userName` and `token` are not used);
-  2. the `userName` and `token` options.
-- A session with no token holds nothing, so adding one later still applies.
+  1. the terminal's `PODIUM_USER` environment variable;
+  2. the `userName` option.
+- A session with no name holds nothing, so a name set later still applies, and a session that stays unnamed reports
+  as the person its reporter config file was issued to. A `token` option or a `PODIUM_TOKEN` variable is not read.
 - To change who a running session reports as, start a new session.
 - A session that belongs to someone else is still refused ([7.7](../07-server/07-07-hardening.md)).
 
@@ -128,7 +128,7 @@ mod one shared set of `userConfig` values and no storage for a single session's 
 - `$.state` is per session but only the mod can write it, and the mod cannot tell which session's person just
   signed in;
 - `$.store` is shared;
-- a `sensitive` field such as `token` is not a `/config` row, so no `config.set` hook sees it change.
+- a `sensitive` field is not a `/config` row, so no `config.set` hook sees it change (the mod has none today).
 
 Two logins on one machine are possible only through the environment variables above. If the engine gains a
 per-session login or a way to tell which session a sign-in came from, the mod should use it.
@@ -162,8 +162,8 @@ A person has one live certificate, so a person with several machines copies the 
      name.
 
   `~/.podium/` is also `podiumctl`'s home, and the names do not collide.
-- **No file.** The reporter keeps working as it did before the certificate, until 1.8: the `serverUrl` and `token` options over HTTP, if the server
-  allows reporters over HTTP. That is the deprecated token path.
+- **No file.** The reporter sends nothing and says it needs a config (status `no reporter config`, #683): there is no token and no plain
+  HTTP to fall back to.
 - **With a file.** `serverUrl` is the address in the file. The reporter never sends a credential over `http://`
   when the URL was `https://`, and never falls back to HTTP unasked.
 - **Permissions.** The file holds a private key. The reporter refuses, or tightens, a file that is group- or

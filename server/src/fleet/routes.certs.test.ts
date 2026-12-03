@@ -26,8 +26,8 @@ afterEach(async () => {
   for (const f of cleanup.splice(0)) await f();
 });
 
-async function setup(opts: { tlsOn?: boolean; openssl?: string; publicPort?: string } = {}) {
-  const tlsOn = opts.tlsOn ?? true;
+async function setup(opts: { withCerts?: boolean; openssl?: string; publicPort?: string } = {}) {
+  const withCerts = opts.withCerts ?? true;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-certe2e-'));
   cleanup.push(() => fs.rmSync(root, { recursive: true, force: true }));
   const storage = openSqliteStorage(':memory:');
@@ -51,11 +51,13 @@ async function setup(opts: { tlsOn?: boolean; openssl?: string; publicPort?: str
       storage,
       people,
       logger,
-      certificates: {
-        settings: tlsSettings,
-        renewer: () => listener?.renewer ?? null,
-        people: { store, issuer: () => (tlsOn && listener ? { dir: path.join(root, 'tls'), port: publicTlsPort(opts.publicPort, listener.port), caCerts: () => [listener!.material.caCert], openssl } : null) },
-      },
+      certificates: withCerts
+        ? {
+            settings: tlsSettings,
+            renewer: () => listener!.renewer,
+            people: { store, issuer: () => ({ dir: path.join(root, 'tls'), port: publicTlsPort(opts.publicPort, listener!.port), caCerts: () => [listener!.material.caCert], openssl }) },
+          }
+        : undefined,
     }),
   );
   listener = await startTlsForTest({ app, dataDir: root, logger });
@@ -138,8 +140,8 @@ describe('creating a person with TLS on', () => {
     expect(pem.text.startsWith(parts.cert)).toBe(true);
   });
 
-  it('puts no config in the response when TLS is off, and answers 404 on the certificate routes', async () => {
-    const s = await setup({ tlsOn: false });
+  it('puts no config in the response when the router was given no certificates, and answers 404 on the certificate routes', async () => {
+    const s = await setup({ withCerts: false });
     const body = await create(s, 'Dana');
     expect(body.config).toBeUndefined();
     expect(body.configError).toBeUndefined();
@@ -159,7 +161,7 @@ describe('creating a person with TLS on', () => {
 });
 
 describe('the People list (#587)', () => {
-  const list = async (s: Awaited<ReturnType<typeof setup>>) => (await s.admin.get('/api/admin/people').set(H)).body as { tls: boolean; rows: { name: string; certificate: { notBefore: string; notAfter: string; revoked: boolean } | null }[] };
+  const list = async (s: Awaited<ReturnType<typeof setup>>) => (await s.admin.get('/api/admin/people').set(H)).body as { rows: { name: string; certificate: { notBefore: string; notAfter: string; revoked: boolean } | null }[] };
 
   it('says each person\'s certificate: its expiry while live, revoked after, and none for a person without one', async () => {
     const s = await setup();
@@ -168,7 +170,6 @@ describe('the People list (#587)', () => {
     await s.admin.post(`/api/admin/people/${b.person.id}/certificate/revoke`).set(H);
     await s.people.createPerson('Cy', null, Date.now());
     const out = await list(s);
-    expect(out.tls).toBe(true);
     expect(out).not.toHaveProperty('graceDays');
     const by = Object.fromEntries(out.rows.map((r) => [r.name, r.certificate]));
     expect(by.Alma).toEqual({ notBefore: new Date((await s.store.current(a.person.id))!.notBefore).toISOString(), notAfter: new Date((await s.store.current(a.person.id))!.notAfter).toISOString(), revoked: false });
@@ -177,12 +178,10 @@ describe('the People list (#587)', () => {
     expect(JSON.stringify(out)).not.toContain('PRIVATE KEY');
   });
 
-  it('says TLS is off and gives every person no certificate', async () => {
-    const s = await setup({ tlsOn: false });
+  it('says nothing of TLS being on or off: TLS is always on, so the answer has no such field (#683)', async () => {
+    const s = await setup();
     await create(s, 'Dana');
-    const out = await list(s);
-    expect(out.tls).toBe(false);
-    expect(out.rows.every((r) => r.certificate === null)).toBe(true);
+    expect(await list(s)).not.toHaveProperty('tls');
   });
 });
 
@@ -230,7 +229,6 @@ describe('revoking', () => {
     // The token and the console are untouched: she can still sign in to Admin as an Administrator, even as the only one.
     const other = request.agent(s.app);
     expect((await other.post('/api/admin/unlock').set(H).send({ name: 'Dana', token: body.token })).status).toBe(200);
-    expect((await request(s.app).post('/api/fleet/report').set('X-Podium-Token', body.token).send({ ...(fixtureReport() as object), userName: 'Dana' })).status).toBe(200);
     expect((await logRows(s)).map((r) => r.kind)).toContain('certificate_revoked');
     // Revoking again changes nothing and logs nothing more.
     expect((await s.admin.post(`/api/admin/people/${body.person.id}/certificate/revoke`).set(H)).body).toEqual({ ok: true, revoked: 0 });
@@ -331,17 +329,10 @@ describe('reissue', () => {
 });
 
 describe('how a reporter proved who it is (#684)', () => {
-  it('records a certificate for a report over mutual TLS and a token for the same person over HTTP, the latest deciding, and never the token', async () => {
+  it('records a certificate for a report over mutual TLS, and never the token (#683: a token no longer reports)', async () => {
     const s = await setup();
     const body = await create(s, 'Dana');
     const kinds = async () => (await s.storage.reporters.list({}, Date.now())).rows.map((r) => ({ who: r.who, kind: r.credentialKind, credential: r.credential }));
-    const httpReport = () => {
-      const r = fixtureReport() as unknown as Record<string, unknown> & { session: { id: string } };
-      r.userName = 'Dana';
-      return request(s.app).post('/api/fleet/report').set('X-Podium-Token', body.token).send(r);
-    };
-    expect((await httpReport()).status).toBe(200);
-    expect(await kinds()).toEqual([{ who: 'Dana', kind: 'token', credential: expect.stringMatching(/^pdm_/) }]);
     expect((await s.reportWith(partsOf(body.config!.content), 'Dana')).status).toBe(200);
     expect((await kinds()).map((k) => k.kind)).toEqual(['certificate']);
     expect(JSON.stringify(await kinds())).not.toContain(body.token);

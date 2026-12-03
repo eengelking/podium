@@ -13,7 +13,7 @@ Most subsections name the files that own them and the issue that introduced them
 ## Pages
 
 <!-- entries:start -->
-- [Reporters, identity and Admin](01-reporters-identity-and-admin.md): How reporter tokens, people and the Admin area work, and which server files own them.
+- [Reporters, identity and Admin](01-reporters-identity-and-admin.md): How reporter certificates, people, console tokens and the Admin area work, and which server files own them.
 - [Admin page patterns](02-admin-page-patterns.md): The shared layout and controls the Admin pages are built from, and where they live.
 - [Tooltips](03-tooltips.md): How a note on a word or badge is built with the Tip component.
 - [Fleet card](04-fleet-card.md): How the session card on the fleet wall is built: its chips, session id and files.

@@ -24,8 +24,8 @@ describe('messagingOffReason: the one cause, in the order the mod can know it', 
     expect(messagingOffReason({ ...ON, interactive: false, surface: null })).toContain('not interactive')
   })
 
-  test('no per-person token or userName', () => {
-    expect(messagingOffReason({ ...ON, signedIn: false })).toContain('userName')
+  test('no reporter config file', () => {
+    expect(messagingOffReason({ ...ON, signedIn: false })).toContain('reporter config file')
   })
 
   test('the session has not reported yet', () => {
@@ -88,17 +88,13 @@ describe('nonBooleanOptions', () => {
   })
 })
 
-describe('connectionLine: token or reporter config file', () => {
-  test('a plain token names the user and says so without the token', () => {
-    expect(connectionLine({ configPath: null, tokenSet: true })).toBe('Sign-in: a plain token (not a reporter config file)')
-  })
-
+describe('connectionLine: the reporter config file (#683)', () => {
   test('a reporter config file names the file', () => {
-    expect(connectionLine({ configPath: '/home/tester/.podium/test.json', tokenSet: true })).toBe('Sign-in: reporter config file /home/tester/.podium/test.json (mTLS)')
+    expect(connectionLine({ configPath: '/home/tester/.podium/test.json' })).toBe('Sign-in: reporter config file /home/tester/.podium/test.json (mTLS)')
   })
 
-  test('neither', () => {
-    expect(connectionLine({ configPath: null, tokenSet: false })).toBe('Sign-in: none (no token and no reporter config file)')
+  test('without one, a token is no way to connect', () => {
+    expect(connectionLine({ configPath: null })).toBe('Sign-in: none (no reporter config file; a token is no longer accepted)')
   })
 })
 

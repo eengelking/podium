@@ -1,6 +1,6 @@
 ---
 title: "Reporters, identity and Admin"
-description: "How reporter tokens, people and the Admin area work, and which server files own them."
+description: "How reporter certificates, people, console tokens and the Admin area work, and which server files own them."
 group: "Project internals"
 order: 1
 ---
@@ -12,12 +12,14 @@ DECISIONS 20 and 30.
 
 **Who is reporting**
 
-- `routes.ts` turns the `X-Podium-Token` header into an identity before it reads a body. The identity is one of:
-  a person's token (`pdm_<key id>_<secret>`, found by key id and checked against a stored SHA-256 in constant
-  time), the admin secret (`PODIUM_TOKEN`), or open when auth is off.
-- The identity gives the session its `owner` (the name, for display) and its `owner_id` (the person's `people.id`, null for the admin secret), which `ingest.ts` writes into `sessions.owner` and `sessions.owner_id`; who owns a session is the id, never the name (#1284, [DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)). For a person's
-  token the report's `userName` must also match, so the token decides who and the name is only a consistency
-  check.
+- `requireCertificate` in `routes.ts` turns the client certificate of the reporter port's connection into an identity before it reads
+  a body (`certAuth` checks its fingerprint against `person_certificates` on every request, so a revoke reaches an open
+  connection): `{ kind: 'person', via: 'certificate' }`, or open when auth is off (no `PODIUM_TOKEN`). A token is never a
+  reporter credential, over HTTP or HTTPS (#683, [DECISIONS 87](../../decisions/87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md)).
+- The token path, `requireToken`, remains for `DELETE /sessions/:id` and the console's sign-in: a person's token (`pdm_<key id>_<secret>`,
+  found by key id and checked against a stored SHA-256 in constant time) or the admin secret (`PODIUM_TOKEN`).
+- The identity gives the session its `owner` (the name, for display) and its `owner_id` (the person's `people.id`, null for the admin secret), which `ingest.ts` writes into `sessions.owner` and `sessions.owner_id`; who owns a session is the id, never the name (#1284, [DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)). The
+  certificate decides who, and the report's `userName` is only a consistency check.
 - `storage/sqlite/people.ts` owns the migration-6 tables (people, groups, person_machines, admin_log, settings) and every paged
   query.
 
@@ -32,8 +34,8 @@ DECISIONS 20 and 30.
 - The Admin page (`frontend/src/fleet/admin/`, route `#/admin`) holds a new token, and a person's reporter config
   file, in component state only until the owner says it is saved (`OnceBox.tsx`). Neither is written to browser storage,
   and the file cannot be fetched again: the server keeps the certificate and never the key.
-- Admin > People (`PeopleTab.tsx`, #587) reads `GET /api/admin/people`, which adds `tls` and each row's
-  `certificate` (`notAfter`, `revoked`) while TLS is on. `peopleCert.ts` turns that into the Reporter certificate badge
+- Admin > People (`PeopleTab.tsx`, #587) reads `GET /api/admin/people`, which adds each row's
+  `certificate` (`notAfter`, `revoked`). `peopleCert.ts` turns that into the Reporter certificate badge
   and its note; `RowMenu.tsx` is the per-row Actions menu (a details disclosure placed from its button).
 
 **Opening Admin from the console sign-in** (#215, #272)

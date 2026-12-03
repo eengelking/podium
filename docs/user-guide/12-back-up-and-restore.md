@@ -44,7 +44,7 @@ Contents:
 `~/.podium/config.env` is not in a backup. It holds the admin secret, `PODIUM_DB` with its password and your other
 settings; keep a copy of it yourself if you want one. Reporter config files stay on their own machines.
 
-> **Warning:** A backup holds everything people's sessions sent to Podium and, with TLS on, the CA key. `podiumctl` makes the
+> **Warning:** A backup holds everything people's sessions sent to Podium and the CA key. `podiumctl` makes the
 > folder readable by you only. Keep it that way wherever you copy it.
 
 ## Back up SQLite

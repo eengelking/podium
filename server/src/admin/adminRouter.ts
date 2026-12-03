@@ -24,9 +24,8 @@ import { stoppedFeatureCount, type ReportDeps } from '../fleet/reports.js';
 import { PEER_LEVELS, shortId, type PeerLevel } from '../fleet/protocol.js';
 import type { Actor, Refusal } from '../fleet/peerTypes.js';
 import type { RequestSubject } from '../fleet/requestReads.js';
-import { ALLOW_HTTP_KEY, type ServingRenewer } from '../tlsRenew.js';
+import type { ServingRenewer } from '../tlsRenew.js';
 import type { LiveTlsSettings } from '../tlsLive.js';
-import type { ReporterTransport } from '../tlsHttp.js';
 import type { CaRotation } from '../tlsServer.js';
 import { TlsError } from '../tlsCa.js';
 import { CROSS_DAYS } from '../tlsRotation.js';
@@ -70,16 +69,14 @@ export interface AdminRouterOptions {
   };
   /** The Activity history (#432): its store and the Admin's choice. Without it the Activity history routes answer 404. */
   activityHistory?: { history: ActivityHistoryApi; settings: LiveActivityHistorySettings };
-  /** Built-in TLS (#577, T4): the serving certificate's settings and its renewer. `renewer()` is null while TLS is off, and the routes then answer 404. */
+  /** Built-in TLS (#577, T4): the serving certificate's settings and its renewer. TLS is always on (#683), so the getters answer once the listener is up. Without this the certificate routes answer 404. */
   certificates?: {
     settings: LiveTlsSettings;
-    renewer: () => ServingRenewer | null;
-    /** People's certificates (#583, T5): the store, and what it takes to issue one. `issuer()` is null while TLS is off, and the person routes then answer 404. */
-    people?: { store: PersonCertsApi; issuer: () => PersonIssuer | null };
-    /** Rotating and retiring the CA (#588). Null while TLS is off. */
-    rotation?: () => CaRotation | null;
-    /** Which reporters are on HTTP now (#589), for the count the switch names. */
-    transport?: ReporterTransport;
+    renewer: () => ServingRenewer;
+    /** People's certificates (#583, T5): the store, and what it takes to issue one. Without it the person certificate routes answer 404. */
+    people?: { store: PersonCertsApi; issuer: () => PersonIssuer };
+    /** Rotating and retiring the CA (#588). Without it those two routes answer 404. */
+    rotation?: () => CaRotation;
   };
   /** Session recording (#353): the store, the Admin's limits and a way to tell open consoles a recording changed. Without it the recording routes answer 404. */
   recordings?: { service: SessionRecordingsApi; settings: LiveRecordingSettings; changed: (sessionId: string) => void };
@@ -363,10 +360,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     const query = listQuery(req, res, PEOPLE_SORTS);
     if (!query) return;
     const page = await people.list(query);
-    // With TLS on each row also says its person's certificate (#587): the expiry the badge needs, never the key. Podium has none.
-    const on = Boolean(certs?.people?.issuer());
-    const rows = await Promise.all(page.rows.map(async (r) => ({ ...r, certificate: on ? await certificateOf(r.id) : null })));
-    res.json({ ...page, rows, tls: on, groups: await people.allGroups() });
+    // Each row also says its person's certificate (#587): the expiry the badge needs, never the key.
+    const rows = await Promise.all(page.rows.map(async (r) => ({ ...r, certificate: await certificateOf(r.id) })));
+    res.json({ ...page, rows, groups: await people.allGroups() });
   }));
 
   /** The person's live certificate, or the latest revoked one, or null when they never had one. */
@@ -387,11 +383,10 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       await audit(req, 'person_created', `Added ${person.name}`, { person_id: person.id });
       for (const g of groups) await audit(req, 'group_member_added', `${person.name} added to ${g.name} (when created)`, { person_id: person.id, group_id: g.id });
       const body: Record<string, unknown> = { ok: true, person: { ...publicPerson(person), groups }, token };
-      // With TLS on the config file comes back here too, once. A failure to make it must not lose the token, which is also shown once.
-      const issuer = certs?.people?.issuer();
-      if (certs?.people && issuer) {
+      // The config file comes back here too, once. A failure to make it must not lose the token, which is also shown once.
+      if (certs?.people) {
         try {
-          body.config = await issueAndLog(req, person, certs.people.store, issuer);
+          body.config = await issueAndLog(req, person, certs.people.store, certs.people.issuer());
         } catch (err) {
           const reason = (err as Error).message;
           logger.error('tls.issue_failed', `podium: could not issue a certificate to a new person: ${reason}`, { person_id: person.id, reason });
@@ -446,7 +441,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   // ---- people's certificates (#583) ---------------------------------------------------------------
 
   const certs = opts.certificates;
-  const tlsOff = (res: Response) => void res.status(404).json({ ok: false, error: 'TLS is off' });
+  const noCertificates = (res: Response) => void res.status(404).json({ ok: false, error: 'certificates are not available here' });
 
   /** Issues the person a certificate and logs it (the file's content never goes in the log). Returns the file for the response. */
   async function issueAndLog(req: Request, person: PersonRow, store: PersonCertsApi, issuer: PersonIssuer): Promise<ConfigFile & { expires: string; fingerprint: string }> {
@@ -455,12 +450,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     return { ...file, expires: new Date(cert.notAfter).toISOString(), fingerprint: cert.fingerprint };
   }
 
-  /** The person and the certificate parts when TLS is on; otherwise it has already answered. */
+  /** The person and the certificate parts; when there is no such person it has already answered. */
   async function certTarget(req: Request, res: Response): Promise<{ person: PersonRow; store: PersonCertsApi; issuer: PersonIssuer } | null> {
     const c = certs?.people;
-    const issuer = c?.issuer();
-    if (!c || !issuer) {
-      tlsOff(res);
+    if (!c) {
+      noCertificates(res);
       return null;
     }
     const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
@@ -473,7 +467,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       res.status(404).json({ ok: false, error: 'unknown person' });
       return null;
     }
-    return { person, store: c.store, issuer };
+    return { person, store: c.store, issuer: c.issuer() };
   }
 
   router.post('/people/:id/certificate/reissue', asyncHandler(async (req, res) => {
@@ -989,7 +983,6 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   router.get('/settings', asyncHandler(async (_req, res) => {
     res.json({
-      allowAdminSecretReporting: await people.adminReportingAllowed(),
       features: featureList(),
       notices: noticeList(),
       showBackgroundSessions: wall?.showBackgroundSessions() ?? false,
@@ -1003,17 +996,10 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     });
   }));
 
-  // One setting per call: allowAdminSecretReporting, showBackgroundSessions, cardTitleMachine, features ({ id: boolean }), notices ({ id: boolean }),
+  // One setting per call: showBackgroundSessions, cardTitleMachine, features ({ id: boolean }), notices ({ id: boolean }),
   // modelPrice ({ key, std, long? }: one model's prices) or resetModelPrice (a key).
   router.put('/settings', asyncHandler(async (req, res) => {
     const body = req.body ?? {};
-    if ('allowAdminSecretReporting' in body) {
-      const v = body.allowAdminSecretReporting;
-      if (typeof v !== 'boolean') return void res.status(400).json({ ok: false, error: 'allowAdminSecretReporting must be true or false' });
-      await people.setAdminReporting(v);
-      await audit(req, 'admin_reporting_changed', `Reporting with the admin secret turned ${v ? 'on' : 'off'}`, { on: v });
-      return void res.json({ ok: true, allowAdminSecretReporting: v });
-    }
     if ('forgetReporters' in body) {
       const f = body.forgetReporters;
       const okShape = f && typeof f === 'object' && !Array.isArray(f) && ('enabled' in f || 'days' in f) && (f.enabled === undefined || typeof f.enabled === 'boolean');
@@ -1231,12 +1217,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   // ---- certificates (#577) -----------------------------------------------------------------------
 
-  /** Reporters over HTTP (#589): the switch, and how many reporters are on HTTP now out of all that reported lately. */
-  const httpView = () => ({ allow: certs?.settings.allowReportersOverHttp() ?? true, ...(certs?.transport?.count(now()) ?? { overHttp: 0, total: 0 }) });
-
   /** The renewer's view with the overlap's count of reporters still on the old CA (#588). */
   const certificatesView = async (r: ServingRenewer) => {
-    const v = { ...r.view(), overlapDays: CROSS_DAYS, canOverlap: certs?.rotation?.()?.canOverlap() ?? true, http: httpView() };
+    const v = { ...r.view(), overlapDays: CROSS_DAYS, canOverlap: certs?.rotation?.().canOverlap() ?? true };
     if (!v.rotation) return v;
     const oldFp = v.rotation.previousCa.fingerprintSha256;
     const counts = await certs?.people?.store.reportersByIssuer(now());
@@ -1244,41 +1227,35 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   };
 
   router.get('/certificates', asyncHandler(async (_req, res) => {
-    const r = certs?.renewer();
-    if (!r) return tlsOff(res);
-    res.json({ ok: true, ...(await certificatesView(r)), reporter: certs?.settings.getReporter() });
+    if (!certs) return noCertificates(res);
+    res.json({ ok: true, ...(await certificatesView(certs.renewer())), reporter: certs.settings.getReporter() });
   }));
 
   // The CA certificate to download, for a browser or a person who wants to check it (T8). It sits behind the unlocked Admin session like the rest of this page; there is no key to send.
   router.get('/certificates/ca.pem', (_req, res) => {
-    const r = certs?.renewer();
-    if (!r) return tlsOff(res);
-    const pem = r.caPem();
+    if (!certs) return noCertificates(res);
+    const pem = certs.renewer().caPem();
     if (!pem) return void res.status(404).json({ ok: false, error: 'no CA certificate' });
     res.type('application/x-pem-file').set('Content-Disposition', 'attachment; filename="podium-ca.pem"').send(pem);
   });
 
   // Flat body keyed as in SPEC 6: { "tls.serving.lifetimeDays": 90, "tls.serving.renewBeforeDays": 30 }.
   router.put('/certificates', asyncHandler(async (req, res) => {
-    const r = certs?.renewer();
-    if (!certs || !r) return tlsOff(res);
+    if (!certs) return noCertificates(res);
+    const r = certs.renewer();
     const body: unknown = req.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return void res.status(400).json({ ok: false, error: 'give the settings to change, such as tls.serving.renewBeforeDays' });
     const out = await certs.settings.set(body as Record<string, unknown>);
     if (!out.ok) return void res.status(400).json({ ok: false, error: out.error });
     const s = out.settings;
     const rep = certs.settings.getReporter();
-    const http = httpView();
-    if (out.changed.includes(ALLOW_HTTP_KEY) && http.allow !== out.wasAllowed) {
-      await audit(req, 'tls_http_changed', http.allow ? 'Allowed reporters to connect over HTTP' : `Stopped allowing reporters over HTTP; ${http.overHttp} reporter${http.overHttp === 1 ? '' : 's'} connected over HTTP ${http.overHttp === 1 ? 'is' : 'are'} refused`, { allow: http.allow, reporters_on_http: http.overHttp });
-    }
-    if (out.changed.some((k) => k !== ALLOW_HTTP_KEY)) await audit(req, 'tls_settings_changed', `Certificate settings: serving certificate lifetime ${s.lifetimeDays} days, renewed ${s.renewBeforeDays} days before it expires; a person's certificate lifetime ${rep.lifetimeDays} days; header countdown ${s.headerCountdown ? 'on' : 'off'}`, { changed: out.changed.join(','), lifetime_days: s.lifetimeDays, renew_before_days: s.renewBeforeDays, reporter_lifetime_days: rep.lifetimeDays, header_countdown: s.headerCountdown });
-    res.json({ ok: true, ...r.view(), reporter: rep, http });
+    await audit(req, 'tls_settings_changed', `Certificate settings: serving certificate lifetime ${s.lifetimeDays} days, renewed ${s.renewBeforeDays} days before it expires; a person's certificate lifetime ${rep.lifetimeDays} days; header countdown ${s.headerCountdown ? 'on' : 'off'}`, { changed: out.changed.join(','), lifetime_days: s.lifetimeDays, renew_before_days: s.renewBeforeDays, reporter_lifetime_days: rep.lifetimeDays, header_countdown: s.headerCountdown });
+    res.json({ ok: true, ...r.view(), reporter: rep });
   }));
 
   router.post('/certificates/renew', asyncHandler(async (req, res) => {
-    const r = certs?.renewer();
-    if (!r) return tlsOff(res);
+    if (!certs) return noCertificates(res);
+    const r = certs.renewer();
     void r.renewNow().then(async (out) => {
       if (!out.ok) {
         await audit(req, 'tls_serving_renew_failed', 'Renewing the serving certificate failed', {});
@@ -1291,9 +1268,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   // Rotate the CA. `{ endOverlap: false }` is the planned rotation with an overlap, `{ endOverlap: true }` the hard cutover after a leaked key (#588).
   router.post('/certificates/rotate-ca', asyncHandler(async (req, res) => {
-    const r = certs?.renewer();
-    const rot = certs?.rotation?.();
-    if (!r || !rot) return tlsOff(res);
+    if (!certs?.rotation) return noCertificates(res);
+    const r = certs.renewer();
+    const rot = certs.rotation();
     const body: unknown = req.body;
     const endOverlap = body && typeof body === 'object' ? (body as { endOverlap?: unknown }).endOverlap : undefined;
     if (typeof endOverlap !== 'boolean') return void res.status(400).json({ ok: false, error: 'say whether to end the overlap now: { "endOverlap": true | false }' });
@@ -1309,9 +1286,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   // Retire the old CA once no reporter needs it. The reply names how many were still on it (#588).
   router.post('/certificates/retire-ca', asyncHandler(async (req, res) => {
-    const r = certs?.renewer();
-    const rot = certs?.rotation?.();
-    if (!r || !rot) return tlsOff(res);
+    if (!certs?.rotation) return noCertificates(res);
+    const r = certs.renewer();
+    const rot = certs.rotation();
     const before = (await certificatesView(r)).rotation;
     void rot.retire().then(async (out) => {
       if (!out || !before) return void res.status(409).json({ ok: false, error: 'there is no old CA to retire' });

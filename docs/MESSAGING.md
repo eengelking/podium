@@ -39,7 +39,7 @@ box, which gets it as a new turn once it is idle, does the work and sends the an
 
 What it is:
 
-- Messages between **one person's own** orchestrators. Every machine involved reports as that person: with their token, or, on a server with TLS, with the certificate in their reporter config file.
+- Messages between **one person's own** orchestrators. Every machine involved reports as that person: with the certificate in their reporter config file.
 - Messages between **orchestrators** only, the main loop of a session. A subagent cannot send, and a message never
   reaches one.
 - Off until three switches are on: the Admin's flag, the `peers` option on each machine, and a right the owner gives.
@@ -84,9 +84,9 @@ orchestrators on one machine). A **conversation** is the messages between two or
 
 - **Authentication on.** The server needs an admin secret (`PODIUM_TOKEN`; `podiumctl start` sets one). With the
   server's auth off, messaging stays off. See [SERVER.md](SERVER.md#auth-token).
-- **A person and a token.** An Admin makes the person in Admin > People, which shows their token once. Every machine
-  that takes part reports with that token and that name, or with that person's reporter config file when the server
-  has TLS (the file holds the name and replaces the token; see [REPORTER.md](REPORTER.md)). The admin secret cannot take part: its sessions belong to
+- **A person and a reporter config.** An Admin makes the person in Admin > People, which shows the person's console token and their
+  reporter config file once. Every machine that takes part reports with that person's reporter config file, which holds the name and
+  the certificate (TLS is always on; see [REPORTER.md](REPORTER.md)); a token alone does not let a reporter report. The admin secret cannot take part: its sessions belong to
   no one. See [SERVER.md](SERVER.md#admin-and-per-person-tokens).
 - **A reporter that can message.** podium-reporter must be version 1.2.0 or later, the first with the `peers` option.
   An older one shows as **Reporter can't message: update it**.
@@ -115,19 +115,18 @@ What changes on screen:
 On every machine that takes part:
 
 1. In Claude Code, run `/plugin configure podium-reporter@eengelking-marketplace`. In the Claude desktop app, open
-   Settings > Plugins > Podium-Reporter > Settings. In OpenCode, add `PODIUM_PEERS=true` to `~/.podium/config.env` with the server and token
+   Settings > Plugins > Podium-Reporter > Settings. In OpenCode, add `PODIUM_PEERS=true` to `~/.podium/config.env`
    ([OpenCode settings](REPORTER.md#opencode-settings)), and restart its service.
-2. Set `serverUrl` to the server, `token` to the person's token, `userName` to the person's name exactly as the
-   Admin entered it, and **Message my other orchestrators** (`peers`) to on.
+2. Save the person's reporter config file in `~/.podium/` (it names the server and holds the certificate) and set
+   **Message my other orchestrators** (`peers`) to on. `userName`, if you set it, can only repeat the file's name.
 3. Start a new session and send it a first prompt. A session reports from its first prompt, and once Podium answers
    that the session takes part, the mod registers the four tools.
 
-A machine that reports with a reporter config file takes part the same way. Messaging, the answers to
-permission prompts and Peers all work over the certificate connection, with no token on that machine. `peers` (and
-`respond`, `activityFeed`) still come from the options.
+Messaging, the answers to permission prompts and Peers all work over the certificate connection, with no token on that machine.
+`peers` (and `respond`, `activityFeed`) still come from the options.
 
-For a terminal that should report as someone other than the saved options, start it with `PODIUM_USER` and
-`PODIUM_TOKEN` in its environment instead (see
+For a terminal that should report as someone other than the saved config, start it with `PODIUM_REPORTER_CONFIG` naming
+that person's reporter config file (see
 [More than one login on one machine](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). `peers` still comes from the
 options.
 
@@ -260,9 +259,9 @@ session because …") gives the same cause. The causes, in the order the mod che
 | the session has ended | Start a session |
 | the `peers` option is off on this machine | Turn on **Message my other orchestrators** in podium-reporter's settings |
 | the session is not interactive | Nothing: a `claude -p` run never takes part |
-| there is no per-person token with a `userName`, or reporter config file | Set both `token` and `userName` to yours, or use your reporter config file. `Sign-in:` shows which one the mod uses |
+| there is no reporter config file | Save your reporter config file in `~/.podium/`. `Sign-in:` shows which file the mod uses |
 | the session has not reported yet | Send it a prompt |
-| Podium's messaging flag is off, or the reporter signs in with the admin secret | Ask the Admin to turn the flag on; sign in with your own token |
+| Podium's messaging flag is off, or the reporter signs in with the admin secret | Ask the Admin to turn the flag on; report with your own reporter config file |
 
 An `Option problem:` line means a switch got a text such as `"true"`. The mod uses the default instead and does not read the text
 as true, so fix the setting.
@@ -378,7 +377,7 @@ Find what you see, then follow the fix. For problems connecting the reporter at 
 | The session has no `podium_*` tools, or a call is refused with "Orchestrator messaging is off for this session" | The tools appear only once Podium says the session takes part. OpenCode takes them away again when it stops, and Claude Code keeps them and refuses the call with the cause. Any of these stops it: the flag is off, the server's auth is off, the reporter uses the admin secret, `peers` is off on this machine, the session is a `claude -p` run, the reporter is too old, or the session has not reported yet | Check each in [Before you start](#before-you-start). Send the session a prompt so it reports. `/podium` shows the connection, and its `Messaging:` line gives the one cause (see [Why messaging is off](#why-messaging-is-off)) |
 | `podium_send` says "You cannot see an orchestrator called X. Run podium_peers for the list." | No right to see that machine, a typo, or the orchestrator is not live: it ended, or has not had its first prompt. Another person's orchestrator gets the same answer, so a refusal never says who exists | Run `podium_peers`: its `Not listed:` line gives the reason for your other machines. For an orchestrator on the same machine there is no such line; that machine needs the right to itself (the Grid's diagonal). Give the right on My reporters, or send the other session a prompt |
 | `podium_peers` leaves a machine out ("which has messaging off", "whose reporter is too old to message", "which you have no right to see", "with no orchestrator running") | What it says | Turn `peers` on there; update podium-reporter there; give a right on My reporters; start a session there |
-| A machine never appears at all, not even under `Not listed:` | It reports as another person, or with the admin secret. Messaging is only between one person's own reporters | Set that machine's `token` and `userName` to yours. See the wrong-person row below |
+| A machine never appears at all, not even under `Not listed:` | It reports as another person, or with the admin secret. Messaging is only between one person's own reporters | Give that machine your reporter config file and set `userName` to yours. See the wrong-person row below |
 | "Waiting for Ed to approve it" | The link has **Can send, with approval** | Deliver it on My reporters, or `/podium deliver <id>` in your session on the receiving machine. Or raise the right to **Can send** |
 | "Waiting for Ed. You and X have had N round trips, the limit on this link" | The round-trip limit | Approve it the same way; the count starts again. The owner can raise their own limit up to the Admin's, and the Admin can raise theirs |
 | "Waiting for X. It is at a permission prompt, and gets the message once that is answered" | A permission prompt is open there | Answer the prompt. The message is handed over at once |
@@ -390,7 +389,7 @@ Find what you see, then follow the fix. For problems connecting the reporter at 
 | **My reporters** is not in the top bar, or the page shows nothing | Not signed in, or signed in with the admin secret, which has no reporters. With messaging off the link still shows for a signed-in person, and the page says **Orchestrator messaging is off** and lists any **Revoked** rows; the messaging parts (the Admin-may-respond switch, the live counts) need the Admin's messaging flag, and the link and a Revoked row do not | Sign in with your own name and token. For the messaging parts, ask the Admin to turn on the flag |
 | My reporters shows **Off on the machine** | `peers` is off on that machine, and only that machine can turn it on | In Claude Code there, run `/plugin configure podium-reporter@eengelking-marketplace` and set `peers` on; in the Claude desktop app there, open Settings > Plugins > Podium-Reporter > Settings and turn on `peers` |
 | My reporters or Admin shows **Reporter can't message: update it** | The reporter predates the `peers` option | Update podium-reporter on that machine ([Updating the mod](user-guide/09-updating-the-mod.md)) |
-| A session reports to another server, or as another person, than you expect | How the reporter chooses: a session keeps the name and token it started with; at start it takes `PODIUM_USER` and `PODIUM_TOKEN` from the environment, both together, when either is set; otherwise the `userName` and `token` options. The options live under `podium-reporter@eengelking-marketplace` for the installed mod and `podium-reporter` for a `--plugin-dir` copy. A token that does not match its name gets `HTTP 401` | Check the environment and the right options key, then start a new session. See [More than one login on one machine](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine) and [GOTCHAS](gotchas/running-session-keeps-its-old-identity.md) |
+| A session reports to another server, or as another person, than you expect | How the reporter chooses: a session keeps the identity it started with, which is its reporter config file: the newest in `~/.podium/`, the current context's, or the one `PODIUM_REPORTER_CONFIG` names. A `userName` that is not the file's name is refused. The options live under `podium-reporter@eengelking-marketplace` for the installed mod and `podium-reporter` for a `--plugin-dir` copy | Check the environment and the right options key, then start a new session. See [More than one login on one machine](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine) and [GOTCHAS](gotchas/running-session-keeps-its-old-identity.md) |
 
 ## Testing it end to end
 
@@ -409,7 +408,7 @@ you use.
 
 1. Start it. It builds the server and the UI from this checkout with `npm run build` each time, so what runs is the
    code in front of you; `--no-build` skips that and serves the `server/dist` and `frontend/dist` already there. It
-   prints the URL, the person's name and where the token and secret files are, never the token or the secret:
+   prints the URL, the person's name and where the token, reporter config and secret files are, never the token or the secret:
 
    ```sh
    scripts/podium-peers-e2e.sh up            # --sessions, --harness, --model, --opencode-model, --port, --dir, --no-build, --dry-run; see --help
@@ -448,7 +447,8 @@ Notes:
   for those sessions only, through the `--settings` file it writes
   (`"enabledPlugins": { "podium-reporter@eengelking-marketplace": false }`), and leaves `~/.claude/settings.json`
   alone. If you start a session by hand with `--plugin-dir`, do the same: otherwise the installed copy loads too, reads
-  the same `PODIUM_USER` and `PODIUM_TOKEN`, and reports to its own `serverUrl`.
-- The token and the secret are read from their files inside each window and passed in the environment, never on a
-  command line that `ps` shows.
+  the same `PODIUM_USER`, and reports to its own `serverUrl`.
+- The secret is read from its file and passed in the environment, never on a command line that `ps` shows. Each
+  session is given the path of the person's reporter config (`PODIUM_REPORTER_CONFIG`), which this server's own CA
+  issued, and never a token: a reporter takes a certificate only.
 - The sessions cost model usage. `--model haiku` is the default.

@@ -29,7 +29,7 @@ You need Node 26 and npm. The Claude Code reporter's own tests and type check al
 git clone https://github.com/eengelking/podium.git && cd podium
 npm install
 npm run dev          # server on http://127.0.0.1:4317, Vite UI on http://localhost:5173
-npm run podium:sim -- --sessions 5 --chaos    # fake sessions, in a second terminal
+npm run podium:sim -- --open --sessions 5 --chaos    # fake sessions, in a second terminal (--open: the dev server has no sign-in; a server with sign-in needs --config <reporter config>)
 ```
 
 To try the mod in a real session, build it and load the built folder from your checkout. Claude Code runs against `dist-dev/claudecode/`, not

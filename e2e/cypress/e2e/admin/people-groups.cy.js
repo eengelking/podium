@@ -53,7 +53,7 @@ describe('admin: people and groups', () => {
   context('People', () => {
     it('lists the seeded people with a count of their groups and machines, and no group name', () => {
       cy.get('h1').should('have.text', 'People');
-      row('Ed').should('contain.text', 'active').and('contain.text', 'TLS is off');
+      row('Ed').should('contain.text', 'active').and('contain.text', 'Expires');
       groupsButton('Ed').should('have.text', 'No group');
       row('Ed').contains('button', /^3 machines$/);
       groupsButton('Alex').should('have.text', '1 group');
@@ -122,10 +122,13 @@ describe('admin: people and groups', () => {
 
     it('creates a person with no group and shows the token once, until it is saved', () => {
       createUser('Priya');
-      cy.contains('Token for Priya');
-      cy.contains('button', 'Copy token settings');
+      // TLS is on (#683), so a new person's box holds the token and the reporter config.
+      cy.contains('Token and reporter config for Priya');
+      cy.contains('button', 'Copy token');
+      cy.contains('button', 'Copy token settings').should('not.exist');
+      cy.contains('button', 'Download reporter config');
       saved();
-      cy.contains('Token for Priya').should('not.exist');
+      cy.contains('Token and reporter config for Priya').should('not.exist');
       row('Priya').should('contain.text', 'none yet');
       groupsButton('Priya').should('have.text', 'No group');
       cy.contains(`${nav} button.navbtn`, 'People').find('.n').should('have.text', '3');
@@ -189,10 +192,9 @@ describe('admin: people and groups', () => {
       cy.contains('Token for Priya');
     });
 
-    it('revokes a token, then offers to issue a new one; certificate actions are disabled while TLS is off', () => {
+    it('revokes a token, then offers to issue a new one; the certificate actions are enabled because TLS is on', () => {
       openMenu('Priya');
-      cy.contains('button.mi', 'Download certificate').should('be.disabled');
-      cy.contains('button.mi', 'Reissue config…').should('be.disabled');
+      cy.contains('button.mi', 'Reissue config…').should('be.enabled');
       choose('Revoke token');
       cy.contains('.callout', 'Revoke Priya’s token?').contains('button', 'Revoke token').click();
       row('Priya').should('contain.text', 'revoked');
@@ -239,13 +241,11 @@ describe('admin: people and groups', () => {
       item().should('eq', 'Delete…');
       press(K.HOME);
       item().should('eq', 'Rotate token');
-      // With TLS off the certificate actions are disabled, so Down from Revoke token skips them and lands on Delete.
+      // TLS is on (#683), so the certificate actions are enabled and Down from Revoke token lands on the first of them.
       press(K.DOWN);
       item().should('eq', 'Revoke token');
       press(K.DOWN);
-      item().should('eq', 'Delete…');
-      press(K.DOWN);
-      item().should('eq', 'Rotate token');
+      item().should('eq', 'Download certificate');
       cy.press(K.ESC);
       row('Alex').find('details').should('not.have.attr', 'open');
       cy.focused().should('have.attr', 'aria-label', 'Actions for Alex');
@@ -399,7 +399,7 @@ describe('admin: creating a person with several groups', () => {
     dialog().should('contain.text', '5 groups picked');
     done();
     cy.contains('button', 'Create user').click();
-    cy.contains('Token for Nia');
+    cy.contains('Token and reporter config for Nia');
     saved();
     groupsButton('Nia').should('have.text', '5 groups').click();
     firstCells('[role=dialog] table[aria-label="Groups of Nia"]', names.slice(0, 5));
@@ -425,7 +425,7 @@ describe('admin: creating a person with several groups', () => {
     cy.get('input[aria-label="Select Omar"]').should('not.exist');
     cy.contains('button', 'Create user').click();
     cy.contains('.callout button', 'Create Administrator').click();
-    cy.contains('Token for Omar');
+    cy.contains('Token and reporter config for Omar');
     saved();
     row('Omar').should('contain.text', '(administrator)');
   });

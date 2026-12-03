@@ -228,13 +228,11 @@ describe('groups and settings', () => {
     );
   });
 
-  it('switches admin-secret reporting and logs it', async () => {
+  it('has no admin-secret reporting switch: the settings do not list it and a write of it is refused and logged as nothing (#683)', async () => {
     const { agent, people } = await unlocked();
-    expect((await agent.get('/api/admin/settings').set(H)).body).toMatchObject({ allowAdminSecretReporting: true });
-    expect((await agent.put('/api/admin/settings').set(H).send({ allowAdminSecretReporting: false })).status).toBe(200);
-    expect(await people.adminReportingAllowed()).toBe(false);
-    expect((await agent.put('/api/admin/settings').set(H).send({ allowAdminSecretReporting: 'yes' })).status).toBe(400);
-    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).toContain('admin_reporting_changed');
+    expect((await agent.get('/api/admin/settings').set(H)).body).not.toHaveProperty('allowAdminSecretReporting');
+    expect((await agent.put('/api/admin/settings').set(H).send({ allowAdminSecretReporting: false })).status).toBe(400);
+    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).not.toContain('admin_reporting_changed');
   });
 
   it('lists the wall notices with their switches and changes them, the background-sessions setting and nothing unknown', async () => {

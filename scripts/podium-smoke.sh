@@ -84,7 +84,7 @@ fi
 PORT="$(free_port)"
 echo "podium-smoke: server on 127.0.0.1:$PORT, temp $TMP"
 
-PODIUM_TLS=off PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" LINGER_MS="$LINGER_MS" "$TSX" "$ROOT/server/src/index.ts" >"$TMP/server.log" 2>&1 &
+PODIUM_TLS_PORT=$((PORT + 1)) PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" LINGER_MS="$LINGER_MS" "$TSX" "$ROOT/server/src/index.ts" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$PORT/api/fleet/health" >/dev/null && break; sleep 0.25; done
 curl -sf "http://127.0.0.1:$PORT/api/fleet/health" >/dev/null || { echo "server did not start:"; cat "$TMP/server.log"; FAILED=1; exit 2; }
@@ -104,7 +104,7 @@ if [[ $VITE == 1 ]]; then
   PIDS+=($!)
 fi
 
-"$TSX" "$ROOT/scripts/podium-sim.ts" --url "http://127.0.0.1:$PORT" --sessions 4 --seed 7 --duration 20 >"$TMP/sim.log" 2>&1 &
+"$TSX" "$ROOT/scripts/podium-sim.ts" --url "http://127.0.0.1:$PORT" --open --sessions 4 --seed 7 --duration 20 >"$TMP/sim.log" 2>&1 &
 SIM=$!
 PIDS+=($SIM)
 

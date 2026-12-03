@@ -1,5 +1,6 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import type { Ask, Delivery, Report } from '../../core/protocol.ts'
 import { askQuestions, answersMap, decisionRecord, planApproval, respondInfo, respondLevel, toolDecision, toolDenied, toolInput, planRejection, cut, terminalAnswers, thousands } from './respond.ts'
 
@@ -78,7 +79,13 @@ function world(on: On): World {
     if (e.to !== 'debug') logs.push(e.text)
     return { value: undefined }
   })
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  installTls(on, 'Ed')
+  on('fs.read', (_$, e) => {
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
+    throw new Error('ENOENT')
+  })
+  on('process.run', (_$, e) => tlsRun(e.argv) ?? { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('http.fetch', (_$, e) => {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'

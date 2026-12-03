@@ -40,10 +40,13 @@ describe('tlsStorageProblem', () => {
 });
 
 describe('warnIfTlsNotPersistent', () => {
+  // The function reads no environment (#683: no PODIUM_TLS), so a leftover PODIUM_TLS cannot change what it says; `env` is only here to prove that.
   const run = (env: Record<string, string>, mountinfo: string | null) => {
     const lines: string[] = [];
     const logger = createLogger({ format: 'json', write: (l) => lines.push(l) });
-    warnIfTlsNotPersistent({ env, dataDir: '/data', logger, readMountinfo: () => mountinfo });
+    if (env.PODIUM_TLS) process.env.PODIUM_TLS = env.PODIUM_TLS;
+    warnIfTlsNotPersistent({ dataDir: '/data', logger, readMountinfo: () => mountinfo });
+    delete process.env.PODIUM_TLS;
     return lines.map((l) => JSON.parse(l) as Record<string, unknown>);
   };
 
@@ -57,8 +60,11 @@ describe('warnIfTlsNotPersistent', () => {
     expect(run({}, line('/', '/'))).toHaveLength(1);
   });
 
-  it('says nothing with TLS off, with a persistent folder, or when mountinfo cannot be read', () => {
-    expect(run({ PODIUM_TLS: 'off' }, line('/', '/'))).toEqual([]);
+  it('warns even with a leftover PODIUM_TLS=off, because TLS is always on (#683)', () => {
+    expect(run({ PODIUM_TLS: 'off' }, line('/', '/'))).toHaveLength(1);
+  });
+
+  it('says nothing with a persistent folder, or when mountinfo cannot be read', () => {
     expect(run({ PODIUM_TLS: 'on' }, line('/h/tls', '/data/tls'))).toEqual([]);
     expect(run({ PODIUM_TLS: 'on' }, null)).toEqual([]);
   });

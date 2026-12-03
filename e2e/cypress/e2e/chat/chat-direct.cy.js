@@ -180,7 +180,7 @@ describe('chat: People and agents', () => {
     cy.signIn('Ed');
     cy.openConsole('#/chat');
     cy.chatRow(personDmRow('e2e-s-arm64-check', 'Ed')).find('.unread').should('not.exist');
-    cy.request({ method: 'POST', url: '/api/fleet/sessions/e2e-s-arm64-check/peers/messages', headers: { 'X-Podium-Token': seeded().people.Ed.token }, body: { to: 'person:ed', text: 'The arm64 build is ready.' }, log: false }).its('status', { log: false }).should('eq', 202);
+    cy.asReporter('POST', '/api/fleet/sessions/e2e-s-arm64-check/peers/messages', { to: 'person:ed', text: 'The arm64 build is ready.' }).its('status', { log: false }).should('eq', 202);
     cy.chatRow(personDmRow('e2e-s-arm64-check', 'Ed')).find('.unread').should('have.text', '1').and('have.attr', 'aria-label', '1 new');
     cy.chatRow(personDmRow('e2e-s-arm64-check', 'Ed')).find('button.ch-row').click();
     cy.tid('chat-message').should('have.length', 2).first().should('contain.text', 'Is the arm64 build ready?');

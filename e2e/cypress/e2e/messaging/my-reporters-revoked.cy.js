@@ -1,9 +1,9 @@
 // SPEC 8.1 My reporters, "Revoked" (#684): a machine whose token report over HTTP the server refused is listed for its owner, with every feature off.
-// The server runs with TLS on here (the suite's default is off) and no seed: the seed reaches it over HTTP, which a TLS server refuses. The one report below is that refusal.
+// The server runs with no seed here, so Rita has no live reporter. The one report below, a token over HTTP, is the refusal (#683: a reporter has no token path).
 describe('my reporters: a revoked machine', () => {
   let rita;
   before(() => {
-    cy.resetServer({ noSeed: true, env: ['PODIUM_TLS=on'] });
+    cy.resetServer({ noSeed: true });
     cy.addPerson('Rita').then((p) => {
       rita = p;
       cy.request({ method: 'POST', url: '/api/fleet/report', headers: { 'X-Podium-Token': p.token }, body: {}, failOnStatusCode: false, log: false }).its('status').should('eq', 403);

@@ -88,7 +88,7 @@ function transport(responses: { sent: string[] } = { sent: [] }) {
     responses.sent.push(init.body ?? '')
     return { status: 200, ok: true, text: '{"ok":true}' }
   }
-  return { t: new Transport(fetch, { serverUrl: 'http://h', token: '', heartbeatMs: 5000, version: '1.0.0' }), sent: responses.sent }
+  return { t: new Transport(fetch, { serverUrl: 'http://h', heartbeatMs: 5000, version: '1.0.0' }), sent: responses.sent }
 }
 
 const T = 1_800_000_000_000 // a real clock: 0 means never sent
@@ -162,7 +162,7 @@ describe('Transport holds a large report that only counted (#752)', () => {
       sent.push(init.body ?? '')
       return { status: 200, ok: true, text: '{"ok":true}' }
     }
-    const t = new Transport(fetch, { serverUrl: 'http://h', token: '', heartbeatMs: 5000, version: '1.0.0' })
+    const t = new Transport(fetch, { serverUrl: 'http://h', heartbeatMs: 5000, version: '1.0.0' })
     await t.send(() => report(BIG), T)
     fail = true
     expect(await t.send(() => counters(BIG), T + 1000, true)).toBe('failed') // a forced send reaches the network and fails

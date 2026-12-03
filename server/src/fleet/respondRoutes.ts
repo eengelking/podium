@@ -36,7 +36,7 @@ export interface RespondDeps {
   people: PeopleStoreApi | null;
   logger: Logger;
   lockout: Lockout;
-  requireToken: RequestHandler<NamedParams>;
+  requireCertificate: RequestHandler<NamedParams>;
   identityOf: (res: Response) => Identity;
   /** Idle time before a sign-in ends. */
   signInIdleMs?: number;
@@ -225,7 +225,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
   };
 
   /** The mod's answer to a request for a file's diff (#319). The text goes to the one waiting browser request and nowhere else. */
-  router.put('/sessions/:id/diffs/:requestId', d.requireToken, jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
+  router.put('/sessions/:id/diffs/:requestId', d.requireCertificate, jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!), diffEnabled, 'file diff is off');
     if (!row) return;
     const sent = (req.body as { text?: unknown } | undefined)?.text;
@@ -242,7 +242,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     res.json({ ok: true });
   }));
 
-  router.put('/sessions/:id/asks/:askId', d.requireToken, jsonBody({ limit: '512kb' }), asyncHandler(async (req, res) => {
+  router.put('/sessions/:id/asks/:askId', d.requireCertificate, jsonBody({ limit: '512kb' }), asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const v = validateAsk(req.body);
@@ -260,7 +260,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     else res.json({ ok: true });
   }));
 
-  router.get('/sessions/:id/asks/:askId/answer', d.requireToken, asyncHandler(async (req, res) => {
+  router.get('/sessions/:id/asks/:askId/answer', d.requireCertificate, asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const raw = typeof req.query.wait === 'string' && /^\d{1,3}$/.test(req.query.wait) ? Number(req.query.wait) : RESPOND_LIMITS.holdSeconds;
@@ -277,7 +277,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     else res.status(410).json({ ok: false, error: 'closed', outcome: out.outcome });
   }));
 
-  router.post('/sessions/:id/asks/:askId/close', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/asks/:askId/close', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const b = req.body as Record<string, unknown> | undefined;
@@ -293,7 +293,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     res.json({ ok: true });
   }));
 
-  router.post('/sessions/:id/deliveries/:deliveryId/result', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/deliveries/:deliveryId/result', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const result = (req.body as Record<string, unknown> | undefined)?.result;

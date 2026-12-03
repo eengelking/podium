@@ -55,8 +55,8 @@ viewer sees both at once.
    The API is on http://127.0.0.1:4317 and the UI is on http://localhost:5173/#/.
 
    To show the production-style service instead, use `podiumctl start` and open
-   http://127.0.0.1:4317/#/. If the server has a token (`podiumctl token` prints it), set the same value in
-   the mod's `token` option.
+   http://127.0.0.1:4317/#/. A server with sign-in takes a reporter only with a reporter config file
+   (see [Over TLS](REPORTER.md#over-tls)); the mod has no `token` option.
 
 2. Open http://localhost:5173/#/ in the browser. With nothing reporting, the wall explains how to start a
    session. That empty state is a good first shot.
@@ -146,10 +146,12 @@ One real session looks tidy. The point of Podium is many at once. With the dev s
 third terminal and start the simulator while the recording is going:
 
 ```sh
-npm run podium:sim -- --sessions 5 --chaos
+npm run podium:sim -- --open --sessions 5 --chaos
 ```
 
-Add `--token "$(podiumctl token)"` if the server has a token.
+`--open` is for the dev server, which has no sign-in. Against a server with sign-in (`podiumctl start`), leave `--open` out and pass `--config <file>`:
+the reporter config of a person that server issued (Admin > People > Reissue config, or `podiumctl person add <name>`). Every simulated session then reports
+as that one person, over mutual TLS. With no usable config the simulator stops before it sends anything and says why.
 
 The simulator posts realistic reports for five fake sessions, so the wall fills up next to your real one.
 `--chaos` makes some of them go silent (they turn stale), fail more often and overflow their context

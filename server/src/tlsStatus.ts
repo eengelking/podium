@@ -17,9 +17,14 @@ export function stageForDays(daysLeft: number): TlsStage {
   return 'ok';
 }
 
-export type TlsStatus =
-  | { enabled: false }
-  | { enabled: true; expiresAt: string; subject: 'ca' | 'serving'; daysLeft: number; stage: TlsStage; renewalFailed: boolean; showCountdown: boolean };
+export interface TlsStatus {
+  expiresAt: string;
+  subject: 'ca' | 'serving';
+  daysLeft: number;
+  stage: TlsStage;
+  renewalFailed: boolean;
+  showCountdown: boolean;
+}
 
 /** What the pill needs, from `ServingRenewer.statusView()`: held in memory, nothing parsed or read from disk. */
 export interface StatusView {
@@ -29,15 +34,13 @@ export interface StatusView {
   settings: Pick<CertificateView['settings'], 'headerCountdown'>;
 }
 
-export function tlsStatus(view: StatusView | null, now: number): TlsStatus {
-  if (!view) return { enabled: false };
+export function tlsStatus(view: StatusView, now: number): TlsStatus {
   const serving = Date.parse(view.serving.notAfter);
   const ca = view.ca ? Date.parse(view.ca.notAfter) : Number.POSITIVE_INFINITY;
   const caFirst = ca < serving;
   const end = caFirst ? ca : serving;
   const daysLeft = Math.floor((end - now) / DAY_MS);
   return {
-    enabled: true,
     expiresAt: new Date(end).toISOString(),
     subject: caFirst ? 'ca' : 'serving',
     daysLeft,
@@ -51,7 +54,7 @@ export function tlsStatus(view: StatusView | null, now: number): TlsStatus {
 /** How long an answer is reused. The route is open and every console tab asks, so most asks cost nothing. */
 export const STATUS_CACHE_MS = 30_000;
 
-export function createTlsStatusRouter(o: { view: () => StatusView | null; now?: () => number }): Router {
+export function createTlsStatusRouter(o: { view: () => StatusView; now?: () => number }): Router {
   const router = Router();
   // The answer is reused for a short while, and never past the moment a certificate ends, so expiry shows at once.
   let cached: { body: TlsStatus; until: number } | null = null;
@@ -59,7 +62,7 @@ export function createTlsStatusRouter(o: { view: () => StatusView | null; now?: 
     const now = (o.now ?? Date.now)();
     if (!cached || now >= cached.until) {
       const body = tlsStatus(o.view(), now);
-      cached = { body, until: Math.min(now + STATUS_CACHE_MS, body.enabled ? Date.parse(body.expiresAt) : Number.POSITIVE_INFINITY) };
+      cached = { body, until: Math.min(now + STATUS_CACHE_MS, Date.parse(body.expiresAt)) };
     }
     res.json(cached.body);
   });

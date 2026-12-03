@@ -14,7 +14,6 @@ export const ACTED_KEPT = 100;
 
 export interface ResponderConfig {
   serverUrl: string;
-  token: string;
 }
 
 export interface ResponderClock {
@@ -69,10 +68,9 @@ export class Responder {
     this.state.acted.splice(0, this.state.acted.length, ...ids.slice(-ACTED_KEPT));
   }
 
-  /** One request to the server with the reporter's token; null when it could not be made. */
+  /** One request to the server, over the connection whose client certificate is the credential (#683); null when it could not be made. */
   async call(method: string, path: string, body?: unknown): Promise<{ status: number; text: string } | null> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (this.cfg.token) headers['X-Podium-Token'] = this.cfg.token;
     try {
       const init = body === undefined ? { method, headers } : { method, headers, body: JSON.stringify(body) };
       const res = await this.fetch(trimTrailingSlashes(this.cfg.serverUrl) + path, init);

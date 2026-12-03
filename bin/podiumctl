@@ -32,10 +32,15 @@ export const PASSTHROUGH = [
  * (`postgres://user:password@host:5432/dbname`, `mariadb://user:password@host:3306/dbname`) is passed through in either mode. PODIUM_DATA_DIR (the folder for the TLS
  * CA) is standalone-only: the container's is always /data. Container-only: PODIUMCTL_ENGINE.
  */
-export const OWN_KEYS = ['PODIUMCTL_MODE', 'PODIUMCTL_ENGINE', 'PODIUMCTL_PORT', 'PODIUMCTL_BIND', 'PODIUM_TOKEN', 'PODIUM_DB', 'PODIUM_DATA_DIR', 'PODIUM_TLS', 'PODIUM_TLS_PORT'];
+export const OWN_KEYS = ['PODIUMCTL_MODE', 'PODIUMCTL_ENGINE', 'PODIUMCTL_PORT', 'PODIUMCTL_BIND', 'PODIUM_TOKEN', 'PODIUM_DB', 'PODIUM_DATA_DIR', 'PODIUM_TLS_PORT'];
 const ALL_KEYS = [...OWN_KEYS, ...PASSTHROUGH];
-/** Keys an older config may still hold. Ignored by the server; `config unset` removes them, `config set` refuses. */
-export const RETIRED_KEYS = ['ANTHROPIC_ADMIN_API_KEY'];
+/** Keys an older config may still hold. Ignored by the server; `config unset` removes them, `config set` refuses. PODIUM_TLS went in #683: TLS is always on. */
+export const RETIRED_KEYS = ['ANTHROPIC_ADMIN_API_KEY', 'PODIUM_TLS'];
+/** Why each retired key is refused, in the words `config set` says. */
+const RETIRED_WHY = {
+  ANTHROPIC_ADMIN_API_KEY: 'the usage dashboard was removed',
+  PODIUM_TLS: 'TLS is always on and cannot be turned off',
+};
 
 const HELP = `podiumctl: manage the Podium server
 
@@ -77,7 +82,6 @@ Options:
   --engine podman|docker        Container engine (saved; default: podman if installed, else docker)
   --port N                      Port on this machine (saved; default 4317)
   --bind ADDR                   Address to listen on (saved; default 127.0.0.1)
-  --tls[=off]                   Built-in TLS is on by default. --tls=off turns it off (saved as PODIUM_TLS=off); --tls turns it back on
   --out FILE                    person add: where to write the reporter config (default: the reporter folder, ~/.podium)
   --host NAME[:PORT]            person add: the name or address the person's machine reaches this server by (a name the server accepts, see PODIUM_ALLOWED_HOSTS); with no port, the console's HTTP port
   -f, --follow                  logs: follow
@@ -91,7 +95,7 @@ Options:
 Files (set PODIUMCTL_HOME to move them; default ~/.podium):
   config.env     Settings, one KEY=VALUE per line, mode 0600. Holds the generated token.
   data/          SQLite database (standalone mode); container mode uses the volume "${VOLUME}".
-  tls/           The CA and serving certificate when TLS is on (container mode; standalone keeps them in data/tls).
+  tls/           The CA and serving certificate (container mode; standalone keeps them in data/tls).
                  Back it up and keep it private: it holds the CA key. rm and rm --purge keep it.
   podium.log     Server log (standalone mode); container mode: \`podiumctl logs\`.
   contexts.json  The reporter's contexts (\`podiumctl context\`): a name for each reporter config file. It is always in ~/.podium, where the
@@ -99,13 +103,14 @@ Files (set PODIUMCTL_HOME to move them; default ~/.podium):
 
 Auth: the first \`start\` generates the admin secret and saves it as PODIUM_TOKEN in config.env. The default Admin
 (the name Admin and that secret) is for setting up and for backups. It does not use podium-reporter. Make the first person with
-\`podiumctl person add <name>\` (or in the console, under Admin > People): they get a console token and, with TLS on, a reporter
+\`podiumctl person add <name>\` (or in the console, under Admin > People): they get a console token and a reporter
 config for the machine that runs the reporter. Find the secret any time with \`podiumctl token\`. To run without auth (and
 without Admin): \`podiumctl config set PODIUM_TOKEN=\` (empty on purpose).
 
-Built-in TLS (on by default; turn it off with \`podiumctl start --tls=off\` or \`podiumctl config set PODIUM_TLS=off\`, then restart):
-  PODIUM_TLS            on (default) or off. On: the server makes its own CA and opens a second port for reporters (mutual TLS only); the console stays on HTTP
-  PODIUM_TLS_PORT       Reporter port on this machine (mutual TLS, default 4318); the HTTP port is unchanged
+TLS (always on; there is no off switch. The server makes its own CA with openssl, which must be installed (the container image
+has it), and opens a second port for reporters, mutual TLS only; the console stays on HTTP. If it cannot make its certificates it logs why
+and exits, and \`podiumctl start\` and \`podiumctl status\` show that line. A PODIUM_TLS left in config.env is not read: \`podiumctl config unset PODIUM_TLS\`):
+  PODIUM_TLS_PORT     Reporter port on this machine (mutual TLS, default 4318); the HTTP port is unchanged
                         Container mode publishes it on the --bind address and keeps the CA in ~/.podium/tls
 
 Database (SQLite by default):
@@ -122,7 +127,7 @@ Host is not one it expects; 127.0.0.1, localhost and [::1] always work, and so d
   PODIUM_ALLOWED_HOSTS  Names (or addresses) other machines type to reach this server, comma-separated, e.g.
                         podiumctl config set PODIUM_ALLOWED_HOSTS=box.lan,fleet.example, then podiumctl restart.
                         With --bind 0.0.0.0 (or ::) any IP address typed in the bar works without being listed;
-                        a name always has to be listed. With TLS on, list every name and address reporters use:
+                        a name always has to be listed. List every name and address reporters use:
                         the serving certificate carries only these, localhost and 127.0.0.1. The port is not compared
 
 Reverse proxy (behind one, every request seems to come from the proxy, so the Admin log shows its address, the lockouts
@@ -163,6 +168,7 @@ export function parseArgs(argv) {
     else if (a === '-f') flags.follow = true;
     else if (a.startsWith('--')) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
+      if (k === 'tls') throw new Error('--tls is no longer an option: TLS is always on and cannot be turned off');
       if (valued.has(k)) {
         const v = inline ?? argv[++i];
         if (v === undefined) throw new Error(`--${k} needs a value`);
@@ -200,16 +206,13 @@ export function resolveConfig(file, flags = {}, installed = ['podman'], { strict
   const port = Number(flags.port ?? file.PODIUMCTL_PORT ?? INNER_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`invalid port "${flags.port ?? file.PODIUMCTL_PORT}"`);
   const bind = flags.bind ?? file.PODIUMCTL_BIND ?? '127.0.0.1';
-  if (file.PODIUM_TLS !== undefined && !['', 'on', 'off'].includes(file.PODIUM_TLS)) throw new Error(`PODIUM_TLS must be on or off, not "${file.PODIUM_TLS}"`);
-  // On by default (#684, DECISIONS 86): a file with no value, or an empty one, means on. `--tls=off` and PODIUM_TLS=off opt out;
-  // `--tls=off` is honored rather than read as a truthy string.
-  const tls = flags.tls === undefined ? file.PODIUM_TLS !== 'off' : flags.tls !== 'off' && flags.tls !== false;
+  // TLS is always on (#683, DECISIONS 87). A PODIUM_TLS left in the file is not read; loadCfg says once that it is no longer used.
   const tlsPort = Number(file.PODIUM_TLS_PORT || INNER_TLS_PORT);
   if (!Number.isInteger(tlsPort) || tlsPort < 1 || tlsPort > 65535) throw new Error(`invalid HTTPS port "${file.PODIUM_TLS_PORT}"`);
   // Only a command that publishes ports (start, restart, run, enable) minds the clash; an install from before TLS was the default
-  // can still stop, read its status and turn TLS off (`strictPorts: false`).
-  if (strictPorts && tls && tlsPort === port) throw new Error(`the HTTPS port and the HTTP port must be different, both are ${port}. TLS is on by default (reporter port ${tlsPort}): set PODIUM_TLS_PORT to a free port in config.env, or PODIUM_TLS=off to keep TLS off`);
-  return { mode, engine, port, bind, tls, tlsPort, token: file.PODIUM_TOKEN, db: file.PODIUM_DB, dataDir: file.PODIUM_DATA_DIR, extra: Object.fromEntries(PASSTHROUGH.filter((k) => file[k] !== undefined).map((k) => [k, file[k]])) };
+  // can still stop, read its status and change its port (`strictPorts: false`).
+  if (strictPorts && tlsPort === port) throw new Error(`the HTTPS port and the HTTP port must be different, both are ${port}. TLS is always on (reporter port ${tlsPort}): set PODIUM_TLS_PORT to a free port (podiumctl config set PODIUM_TLS_PORT=<port>) or choose another --port`);
+  return { mode, engine, port, bind, tlsPort, token: file.PODIUM_TOKEN, db: file.PODIUM_DB, dataDir: file.PODIUM_DATA_DIR, extra: Object.fromEntries(PASSTHROUGH.filter((k) => file[k] !== undefined).map((k) => [k, file[k]])) };
 }
 
 /** True when PODIUM_DB names a database on the network (`kind://...`) rather than a SQLite file. `sqlite://path` is a file. */
@@ -262,14 +265,13 @@ export function serverEnv(cfg, inContainer) {
   else Object.assign(env, { HOST: cfg.bind, PORT: String(cfg.port), PODIUM_DB: cfg.db ?? '', ...(cfg.dataDir ? { PODIUM_DATA_DIR: cfg.dataDir } : {}) });
   // Inside the container the HTTPS port is always the image's; the host side is mapped by containerRunArgs.
   // The server writes the port people reach it on into each reporter config, which in a container is the host's (#649).
-  // The server's own default is on (#684), so an opt-out is passed to it as PODIUM_TLS=off.
-  if (cfg.tls) Object.assign(env, { PODIUM_TLS: 'on', PODIUM_TLS_PORT: String(inContainer ? INNER_TLS_PORT : cfg.tlsPort), ...(inContainer ? { PODIUM_TLS_PUBLIC_PORT: String(cfg.tlsPort) } : {}) });
-  else env.PODIUM_TLS = 'off';
+  // TLS is always on and the server reads no PODIUM_TLS (#683), so none is passed, even if an old config.env still holds one.
+  Object.assign(env, { PODIUM_TLS_PORT: String(inContainer ? INNER_TLS_PORT : cfg.tlsPort), ...(inContainer ? { PODIUM_TLS_PUBLIC_PORT: String(cfg.tlsPort) } : {}) });
   return env;
 }
 
 /**
- * `tlsDir` is the host folder that holds the CA; it is mounted at /data/tls only with TLS on, so the CA outlives the
+ * `tlsDir` is the host folder that holds the CA; it is always mounted at /data/tls (TLS is always on), so the CA outlives the
  * container and the volume, and a person can find it and back it up. Podman's :U gives the container's `node` user
  * the folder (rootless Podman maps users); Docker uses the folder as the host user made it.
  */
@@ -277,11 +279,11 @@ export function containerRunArgs(cfg, envNames, tlsDir) {
   return [
     'run', '-d', '--name', CONTAINER, '--restart', 'unless-stopped',
     '-p', `${cfg.bind}:${cfg.port}:${INNER_PORT}`,
-    ...(cfg.tls ? ['-p', `${cfg.bind}:${cfg.tlsPort}:${INNER_TLS_PORT}`] : []),
+    '-p', `${cfg.bind}:${cfg.tlsPort}:${INNER_TLS_PORT}`,
     // Podman always maps host.containers.internal to this machine; Docker maps host.docker.internal only on Desktop.
     ...(cfg.engine === 'docker' ? ['--add-host', 'host.docker.internal:host-gateway'] : []),
     '-v', `${VOLUME}:/data`,
-    ...(cfg.tls ? ['-v', `${tlsDir}:/data/tls${cfg.engine === 'podman' ? ':U' : ''}`] : []),
+    '-v', `${tlsDir}:/data/tls${cfg.engine === 'podman' ? ':U' : ''}`,
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     // /api/health, not the fleet state route: that route builds every session's view (1.39 MB and about 13 ms at 50 sessions) every 30 s for a yes/no answer (#767).
     '--health-cmd', `node -e "fetch('http://127.0.0.1:${INNER_PORT}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"`,
@@ -294,7 +296,7 @@ export function containerRunArgs(cfg, envNames, tlsDir) {
 /** What to tell a person when the started container has nothing mounted at /data/tls, or null when the CA is on a mount. `mounts` is the engine's `.Mounts`. */
 export function tlsStorageWarning(mounts) {
   if (mounts.some((m) => m.Destination === '/data/tls')) return null;
-  return 'TLS is on but /data/tls is not on a volume or a bind mount, so recreating the container would lose the CA and every reporter config would need reissuing. Check the container with `podiumctl status`.';
+  return 'The CA folder /data/tls is not on a volume or a bind mount, so recreating the container would lose the CA and every reporter config would need reissuing. Check the container with `podiumctl status`.';
 }
 
 /** Homebrew installs node under Cellar/<formula>/<version>, a directory `brew upgrade` deletes; `opt/<formula>` is the link that survives it. */
@@ -393,12 +395,18 @@ function writeConfigFile(obj) {
 }
 const installedEngines = () => ENGINES.filter((e) => spawnSync(e, ['--version'], { stdio: 'ignore' }).status === 0);
 
-function loadCfg(flags, { persist, strictPorts = true }) {
+let noted = false;
+function loadCfg(flags, { persist, strictPorts = true, notify = false }) {
   const file = readConfigFile();
   const cfg = resolveConfig(file, flags, installedEngines(), { strictPorts });
+  // One line, on stderr, so a person who set it long ago learns it does nothing now (#683). Only from the commands a person reads
+  // (`notify`): a script that runs `token` or `url` every minute would otherwise get it every time.
+  if (notify && file.PODIUM_TLS !== undefined && !noted) {
+    noted = true;
+    console.error('podiumctl: PODIUM_TLS in config.env is no longer used: TLS is always on and cannot be turned off. Remove it with: podiumctl config unset PODIUM_TLS');
+  }
   if (persist) {
     const next = { ...file, PODIUMCTL_MODE: cfg.mode, PODIUMCTL_PORT: String(cfg.port), PODIUMCTL_BIND: cfg.bind };
-    if (flags.tls !== undefined) next.PODIUM_TLS = cfg.tls ? 'on' : 'off';
     // Saved so stop, status and the boot unit keep using the engine that started the container, whatever is installed later.
     if (cfg.mode === 'container' && cfg.engine) next.PODIUMCTL_ENGINE = cfg.engine;
     if (JSON.stringify(next) !== JSON.stringify(file)) writeConfigFile(next);
@@ -533,7 +541,7 @@ function standaloneEnv(cfg) {
   const env = { ...process.env, ...serverEnv(cfg, false), PODIUM_DB: db, PODIUM_DATA_DIR: dataDir };
   fs.mkdirSync(env.PODIUM_DATA_DIR, { recursive: true });
   if (!isNetworkDb(env.PODIUM_DB)) fs.mkdirSync(path.dirname(sqliteFile(env.PODIUM_DB)), { recursive: true });
-  if (cfg.tls) makePrivateDir(path.join(env.PODIUM_DATA_DIR, 'tls'));
+  makePrivateDir(path.join(env.PODIUM_DATA_DIR, 'tls'));
   return env;
 }
 function requireBuilt() {
@@ -659,10 +667,10 @@ async function cmdStart(cfg) {
     if (ce(cfg.engine, ['image', 'inspect', IMAGE], { stdio: 'ignore' }).status !== 0) { say('No image yet; building it...'); await cmdBuild(cfg); }
     ce(cfg.engine, ['rm', '-f', CONTAINER], { stdio: 'ignore' });
     const env = serverEnv(cfg, true);
-    if (cfg.tls) makePrivateDir(tlsDirPath());
+    makePrivateDir(tlsDirPath());
     const r = ce(cfg.engine, containerRunArgs(cfg, Object.keys(env), tlsDirPath()), { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
     if (r.status !== 0) fail(`${cfg.engine} run failed`);
-    if (cfg.tls) checkTlsStorage(cfg);
+    checkTlsStorage(cfg);
   } else {
     if (readPid()) { say(`Already running at ${dashUrl(cfg)}`); return; }
     if (await portInUse(cfg)) {
@@ -678,20 +686,50 @@ async function cmdStart(cfg) {
     fs.writeFileSync(pidPath(), String(child.pid));
   }
   // Only report success for the process we spawned: if it exits while we wait, whatever answers is not ours.
-  const up = await waitHealthy(cfg, 30, () => exited);
-  if (exited) {
-    fs.rmSync(pidPath(), { force: true });
-    const tail = logTail(logFrom);
-    fail(`the server exited right after starting.${tail ? `\nLast lines of ${logPath()}:\n${tail}` : ''}`);
+  // A container that stopped is the same as a standalone process that exited: the server refuses to run without TLS (#683), and its log says why.
+  // The container runs with `--restart unless-stopped`, which a server that exits at start-up turns into a crash loop (state `restarting`,
+  // or `running` between two tries), so the state alone is not enough: `containerStartVerdict` also reads the log for the refusal.
+  // The policy stays, because it is what brings Podium back after a reboot; a refusal stops the container instead.
+  const containerLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '15', CONTAINER]); return `${l.stdout ?? ''}${l.stderr ?? ''}`.trimEnd(); };
+  const containerFailed = () => cfg.mode === 'container' && containerStartVerdict(containerState(cfg.engine), containerLog()).failed;
+  const up = await waitHealthy(cfg, 30, () => exited || containerFailed());
+  if (exited || containerFailed()) {
+    let tail;
+    if (cfg.mode === 'container') {
+      tail = containerLog();
+      // Stop the crash loop, so it does not keep restarting and rewriting the CA folder every few seconds; `podiumctl start` runs it again.
+      if (tlsRefusal(tail)) ce(cfg.engine, ['stop', '-t', '1', CONTAINER], { stdio: 'ignore' });
+    } else {
+      fs.rmSync(pidPath(), { force: true });
+      tail = logTail(logFrom);
+    }
+    const refusal = tlsRefusal(tail);
+    if (refusal) fail(`Podium did not start: ${refusal}`);
+    fail(`the server exited right after starting.${tail ? `\nLast lines of ${cfg.mode === 'container' ? 'the container log' : logPath()}:\n${tail}` : ''}`);
   }
   if (!up) fail(`started, but the server did not answer at ${dashUrl(cfg)}. See: podiumctl logs`);
   say(`Podium is up at ${dashUrl(cfg)}  (${cfg.mode} mode${cfg.mode === 'container' ? `, ${cfg.engine}` : ''})`);
-  if (cfg.tls) say(`TLS is on: reporters connect on port ${cfg.tlsPort} with their certificate (mutual TLS only); the console stays on HTTP port ${cfg.port}. The CA is kept in ${cfg.mode === 'container' ? tlsDirPath() : path.join(standaloneEnv(cfg).PODIUM_DATA_DIR, 'tls')}; back it up and keep it private.`);
-  // A fresh TLS-on install has nobody to report yet: say the next step (#684).
-  if (cfg.tls) {
-    const hint = firstPersonHint({ tls: true, people: (await serverFacts(cfg))?.people ?? null });
-    if (hint) say(hint);
-  }
+  say(`TLS is always on: reporters connect on port ${cfg.tlsPort} with their certificate (mutual TLS only); the console stays on HTTP port ${cfg.port}. The CA is kept in ${cfg.mode === 'container' ? tlsDirPath() : path.join(standaloneEnv(cfg).PODIUM_DATA_DIR, 'tls')}; back it up and keep it private.`);
+  // A fresh install has nobody to report yet: say the next step (#684).
+  const hint = firstPersonHint({ people: (await serverFacts(cfg))?.people ?? null });
+  if (hint) say(hint);
+}
+
+/**
+ * Whether a container that `start` just ran has failed to come up, from the engine's state (`exited 0`, `restarting`, `running healthy`,
+ * or null when there is no container) and the tail of its log. A state that is not running has failed; so has a running one whose log holds
+ * the TLS refusal (#683), because that is a crash loop caught between two restarts.
+ */
+export function containerStartVerdict(state, log) {
+  const refusal = tlsRefusal(log);
+  const stopped = state === null || /^(exited|dead|created|restarting)/.test(state);
+  return { failed: stopped || refusal !== null, refusal };
+}
+
+/** The line of a server log where it said it will not start without TLS (#683: openssl missing, a CA folder it cannot write, a port it cannot open), or null. */
+export function tlsRefusal(text) {
+  const lines = String(text ?? '').split('\n').map((l) => l.trim());
+  return [...lines].reverse().find((l) => l.includes('will not start without TLS')) ?? null;
 }
 
 async function cmdStop(cfg) {
@@ -739,11 +777,17 @@ async function cmdStatus(cfg) {
   lines.push(`health:   ${running ? (ok ? 'answering' : 'not answering') : '-'}`);
   lines.push(`url:      ${dashUrl(cfg)}`);
   if (isNetworkDb(cfg.db)) lines.push(`database: ${dbLabel(cfg.db)}`);
-  lines.push(`tls:      ${cfg.tls ? `on (reporter port ${cfg.tlsPort}, mutual TLS)` : 'off'}`);
+  lines.push(`tls:      on (reporter port ${cfg.tlsPort}, mutual TLS, always on)`);
+  // A server that did not start because it cannot make its certificates (#683) says why in its log: show that line, not only "stopped".
+  if (!running) {
+    const contLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '30', CONTAINER]); return `${l.stdout ?? ''}\n${l.stderr ?? ''}`; };
+    const refusal = tlsRefusal(cfg.mode === 'container' ? (engineInstalled(cfg.engine) ? contLog() : '') : logTail(0, 30));
+    if (refusal) lines.push(`problem:  ${refusal}`, 'see:      podiumctl logs');
+  }
   // Asked of the running server with the admin secret: how reporters connect, and the next step for a fresh install (#684).
   const facts = ok ? await serverFacts(cfg) : null;
   if (facts?.counts) lines.push(`reporters: ${credentialLine(facts.counts)}`);
-  const hint = facts ? firstPersonHint({ tls: cfg.tls, people: facts.people }) : null;
+  const hint = facts ? firstPersonHint({ people: facts.people }) : null;
   if (hint) lines.push(`next:     ${hint}`);
   lines.push(`token:    ${cfg.token === undefined ? 'not generated yet (created on first start)' : cfg.token === '' ? 'none (auth off)' : 'set (podiumctl token)'}`);
   lines.push(`on boot:  ${bootState()}`);
@@ -833,8 +877,8 @@ export function credentialLine(c) {
 }
 
 /** The one line a fresh TLS-on install with no people is told, or null. `people` is null when it could not be read. */
-export function firstPersonHint({ tls, people }) {
-  if (!tls || people !== 0) return null;
+export function firstPersonHint({ people }) {
+  if (people !== 0) return null;
   return 'No people yet. Create the first person with: podiumctl person add <name>. The default Admin is for setup and backups only, and does not use podium-reporter.';
 }
 
@@ -904,8 +948,7 @@ async function cmdPerson(cfg, args, flags) {
   const c = r.json.config;
   if (typeof r.json.configError === 'string') fail(`${r.json.configError} ${who} was added and the token above works, but there is no certificate yet: make one on Admin > People.`);
   if (!c || typeof c.content !== 'string') {
-    say(`The server made no certificate for ${who}: TLS is off, or it could not start (see: podiumctl logs). Without a certificate, ${who}'s reporters have only the console token, over plain HTTP. To turn TLS on: podiumctl config set PODIUM_TLS=on, then podiumctl restart.`);
-    return;
+    fail(`The server sent no reporter config for ${who} (see: podiumctl logs). ${who} was added and the token above works for the console: make the reporter config on Admin > People.`);
   }
   let file;
   try { file = saveConfig(String(c.filename ?? ''), c.content, out); } catch (e) {
@@ -930,7 +973,7 @@ function cmdConfig(cfg, args, flags) {
       if (set && eq < 0) fail(`"${item}" is not KEY=VALUE. usage: podiumctl config set KEY=VALUE [KEY=VALUE ...]`);
       const key = (set ? item.slice(0, eq) : item).trim();
       if (RETIRED_KEYS.includes(key)) {
-        if (set) fail(`${key} is no longer used (the usage dashboard was removed). Use \`podiumctl config unset ${key}\` to clear an old value.`);
+        if (set) fail(`${key} is no longer used (${RETIRED_WHY[key]}). Use \`podiumctl config unset ${key}\` to clear an old value.`);
       } else if (!ALL_KEYS.includes(key)) fail(`unknown key "${key}". Keys: ${ALL_KEYS.join(', ')}`);
       if (set) next[key] = item.slice(eq + 1);
       else delete next[key];
@@ -1598,7 +1641,7 @@ export async function main(argv) {
   if (cmd === 'context') { cmdContext(args); return 0; }
   const persist = ['build', 'start', 'restart', 'enable'].includes(cmd);
   // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports.
-  const cfg = loadCfg(flags, { persist, strictPorts: ['start', 'restart', 'run', 'enable'].includes(cmd) });
+  const cfg = loadCfg(flags, { persist, strictPorts: ['start', 'restart', 'run', 'enable'].includes(cmd), notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
   switch (cmd) {
     case 'build': await cmdBuild(cfg); return 0;
     case 'start': await cmdStart(cfg); return 0;

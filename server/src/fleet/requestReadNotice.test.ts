@@ -6,6 +6,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter, type AdminRouterOptions } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -56,7 +57,7 @@ async function setup(opts: SetupOpts = {}) {
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters, peers: fleet.peers, features: fleet.features, lockout, respondBridge, now, logger, ...(opts.noRecorder ? {} : { requestReads: fleet.requestReads }), ...opts.admin }));
   await fleet.init();
   closers.push(() => fleet.close());

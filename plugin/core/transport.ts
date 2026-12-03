@@ -17,7 +17,7 @@ export const EVENTS_PER_REPORT = 100;
  * `plainFetch`) to a server that accepts the connection and goes quiet.
  */
 export const REPORT_TIMEOUT_MS = 60_000;
-/** How long to wait after the server refuses the token or name: it will not change until the settings do. */
+/** How long to wait after the server refuses the certificate or name: it will not change until the settings do. */
 const REFUSED_RETRY_MS = 60_000;
 /** More watched loops than a report can carry agents is not a list the mod takes whole. */
 const MAX_WATCHED = 201;
@@ -88,19 +88,6 @@ function isDiffRequest(v: unknown): v is DiffRequest {
   return !!d && typeof d === 'object' && typeof d.id === 'string' && d.id.length > 0 && typeof d.path === 'string' && d.path.length > 0;
 }
 
-/** Whether a server URL is plain `http:` to a host that is not this machine, so the token it sends is not encrypted in transit (#306). */
-export function plainHttpRemote(serverUrl: string): boolean {
-  let u: URL;
-  try {
-    u = new URL(serverUrl);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== 'http:') return false;
-  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return !(h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h));
-}
-
 export interface HttpResult {
   status: number;
   ok: boolean;
@@ -112,7 +99,6 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 
 export interface TransportConfig {
   serverUrl: string;
-  token: string;
   heartbeatMs: number;
   /** This reporter's own version; passed in so the transport never imports it. */
   version: string;
@@ -272,8 +258,8 @@ export class Transport {
       if (!force && key !== null && this.holds(now, key)) return 'held';
       // A refusal only stands until the next attempt: a 401, an outage or a success must not leave an old reason showing.
       this.rejectReason = null;
+      // No credential header: the connection's client certificate is the credential (#683).
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (this.cfg.token) headers['X-Podium-Token'] = this.cfg.token;
       const res = await this.withTimeout(this.fetch(this.url, { method: 'POST', headers, body }));
       if (res.ok) {
         let acked = events.length;
@@ -371,18 +357,18 @@ export class Transport {
         return 'refused';
       }
       if (res.status === 401) {
-        // The token is wrong, revoked, or does not belong to the configured name. Keep the events, wait a long
-        // while (nothing changes until the settings do), and say so once. The token is never put in a message.
+        // The certificate is revoked, expired or not this person's. Keep the events, wait a long
+        // while (nothing changes until the config does), and say so once.
         this.refused = true;
         this.ownerRefused = false;
         this.online = false;
         this.nextAttemptAt = now + REFUSED_RETRY_MS;
         this.lastSentAt = now;
         this.lastKey = null;
-        this.lastError = 'server refused the token or name (401)';
+        this.lastError = 'server refused the certificate (401)';
         if (!this.loggedRefusal) {
           this.loggedRefusal = true;
-          this.log('podium-reporter: the server refused this reporter (401): check the Podium token and user name settings');
+          this.log('podium-reporter: the server refused this reporter (401): check its reporter config file (a revoked or expired certificate, or another person\'s file)');
         }
         return 'refused';
       }
@@ -433,9 +419,9 @@ export class Transport {
 
   /** `problem` is what the TLS link says is wrong (#584), shown ahead of the connection state. */
   statusText(problem?: string | null, context?: string | null): string {
-    const name = `${plainHttpRemote(this.cfg.serverUrl) ? '⚠ ' : ''}podium v${versionLabel(this.cfg.version, this.cfg.build, this.cfg.nightly)}${context ? ` [${context}]` : ''}`;
+    const name = `podium v${versionLabel(this.cfg.version, this.cfg.build, this.cfg.nightly)}${context ? ` [${context}]` : ''}`;
     if (problem) return `${name} ○ ${problem}`;
-    if (this.refused) return `${name} ○ token refused`;
+    if (this.refused) return `${name} ○ certificate refused`;
     if (this.ownerRefused) return `${name} ○ refused: session belongs to someone else`;
     if (this.rejectReason === 'version') return `${name} ○ server too old for this reporter`;
     if (this.rejectReason === 'harness') return `${name} ○ refused: session belongs to another harness`;
@@ -448,16 +434,9 @@ export class Transport {
     return live;
   }
 
-  /** What to tell the user when the server is plain http beyond this machine (#306); null when it is not. Names no address and no token. */
-  plainHttpNotice(): string | null {
-    return plainHttpRemote(this.cfg.serverUrl)
-      ? 'The Podium server is reached over plain HTTP beyond this machine, so the token and everything reported are not encrypted in transit. Use an https:// server URL (a TLS proxy in front of Podium) in the podium-reporter settings.'
-      : null;
-  }
-
-  /** What to tell the user when the server refused the token or name; null when it did not. */
+  /** What to tell the user when the server refused the certificate or name; null when it did not. */
   refusalNotice(): string | null {
-    return this.refused ? 'The server refused this reporter. Check that the Podium token belongs to the user name in the podium-reporter settings (claude plugin configure podium-reporter), or ask the server owner for a new token.' : null;
+    return this.refused ? 'The server refused this reporter. Its certificate may be revoked or expired, or its config file may be for another person. Ask the Admin for a new reporter config (Admin > People) and put it in ~/.podium/.' : null;
   }
 
   /** What to tell the user when the server refused a v2 report it cannot read, or one for a session of another harness (#850); null otherwise. */

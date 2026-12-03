@@ -68,6 +68,8 @@ describe("rail and wall", () => {
     render(<FleetView state={stateFrom({ sessions: [], events: [] })} />);
     expect(screen.getByText(/No Claude Code sessions are reporting/)).toBeInTheDocument();
     expect(screen.getByText("claude --plugin-dir dist-dev/claudecode")).toBeInTheDocument();
+    // The simulator reports with a person's reporter config now (#683), so the hint names it, not a bare run.
+    expect(screen.getByText("npm run podium:sim -- --config <file>")).toBeInTheDocument();
   });
 });
 

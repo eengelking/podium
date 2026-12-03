@@ -5,7 +5,6 @@
 // Order: in each describe the tests run in order on one server, and a later one reads what an earlier one left (named where it matters); each describe resets the server once, in `before`.
 // An Admin's "reading" is made through the API the way the Admin's open page makes it (a read of the thread and its 15-second ping), because only one browser is open at a time.
 // The page decides a reading has ended by the server's clock at its last read (it hides one only once a read made after its end has landed), so the spec waits the 30 seconds out, in a retrying query (it does not move the clock).
-import { seeded } from '../../../support/commands';
 
 const GROUP = 'c:group';
 const GENERAL = 'c:general';
@@ -50,7 +49,7 @@ describe('chat: an Admin reads a person\'s conversations', () => {
   it('is set up: Ed has a note in My group and an agent has posted there, so the row has an unread count', () => {
     // The note calls the agent in, so that its post is answered (#1065).
     edNote('@invoice-v2@ed-mbp group note for the Admin');
-    cy.request({ method: 'POST', url: `/api/fleet/sessions/${A}/chat/channels/group/messages`, headers: { 'X-Podium-Token': seeded().people.Ed.token }, body: { text: 'agent says hi' }, log: false }).its('status', { log: false }).should('eq', 201);
+    cy.asReporter('POST', `/api/fleet/sessions/${A}/chat/channels/group/messages`, { text: 'agent says hi' }).its('status', { log: false }).should('eq', 201);
     cy.openConsole('#/chat');
     cy.chatRow(GROUP).find('.unread').should('have.text', '1');
   });

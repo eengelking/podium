@@ -41,7 +41,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroup; title: string; short: 
 
 const RESPOND_CHOICES = ['off', 'questions', 'questions-and-plans', 'everything'] as const;
 
-/** Every row the window can show. A harness shows a row that it has a home for (`settingsFor`). The token is not here, and never will be. */
+/** Every row the window can show. A harness shows a row that it has a home for (`settingsFor`). No credential is a row here. */
 export const SETTINGS: readonly Setting[] = [
   { id: 'respond', group: 'consent', label: 'Respond from Podium', short: 'Respond', kind: 'choice', choices: RESPOND_CHOICES, option: 'respond', env: CONSENT_VARS.respond, editable: true },
   { id: 'peers', group: 'consent', label: 'Message my other orchestrators', short: 'Peers', kind: 'switch', option: 'peers', env: CONSENT_VARS.peers, editable: true },
@@ -60,7 +60,7 @@ export function settingsFor(harness: Harness): Setting[] {
   return ordered.filter((s) => s.id === 'context' || (harness === 'claudecode' ? s.option !== null : s.env !== null));
 }
 
-/** The `PODIUM_*` keys the OpenCode window may write to `~/.podium/config.env`. The server, the user name and the token are not among them. */
+/** The `PODIUM_*` keys the OpenCode window may write to `~/.podium/config.env`. The server and the user name are not among them. */
 export const WRITABLE_KEYS: ReadonlySet<string> = new Set(SETTINGS.filter((s) => s.editable && s.env).map((s) => s.env!));
 
 /** The Claude Code options the window may change through the engine's settings. */
@@ -77,7 +77,7 @@ export const NEXT_START_NOTE = 'Changes take effect at the next start.';
 export const LOCKED_NOTE = 'Change it where it is set. This window cannot.';
 const CONTEXT_HINT = 'Switch it with /podium context use <name>.';
 export const CLAUDE_CONFIGURE = '/plugin configure podium-reporter';
-const CLAUDE_CONNECTION_HINT = `Token and server: ${CLAUDE_CONFIGURE}`;
+const CLAUDE_CONNECTION_HINT = `Server and name: ${CLAUDE_CONFIGURE}`;
 const OPENCODE_CONNECTION_HINT = 'Server and name: PODIUM_SERVER and PODIUM_USER in ~/.podium/config.env';
 
 /** What `/podium config` says where no window can be drawn. */
@@ -152,8 +152,8 @@ export const settingById = (id: string): Setting | undefined => SETTINGS.find((s
 
 /**
  * `config.env`'s text with `key` set to `value`: every earlier line for the key (with or without `export`) is taken out and one
- * `KEY=value` line is added at the end, so the file's later-line-wins reading gives the new value. Every other line, the token's
- * included, is kept as it was. Null for a key not on the allow-list or a value `checkValue` refuses: nothing is written then.
+ * `KEY=value` line is added at the end, so the file's later-line-wins reading gives the new value. Every other line, an old
+ * `PODIUM_TOKEN` included, is kept as it was. Null for a key not on the allow-list or a value `checkValue` refuses: nothing is written then.
  */
 export function writeSettingsLine(text: string | null, key: string, value: string): string | null {
   const s = settingByEnv(key);

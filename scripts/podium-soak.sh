@@ -75,7 +75,7 @@ PORT="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>
 URL="http://127.0.0.1:$PORT"
 
 start_server() {
-  PODIUM_TLS=off PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" "$TSX" "$ROOT/server/src/index.ts" >>"$TMP/server.log" 2>&1 &
+  PODIUM_TLS_PORT=$((PORT + 1)) PODIUM_DB="$DB" PODIUM_DATA_DIR="$TMP" PORT="$PORT" "$TSX" "$ROOT/server/src/index.ts" >>"$TMP/server.log" 2>&1 &
   SERVER=$!
   PIDS+=($SERVER)
   for _ in $(seq 1 80); do curl -sf "$URL/api/fleet/health" >/dev/null && return 0; sleep 0.25; done
@@ -101,7 +101,7 @@ for i in $(seq 1 "$CLIENTS"); do
   PIDS+=($!)
 done
 
-"$TSX" "$ROOT/scripts/podium-sim.ts" --url "$URL" --sessions "$SESSIONS" --agents "$AGENTS" --seed 21 --duration "$SECONDS_RUN" >"$TMP/sim.log" 2>&1 &
+"$TSX" "$ROOT/scripts/podium-sim.ts" --url "$URL" --open --sessions "$SESSIONS" --agents "$AGENTS" --seed 21 --duration "$SECONDS_RUN" >"$TMP/sim.log" 2>&1 &
 SIM=$!
 PIDS+=($SIM)
 T0=$(date +%s)

@@ -90,7 +90,7 @@ export const ADMIN_SCREENS: Record<string, Screen> = {
   "admin-people-created": admin(null, {}, async () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana" } });
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
-    await screen.findByText(/token: pdm_/);
+    await screen.findByText(/^pdm_/);
     await settle();
   }),
   "admin-reporter-detail": admin(/^Reporters/, {}, async () => {

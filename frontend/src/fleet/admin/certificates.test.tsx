@@ -26,7 +26,7 @@ async function unlock() {
   fireEvent.click(screen.getByRole("button", { name: "Unlock Admin" }));
   await screen.findByRole("navigation", { name: "Admin sections" });
 }
-async function open(certs: CertsView | null = fakeCerts()) {
+async function open(certs: CertsView = fakeCerts()) {
   const srv = fakeServer();
   srv.certs = certs;
   render(<AdminView />);
@@ -47,18 +47,10 @@ describe("Admin > Server > Certificates (#586)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Certificates" })).toBeInTheDocument();
   });
 
-  it("says so quietly when TLS is off", async () => {
-    await open(null);
-    expect(await screen.findByText("TLS is off. Start Podium with built-in TLS to manage certificates here.")).toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "Certificate status" })).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   it("says why when the certificates cannot be read", async () => {
     const srv = await open();
     await screen.findByRole("table", { name: "Certificate status" });
     cleanup();
-    srv.certs = null;
     srv.unlocked = true;
     const orig = globalThis.fetch;
     vi.stubGlobal("fetch", (u: RequestInfo | URL, i?: RequestInit) => (String(u).endsWith("/certificates") ? Promise.resolve(new Response(JSON.stringify({ error: "boom" }), { status: 500 })) : orig(u, i)));
@@ -165,7 +157,7 @@ describe("Admin > Server > Certificates (#586)", () => {
     await open(fakeCerts({ ca: null }));
     const t = await screen.findByRole("table", { name: "Certificate status" });
     expect(within(t).getAllByRole("row")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Copy the CA fingerprint" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy the CA fingerprint/ })).toBeNull();
   });
 
   describe("the CA fingerprint", () => {
@@ -173,7 +165,7 @@ describe("Admin > Server > Certificates (#586)", () => {
       const write = vi.fn(() => Promise.resolve());
       vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
       await open();
-      const fp = await screen.findByRole("button", { name: "Copy the CA fingerprint" });
+      const fp = await screen.findByRole("button", { name: /^Copy the CA fingerprint/ });
       expect(fp).toHaveTextContent(/^SHA-256 3F:9A:C4:1D:7E:52:B8:06:A1:EE:90:4B:D3:68:2C:F7:0B:5D:E1:93:4A:8C:27:BE:61:D0:F5:39:AC:12:84:6E$/);
       fireEvent.click(fp);
       await waitFor(() => expect(fp).toHaveTextContent("Copied"));
@@ -187,7 +179,7 @@ describe("Admin > Server > Certificates (#586)", () => {
     it("says so when the copy fails", async () => {
       vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: () => Promise.reject(new Error("no")) } });
       await open();
-      const fp = await screen.findByRole("button", { name: "Copy the CA fingerprint" });
+      const fp = await screen.findByRole("button", { name: /^Copy the CA fingerprint/ });
       fireEvent.click(fp);
       await waitFor(() => expect(fp).toHaveTextContent("Copy failed"));
     });
@@ -627,85 +619,12 @@ describe("Admin > Server > Certificates, CA rotation (#588)", () => {
   });
 });
 
-describe("Reporters over HTTP (#589)", () => {
-  const SWITCH = /Allow reporters to connect over HTTP/;
-  const WARN_ON = /^Not encrypted\. Over HTTP the name, the token and everything the reporter sends are not encrypted in transit/;
-  const WARN_OFF = /^Turning this on makes reporters send their name, their token and everything else without encryption/;
-  const warnbar = () => document.querySelector('[aria-labelledby="c-http"] .warnbar');
-
-  it("is on with a warning line and says how many reporters are on HTTP now", async () => {
+describe("Reporters over HTTP are gone (#683)", () => {
+  it("has no switch, no warning line and no section for reporters over HTTP", async () => {
     await open();
-    const sw = await screen.findByRole("switch", { name: SWITCH });
-    expect(sw).toHaveAttribute("aria-checked", "true");
-    expect(warnbar()).toHaveTextContent(WARN_ON);
-    expect(screen.getByText(/3 of 6 reporters are connected over HTTP now\./)).toBeInTheDocument();
-  });
-
-  it("asks before turning it off, names how many reporters are refused, and saves nothing until confirmed", async () => {
-    const srv = await open();
-    fireEvent.click(await screen.findByRole("switch", { name: SWITCH }));
-    const ask = await screen.findByRole("alert");
-    expect(within(ask).getByRole("heading", { name: "Stop allowing reporters over HTTP?" })).toBeInTheDocument();
-    expect(ask).toHaveTextContent("The 3 reporters connected over HTTP are refused at once, until their person saves a reporter config in ~/.podium/");
-    expect(ask).toHaveTextContent("The console on the loopback address keeps working over HTTP, so an Admin can always sign in.");
-    expect(within(ask).getByRole("button", { name: "Stop allowing HTTP" })).toHaveFocus();
-    expect(srv.certBodies).toEqual([]);
-    expect(screen.getByRole("switch", { name: SWITCH })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("turns it off on Stop allowing HTTP, and the warning line changes its words", async () => {
-    const srv = await open();
-    fireEvent.click(await screen.findByRole("switch", { name: SWITCH }));
-    fireEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Stop allowing HTTP" }));
-    await waitFor(() => expect(screen.getByRole("switch", { name: SWITCH })).toHaveAttribute("aria-checked", "false"));
-    expect(srv.certBodies).toEqual([{ "tls.allowReportersOverHttp": false }]);
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(warnbar()).toHaveTextContent(WARN_OFF);
-    expect(screen.getByText("Reporters must use a reporter config on the reporter port. A reporter without one is refused until it has one.")).toBeInTheDocument();
-  });
-
-  it("keeps it on on Cancel and on Escape, and returns focus to the switch", async () => {
-    const srv = await open();
-    fireEvent.click(await screen.findByRole("switch", { name: SWITCH }));
-    fireEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("switch", { name: SWITCH })).toHaveFocus();
-    fireEvent.click(screen.getByRole("switch", { name: SWITCH }));
-    fireEvent.keyDown(await screen.findByRole("alert"), { key: "Escape" });
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("switch", { name: SWITCH })).toHaveAttribute("aria-checked", "true");
-    expect(srv.certBodies).toEqual([]);
-  });
-
-  it("turns it on at once, without asking", async () => {
-    const srv = await open(fakeCerts({ http: { allow: false, overHttp: 0, total: 4 } }));
-    const sw = await screen.findByRole("switch", { name: SWITCH });
-    expect(sw).toHaveAttribute("aria-checked", "false");
-    expect(warnbar()).toHaveTextContent(WARN_OFF);
-    fireEvent.click(sw);
-    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
-    expect(srv.certBodies).toEqual([{ "tls.allowReportersOverHttp": true }]);
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(warnbar()).toHaveTextContent(WARN_ON);
-  });
-
-  it("says no reporter is refused when none is on HTTP, and uses the singular for one", async () => {
-    await open(fakeCerts({ http: { allow: true, overHttp: 0, total: 2 } }));
-    fireEvent.click(await screen.findByRole("switch", { name: SWITCH }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No reporter is connected over HTTP now, so none is refused.");
-    cleanup();
-    await open(fakeCerts({ http: { allow: true, overHttp: 1, total: 2 } }));
-    expect(await screen.findByText(/1 of 2 reporters is connected over HTTP now\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: SWITCH }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The 1 reporter connected over HTTP is refused at once");
-  });
-
-  it("shows the server's reason when the save is refused, and leaves the switch where it was", async () => {
-    const srv = await open();
-    srv.certError = "could not save";
-    fireEvent.click(await screen.findByRole("switch", { name: SWITCH }));
-    fireEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Stop allowing HTTP" }));
-    expect(await screen.findByText("could not save")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: SWITCH })).toHaveAttribute("aria-checked", "true");
+    await screen.findByRole("heading", { name: /Certificates/ });
+    expect(screen.queryByRole("switch", { name: /Allow reporters to connect over HTTP/ })).toBeNull();
+    expect(screen.queryByText(/Reporters over HTTP/)).toBeNull();
+    expect(document.querySelector('[aria-labelledby="c-http"]')).toBeNull();
   });
 });

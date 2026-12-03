@@ -87,14 +87,14 @@ export async function startTlsForTest(o: StartTlsForTestOptions, tries = 5): Pro
   const logger: Logger = {
     ...o.logger,
     error: (event, message, fields) => {
-      if (event === 'tls.failed') reasons.push(message);
+      if (event === 'tls.failed' || event === 'tls.openssl_missing') reasons.push(message);
       o.logger.error(event, message, fields);
     },
   };
   for (let attempt = 1; ; attempt++) {
     reasons.length = 0;
     const port = await pick();
-    const listener = await startTls({ ...rest, logger, bind, httpPort, allowedHosts, env: { PODIUM_TLS: 'on', PODIUM_TLS_PORT: String(port), ...env } });
+    const listener = await startTls({ ...rest, logger, bind, httpPort, allowedHosts, env: { PODIUM_TLS_PORT: String(port), ...env } });
     if (listener) return listener;
     const why = reasons.join('; ') || 'nothing was logged';
     if (!why.includes('EADDRINUSE') || attempt >= tries) throw new Error(`startTls returned null after ${attempt} attempt${attempt === 1 ? '' : 's'} (port ${port}): ${why}`);

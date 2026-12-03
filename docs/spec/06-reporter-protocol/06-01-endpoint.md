@@ -8,8 +8,8 @@ order: 1
 
 # 6.1 Endpoint
 
-`POST /api/fleet/report` with `Content-Type: application/json` and an optional `X-Podium-Token`. The body is
-one `Report`. The server decides who sent a report from the token ([7.7](../07-server/07-07-hardening.md)).
+`POST /api/fleet/report` with `Content-Type: application/json`, over the reporter port with a client certificate. The body is
+one `Report`. The server decides who sent a report from the certificate ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*).
 
 ## Responses
 

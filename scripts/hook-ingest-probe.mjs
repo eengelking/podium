@@ -8,9 +8,12 @@ import path from 'node:path';
 
 const HELP = `Usage: node scripts/hook-ingest-probe.mjs --url <console url> --secret <admin secret> --out <empty folder>
 
-Runs the settings-hook call (POST /api/fleet/hook) against a throwaway Podium server started with PODIUM_TLS=on, seven ways:
+Runs the settings-hook call (POST /api/fleet/hook) against a throwaway Podium server (TLS is always on), seven ways:
 the reporter config file as generated, its blocks split by role, the same file with the person's certificate first, no
-certificate (with and without the admin secret), and over HTTP with and without the token. Writes the person's config and the split files to --out (mode 0600; it holds a private
+certificate (with and without the admin secret in X-Podium-Token), and over HTTP with and without that header. Probes 1 to 3 present the config the server
+makes for the person this script adds, the way a settings hook does (whether curl takes each file layout depends on its TLS library: #686). Probes 4 to 7 must be REFUSED (#683): a secret or a token is no
+way in on a reporter route, so each line shows the refusal the server gives. There is no ~/.podium/ lookup and no --config, because the probe needs
+the config of a person made on this throwaway server. Writes the person's config and the split files to --out (mode 0600; it holds a private
 key, so use a temporary folder and delete it after).
 
   --url     the throwaway server's console URL, such as http://127.0.0.1:4391
@@ -47,7 +50,7 @@ async function admin(method, p, body) {
 const unlocked = await admin('POST', '/unlock', { name: 'Admin', token: SECRET });
 if (unlocked.status !== 200) throw new Error(`unlock: ${unlocked.status}`);
 const made = await admin('POST', '/people', { name: `Hook Probe ${Date.now().toString(36)}` });
-if (made.status !== 201 || !made.body.config) throw new Error(`the server did not hand out a reporter config (is PODIUM_TLS=on?): ${made.status}`);
+if (made.status !== 201 || !made.body.config) throw new Error(`the server did not hand out a reporter config (did the server start its TLS?): ${made.status}`);
 // Only a reporter config is written to disk: every line is a `# ` comment, a PEM marker or base64, or the script stops.
 const PEM_LINE = /^(# [ -~]*|-----(BEGIN|END) [A-Z ]+-----|[A-Za-z0-9+/=]*)$/;
 const pemOnly = (text) => {
@@ -97,8 +100,8 @@ console.log(`reporter port: ${server}\n`);
 hook('1. the file as generated: --cert F --cacert F', hookUrl, ['--cert', file, '--cacert', file], 'probe-1');
 hook('2. split by role: --cert cert --key key --cacert ca', hookUrl, ['--cert', certFile, '--key', keyFile, '--cacert', caFile], 'probe-2');
 hook('3. the person certificate first: --cert F --cacert F', hookUrl, ['--cert', leafFirst, '--cacert', leafFirst], 'probe-3');
-hook('4. no client certificate', hookUrl, ['--cacert', caFile], 'probe-4');
-hook('5. no client certificate, admin secret in X-Podium-Token', hookUrl, ['--cacert', caFile, '-H', `X-Podium-Token: ${SECRET}`], 'probe-5');
-hook('6. over HTTP, no credential', `${base}/api/fleet/hook`, [], 'probe-6');
-hook('7. over HTTP, token (loopback)', `${base}/api/fleet/hook`, ['-H', `X-Podium-Token: ${SECRET}`], 'probe-7');
+hook('4. (refused) no client certificate', hookUrl, ['--cacert', caFile], 'probe-4');
+hook('5. (refused) no client certificate, admin secret in X-Podium-Token', hookUrl, ['--cacert', caFile, '-H', `X-Podium-Token: ${SECRET}`], 'probe-5');
+hook('6. (refused) over HTTP, no credential', `${base}/api/fleet/hook`, [], 'probe-6');
+hook('7. (refused) over HTTP, token (loopback)', `${base}/api/fleet/hook`, ['-H', `X-Podium-Token: ${SECRET}`], 'probe-7');
 console.log(`\nFiles in ${OUT} hold a private key. Delete the folder when done.`);

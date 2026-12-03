@@ -41,7 +41,7 @@ so his projection says "Not enough history"; Lena never reported), one model wit
 across classes and tools, a few agent-heavy days, a spread of reporter and engine versions, and Admin log entries.
 Then run the server on that file, for example:
   PODIUM_DB=<throwaway.db> PORT=4391 npm run dev -w server
-and the simulator against it: npm run podium:sim -- --url http://127.0.0.1:4391`;
+and the simulator against it: npm run podium:sim -- --open --url http://127.0.0.1:4391`;
 
 export interface SeedOptions {
   days: number;
@@ -602,7 +602,7 @@ export function main(argv: string[], log: (line: string) => void = console.log, 
   }
   const r = seedHistory(path.resolve(args.db!), args);
   log(`podium-seed-history: wrote ${r.days} days (${args.today} is read live) to ${path.resolve(args.db!)}: ${r.usage} usage rows, ${r.sessions} session rows, ${r.failures} failure rows, ${r.people} people, ${r.adminLog} Admin log entries`);
-  log(`Run a server on it: PODIUM_DB=${path.resolve(args.db!)} PORT=4391 npm run dev -w server   (then npm run podium:sim -- --url http://127.0.0.1:4391)`);
+  log(`Run a server on it: PODIUM_DB=${path.resolve(args.db!)} PORT=4391 npm run dev -w server   (then npm run podium:sim -- --open --url http://127.0.0.1:4391)`);
   return 0;
 }
 

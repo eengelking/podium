@@ -49,44 +49,7 @@ this page is the one place that shows everything still on its way out.
 
 | Feature | Announced | Removed | Use instead |
 |---|---|---|---|
-| [Reporter tokens over plain HTTP](#reporter-tokens-over-plain-http) | 1.5 | 1.8 | A reporter config and the reporter port, over [built-in TLS](SERVER.md#built-in-tls) |
 | [The Traffic page](#the-traffic-page) | 1.6 | 1.9 | [Chat](user-guide/04-reading-the-console/16-chat.md), where the same conversations are Direct Messages |
-
-### Reporter tokens over plain HTTP
-
-A reporter that proves who it is with a token sent over the plain HTTP port is deprecated. The token travels in a header that anyone on
-the network path can read, so it is the weakest way a reporter can connect ([DECISIONS 20](decisions/README.md) records the
-trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
-
-- **Announced in 1.5, removed in 1.8.** From 1.8 the HTTP port refuses reporter traffic, a reporter on the server's own loopback address included, and the Admin setting **Allow reporters to
-  connect over HTTP** is gone.
-- **What keeps working:** the console and Admin on the HTTP port.
-- **The settings hook (`POST /api/fleet/hook`) is covered too.** It is a reporter route, so the token on it goes in the same release,
-  1.8, with no loopback exception. A settings hook that posts with `curl` and `X-Podium-Token` to port 4317 stops working then. Save
-  the one-file command and point the hook at it instead; it posts with your reporter config over mutual TLS and renews the
-  certificate ([REPORTER.md](REPORTER.md#sessions-without-the-mod), [DECISIONS 85](decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md)).
-- **There is no loopback exception in 1.8.** Until the removal (#683) lands, the HTTP port lets a request from the server's own loopback address through even with
-  **Allow reporters to connect over HTTP** off; from 1.8 it does not, so a reporter on the same machine as a standalone server needs its config
-  too. A server in a container never had the exception for a reporter on its host, because that reporter arrives from the container network.
-- **What keeps working in 1.8:** a person's sign-in to the console with their name and token. Only `podium-reporter` loses the token. The default
-  Admin (the admin secret) is for setting up and as a backup way in and does not use `podium-reporter`.
-- **What to do:** see [Moving to a certificate](#moving-to-a-certificate) below.
-
-#### Moving to a certificate
-
-TLS is on by default ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md)), so the
-replacement is already running; each reporter needs its config. In short:
-
-1. Make the person's config: `podiumctl person add <name>` for a new person, or **Reissue config** in Admin > People for one who exists.
-2. Put it in `~/.podium/` on the machine that runs the reporter, or set `PODIUM_REPORTER_CONFIG`. For several machines copy the same file to each: a person has
-   one live certificate, and a reissue stops the earlier one on all of them.
-3. Check that the reporter connects: `/podium` shows `TLS: connected over HTTPS`, and `podiumctl status` counts the reporters on a certificate and on a token.
-4. Turn **Allow reporters to connect over HTTP** off. A fresh install starts with it off; an install that already had reporters starts with it on, so no
-   session is lost.
-
-The full steps, for a fresh install and for one with token reporters, for several machines, for one machine on loopback, and for container and standalone
-mode, are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate). The reporter side is "Over TLS" in
-[REPORTER.md](REPORTER.md#over-tls). A person whose reporter the server refused sees it on **My reporters** as **Revoked**, with the steps.
 
 ### The Traffic page
 
@@ -103,7 +66,46 @@ messages and add to one.
 
 ## Removed
 
-Nothing has been removed under this policy yet. A removed feature moves here from "Deprecated now", with the release that removed it.
+A removed feature moves here from "Deprecated now", with the release that removed it.
+
+| Feature | Announced | Removed | Use instead |
+|---|---|---|---|
+| [Reporter tokens over plain HTTP](#reporter-tokens-over-plain-http) | 1.5 | 1.8 | A reporter config and the reporter port, over [built-in TLS](SERVER.md#built-in-tls) |
+
+### Reporter tokens over plain HTTP
+
+A reporter that proved who it was with a token sent over the plain HTTP port was deprecated in 1.5 and is gone in 1.8 (#683). The token
+travelled in a header that anyone on the network path could read, so it was the weakest way a reporter could connect
+([DECISIONS 20](decisions/README.md) records the trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
+
+- **What is gone.** A reporter connects with its reporter config over mutual TLS on the reporter port, and in no other way. The reporter
+  routes (`/api/fleet/report`, the settings hook `/api/fleet/hook`, the messaging, Chat-agent and answering routes a reporter calls)
+  accept a client certificate and nothing else: a token is refused, the admin secret is no reporter credential, and the loopback
+  exception (a reporter on the server's own address) is gone. The Admin setting **Allow reporters to connect over HTTP** and the
+  `tls.allowReportersOverHttp` key are gone, and so is the `http` part of the Certificates view in Admin. The mod sends no token
+  header and falls back to no HTTP: with no reporter config file it says a config is needed and sends nothing.
+- **What keeps working:** a person's sign-in to the console with their name and token, and the console and Admin on the HTTP port.
+  The operator's `DELETE /api/fleet/sessions/:id` still takes a token. The default Admin (the admin secret) is for setting up and as a
+  backup way in and does not use `podium-reporter`.
+- **A server with sign-in off** takes reports from anyone on its network without a certificate, as it always did: there is no
+  identity to prove, so the reporter port is not needed.
+- **The settings hook** posts with your reporter config over mutual TLS and renews the certificate; a hook that posts with `curl`
+  and `X-Podium-Token` to port 4317 stops working. See [REPORTER.md](REPORTER.md#sessions-without-the-mod) and
+  [DECISIONS 85](decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md).
+
+#### Moving to a certificate
+
+TLS is always on ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md), [87](decisions/87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md)), so the
+replacement is already running; each reporter needs its config. In short:
+
+1. Make the person's config: `podiumctl person add <name>` for a new person, or **Reissue config** in Admin > People for one who exists.
+2. Put it in `~/.podium/` on the machine that runs the reporter, or set `PODIUM_REPORTER_CONFIG`. For several machines copy the same file to each: a person has
+   one live certificate, and a reissue stops the earlier one on all of them.
+3. Check that the reporter connects: `/podium` shows `TLS: connected over HTTPS`.
+
+The full steps, for a fresh install and for one with token reporters, for several machines, and for container and standalone
+mode, are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate). The reporter side is "Over TLS" in
+[REPORTER.md](REPORTER.md#over-tls). A person whose reporter the server refused sees it on **My reporters** as **Revoked**, with the steps.
 
 ## Related
 

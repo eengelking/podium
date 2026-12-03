@@ -47,9 +47,7 @@ The feature is in [REPLAY.md](../REPLAY.md).
 <!-- entries:start -->
 **Connecting the mod**
 
-- [/podium says "offline" and "Last error: HTTP 401"](podium-offline-http-401.md): The server wants a token and the mod sends none or a wrong one; get yours with podiumctl token and enter it in the plugin settings.
 - [The status line says "update mod", "update available" or "upgrade server"](status-line-update-mod-or-upgrade-server.md): The mod and server versions are out of step; update the mod and run /reload-plugins, or upgrade the server.
-- [The token option has no row in the /config menu](token-option-missing-from-config-menu.md): The token option is marked sensitive so /config skips it; set it with /plugin configure instead.
 - [The status line has a warning sign in front of podium v0.11.1 ● 1 live](warning-sign-before-the-status-line.md): Claude Code puts the warning sign and the mod's name on every pinned mod line; it is not a Podium warning and nothing removes it.
 - [The effort shown is the old one after I run /effort](effort-shows-the-old-level-after-effort.md): The mod reads effort from each model request and has no event for the change; send your next prompt and the new level shows.
 - [Installing the mod from the marketplace fails with "Permission denied (publickey)"](marketplace-install-permission-denied-publickey.md): The owner/repo shorthand makes Claude Code clone over SSH; use the full https URL for the marketplace entry.
@@ -62,9 +60,9 @@ The feature is in [REPLAY.md](../REPLAY.md).
 - [The page shows more reporters than I have machines](more-reporters-than-machines.md): Admin counts reporters, and one machine can run several sessions; count cards for sessions and machine ids for machines.
 - [One machine showed as two rows with different machine ids (fixed in #267)](one-machine-two-rows-different-machine-ids.md): Before #267 each load of the mod kept its own machine id; update the mod and the machine settles on one shared id.
 - [One machine shows an extra row ending in # and a name](extra-machine-row-ending-in-hash-and-name.md): A machine gets one row per account that reports from it, so a second person or a changed setting adds a row; this is by design.
-- [A reporter with no name has a row of its own, and another once it has one](unnamed-reporter-gets-its-own-row.md): A reporter without a name is keyed by address, so naming it adds a second row; set userName and a token everywhere, then remove the old row.
+- [A reporter with no name has a row of its own, and another once it has one](unnamed-reporter-gets-its-own-row.md): A reporter without a name is keyed by address, so naming it adds a second row; set userName and give each reporter the person's config, then remove the old row.
 - [Rows that read "Not since restart" and never go away](not-since-restart-rows-never-go-away.md): A container's address changes on each restart and leaves an addr row behind; remove the rows in Admin or turn on Forget old reporters.
-- [I changed my reporter settings and a running session did not change who it reports as](running-session-keeps-its-old-identity.md): A session takes its name and token once, when it starts; quit Claude Code and start a new session, or set PODIUM_USER and PODIUM_TOKEN.
+- [I changed my reporter settings and a running session did not change who it reports as](running-session-keeps-its-old-identity.md): A session takes its reporter config once, when it starts; quit Claude Code and start a new session, or set PODIUM_REPORTER_CONFIG.
 - [The status line says "refused: session belongs to someone else"](refused-session-belongs-to-someone-else.md): The server refuses reports for a session owned by another person; quit Claude Code and start a new session.
 - [A refused client certificate shows as "socket hang up", not a TLS alert](refused-client-certificate-looks-like-a-reset.md): Under TLS 1.3 the reporter port refuses a bad client certificate after the handshake, so it reads as a reset; check the certificate, not the network.
 
@@ -78,7 +76,7 @@ The feature is in [REPLAY.md](../REPLAY.md).
 - [A restart shows every session as stale](restart-shows-every-session-as-stale.md): Sessions come back from the database (SQLite, PostgreSQL or MariaDB) as stale and recover when their reporters next send, within about five seconds.
 - [podman inspect podium shows the token](podman-inspect-shows-the-token.md): The token is part of the container's environment and inspect prints it; treat the account that runs the engine as trusted.
 - [Anyone on localhost can read the console](anyone-on-localhost-can-read-the-console.md): Reads are open on localhost by design; keep the default bind unless you want others to see the console.
-- [A name set with the shared secret, or with no token, shows no person](name-without-a-person-token-shows-no-person.md): The people view follows the token, not the name; give each person a token in Admin and put it in their reporter with their name.
+- [A name set with the shared secret, or with no token, shows no person](name-without-a-person-token-shows-no-person.md): The people view follows the certificate, not the name; give each person a reporter config file in Admin and put it in ~/.podium/ on their machine.
 - [A group change shows a few seconds late](group-change-shows-a-few-seconds-late.md): Groups are read when a session's view is built, so the wall changes with the next report; wait a few seconds.
 - [systemctl --user start podium.service does nothing after podiumctl stop (container mode)](systemctl-start-does-nothing-after-podiumctl-stop.md): The container unit stays active after podiumctl stop; use podiumctl start, or stop the unit and then start it.
 - [A script or a path expects the server's compiled files directly in server/dist](server-compiled-files-are-not-directly-in-server-dist.md): Since #927 the compiled server is in server/dist/server/src/; start it with server/dist/index.js and find folders with serverDir, not a count of dots.

@@ -11,10 +11,10 @@ Under **Create user**, type a name and choose Create user. **Groups (optional)**
 of groups, and they show as one row of chips, each with an X, with the rest behind **+N more**. Picking Administrators
 asks first.
 
-- Podium shows the token once, above the page (it stays there when you switch pages), with the settings to paste into
-  that person's reporter: `userName`, `token` and `serverUrl`. Copy them before you choose "I have saved it", because
-  Podium keeps only a hash and cannot show the token again. No person is made for you, and the default Admin does not
-  report, so this is where each person and their reporter config start (`podiumctl person add <name>` does the same from a shell). With TLS on, which is the default, the same box also gives the person's reporter
+- Podium shows the token once, above the page (it stays there when you switch pages). The token is for the person's
+  console sign-in, and a reporter does not use it: **Copy token** copies the token alone. Copy it before you choose "I
+  have saved it", because Podium keeps only a hash and cannot show the token again. No person is made for you, and the
+  default Admin does not report, so this is where each person and their reporter config start (`podiumctl person add <name>` does the same from a shell). The same box also gives the person's reporter
   config, one file named `reporter-config-<name>-<epoch>.pem`: choose **Download reporter config**, save it in
   `~/.podium/` on the machine where Claude Code runs, and start a new Claude Code session. A session that is already
   running does not pick it up, and podium-reporter needs Node.js on the machine's PATH. A person who uses more than one
@@ -24,7 +24,7 @@ asks first.
   [Moving from a token to a certificate](../../SERVER.md#moving-from-a-token-to-a-certificate).
 - The list has a **Reporter certificate** cell and a **Console token** cell, each with its own badge. Hover a badge (or
   tab to it) for the note: the certificate's date and what happens next, or the token's `pdm_` key id. "created" is
-  under Last report. With TLS off the certificate cell says so. The certificate badge
+  under Last report. The certificate badge
   reads *valid*, *renewal due* (30 days or fewer left; the reporter renews it itself), *lapses soon* (10 days or fewer
   and not renewed, so reissue the config in time), *expired* (the reporter is refused and cannot renew: reissue the
   config), *revoked* or *none*.
@@ -38,9 +38,9 @@ asks first.
 - Each row has one **Actions** menu, grouped Console token, Reporter certificate and Person. Arrow keys, Home and End
   move in it and Escape closes it; an action that does not apply is greyed out.
 - **Rotate token** gives a person a new token and stops the old one, and shows it once. Their reporter keeps working.
-- **Revoke token** refuses their console sign-in from the next request, and with TLS on their certificate too, so a
+- **Revoke token** refuses their console sign-in from the next request, and their certificate too, so a
   person who is cut off cannot go on with the other credential. A revoked person's row offers **Issue new token**, which
-  brings back the console sign-in only: with TLS on, their reporter stays refused until you choose **Reissue config**.
+  brings back the console sign-in only: their reporter stays refused until you choose **Reissue config**.
 - **Revoke certificate** stops the reporter that uses the certificate and leaves the console sign-in; their token still works until it is revoked. **Revoke token** or **Revoke all** cuts the person off.
   **Reissue config** makes a new certificate and key, stops the old certificate, and shows the new file once. Each asks
   first, in a row under the person that says what will happen.
@@ -57,8 +57,8 @@ asks first.
 A person signs in to the console with their name and token whenever authentication is on, with no optional feature needed, and that stays when
 reporters move to a certificate: only `podium-reporter` loses the token (in 1.8).
 
-A report over plain HTTP (deprecated) is accepted when its token belongs to the person whose name it also sends. The server decides who a report is
-from by the token, so a valid token with someone else's name is refused. A person cannot see or rotate their own token. Only an Admin can, from this page.
+A report is accepted only with the person's certificate (a token over plain HTTP is no longer accepted, since 1.8). The server decides who a report is
+from by the certificate, so a name that is not the certificate's is refused. A person cannot see or rotate their own token. Only an Admin can, from this page.
 
 <!-- nav:start -->
 ---

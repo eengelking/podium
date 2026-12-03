@@ -29,8 +29,8 @@ to the id, so one machine keeps one name when the network changes the name your 
 delete both files and the next session reads it again. Everyone who can open the console sees them. Podium never reads your operating system user name or
 `git config` for this.
 
-The name shown on a session comes from the token that sent it, not from `userName`. The server checks that the two match,
-so nobody can report under your name without your token.
+The name shown on a session comes from the reporter config's certificate that sent it, not from `userName`. The server checks that the two match,
+so nobody can report under your name without your reporter config.
 
 <!-- nav:start -->
 ---

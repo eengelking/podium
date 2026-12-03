@@ -261,7 +261,7 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
   };
   /**
    * One request through the mailbox: a file the helper takes, and the reply line it answers with. The file holds no header: the reporter sends only
-   * Content-Type, which the helper sets, and the token, which the server ignores when the certificate is present and which should not sit in a file.
+   * Content-Type, which the helper sets. The certificate is the credential, and no secret should sit in a file.
    */
   const viaMailbox = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } | undefined): Promise<HttpResult & { headers: Record<string, string> }> => {
     const id = `${idBase}-${++sequence}`;

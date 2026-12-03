@@ -14,6 +14,11 @@ order: 86
 for anyone; the default Admin does not report). It builds on 42, 83 and 85, and carries out the first half of the migration that #683
 ends. The removal of the token itself, and the marks that show a token reporter, belong to #683.*
 
+*Amended by 87 (#683): TLS is always on now, with no way to turn it off, and a server that cannot make its certificates exits instead of
+running on HTTP. Where this entry says TLS is on "unless `PODIUM_TLS=off`", that HTTP keeps working when TLS cannot start, that an
+install that already has reporters keeps working through `tls.allowReportersOverHttp`, or that without OpenSSL "reporters can only use
+HTTP until it is installed", that was true when this was decided.*
+
 ## Context
 
 42 made TLS an opt-in: a person turned it on, and until then a fresh install was plain HTTP on loopback with a token. #683 deprecates

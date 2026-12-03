@@ -57,8 +57,8 @@ to do travels back in the reply to a report.
 
 | Location | Item | Description |
 |---|---|---|
-| Network | HTTP :4317 | The main listener: the console, the API, Admin, and reporters that send a token. Plain HTTP, bound to `127.0.0.1` by default. |
-| Network | mTLS :4318 | Started unless `PODIUM_TLS=off` (built-in TLS is on by default, `tlsEnabled`, #684). HTTPS that requires a client certificate from the Podium CA, and answers 404 to anything but reporter routes. A valid client certificate is trusted from the first connection; the HTTP reporter gate stays open until the first-run decision about reporters over HTTP is stored. A start that fails (OpenSSL missing, a bad or taken port) logs `tls.failed` and leaves HTTP running. |
+| Network | HTTP :4317 | The main listener: the console, the API and Admin. Reporter routes are refused here (#683). Plain HTTP, bound to `127.0.0.1` by default. |
+| Network | mTLS :4318 | Always started, before the HTTP listener opens (TLS cannot be turned off, #683, DECISIONS 87). HTTPS that requires a client certificate from the Podium CA, and answers 404 to anything but reporter routes. A valid client certificate is trusted from the first connection. A start that fails (OpenSSL missing, a CA folder that cannot be written, a bad or taken port) logs `tls.openssl_missing` or `tls.failed` with a `code` and exits with status 1, so the HTTP console never runs without TLS. |
 | Network | Reverse proxy | Optional. Your own TLS-terminating proxy in front of the console, for a network you do not trust. |
 
 ### Server
@@ -249,9 +249,8 @@ code. A function's line number is on the page, not here, because it moves.
 
 | Location | Item | Description |
 |---|---|---|
-| Network | `class TlsBoot` | Holds the listener from the turn it serves; the HTTP gate is active only once the seed is stored. In `server/src/tlsBoot.ts`. |
-| Network | `startTls` | Starts the mutual-TLS listener unless PODIUM_TLS=off. In `server/src/tlsServer.ts`. |
-| Network | `tlsEnabled` | True unless PODIUM_TLS=off, so TLS is on by default. In `server/src/tlsStorage.ts`. |
+| Network | `class TlsBoot` | Holds the listener from the turn it serves. In `server/src/tlsBoot.ts`. |
+| Network | `startTls` | Starts the mutual-TLS listener, always; a failure is logged with a code and the server exits. In `server/src/tlsServer.ts`. |
 | Network | `reporterPortOnly` | Answers 404 to any path that is not a reporter route. In `server/src/tlsServer.ts`. |
 
 ### Server
@@ -282,12 +281,14 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `class SseHub` | The open browser streams, and broadcasts to them. In `server/src/fleet/sse.ts`. |
 | Server | `SseEventName` | The stream's event names, with chat, replay and reads. In `server/src/fleet/sse.ts`. |
 | Server | `replayChanged` | Tells open consoles an Admin's replay opened, paged or ended, with a counter and nothing else. In `server/src/fleet/fleet.ts`. |
-| Server | `requireToken` | Turns a token, the admin secret or open access into an owner. In `server/src/fleet/routes.ts`. |
+| Server | `requireCertificate` | Turns a client certificate, or open access with no sign-in, into an owner. In `server/src/fleet/routes.ts`. |
+| Server | `requireToken` | A token or the admin secret, for the operator's DELETE only. In `server/src/fleet/routes.ts`. |
 | Server | `credentialKindOf` | Certificate or token, how the request proved who it is. In `server/src/fleet/routes.ts`. |
-| Server | `ownerIdOf` | The person's people.id from the token, or null for the admin secret; the id a report is stored under. In `server/src/fleet/routes.ts`. |
+| Server | `ownerIdOf` | The person's people.id, or null for the admin secret; the id a report is stored under. In `server/src/fleet/routes.ts`. |
 | Server | `certAuth` | Checks the client certificate on every request. In `server/src/tlsClientAuth.ts`. |
 | Server | `tokenMatches` | Compares a token in constant time. In `server/src/fleet/tokens.ts`. |
-| Server | `reporterHttpGate` | Refuses plain-HTTP reporters once an Admin turns them off. In `server/src/tlsHttp.ts`. |
+| Server | `reporterHttpGate` | Reporter routes on HTTP are refused on a server with sign-in. In `server/src/index.ts`. |
+| Server | `reporterHttpGate` | Refuses plain-HTTP reporters on a server with sign-in, always. In `server/src/tlsHttp.ts`. |
 | Server | `refusedTokenNoter` | Notes a refused request's person token, off the request path, at most once in 30 seconds per person and address. In `server/src/fleet/refusedToken.ts`. |
 | Server | `securityHeaders` | Security headers and the Content-Security-Policy. In `server/src/securityHeaders.ts`. |
 | Server | `createAdminRouter` | The Admin API with its own sign-in and log. In `server/src/admin/adminRouter.ts`. |
@@ -512,7 +513,7 @@ Six operations the atlas page walks step by step. Each row gives the steps in or
 |---|---|---|---|
 | Just you | One person on one machine. | Loopback only: `127.0.0.1:4317`, so only this machine can reach the port. | A token still guards reports, deletes and Admin. Not for sharing. |
 | Team on a LAN | A team on a network you trust. | Per-person tokens give each session an owner, and the Host check blocks DNS rebinding. | Tokens and reports cross the network as plain HTTP, and anyone who can reach the port can read the console. |
-| Built-in mutual TLS | A team that wants reporters encrypted and authenticated. | Port 4318 requires a client certificate from the Podium CA. It is on by default (`PODIUM_TLS=off`, or `podiumctl start --tls=off`, turns it off). Revoke one without touching the rest. | The console is still plain HTTP. If reporters already existed when TLS first ran, plain HTTP stays allowed until an Admin turns it off. |
+| Built-in mutual TLS | A team that wants reporters encrypted and authenticated. | Port 4318 requires a client certificate from the Podium CA. It is always on and cannot be turned off. Revoke one without touching the rest. | The console is still plain HTTP. The server needs `openssl` and exits when it cannot make its certificates. |
 | Behind a TLS proxy | Anyone who wants browsers and reporters on ordinary HTTPS. | Your proxy terminates TLS with a real certificate. | Set `PODIUM_TRUST_PROXY` to a proxy that overwrites `X-Forwarded-For`, or clients can choose their own address. |
 
 ## Where data lives

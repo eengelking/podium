@@ -10,6 +10,7 @@ import request from 'supertest';
 import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { forgetReporters } from './sweeper.js';
 import { newPersonToken } from './tokens.js';
 import { fixtureReport } from './testing.js';
@@ -52,7 +53,7 @@ async function setup() {
   const people = slow(storage.people);
   const reporters = slow(storage.reporters);
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters, log: () => undefined }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters, log: () => undefined }));
   return { storage, fleet, app };
 }
 
@@ -100,13 +101,13 @@ describe('the report path', () => {
     expect((await post(`${ed.token}x`)).status).toBe(401);
     await storage.people.revoke(ed.person.id);
     expect((await post(ed.token)).status).toBe(401);
-    // The admin secret reports as Admin while the Admin allows it, and is refused once the Admin turns that off.
-    expect((await post(SECRET, report('Admin', 'x2'))).status).toBe(200);
-    await storage.people.setAdminReporting(false);
+    // The admin secret is no reporter credential, whatever the Admin allows (#683).
+    expect((await post(SECRET, report('Admin', 'x2'))).status).toBe(401);
     expect((await post(SECRET, report('Admin', 'x3'))).status).toBe(401);
-    await storage.people.setAdminReporting(true);
+    const eli = await storage.people.createPerson('Eli');
+    expect((await post(eli.token, report('Eli', 'x5'))).status).toBe(200);
     await storage.reporters.addIgnore('version', fixtureReport().reporter.version, 1);
-    const ignored = await post(SECRET, report('Admin', 'x4'));
+    const ignored = await post(eli.token, report('Eli', 'x4'));
     expect(ignored.status).toBe(403);
     expect(ignored.body.error).toBe('this reporter is ignored by the Admin');
   });

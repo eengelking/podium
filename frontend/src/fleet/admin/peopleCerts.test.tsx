@@ -41,43 +41,39 @@ const confirmRow = () => document.querySelector<HTMLElement>("tr.confirmrow")!;
 const choose = (name: string, item: string) => fireEvent.click(within(rowOf(name)).getByRole("menuitem", { name: item }));
 
 describe("the Reporter certificate cell", () => {
-  it("says nothing while TLS is off", () => {
-    expect(certCell(person(null), false, NOW)).toBeNull();
-  });
   it("reads none, revoked, valid, renewal due, lapses soon and expired", () => {
-    expect(certCell(person(null), true, NOW)).toMatchObject({ stage: "off", text: "none", live: false, downloadable: false });
-    expect(certCell(person({ notAfter: day(40), revoked: true }), true, NOW)).toMatchObject({ stage: "off", text: "revoked", live: false, downloadable: false });
-    expect(certCell(person({ notAfter: day(71), revoked: false }), true, NOW)).toMatchObject({ stage: "ok", text: "valid", live: true, downloadable: true });
-    const due = certCell(person({ notAfter: day(23), revoked: false }), true, NOW)!;
+    expect(certCell(person(null), NOW)).toMatchObject({ stage: "off", text: "none", live: false, downloadable: false });
+    expect(certCell(person({ notAfter: day(40), revoked: true }), NOW)).toMatchObject({ stage: "off", text: "revoked", live: false, downloadable: false });
+    expect(certCell(person({ notAfter: day(71), revoked: false }), NOW)).toMatchObject({ stage: "ok", text: "valid", live: true, downloadable: true });
+    const due = certCell(person({ notAfter: day(23), revoked: false }), NOW);
     expect(due).toMatchObject({ stage: "soon", text: "renewal due", live: true });
     expect(due.note).toContain("renews it itself");
     // Ten days or fewer with no renewal: the reporter has not connected in weeks, so an Admin should reissue in time (#665).
-    const soon = certCell(person({ notAfter: day(6), revoked: false }), true, NOW)!;
+    const soon = certCell(person({ notAfter: day(6), revoked: false }), NOW);
     expect(soon).toMatchObject({ stage: "serious", text: "lapses soon", live: true, downloadable: true });
     expect(soon.note).toBe(`Expires ${day(6).slice(0, 10)}, 6 days left, and the reporter has not renewed it. Reissue the config before then.`);
-    expect(certCell(person({ notAfter: day(3), revoked: false }), true, NOW)).toMatchObject({ stage: "critical", text: "lapses soon", live: true });
+    expect(certCell(person({ notAfter: day(3), revoked: false }), NOW)).toMatchObject({ stage: "critical", text: "lapses soon", live: true });
     // No grace: a certificate past its end is refused and cannot renew, so there is no in-grace state.
-    const dead = certCell(person({ notAfter: day(-8), revoked: false }), true, NOW)!;
+    const dead = certCell(person({ notAfter: day(-8), revoked: false }), NOW);
     expect(dead).toMatchObject({ stage: "expired", text: "expired", live: false, downloadable: true });
     expect(dead.note).toBe(`Expired ${day(-8).slice(0, 10)}. The reporter is refused and cannot renew. Reissue the config.`);
-    expect(certCell(person({ notAfter: day(-51), revoked: false }), true, NOW)).toMatchObject({ stage: "expired", text: "expired" });
+    expect(certCell(person({ notAfter: day(-51), revoked: false }), NOW)).toMatchObject({ stage: "expired", text: "expired" });
   });
   it("is due when the reporter would renew: 30 days left, or half the lifetime when that is shorter (#672)", () => {
     // A 30-day certificate, 29 days left: the reporter waits until day 15, so it is not due yet.
-    expect(certCell(person({ notBefore: day(-1), notAfter: day(29), revoked: false }), true, NOW)).toMatchObject({ stage: "ok", text: "valid" });
-    expect(certCell(person({ notBefore: day(-16), notAfter: day(14), revoked: false }), true, NOW)).toMatchObject({ stage: "soon", text: "renewal due" });
+    expect(certCell(person({ notBefore: day(-1), notAfter: day(29), revoked: false }), NOW)).toMatchObject({ stage: "ok", text: "valid" });
+    expect(certCell(person({ notBefore: day(-16), notAfter: day(14), revoked: false }), NOW)).toMatchObject({ stage: "soon", text: "renewal due" });
     // A 90-day certificate keeps the 30-day line, and a row with no start date does too.
-    expect(certCell(person({ notBefore: day(-40), notAfter: day(50), revoked: false }), true, NOW)).toMatchObject({ stage: "ok" });
-    expect(certCell(person({ notBefore: day(-70), notAfter: day(20), revoked: false }), true, NOW)).toMatchObject({ stage: "soon" });
-    expect(certCell(person({ notAfter: day(29), revoked: false }), true, NOW)).toMatchObject({ stage: "soon" });
-    expect(certCell(person({ notBefore: day(40), notAfter: day(29), revoked: false }), true, NOW)).toMatchObject({ stage: "soon" });
+    expect(certCell(person({ notBefore: day(-40), notAfter: day(50), revoked: false }), NOW)).toMatchObject({ stage: "ok" });
+    expect(certCell(person({ notBefore: day(-70), notAfter: day(20), revoked: false }), NOW)).toMatchObject({ stage: "soon" });
+    expect(certCell(person({ notAfter: day(29), revoked: false }), NOW)).toMatchObject({ stage: "soon" });
+    expect(certCell(person({ notBefore: day(40), notAfter: day(29), revoked: false }), NOW)).toMatchObject({ stage: "soon" });
   });
 });
 
 describe("the People table", () => {
   it("has a cell for each credential, no Status column, and the token id in the token's note", async () => {
     const s = fakeServer({ people: 3 });
-    s.tls = true;
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     s.people[1]!.certificate = { notAfter: day(-51), revoked: false };
     s.people[2]!.revokedAt = 5;
@@ -94,21 +90,21 @@ describe("the People table", () => {
     expect(within(rowOf("person-000")).getByText("valid").closest(".tip")).toHaveAccessibleDescription("Expires 2026-12-31, 71 days left.");
   });
 
-  it("says TLS is off, and disables the certificate actions", async () => {
+  it("has no TLS-off state: a person with no certificate reads none, and Reissue config and Revoke all are open", async () => {
     fakeServer({ people: 1 });
     render(<AdminView />);
     await unlock();
     await screen.findByText("person-000");
-    expect(within(rowOf("person-000")).getByText("TLS is off")).toBeInTheDocument();
-    for (const name of ["Download certificate", "Reissue config…", "Revoke certificate", "Revoke all…"]) expect(within(rowOf("person-000")).getByRole("menuitem", { name })).toBeDisabled();
-    expect(within(rowOf("person-000")).getByRole("menuitem", { name: "Rotate token" })).toBeEnabled();
+    expect(within(rowOf("person-000")).queryByText("TLS is off")).toBeNull();
+    expect(within(rowOf("person-000")).getByText("none")).toBeInTheDocument();
+    for (const name of ["Download certificate", "Revoke certificate"]) expect(within(rowOf("person-000")).getByRole("menuitem", { name })).toBeDisabled();
+    for (const name of ["Reissue config…", "Revoke all…", "Rotate token"]) expect(within(rowOf("person-000")).getByRole("menuitem", { name })).toBeEnabled();
   });
 });
 
 describe("the Actions menu", () => {
   it("groups the actions, disables what does not apply, and moves with the arrow keys, Home, End and Escape", async () => {
     const s = fakeServer({ people: 1 });
-    s.tls = true;
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     render(<AdminView />);
     await unlock();
@@ -154,7 +150,6 @@ describe("the Actions menu", () => {
 
   it("focuses its items without scrolling, so opening it cannot scroll the page and close it (#629)", async () => {
     const s = fakeServer({ people: 1 });
-    s.tls = true;
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     render(<AdminView />);
     await unlock();
@@ -177,7 +172,6 @@ describe("the Actions menu", () => {
 
   it("offers Issue new token to a person whose token is revoked, and Reissue config to one whose certificate is gone", async () => {
     const s = fakeServer({ people: 1 });
-    s.tls = true;
     s.people[0]!.revokedAt = 5;
     s.people[0]!.certificate = { notAfter: day(40), revoked: true };
     render(<AdminView />);
@@ -195,7 +189,6 @@ describe("the Actions menu", () => {
 describe("the confirmation row", () => {
   async function open(over: (s: ReturnType<typeof fakeServer>) => void = () => {}) {
     const s = fakeServer({ people: 2 });
-    s.tls = true;
     s.groups.push({ id: 1, name: "Administrators", builtIn: true });
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     s.people[1]!.groupIds = [1];
@@ -261,13 +254,14 @@ describe("the confirmation row", () => {
     expect(s.people[1]!.revokedAt).toBeNull();
   });
 
-  it("words a rotation, and says a revoked token without TLS is refused at once", async () => {
+  it("words a rotation, and says revoking the token revokes the certificate", async () => {
     fakeServer({ people: 1 });
     render(<AdminView />);
     await unlock();
     await screen.findByText("person-000");
     choose("person-000", "Revoke token");
-    expect(confirmRow()).toHaveTextContent("Their reporter is refused at once.");
+    expect(confirmRow()).toHaveTextContent("Their reporter is refused too, because revoking the token revokes the certificate.");
+    expect(confirmRow()).not.toHaveTextContent("refused at once");
     choose("person-000", "Rotate token");
     expect(confirmRow()).toHaveTextContent("Their reporter keeps working.");
     expect(document.querySelectorAll("tr.confirmrow")).toHaveLength(1);
@@ -287,21 +281,19 @@ describe("Issue new token (#629)", () => {
     return confirmRow();
   };
 
-  it("says the reporter stays refused until Reissue config, when TLS is on and the certificate is revoked", async () => {
+  it("says the reporter stays refused until Reissue config, when the certificate is revoked", async () => {
     const row = await ask((s) => {
-      s.tls = true;
       s.people[0]!.certificate = { notAfter: day(40), revoked: true };
     });
     expect(row).toHaveTextContent(`${body} Their reporter stays refused until you choose Reissue config.`);
   });
 
-  it("leaves the wording as it was with TLS off, or when the certificate is live", async () => {
+  it("leaves the wording as it was when the person has no certificate, or when the certificate is live", async () => {
     const off = await ask(() => {});
     expect(off.textContent).toContain(body);
     expect(off.textContent).not.toContain("Reissue config");
     cleanup();
     const live = await ask((s) => {
-      s.tls = true;
       s.people[0]!.certificate = { notAfter: day(40), revoked: false };
     });
     expect(live.textContent).toContain(body);
@@ -320,13 +312,16 @@ describe("the show-once box", () => {
   });
 
   it("gives the token and the reporter config after Create user, with no primary button in the box", async () => {
-    fakeServer().tls = true;
+    fakeServer();
     render(<AdminView />);
     await unlock();
+    // The help line promises the config without a TLS condition: TLS is always on (#683).
+    expect(await screen.findByText("Adds the person and makes their token and their reporter config. Both are shown once, right after you create them.")).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Dana" } });
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
     const box = (await screen.findByRole("heading", { name: "Token and reporter config for Dana" })).closest("section")!;
-    expect(box).toHaveTextContent("token: pdm_aaaaaaaaaaaa_");
+    expect(box).toHaveTextContent("pdm_aaaaaaaaaaaa_");
+    expect(box).not.toHaveTextContent("serverUrl");
     expect(box).toHaveTextContent("reporter-config-dana-1760000000.pem");
     expect(box).toHaveTextContent("~/.podium/");
     expect(box).toHaveTextContent("PODIUM_REPORTER_CONFIG");
@@ -339,26 +334,30 @@ describe("the show-once box", () => {
     expect(screen.queryByRole("heading", { name: /Dana/ })).toBeNull();
   });
 
-  it("copies the token settings, and says when it cannot", async () => {
-    fakeServer();
+  it("copies the token alone, which is for the console and not for a reporter, and says when it cannot", async () => {
+    fakeServer({ people: 1 });
     const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no"));
     vi.stubGlobal("navigator", { clipboard: { writeText: write } });
     render(<AdminView />);
     await unlock();
-    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Dana" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
-    const box = (await screen.findByRole("heading", { name: "Token for Dana" })).closest("section")!;
+    await screen.findByText("person-000");
+    choose("person-000", "Rotate token");
+    fireEvent.click(within(confirmRow()).getByRole("button", { name: "Rotate token" }));
+    const box = (await screen.findByRole("heading", { name: "Token for person-000" })).closest("section")!;
     expect(within(box).queryByRole("button", { name: "Download reporter config" })).toBeNull();
-    fireEvent.click(within(box).getByRole("button", { name: "Copy token settings" }));
+    // A token is only for the console (#683): the box holds the token alone, with no reporter settings to paste.
+    expect(box).not.toHaveTextContent("userName");
+    expect(box).not.toHaveTextContent("serverUrl");
+    expect(within(box).queryByRole("button", { name: "Copy token settings" })).toBeNull();
+    fireEvent.click(within(box).getByRole("button", { name: "Copy token" }));
     expect(await within(box).findByText("Copied.")).toBeInTheDocument();
-    expect(write.mock.calls[0]![0]).toMatch(/^userName: Dana\ntoken: pdm_aaaaaaaaaaaa_/);
-    fireEvent.click(within(box).getByRole("button", { name: "Copy token settings" }));
+    expect(write.mock.calls[0]![0]).toMatch(/^pdm_cccccccccccc_\w+$/);
+    fireEvent.click(within(box).getByRole("button", { name: "Copy token" }));
     expect(await within(box).findByText(/Could not copy/)).toBeInTheDocument();
   });
 
   it("shows only the file after Reissue config, and only the token after a rotation", async () => {
     const s = fakeServer({ people: 1 });
-    s.tls = true;
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     render(<AdminView />);
     await unlock();
@@ -368,7 +367,7 @@ describe("the show-once box", () => {
     const box = (await screen.findByRole("heading", { name: "Token and reporter config for person-000" })).closest("section")!;
     expect(box).toHaveTextContent("It replaces person-000’s old certificate, which stops working now.");
     expect(box.querySelector("#admin-once-code")).toBeNull();
-    expect(within(box).queryByRole("button", { name: "Copy token settings" })).toBeNull();
+    expect(within(box).queryByRole("button", { name: "Copy token" })).toBeNull();
     fireEvent.click(within(box).getByRole("button", { name: "I have saved it" }));
     choose("person-000", "Rotate token");
     fireEvent.click(within(confirmRow()).getByRole("button", { name: "Rotate token" }));
@@ -377,8 +376,8 @@ describe("the show-once box", () => {
     expect(tok.querySelector("#admin-once-file")).toBeNull();
   });
 
-  it("says when the certificate could not be made, and still shows the token", async () => {
-    fakeServer().tls = true;
+  it("says when the certificate could not be made, and still shows the token, for the console, with where the reporter config comes from", async () => {
+    fakeServer();
     const orig = globalThis.fetch;
     vi.stubGlobal(
       "fetch",
@@ -398,12 +397,15 @@ describe("the show-once box", () => {
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Dana" } });
     fireEvent.click(screen.getByRole("button", { name: "Create user" }));
     expect(await screen.findByText(/Podium could not make the certificate/)).toBeInTheDocument();
-    expect(screen.getByText(/token: pdm_aaaaaaaaaaaa_/)).toBeInTheDocument();
+    const box = screen.getByRole("heading", { name: "Token for Dana" }).closest("section")!;
+    expect(box).toHaveTextContent("pdm_aaaaaaaaaaaa_");
+    expect(box).toHaveTextContent("It is for Dana’s console sign-in, and a reporter does not use it.");
+    expect(box).toHaveTextContent("choose Reissue config for Dana on Admin > People.");
+    expect(box).not.toHaveTextContent("serverUrl");
   });
 
   it("downloads from under the base Admin was given (#629)", async () => {
     const s = fakeServer({ people: 1 });
-    s.tls = true;
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     render(<AdminView base="/proxy/api/admin" />);
     await unlock();
@@ -414,7 +416,6 @@ describe("the show-once box", () => {
 
   it("downloads a person's public certificate from the row, and keeps the key out of it", async () => {
     const s = fakeServer({ people: 1 });
-    s.tls = true;
     s.people[0]!.certificate = { notAfter: day(71), revoked: false };
     render(<AdminView />);
     await unlock();

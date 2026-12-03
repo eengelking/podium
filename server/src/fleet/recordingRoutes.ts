@@ -58,7 +58,7 @@ export function mountRecordingRoutes(router: Router, d: PeerDeps): void {
   const { fleet, logger } = d;
   const json = jsonBody({ limit: BATCH_BODY_LIMIT });
 
-  router.post('/sessions/:id/recording', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/recording', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const v = validateRecordingBatch(req.body);
     if (!v.ok) {
       res.status(400).json({ ok: false, error: v.error, path: v.path });

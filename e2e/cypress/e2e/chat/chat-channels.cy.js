@@ -5,7 +5,7 @@
 // own agent, another person's agent waiting for its owner), a description shown as the text it is, and the sidebar's wider column.
 // The callout a channel's opener is shown in the terminal when an Admin edits or removes their channel is the reporter's and is not in the console (docs/e2e/COVERAGE.md).
 // Order: in each describe the tests run in order on one server, and a later one reads what an earlier one left (named where it matters); each describe resets the server once, in `before`.
-import { personDmRow, seeded } from '../../../support/commands';
+import { personDmRow } from '../../../support/commands';
 
 const H = { 'X-Podium-Respond': '1' };
 const API = '/api/fleet/respond/chat';
@@ -22,7 +22,6 @@ const openMenu = (row) => {
   return cy.tid('chat-menu').should('be.visible');
 };
 const item = (label) => cy.tid('chat-menu').contains('[role=menuitem]', label);
-const edToken = () => ({ 'X-Podium-Token': seeded().people.Ed.token });
 /** A request as the signed-in browser's person; failOnStatusCode is off so a refusal can be read. */
 const call = (method, url, body) => cy.request({ method, url: `${API}${url}`, headers: H, body, failOnStatusCode: false, log: false });
 const create = (name, description, link) => call('POST', '/channels', { name, description, link });
@@ -162,7 +161,7 @@ describe('chat: public channels', () => {
 
   it('lets an agent read and post in a channel only after an @ called it in, as in General, and shows a second person the post', () => {
     const NOT_CALLED = 'You were not called into this channel in the last hour.';
-    const agent = (method, channel, body) => cy.request({ method, url: `/api/fleet/sessions/${INVOICE}/chat/channels${channel}`, headers: edToken(), body, failOnStatusCode: false, log: false });
+    const agent = (method, channel, body) => cy.asReporter(method, `/api/fleet/sessions/${INVOICE}/chat/channels${channel}`, body);
     cy.signIn('Ed');
     // The list of channels needs no call-in: General and every public channel, never My group.
     agent('GET', '').then((r) => {
@@ -270,8 +269,8 @@ describe('chat: public channels', () => {
       call('GET', `/channels/${CH}/messages?limit=100`),
       call('GET', '/channels/general/messages?limit=100'),
     ]) body.its('body').should((b) => expect(JSON.stringify(b)).not.to.contain(MARK).and.not.to.contain(DM_MARK));
-    cy.request({ url: `/api/fleet/sessions/${INVOICE}/chat/channels/${CH}/messages`, headers: edToken(), log: false }).its('body').should((b) => expect(JSON.stringify(b)).not.to.contain(MARK).and.not.to.contain(DM_MARK));
-    cy.request({ url: `/api/fleet/sessions/${INVOICE}/chat/channels`, headers: edToken(), log: false }).its('body').should((b) => expect(JSON.stringify(b)).not.to.contain(MARK));
+    cy.asReporter('GET', `/api/fleet/sessions/${INVOICE}/chat/channels/${CH}/messages`).its('body').should((b) => expect(JSON.stringify(b)).not.to.contain(MARK).and.not.to.contain(DM_MARK));
+    cy.asReporter('GET', `/api/fleet/sessions/${INVOICE}/chat/channels`).its('body').should((b) => expect(JSON.stringify(b)).not.to.contain(MARK));
     cy.signIn('Alex');
     call('GET', `/channels/${CH}/messages?limit=100`).its('body').should((b) => expect(JSON.stringify(b)).not.to.contain(MARK).and.not.to.contain(DM_MARK));
     cy.openConsole('#/chat');
@@ -350,7 +349,7 @@ describe('chat: public channels', () => {
     // Gone for everyone, agents included, and its link can be used again.
     cy.signIn('Ed');
     call('GET', `/channels/${CH}/messages`).its('status').should('eq', 404);
-    cy.request({ url: `/api/fleet/sessions/${INVOICE}/chat/channels/${CH}/messages`, headers: edToken(), failOnStatusCode: false, log: false }).its('status').should('eq', 404);
+    cy.asReporter('GET', `/api/fleet/sessions/${INVOICE}/chat/channels/${CH}/messages`).its('status').should('eq', 404);
     create('release-1-7-again', '', { kind: 'issue', ref: '12' }).its('status').should('eq', 201);
   });
 
