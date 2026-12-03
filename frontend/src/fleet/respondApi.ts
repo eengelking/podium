@@ -1,6 +1,7 @@
 // The browser's side of responding (#206, SPEC 7.1): signing in, reading an ask, answering it, and sending a message.
 // Every change carries X-Podium-Respond: 1; the sign-in lives in an HttpOnly cookie the page never sees, and the token
 // typed into the form is sent once and never kept (SPEC 7.7).
+import type { BrainMode } from "../../../plugin/core/protocol";
 import type { ActivityHistoryPage, AskDetail, FileDiffReply, PeerLevel, RecordingGrant, RecordingPage, RespondMe } from "./types";
 import type { AdminRead, AdminReading } from "./chatData";
 import type { PeerDefaults, PeerLimitsView, PeersRead, RefusedRead } from "./peers";
@@ -208,3 +209,35 @@ export const brainApi = {
 };
 
 export type BrainApi = typeof brainApi;
+
+/** One of the person's reporters, as the brain's switches see it (#1395, SPEC 13.1). */
+export interface BrainReporter {
+  key: string;
+  machine: string;
+  os: string | null;
+  version: string;
+  /** What the machine allows (`brain` option), as the reporter last said; null when it has not said since the server started, or it is too old to have the option. */
+  option: BrainMode | null;
+  /** The mode the person set for it: `off` until they turn it on. */
+  mode: BrainMode;
+  /** What its sessions do now: the lowest of the Admin's switch, the machine's option and the person's mode. */
+  effective: BrainMode;
+}
+
+/** What My reporters needs for the brain: the Admin's switch, the person's reporters, and the projects they maintain with the reporters whose agents may act in them. */
+export interface BrainAccess {
+  on: boolean;
+  reporters: BrainReporter[];
+  /** The projects the person is a maintainer of, by name. */
+  projects: { id: number; name: string }[];
+  /** The reporter and project pairs whose agents the person allowed to act as maintainer. */
+  agents: { reporterKey: string; projectId: number }[];
+}
+
+export const brainSwitchesApi = {
+  access: () => callRespond<BrainAccess>("GET", "/brain/access"),
+  setMode: (reporterKey: string, mode: BrainMode) => callRespond<{ ok: true; mode: BrainMode }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { mode }),
+  setAgent: (reporterKey: string, projectId: number, allow: boolean) => callRespond<{ ok: true; allow: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}/agents/${projectId}`, { allow }),
+};
+
+export type BrainSwitchesApi = typeof brainSwitchesApi;

@@ -45,7 +45,7 @@ import { APP_NAME, type ActivityView } from "./types";
 import { reportersLive, type FleetState } from "./store";
 import { RespondProvider, useRespond } from "./useRespond";
 import { ReplayReadsProvider } from "./replayReads";
-import { brainApi, peersApi, type BrainApi, type PeersApi, type RespondApi } from "./respondApi";
+import { brainApi, brainSwitchesApi, peersApi, type BrainApi, type BrainSwitchesApi, type PeersApi, type RespondApi } from "./respondApi";
 import { useRefusedReporters } from "./useRefusedReporters";
 import { useMyPeers } from "./useMyPeers";
 import { MyReportersPage } from "./MyReporters";
@@ -140,6 +140,8 @@ interface FleetViewProps {
   peersApi?: PeersApi;
   /** The directory rules on My reporters (#1396). A test that gives its own `peersApi` leaves them off unless it gives this too. */
   brainApi?: BrainApi;
+  /** The brain's switches on My reporters (#1395). A test that gives its own `peersApi` leaves them off unless it gives this too. */
+  brainSwitchesApi?: BrainSwitchesApi;
   /** For tests: My usage's reports. */
   usageClient?: ReportsClient;
   /** Show Traffic (#417) under the top bar instead of the rail, the middle and the Activity panel. */
@@ -186,7 +188,7 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
   );
 });
 
-function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
+function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
   // My reporters and Traffic draw no wall. Traffic is one page under the top bar; My reporters keeps the rail and the Activity panel (#446).
   const consolePage = myReporters || myUsage || traffic || chat;
   const now = useNow(updateEvery * 1000);
@@ -588,7 +590,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
             ) : myUsage ? (
               <MyUsagePage me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
             ) : myReporters ? (
-              <MyReportersPage me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} now={now} notice={notice} sessions={all} />
+              <MyReportersPage me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} now={now} notice={notice} sessions={all} />
             ) : (
               <main className="main" id="podium-main">
                 {/* An open orchestrator and a replay carry their own h1; the wall and the board get one a screen reader can find (#636). */}
