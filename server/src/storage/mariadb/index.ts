@@ -19,7 +19,9 @@ import { mariaRecordingSettings } from './recordingSettings.js';
 import { mariaActivityHistorySettings } from './activityHistorySettings.js';
 import { mariaTlsSettings } from './tlsSettings.js';
 import { mariaPersonCerts } from './personCerts.js';
+import { brainAccessStoreOver } from '../brainAccessStore.js';
 import { projectStoreOver } from '../projectStore.js';
+import { mariaBrainAccessDb } from './brainAccess.js';
 import { mariaProjectDb } from './projects.js';
 
 const MAIN_POOL = 10;
@@ -81,6 +83,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     tlsSettings: mariaTlsSettings(main),
     personCerts: mariaPersonCerts(main),
     projects: projectStoreOver(mariaProjectDb(main)),
+    brainAccess: brainAccessStoreOver(mariaBrainAccessDb(main)),
     tx: (fn) => main.tx(fn),
     close: async () => {
       if (closed) return;

@@ -9,7 +9,7 @@ import { stripFormat } from '../storage/peerText.js';
 import { repoNameOf } from '../../../plugin/core/repoName.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
 import { CLAUDE_REPORTER_NAME, KNOWN_REPORTER_NAMES, LEGACY_REPORTER_NAME, OPENCODE_REPORTER_NAME, canonicalReporterName } from './reporterNames.js';
-import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts } from '../../../plugin/core/protocol.js';
+import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts, BRAIN_MODES } from '../../../plugin/core/protocol.js';
 export * from '../../../plugin/core/protocol.js';
 
 /** A plan step as the server stores and serves it. `doneSeq` is added by the server (#454), never sent by a reporter: 1 for the first step seen to finish, 2 for the next. Absent on a step not done, or done when the plan was first seen. */
@@ -1002,6 +1002,7 @@ function session(v: unknown, path: string, version: ReportVersion, harnessId: st
     ...(o.clearedFrom === undefined ? {} : { clearedFrom: strOrNull(o.clearedFrom, `${path}.clearedFrom`, LIMITS.id) }),
     ...(o.peers === undefined || o.peers === null ? {} : { peers: bool(o.peers, `${path}.peers`) }),
     ...(o.sessionRecording === undefined || o.sessionRecording === null ? {} : { sessionRecording: bool(o.sessionRecording, `${path}.sessionRecording`) }),
+    ...(o.brain === undefined || o.brain === null ? {} : { brain: oneOf(o.brain, `${path}.brain`, BRAIN_MODES) }),
   };
 }
 

@@ -18,7 +18,9 @@ import { pgRecordingSettings } from './recordingSettings.js';
 import { pgActivityHistorySettings } from './activityHistorySettings.js';
 import { pgTlsSettings } from './tlsSettings.js';
 import { pgPersonCerts } from './personCerts.js';
+import { brainAccessStoreOver } from '../brainAccessStore.js';
 import { projectStoreOver } from '../projectStore.js';
+import { pgBrainAccessDb } from './brainAccess.js';
 import { pgProjectDb } from './projects.js';
 
 const MAIN_POOL = 10;
@@ -70,6 +72,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     tlsSettings: pgTlsSettings(main),
     personCerts: pgPersonCerts(main),
     projects: projectStoreOver(pgProjectDb(main)),
+    brainAccess: brainAccessStoreOver(pgBrainAccessDb(main)),
     tx: (fn) => main.tx(fn),
     close: async () => {
       if (closed) return;

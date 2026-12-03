@@ -62,6 +62,9 @@ export const CHAT_EVERYONE = 'chat-everyone';
 /** My usage (#726): each signed-in person sees their own spend, sessions, failures and tool calls. Off until the Admin turns it on. */
 export const MY_USAGE = 'my-usage';
 
+/** The brain (#1395, SPEC 13.1): memories that follow the work. Off until the Admin turns it on, and a session also needs its reporter's `brain` option and its person's mode for that reporter. Off, every brain call is refused and the data is kept. */
+export const BRAIN = 'brain';
+
 export const FEATURES: readonly FeatureDef[] = [
   {
     id: ACTIVITY_FEED,
@@ -123,6 +126,13 @@ export const FEATURES: readonly FeatureDef[] = [
     name: 'Background shell output in the activity modal',
     description:
       "Lets a person open a background shell or monitor in the Activity modal's Background tab to see its whole command and what it printed. Needs the Agent activity feed on, and the reporter's backgroundOutput option on the machine as well. Output is held in memory while the tab is open and is never stored, so an Admin who reads it is recorded and the person is told. Off, the tab still lists each item's state and times.",
+    defaultOn: false,
+  },
+  {
+    id: BRAIN,
+    name: 'Brain',
+    description:
+      "Lets a person's agents find, and with their say save, memories that follow the work across machines, harnesses and projects. A session needs three things: this switch, the reporter's brain option on its machine (off, sync or memory), and the person's own mode for that reporter in My reporters. It does the lowest of them. A session with no person behind it never has the brain. Turning this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default.",
     defaultOn: false,
   },
   {

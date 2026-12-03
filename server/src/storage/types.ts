@@ -6,6 +6,7 @@ import type { ModelPricesView, PeerAnswer, PeerLevel, PeerResult, RecordingAdmin
 import type { ActivityEntryView } from '../fleet/activity.js';
 import type { ActivityHistoryNote, ActivityHistoryPreview, ActivityHistorySettings, LastPurge, StoredActivityList, StoredDeleteBody, StoredDeleteResult, StoredFilter, StoredTotals } from '../fleet/activityHistoryTypes.js';
 import type { ModelPrice, Pricing, PriceOverrides } from '../fleet/pricing.js';
+import type { BrainMode } from '../../../plugin/core/protocol.js';
 import type { ServingSettings } from '../tlsRenew.js';
 import type { ReporterSettings } from '../tlsReporterRenew.js';
 import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
@@ -1131,6 +1132,22 @@ export interface ProjectStoreApi {
   removeDirectoryRule(personId: number, machineId: string, directory: string): Promise<boolean>;
 }
 
+/** What a person decided about the brain for their own reporters (#1395, SPEC 13.1 and 13.3). Both settings are off until set, and a reporter that is not the person's is the route's to refuse, not the store's. */
+export interface BrainAccessApi {
+  /** The mode set for a reporter, `off` with no person when none is set. */
+  modeOf(reporterKey: string): Promise<{ personId: number | null; mode: BrainMode }>;
+  /** Every reporter the person gave a mode other than `off`: by reporter key. */
+  modesOf(personId: number): Promise<{ reporterKey: string; mode: BrainMode; updatedAt: number }[]>;
+  /** Sets the mode; `off` deletes the row. Rejects with a RangeError for a mode that is none of the three. */
+  setMode(personId: number, reporterKey: string, mode: BrainMode, now: number): Promise<void>;
+  /** Every project a reporter of the person has the permission to act as maintainer in: by reporter key, then project. Membership is not checked here; a person who left the project no longer has the role. */
+  agentGrantsOf(personId: number): Promise<{ reporterKey: string; projectId: number; grantedAt: number }[]>;
+  /** Whether the permission is given for this reporter and project. */
+  agentMayAct(reporterKey: string, projectId: number): Promise<boolean>;
+  /** Gives or takes back the permission. Resolves with whether that changed it. */
+  setAgentMayAct(personId: number, reporterKey: string, projectId: number, allow: boolean, now: number): Promise<boolean>;
+}
+
 /** All the stores over one backing database. */
 export interface Storage {
   readonly fleet: FleetStore;
@@ -1149,6 +1166,7 @@ export interface Storage {
   readonly tlsSettings: TlsSettingsApi;
   readonly personCerts: PersonCertsApi;
   readonly projects: ProjectStoreApi;
+  readonly brainAccess: BrainAccessApi;
   /**
    * The Activity store: the Activity history, the session recordings and the loops. It is kept apart from the main store so a
    * slow write there does not hold up reports, and an adapter decides where it lives. It has its own lock and transactions;

@@ -1,0 +1,64 @@
+// Contract cases for what a person decides about the brain for their own reporters (#1395, SPEC 13.1 and 13.3): the mode of each reporter, off until set, and the permission for a reporter's
+// agents to act as maintainer in one project, off until given. The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
+import { expect } from 'vitest';
+import { onEachAdapter, type Openers } from './contractSame.js';
+import type { Storage } from './types.js';
+
+const T0 = 1_800_000_000_000;
+
+const person = async (s: Storage, name: string) => (await s.people.createPerson(name, [], T0)).person;
+
+export function brainAccessCases(o: Openers): void {
+  onEachAdapter(o, 'a reporter has the brain off until its person sets a mode, and off takes the row away (#1395)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: null, mode: 'off' });
+    expect(await s.brainAccess.modesOf(ed.id)).toEqual([]);
+    await s.brainAccess.setMode(ed.id, 'laptop', 'sync', T0);
+    await s.brainAccess.setMode(ed.id, 'desktop', 'memory', T0 + 1);
+    await s.brainAccess.setMode(dana.id, 'dana-box', 'sync', T0 + 2);
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'sync' });
+    // By reporter key, and only the person's own.
+    expect(await s.brainAccess.modesOf(ed.id)).toEqual([
+      { reporterKey: 'desktop', mode: 'memory', updatedAt: T0 + 1 },
+      { reporterKey: 'laptop', mode: 'sync', updatedAt: T0 },
+    ]);
+    // A second set changes the one row.
+    await s.brainAccess.setMode(ed.id, 'laptop', 'memory', T0 + 3);
+    expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.mode, r.updatedAt])).toEqual([['desktop', 'memory', T0 + 1], ['laptop', 'memory', T0 + 3]]);
+    // Off is the absence of a row, and a person never sees another's.
+    await s.brainAccess.setMode(ed.id, 'laptop', 'off', T0 + 4);
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: null, mode: 'off' });
+    expect((await s.brainAccess.modesOf(ed.id)).map((r) => r.reporterKey)).toEqual(['desktop']);
+    expect((await s.brainAccess.modesOf(dana.id)).map((r) => r.reporterKey)).toEqual(['dana-box']);
+    await expect(s.brainAccess.setMode(ed.id, 'laptop', 'everything' as never, T0)).rejects.toBeInstanceOf(RangeError);
+    await expect(s.brainAccess.setMode(ed.id, '', 'sync', T0)).rejects.toBeInstanceOf(RangeError);
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: null, mode: 'off' });
+  });
+
+  onEachAdapter(o, 'a maintainer\'s permission for a reporter\'s agents is off until given, per reporter and project, and goes with the project (#1395)', async (s) => {
+    const ed = await person(s, 'ed');
+    const shop = await s.projects.create('shop', T0);
+    const docs = await s.projects.create('docs', T0);
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(false);
+    expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, true, T0)).toBe(true);
+    // Giving it again, or taking back what was never given, changes nothing.
+    expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, true, T0 + 1)).toBe(false);
+    expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', docs.id, false, T0 + 1)).toBe(false);
+    await s.brainAccess.setAgentMayAct(ed.id, 'laptop', docs.id, true, T0 + 2);
+    await s.brainAccess.setAgentMayAct(ed.id, 'desktop', shop.id, true, T0 + 3);
+    // Per reporter and per project.
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(true);
+    expect(await s.brainAccess.agentMayAct('desktop', docs.id)).toBe(false);
+    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([
+      { reporterKey: 'desktop', projectId: shop.id, grantedAt: T0 + 3 },
+      { reporterKey: 'laptop', projectId: shop.id, grantedAt: T0 },
+      { reporterKey: 'laptop', projectId: docs.id, grantedAt: T0 + 2 },
+    ]);
+    expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, false, T0 + 4)).toBe(true);
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(false);
+    // A project that is deleted takes the permission with it.
+    await s.projects.delete(shop.id, T0 + 6);
+    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([]);
+  });
+}
