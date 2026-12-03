@@ -8,8 +8,9 @@ import { jsonBody } from '../jsonBody.js';
 import type { AdminActs } from '../fleet/adminActs.js';
 import { PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
-import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
+import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
+import { mountProjectRoutes } from './adminProjects.js';
 import { checkNameToken } from '../fleet/nameToken.js';
 import type { RespondBridge } from '../fleet/respondBridge.js';
 import { serverBuild, serverNightly } from '../fleet/build.js';
@@ -46,6 +47,8 @@ export interface AdminRouterOptions {
   /** The storage's transaction, for the Admin changes that read, decide and write (revoking the last Administrator, say) as one step. */
   storage: Pick<Storage, 'tx'> & Partial<Pick<Storage, 'fleet'>>;
   people: PeopleStoreApi;
+  /** The projects of the brain (#1396): names, groups and maintainers. Without it the Memory projects routes are not mounted. */
+  projects?: ProjectStoreApi;
   /** The wall's notice switches. Without it the Settings tab has nothing to change. */
   wall?: LiveWallSettings;
   /** The Admin's model prices (issue #117). Without it the Model prices group has nothing to change. */
@@ -672,10 +675,13 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       // One step, so the name in the entries is the group's even if it is deleted twice at once.
       const gone = await storage.tx(async () => {
         const g = await people.getGroup(id);
+        // A deleted group leaves every project it was assigned to, and each is recorded for the notices (#1396). It is done first: deleting the group removes its assignments with it.
+        const projectsLeft = g && opts.projects ? await opts.projects.unassignGroupEverywhere(id, now(), by) : 0;
         const members = g ? await people.deleteGroup(id, now(), by) : null;
-        return g && members ? { name: g.name, members } : null;
+        return g && members ? { name: g.name, members, projectsLeft } : null;
       });
       if (!gone) return void res.status(404).json({ ok: false, error: 'unknown group' });
+      if (gone.projectsLeft) await audit(req, 'project_group_removed', `The group ${gone.name} left ${gone.projectsLeft} ${gone.projectsLeft === 1 ? 'project' : 'projects'} (the group was deleted)`, { group_id: id });
       await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
       for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
       res.json({ ok: true, removed: gone.members.length });
@@ -683,6 +689,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       fail(res, err);
     }
   }));
+
+  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail });
 
   // ---- reporters (#142) -----------------------------------------------------------------------
 

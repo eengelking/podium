@@ -18,6 +18,7 @@ import { readFileDiff } from '../../core/fileDiff.ts';
 import { follow } from './place.ts';
 import { shortName } from './models.ts';
 import { buildReport, repoFromRemote } from './report.ts';
+import { originFromRemote } from '../../core/place.ts';
 import {
   addEvent,
   agentRequested,
@@ -1754,7 +1755,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   // A /clear that reaches here as a start under the new id: the host still answers with the old session's figure (#1014).
   const hold = { staleContext: same && rt ? rt.staleContext : (rt?.state.context.tokens ?? null) };
   let state = same && rt ? rt.state : newSession({ id, cwd: e.cwd, startedAt: usage?.startedAt || now, model });
-  state = setIdentity(state, { cwd: e.cwd, projectRoot, repoName: repo?.name ?? repoFromRemote(repo?.remote) ?? lastSegment(projectRoot), model });
+  state = setIdentity(state, { cwd: e.cwd, projectRoot, repoName: repo?.name ?? repoFromRemote(repo?.remote) ?? lastSegment(projectRoot), originRepo: originFromRemote(repo?.remote), model });
   if (usage) state = measure(state, { context: freshContext(hold, usage.context), cost: usage.cost ?? null, rateLimits: usage.rateLimits, startedAt: usage.startedAt });
   if (!same) state = addEvent(state, 'start', null, `session.start · ${shortName(model)}`, now, { surface: e.surface });
   if (recorder.sessionId !== id) recorder.begin(id);

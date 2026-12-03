@@ -1199,12 +1199,69 @@ describe('Reporter: the place of the session (#987)', () => {
     const { r } = reporter(async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, gitRun);
     r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project/sub' } }, 10_000));
     await r.close();
-    expect(bodies.at(-1)!.session).toMatchObject({ cwd: '/work/project/sub', projectRoot: '/work/project', repoName: 'acme/project' });
+    expect(bodies.at(-1)!.session).toMatchObject({ cwd: '/work/project/sub', projectRoot: '/work/project', repoName: 'acme/project', originRepo: 'project' });
   });
+  /** A git whose answers wait for `release()`, so a test decides when the place read answers. */
+  const slowGit = (): { run: Runner; release: () => void } => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    return { run: async (argv) => { await gate; return gitRun(argv); }, release };
+  };
+  const sink = (bodies: Report[]): FetchLike => async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; };
+
+  it('holds the first report until the place read answers, so it carries the origin (#1396)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    // The event handler returns at once: the hold is the reporter's wait, never the agent's.
+    expect(r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000))).toBeUndefined();
+    const ticking = r.tick();
+    await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await ticking;
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', repoName: 'acme/project', originRepo: 'project' });
+  });
+
+  it('sends the first report after about two seconds with no origin when the place read never answers, and the answer later re-sends (#1396)', async () => {
+    vi.useFakeTimers();
+    try {
+      const bodies: Report[] = [];
+      const git = slowGit();
+      const { r, t } = reporter(sink(bodies), git.run);
+      r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+      const ticking = r.tick();
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(bodies).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await ticking;
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: null });
+      git.release();
+      await vi.advanceTimersByTimeAsync(0);
+      t.now += 6000;
+      await r.tick();
+      expect(bodies.at(-1)!.session).toMatchObject({ repoName: 'acme/project', originRepo: 'project' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not hold the launch placeholder, which is announced before any session exists (#1112)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.announce('/work/project');
+    await r.tick();
+    expect(bodies).toHaveLength(1);
+    git.release();
+  });
+
   it('starts with the folder it knows and the folder name before git has answered', () => {
     const root = store(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 1)).roots.get(ROOT)!;
     const rep = buildReport(root, [], { now: 2, version: VERSION, engineVersion: null, hostSurface: null });
-    expect(rep.session).toMatchObject({ projectRoot: '/work/project', repoName: 'project' });
+    expect(rep.session).toMatchObject({ projectRoot: '/work/project', repoName: 'project', originRepo: null });
   });
 });
 

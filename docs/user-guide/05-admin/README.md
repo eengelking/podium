@@ -27,6 +27,7 @@ Admin is for the person who runs the server.
 - [Reporting](12-reporting.md): Report who used Podium, what it cost and what went wrong for a period you pick.
 - [Admin log](13-admin-log.md): Read who made each change in Admin, and where it came from.
 - [About](14-about.md): See which Podium server, libraries, database and reporter versions are running, and copy them to share.
+- [Memory projects](15-memory-projects.md): See the projects Podium finds by repository name, give each one groups and maintainers, and add or move repository names.
 <!-- entries:end -->
 
 <!-- nav:start -->

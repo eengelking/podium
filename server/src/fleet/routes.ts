@@ -17,6 +17,7 @@ import { mountRespondRoutes, replyFor, type RespondAccess } from './respondRoute
 import { mountChatAgentRoutes, mountChatBrowserRoutes } from './chatRoutes.js';
 import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, type PeerDeps } from './peerRoutes.js';
 import { mountSessionReadRoutes } from './sessionReadRoutes.js';
+import { mountProjectBrowserRoutes } from './projectRoutes.js';
 import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
@@ -615,6 +616,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
       mountChatBrowserRoutes(browser, peerDeps, h);
       mountRecordingBrowserRoutes(browser, peerDeps, h);
       mountSessionReadRoutes(browser, peerDeps, h);
+      mountProjectBrowserRoutes(browser, peerDeps, h);
     },
   });
 

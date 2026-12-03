@@ -200,6 +200,7 @@ export function buildReport(root: Root, events: readonly ActivityEvent[], meta: 
       cwd,
       projectRoot: root.place?.projectRoot ?? (cwd || null),
       repoName: root.place?.repoName ?? (cwd ? lastSegment(cwd) : null),
+      originRepo: root.place?.originRepo ?? null,
       git: root.git,
       model: main.model,
       modelProvider: main.provider,

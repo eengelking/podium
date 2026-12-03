@@ -321,7 +321,7 @@ describe('podium-reporter end to end', () => {
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     expect(w.posts.length).toBe(1)
-    expect(w.posts[0]!.session).toMatchObject({ id: SID, name: 'x', repoName: 'acme/app', costUsd: 1.25 })
+    expect(w.posts[0]!.session).toMatchObject({ id: SID, name: 'x', repoName: 'acme/app', originRepo: 'app', costUsd: 1.25 })
     expect(w.posts[0]!.events.map((e) => e.kind)).toContain('start')
 
     await $.turn.start({ text: 'go', turnId: 't1' })
@@ -802,7 +802,7 @@ describe('podium-reporter end to end', () => {
     w.place.root = PROJECT
     w.place.repo = { root: PROJECT, remote: 'git@github.com:acme/podium.git', internal: false, name: null }
     await w.clock.advance(10_000)
-    expect(w.posts.at(-1)!.session).toMatchObject({ name: 'podium', cwd: PROJECT, projectRoot: PROJECT, repoName: 'acme/podium', git: { branch: 'main' } })
+    expect(w.posts.at(-1)!.session).toMatchObject({ name: 'podium', cwd: PROJECT, projectRoot: PROJECT, repoName: 'acme/podium', originRepo: 'podium', git: { branch: 'main' } })
   })
 
   test('a spare whose $.session keeps the spare folder takes the folder a hook carries, from git (#382)', async ($, on) => {
@@ -839,7 +839,7 @@ describe('podium-reporter end to end', () => {
     await $.session.start({ cwd: SPARE, surface: 'desktop', isInteractive: true })
     await $.classic.SessionStart({ source: 'startup', cwd: '/Users/dev/notes' })
     await w.clock.advance(10_000)
-    expect(w.posts.at(-1)!.session).toMatchObject({ name: 'notes', cwd: '/Users/dev/notes', projectRoot: '/Users/dev/notes', repoName: 'notes', git: null })
+    expect(w.posts.at(-1)!.session).toMatchObject({ name: 'notes', cwd: '/Users/dev/notes', projectRoot: '/Users/dev/notes', repoName: 'notes', originRepo: null, git: null })
   })
 
   test('announces the session at launch, before any prompt, as one that has done nothing (#1112)', async ($, on) => {
@@ -854,6 +854,15 @@ describe('podium-reporter end to end', () => {
     expect(w.posts).toHaveLength(1)
     expect(w.posts[0]!.session).toMatchObject({ status: 'waiting', costUsd: 0, plan: null, tokens: { input: 0, output: 0 }, context: { tokens: 0 } })
     expect(w.posts[0]!.agents).toEqual([])
+  })
+
+  test('the first report, the launch announcement, already carries the origin the engine answered at start, so no hold is needed (#1396)', async ($, on) => {
+    const w = world(on)
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await $.classic.SessionStart({ source: 'startup', cwd: CWD })
+    await w.clock.advance(1000)
+    expect(w.posts).toHaveLength(1)
+    expect(w.posts[0]!.session).toMatchObject({ projectRoot: '/Users/dev/app', repoName: 'acme/app', originRepo: 'app' })
   })
 
   test('reports whether any client is attached, from the roster', async ($, on) => {

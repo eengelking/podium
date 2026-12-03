@@ -16,6 +16,10 @@ import type {
   ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RefusedTokenReporter, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
+import type {
+  DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
+  ProjectRow, RULE_SORTS, SessionProject, SessionStart,
+} from './projectRows.js';
 
 /** A function becomes one returning a Promise of the same result; anything else is kept. Used only over the neutral interfaces below. */
 export type Async<T> = {
@@ -1064,6 +1068,69 @@ export interface ActivityStorage {
   readonly recordings: SessionRecordingsApi;
 }
 
+/**
+ * The projects of the brain (#1396, SPEC 13.3): found by repository name, with the groups assigned to them (their members), their maintainers, the project each session started in
+ * and a person's directory rules. A refusal is a `ProjectError`. Every change that gives or takes access is recorded in `changes`, for the notices of #1433.
+ */
+export interface ProjectStoreApi {
+  /** The project `name` (a repository name) finds, compared ignoring case, made with that name when there is none. Rejects a name that is not a repository name. */
+  resolveName(name: string, now: number): Promise<{ project: ProjectRow; created: boolean }>;
+  /**
+   * Decides the project a session keeps for its life from its first report: the repository's name, else the project its person named the folder in a directory rule, else none.
+   * A session that already has a record keeps it. Resolves with the project's id, or null.
+   */
+  startSession(s: SessionStart): Promise<number | null>;
+  /** The project a session started in; undefined for a session with no record. */
+  projectOfSession(sessionId: string): Promise<SessionProject | undefined>;
+  /** The projects, searched by name or repository name, sorted over the whole list. */
+  list(opts: ListIn<(typeof PROJECT_SORTS)[number]>): Promise<Paged<ProjectListRow>>;
+  /** Projects to pick: those whose name starts with the search first, then by name. */
+  pick(opts: { q?: string; limit?: number; exclude?: number }): Promise<Picks<ProjectPick>>;
+  get(id: number): Promise<ProjectDetail | undefined>;
+  /** Makes a project named by letters, digits and hyphens. Rejects with `name-taken` when any project has that name. */
+  create(name: string, now: number): Promise<ProjectRow>;
+  /** Changes the name shown, and only that. */
+  rename(id: number, name: string): Promise<ProjectRow>;
+  /** The memories the project holds, Recently deleted included. */
+  memoryCount(id: number): Promise<number>;
+  /** Deletes a project that holds no memory, recording every group and maintainer it loses. Rejects with `holds-memories` otherwise. */
+  delete(id: number, now: number, by?: ChangeBy): Promise<ProjectRow>;
+  /** Adds a repository name. False when the project had it. Rejects with `name-taken`, naming the owner. */
+  addName(id: number, name: string, now: number): Promise<boolean>;
+  /** Removes a name. False when the project did not have it. Rejects with `last-name` for its only name. */
+  removeName(id: number, name: string): Promise<boolean>;
+  /** Moves a name to another project. Rejects with `last-name` when it is its project's only name. */
+  moveName(name: string, toId: number): Promise<{ moved: boolean; from: ProjectRow; to: ProjectRow }>;
+  groupsOf(id: number, opts: ListIn<(typeof PROJECT_GROUP_SORTS)[number]>): Promise<Paged<ProjectGroupRow>>;
+  /** The ids of every group assigned to a project, by id, for a picker that marks them whatever page it shows. Rejects with `not-found`. */
+  assignedGroupIds(id: number): Promise<number[]>;
+  assignGroup(id: number, groupId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; groupName: string; changed: boolean }>;
+  unassignGroup(id: number, groupId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; groupName: string; changed: boolean }>;
+  /** Takes a group off every project it is assigned to, recording each. Resolves with how many. For a group that is being deleted. */
+  unassignGroupEverywhere(groupId: number, now: number, by?: ChangeBy): Promise<number>;
+  /** The maintainers: members appointed by an Admin, and Admins who are members. */
+  maintainersOf(id: number, opts: ListIn<(typeof MAINTAINER_SORTS)[number]>): Promise<Paged<ProjectMaintainerRow>>;
+  /** Members who are not maintainers yet, to pick from. */
+  pickMaintainers(id: number, opts: { q?: string; limit?: number }): Promise<Picks<ProjectPick>>;
+  /** Appoints a member. Rejects with `not-a-member`. An Admin who is a member is one already, so nothing changes. */
+  appoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean }>;
+  /** Ends an appointment. Rejects with `admin-maintainer` for an Admin who is a member. */
+  unappoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean }>;
+  /** The projects a person is a member of: every project assigned to any of their groups. */
+  projectsOf(personId: number): Promise<MemberProject[]>;
+  memberOf(id: number, personId: number): Promise<boolean>;
+  maintainerOf(id: number, personId: number): Promise<boolean>;
+  /** Every change of access to a project, newest first. */
+  changes(opts: Partial<PageIn>): Promise<Paged<ProjectChangeRow>>;
+  /** A person's directory rules for one machine. */
+  directoryRules(personId: number, machineId: string, opts: ListIn<(typeof RULE_SORTS)[number]>): Promise<Paged<DirectoryRuleRow>>;
+  /** The directories sessions started in on that machine with no remote and no rule yet, by name, at most 200. */
+  unruledDirectories(personId: number, machineId: string): Promise<{ total: number; rows: string[] }>;
+  /** Gives a directory seen on the machine a project, by a typed name. Rejects with `invalid` for a directory never seen. */
+  setDirectoryRule(personId: number, machineId: string, directory: string, name: string, now: number): Promise<DirectoryRuleRow>;
+  removeDirectoryRule(personId: number, machineId: string, directory: string): Promise<boolean>;
+}
+
 /** All the stores over one backing database. */
 export interface Storage {
   readonly fleet: FleetStore;
@@ -1081,6 +1148,7 @@ export interface Storage {
   chat(opts: ChatStoreOptions): ChatStoreApi;
   readonly tlsSettings: TlsSettingsApi;
   readonly personCerts: PersonCertsApi;
+  readonly projects: ProjectStoreApi;
   /**
    * The Activity store: the Activity history, the session recordings and the loops. It is kept apart from the main store so a
    * slow write there does not hold up reports, and an adapter decides where it lives. It has its own lock and transactions;

@@ -18,6 +18,8 @@ import { pgRecordingSettings } from './recordingSettings.js';
 import { pgActivityHistorySettings } from './activityHistorySettings.js';
 import { pgTlsSettings } from './tlsSettings.js';
 import { pgPersonCerts } from './personCerts.js';
+import { projectStoreOver } from '../projectStore.js';
+import { pgProjectDb } from './projects.js';
 
 const MAIN_POOL = 10;
 const ACTIVITY_POOL = 4;
@@ -67,6 +69,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     chat: (opts) => pgChat(main, opts),
     tlsSettings: pgTlsSettings(main),
     personCerts: pgPersonCerts(main),
+    projects: projectStoreOver(pgProjectDb(main)),
     tx: (fn) => main.tx(fn),
     close: async () => {
       if (closed) return;

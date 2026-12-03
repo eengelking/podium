@@ -6,6 +6,7 @@
 import { parseBuild } from './parseBuild.js';
 import { parseNightly } from '../../../plugin/core/versionLabel.js';
 import { stripFormat } from '../storage/peerText.js';
+import { repoNameOf } from '../../../plugin/core/repoName.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
 import { CLAUDE_REPORTER_NAME, KNOWN_REPORTER_NAMES, LEGACY_REPORTER_NAME, OPENCODE_REPORTER_NAME, canonicalReporterName } from './reporterNames.js';
 import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts } from '../../../plugin/core/protocol.js';
@@ -960,6 +961,8 @@ function session(v: unknown, path: string, version: ReportVersion, harnessId: st
     cwd: str(o.cwd, `${path}.cwd`, LIMITS.path),
     projectRoot: strOrNull(o.projectRoot, `${path}.projectRoot`, LIMITS.path),
     repoName: strOrNull(o.repoName, `${path}.repoName`, LIMITS.short),
+    // The repository's name from the `origin` remote, as its own field (#1396). Never refused: one that is not a repository name (not ASCII, too long) is no name at all, and the session has no project.
+    ...(o.originRepo === undefined ? {} : { originRepo: repoNameOf(o.originRepo) }),
     git: git(o.git, `${path}.git`),
     model: strOrNull(o.model, `${path}.model`, LIMITS.short),
     ...modelFields(o, path, version),

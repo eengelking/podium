@@ -32,5 +32,5 @@ A newer release being available is not shown here.
 <!-- nav:start -->
 ---
 
-Previous: [Admin log](13-admin-log.md) · Up: [Admin](README.md)
+Previous: [Admin log](13-admin-log.md) · Up: [Admin](README.md) · Next: [Memory projects](15-memory-projects.md)
 <!-- nav:end -->

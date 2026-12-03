@@ -18,6 +18,7 @@ import type { PeerToolName } from '../core/peerTools.ts';
 import { Peers } from './peers.ts';
 import { Answering, RESPOND_OFF, type Consent, type Host } from './answering.ts';
 import { buildReport, type ReportMeta } from './report.ts';
+import { holdForPlace } from '../core/firstReport.ts';
 import { limitLine, refusedLine, startLine, stoppedLine } from './recordingLines.ts';
 import { announce as announceRoot, apply, endQuiet, finish, newStore, setWatched, setWatchedBackground, setWatchedOutput, sweep, setBackground, loopChain, type BusEvent, type IdleJob, type Root, type Store } from './state.ts';
 
@@ -156,6 +157,10 @@ export class Reporter {
   private readonly gitAt = new Map<string, number>();
   /** Branch reads in flight: a final flush waits for them (within its time limit) so a short-lived run still reports its branch. */
   private readonly gitPending = new Set<Promise<void>>();
+  /** The roots whose first report has gone out, or been let go, so only the first one waits for the place read (#1396). */
+  private readonly firstSent = new Set<string>();
+  /** The place read of each root that is still waiting for git, which its first report waits on (#1396). */
+  private readonly placeReads = new Map<string, Promise<void>>();
   private closed = false;
   /** Ids of the latest events folded: a reload can leave two subscriptions open on one reporter, and each would fold every event. */
   private readonly seen = new Set<string>();
@@ -494,7 +499,7 @@ export class Reporter {
     if (rec.closing) rec.finish();
   }
 
-  /** Reads the root's branch and changed files in the background when they are stale. Never throws, and never holds up a report. */
+  /** Reads the root's branch and changed files in the background when they are stale. Never throws. Keeps a place read it starts, for the first report to wait on (#1396). */
   private refreshGit(root: Root, now: number): void {
     if (!root.cwd || now - (this.gitAt.get(root.id) ?? -Infinity) < DEFAULTS.gitEveryMs) return;
     this.gitAt.set(root.id, now);
@@ -529,7 +534,7 @@ export class Reporter {
       (p) => {
         root.placeFor = cwd;
         // A folder git does not know answers with the folder and its name, which the report says already: that is no change to send.
-        if (p.projectRoot !== (root.place?.projectRoot ?? cwd) || p.repoName !== (root.place?.repoName ?? lastSegment(cwd))) root.dirty = true;
+        if (p.projectRoot !== (root.place?.projectRoot ?? cwd) || p.repoName !== (root.place?.repoName ?? lastSegment(cwd)) || p.originRepo !== (root.place?.originRepo ?? null)) root.dirty = true;
         root.place = p;
       },
       () => undefined,
@@ -537,6 +542,10 @@ export class Reporter {
     for (const read of [branch, files, place]) {
       this.gitPending.add(read);
       void read.finally(() => this.gitPending.delete(read));
+    }
+    if (root.placeFor !== cwd) {
+      this.placeReads.set(root.id, place);
+      void place.finally(() => { if (this.placeReads.get(root.id) === place) this.placeReads.delete(root.id); });
     }
   }
 
@@ -637,7 +646,12 @@ export class Reporter {
         this.forget(root, now);
         continue;
       }
-      if (t.due(now, root.dirty)) sends.push(this.send(root, t, now));
+      if (t.due(now, root.dirty)) {
+        // A session's first report waits for its place read, up to the cap, so it carries the origin the server decides the project from (#1396). The launch placeholder (#1112) is announced before any session exists, so it never waits.
+        const wait = this.firstSent.has(root.id) || isLaunchId(root.id) ? null : (this.placeReads.get(root.id) ?? null);
+        this.firstSent.add(root.id);
+        sends.push(holdForPlace(wait).then(() => this.send(root, t, now)));
+      }
     }
     await Promise.all(sends);
     await Promise.all([...this.store.roots.values()].map((root) => this.sendRecording(root, now)));
@@ -744,6 +758,8 @@ export class Reporter {
     this.store.roots.delete(root.id);
     this.transports.delete(root.id);
     this.gitAt.delete(root.id);
+    this.firstSent.delete(root.id);
+    this.placeReads.delete(root.id);
   }
 
   /** The plugin is cleaning up: end every open root and send one last report each, waiting no longer than `closeMs` in all. */

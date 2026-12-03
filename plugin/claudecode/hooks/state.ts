@@ -195,6 +195,8 @@ export interface SessionState {
   cwd: string;
   projectRoot: string | null;
   repoName: string | null;
+  /** The repository named by the `origin` remote, or null (#1396). */
+  originRepo: string | null;
   git: GitInfo | null;
   /** The commit HEAD was at when the session began; the files list is the diff against it. */
   gitBase: string | null;
@@ -274,6 +276,7 @@ export function newSession(i: { id: string; cwd: string; startedAt: number; mode
     cwd: i.cwd,
     projectRoot: null,
     repoName: null,
+    originRepo: null,
     git: null,
     gitBase: null,
     files: NO_FILES,
@@ -310,7 +313,7 @@ export function newSession(i: { id: string; cwd: string; startedAt: number; mode
 /** A fresh session under a new id (after /clear), keeping where it runs. */
 export function resetForNewId(s: SessionState, id: string, startedAt: number): SessionState {
   const n = newSession({ id, cwd: s.cwd, startedAt: whole(startedAt), model: s.main.model });
-  return { ...n, projectRoot: s.projectRoot, repoName: s.repoName, git: s.git, main: { ...n.main, effort: s.main.effort } };
+  return { ...n, projectRoot: s.projectRoot, repoName: s.repoName, originRepo: s.originRepo, git: s.git, main: { ...n.main, effort: s.main.effort } };
 }
 
 // ---- helpers ------------------------------------------------------------------------------------
@@ -406,13 +409,14 @@ function placeholderAgent(id: string, now: number, over: Partial<AgentState> = {
 
 export function setIdentity(
   s: SessionState,
-  i: { cwd?: string | null; projectRoot?: string | null; repoName?: string | null; model?: string | null; startedAt?: number | null },
+  i: { cwd?: string | null; projectRoot?: string | null; repoName?: string | null; originRepo?: string | null; model?: string | null; startedAt?: number | null },
 ): SessionState {
   return {
     ...s,
     cwd: i.cwd ?? s.cwd,
     projectRoot: i.projectRoot === undefined ? s.projectRoot : i.projectRoot,
     repoName: i.repoName === undefined ? s.repoName : i.repoName,
+    originRepo: i.originRepo === undefined ? s.originRepo : i.originRepo,
     startedAt: i.startedAt == null ? s.startedAt : whole(i.startedAt),
     main: i.model ? { ...s.main, model: i.model } : s.main,
     dirty: true,

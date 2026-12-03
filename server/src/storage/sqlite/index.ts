@@ -11,6 +11,8 @@ import { ActivityHistorySettingsStore } from './activityHistorySettings.js';
 import { TlsSettingsStore } from './tlsSettings.js';
 import { PersonCertStore } from './personCerts.js';
 import { AsyncLock } from '../lock.js';
+import { projectStoreOver } from '../projectStore.js';
+import { sqliteProjectDb } from './projects.js';
 import { SqliteReportQueries } from './reportQueries.js';
 import { asyncLookupOver, peerStoreOver } from './peers.js';
 import { chatStoreOver } from './chat.js';
@@ -92,6 +94,7 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
     chat: (opts) => chatStoreOver(db, lock, opts),
     tlsSettings: wrap(new TlsSettingsStore(db), lock),
     personCerts: wrap(new PersonCertStore(db), lock),
+    projects: projectStoreOver(sqliteProjectDb(db, lock)),
     tx: (fn) =>
       lock.inside() ? fn() : lock.run(async () => {
         db.exec('BEGIN');

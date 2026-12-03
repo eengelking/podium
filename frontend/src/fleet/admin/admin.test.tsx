@@ -345,6 +345,7 @@ describe("side menu", () => {
       "Harness updates",
       "Failures",
       "Admin activity",
+      expect.stringMatching(/^Memory projects/),
       expect.stringMatching(/^Admin log/),
       "Lock Admin",
     ]);

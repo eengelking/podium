@@ -12,6 +12,7 @@ Who made each change (a person, or the admin secret), with the address each came
 - unlocks and failed unlocks,
 - new people, rotations and revocations,
 - group changes,
+- changes to a memory project: made, renamed or deleted, a repository name added, moved or removed, a group assigned or taken off, a maintainer appointed or ended,
 - reporters removed,
 - changes to the feature flags, the wall settings and model prices,
 - changes to the Activity history policy, history the Admin deleted, and each purge that removed something (counts and

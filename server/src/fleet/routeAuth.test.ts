@@ -43,18 +43,42 @@ function nameOf(n: ts.Expression): string | null {
 }
 
 /** Every write route a source registers, and the gate each has (null for none). Exported shape is local: the test below also feeds it small snippets. */
+/** Where the unlock `router.use` of `admin/adminRouter.ts` ends (-1 when it has none); a route registered after it is behind it. */
+function adminGateEndOf(sf: ts.SourceFile): number {
+  let end = -1;
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'use' && /sessionValid\(req\)/.test(n.getText()) && /'locked'/.test(n.getText())) end = n.getEnd();
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return end;
+}
+
+/**
+ * A module whose routes `adminRouter.ts` mounts on its own router, with a call that is after the unlock `router.use` (the Admin's project routes, #1396).
+ * Its routes are behind the Admin gate only while that call stays after it, so the module counts as admin-gated only when the call is found there.
+ */
+const MOUNTED_BEHIND_GATE: Record<string, string> = { 'admin/adminProjects.ts': 'mountProjectRoutes' };
+function mountedBehindGate(file: string): boolean {
+  const name = Object.entries(MOUNTED_BEHIND_GATE).find(([f]) => file.endsWith(f))?.[1];
+  if (!name) return false;
+  const text = fs.readFileSync(path.join(SRC, 'admin/adminRouter.ts'), 'utf8');
+  const sf = ts.createSourceFile('admin/adminRouter.ts', text, ts.ScriptTarget.Latest, true);
+  const gate = adminGateEndOf(sf);
+  let call = -1;
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name) call = n.getStart();
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return gate >= 0 && call > gate;
+}
+
 function writes(file: string, text: string): Write[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const isAdmin = file.endsWith('admin/adminRouter.ts');
+  const isAdmin = file.endsWith('admin/adminRouter.ts') || mountedBehindGate(file);
   let adminGateEnd = Number.POSITIVE_INFINITY; // where the unlock `router.use` ends; a route after it is behind it
-  if (isAdmin) {
-    adminGateEnd = -1;
-    const visit = (n: ts.Node): void => {
-      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'use' && /sessionValid\(req\)/.test(n.getText()) && /'locked'/.test(n.getText())) adminGateEnd = n.getEnd();
-      ts.forEachChild(n, visit);
-    };
-    visit(sf);
-  }
+  if (isAdmin) adminGateEnd = file.endsWith('admin/adminRouter.ts') ? adminGateEndOf(sf) : -1;
   const out: Write[] = [];
   const visit = (n: ts.Node): void => {
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && WRITE.has(n.expression.name.text) && n.arguments.length >= 2) {
@@ -105,6 +129,15 @@ describe('write routes and their gates (#1052)', () => {
   it('puts every write route behind a gate or on the written list', () => {
     const open = ALL.filter((w) => w.gate === null && !(key(w) in ALLOWED_WITHOUT_GATE)).map((w) => `${rel(w.file)}:${w.line} ${key(w)}`);
     expect(open, 'a write route with no gate and no entry in ALLOWED_WITHOUT_GATE (with its reason)').toEqual([]);
+  });
+
+  it('counts the Admin project routes as admin-gated only while adminRouter mounts them after the unlock gate (#1396)', () => {
+    const projectWrites = ALL.filter((w) => rel(w.file) === 'admin/adminProjects.ts');
+    expect(projectWrites.length).toBeGreaterThanOrEqual(10);
+    expect(projectWrites.every((w) => w.gate === 'admin')).toBe(true);
+    // A mount before the gate, or none, gives the module no gate, and its routes then fail the scan above.
+    const adminText = fs.readFileSync(path.join(SRC, 'admin/adminRouter.ts'), 'utf8');
+    expect(adminText.indexOf('mountProjectRoutes(')).toBeGreaterThan(adminGateEndOf(ts.createSourceFile('a.ts', adminText, ts.ScriptTarget.Latest, true)));
   });
 
   it('lists the four fleet routes that take no token, each with a reason', () => {

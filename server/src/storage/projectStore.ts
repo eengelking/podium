@@ -1,0 +1,436 @@
+// The logic of the project store (#1396), once for every adapter. An adapter writes `ProjectDb`, one plain query for each method below, and
+// `projectStoreOver` builds the store from it. Nothing here names a database or holds a statement: the rules (what a name may be, which name finds
+// which project, who is a maintainer, what is recorded for #1433), the ordering and the paging are the same code on every adapter.
+import { SERVER_CHANGE, searchOf, type ChangeBy, type ListIn, type Paged, type PageIn, type Picks } from './rows.js';
+import {
+  DIRECTORIES_OFFERED, DIRECTORY_MAX, DIRECTORY_RULES_MAX, LAST_NAME_WORDS, MAINTAINER_SORTS, PROJECT_GROUP_SORTS, PROJECT_SORTS, REPO_NAME_WORDS, RULE_SORTS, TYPED_NAME_WORDS,
+  ProjectError, compareText, found, holdsMemoriesWords, isRepoName, isTypedName, pageIn, pagedOf, repoKey, repoNameOf,
+  type DirectoryRuleRow, type MemberProject, type ProjectChangeKind, type ProjectChangeRow, type ProjectDetail, type ProjectGroupRow, type ProjectListRow, type ProjectMaintainerRow,
+  type ProjectPick, type ProjectRow, type SessionProject, type SessionStart,
+} from './projectRows.js';
+import type { ProjectStoreApi } from './types.js';
+
+export interface DbProject { id: number; name: string; created_at: number }
+export interface DbName { name_key: string; name: string; project_id: number; added_at: number }
+export interface DbAssigned { project_id: number; id: number; name: string; assigned_at: number; people: number }
+export interface DbMember { id: number; name: string }
+/** A maintainer of a project: `appointed` is 1 for a row an Admin made, `admin` 1 for a member in Administrators. Only members whose token is not revoked are listed. */
+export interface DbMaintainer { project_id: number; person_id: number; name: string; appointed: number; admin: number; appointed_at: number | null; by_name: string | null }
+export interface DbAppointment { person_id: number; name: string | null }
+export interface DbChange { id: number; t: number; kind: string; project_id: number; project_name: string; group_id: number | null; group_name: string | null; person_id: number | null; person_name: string | null; by_id: number | null; by_name: string }
+export interface DbRule { directory: string; project_name: string; created_at: number }
+export interface DbSession { project_id: number | null; name: string | null }
+
+/** The queries the project store needs. Each is one statement (or two for a count and its rows); the order of rows is the one named. */
+export interface ProjectDb {
+  /** One transaction; a call made inside one that is open joins it. */
+  tx<T>(fn: () => Promise<T>): Promise<T>;
+  /** Every project, by id. */
+  projects(): Promise<DbProject[]>;
+  project(id: number): Promise<DbProject | undefined>;
+  insertProject(name: string, now: number): Promise<number>;
+  renameProject(id: number, name: string): Promise<void>;
+  /** Deletes the project; its names, groups and appointments go with it and a session that held it keeps none. */
+  deleteProject(id: number): Promise<void>;
+  /** The names of one project, or of every project when `projectId` is null: by when each was added, then by key. */
+  names(projectId: number | null): Promise<DbName[]>;
+  /** The project a name key belongs to. */
+  nameOwner(key: string): Promise<number | undefined>;
+  insertName(key: string, name: string, projectId: number, now: number): Promise<void>;
+  deleteName(key: string): Promise<void>;
+  moveName(key: string, projectId: number): Promise<void>;
+  /** The groups assigned to one project, or to every project: by project, then group id. */
+  assigned(projectId: number | null): Promise<DbAssigned[]>;
+  assignedAt(projectId: number, groupId: number): Promise<number | undefined>;
+  insertAssignment(projectId: number, groupId: number, now: number): Promise<void>;
+  deleteAssignment(projectId: number, groupId: number): Promise<void>;
+  /** How many people each project has: a person once, however many assigned groups they are in. By project id. */
+  memberCounts(): Promise<{ project_id: number; n: number }[]>;
+  /** The people of a project whose token is not revoked, by id. */
+  members(projectId: number): Promise<DbMember[]>;
+  memberOf(projectId: number, personId: number): Promise<boolean>;
+  /** The projects a person is a member of, by id. */
+  projectIdsOf(personId: number): Promise<number[]>;
+  /** The maintainers of one project, or of every project: members whose token is not revoked who were appointed or are in Administrators. By project, then person id. */
+  maintainers(projectId: number | null): Promise<DbMaintainer[]>;
+  /** Every appointment of a project, a member or not, by person id. */
+  appointments(projectId: number): Promise<DbAppointment[]>;
+  appointedAt(projectId: number, personId: number): Promise<number | undefined>;
+  insertAppointment(projectId: number, personId: number, now: number, byId: number | null, byName: string): Promise<void>;
+  deleteAppointment(projectId: number, personId: number): Promise<void>;
+  groupName(groupId: number): Promise<string | undefined>;
+  /** A person's name, and whether they are an Administrator with a token that is not revoked. */
+  person(personId: number): Promise<{ name: string; admin: boolean; revoked: boolean } | undefined>;
+  insertChange(c: Omit<DbChange, 'id'>): Promise<void>;
+  /** The changes, newest first. */
+  changes(limit: number, offset: number): Promise<DbChange[]>;
+  changeCount(): Promise<number>;
+  sessionProject(sessionId: string): Promise<DbSession | undefined>;
+  insertSessionProject(s: { sessionId: string; projectId: number | null; ownerId: number | null; machineId: string; root: string; origin: string | null; now: number }): Promise<void>;
+  /** The folders a person's sessions started in, on one machine, with no remote and no recorded repository name, leaving out a folder where another session of the person has a project from its repository (a launch placeholder is written before the remote exists). Each once, by folder. */
+  seenRoots(personId: number, machineId: string): Promise<string[]>;
+  rules(personId: number, machineId: string): Promise<DbRule[]>;
+  rule(personId: number, machineId: string, directory: string): Promise<DbRule | undefined>;
+  upsertRule(personId: number, machineId: string, directory: string, project: string, now: number): Promise<void>;
+  deleteRule(personId: number, machineId: string, directory: string): Promise<boolean>;
+}
+
+/** What a store needs besides its queries. The memory store of #1397 replaces `memoryCount`. */
+export interface ProjectOptions {
+  /** The memories a project holds, Recently deleted included. There is no memory store yet, so the default holds none. */
+  memoryCount?: (projectId: number) => Promise<number>;
+}
+
+const toProject = (r: DbProject): ProjectRow => ({ id: r.id, name: r.name, createdAt: r.created_at });
+const byText = (a: string, b: string): number => compareText(a.toLowerCase(), b.toLowerCase()) || compareText(a, b);
+const byName = (a: { name: string; id: number }, b: { name: string; id: number }): number => compareText(a.name.toLowerCase(), b.name.toLowerCase()) || compareText(a.name, b.name) || a.id - b.id;
+
+function toChange(r: DbChange): ProjectChangeRow {
+  return { id: r.id, t: r.t, kind: r.kind as ProjectChangeKind, projectId: r.project_id, projectName: r.project_name, groupId: r.group_id, groupName: r.group_name, personId: r.person_id, personName: r.person_name, byId: r.by_id, byName: r.by_name };
+}
+
+const checkTime = (t: number): void => {
+  if (!Number.isSafeInteger(t)) throw new ProjectError('invalid', 'A time must be a whole number');
+};
+
+export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): ProjectStoreApi {
+  const memoryCount = opts.memoryCount ?? (async () => 0);
+
+  const need = async (id: number): Promise<DbProject> => {
+    const p = await db.project(id);
+    if (!p) throw new ProjectError('not-found', 'No such project');
+    return p;
+  };
+  const record = (kind: ProjectChangeKind, p: DbProject, now: number, by: ChangeBy, who: { group?: { id: number; name: string }; person?: { id: number; name: string } }): Promise<void> =>
+    db.insertChange({
+      t: now, kind, project_id: p.id, project_name: p.name, group_id: who.group?.id ?? null, group_name: who.group?.name ?? null,
+      person_id: who.person?.id ?? null, person_name: who.person?.name ?? null, by_id: by.id, by_name: by.name,
+    });
+
+  /** The project `name` finds, made with it as its first name when there is none. */
+  const resolve = async (rawName: string, now: number): Promise<{ project: ProjectRow; created: boolean }> => {
+    if (!isRepoName(rawName)) throw new ProjectError('invalid', REPO_NAME_WORDS);
+    return db.tx(async () => {
+      const key = repoKey(rawName);
+      const owner = await db.nameOwner(key);
+      if (owner !== undefined) return { project: toProject(await need(owner)), created: false };
+      const id = await db.insertProject(rawName, now);
+      await db.insertName(key, rawName, id, now);
+      return { project: { id, name: rawName, createdAt: now }, created: true };
+    });
+  };
+
+  const maintainerRows = (rows: DbMaintainer[]): ProjectMaintainerRow[] =>
+    rows.map((m) => ({ id: m.person_id, name: m.name, appointed: m.appointed === 1, admin: m.admin === 1, appointedAt: m.appointed_at, appointedBy: m.by_name }));
+
+  const listRows = async (): Promise<ProjectListRow[]> => {
+    const [projects, names, assigned, members, maintainers] = await Promise.all([db.projects(), db.names(null), db.assigned(null), db.memberCounts(), db.maintainers(null)]);
+    const count = <T extends { project_id: number }>(rows: T[]) => {
+      const m = new Map<number, number>();
+      for (const r of rows) m.set(r.project_id, (m.get(r.project_id) ?? 0) + 1);
+      return m;
+    };
+    const nameOf = new Map<number, string[]>();
+    for (const n of names) nameOf.set(n.project_id, [...(nameOf.get(n.project_id) ?? []), n.name]);
+    const groups = count(assigned);
+    const maint = count(maintainers);
+    const namesOf = <T extends { project_id: number }>(rows: T[], pick: (r: T) => string) => {
+      const m = new Map<number, string[]>();
+      for (const r of rows) m.set(r.project_id, [...(m.get(r.project_id) ?? []), pick(r)]);
+      for (const l of m.values()) l.sort(byText);
+      return m;
+    };
+    const groupNames = namesOf(assigned, (r) => r.name);
+    const maintainerNames = namesOf(maintainers, (r) => r.name);
+    const mem = new Map(members.map((r) => [r.project_id, r.n]));
+    return Promise.all(projects.map(async (p) => ({ ...toProject(p), names: nameOf.get(p.id) ?? [], groupCount: groups.get(p.id) ?? 0, groupNames: groupNames.get(p.id) ?? [], memberCount: mem.get(p.id) ?? 0, maintainerCount: maint.get(p.id) ?? 0, maintainerNames: maintainerNames.get(p.id) ?? [], memories: await memoryCount(p.id) })));
+  };
+
+  const store: ProjectStoreApi = {
+    resolveName: (rawName, now) => {
+      checkTime(now);
+      return resolve(rawName, now);
+    },
+
+    startSession: (s: SessionStart) =>
+      db.tx(async () => {
+        checkTime(s.now);
+        const had = await db.sessionProject(s.sessionId);
+        if (had) return had.project_id;
+        // The repository's own name wins. A folder with no remote has a project only when its person named it (SPEC 13.3).
+        const origin = repoNameOf(s.origin);
+        let name = origin;
+        if (name === null && s.ownerId !== null) name = (await db.rule(s.ownerId, s.machineId, s.root))?.project_name ?? null;
+        const hit = name !== null && isRepoName(name) ? await resolve(name, s.now) : null;
+        await db.insertSessionProject({ sessionId: s.sessionId, projectId: hit?.project.id ?? null, ownerId: s.ownerId, machineId: s.machineId, root: s.root, origin, now: s.now });
+        return hit?.project.id ?? null;
+      }),
+
+    async projectOfSession(sessionId): Promise<SessionProject | undefined> {
+      const r = await db.sessionProject(sessionId);
+      return r && { projectId: r.project_id, name: r.name };
+    },
+
+    async list(o: ListIn<(typeof PROJECT_SORTS)[number]>): Promise<Paged<ProjectListRow>> {
+      const rows = (await listRows()).filter((p) => found(o.q, [p.name, ...p.names]));
+      return pagedOf(rows, o, { name: (r) => r.name.toLowerCase(), groups: (r) => r.groupCount, members: (r) => r.memberCount, maintainers: (r) => r.maintainerCount, memories: (r) => r.memories }, 'name', byName);
+    },
+
+    async pick(o: { q?: string; limit?: number; exclude?: number }): Promise<Picks<ProjectPick>> {
+      const limit = Number.isSafeInteger(o.limit) && o.limit! >= 1 ? Math.min(o.limit!, 50) : 8;
+      const [projects, names] = await Promise.all([db.projects(), db.names(null)]);
+      const q = searchOf(o.q).toLowerCase();
+      const nameOf = new Map<number, string[]>();
+      for (const n of names) nameOf.set(n.project_id, [...(nameOf.get(n.project_id) ?? []), n.name]);
+      const hits = projects.filter((p) => p.id !== o.exclude && found(q, [p.name, ...(nameOf.get(p.id) ?? [])])).map((p) => ({ id: p.id, name: p.name }));
+      // Those whose name starts with the search first, then by name.
+      const starts = (p: ProjectPick) => (q !== '' && p.name.toLowerCase().startsWith(q) ? 0 : 1);
+      hits.sort((a, b) => starts(a) - starts(b) || byName(a, b));
+      return { total: hits.length, rows: hits.slice(0, limit) };
+    },
+
+    async get(id): Promise<ProjectDetail | undefined> {
+      const p = await db.project(id);
+      if (!p) return undefined;
+      const [names, assigned, members, maintainers, memories] = await Promise.all([db.names(id), db.assigned(id), db.memberCounts(), db.maintainers(id), memoryCount(id)]);
+      return {
+        ...toProject(p), names: names.map((n) => n.name), repoNames: names.map((n) => ({ name: n.name, addedAt: n.added_at })),
+        groupCount: assigned.length, groupNames: assigned.map((g) => g.name).sort(byText), memberCount: members.find((m) => m.project_id === id)?.n ?? 0,
+        maintainerCount: maintainers.length, maintainerNames: maintainers.map((m) => m.name).sort(byText), memories,
+      };
+    },
+
+    async create(rawName, now) {
+      checkTime(now);
+      const name = rawName.trim();
+      if (!isTypedName(name)) throw new ProjectError('invalid', TYPED_NAME_WORDS);
+      return db.tx(async () => {
+        const owner = await db.nameOwner(repoKey(name));
+        if (owner !== undefined) {
+          const o = await need(owner);
+          throw new ProjectError('name-taken', `The name ${name} belongs to the project ${o.name}`, { id: o.id, name: o.name });
+        }
+        const id = await db.insertProject(name, now);
+        await db.insertName(repoKey(name), name, id, now);
+        return { id, name, createdAt: now };
+      });
+    },
+
+    async rename(id, rawName) {
+      const name = rawName.trim();
+      if (!isTypedName(name)) throw new ProjectError('invalid', TYPED_NAME_WORDS);
+      return db.tx(async () => {
+        const p = await need(id);
+        await db.renameProject(id, name);
+        return { ...toProject(p), name };
+      });
+    },
+
+    memoryCount: (id) => memoryCount(id),
+
+    async delete(id, now, by = SERVER_CHANGE) {
+      checkTime(now);
+      return db.tx(async () => {
+        const p = await need(id);
+        const held = await memoryCount(id);
+        if (held > 0) throw new ProjectError('holds-memories', holdsMemoriesWords(held));
+        // Every way into the project goes with it, and each is recorded, so those who held it can be told (SPEC 13.3).
+        for (const g of await db.assigned(id)) await record('group-removed', p, now, by, { group: { id: g.id, name: g.name } });
+        for (const a of await db.appointments(id)) await record('maintainer-removed', p, now, by, { person: { id: a.person_id, name: a.name ?? '' } });
+        await db.deleteProject(id);
+        return toProject(p);
+      });
+    },
+
+    async addName(id, rawName, now) {
+      checkTime(now);
+      const name = rawName.trim();
+      if (!isRepoName(name)) throw new ProjectError('invalid', REPO_NAME_WORDS);
+      return db.tx(async () => {
+        await need(id);
+        const owner = await db.nameOwner(repoKey(name));
+        if (owner === id) return false;
+        if (owner !== undefined) {
+          const o = await need(owner);
+          throw new ProjectError('name-taken', `The name ${name} belongs to the project ${o.name}`, { id: o.id, name: o.name });
+        }
+        await db.insertName(repoKey(name), name, id, now);
+        return true;
+      });
+    },
+
+    async removeName(id, rawName) {
+      return db.tx(async () => {
+        await need(id);
+        const key = repoKey(rawName.trim());
+        if ((await db.nameOwner(key)) !== id) return false;
+        if ((await db.names(id)).length === 1) throw new ProjectError('last-name', LAST_NAME_WORDS);
+        await db.deleteName(key);
+        return true;
+      });
+    },
+
+    async moveName(rawName, toId) {
+      return db.tx(async () => {
+        const to = await need(toId);
+        const key = repoKey(rawName.trim());
+        const from = await db.nameOwner(key);
+        if (from === undefined) throw new ProjectError('not-found', 'No project has that name');
+        if (from === toId) return { moved: false, from: toProject(to), to: toProject(to) };
+        if ((await db.names(from)).length === 1) throw new ProjectError('last-name', LAST_NAME_WORDS);
+        await db.moveName(key, toId);
+        return { moved: true, from: toProject(await need(from)), to: toProject(to) };
+      });
+    },
+
+    async groupsOf(id, o: ListIn<(typeof PROJECT_GROUP_SORTS)[number]>): Promise<Paged<ProjectGroupRow>> {
+      await need(id);
+      const rows = (await db.assigned(id)).filter((g) => found(o.q, [g.name])).map((g) => ({ id: g.id, name: g.name, people: g.people, assignedAt: g.assigned_at }));
+      return pagedOf(rows, o, { name: (r) => r.name.toLowerCase(), people: (r) => r.people }, 'name', byName);
+    },
+
+    async assignedGroupIds(id) {
+      await need(id);
+      return (await db.assigned(id)).map((g) => g.id).sort((a, b) => a - b);
+    },
+
+    async assignGroup(id, groupId, now, by = SERVER_CHANGE) {
+      checkTime(now);
+      return db.tx(async () => {
+        const p = await need(id);
+        const groupName = await db.groupName(groupId);
+        if (groupName === undefined) throw new ProjectError('not-found', 'No such group');
+        if ((await db.assignedAt(id, groupId)) !== undefined) return { projectName: p.name, groupName, changed: false };
+        await db.insertAssignment(id, groupId, now);
+        await record('group-assigned', p, now, by, { group: { id: groupId, name: groupName } });
+        return { projectName: p.name, groupName, changed: true };
+      });
+    },
+
+    async unassignGroup(id, groupId, now, by = SERVER_CHANGE) {
+      checkTime(now);
+      return db.tx(async () => {
+        const p = await need(id);
+        const groupName = await db.groupName(groupId);
+        if (groupName === undefined) throw new ProjectError('not-found', 'No such group');
+        if ((await db.assignedAt(id, groupId)) === undefined) return { projectName: p.name, groupName, changed: false };
+        await db.deleteAssignment(id, groupId);
+        await record('group-removed', p, now, by, { group: { id: groupId, name: groupName } });
+        return { projectName: p.name, groupName, changed: true };
+      });
+    },
+
+    async unassignGroupEverywhere(groupId, now, by = SERVER_CHANGE) {
+      checkTime(now);
+      return db.tx(async () => {
+        const name = await db.groupName(groupId);
+        if (name === undefined) return 0;
+        const projects = (await db.assigned(null)).filter((a) => a.id === groupId);
+        for (const a of projects) {
+          const p = await need(a.project_id);
+          await db.deleteAssignment(a.project_id, groupId);
+          await record('group-removed', p, now, by, { group: { id: groupId, name } });
+        }
+        return projects.length;
+      });
+    },
+
+    async maintainersOf(id, o: ListIn<(typeof MAINTAINER_SORTS)[number]>): Promise<Paged<ProjectMaintainerRow>> {
+      await need(id);
+      const rows = maintainerRows(await db.maintainers(id)).filter((m) => found(o.q, [m.name]));
+      return pagedOf(rows, o, { name: (r) => r.name.toLowerCase(), since: (r) => r.appointedAt ?? Number.MAX_SAFE_INTEGER }, 'name', byName);
+    },
+
+    async pickMaintainers(id, o: { q?: string; limit?: number }): Promise<Picks<ProjectPick>> {
+      await need(id);
+      const limit = Number.isSafeInteger(o.limit) && o.limit! >= 1 ? Math.min(o.limit!, 50) : 8;
+      const already = new Set((await db.maintainers(id)).map((m) => m.person_id));
+      const q = searchOf(o.q).toLowerCase();
+      const hits = (await db.members(id)).filter((m) => !already.has(m.id) && found(q, [m.name]));
+      const starts = (p: ProjectPick) => (q !== '' && p.name.toLowerCase().startsWith(q) ? 0 : 1);
+      hits.sort((a, b) => starts(a) - starts(b) || byName(a, b));
+      return { total: hits.length, rows: hits.slice(0, limit) };
+    },
+
+    async appoint(id, personId, now, by = SERVER_CHANGE) {
+      checkTime(now);
+      return db.tx(async () => {
+        const p = await need(id);
+        const who = await db.person(personId);
+        if (!who) throw new ProjectError('not-found', 'No such person');
+        if (who.revoked || !(await db.memberOf(id, personId))) throw new ProjectError('not-a-member', `${who.name} is not a member of ${p.name}. Assign a group they are in first.`);
+        // An Administrator who is a member is a maintainer already: nothing to appoint.
+        if (who.admin || (await db.appointedAt(id, personId)) !== undefined) return { projectName: p.name, personName: who.name, changed: false };
+        await db.insertAppointment(id, personId, now, by.id, by.name);
+        await record('maintainer-appointed', p, now, by, { person: { id: personId, name: who.name } });
+        return { projectName: p.name, personName: who.name, changed: true };
+      });
+    },
+
+    async unappoint(id, personId, now, by = SERVER_CHANGE) {
+      checkTime(now);
+      return db.tx(async () => {
+        const p = await need(id);
+        const who = await db.person(personId);
+        if (!who) throw new ProjectError('not-found', 'No such person');
+        if (who.admin && !who.revoked && (await db.memberOf(id, personId))) throw new ProjectError('admin-maintainer', `${who.name} is an Admin and a member of ${p.name}, so they are always a maintainer.`);
+        if ((await db.appointedAt(id, personId)) === undefined) return { projectName: p.name, personName: who.name, changed: false };
+        await db.deleteAppointment(id, personId);
+        await record('maintainer-removed', p, now, by, { person: { id: personId, name: who.name } });
+        return { projectName: p.name, personName: who.name, changed: true };
+      });
+    },
+
+    async projectsOf(personId): Promise<MemberProject[]> {
+      const ids = await db.projectIdsOf(personId);
+      if (ids.length === 0) return [];
+      const [projects, names, maint] = await Promise.all([db.projects(), db.names(null), db.maintainers(null)]);
+      const mine = new Set(ids);
+      const maintains = new Set(maint.filter((m) => m.person_id === personId).map((m) => m.project_id));
+      return projects.filter((p) => mine.has(p.id)).map((p) => ({ id: p.id, name: p.name, names: names.filter((n) => n.project_id === p.id).map((n) => n.name), maintainer: maintains.has(p.id) })).sort(byName);
+    },
+
+    memberOf: (id, personId) => db.memberOf(id, personId),
+
+    async maintainerOf(id, personId) {
+      return (await db.maintainers(id)).some((m) => m.person_id === personId);
+    },
+
+    async changes(o: Partial<PageIn>): Promise<Paged<ProjectChangeRow>> {
+      const { page, pageSize } = pageIn(o);
+      const total = await db.changeCount();
+      const rows = (await db.changes(pageSize, (page - 1) * pageSize)).map(toChange);
+      return { total, page, pageSize, rows };
+    },
+
+    async directoryRules(personId, machineId, o: ListIn<(typeof RULE_SORTS)[number]>): Promise<Paged<DirectoryRuleRow>> {
+      const rows = (await db.rules(personId, machineId)).map((r) => ({ directory: r.directory, project: r.project_name, createdAt: r.created_at }));
+      const by = (a: DirectoryRuleRow, b: DirectoryRuleRow) => compareText(a.directory, b.directory);
+      return pagedOf(rows, o, { directory: (r) => r.directory, project: (r) => r.project.toLowerCase() }, 'directory', by);
+    },
+
+    async unruledDirectories(personId, machineId) {
+      const ruled = new Set((await db.rules(personId, machineId)).map((r) => r.directory));
+      const seen = (await db.seenRoots(personId, machineId)).filter((d) => d.length <= DIRECTORY_MAX && !ruled.has(d));
+      return { total: seen.length, rows: seen.sort(compareText).slice(0, DIRECTORIES_OFFERED) };
+    },
+
+    async setDirectoryRule(personId, machineId, directory, rawName, now) {
+      checkTime(now);
+      const name = rawName.trim();
+      if (!isTypedName(name)) throw new ProjectError('invalid', TYPED_NAME_WORDS);
+      if (directory.length > DIRECTORY_MAX) throw new ProjectError('invalid', `A directory can be at most ${DIRECTORY_MAX} characters long.`);
+      return db.tx(async () => {
+        const seen = (await db.seenRoots(personId, machineId)).includes(directory);
+        const had = await db.rule(personId, machineId, directory);
+        if (!seen && !had) throw new ProjectError('invalid', 'That directory has not been seen on this machine without a git remote.');
+        if (!had && (await db.rules(personId, machineId)).length >= DIRECTORY_RULES_MAX) throw new ProjectError('over-limit', `At most ${DIRECTORY_RULES_MAX} directories can have a project on one machine.`);
+        await db.upsertRule(personId, machineId, directory, name, now);
+        return { directory, project: name, createdAt: had?.created_at ?? now };
+      });
+    },
+
+    removeDirectoryRule: (personId, machineId, directory) => db.deleteRule(personId, machineId, directory),
+  };
+  return store;
+}

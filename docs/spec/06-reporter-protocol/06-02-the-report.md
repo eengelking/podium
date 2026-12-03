@@ -28,6 +28,7 @@ interface Report {
     cwd: string;
     projectRoot: string | null;
     repoName: string | null;            // "owner/name" or directory name
+    originRepo?: string | null;         // the repository's own name from the `origin` remote, such as "podium"; null with no `origin`, never the folder's name (#1396); absent from an older reporter
     git: { branch: string | null; detached: boolean; isWorktree: boolean; worktreePath: string | null;
            ahead: number; behind: number; dirty: number } | null;
     model: string | null;               // as the engine reports it (alias or id)
@@ -282,6 +283,7 @@ What changes inside the v1 fields when `v` is 2:
 **Refusals.**
 
 - A v2 report to a server that only knows v1 gets that server's `400` at `$.v`. The reporter turns it into a notice that the server only reads version 1 and needs an update, instead of showing the bare 400.
+- The reporter holds its first report up to about two seconds for the repository's origin (#1396), so `originRepo` is in it when git answers in that time; after that it sends as it is, with `null`, and a later report carries the origin once git answers. The wait is the reporter's own, never a hook's return or the agent's turn.
 - A session id is kept by the harness that first reported it. A report that names another harness (the block, or `session.harness`) for that id is `409` at `$.harness.id`. A v1 report that names none leaves the stored harness as it is (#851).
 
 ### Background items (#897)
