@@ -908,7 +908,7 @@ CREATE TABLE IF NOT EXISTS project_changes (
     // What a person decides about the brain for each of their reporters (#1395): the mode, and the permission for a reporter's agents to act as maintainer in one project. See SQLite migration 67. A step that stopped half way runs again: each table and index is made only if missing.
     statements: steps(`
 CREATE TABLE IF NOT EXISTS brain_reporters (
-  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, mode K(16) NOT NULL, updated_at INT NOT NULL,
+  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, mode K(16) NOT NULL, enabled INT NOT NULL, updated_at INT NOT NULL,
   CONSTRAINT fk_brain_reporters_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
 ) TABLE_OPTIONS;
 CREATE INDEX IF NOT EXISTS brain_reporters_person ON brain_reporters(person_id, reporter_key);

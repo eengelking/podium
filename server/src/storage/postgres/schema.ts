@@ -873,7 +873,7 @@ CREATE TABLE project_changes (
     // What a person decides about the brain for each of their reporters (#1395): the mode, and the permission for a reporter's agents to act as maintainer in one project. See SQLite migration 67.
     sql: typed(`
 CREATE TABLE brain_reporters (
-  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, mode TXT NOT NULL, updated_at INT NOT NULL
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, mode TXT NOT NULL, enabled INT NOT NULL, updated_at INT NOT NULL
 );
 CREATE INDEX brain_reporters_person ON brain_reporters(person_id, reporter_key);
 CREATE TABLE brain_agent_maintainers (

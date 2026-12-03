@@ -173,13 +173,13 @@ describe('My reporters: the person sets the mode of their own reporters', () => 
     await post(w, w.ed.token, report('s1', 'sync'));
     const key = await keyOf(w);
     const read = await w.edA.get('/api/fleet/respond/brain/access');
-    expect(read.body).toMatchObject({ on: true, reporters: [{ key, machine: 'ed-mbp', option: 'sync', mode: 'off', effective: 'off' }], projects: [], agents: [] });
+    expect(read.body).toMatchObject({ on: true, reporters: [{ key, machine: 'ed-mbp', option: 'sync', mode: 'sync', on: false, effective: 'off' }], projects: [], agents: [] });
     expect(read.headers['cache-control']).toBe('no-store');
-    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory' });
-    expect((await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0]).toMatchObject({ mode: 'memory', option: 'sync', effective: 'sync' });
+    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true });
+    expect((await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0]).toMatchObject({ mode: 'memory', on: true, option: 'sync', effective: 'sync' });
     // The admin flag off: what sessions do is off, and the choice is kept.
     await w.fleet.features.setFeature(BRAIN, false);
-    expect((await w.edA.get('/api/fleet/respond/brain/access')).body).toMatchObject({ on: false, reporters: [{ mode: 'memory', effective: 'off' }] });
+    expect((await w.edA.get('/api/fleet/respond/brain/access')).body).toMatchObject({ on: false, reporters: [{ mode: 'memory', on: true, effective: 'off' }] });
     // Another person's reporter is not theirs to set, and is not found rather than refused.
     const danaA = await w.signIn('Dana', w.dana.token);
     expect((await danaA.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}`).set(H).send({ mode: 'sync' })).status).toBe(404);
@@ -267,5 +267,28 @@ describe('a permission that outlives the role or the owner', () => {
     expect(await w.fleet.brain.agentMayMaintain(key, dora.id, shop.id, isMaintainer)).toBe(true);
     // The permission is Dora's now, not Ed's.
     expect(await w.fleet.brain.agentMayMaintain(key, w.ed.person.id, shop.id, isMaintainer)).toBe(false);
+  });
+});
+
+describe('turning the brain off keeps the mode the person chose', () => {
+  it('shows the chosen mode while off, and turning it on again returns to it, with the gate off in between', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    const url = `/api/fleet/respond/brain/access/${encodeURIComponent(await keyOf(w))}`;
+    const row = async () => (await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0];
+    // Nothing chosen yet: Sync, off.
+    expect(await row()).toMatchObject({ mode: 'sync', on: false, effective: 'off' });
+    expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ ok: true, on: true, mode: 'sync' });
+    expect((await w.edA.put(url).set(H).send({ mode: 'memory' })).body).toMatchObject({ mode: 'memory', on: true });
+    expect((await status(w, 's1')).body).toMatchObject({ ok: true, mode: 'memory' });
+    expect((await w.edA.put(url).set(H).send({ on: false })).body).toMatchObject({ ok: true, on: false, mode: 'memory' });
+    // Off: the chosen mode is still shown, and the gate refuses brain-off.
+    expect(await row()).toMatchObject({ mode: 'memory', on: false, effective: 'off' });
+    expect((await status(w, 's1')).body).toMatchObject({ code: 'brain-off' });
+    expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ on: true, mode: 'memory' });
+    expect((await status(w, 's1')).body).toMatchObject({ ok: true, mode: 'memory' });
+    // A mode set as off by the older form keeps the choice too, and a bad body is refused.
+    expect((await w.edA.put(url).set(H).send({ mode: 'off' })).body).toMatchObject({ on: false, mode: 'memory' });
+    expect((await w.edA.put(url).set(H).send({ on: 'yes' })).status).toBe(400);
   });
 });

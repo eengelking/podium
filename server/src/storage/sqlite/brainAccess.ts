@@ -7,14 +7,14 @@ export function sqliteBrainAccessDb(db: DatabaseSync, lock: AsyncLock): BrainAcc
   const get = <T>(sql: string, ...args: SQLInputValue[]): Promise<T | undefined> => lock.run(() => db.prepare(sql).get(...args) as unknown as T | undefined);
   const run = (sql: string, ...args: SQLInputValue[]): Promise<number> => lock.run(() => Number(db.prepare(sql).run(...args).changes));
   return {
-    mode: (key) => get<DbBrainMode>('SELECT reporter_key, person_id, mode, updated_at FROM brain_reporters WHERE reporter_key = ?', key),
-    modes: (personId) => lock.run(() => db.prepare('SELECT reporter_key, person_id, mode, updated_at FROM brain_reporters WHERE person_id = ? ORDER BY reporter_key').all(personId) as unknown as DbBrainMode[]),
+    mode: (key) => get<DbBrainMode>('SELECT reporter_key, person_id, mode, enabled, updated_at FROM brain_reporters WHERE reporter_key = ?', key),
+    modes: (personId) => lock.run(() => db.prepare('SELECT reporter_key, person_id, mode, enabled, updated_at FROM brain_reporters WHERE person_id = ? ORDER BY reporter_key').all(personId) as unknown as DbBrainMode[]),
     upsertMode: async (personId, key, mode, now) =>
       void (await run(
-        'INSERT INTO brain_reporters (reporter_key, person_id, mode, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (reporter_key) DO UPDATE SET person_id = excluded.person_id, mode = excluded.mode, updated_at = excluded.updated_at',
+        'INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, updated_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT (reporter_key) DO UPDATE SET person_id = excluded.person_id, mode = excluded.mode, enabled = 1, updated_at = excluded.updated_at',
         key, personId, mode, now,
       )),
-    deleteMode: async (key) => (await run('DELETE FROM brain_reporters WHERE reporter_key = ?', key)) > 0,
+    disableMode: async (key, now) => void (await run('UPDATE brain_reporters SET enabled = 0, updated_at = ? WHERE reporter_key = ?', now, key)),
     agents: (personId) => lock.run(() => db.prepare('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE person_id = ? ORDER BY reporter_key, project_id').all(personId) as unknown as DbBrainAgent[]),
     agent: (key, projectId) => get<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', key, projectId),
     insertAgent: async (personId, key, projectId, now) => void (await run('INSERT INTO brain_agent_maintainers (reporter_key, project_id, person_id, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (reporter_key, project_id) DO UPDATE SET person_id = excluded.person_id, granted_at = excluded.granted_at', key, projectId, personId, now)),

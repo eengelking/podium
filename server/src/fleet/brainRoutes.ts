@@ -69,7 +69,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const me = await viewer(req, res);
     if (!me) return;
     const [reporters, modes, projects, grants] = await Promise.all([fleet.peers.reporters.ofOwner(me.id), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id)]);
-    const modeOf = new Map(modes.map((m) => [m.reporterKey, m.mode]));
+    const settingOf = new Map(modes.map((m) => [m.reporterKey, m]));
     const maintained = projects.filter((p) => p.maintainer).map((p) => ({ id: p.id, name: p.name }));
     res.set('Cache-Control', 'no-store').json({
       on: fleet.brain.adminOn(),
@@ -77,9 +77,12 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
         .filter((r) => !r.adminSecret)
         .sort((a, b) => a.machine.localeCompare(b.machine) || a.key.localeCompare(b.key))
         .map((r) => {
-          const mode = modeOf.get(r.key) ?? 'off';
+          // The mode they chose (Sync until they pick), and whether the brain is on for the machine: what sessions do is the lowest of that, the machine's option and the Admin's flag.
+          const set = settingOf.get(r.key);
+          const mode = set?.chosen ?? 'sync';
+          const on = set?.on ?? false;
           const option = fleet.brain.optionOf(r.key);
-          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, effective: fleet.brain.effective(mode, option) };
+          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, effective: fleet.brain.effective(on ? mode : 'off', option) };
         }),
       projects: maintained,
       others: projects.filter((p) => !p.maintainer).map((p) => p.name),
@@ -92,13 +95,19 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const me = await viewer(req, res);
     const key = me && (await mine(req, res, me));
     if (!me || key === null || key === undefined) return;
-    const raw = (req.body as { mode?: unknown } | undefined)?.mode;
-    if (typeof raw !== 'string' || !(BRAIN_MODES as readonly string[]).includes(raw)) return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
-    const mode: BrainMode = brainModeOf(raw);
-    const before = (await store.modeOf(key)).mode;
+    // `on` turns the brain on (back to the mode they chose) or off; `mode` sets the mode, and `off` there is the same as `on: false`.
+    const body = (req.body ?? {}) as { mode?: unknown; on?: unknown };
+    const was = await store.modeOf(key);
+    let mode: BrainMode;
+    if (body.on !== undefined) {
+      if (typeof body.on !== 'boolean') return void res.status(400).json({ ok: false, error: 'on must be true or false', path: '$.on' });
+      mode = body.on ? was.chosen : 'off';
+    } else if (typeof body.mode === 'string' && (BRAIN_MODES as readonly string[]).includes(body.mode)) mode = brainModeOf(body.mode);
+    else return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
     await store.setMode(me.id, key, mode, now());
-    if (before !== mode) logger.info('brain.mode_set', `podium: ${me.actor} set the brain to ${mode} on one of their reporters`, { person_id: me.id, reporter: key, mode, was: before });
-    res.json({ ok: true, mode });
+    const after = await store.modeOf(key);
+    if (was.mode !== after.mode || was.chosen !== after.chosen) logger.info('brain.mode_set', `podium: ${me.actor} set the brain to ${after.mode} on one of their reporters`, { person_id: me.id, reporter: key, mode: after.mode, was: was.mode });
+    res.json({ ok: true, mode: after.chosen, on: after.on });
   }));
 
   browser.put('/brain/access/:reporterKey/agents/:projectId', asyncHandler(async (req, res) => {
