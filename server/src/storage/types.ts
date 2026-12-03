@@ -1142,8 +1142,8 @@ export interface BrainAccessApi {
   setMode(personId: number, reporterKey: string, mode: BrainMode, now: number): Promise<void>;
   /** Every project a reporter of the person has the permission to act as maintainer in: by reporter key, then project. Membership is not checked here; a person who left the project no longer has the role. */
   agentGrantsOf(personId: number): Promise<{ reporterKey: string; projectId: number; grantedAt: number }[]>;
-  /** Whether the permission is given for this reporter and project. */
-  agentMayAct(reporterKey: string, projectId: number): Promise<boolean>;
+  /** Whether this person gave the permission for this reporter and project: one given by an earlier owner of the reporter is not theirs. */
+  agentMayAct(reporterKey: string, projectId: number, personId: number): Promise<boolean>;
   /** Gives or takes back the permission. Resolves with whether that changed it. */
   setAgentMayAct(personId: number, reporterKey: string, projectId: number, allow: boolean, now: number): Promise<boolean>;
 }

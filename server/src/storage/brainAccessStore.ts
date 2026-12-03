@@ -23,9 +23,9 @@ export interface BrainAccessDb {
   deleteMode(reporterKey: string): Promise<boolean>;
   /** Every permission of a person for an agent to act as maintainer: by reporter key, then project id. */
   agents(personId: number): Promise<DbBrainAgent[]>;
-  /** Whether a reporter's agents have the permission in one project. */
-  agent(reporterKey: string, projectId: number): Promise<boolean>;
-  /** Gives the permission; keeps the one that is there. */
+  /** The permission a reporter's agents have in one project, with the person who gave it. */
+  agent(reporterKey: string, projectId: number): Promise<DbBrainAgent | undefined>;
+  /** Gives the permission: a new row, or the person and the time of the one it has. */
   insertAgent(personId: number, reporterKey: string, projectId: number, now: number): Promise<void>;
   /** Takes the permission back. True when it was there. */
   deleteAgent(reporterKey: string, projectId: number): Promise<boolean>;
@@ -59,9 +59,10 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
     async agentGrantsOf(personId) {
       return (await db.agents(personId)).map((r) => ({ reporterKey: r.reporter_key, projectId: r.project_id, grantedAt: r.granted_at }));
     },
-    async agentMayAct(reporterKey, projectId) {
+    async agentMayAct(reporterKey, projectId, personId) {
       checkKey(reporterKey);
-      return db.agent(reporterKey, projectId);
+      // The permission is the person's who gave it: one given by an earlier owner of the reporter is not the present owner's.
+      return (await db.agent(reporterKey, projectId))?.person_id === personId;
     },
     async setAgentMayAct(personId, reporterKey, projectId, allow, now) {
       checkKey(reporterKey);
@@ -69,7 +70,7 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
       if (!allow) return db.deleteAgent(reporterKey, projectId);
       const had = await db.agent(reporterKey, projectId);
       await db.insertAgent(personId, reporterKey, projectId, now);
-      return !had;
+      return had?.person_id !== personId;
     },
   };
 }

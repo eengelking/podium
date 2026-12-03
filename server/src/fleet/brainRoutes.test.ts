@@ -230,3 +230,42 @@ describe('a maintainer\'s permission for their agent to act', () => {
     expect((await w.edA.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}/agents/x`).set(H).send({ allow: true })).status).toBe(400);
   });
 });
+
+describe('a permission that outlives the role or the owner', () => {
+  async function granted() {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'sync'));
+    const key = await keyOf(w);
+    const shop = await w.storage.projects.create('shop', NOW);
+    await w.storage.projects.assignGroup(shop.id, w.crew.id, NOW);
+    await w.storage.projects.appoint(shop.id, w.ed.person.id, NOW);
+    const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}/agents/${shop.id}`;
+    const isMaintainer = (p: number, who: number) => w.storage.projects.maintainerOf(p, who);
+    expect((await w.edA.put(url).set(H).send({ allow: true })).status).toBe(200);
+    return { w, key, shop, url, isMaintainer };
+  }
+
+  it('lets a person who left the project take back what they gave, and a later return as maintainer does not bring it back', async () => {
+    const { w, key, shop, url, isMaintainer } = await granted();
+    await w.storage.projects.unappoint(shop.id, w.ed.person.id, NOW);
+    // Granting needs the role, taking back does not.
+    expect((await w.edA.put(url).set(H).send({ allow: true })).body).toMatchObject({ code: 'not-a-maintainer' });
+    expect((await w.edA.put(url).set(H).send({ allow: false })).body).toEqual({ ok: true, allow: false });
+    expect(await w.storage.brainAccess.agentMayAct(key, shop.id, w.ed.person.id)).toBe(false);
+    await w.storage.projects.appoint(shop.id, w.ed.person.id, NOW);
+    expect(await w.fleet.brain.agentMayMaintain(key, w.ed.person.id, shop.id, isMaintainer)).toBe(false);
+  });
+
+  it('does not let the next owner of a reporter inherit what the first owner allowed, until they allow it themselves', async () => {
+    const { w, key, shop, isMaintainer } = await granted();
+    // The reporter now belongs to Dora, who maintains the project too.
+    const dora = (await w.storage.people.createPerson('Dora', [w.crew.id], NOW)).person;
+    await w.storage.projects.appoint(shop.id, dora.id, NOW);
+    expect(await w.fleet.brain.agentMayMaintain(key, w.ed.person.id, shop.id, isMaintainer)).toBe(true);
+    expect(await w.fleet.brain.agentMayMaintain(key, dora.id, shop.id, isMaintainer)).toBe(false);
+    await w.storage.brainAccess.setAgentMayAct(dora.id, key, shop.id, true, NOW + 1);
+    expect(await w.fleet.brain.agentMayMaintain(key, dora.id, shop.id, isMaintainer)).toBe(true);
+    // The permission is Dora's now, not Ed's.
+    expect(await w.fleet.brain.agentMayMaintain(key, w.ed.person.id, shop.id, isMaintainer)).toBe(false);
+  });
+});

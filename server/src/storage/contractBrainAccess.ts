@@ -40,25 +40,33 @@ export function brainAccessCases(o: Openers): void {
     const ed = await person(s, 'ed');
     const shop = await s.projects.create('shop', T0);
     const docs = await s.projects.create('docs', T0);
-    expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(false);
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id, ed.id)).toBe(false);
     expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, true, T0)).toBe(true);
-    // Giving it again, or taking back what was never given, changes nothing.
+    // Giving it again, or taking back what was never given, changes nothing but the time of the grant.
     expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, true, T0 + 1)).toBe(false);
     expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', docs.id, false, T0 + 1)).toBe(false);
     await s.brainAccess.setAgentMayAct(ed.id, 'laptop', docs.id, true, T0 + 2);
     await s.brainAccess.setAgentMayAct(ed.id, 'desktop', shop.id, true, T0 + 3);
-    // Per reporter and per project.
-    expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(true);
-    expect(await s.brainAccess.agentMayAct('desktop', docs.id)).toBe(false);
+    // Per reporter and per project, and the person's who gave it.
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id, 999_999)).toBe(false);
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id, ed.id)).toBe(true);
+    expect(await s.brainAccess.agentMayAct('desktop', docs.id, ed.id)).toBe(false);
     expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([
       { reporterKey: 'desktop', projectId: shop.id, grantedAt: T0 + 3 },
-      { reporterKey: 'laptop', projectId: shop.id, grantedAt: T0 },
+      { reporterKey: 'laptop', projectId: shop.id, grantedAt: T0 + 1 },
       { reporterKey: 'laptop', projectId: docs.id, grantedAt: T0 + 2 },
     ]);
     expect(await s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, false, T0 + 4)).toBe(true);
-    expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(false);
+    expect(await s.brainAccess.agentMayAct('laptop', shop.id, ed.id)).toBe(false);
+    // A reporter that changed hands: the next owner's grant replaces the first owner's, on every adapter, and the first owner no longer has it.
+    const dana = await person(s, 'dana');
+    expect(await s.brainAccess.setAgentMayAct(dana.id, 'laptop', docs.id, true, T0 + 5)).toBe(true);
+    expect(await s.brainAccess.agentMayAct('laptop', docs.id, ed.id)).toBe(false);
+    expect(await s.brainAccess.agentMayAct('laptop', docs.id, dana.id)).toBe(true);
+    expect(await s.brainAccess.agentGrantsOf(dana.id)).toEqual([{ reporterKey: 'laptop', projectId: docs.id, grantedAt: T0 + 5 }]);
+    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([{ reporterKey: 'desktop', projectId: shop.id, grantedAt: T0 + 3 }]);
     // A project that is deleted takes the permission with it.
     await s.projects.delete(shop.id, T0 + 6);
-    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([{ reporterKey: 'laptop', projectId: docs.id, grantedAt: T0 + 2 }]);
+    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([]);
   });
 }

@@ -109,8 +109,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const allow = (req.body as { allow?: unknown } | undefined)?.allow;
     if (projectId === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     if (typeof allow !== 'boolean') return void res.status(400).json({ ok: false, error: 'allow must be true or false', path: '$.allow' });
-    // Only a maintainer of the project gives it, and only while they are one.
-    if (!(await fleet.storage.projects.maintainerOf(projectId, me.id))) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
+    // Only a maintainer of the project gives it, and only while they are one. Taking it back needs no role, so a stale grant of a person who left the project can still be cleared.
+    if (allow && !(await fleet.storage.projects.maintainerOf(projectId, me.id))) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
     const changed = await store.setAgentMayAct(me.id, key, projectId, allow, now());
     if (changed) logger.info('brain.agent_permission', `podium: ${me.actor} ${allow ? 'allowed' : 'stopped'} agents of one of their reporters acting as maintainer`, { person_id: me.id, reporter: key, project_id: projectId, allow });
     res.json({ ok: true, allow });

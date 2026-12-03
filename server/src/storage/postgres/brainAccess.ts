@@ -14,8 +14,8 @@ export function pgBrainAccessDb(db: PgDb): BrainAccessDb {
       )),
     deleteMode: async (key) => (await run('DELETE FROM brain_reporters WHERE reporter_key = ?', [key])) > 0,
     agents: (personId) => db.all<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE person_id = ? ORDER BY reporter_key, project_id', [personId]),
-    agent: async (key, projectId) => ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId]))?.n ?? 0) > 0,
-    insertAgent: async (personId, key, projectId, now) => void (await run('INSERT INTO brain_agent_maintainers (reporter_key, project_id, person_id, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (reporter_key, project_id) DO NOTHING', [key, projectId, personId, now])),
+    agent: (key, projectId) => db.get<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId]),
+    insertAgent: async (personId, key, projectId, now) => void (await run('INSERT INTO brain_agent_maintainers (reporter_key, project_id, person_id, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (reporter_key, project_id) DO UPDATE SET person_id = excluded.person_id, granted_at = excluded.granted_at', [key, projectId, personId, now])),
     deleteAgent: async (key, projectId) => (await run('DELETE FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId])) > 0,
   };
 }

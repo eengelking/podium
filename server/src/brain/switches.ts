@@ -108,6 +108,6 @@ export class BrainSwitches {
    * the permission, SPEC 13.3). `isMaintainer` is the project store's answer, so the role is decided in one place.
    */
   async agentMayMaintain(reporterKey: string, personId: number, projectId: number, isMaintainer: (projectId: number, personId: number) => Promise<boolean>): Promise<boolean> {
-    return (await this.store.agentMayAct(reporterKey, projectId)) && (await isMaintainer(projectId, personId));
+    return (await this.store.agentMayAct(reporterKey, projectId, personId)) && (await isMaintainer(projectId, personId));
   }
 }

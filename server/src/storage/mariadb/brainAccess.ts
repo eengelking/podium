@@ -14,9 +14,9 @@ export function mariaBrainAccessDb(db: MariaDbConn): BrainAccessDb {
       )),
     deleteMode: async (key) => (await run('DELETE FROM brain_reporters WHERE reporter_key = ?', [key])) > 0,
     agents: (personId) => db.all<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE person_id = ? ORDER BY reporter_key, project_id', [personId]),
-    agent: async (key, projectId) => ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId]))?.n ?? 0) > 0,
-    // The insert that keeps what is there; whether it was new is the store's to say, since MariaDB counts a row it leaves as it was as matched.
-    insertAgent: async (personId, key, projectId, now) => void (await run('INSERT INTO brain_agent_maintainers (reporter_key, project_id, person_id, granted_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE reporter_key = reporter_key', [key, projectId, personId, now])),
+    agent: (key, projectId) => db.get<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId]),
+    // Whether it was new is the store's to say, since MariaDB counts a row it leaves as it was as matched.
+    insertAgent: async (personId, key, projectId, now) => void (await run('INSERT INTO brain_agent_maintainers (reporter_key, project_id, person_id, granted_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE person_id = VALUES(person_id), granted_at = VALUES(granted_at)', [key, projectId, personId, now])),
     deleteAgent: async (key, projectId) => (await run('DELETE FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId])) > 0,
   };
 }
