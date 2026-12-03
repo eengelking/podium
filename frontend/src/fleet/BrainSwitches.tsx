@@ -97,13 +97,7 @@ export function BrainSwitches({ api, on, brainOn }: { api: BrainSwitchesApi; on:
         {data && reporters.length === 0 && <p className="hint">A machine shows here once it reports with your name.</p>}
         {data && reporters.length > 0 && (
           <div className="tw2">
-            <table className="ptab sg-fixed" aria-label="The brain on your reporters" data-testid="brain-table">
-              <colgroup>
-                <col />
-                <col />
-                <col />
-                <col />
-              </colgroup>
+            <table className="bt" aria-label="The brain on your reporters" data-testid="brain-table">
               <thead>
                 <tr>
                   <th scope="col">Machine</th>
@@ -117,13 +111,13 @@ export function BrainSwitches({ api, on, brainOn }: { api: BrainSwitchesApi; on:
                   const why = whyNot(brainOn, r);
                   return (
                     <tr key={r.key} data-testid="brain-row" data-machine={r.machine}>
-                      <td title={r.key}>{r.machine}</td>
-                      <td data-testid="brain-option">{r.option === null ? "Not said" : WORD[r.option]}</td>
-                      <td>
+                      <td className="name" title={r.key}>{r.machine}</td>
+                      <td className="mm-c" data-l="Machine allows" data-testid="brain-option">{r.option === null ? "Not said" : WORD[r.option]}</td>
+                      <td className="mm-c" data-l="Your mode">
                         <Segmented label={`Brain on ${r.machine}`} options={OPTIONS} value={r.mode} onChange={(m) => void setMode(r, m)} />
                         <p className="hint">{MODE_TEXT[r.mode]}</p>
                       </td>
-                      <td data-testid="brain-effective">
+                      <td className="mm-c" data-l="Sessions do" data-testid="brain-effective">
                         <b>{WORD[brainOn ? r.effective : "off"]}</b>
                         {why && <p className="hint">{why}</p>}
                       </td>
@@ -139,7 +133,7 @@ export function BrainSwitches({ api, on, brainOn }: { api: BrainSwitchesApi; on:
             <h3>Agent may act as maintainer</h3>
             <p className="hint">You maintain these projects. Letting a machine's agents act as maintainer is off until you turn it on, for one machine and one project. An agent never approves a request from its own person, and each act is logged with the agent and you.</p>
             <div className="tw2">
-              <table className="ptab sg-fixed" aria-label="Agents that may act as maintainer" data-testid="brain-agents">
+              <table className="bt" aria-label="Agents that may act as maintainer" data-testid="brain-agents">
                 <thead>
                   <tr>
                     <th scope="col">Project</th>
@@ -154,9 +148,9 @@ export function BrainSwitches({ api, on, brainOn }: { api: BrainSwitchesApi; on:
                       const id = `pm-agent-${p.id}-${r.key.replaceAll(/[^\w-]/g, "_")}`;
                       return (
                         <tr key={id}>
-                          <td>{p.name}</td>
-                          <td>{r.machine}</td>
-                          <td>
+                          <td className="name">{p.name}</td>
+                          <td className="mm-c" data-l="Machine">{r.machine}</td>
+                          <td className="mm-c" data-l="Agents may act">
                             <div className="sw">
                               <button type="button" role="switch" aria-checked={allowed} aria-labelledby={`${id}-n ${id}-s`} onClick={() => void setAgent(r, p, !allowed)} />
                               <span id={`${id}-s`}>{allowed ? "On" : "Off"}</span>
