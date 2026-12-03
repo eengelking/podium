@@ -48,7 +48,10 @@ type W = Awaited<ReturnType<typeof setup>>;
 /** One session's report from Ed's laptop, stating the machine's brain option (none when `option` is undefined, as a reporter older than the brain sends). */
 function report(sid: string, option: BrainMode | undefined, machine = MAC): Report {
   const r = fixtureReport();
-  r.session = { ...r.session, id: sid, name: sid, status: 'running', waitReason: null, ...(option === undefined ? {} : { brain: option }) };
+  r.session = { ...r.session, id: sid, name: sid, status: 'running', waitReason: null };
+  // The fixture states an option of its own; a reporter older than the brain states none.
+  if (option === undefined) delete r.session.brain;
+  else r.session.brain = option;
   r.userName = 'Ed';
   r.machine = { ...machine, os: 'macOS 27.0.1' };
   return r;

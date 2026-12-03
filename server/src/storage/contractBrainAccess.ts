@@ -59,6 +59,6 @@ export function brainAccessCases(o: Openers): void {
     expect(await s.brainAccess.agentMayAct('laptop', shop.id)).toBe(false);
     // A project that is deleted takes the permission with it.
     await s.projects.delete(shop.id, T0 + 6);
-    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([]);
+    expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([{ reporterKey: 'laptop', projectId: docs.id, grantedAt: T0 + 2 }]);
   });
 }
