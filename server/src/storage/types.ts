@@ -1188,7 +1188,7 @@ export interface CredentialNotice extends CredentialReplacement {
  */
 export interface CredentialHistoryApi {
   /** Records a replacement and the people told of it (`toldIds`, `people.id`). Rejects with a RangeError for a kind that is none of the three. */
-  record(r: { personId: number; kind: CredentialKind; at: number; byName: string; byId: number | null; fingerprintReplaced?: string; toldIds: number[] }): Promise<CredentialReplacement>;
+  record(r: { /** The key; the server makes one when it is absent. A test gives one to put the ids in an order of its own. */ id?: string; personId: number; kind: CredentialKind; at: number; byName: string; byId: number | null; fingerprintReplaced?: string; toldIds: number[] }): Promise<CredentialReplacement>;
   /** Marks the first use of the person's newest replacement of that use (`console` for a token, `reporter` for a config) that has none. False when there is none to mark. */
   markFirstUse(personId: number, use: CredentialUse, at: number, detail: string | null): Promise<boolean>;
   /** Whether the person has a replacement of each use with no first use marked yet. */

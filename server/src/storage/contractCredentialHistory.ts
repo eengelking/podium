@@ -22,9 +22,8 @@ export function credentialHistoryCases(o: Openers): void {
     expect(new Set([a.id, b.id, c.id]).size).toBe(3);
     expect(c).toEqual({ id: c.id, personId: sam.id, kind: 'config_reissued', at: T0 + 2, byName: 'admin', byId: null, fingerprintReplaced: 'ab12', firstUsedAt: null, firstUsedDetail: null });
     const all = await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 25 });
-    // Newest first; two at the same time are told apart by id, so the order is the same on every database and every run.
-    const tied = [b.id, c.id].sort().reverse();
-    expect(all.rows.map((r) => r.id)).toEqual([...tied, a.id]);
+    // Newest first; two at the same time come back the later insertion first, the database's own order, so it is the same on every database and every run.
+    expect(all.rows.map((r) => r.id)).toEqual([c.id, b.id, a.id]);
     expect(all.total).toBe(3);
     // Only the person's own, a page at a time.
     const two = await s.credentialHistory.listFor(sam.id, { page: 2, pageSize: 2 });
@@ -71,6 +70,26 @@ export function credentialHistoryCases(o: Openers): void {
     const rows = (await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 25 })).rows;
     expect(rows.find((r) => r.id === second.id)?.firstUsedAt).toBe(T0 + 3);
     expect(rows.find((r) => r.id === first.id)?.firstUsedAt).toBeNull();
+  });
+
+  onEachAdapter(o, 'two replacements at the same time come back the later insertion first, whatever order their ids are in (#1434)', async (s) => {
+    const sam = await person(s, 'sam');
+    const ed = await person(s, 'ed');
+    // The ids are given, so the id order is the opposite of the insertion order: a tie that ended on the id would put the earlier insertion first.
+    const first = await s.credentialHistory.record({ id: 'zzzz-first', personId: sam.id, kind: 'token_rotated', at: T0 + 5, byName: 'Dana', byId: null, toldIds: [ed.id] });
+    const second = await s.credentialHistory.record({ id: 'aaaa-second', personId: sam.id, kind: 'token_issued', at: T0 + 5, byName: 'Dana', byId: null, toldIds: [ed.id] });
+    expect((await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 25 })).rows.map((r) => r.id)).toEqual([second.id, first.id]);
+    expect((await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 1 })).rows.map((r) => r.id)).toEqual([second.id]);
+    expect((await s.credentialHistory.listFor(sam.id, { page: 2, pageSize: 1 })).rows.map((r) => r.id)).toEqual([first.id]);
+    expect((await s.credentialHistory.toldTo(ed.id, T0, 10)).map((r) => r.id)).toEqual([second.id, first.id]);
+    // The newest one is the one a first use is marked on.
+    expect(await s.credentialHistory.markFirstUse(sam.id, 'console', T0 + 6, null)).toBe(true);
+    const rows = (await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 25 })).rows;
+    expect(rows.map((r) => [r.id, r.firstUsedAt])).toEqual([[second.id, T0 + 6], [first.id, null]]);
+    // Two with one fingerprint: the later insertion is the one found.
+    await s.credentialHistory.record({ id: 'zzzz-fp-first', personId: sam.id, kind: 'config_reissued', at: T0 + 9, byName: 'Dana', byId: null, fingerprintReplaced: 'dup', toldIds: [] });
+    const later = await s.credentialHistory.record({ id: 'aaaa-fp-second', personId: sam.id, kind: 'config_reissued', at: T0 + 9, byName: 'Dana', byId: null, fingerprintReplaced: 'dup', toldIds: [] });
+    expect((await s.credentialHistory.replacedCert('dup'))?.id).toBe(later.id);
   });
 
   onEachAdapter(o, 'the people told are the ones named, newest first and only within the window, with the name of the person it was done to (#1434)', async (s) => {

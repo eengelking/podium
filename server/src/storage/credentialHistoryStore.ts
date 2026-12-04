@@ -23,7 +23,7 @@ export interface DbNotice extends DbReplacement {
 /** The kinds a use of each sort marks: a console sign-in is a token's, a reporter connection a config's. */
 const KINDS_OF: Record<CredentialUse, readonly [CredentialKind, CredentialKind]> = { console: ['token_rotated', 'token_issued'], reporter: ['config_reissued', 'config_reissued'] };
 
-/** The queries the store needs. Every list is ordered newest first, ending on the id, so a tie on the time reads the same on every database. */
+/** The queries the store needs. Every list is ordered newest first, ending on `seq`, the database's own insertion order, so a tie on the time reads the same on every database and a generated id never decides it. */
 export interface CredentialHistoryDb {
   insert(r: DbReplacement): Promise<void>;
   /** Names a person as told of a replacement; once for each pair. */
@@ -65,7 +65,7 @@ export function credentialHistoryStoreOver(db: CredentialHistoryDb): CredentialH
       if (!(CREDENTIAL_KINDS as readonly string[]).includes(r.kind)) throw new RangeError('A replaced credential is a token rotated, a token issued or a config reissued');
       checkTime(r.at);
       const row: DbReplacement = {
-        id: randomUUID(),
+        id: r.id ?? randomUUID(),
         person_id: r.personId,
         kind: r.kind,
         t: r.at,
