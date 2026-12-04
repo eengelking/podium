@@ -234,11 +234,23 @@ describe('the CI jobs for the registered adapters', () => {
     return Object.fromEntries(parts.reduce<[string, string][]>((acc, v, i) => (i % 2 ? acc : [...acc, [v, parts[i + 1] ?? '']]), []));
   };
 
+  /**
+   * The one condition an adapter's job may carry: it is skipped on a docs-only PR into development (the `changes` job, scripts/ci-changed.mjs),
+   * and runs in every other case, including when `changes` itself fails (`!cancelled()`), because a skipped job counts as passing for a required check.
+   */
+  const ADAPTER_JOB_IF = "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}";
+  /** A line of `if:` with a trailing comment dropped and the white space collapsed. */
+  const normalised = (s: string): string => s.replace(/\s+#.*$/, '').replace(/\s+/g, ' ').trim();
+
   /** Why an adapter that needs a server is not covered by a job, or null when it is. */
   const jobProblem = (all: Record<string, string>, a: { name: string; serverVar: string | null }): string | null => {
     const job = Object.entries(all).find(([, text]) => text.includes(`${a.serverVar}:`));
     if (!job) return `${a.name}: no job in ci.yml sets ${a.serverVar}. Add a job that runs "npm test -w server" with it, and tell the maintainer its check name for the "Protect development and main" ruleset`;
-    return /^    if:/m.test(job[1]) ? `${a.name}: the job "${job[0]}" must run on every pull request and push` : null;
+    const [name, text] = job;
+    const conditions = [...text.matchAll(/^    if:(.*)$/gm)].map((m) => normalised(m[1] ?? ''));
+    if (conditions.length === 0) return null;
+    if (conditions.length > 1 || conditions[0] !== ADAPTER_JOB_IF) return `${a.name}: the job "${name}" must run on every pull request and push; the only condition it may have is ${ADAPTER_JOB_IF}`;
+    return /^    needs: changes\s*$/m.test(text) ? null : `${a.name}: the job "${name}" has the docs-only condition, so it must have "needs: changes"`;
   };
 
   it('run on pull requests and pushes to development and main', () => {
@@ -247,13 +259,39 @@ describe('the CI jobs for the registered adapters', () => {
     expect(on).toMatch(/push:\s+branches: \[development, main\]/);
   });
 
-  it('have a job for each adapter that needs a server, which sets its server variable and is not conditional', () => {
+  it('have a job for each adapter that needs a server, which sets its server variable and is not conditional beyond the docs-only skip', () => {
     const all = jobs(ci);
     for (const a of adapters.filter((x) => x.serverVar)) expect(jobProblem(all, a), `${a.name}`).toBeNull();
   });
 
   it('are required for a stub adapter too: one with a server variable and no job fails the guard', () => {
     expect(jobProblem(jobs(ci), { name: 'stub', serverVar: 'PODIUM_TEST_STUB' })).toMatch(/no job in ci\.yml sets PODIUM_TEST_STUB.*ruleset/s);
+  });
+
+  it('skip an adapter job only on a docs-only PR into development: the changes job says false for every other event', () => {
+    const changes = jobs(ci)['changes'] ?? '';
+    expect(changes).toMatch(/docs_only: \$\{\{ steps\.classify\.outputs\.docs_only \|\| 'false' \}\}/);
+    // The script runs only for a pull request into development; the else branch says false, and nothing else can say true.
+    expect(changes).toMatch(/if \[ "\$EVENT" = "pull_request" \] && \[ "\$BASE" = "development" \]; then[\s\S]*scripts\/ci-changed\.mjs[\s\S]*\|\| echo "docs_only=false" >> "\$GITHUB_OUTPUT"\n\s+else\n\s+echo "docs_only=false" >> "\$GITHUB_OUTPUT"\n\s+fi/);
+    expect(changes.match(/ci-changed\.mjs/g)).toHaveLength(1);
+    expect(changes).not.toMatch(/docs_only=true/);
+  });
+
+  it('allow no condition on an adapter job but the docs-only one, and that one only with needs: changes', () => {
+    const stub = { name: 'stub', serverVar: 'PODIUM_TEST_STUB' };
+    const job = (head: string): Record<string, string> => ({ 'test-stub': `    name: Test stub\n${head}    runs-on: ubuntu-latest\n    env:\n      PODIUM_TEST_STUB: x\n` });
+    const ok = "    needs: changes\n    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }} # a comment\n";
+    expect(jobProblem(job(''), stub)).toBeNull();
+    expect(jobProblem(job(ok), stub)).toBeNull();
+    expect(jobProblem(job(ok.replace(' && ', '  &&  ')), stub)).toBeNull();
+    // Any other condition fails with the usual message.
+    for (const bad of ["    if: github.event_name == 'push'\n", "    if: needs.changes.outputs.docs_only != 'true'\n", "    if: ${{ needs.changes.outputs.docs_only != 'true' }}\n", "    if: ${{ !cancelled() }}\n", "    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'false' }}\n", "    if: >-\n      ${{ !cancelled() }}\n"]) {
+      expect(jobProblem(job(`    needs: changes\n${bad}`), stub), bad).toMatch(/must run on every pull request and push/);
+    }
+    // The right condition without needs: changes (or with another needs) fails.
+    const cond = ok.split('\n')[1] + '\n';
+    expect(jobProblem(job(cond), stub)).toMatch(/must have "needs: changes"/);
+    expect(jobProblem(job(`    needs: [changes, other]\n${cond}`), stub)).toMatch(/must have "needs: changes"/);
   });
 
   it('leave out of the main test job only kinds that have a job of their own', () => {
