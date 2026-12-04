@@ -10,6 +10,43 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether this PR changes documentation only (scripts/ci-changed.mjs), so the jobs below that a docs change cannot affect are skipped.
+  # Every workflow still triggers on every PR on purpose: a required check that never starts leaves the PR waiting forever, while a job skipped
+  # with `if:` reports as skipped, which GitHub counts as passing for a required check. Only a PR into development can be docs only: a push, a
+  # PR into main (a release or a hotfix) and every other event run everything. test-and-build (npm test on SQLite, the docs checks, the build)
+  # never waits on this job and always runs.
+  changes:
+    name: Which files changed
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' && github.base_ref == 'development'
+        with:
+          fetch-depth: 0 # the diff against the base branch needs its history
+
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'pull_request' && github.base_ref == 'development'
+        with:
+          node-version: 26
+
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE" = "development" ]; then
+            files=$(git diff --name-only "origin/$BASE...HEAD" || true)
+            # Anything in doubt (a failed diff, an empty list, a script error) is not docs only, so everything runs.
+            printf '%s\n' "$files" | node scripts/ci-changed.mjs --event "$EVENT" --base "$BASE" >> "$GITHUB_OUTPUT" || echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+          grep docs_only "$GITHUB_OUTPUT" || true
+
   test-and-build:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 60 # three test attempts of up to 15 minutes, plus install and build
@@ -66,6 +103,9 @@ jobs:
   # the one server serves them all. The service trusts connections (no password): it lives for one job and only the runner reaches it.
   test-postgres:
     name: Test with PostgreSQL
+    needs: changes
+    # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
+    if: !cancelled() && needs.changes.outputs.docs_only != 'true' # skipped only on a docs-only PR
     runs-on: ubuntu-latest
     timeout-minutes: 40 # three test attempts of up to 10 minutes, plus install
     services:
@@ -105,6 +145,9 @@ jobs:
   # root password is empty: the service lives for one job and only the runner reaches it.
   test-mariadb:
     name: Test with MariaDB 11.4
+    needs: changes
+    # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
+    if: !cancelled() && needs.changes.outputs.docs_only != 'true' # skipped only on a docs-only PR
     runs-on: ubuntu-latest
     timeout-minutes: 40 # three test attempts of up to 10 minutes, plus install
     services:
@@ -142,6 +185,9 @@ jobs:
   # on their own, with no harness CLI and no harness API types, which is how a change to plugin/core/ is judged for every harness.
   test-core:
     name: Test plugin/core
+    needs: changes
+    # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
+    if: !cancelled() && needs.changes.outputs.docs_only != 'true' # skipped only on a docs-only PR
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -162,6 +208,9 @@ jobs:
   # script (`@opencode/plugin`, installed once into .build-test/), so neither needs the OpenCode CLI.
   test-opencode:
     name: Test the OpenCode reporter
+    needs: changes
+    # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
+    if: !cancelled() && needs.changes.outputs.docs_only != 'true' # skipped only on a docs-only PR
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
