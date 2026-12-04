@@ -921,6 +921,27 @@ CREATE TABLE IF NOT EXISTS brain_agent_maintainers (
 CREATE INDEX IF NOT EXISTS brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);
 `),
   },
+  {
+    version: 43,
+    // The record of replaced credentials (#1434): one row for each Rotate token, Issue new token and Reissue config, and the people told of each. See SQLite migration 68. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS credential_replacements (
+  seq AUTO_ID, id K(36) NOT NULL, person_id INT NOT NULL, kind K(32) NOT NULL, t INT NOT NULL, by_name K(255) NOT NULL, by_id INT,
+  fingerprint_replaced K(128), first_used_at INT, first_used_detail K(255),
+  CONSTRAINT uq_credential_replacements_id UNIQUE (id),
+  CONSTRAINT fk_credential_replacements_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS credential_replacements_person ON credential_replacements(person_id, t, seq);
+CREATE INDEX IF NOT EXISTS credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE IF NOT EXISTS credential_replacement_told (
+  replacement_id K(36) NOT NULL, person_id INT NOT NULL,
+  PRIMARY KEY (replacement_id, person_id),
+  CONSTRAINT fk_credential_told_replacement FOREIGN KEY (replacement_id) REFERENCES credential_replacements(id) ON DELETE CASCADE,
+  CONSTRAINT fk_credential_told_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

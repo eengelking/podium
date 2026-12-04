@@ -339,6 +339,15 @@ CREATE INDEX brain_reporters_person ON brain_reporters(person_id, reporter_key);
 CREATE TABLE brain_agent_maintainers (reporter_key TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
   granted_at INTEGER NOT NULL, PRIMARY KEY (reporter_key, project_id));
 CREATE INDEX brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);
+-- 68 (#1434, PostgreSQL and MariaDB step 43): the record of replaced credentials (SPEC 13.13). credential_replacements has one row for each Rotate token, Issue new token and Reissue config: who did it, when, the certificate a reissue
+-- ended, and the first sign-in or reporter connection with the new credential. credential_replacement_told names the people told of each. Both are new, so no row is rewritten
+CREATE TABLE credential_replacements (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL, t INTEGER NOT NULL, by_name TEXT NOT NULL, by_id INTEGER,
+  fingerprint_replaced TEXT, first_used_at INTEGER, first_used_detail TEXT);
+CREATE INDEX credential_replacements_person ON credential_replacements(person_id, t, seq);
+CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE credential_replacement_told (replacement_id TEXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (replacement_id, person_id));
+CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);

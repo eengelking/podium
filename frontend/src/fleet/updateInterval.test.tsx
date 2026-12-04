@@ -45,6 +45,11 @@ describe("isUrgentChange", () => {
     expect(isUrgentChange(held, next)).toBe(false);
   });
 
+  it("is true when a credential was replaced, so My reporters reads its notices at once (#1434)", () => {
+    const held = base();
+    expect(isUrgentChange(held, fleetReducer(held, { type: "credentials" }))).toBe(true);
+  });
+
   it("is true when Chat is told something changed, so it reads at once and not at the next redraw (#1034)", () => {
     const held = base();
     expect(isUrgentChange(held, fleetReducer(held, { type: "chat" }))).toBe(true);

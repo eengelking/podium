@@ -19,6 +19,7 @@ import { ActivityStore } from './activity.js';
 import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
+import { CredentialReplacements } from './credentialReplacements.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
@@ -158,6 +159,8 @@ export class Fleet {
   readonly features: LiveFeatureFlags;
   /** The brain's switches (#1395): whether a session has the brain, from the Admin's flag, its machine's option and its person's mode. */
   readonly brain: BrainSwitches;
+  /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
+  readonly credentials: CredentialReplacements;
   /** Responding from Podium (#206): asks, answers and messages, in memory only. */
   readonly respond: RespondStore;
   /** Orchestrator messaging (#347, #412): rights, requests and messages, in the database. */
@@ -231,6 +234,7 @@ export class Fleet {
       void this.broadcastSnapshot();
     });
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
+    this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
     this.recordingSettings = new LiveRecordingSettings(storage.recordingSettings);
@@ -901,6 +905,16 @@ export class Fleet {
    */
   brainAccessChanged(): void {
     void this.emit(() => ['brain-access', { rev: ++this.brainAccessRev }]);
+  }
+
+  private credentialsRev = 0;
+
+  /**
+   * A credential was replaced or its first use was marked (#1434). Open consoles are told with a counter and nothing else, so My reporters reads its notices and history again, and nobody
+   * else's learns anything: the stream never carries a person, an Admin or a credential.
+   */
+  credentialsChanged(): void {
+    void this.emit(() => ['credentials', { rev: ++this.credentialsRev }]);
   }
 
   private replayRev = 0;

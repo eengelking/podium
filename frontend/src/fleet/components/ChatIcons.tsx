@@ -169,3 +169,9 @@ export const ChX = () => (
     <path d="M4 4l8 8M12 4l-8 8" />
   </Ic>
 );
+export const ChKey = () => (
+  <Ic>
+    <circle cx="5" cy="8" r="2.8" />
+    <path d="M7.8 8h6.7M12 8v2.6M14.5 8v2" />
+  </Ic>
+);

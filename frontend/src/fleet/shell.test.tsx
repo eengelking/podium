@@ -525,6 +525,19 @@ describe("useFleet", () => {
     expect(result.current.chatRev).toBe(before);
   });
 
+  it("counts the stream's content-free credentials event, for My reporters to read its notices and history again (#1434)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.credentialsRev;
+    act(() => FakeSource.last!.emit("credentials", { rev: 1 }));
+    expect(result.current.credentialsRev).toBe(before + 1);
+    expect(result.current.brainAccessRev).toBe(before);
+  });
+
   it("counts the stream's content-free brain-access event, for My reporters to read the brain's switches again (#1395)", async () => {
     vi.useFakeTimers();
     const fetchState = vi.fn().mockResolvedValue(makeState());

@@ -792,6 +792,8 @@ export interface AdminNotice {
   id: string;
   at: number;
   text: string;
+  /** Where a time is in `text` (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC, and `at` is the instant. A reporter that knows it tells the time in its machine's local time; one that does not shows `text` as it is. */
+  span?: [number, number];
 }
 
 /**

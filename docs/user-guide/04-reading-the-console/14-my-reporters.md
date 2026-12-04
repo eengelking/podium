@@ -162,3 +162,13 @@ The brain is memories that follow your work. It is set for each machine in your 
 - **It follows changes at once.** When a machine states a different option, or you save a mode in another window, the column updates without a reload.
 - **When messaging is off** the table has the Brain column and the Memories button without the messaging columns.
 - **Not here yet:** the choice between read and read and write, the sync of memory folders, and what the Status, Folders and Harness memory tabs show come with the issues that build them.
+
+## Replaced credentials
+
+An Admin can rotate your console token, issue you a new one after revoking it, or reissue your reporter config, and is shown the new credential when they do. So each is told to you, and to the maintainers of the projects you are in:
+
+- **A notice** above the page, with a key: who did it ("Dana (an Admin)", or "Admin" when the admin secret was used), what, when, and "If you did not expect this, ask" them. When the new token is first used to sign in, or the new certificate first connects, a second line says so, with the time and, for a reporter, where it came from. A maintainer sees the same about you, worded to them and naming the projects they maintain that you are in (up to three, then "and N more"). Times are in your own time, as "Nov 26 at 2:02 PM". A line's X hides it in this browser only; the record stays. Three show, with "Show N more notices" for the rest, and a notice leaves the page after 30 days.
+- **Credential history** at the bottom of the page is your own table of every replacement: when, what changed, by whom and the first use of the new one, a page at a time, newest first. Nothing on the page can remove a line, and a session that holds the new credential cannot either.
+- **In your terminal**, podium-reporter shows each notice once as a callout to you. It is never sent to the model. A reporter still holding the old certificate is refused with "certificate replaced", naming who and when.
+
+It follows changes at once: the page updates when a credential is replaced or first used. This cannot cover someone with access to the database or the server's files, who can read and remove any record.

@@ -16,6 +16,15 @@ describe("fleetReducer", () => {
     expect(fleetReducer(one, { type: "reads" }).brainAccessRev).toBe(1);
   });
 
+  it("counts a credentials signal, and every snapshot, so My reporters reads its notices and history again (#1434)", () => {
+    const one = fleetReducer(initialState, { type: "credentials" });
+    expect(one.credentialsRev).toBe(1);
+    expect(fleetReducer(one, { type: "credentials" }).credentialsRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).credentialsRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).credentialsRev).toBe(1);
+    expect(fleetReducer(one, { type: "brainAccess" }).credentialsRev).toBe(1);
+  });
+
   it("counts a replay signal, and every snapshot, so the owner reads again who is replaying their recordings (#1075)", () => {
     const one = fleetReducer(initialState, { type: "replay" });
     expect(one.replayRev).toBe(1);

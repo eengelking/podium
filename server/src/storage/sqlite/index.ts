@@ -12,6 +12,8 @@ import { TlsSettingsStore } from './tlsSettings.js';
 import { PersonCertStore } from './personCerts.js';
 import { AsyncLock } from '../lock.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
+import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
+import { sqliteCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { sqliteBrainAccessDb } from './brainAccess.js';
 import { sqliteProjectDb } from './projects.js';
@@ -98,6 +100,7 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
     personCerts: wrap(new PersonCertStore(db), lock),
     projects: projectStoreOver(sqliteProjectDb(db, lock)),
     brainAccess: brainAccessStoreOver(sqliteBrainAccessDb(db, lock)),
+    credentialHistory: credentialHistoryStoreOver(sqliteCredentialHistoryDb(db, lock)),
     tx: (fn) =>
       lock.inside() ? fn() : lock.run(async () => {
         db.exec('BEGIN');

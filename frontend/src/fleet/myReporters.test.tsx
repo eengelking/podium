@@ -5,7 +5,7 @@ import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testi
 import { FleetView } from "./FleetApp";
 import { makeEvent, makeSession } from "./fixtures";
 import { stateFrom } from "./testState";
-import { RespondError, type PeersApi, type RespondApi } from "./respondApi";
+import { RespondError, type CredentialsApi, type PeersApi, type RespondApi } from "./respondApi";
 import { gridCellId, VIEW_KEY } from "./components/PeerRights";
 import type { PeerLevel, PeerLimitsView, PeerReporter, PeerRequestView, PeersRead, RefusedRead } from "./peers";
 import type { RespondMe } from "./types";
@@ -119,10 +119,10 @@ const flush = () =>
     for (let i = 0; i < 10; i++) await Promise.resolve();
   });
 
-function page(opts: { server?: ReturnType<typeof fakeServer>; me?: RespondMe; peersFlag?: boolean; myReporters?: boolean; sessions?: ReturnType<typeof makeSession>[] } = {}) {
+function page(opts: { server?: ReturnType<typeof fakeServer>; me?: RespondMe; peersFlag?: boolean; myReporters?: boolean; sessions?: ReturnType<typeof makeSession>[]; credentialsApi?: CredentialsApi } = {}) {
   const server = opts.server ?? fakeServer();
   const state = stateFrom({ sessions: [makeSession({ id: "s-mac", lastSeenAt: T0 - 40_000, owner: "Ed", ownerId: 1 }), ...(opts.sessions ?? [])], features: { "activity-feed": true, "peer-messaging": opts.peersFlag ?? true } });
-  const view = render(<FleetView myReporters={opts.myReporters ?? true} state={state} respondApi={respondApi(opts.me)} peersApi={server.api} />);
+  const view = render(<FleetView myReporters={opts.myReporters ?? true} state={state} respondApi={respondApi(opts.me)} peersApi={server.api} credentialsApi={opts.credentialsApi} />);
   return { server, ...view };
 }
 
@@ -139,6 +139,27 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("replaced credentials (#1434)", () => {
+  it("shows the notices above the page and the history below it, for the signed-in person", async () => {
+    const read = vi.fn(async () => ({
+      serverTime: T0,
+      notices: [{ id: "a", kind: "token_rotated" as const, at: T0 - 60_000, byName: "Dana", firstUsedAt: null, firstUsedDetail: null, personName: "Ed", mine: true, projects: [] }],
+      history: { total: 1, page: 1, pageSize: 25, rows: [{ id: "a", kind: "token_rotated" as const, at: T0 - 60_000, byName: "Dana", firstUsedAt: null, firstUsedDetail: null }] },
+    }));
+    page({ credentialsApi: { read } });
+    await flush();
+    expect(screen.getByTestId("credential-notice")).toHaveTextContent("Dana (an Admin) rotated your console token and was shown it.");
+    expect(screen.getByRole("table", { name: "Credential history" })).toHaveTextContent("Console token rotated");
+    expect(read).toHaveBeenCalledWith(1, 25);
+  });
+
+  it("reads nothing, and shows nothing, when the page is given no way to read it", async () => {
+    page();
+    await flush();
+    expect(screen.queryByRole("heading", { name: "Credential history" })).toBeNull();
+  });
 });
 
 describe("the top bar", () => {

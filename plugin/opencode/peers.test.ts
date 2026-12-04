@@ -730,6 +730,21 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     });
   }
 
+  it('tells a time in this machine\'s own time when the server says where it is, and shows an older server\'s sentence whole (#1434)', async () => {
+    const at = new Date(2026, 10, 26, 14, 2).getTime();
+    const utc = 'Nov 26 at 10:02 PM UTC';
+    const text = `Dana (an Admin) rotated your console token on ${utc} and was shown it.`;
+    const x = rig({});
+    x.server.adminNotices = [{ id: 'cr-1', at, text, span: [text.indexOf(utc), text.indexOf(utc) + utc.length] }, { id: 'cr-2', at, text: 'Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.' }];
+    await reported(x);
+    await x.r.tick();
+    await flushed();
+    expect(x.toasts.filter((t) => t.includes('(an Admin)'))).toEqual([
+      'Podium: Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.',
+      'Podium: Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.',
+    ]);
+  });
+
   it('is held unseen while no TUI part is attached, then shown with the 60 s toast, carrying its id, until the TUI part confirms it (#1051)', async () => {
     const tui = { on: false };
     const x = rig({}, { attached: () => tui.on });

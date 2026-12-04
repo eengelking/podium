@@ -20,6 +20,8 @@ import { mariaActivityHistorySettings } from './activityHistorySettings.js';
 import { mariaTlsSettings } from './tlsSettings.js';
 import { mariaPersonCerts } from './personCerts.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
+import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
+import { mariaCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { mariaBrainAccessDb } from './brainAccess.js';
 import { mariaProjectDb } from './projects.js';
@@ -84,6 +86,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     personCerts: mariaPersonCerts(main),
     projects: projectStoreOver(mariaProjectDb(main)),
     brainAccess: brainAccessStoreOver(mariaBrainAccessDb(main)),
+    credentialHistory: credentialHistoryStoreOver(mariaCredentialHistoryDb(main)),
     tx: (fn) => main.tx(fn),
     close: async () => {
       if (closed) return;

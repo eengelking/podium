@@ -300,6 +300,13 @@ describe('starting the helper (#584)', () => {
       expect(link.problem()?.code).toBe('CLIENT_CERT_REJECTED')
     })
 
+    test('a 401 that says an Admin replaced the certificate names who and when (#1434)', async () => {
+      const { link } = await start({ onWrite: answering(401, {}, JSON.stringify({ ok: false, replaced: { by: 'Dana', at: new Date(2026, 10, 26, 14, 2).getTime() } })) })
+      await get(link)
+      expect(link.problem()).toMatchObject({ code: 'CERT_REPLACED', status: 'certificate replaced' })
+      expect(link.problem()?.text).toContain('replaced by Dana (an Admin) on Nov 26 at 2:02 PM')
+    })
+
     test('a helper that stops while a request waits fails that request with the reason', async () => {
       const { f, link } = await start({ onWrite: () => {} })
       const pending = get(link)

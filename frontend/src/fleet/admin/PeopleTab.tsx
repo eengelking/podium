@@ -23,13 +23,14 @@ type Pending = { id: number; kind: Ask } | null;
 const COLS = 8;
 
 /** The words of each confirmation: its heading, what will happen, and the button. A revoke of the token ends the certificate too (SPEC 7.7). */
-function wording(kind: Ask, name: string, admin: boolean, certRevoked: boolean): { title: string; body: string; button: string; danger: boolean } {
+function wording(kind: Ask, name: string, admin: boolean, certRevoked: boolean): { title: string; body: string; /** What the Admin is told after the body: the person and the maintainers are told of a credential that is shown (#1434). */ told?: string; button: string; danger: boolean } {
+  const told = `${name} and the maintainers of their projects are told that you replaced it and were shown it.`;
   const locks = admin ? " Their open Admin session locks." : "";
   switch (kind) {
     case "rotate":
-      return { title: `Rotate ${name}’s token?`, body: "Their console sign-in stops until they have the new token, which is shown once. Their reporter keeps working.", button: "Rotate token", danger: false };
+      return { title: `Rotate ${name}’s token?`, body: "Their console sign-in stops until they have the new token, which is shown once. Their reporter keeps working.", told, button: "Rotate token", danger: false };
     case "issue":
-      return { title: `Issue ${name}’s token?`, body: `A new token replaces the revoked one and is shown once. They can sign in to the console with it.${certRevoked ?" Their reporter stays refused until you choose Reissue config." : ""}`, button: "Issue new token", danger: false };
+      return { title: `Issue ${name}’s token?`, body: `A new token replaces the revoked one and is shown once. They can sign in to the console with it.${certRevoked ?" Their reporter stays refused until you choose Reissue config." : ""}`, told, button: "Issue new token", danger: false };
     case "revoke-token":
       return { title: `Revoke ${name}’s token?`, body: `They can no longer sign in to the console. Their reporter is refused too, because revoking the token revokes the certificate.${locks}`, button: "Revoke token", danger: true };
     case "revoke-cert":
@@ -37,7 +38,7 @@ function wording(kind: Ask, name: string, admin: boolean, certRevoked: boolean):
     case "revoke-all":
       return { title: `Revoke all for ${name}?`, body: `Their reporter and their console sign-in stop at once. Their open sessions stay on the wall until they end.${locks}`, button: "Revoke all", danger: true };
     case "reissue":
-      return { title: `Reissue ${name}’s reporter config?`, body: "Their current certificate stops working, and the new reporter config is shown once.", button: "Reissue config", danger: false };
+      return { title: `Reissue ${name}’s reporter config?`, body: "Their current certificate stops working, and the new reporter config is shown once.", told, button: "Reissue config", danger: false };
   }
 }
 
@@ -346,6 +347,7 @@ export function PeopleTab(
                                   <IconWarn className="wicon" />
                                   <h3>{w.title}</h3>
                                   <p>{w.body}</p>
+                                  {w.told && <p>{w.told}</p>}
                                   <p className="formacts">
                                     <button ref={confirmBtn} type="button" className={w.danger ? "btn dng" : "btn"} onClick={() => confirm(p, pend.kind)}>
                                       {w.button}
