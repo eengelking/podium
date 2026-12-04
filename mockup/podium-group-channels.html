@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: group channels mockup (#1485)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/* Mockup for #1485 (epic #1391, DECISIONS 88): group channels. Example data only, all invented: Dana Whitlock, Alex Moreno and Priya
+   Shah are Admins; Maya Okafor, Sam Reyes and Ines Calloway are people; Boris Nilsen has a revoked token. Not connected to a server.
+   The bar at the top is not part of the page. The address can open a state, for screenshots:
+   ?screen=chat|groups|archived|wall|notices&state=<state>&theme=dark|light&width=narrow (narrow draws the page in a 400 px frame, so the
+   app's own media queries apply).
+
+   Screens and states
+   - chat: member (a member's thread with membership lines), list (the list alone), members (the members panel), empty (no messages yet),
+     told (a member while an Admin reads), warn (the Admin's warning), warn-empty (the warning for a channel with no members),
+     reading (an Admin reading), sole (the sole-Admin banner), nomembers (an Admin reading a channel no one is in),
+     archived (a link to an archived channel: it says so and shows nothing), admins (the Administrators channel, with its menu), secret (signed in with the admin secret).
+   - groups: list, create-format, create-reserved, create-taken, create-channel (the refusals), rename, rename-taken, rename-admins,
+     rename-long, delete, refusals (every reason in one table), upgrade (the notice), upgrade-list (the groups renamed at upgrade).
+   - archived: list, search, search-empty, page2, onepage, empty, unarchive, unarchive-clash.
+   - wall: grouped by group, a person under each of their groups.
+   - notices: severities, stack, upgrade, reporter (what podium-reporter shows the person).
+
+   Direct Messages and People and agents in the list are unchanged and not drawn.
+
+   Built from the app's parts and classes, unchanged: .top .tb-me .pill .btn(.pri .sm .dng .bad) .shell .nav .navbtn .ngroup .apage
+   .apage-in .page-h .asec .panel .tool .f .field .hint .err .ptab .tw2 .atag .badge .chip .tip .scrim .modal.sm .mh .sbody .sfoot
+   .callout; Chat's .ch-split .ch-side .ch-sec .ch-fold .ch-count .ch-list .ch-item .ch-row .ic-wrap .stack .tag(.crit) .unread
+   .ch-more .ch-menu .ch-thread .ch-head .ch-stack .ch-av .ch-msgs .ch-msg .ch-gut .ch-col .ch-mh .ch-tx .ch-day .ch-rec .ch-composer
+   .ch-box .ch-nav.ro(.crit) .ch-blank .ch-intro .ch-mem*; the wall's .people .seg .bands .pband .bh .gtile .mono-g .you.
+
+   PROPOSED, NEW (each is marked on the page, and needs the maintainer's decision; none is in docs/standards/)
+   1. The lower-right notice (rule 14 of #1391): .gc-stack and .gc-note. One notice in the lower-right corner with three severities
+      (info, warning, critical), each shape plus word plus color, an Acknowledge button, and a stack of at most three with the rest
+      behind "N more". It replaces the other notice places: the wall notices at the bottom of the wall (patterns.html#wall-notices, with
+      its X and its Admin > Settings switch, which a notice here does not have, because it is an event for one person and not a setting),
+      the toast with its confirmation (.toast, components.html#notices), the read notes above My reporters and above a thread
+      (.read-notes), the warning bands in Admin (.callout), and the memory notices of podium-memory-notices.html. Acknowledging stores
+      the acknowledgement (rule 9). This mockup does not replace any of them; it draws the notice.
+   2. A private marker on a group channel's row (.gc-priv: a lock on the channel icon, and the word Private in the row's tag line).
+   3. Membership lines in a thread (li.ch-rec with .gc-kind): a permanent line, with who did it, drawn as the existing record line.
+   4. A warning variant of the in-thread note, .ch-nav.ro.gc-warn (the sole-Admin banner and the no-members banner), made as
+      .ch-nav.crit is, with the warning tokens.
+   5. The retention line in the list (.gc-keep), and in the thread's note.
+   6. A section in an Admin's list for the group channels the Admin is not a member of, with the read marker (.gc-read).
+   7. The Groups page: a Channel column, the rename control (a dialog), and the name hint under Create group (.gc-fmt).
+   8. The wall's group band lists its people (.gc-people), and a person who is in two groups is in both, with a chip for the other.
+   9. Admin > Archived channels (NEW page, People and access, next to Groups): a searchable, sorted, paged list of archived group
+      channels with an Unarchive action and a confirmation dialog, no message text. Unarchive is a new capability and DECISIONS 88
+      rule 7 (no restore) is amended by the maintainer (2026-12-04). Decided: a taken name refuses the unarchive; all Admins and all the
+      people in the channel are told, and the Admin log records it. An archived channel is in no Chat list for anyone.
+   Open decisions are in the "Open decisions" panel at the end of every screen. */
+html, body { height: auto; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); }
+[hidden] { display: none !important; }
+.demo { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.demo .grp { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.demo button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; }
+.demo button[aria-pressed="true"] { background: var(--sel); border-color: var(--axis); }
+.demo button:focus-visible, .demo select:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+.demo select { font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+html.embedded .demo { display: none; }
+.stage { margin: 0 auto; max-width: 1280px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); min-height: 100vh; background: var(--bg); }
+.stage iframe { width: 400px; max-width: 100%; height: max(900px, calc(100vh - 56px)); margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+.stage .podium .adminv .apage { overflow: visible; }
+.podium .tb-who { margin-right: 8px; }
+.gc-stagepad { padding: 0; }
+
+/* ---------- Chat: the layout is the app's; only the height and these small additions are new ---------- */
+/* The app's thread scrolls inside a window-high split. The mockup lets the split grow to its content, so every line is on the page. */
+.gc-chat .ch-split { height: auto; min-height: 640px; flex: none; }
+@media (max-width: 1040px) { .gc-chat .ch-split { height: auto; } }
+.gc-chat .ch-body { overflow: visible; }
+.adminv .ch-head .sub .tag::before { display: none; }
+.adminv .ch-head .sub .tag:not(.crit) { color: var(--ink2); }
+.adminv .gc-chat .ch-sec > h2 { display: flex; align-items: center; }
+/* Proposed 2: the private marker. The icon is the channel's, a lock sits on its corner, and the row's tag line says Private in words. */
+.ch-row .ic-wrap.gc-priv { position: relative; }
+.ch-row .gc-priv .gc-lock { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; padding: 1px; border-radius: 50%; background: var(--surface); color: var(--ink); box-sizing: border-box; }
+.ch-item.on .gc-priv .gc-lock { background: var(--sel); }
+.ch-head h2 .gc-hlock { width: 14px; height: 14px; color: var(--ink2); flex: none; }
+.ch-row .tag.gc-off { color: var(--muted); }
+/* Proposed 5: the retention line. */
+.adminv .gc-keep { display: flex; gap: 6px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
+.adminv .gc-keep svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.adminv .gc-keep b { color: var(--ink); font-weight: 600; }
+/* Proposed 3: membership lines. The record line, with a small shape for what happened and who did it in words. */
+.ch-msgs li.ch-rec.gc-line { align-items: flex-start; justify-content: center; text-align: center; flex-wrap: wrap; padding: 6px 0; line-height: 1.5; }
+.ch-msgs li.ch-rec.gc-line > span { max-width: 60ch; }
+.ch-msgs li.ch-rec.gc-line .gc-kind { margin-top: 2px; }
+.ch-msgs li.ch-rec.gc-line .gc-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ch-msgs li.ch-rec.gc-line b { color: var(--ink2); font-weight: 600; }
+.gc-perm { display: block; padding: 0 16px 6px; color: var(--muted); font-size: 12px; }
+/* Proposed 4: the warning note in a thread, as .ch-nav.crit is built. */
+.ch-nav.gc-warn { color: var(--ink); background: color-mix(in srgb, var(--warn) 14%, var(--raised)); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.ch-nav.gc-warn svg { color: color-mix(in srgb, var(--warn) 60%, var(--ink)); }
+.ch-nav.gc-warn b { font-weight: 650; }
+.adminv .ch-alert .ch-nav.ro { margin: 0 0 8px; }
+.adminv .ch-alert { display: grid; gap: 0; }
+.ch-nav.ro > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.ch-nav.ro > .btn { flex: none; margin-left: auto; }
+.gc-mem-act { padding: 8px 12px 0; }
+.adminv .ch-mem .gc-mem-note { margin: 0; padding: 8px 16px 10px; color: var(--muted); font-size: 12px; }
+.ch-mem-row .gc-gone { color: var(--muted); }
+/* Proposed 6: an Admin's list of the group channels the Admin is not in. */
+.ch-sec .gc-secnote { margin: 0; padding: 0 20px 6px; }
+.ch-row .tag.gc-read { color: var(--ink2); }
+.ch-item.gc-dim .ch-row .nm { color: var(--ink2); }
+.ch-menu.gc-menu { position: absolute; right: 6px; top: 100%; z-index: 12; min-width: 250px; }
+.ch-menu .gc-why { display: block; padding: 4px 10px 6px; font-size: 11.5px; color: var(--muted); white-space: normal; max-width: 280px; }
+.adminv .ch-blank { padding: 24px 20px; display: grid; gap: 8px; justify-items: start; align-content: start; }
+.adminv .ch-blank p { margin: 0; max-width: 62ch; }
+.gc-actrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+/* ---------- Proposed 1: the lower-right notice ---------- */
+.gc-stack { position: fixed; right: 14px; bottom: 14px; z-index: 30; width: min(420px, calc(100% - 28px)); display: grid; gap: 8px; max-height: calc(100vh - 100px); overflow: auto; }
+.gc-note { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 30%, transparent); font-size: 12.5px; color: var(--ink); }
+.gc-note.warn { --c: var(--warn); --ct: color-mix(in srgb, var(--warn) 60%, var(--ink)); }
+.gc-note.crit { --c: var(--crit); --ct: var(--crit-text); }
+.gc-note > svg { width: 16px; height: 16px; margin-top: 1px; color: var(--ct); }
+.gc-note .gc-sev { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-weight: 650; color: var(--ct); }
+.gc-note .gc-sev time { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11.5px; }
+.gc-note p { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
+.gc-note .gc-acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.gc-note .gc-lk { text-decoration: underline; text-underline-offset: 2px; color: var(--ink); }
+.gc-more { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
+.gc-fake { padding: 16px; }
+.gc-fake .ch-split { opacity: .55; }
+
+/* ---------- Admin > Groups ---------- */
+.adminv .gc-fmt { margin: 6px 0 0; max-width: 70ch; }
+.adminv .gc-fmt code, .adminv .gc-reason code, .adminv .modal code { font-family: var(--font-mono); font-size: .92em; }
+.adminv .gc-g { display: grid; gap: 2px; min-width: 0; }
+.adminv .gc-ch2 { display: block; margin: 0; }
+.adminv .gc-ch2 svg { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.adminv .modal.sm.gc-wide { width: min(560px, calc(100vw - 32px)); max-width: none; }
+.adminv .gc-ren td:nth-child(-n+2) { white-space: nowrap; }
+.adminv .gc-table .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.adminv table.gc-arch { min-width: 760px; }
+.adminv .gc-arch .gc-c-name { width: 25%; } .adminv .gc-arch .gc-c-orig { width: 17%; } .adminv .gc-arch .gc-c-when { width: 27%; }
+.adminv .gc-arch .gc-c-n { width: 11%; } .adminv .gc-arch .gc-c-acts { width: 110px; text-align: right; }
+.adminv .gc-arch th.gc-num .thbtn { justify-content: flex-end; width: 100%; }
+.adminv .gc-arch th.gc-num, .adminv .gc-arch td.num { text-align: right; }
+.adminv .gc-arch td .mono { font-size: 12px; }
+@media (max-width: 520px) {
+  .adminv table.gc-arch { min-width: 0; }
+  .adminv .gc-arch col.gc-c-orig, .adminv .gc-arch col.gc-c-n, .adminv .gc-arch th:nth-child(2), .adminv .gc-arch td:nth-child(2), .adminv .gc-arch th:nth-child(4), .adminv .gc-arch td:nth-child(4), .adminv .gc-arch th:nth-child(5), .adminv .gc-arch td:nth-child(5) { display: none; }
+  .adminv .gc-arch .gc-c-name { width: 45%; } .adminv .gc-arch .gc-c-when { width: 30%; }
+}
+.adminv .gc-was { color: var(--muted); font-size: 12px; }
+.adminv .gc-old { text-decoration: line-through; color: var(--muted); }
+.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; overflow-wrap: anywhere; display: grid; gap: 10px; align-content: start; }
+.adminv .modal.sm .sbody p { margin: 0; }
+.adminv .modal.sm .sbody .f { margin: 0; }
+.adminv .gc-see { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 12px; display: grid; gap: 6px; }
+.adminv .gc-see .ch-nav.ro { margin: 0; }
+.adminv .gc-see h3 { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
+.adminv .gc-sample { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.adminv .gc-note-pad { padding: 0 16px 10px; }
+.adminv .gc-ref td { vertical-align: top; }
+
+/* ---------- Wall ---------- */
+.gc-wall { padding: 14px 16px 24px; display: grid; gap: 12px; }
+.gc-wall .people { order: 0; }
+.podium .gc-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.podium .gc-people li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.podium .gc-people .nm { font-weight: 600; }
+.podium .gc-people .meta { color: var(--ink2); font-size: 12px; }
+.podium .gc-people .also { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; }
+.gc-wall .pband .bh .who .h { flex: 1 1 0; }
+.gc-nocard { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+
+/* ---------- panels of words ---------- */
+.gc-open { margin: 24px auto 0; max-width: 1000px; padding: 0 16px 40px; display: grid; gap: 10px; }
+.gc-open h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.gc-open ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--ink2); max-width: 90ch; }
+.gc-open b { color: var(--ink); font-weight: 600; }
+.gc-prop { display: inline-block; padding: 0 6px; border: 1px dashed var(--axis); border-radius: 4px; color: var(--ink2); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.gc-term { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gc-terms { padding: 16px; max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
+.gc-terms p { margin: 0; color: var(--ink2); }
+.gc-terms h2 { margin: 6px 0 0; font-size: 14px; }
+@media (max-width: 760px) { .gc-note { font-size: 13px; } .gc-stack { right: 8px; bottom: 8px; width: calc(100% - 16px); } }
+@media (prefers-reduced-motion: reduce) { .ch-fold svg { transition: none; } }
+</style>
+</head>
+<body>
+<div class="demo podium" role="toolbar" aria-label="Mockup controls">
+  <b>Mockup controls</b>
+  <label>Screen <select id="d-screen"></select></label>
+  <label>State <select id="d-state"></select></label>
+  <span>Theme <span class="grp" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
+  <span>Width <span class="grp" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
+  <span id="d-cap"></span>
+</div>
+<div class="stage" id="stage"></div>
+<div class="vh" role="status" aria-live="polite" id="announce"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const q = new URLSearchParams(location.search);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const root = document.documentElement;
+const EMBED = q.has("embedded");
+if (EMBED) root.classList.add("embedded");
+
+// ---------- icons (the app's, ChatIcons.tsx and the Admin shell) ----------
+const ic = (d, cls = "", extra = "") => `<svg ${cls ? `class="${cls}"` : ""} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ${extra}>${d}</svg>`;
+const I = {
+  hash: ic('<path d="M6 2.5L5 13.5M11 2.5L10 13.5M2.8 6h10.4M2.3 10h10.4"/>', "ic"),
+  group: ic('<circle cx="5.5" cy="5.5" r="2.2"/><circle cx="11" cy="6.5" r="1.8"/><path d="M1.8 13c.5-2.3 2-3.4 3.7-3.4s3.2 1.1 3.7 3.4M10 9.8c2 0 3.6 1 4.2 3.2"/>', "ic"),
+  lock: ic('<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>'),
+  eye: ic('<path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
+  warn: ic('<path d="M8 2.2L14.2 13H1.8zM8 6.5v3M8 11.3v.1"/>'),
+  info: ic('<circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.8v.2"/>'),
+  crit: ic('<circle cx="8" cy="8" r="6.5"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/>'),
+  clock: ic('<circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.4"/>'),
+  trash: ic('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>'),
+  trashic: ic('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>', "ic"),
+  plus: ic('<path d="M8 3v10M3 8h10"/>'),
+  minus: ic('<circle cx="8" cy="8" r="6"/><path d="M5.2 8h5.6"/>'),
+  padd: ic('<circle cx="8" cy="8" r="6"/><path d="M8 5.2v5.6M5.2 8h5.6"/>'),
+  ban: ic('<circle cx="8" cy="8" r="6"/><path d="M3.8 3.8l8.4 8.4"/>'),
+  back: ic('<circle cx="8" cy="8" r="6"/><path d="M5.4 7.6h4.2a1.8 1.8 0 010 3.6H8M5.4 7.6L7 6M5.4 7.6L7 9.2"/>'),
+  pause: ic('<circle cx="8" cy="8" r="6"/><path d="M6.5 5.5v5M9.5 5.5v5"/>'),
+  chev: ic('<path d="M3.5 6l4.5 4.5L12.5 6"/>'),
+  dots: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>',
+  search: ic('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>'),
+  x: ic('<path d="M4 4l8 8M12 4l-8 8"/>'),
+  me: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg>',
+  logo: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"/></svg>',
+  chip: '<svg class="ch-av-chip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><rect x="10" y="10" width="4" height="4" rx=".6" fill="currentColor" stroke="none"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
+  at: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
+};
+const SI = {
+  running: '<svg class="si si-running" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6l7.6-4.8z" fill="currentColor"/></svg>',
+  waiting: '<svg class="si si-waiting" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.8M8 11v.1" stroke-width="1.9"/></svg>',
+  done: '<svg class="si si-done" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.2 8.2l2 2 3.6-4"/></svg>',
+};
+const initials = (n) => n.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+const FAM = { opus: "--opus", sonnet: "--sonnet", haiku: "--haiku" };
+const av = (kind, name, size, fam, st) => kind === "agent"
+  ? `<span class="ch-av agent s${size}" style="--c: var(${FAM[fam] || "--other"})" aria-hidden="true">${I.chip}${st ? `<span class="ch-av-st">${SI[st]}</span>` : ""}</span>`
+  : `<span class="ch-av ${kind === "you" ? "me" : "person"} s${size}" aria-hidden="true">${esc(initials(name))}</span>`;
+const announce = (t) => { $("#announce").textContent = ""; setTimeout(() => { $("#announce").textContent = t; }, 30); };
+
+// ---------- example data ----------
+const NOW = "Dec 4";
+const P = { // people
+  dana: { n: "Dana Whitlock", admin: true }, alex: { n: "Alex Moreno", admin: true }, priya: { n: "Priya Shah", admin: true },
+  maya: { n: "Maya Okafor" }, sam: { n: "Sam Reyes" }, ines: { n: "Ines Calloway" }, boris: { n: "Boris Nilsen" },
+};
+const ADMINS = ["dana", "alex", "priya"];
+const RETENTION_DAYS = 90;
+// Group channels. members: people currently in the channel; agents: [name, owner, family, state].
+const GC = {
+  plat: { name: "platform-team", people: ["maya", "sam", "ines"], agents: [["release-cutter", "maya", "opus", "running"], ["ci-watcher", "sam", "sonnet", "waiting"]], n: 14 },
+  devops: { name: "devops", people: ["maya", "sam"], agents: [], n: 0 },
+  data: { name: "data-ml", people: ["ines", "boris"], revoked: ["boris"], agents: [], n: 41 },
+  docs: { name: "docs-team", people: [], agents: [], n: 6, left: true },
+  adm: { name: "administrators", people: ["dana", "alex", "priya"], agents: [["deploy-guard", "alex", "sonnet", "done"]], n: 22, builtin: true },
+  arch: { name: "design-1796385600000", people: [], agents: [], n: 9, archived: true, was: "design" },
+};
+const who = (k) => P[k].n;
+const adm = (k) => `${who(k)}${P[k].admin ? " (an Admin)" : ""}`;
+const first = (k) => who(k).split(" ")[0];
+const countLine = (c) => {
+  const live = c.people.filter((p) => !(c.revoked || []).includes(p)).length, a = c.agents.length;
+  if (c.archived) return `Group ${c.was} deleted`;
+  if (!live && !a) return "No one in it";
+  return `${live} ${live === 1 ? "person" : "people"}${a ? `, ${a} ${a === 1 ? "agent" : "agents"}` : ""}`;
+};
+const liveCount = (c) => c.people.filter((p) => !(c.revoked || []).includes(p)).length + c.agents.length;
+
+// ---------- the shell ----------
+function topBar(viewer, pill, active) {
+  const me = viewer === "secret" ? `<span class="tb-me"><span class="tb-who">${I.me}Signed in with the <b>admin secret</b></span><button type="button" class="btn">Lock Admin</button></span>`
+    : `<span class="tb-me"><span class="tb-who">${I.me}Signed in as <b>${esc(who(viewer))}</b>${P[viewer].admin ? " (Admin)" : ""}</span><a class="btn" href="#">My reporters</a><button type="button" class="btn">Sign out</button></span>`;
+  const nav = ["Fleet", "Board", "History", "Chat"].map((t) => `<a class="btn" href="#" ${t === active ? 'aria-current="page"' : ""}>${t}</a>`).join("") + (viewer !== "maya" ? '<a class="btn" href="#">Admin</a>' : "");
+  return `<header class="top" id="podium-top"><a class="logo" href="#" aria-label="Podium, fleet">${I.logo}Podium</a><span class="pill">${pill}</span><span class="pill" role="status"><span class="dot running" aria-hidden="true"></span>4 reporters live</span><span class="spacer"></span>${nav}<span class="tb-sep" aria-hidden="true"></span>${me}</header>`;
+}
+const page = (title, lead) => `<div class="page-h"><div><h1>${title}</h1><p class="lead">${lead}</p></div></div>`;
+
+// ---------- the lower-right notice (PROPOSED) ----------
+const SEV = { info: ["Info", I.info], warn: ["Warning", I.warn], crit: ["Critical", I.crit] };
+const NOTES = {
+  added: { sev: "info", at: "08:30", text: `<b>Ines Calloway</b> was added to <b>platform-team</b> by Dana Whitlock (an Admin). Ines can read everything in the channel.` },
+  removed: { sev: "warn", at: "16:40", text: `<b>Sam Reyes</b> was removed from <b>platform-team</b> by Dana Whitlock (an Admin). Sam's agent ci-watcher lost access to the channel too. What Sam wrote stays.` },
+  you: { sev: "crit", at: "16:44", text: `You were removed from <b>devops</b> by Dana Whitlock (an Admin). You can no longer read its channel. What you wrote stays in it.` },
+  restored: { sev: "info", at: "09:02", text: `<b>Boris Nilsen</b> was restored by Dana Whitlock (an Admin), so Boris is a member of <b>data-ml</b> again and can read everything in it.` },
+  upgrade: { sev: "info", at: "07:00", text: `Podium renamed <b>3 groups</b> to follow the channel name format when it was updated. The built-in group is now <b>administrators</b>.`, link: ["Show which groups", "upgrade-list"] },
+};
+/** The text of a snippet of the mockup's own markup, read by the browser rather than stripped with a pattern. */
+function plainText(html) {
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  return t.content.textContent;
+}
+function note(k, i) {
+  const n = NOTES[k], [word, icon] = SEV[n.sev];
+  return `<section class="gc-note ${n.sev}" role="group" aria-label="${word}: ${esc(plainText(n.text))}" data-note="${k}">${icon}<div class="gc-sev"><span>${word}</span><time>${NOW} at ${n.at}</time></div><p>${n.text}</p><div class="gc-acts">${n.link ? `<button type="button" class="btn sm" data-open="${n.link[1]}">${n.link[0]}</button>` : ""}<button type="button" class="btn sm" data-ack="${k}" title="Podium records that you acknowledged it">Acknowledge</button></div></section>`;
+}
+function stack(keys, max = 3) {
+  if (!keys.length) return "";
+  const shown = keys.slice(0, max), rest = keys.length - shown.length;
+  return `<div class="gc-stack" aria-label="Notices" role="region">${shown.map(note).join("")}${rest ? `<div class="gc-more"><span role="status">${rest} more ${rest === 1 ? "notice" : "notices"}, less severe or older</span><button type="button" class="btn sm" data-showall>Show all ${keys.length}</button></div>` : ""}</div>`;
+}
+
+// ---------- Chat ----------
+const CHAT = {
+  member: { viewer: "maya", sel: "plat" }, list: { viewer: "maya", sel: "plat", pane: "side" }, members: { viewer: "maya", sel: "plat", mem: true },
+  empty: { viewer: "maya", sel: "devops" }, told: { viewer: "maya", sel: "plat", reader: "dana" },
+  warn: { viewer: "dana", sel: "plat", modal: "warn" }, "warn-empty": { viewer: "dana", sel: "docs", modal: "warn-empty" },
+  reading: { viewer: "dana", sel: "plat", reading: true }, sole: { viewer: "dana", sel: "plat", reading: true, sole: true },
+  nomembers: { viewer: "dana", sel: "docs", reading: true, nomem: true }, archived: { viewer: "maya", sel: "arch" },
+  admins: { viewer: "dana", sel: "adm", menu: true }, secret: { viewer: "secret", sel: "plat" },
+};
+function sideRow(id, c, cfg) {
+  const on = cfg.sel === id, viewer = cfg.viewer, isAdminView = viewer === "dana" || viewer === "secret";
+  const member = c.people.includes(viewer) && !(c.revoked || []).includes(viewer);
+  const readsIt = isAdminView && !member && !c.builtin;
+  const secret = viewer === "secret";
+  const reading = cfg.reader && id === cfg.sel;
+  let tags = c.builtin ? `<span class="tag">${I.lock} Private, always on</span>` : `<span class="tag">${I.lock} Private</span>`;
+  if (reading) tags += `<span class="tag crit">${I.eye}<span>Admin reading</span></span>`;
+  else if (secret) tags += `<span class="tag gc-off">Needs a named Admin</span>`;
+  else if (readsIt) tags += `<span class="tag gc-read">${I.eye} Reading tells members</span>`;
+  const un = !isAdminView && id === "plat" && !on ? '<span class="unread" aria-label="2 new">2</span>' : "";
+  const menu = cfg.menu && id === "adm";
+  return `<li class="ch-item${on ? " on" : ""}${secret ? " gc-dim" : ""}" data-testid="row-${id}"><button type="button" class="ch-row" ${on ? 'aria-current="true"' : ""} ${secret ? 'aria-disabled="true"' : ""} title="${esc(c.name)}, private">
+    <span class="ic-wrap gc-priv">${I.hash}${I.lock.replace("<svg ", '<svg class="gc-lock" ')}</span>
+    <span class="stack"><span class="nm">${esc(c.name)}</span><span class="sub">${esc(countLine(c))}</span><span class="tags">${tags}</span></span>${un}</button>
+    <button type="button" class="ch-more" aria-haspopup="menu" aria-expanded="${menu}" aria-label="Actions for ${esc(c.name)}">${I.dots}</button>${menu ? adminsMenu() : ""}</li>`;
+}
+function adminsMenu() {
+  const dis = (t, why) => `<button type="button" role="menuitem" aria-disabled="true">${t}</button><span class="gc-why">${why}</span>`;
+  return `<div class="ch-menu gc-menu" role="menu" aria-label="Actions for administrators">
+    <button type="button" role="menuitem">${I.pause} Pause agents in administrators</button>
+    <button type="button" role="menuitem">${I.pause} Disconnect my agents</button>
+    ${dis(`${I.trash} Archive channel`, "The Administrators channel always exists, so it cannot be archived.")}
+    ${dis(`${I.back} Rename channel`, "The built-in group cannot be renamed, and its channel keeps its name.")}
+    ${dis(`${I.trash} Remove all messages`, "No one can clear a group channel. An Admin can pause or disconnect the agents in it.")}</div>`;
+}
+const pubRow = (name, sub, id, cfg) => `<li class="ch-item"><button type="button" class="ch-row"><span class="ic-wrap">${I.hash}</span><span class="stack"><span class="nm">${name}</span><span class="sub">${sub}</span></span></button><button type="button" class="ch-more" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${name}">${I.dots}</button></li>`;
+const fold = (id, title, count, body, add) => `<section class="ch-sec" aria-labelledby="sec-${id}"><h2 id="sec-${id}"><button type="button" class="ch-fold" aria-expanded="true" aria-controls="list-${id}">${I.chev}<span>${title}</span><span class="ch-count">${count}</span></button>${add || ""}</h2>${body}</section>`;
+function sidebar(cfg) {
+  const v = cfg.viewer, isAdminView = v === "dana" || v === "secret";
+  const mine = Object.entries(GC).filter(([, c]) => !c.archived && c.people.includes(v) && !(c.revoked || []).includes(v));
+  const others = Object.entries(GC).filter(([, c]) => !c.archived && !mine.some(([i]) => GC[i] === c));
+  const add = `<button type="button" class="ch-add" aria-label="New channel" aria-haspopup="dialog">${I.plus}</button>`;
+  let body = `<ul class="ch-list" id="list-ch">${pubRow("General", "Everyone signed in to this server")}${pubRow("release-notes", "Notes for each release")}${mine.map(([i, c]) => sideRow(i, c, cfg)).join("")}</ul>`;
+  let html = fold("ch", "Channels", 2 + mine.length, body, add);
+  if (isAdminView && others.length) {
+    html += fold("gr", "Group channels", others.length,
+      `<p class="hint gc-secnote">${v === "secret" ? "Reading one needs a named Admin. The admin secret cannot read a group channel." : "You are not in these. Reading one asks first and tells every member."}</p><ul class="ch-list" id="list-gr">${others.map(([i, c]) => sideRow(i, c, cfg)).join("")}</ul>`);
+  }
+  const keep = `<p class="gc-keep" id="keep">${I.clock}<span><b>Chat keeps messages for ${RETENTION_DAYS} days.</b> ${isAdminView ? `That is the default. Change it in Admin &gt; Settings. A group channel's membership lines are never removed, and retention never removes an archived channel.` : `A group channel's membership lines are never removed.`}</span></p>`;
+  return `<nav class="ch-side" aria-label="Chat">${html}${keep}</nav>`;
+}
+// membership lines: permanent, with who did it
+const LINE_ICON = { add: I.padd, remove: I.minus, revoke: I.ban, restore: I.back };
+const line = (kind, when, html) => `<li class="ch-rec gc-line"><span class="gc-kind" aria-hidden="true">${LINE_ICON[kind]}</span><span>${html} <span class="gc-when">${when}</span></span></li>`;
+const day = (t) => `<li class="ch-day"><span>${t}</span></li>`;
+function msg({ name, text, at, kind = "person", fam, mine = false, cont = false, owner, st }) {
+  const gut = cont ? `<span class="ch-gut" aria-hidden="true">${at}</span>` : `<span class="ch-gut">${av(mine ? "you" : kind, name, 40, fam, st)}</span>`;
+  const mh = cont ? "" : `<div class="ch-mh"><span class="who${mine ? " me" : ""}"><bdi>${mine ? "You" : esc(name)}</bdi>${owner ? ` <span class="re">orchestrator of <bdi>${esc(owner)}</bdi></span>` : ""}</span><span class="at">${at}</span></div>`;
+  return `<li class="ch-msg${mine ? " mine" : ""} ${cont ? "cont" : "first"}">${gut}<div class="ch-col">${mh}<div class="ch-tx">${text}</div></div></li>`;
+}
+const mention = (t) => `<span class="ch-mention">${esc(t)}</span>`;
+function rowsFor(id, cfg) {
+  const v = cfg.viewer, me = v === "maya";
+  if (id === "plat") {
+    return [
+      day("Wed, Dec 2"),
+      line("add", "Dec 2 at 09:14", `<b>Dana Whitlock</b> (an Admin) added <b>Sam Reyes</b> to the group platform-team, so Sam is in this channel.`),
+      line("remove", "Dec 2 at 16:40", `<b>Dana Whitlock</b> (an Admin) removed <b>Ines Calloway</b> from the group platform-team. Ines lost access. Ines's messages stay.`),
+      day("Thu, Dec 3"),
+      line("revoke", "Dec 3 at 10:05", `<b>Dana Whitlock</b> (an Admin) revoked <b>Boris Nilsen</b>'s token. Boris is not a member while it is revoked, and has no access.`),
+      line("restore", "Dec 3 at 17:20", `<b>Dana Whitlock</b> (an Admin) restored <b>Boris Nilsen</b>. Boris is a member again and can read everything in this channel.`),
+      `<li class="ch-rec"><span aria-hidden="true">${I.eye}</span><span>Dana Whitlock (an Admin) read this channel on Dec 3 at 14:20.</span></li>`,
+      day("Today"),
+      line("add", "Dec 4 at 08:30", `<b>Dana Whitlock</b> (an Admin) added <b>Ines Calloway</b> back to the group platform-team. Ines can read everything in this channel.`),
+      msg({ name: "Sam Reyes", at: "09:12", text: `The release branch is cut. ${mention("@release-cutter")} tag rc1 once CI is green?` }),
+      msg({ name: "release-cutter", kind: "agent", fam: "opus", st: "running", owner: "Maya Okafor", at: "09:14", text: "Waiting on CI. I will tag rc1 as soon as it passes." }),
+      msg({ name: "Maya Okafor", mine: true, at: "09:20", text: "Ines is back, so the data checks are hers again." }),
+    ];
+  }
+  if (id === "devops") return [line("add", "Dec 4 at 08:05", `<b>Dana Whitlock</b> (an Admin) added <b>Sam Reyes</b> to the group devops. It now has two people, so it has this channel.`)];
+  if (id === "docs") return [
+    day("Wed, Dec 2"),
+    msg({ name: "Ines Calloway", at: "11:02", text: "Draft of the quickstart is in. Sam, can you read it before Friday?" }),
+    line("remove", "Dec 3 at 09:40", `<b>Dana Whitlock</b> (an Admin) removed <b>Sam Reyes</b> from the group docs-team. Sam lost access.`),
+    line("remove", "Dec 3 at 09:41", `<b>Dana Whitlock</b> (an Admin) removed <b>Ines Calloway</b> from the group docs-team. Ines lost access. Ines's messages stay.`),
+    `<li class="ch-rec"><span aria-hidden="true">${I.eye}</span><span>Dana Whitlock (an Admin) is reading this channel. No one is in it to be told, so Alex Moreno and Priya Shah were.</span></li>`,
+  ];
+  if (id === "adm") return [
+    day("Today"),
+    msg({ name: "Alex Moreno", at: "08:50", text: `I will take the certificate renewal. ${mention("@deploy-guard")} hold the deploy until it is done.` }),
+    msg({ name: "deploy-guard", kind: "agent", fam: "sonnet", st: "done", owner: "Alex Moreno", at: "08:51", text: "Holding. I will say when it is safe." }),
+    msg({ name: "Dana Whitlock", mine: true, at: "08:58", text: "Thanks. Priya, you are on the log review." }),
+  ];
+  return [];
+}
+function members(id, cfg) {
+  const c = GC[id], ppl = c.people.filter((p) => !(c.revoked || []).includes(p));
+  const v = cfg.viewer;
+  const prow = (k) => `<li class="ch-mem-row">${av(k === v ? "you" : "person", who(k), 28)}<span class="ch-mem-t"><b><bdi>${esc(who(k))}</bdi>${k === v ? " (you)" : ""}</b><span>${P[k].admin ? "Admin, in the group " + c.name : "In the group " + c.name}</span></span></li>`;
+  const arow = ([n, o, f, s]) => `<li class="ch-mem-row">${av("agent", n, 28, f, s)}<span class="ch-mem-t"><b><bdi>${esc(n)}</bdi></b><span>Joined by ${esc(who(o))}</span></span><span class="ch-mem-st">${SI[s]}${{ running: "Running", waiting: "Waiting", done: "Done" }[s]}</span></li>`;
+  const total = ppl.length + c.agents.length;
+  return `<aside class="ch-mem" id="ch-members" aria-label="Members of ${esc(c.name)}"><div class="ch-mem-h"><h3>Members <span class="n">${total}</span></h3><button type="button" class="ch-mem-x" aria-label="Close members">${I.x}</button></div>
+    <div class="ch-mem-act gc-mem-act"><button type="button" class="btn sm">Add my agents</button></div>
+    <div class="ch-mem-q"><span class="ch-mem-srch">${I.search}<input type="search" aria-label="Find a member" placeholder="Find a member"></span></div>
+    <div class="ch-mem-list"><h4>People <span class="n">${ppl.length}</span></h4><ul>${ppl.map(prow).join("")}</ul>
+    ${c.agents.length ? `<h4>Agents <span class="n">${c.agents.length}</span></h4><ul>${c.agents.map(arow).join("")}</ul>` : ""}</div>
+    <p class="hint gc-mem-note">People are the people in the group ${esc(c.name)}. ${P[v].admin ? "Change who is in it under Admin &gt; Groups." : "An Admin changes who is in it."} An agent is here only because its person added it, and leaves when that person does.</p>
+    <div class="ch-mem-more"><span role="status">Showing ${total} of ${total}</span></div></aside>`;
+}
+function stackBtn(id, cfg) {
+  const c = GC[id], ppl = c.people.filter((p) => !(c.revoked || []).includes(p)), n = liveCount(c);
+  if (!n) return "";
+  const av2 = ppl.slice(0, 3).map((k) => `<span>${av("person", who(k), 22)}</span>`).join("") + c.agents.slice(0, 2).map(([nm, , f]) => `<span>${av("agent", nm, 22, f)}</span>`).join("");
+  return `<button type="button" class="ch-stack" aria-expanded="${!!cfg.mem}" aria-controls="ch-members" aria-label="Members, ${n}. ${cfg.mem ? "Hide" : "Show"} the list"><span class="ch-stack-av" aria-hidden="true">${av2}</span>${n}</button>`;
+}
+function composer(note, off) {
+  return `<div class="ch-composer"><label class="vh" for="gc-msg">Message</label><div class="cr-wrap"><div class="ch-box"><textarea id="gc-msg" rows="1" ${off ? "disabled" : ""} placeholder="${off ? "Read only" : "Write a message. Type @ to address someone."}"></textarea><div class="cr-tools"><button type="button" class="cr-tool" aria-label="Mention someone" ${off ? "disabled" : ""}>${I.at}</button><span class="hint"><kbd>Enter</kbd> to send · <kbd>Shift+Enter</kbd> for a new line</span><button type="button" class="btn pri ch-send" aria-label="Send message" disabled>${I.send}</button></div></div></div><div class="note${off ? " warn" : ""}">${note}</div></div>`;
+}
+function thread(cfg) {
+  const id = cfg.sel, c = GC[id], v = cfg.viewer, back = `<button type="button" class="btn sm ch-back">Back to the list</button>`;
+  const asAdmin = v === "dana" && !(c.people.includes(v));
+  // An archived channel is not in any list. A link to one opens this, with no name of a group, no members and no text.
+  if (c.archived) return `<section class="ch-thread" aria-labelledby="th-h">${back}<div class="ch-head"><h2 id="th-h"><span class="nm">This channel is archived</span></h2></div><div class="ch-blank"><b>This channel is archived.</b><p>Its group was deleted, and it is no longer in Chat. Nothing in it is shown here.</p><p class="hint">${P[v] && P[v].admin ? "Find it under Admin &gt; Archived channels." : "An Admin can find it under Admin &gt; Archived channels."}</p></div></section>`;
+  if (v === "secret") return `<section class="ch-thread" aria-labelledby="th-h">${back}<div class="ch-head"><h2 id="th-h"><span class="nm">${esc(c.name)}</span>${I.lock.replace("<svg ", '<svg class="gc-hlock" ')}</h2></div><div class="ch-blank"><b>The admin secret cannot read a group channel.</b><p>It names no one, so no member could be told who is reading. Sign in with your name and token, as an Admin, to read ${esc(c.name)}. Every member is told when you do.</p><p class="hint">The admin secret is for setting Podium up, and still opens Admin.</p></div></section>`;
+  if (cfg.modal === "warn" || cfg.modal === "warn-empty") {
+    return `<section class="ch-thread" aria-labelledby="th-h">${back}<div class="ch-head"><h2 id="th-h"><span class="nm">${esc(c.name)}</span>${I.lock.replace("<svg ", '<svg class="gc-hlock" ')}</h2><div class="sub"><span>${esc(countLine(c))}</span><span class="tag">${I.lock} Private</span></div></div><div class="ch-blank"><b>${esc(c.name)} is a private channel.</b><p>You are not a member. You can read it as an Admin, after a warning, and every member is told.</p><div class="gc-actrow"><button type="button" class="btn" aria-haspopup="dialog">Read as an Admin…</button></div></div></section>`;
+  }
+  const lines = rowsFor(id, cfg).join("");
+  const n = liveCount(c);
+  const sub = `<span>${esc(countLine(c))}</span><span>${c.n ? `${c.n} ${c.n === 1 ? "message" : "messages"}` : "No messages yet"}</span><span class="tag">${I.lock} Private</span>${c.builtin ? `<span class="tag">${I.lock} Always on, cannot be archived or renamed</span>` : ""}${cfg.reader ? `<span class="tag crit">${I.eye}<span>Admin reading</span></span>` : ""}`;
+  let scope;
+  if (c.builtin) scope = "Only the people in the Administrators group, and the agents they join, can read and post here. You read it as a member, with no warning, because no one else needs telling. The admin secret has no read of it.";
+  else if (asAdmin) scope = `Only the people in the group ${c.name} and the agents they join can post here. You are reading as an Admin, so you cannot send.`;
+  else scope = `Only the people in the group ${c.name}, and the agents they join, can read and post here. An Admin can read it only after a warning, and every member is told.`;
+  let alerts = "";
+  if (cfg.reader) alerts += `<div class="ch-nav ro crit" role="status">${I.eye}<span><b>${esc(adm(cfg.reader))} is reading this channel.</b> Everyone in it is told while an Admin reads. The notice clears about 30 seconds after ${first(cfg.reader)} stops.</span></div>`;
+  if (cfg.reading) alerts += `<div class="ch-nav ro crit" role="status">${I.lock}<span><b>You are reading ${esc(c.name)} as an Admin. You cannot send here.</b> ${cfg.nomem ? "No one is in it to be told." : c.archived ? "No one is in it to be told." : `All ${n} ${n === 1 ? "member is" : "members are"} told, in the console and in the reporter, while you read.`} Podium logs that you read it, never the text.</span><button type="button" class="btn sm">Stop reading</button></div>`;
+  if (cfg.sole) alerts += `<div class="ch-nav ro gc-warn" role="status">${I.warn}<span><b>You are the only Admin, so no other Admin was told.</b> Podium logged that no one else could be. The members were told, as always.</span></div>`;
+  if (cfg.nomem) alerts += `<div class="ch-nav ro gc-warn" role="status">${I.warn}<span><b>No one is in this channel, so the other Admins were told.</b> Alex Moreno and Priya Shah can see that you are reading it.</span></div>`;
+  const body = lines || "";
+  let intro = "";
+  if (id === "devops") intro = `<div class="ch-intro"><div class="ch-intro-av" aria-hidden="true">${av("person", "Maya Okafor", 44)}${av("person", "Sam Reyes", 44)}</div><h3>devops</h3><p>No messages yet. This private channel follows the group devops: Maya and Sam are in it, and so is anyone an Admin adds to the group. Write the first message below.</p></div>`;
+  const comp = cfg.reading
+    ? composer("You are reading as an Admin, so there is no message box. Pause or disconnect the agents in it from the channel's menu.", true)
+    : composer(`Secrets are replaced before a message leaves this machine. Chat keeps messages for ${RETENTION_DAYS} days; membership lines stay. Enter sends; Shift+Enter adds a line.`, false);
+  const stk = stackBtn(id, cfg);
+  return `<section class="ch-thread" aria-labelledby="th-h">${back}<div class="ch-head"><div class="ch-head-top"><h2 id="th-h"><span class="nm"><bdi>${esc(c.name)}</bdi></span>${I.lock.replace("<svg ", '<svg class="gc-hlock" title="Private" ')}</h2>${stk}</div><div class="sub">${sub}</div><div class="sub"><span>${scope}</span></div></div>
+    <div class="ch-alert">${alerts}</div><div class="ch-body" tabindex="0" aria-label="Messages, oldest first"><div class="ch-flow">${c.n ? `<div class="ch-earlier"><span role="status">Showing ${Math.min(c.n, 14)} of ${c.n}</span></div>` : ""}${intro}<ol class="ch-msgs">${body}</ol></div></div>${comp}</section>`;
+}
+function warnModal(cfg) {
+  const c = GC[cfg.sel], empty = cfg.modal === "warn-empty", n = liveCount(c);
+  const see = empty ? `<div class="ch-nav ro">${I.eye}<span>No one is in ${esc(c.name)}, so the other Admins see: <b>Dana Whitlock (an Admin) is reading docs-team.</b></span></div>` : `<div class="ch-nav ro crit">${I.eye}<span><b>Dana Whitlock (an Admin) is reading this channel.</b> Everyone in it is told while an Admin reads.</span></div>`;
+  return `<div class="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="w-t"><div class="mh"><div class="ttl"><h2 id="w-t">Read ${esc(c.name)} as an Admin?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+    <div class="sbody"><p>${esc(c.name)} is a private channel. ${empty ? "No one is in it now, so the other Admins are told that you read it." : `Reading it tells all ${n} ${n === 1 ? "member" : "members"}, in the console and in <code>podium-reporter</code>, for as long as you read.`} Podium logs who read it, whose it is and when, never the text.</p>
+    <div class="gc-see"><h3>What they see</h3>${see}</div>
+    <p class="hint">You read as ${esc(who("dana"))}. The admin secret cannot read a group channel. A person who left the group is not told.</p></div>
+    <div class="sfoot"><span class="grow"></span><button type="button" class="btn">Cancel</button><button type="button" class="btn pri">${empty ? "Read and tell the other Admins" : `Read and tell ${n} ${n === 1 ? "member" : "members"}`}</button></div></div></div>`;
+}
+const OPEN = {
+  chat: [
+    "<b>An archived channel is in no one's list.</b> Not a member's, not an Admin's. A link to one opens a page that says it is archived and shows nothing from it. An Admin finds it under Admin &gt; Archived channels (see that screen).",
+    "<b>The Admin's list.</b> An Admin sees every group channel they are not in, under Group channels. The rule has no such list; an Admin must find a channel to read it. A search or a Read picker instead is possible.",
+    "<b>Pause and disconnect</b> on a group channel are in its menu as they are on a channel today, and are not redrawn. Clear is not offered (rule 11).",
+    "<b>Membership lines</b> carry the date and time of the change, the Admin's name and what it did to access. A person who was removed has no row in the members list, and a revoked person is not shown (rule 4), but their line stays.",
+    "<b>Several groups and the Administrators channel.</b> A person in two Admin groups of two or more has two channels, one row each. The Administrators channel is the only one that exists with one member.",
+  ],
+  groups: [
+    "<b>The rename dialog</b> shows what happens (the channel is renamed, the old name is free at once, members get a line and a notice). Is a notice for a rename wanted, or only the line? Rule 9 says every membership change is told; a rename is not a membership change, so this mockup tells members with the line only.",
+    "<b>A name that clashes at upgrade</b> takes a numeric suffix (devops-2), and the Admins are told which groups were renamed (rule 2), in the lower-right notice, with a list.",
+    "<b>The built-in group</b> is shown as <code>administrators</code>. Its Rename and Delete are off, with the reason, as Delete already is.",
+    "<b>The field's length</b> grows from 24 to 40 characters, and capitals are changed to lowercase as the name is typed, so a name with spaces is refused, not changed for the person.",
+  ],
+  archived: [
+    "<b>Decided: DECISIONS 88 rule 7 is amended.</b> An Admin can unarchive an archived group channel here. It leaves Chat and every list while archived, keeps its messages and membership lines, and retention never removes it. Reading it afterwards follows the warning rule again. Deleting one for good is a separate issue (#1496).",
+    "<b>Decided: a name that is taken refuses the unarchive.</b> When the channel's old name is used by another group or channel, unarchive is refused, with the reason shown in the dialog. The Admin renames the other group (Admin &gt; Groups) or channel first, then tries again. Nothing is renamed for them, and there is no name field.",
+    "<b>Decided: everyone is told, and it is logged.</b> All Admins and all the people who were in the channel when it was archived (who get access again) are told, in the console with a lower-right notice and in podium-reporter, never sent to the model. The Admin log records the unarchive with who, which channel and when, and never any text. Every Admin read afterwards still shows the warning and tells the members.",
+    "<b>Where it sits.</b> Under People and access, next to Groups, because an archived channel is what a deleted group leaves behind and the page is about groups and who can reach what. Server holds settings and data; this is not one.",
+    "<b>No message text is listed.</b> A row has only counts, dates and names. The columns are the name as archived, the group, when and by whom, the people then, and the messages. The page follows the paged table pattern: sorted, fixed widths, search, Showing N of M, and the Admin pager.",
+  ],
+  wall: [
+    "<b>Spend.</b> #1390 counted a person once, in the group they had been in longest. Rule 1 puts them under each group. The mockup shows the person in both bands, with their spend counted once and the band saying where. Is that right, or does each band count the person?",
+    "<b>The cards</b> under a person are the wall's own and are not redrawn. A person in two groups has the same cards under each.",
+  ],
+  notices: [
+    "<b>Which event is which severity.</b> Info: someone was added or restored. Warning: someone else was removed (you stay). Critical: you were removed, or lost access. The upgrade renaming is info. Is that the line the maintainer wants?",
+    "<b>Several notices.</b> The most severe first, then the newest; three shown, the rest behind a count. Acknowledge removes one and stores it. There is no X and no Admin > Settings switch: these are events for a person, not a setting (see the proposal at the top of the file).",
+    "<b>Nothing replaces anything yet.</b> This mockup draws the notice. Which of the wall notices, the toast, the read notes and the memory notices move into it is the maintainer's call, in its own issue (#1506).",
+  ],
+};
+const openPanel = (k) => `<div class="gc-open" aria-labelledby="od-h"><h2 id="od-h">Open decisions on this screen <span class="gc-prop">proposed, for the maintainer</span></h2><ol>${OPEN[k].map((t) => `<li>${t}</li>`).join("")}</ol></div>`;
+
+function chatScreen(cfg, noteKeys) {
+  const pane = cfg.pane || "thread";
+  const c = GC[cfg.sel];
+  const body = `${topBar(cfg.viewer, "Chat", "Chat")}<div class="adminv" aria-label="Chat"><div class="apage"><div class="apage-in gc-chat">${page("Chat", "Talk with your orchestrators and subagents, read what they say to each other, and join in.")}
+    <section class="asec" aria-label="Chat"><div class="ch-split${cfg.mem ? " mem-open" : ""}" data-pane="${pane}">${sidebar(cfg)}${thread(cfg)}${cfg.mem ? members(cfg.sel, cfg) : ""}</div></section></div></div></div>${cfg.modal ? warnModal(cfg) : ""}`;
+  return `<div class="podium" id="app">${body}${stack(noteKeys || [])}</div>${openPanel("chat")}`;
+}
+
+// ---------- Admin > Groups ----------
+const GROUPS = [
+  { g: "administrators", n: 3, ch: "always", was: "Administrators", built: true },
+  { g: "platform-team", n: 3, ch: "channel", was: "Platform Team" },
+  { g: "data-ml", n: 2, ch: "channel", was: "Data & ML" },
+  { g: "devops", n: 2, ch: "channel", was: "DevOps" },
+  { g: "devops-2", n: 1, ch: "none", was: "devops" },
+  { g: "docs-team", n: 0, ch: "channel-empty" },
+];
+const nav = (active = "Groups") => {
+  const gi = (d) => `<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const groups = [["People and access", '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.4 2.2-3.8 4.5-3.8s4.1 1.4 4.5 3.8"/>', ["People", "Groups", "Archived channels", "Reporters"]], ["Server", '<rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/>', ["Settings", "Security", "Data", "About"]], ["Activity", '<path d="M1.5 8h3l2-5 3 10 2-5h3"/>', ["Admin log"]]];
+  return groups.map(([n, i, items]) => `<div class="ngroup" role="group" aria-label="${n}"><span class="gh" aria-hidden="true">${gi(i)}<span class="gt">${n}</span></span>${items.map((t) => `<button type="button" class="navbtn" ${t === active ? 'aria-current="page"' : ""}>${t}${t === "Groups" ? `<span class="n">${GROUPS.length}</span>` : t === "Archived channels" ? `<span class="n">${ARCH.length}</span>` : ""}</button>`).join("")}</div>`).join("") + '<div class="navfoot"><button type="button" class="btn">Lock Admin</button><span class="hint">Locks after 10 minutes without activity.</span></div>';
+};
+const REASON = {
+  empty: "Name the group.",
+  format: "A group name has lowercase letters, digits and hyphens, 1 to 40 characters, and starts with a letter or digit. Try <code>platform-team</code>.",
+  long: "A group name has at most 40 characters. This one has 52. Shorten it.",
+  reserved: "<code>general</code> and <code>group</code> are reserved. Pick another name.",
+  taken: "A group called <code>platform-team</code> already exists. Pick another name.",
+  channel: "A channel called <code>release-notes</code> already has that name. Groups and channels share one list of names. Pick another name.",
+  admins: "<code>administrators</code> is the built-in group's name. Pick another name.",
+  builtin: "The built-in group cannot be renamed, and its channel keeps its name.",
+};
+const FMT = "Lowercase letters, digits and hyphens, 1 to 40 characters, starting with a letter or digit. Capital letters change to lowercase as you type. <code>general</code> and <code>group</code> are reserved.";
+// The second line of the Group cell: the channel, and the old name after an upgrade. A row is at most two lines.
+const chCell = (r) => {
+  const was = r.was && r.was !== r.g && S.state.startsWith("upgrade") ? `Was ${esc(r.was)}. ` : "";
+  const ch = r.ch === "always" ? "Channel always on, cannot be archived or renamed" : r.ch === "none" ? "No channel yet, it starts at two people" : r.ch === "channel-empty" ? "Private channel, no one in it" : "Private channel of the same name";
+  return `<span class="hint gc-ch2">${r.ch === "none" ? "" : I.lock.replace("<svg ", '<svg width="11" height="11" ')}${was}${ch}</span>`;
+};
+function groupsTable() {
+  const rows = GROUPS.map((r) => {
+    const rn = r.built
+      ? `<span class="tip"><button type="button" class="btn sm" aria-disabled="true" aria-label="Rename the group administrators, not allowed">Rename</button></span>`
+      : `<button type="button" class="btn sm" aria-haspopup="dialog" aria-label="Rename the group ${esc(r.g)}">Rename</button>`;
+    const dl = r.built ? `<button type="button" class="btn sm" aria-disabled="true" aria-label="Delete the group administrators, not allowed">Delete</button>` : `<button type="button" class="btn sm dng" aria-haspopup="dialog" aria-label="Delete the group ${esc(r.g)}">Delete</button>`;
+    return `<tr><td><div class="gc-g"><span><span class="who">${esc(r.g)}</span>${r.built ? ' <span class="atag">built in</span>' : ""}</span>${chCell(r)}</div></td><td><button type="button" class="btn sm" aria-haspopup="dialog">${r.n ? `${r.n} ${r.n === 1 ? "person" : "people"}` : "No one"}</button></td><td><div class="acts">${rn}${dl}</div></td></tr>`;
+  }).join("");
+  return `<div class="tw2 scroll" tabindex="0" aria-label="Groups"><table class="ptab gc-table" aria-label="Groups"><thead><tr><th scope="col">Group</th><th scope="col">People</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div><div class="pm-note"><p class="hint">A person in several groups is in each of them, and is in each group's channel when the group has two or more people. Deleting a group archives its channel, and nothing restores it. The built-in group administrators cannot be renamed or deleted, and its channel cannot be archived or renamed.</p></div><div class="apager"><span class="hint" role="status">Showing 1 to ${GROUPS.length} of ${GROUPS.length}</span></div>`;
+}
+function simpleDialog(id, title, body, yes, cls = "bad") {
+  return `<div class="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="mh"><div class="ttl"><h2 id="${id}">${title}</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="sbody">${body}</div><div class="sfoot"><span class="grow"></span><button type="button" class="btn">Cancel</button><button type="button" class="btn ${cls}">${yes}</button></div></div></div>`;
+}
+const renameDialog = (value, why) => simpleDialog("rn-t", "Rename the group <bdi>platform-team</bdi>", `<div class="f"><label for="rn">New name</label><input class="field" id="rn" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(value)}" ${why ? 'aria-invalid="true" aria-describedby="rn-e rn-h"' : 'aria-describedby="rn-h"'}></div>${why ? `<div class="err" role="alert" id="rn-e">${why}</div>` : ""}<p class="hint gc-fmt" id="rn-h">${FMT}</p><div class="gc-see"><h3>What happens</h3><p>The channel <code>platform-team</code> is renamed with it. The old name is free at once. Its history, members and agents stay, and a line in the channel says who renamed it.</p></div>`, "Rename group", "pri");
+const deleteDialog = () => simpleDialog("dl-t", "Delete the group <bdi>data-ml</bdi>?", `<p>Its 2 people leave it. They stay in their other groups.</p><div class="gc-see"><h3>What happens to its channel</h3><p>The channel is archived and renamed <code>data-ml-1796385600000</code>, so the name is free. Its messages are kept, and no one can post in it. <b>It cannot be restored.</b> A new group called data-ml gets a new, empty channel.</p></div><p class="hint">Each removal is recorded in the Admin log.</p>`, "Delete group");
+const upgradeDialog = () => `<div class="scrim"><div class="modal sm gc-wide" role="dialog" aria-modal="true" aria-labelledby="up-t"><div class="mh"><div class="ttl"><h2 id="up-t">Groups renamed at the update</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="sbody"><p>These groups had names that do not follow the channel name format, so Podium renamed them. Each rename is in the Admin log. Rename one again from the Groups page.</p><div class="tw2 scroll" tabindex="0" aria-label="Renamed groups"><table class="ptab gc-ren" aria-label="Renamed groups"><thead><tr><th scope="col">Was</th><th scope="col">Now</th><th scope="col">Why</th></tr></thead><tbody>
+  <tr><td class="gc-old">Administrators</td><td><span class="who">administrators</span></td><td>Lowercase. The built-in group.</td></tr>
+  <tr><td class="gc-old">Platform Team</td><td><span class="who">platform-team</span></td><td>Lowercase, space to hyphen.</td></tr>
+  <tr><td class="gc-old">Data &amp; ML</td><td><span class="who">data-ml</span></td><td>Lowercase, "&amp;" dropped, spaces to hyphens.</td></tr>
+  <tr><td class="gc-old">DevOps</td><td><span class="who">devops</span></td><td>Lowercase.</td></tr>
+  <tr><td class="gc-old">devops</td><td><span class="who">devops-2</span></td><td>The name was taken, so a number was added.</td></tr></tbody></table></div></div><div class="sfoot"><span class="grow"></span><button type="button" class="btn pri">Done</button></div></div></div>`;
+function refusalsTable() {
+  const rows = [["Empty", "", "empty"], ["Not the format (a space or another character)", "platform team!", "format"], ["Too long", "A name of 52 characters", "long"], ["Reserved", "general, group", "reserved"], ["A group has it", "platform-team", "taken"], ["A channel has it", "release-notes", "channel"], ["The built-in group's name", "administrators", "admins"], ["Rename the built-in group", "", "builtin"]];
+  return `<div class="tw2 scroll" tabindex="0" aria-label="Refusals"><table class="ptab gc-ref" aria-label="Refusals"><thead><tr><th scope="col">When</th><th scope="col">Example</th><th scope="col">What the page says</th></tr></thead><tbody>${rows.map(([w, e, k]) => `<tr><td>${w}</td><td>${e ? `<code>${esc(e)}</code>` : ""}</td><td class="gc-reason">${REASON[k]}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function groupsScreen(st, noteKeys) {
+  const cr = { "create-format": ["platform team!", "format"], "create-reserved": ["general", "reserved"], "create-taken": ["platform-team", "taken"], "create-channel": ["release-notes", "channel"] }[st];
+  const create = `<div class="panel"><div class="tool alone"><div class="f grow"><label for="new-group">Name</label><input class="field" id="new-group" maxlength="40" autocomplete="off" spellcheck="false" placeholder="For example frontend, backend or devops" value="${cr ? esc(cr[0]) : ""}" ${cr ? 'aria-invalid="true" aria-describedby="ng-e ng-h"' : 'aria-describedby="ng-h"'}></div><button type="button" class="btn pri">Create group</button></div>${cr ? `<div class="err" role="alert" id="ng-e">${REASON[cr[1]]}</div>` : ""}<p class="hint gc-fmt gc-note-pad" id="ng-h">${FMT}</p></div>`;
+  const sec = (id, t, help, b) => `<section class="asec" aria-labelledby="${id}"><div class="asec-h"><div><h2 id="${id}">${t}</h2>${help ? `<p class="hint">${help}</p>` : ""}</div></div>${b}</section>`;
+  let main = page("Groups", "Arrange people into groups. Each group of two or more has a private channel in Chat.") +
+    sec("h-cg", "Create group", "A person can be in any number of groups. The built-in administrators group also lets its people open Admin with their own token.", create) +
+    sec("h-mg", "Manage groups", "Rename a group and its channel is renamed. Delete a group and its channel is archived.", `<div class="panel">${groupsTable()}</div>`);
+  if (st === "refusals") main = page("Groups", "Every reason the page refuses a group name, as the person sees it.") + sec("h-rf", "Refusals", "The same words are used when creating a group and when renaming one.", `<div class="panel">${refusalsTable()}</div>`);
+  const dlg = { rename: renameDialog("platform-eng", ""), "rename-taken": renameDialog("data-ml", REASON.taken.replace("platform-team", "data-ml")), "rename-admins": renameDialog("administrators", REASON.admins), "rename-long": renameDialog("platform-engineering-and-reliability-team-2026", REASON.long), delete: deleteDialog(), "upgrade-list": upgradeDialog() }[st] || "";
+  return `<div class="podium" id="app">${topBar("dana", "Admin", "Admin")}<main class="adminv" id="adminv" aria-label="Admin"><div class="shell"><nav class="nav" aria-label="Admin sections"><div class="navin">${nav()}</div></nav><div class="apage"><div class="apage-in">${main}</div></div></div>${dlg}</main>${stack(noteKeys || [])}</div>${openPanel("groups")}`;
+}
+
+// ---------- Admin > Archived channels (NEW, proposed) ----------
+// Thirty archived group channels, made up. A row has no message text: only counts. The Admin lists them, searches by name and
+// unarchives one; reading what is in an unarchived channel still goes through the warning.
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const BASES = ["design", "docs-team", "growth", "qa-guild", "mobile", "infra-oncall", "ml-research", "support-ops", "sales-eng", "security", "design-system", "platform-2025", "finance-tools", "brand", "payments"];
+const ARCH = Array.from({ length: 30 }, (_, i) => {
+  const orig = i < 15 ? BASES[i] : `${BASES[i - 15]}-old`;
+  const at = 1796385600000 - i * 3 * 86400000 - (i % 5) * 3600000;
+  const d = new Date(at);
+  return { id: `${orig}-${at}`, orig, at, when: `${MON[d.getUTCMonth()]} ${d.getUTCDate()} at ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`, by: ["dana", "alex", "priya"][i % 3], people: (i * 3) % 9 + 1, msgs: 4 + ((i * 37) % 260) };
+});
+let AR = { key: "", q: "", page: 1, size: 25, sort: "at", dir: -1, dlg: null, row: 0, limit: 30 };
+const AR_SEED = { list: {}, search: { q: "design" }, "search-empty": { q: "zzzz" }, page2: { page: 2 }, onepage: { limit: 7 }, empty: { limit: 0 }, unarchive: { dlg: "plain" }, "unarchive-clash": { dlg: "clash" } };
+function arSeed() {
+  const k = S.state;
+  if (AR.key !== k) AR = Object.assign({ key: k, q: "", page: 1, size: 25, sort: "at", dir: -1, dlg: null, row: 0, limit: 30 }, AR_SEED[k] || {});
+}
+function arRows() {
+  const needle = AR.q.trim().toLowerCase();
+  const key = { name: (r) => r.id, orig: (r) => r.orig, at: (r) => r.at, people: (r) => r.people, msgs: (r) => r.msgs }[AR.sort];
+  const all = ARCH.slice(0, AR.limit).filter((r) => !needle || r.id.includes(needle) || r.orig.includes(needle));
+  all.sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * AR.dir);
+  const pages = Math.max(1, Math.ceil(all.length / AR.size));
+  AR.page = Math.min(AR.page, pages);
+  return { all, pages, rows: all.slice((AR.page - 1) * AR.size, AR.page * AR.size) };
+}
+const arTh = (k, t, cls) => `<th scope="col" class="${cls || ""}" aria-sort="${AR.sort === k ? (AR.dir === 1 ? "ascending" : "descending") : "none"}"><button type="button" class="thbtn" data-sort="${k}">${t}<span class="sarrow" aria-hidden="true">${AR.sort === k ? (AR.dir === 1 ? "↑" : "↓") : ""}</span></button></th>`;
+function archivedPanel() {
+  const { all, pages, rows } = arRows(), from = all.length ? (AR.page - 1) * AR.size + 1 : 0, to = Math.min(all.length, AR.page * AR.size);
+  let body;
+  if (!AR.limit) body = `<div class="empty"><p><b>No archived channels.</b></p><p class="hint">A group channel is archived when its group is deleted. It appears here, with no message text.</p></div>`;
+  else if (!all.length) body = `<div class="empty"><p><b>No archived channel matches "${esc(AR.q)}".</b></p><p class="hint">Search by the name it was archived under, or by its group's name.</p><p><button type="button" class="btn sm" data-clear>Clear search</button></p></div>`;
+  else {
+    const tr = rows.map((r, i) => `<tr><td title="${esc(r.id)}"><span class="mono">${esc(r.id)}</span></td><td title="${esc(r.orig)}">${esc(r.orig)}</td><td title="${r.when} by ${esc(who(r.by))}">${r.when} by ${esc(who(r.by))}</td><td class="num">${r.people}</td><td class="num">${r.msgs}</td><td class="gc-c-acts"><button type="button" class="btn sm" data-unarch="${AR.limit ? ARCH.indexOf(r) : 0}" aria-haspopup="dialog" aria-label="Unarchive ${esc(r.id)}">Unarchive</button></td></tr>`).join("");
+    body = `<div class="tw2 scroll" tabindex="0" aria-label="Archived channels"><table class="ptab sg-fixed gc-arch" aria-label="Archived channels"><colgroup><col class="gc-c-name"><col class="gc-c-orig"><col class="gc-c-when"><col class="gc-c-n"><col class="gc-c-n"><col class="gc-c-acts"></colgroup><thead><tr>${arTh("name", "Name as archived")}${arTh("orig", "Group")}${arTh("at", "Archived")}${arTh("people", "People then", "gc-num")}${arTh("msgs", "Messages", "gc-num")}<th scope="col" class="gc-c-acts"><span class="vh">Actions</span></th></tr></thead><tbody>${tr}</tbody></table></div>`;
+  }
+  const SIZES = [25, 50, 100];
+  const pager = AR.limit && all.length ? `<div class="apager"><span class="hint" role="status">Showing ${from} to ${to} of ${all.length}</span><span class="row2"><label class="hint" for="ar-size">Rows per page</label><select class="field sm" id="ar-size">${SIZES.map((s) => `<option ${s === AR.size ? "selected" : ""}>${s}</option>`).join("")}</select><button type="button" class="btn sm" data-dir="-1" ${AR.page <= 1 ? "disabled" : ""}>Previous</button><span class="hint">Page ${AR.page} of ${pages}</span><button type="button" class="btn sm" data-dir="1" ${AR.page >= pages ? "disabled" : ""}>Next</button></span></div>` : "";
+  return `<div class="panel">${body}${pager}</div>`;
+}
+function unarchiveDialog() {
+  const r = ARCH[AR.row] || ARCH[0], clash = AR.dlg === "clash";
+  const err = clash ? `<div class="err" role="alert" id="ua-e"><b>Cannot unarchive.</b> The name <code>${esc(r.orig)}</code> is used by the group <code>${esc(r.orig)}</code>. Rename that group in Admin &gt; Groups, or the channel that has the name in Chat, then try again.</div>` : "";
+  return `<div class="scrim"><div class="modal sm gc-wide" role="dialog" aria-modal="true" aria-labelledby="ua-t"><div class="mh"><div class="ttl"><h2 id="ua-t">Unarchive <bdi>${esc(r.id)}</bdi>?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+    <div class="sbody"><p>The channel comes back to Chat as <code>${esc(r.orig)}</code>, with its ${r.msgs} messages and its membership lines. Nothing in it is shown on this page, and an Admin who reads it afterwards sees the warning first and tells its members.</p>${err}
+    <p class="hint">If the name is used by another group or channel, unarchive is refused and says so here. Nothing is renamed for you.</p>
+    <div class="gc-see"><h3>Who is told <span class="gc-prop">decided</span></h3><p>All Admins and the ${r.people} ${r.people === 1 ? "person" : "people"} who were in it when it was archived, who get access again. Each sees a lower-right notice in the console and a callout in podium-reporter, never sent to the model. The Admin log records who unarchived it, which channel and when, never any text.</p></div></div>
+    <div class="sfoot"><span class="grow"></span><button type="button" class="btn">Cancel</button><button type="button" class="btn pri" ${clash ? 'aria-disabled="true"' : ""}>Unarchive channel</button></div></div></div>`;
+}
+function archivedScreen(noteKeys) {
+  const sec = (id, t, help, b) => `<section class="asec" aria-labelledby="${id}"><div class="asec-h"><div><h2 id="${id}">${t}</h2>${help ? `<p class="hint">${help}</p>` : ""}</div></div>${b}</section>`;
+  const search = AR.limit ? `<div class="panel"><div class="tool alone"><div class="f grow"><label for="ar-q">Search by name</label><input class="field" id="ar-q" type="search" autocomplete="off" spellcheck="false" placeholder="For example design" value="${esc(AR.q)}"></div></div></div>` : "";
+  const main = page("Archived channels", "The channels of deleted groups. Each keeps its messages, and no one can post in it. No message text is shown here.") +
+    sec("h-ar", "Archived channels", "Retention never removes one. Unarchiving one brings it back to Chat, and reading it afterwards asks first and tells its members.", `${search}<div id="ar-panel">${archivedPanel()}</div>`);
+  return `<div class="podium" id="app">${topBar("dana", "Admin", "Admin")}<main class="adminv" id="adminv" aria-label="Admin"><div class="shell"><nav class="nav" aria-label="Admin sections"><div class="navin">${nav("Archived channels")}</div></nav><div class="apage"><div class="apage-in">${main}</div></div></div>${AR.dlg ? unarchiveDialog() : ""}</main>${stack(noteKeys || [])}</div>${openPanel("archived")}`;
+}
+
+// ---------- the wall ----------
+function wallScreen(viewer = "dana") {
+  const seg = (label, opts, on) => `<span class="tg"><span aria-hidden="true">${label}</span><span class="seg" role="group" aria-label="${label}">${opts.map((o) => `<button type="button" aria-pressed="${o === on}">${o}</button>`).join("")}</span></span>`;
+  const also = (names) => names.length ? `<span class="also">Also in ${names.map((n) => `<span class="chip">${esc(n)}</span>`).join(" ")}</span>` : "";
+  const person = (k, live, extra, other) => `<li>${`<span class="mono-g sm" aria-hidden="true">${esc(initials(who(k)))}</span>`}<span class="nm">${esc(who(k))}</span><span class="meta">${live}</span>${extra || ""}${also(other)}</li>`;
+  const band = (name, members, spend, share, ppl, n) => `<section class="pband" aria-label="${esc(name)}"><button type="button" class="bh" aria-expanded="true" aria-controls="b-${esc(name)}"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg><span class="who"><span class="gtile lg" aria-hidden="true">${esc(name[0].toUpperCase())}</span><b>${esc(name)}</b><span class="h" title="${esc(members)}">${esc(members)}</span></span><span class="counts"><span>${n} live</span></span><span class="spend"><span class="lab">Share of today's spend</span><span class="v mono">${spend} <span class="pct">${share}</span></span><span class="share" aria-hidden="true"><i style="width:${parseInt(share)}%"></i></span></span></button><div class="bgrid" id="b-${esc(name)}"><ul class="gc-people" aria-label="People in ${esc(name)}">${ppl}</ul></div></section>`;
+  const adminsBand = band("administrators", "Dana Whitlock, Alex Moreno, Priya Shah", "$4.10", "13%", person("dana", "1 live", "", []) + person("alex", "2 live", '<span class="attn"><i class="dot waiting" aria-hidden="true"></i>1 waiting</span>', []) + person("priya", "No one live", "", []), 3);
+  const platBand = band("platform-team", "Maya Okafor, Sam Reyes, Ines Calloway", "$18.60", "58%", person("maya", "3 live", '<span class="attn"><i class="dot stale" aria-hidden="true"></i>1 stale</span>', ["devops"]) + person("sam", "1 live", "", ["devops"]) + person("ines", "2 live", "", ["data-ml"]), 6);
+  const dataBand = band("data-ml", "Ines Calloway", "$6.90", "22%", person("ines", "2 live", '<span class="meta">counted in platform-team</span>', ["platform-team"]), 2);
+  const devBand = band("devops", "Maya Okafor, Sam Reyes", "$2.40", "7%", person("maya", "3 live", '<span class="meta">counted in platform-team</span>', ["platform-team"]) + person("sam", "1 live", '<span class="meta">counted in platform-team</span>', ["platform-team"]), 4);
+  return `<div class="podium" id="app">${topBar(viewer, "Fleet", "Fleet")}<main class="gc-wall" aria-label="Wall"><div class="people" role="group" aria-label="People view"><span class="plab" aria-hidden="true">People</span>${seg("Group by", ["People", "Group", "All", "Me"], "Group")}${seg("Order by", ["Needs attention", "Spend", "Name"], "Spend")}</div>
+  <div class="bands">${platBand}${dataBand}${devBand}${adminsBand}</div><p class="gc-nocard">The cards under each person are the wall's own and are not redrawn here. A person in two groups is under both, with the same cards.</p></main></div>${openPanel("wall")}`;
+}
+
+// ---------- notices ----------
+function noticesScreen(st, keys) {
+  // Behind the notice is the wall, seen by Maya Okafor: the notice is the same on any page.
+  const fake = wallScreen("maya").replace(/<div class="gc-open".*$/s, "");
+  if (st === "reporter") {
+    return `<div class="podium" id="app">${topBar("maya", "Reporter", "Chat")}<div class="gc-terms"><h2>What podium-reporter shows the person <span class="gc-prop">proposed</span></h2><p>A callout in the session's terminal, for the person only. It is never sent to the model: the agent does not need it, the person does. It names who did it and says what the person can do.</p>
+<h2>A member of the group, when an Admin changes it</h2><pre class="gc-term">Podium: Ines Calloway was added to platform-team by Dana Whitlock (an Admin).
+Ines can read everything in the channel. Open Podium Chat to see it.</pre>
+<h2>The person removed</h2><pre class="gc-term">Podium: you were removed from platform-team by Dana Whitlock (an Admin).
+You can no longer read the channel. What you wrote stays in it.</pre>
+<h2>While an Admin reads the channel</h2><pre class="gc-term">Podium: Dana Whitlock (an Admin) is reading platform-team.
+Everyone in the channel is told. It ends when Dana stops.</pre>
+<p>Podium logs each of these outside the chat, with who, whose and when, and never the text.</p></div></div>${openPanel("notices")}`;
+  }
+  return `${fake}${stack(keys)}${openPanel("notices")}`;
+}
+
+// ---------- state, controls and drawing ----------
+const SCREENS = { chat: "Chat", groups: "Admin > Groups", archived: "Admin > Archived channels", wall: "Wall", notices: "Lower-right notice" };
+const STATES = {
+  chat: [["member", "A member's thread, with membership lines"], ["list", "The list alone (narrow)"], ["members", "Members panel open"], ["empty", "No messages yet"], ["told", "A member, while an Admin reads"], ["warn", "An Admin's warning"], ["warn-empty", "The warning, no members"], ["reading", "An Admin reading"], ["sole", "Sole Admin banner"], ["nomembers", "An Admin reading, no members"], ["archived", "Archived channel"], ["admins", "Administrators channel"], ["secret", "Signed in with the admin secret"]],
+  groups: [["list", "The page"], ["create-format", "Refused: format"], ["create-reserved", "Refused: reserved"], ["create-taken", "Refused: group has it"], ["create-channel", "Refused: channel has it"], ["rename", "Rename"], ["rename-taken", "Rename refused: taken"], ["rename-admins", "Rename refused: administrators"], ["rename-long", "Rename refused: too long"], ["delete", "Delete"], ["refusals", "Every refusal"], ["upgrade", "Renamed at upgrade: notice"], ["upgrade-list", "Renamed at upgrade: list"]],
+  archived: [["list", "The page, 30 archived"], ["search", "Search with results"], ["search-empty", "Search, no match"], ["page2", "Page 2 of 2"], ["onepage", "One page, 7 archived"], ["empty", "None archived"], ["unarchive", "Unarchive dialog"], ["unarchive-clash", "Unarchive, name taken"]],
+  wall: [["groups", "Grouped by group"]],
+  notices: [["severities", "Three severities"], ["stack", "Several, stacked"], ["one", "One"], ["upgrade", "Upgrade notice"], ["reporter", "In podium-reporter"]],
+};
+let S = { screen: q.get("screen") || "chat", state: q.get("state") || "", theme: q.get("theme") || "dark", width: q.get("width") || "full" };
+if (!SCREENS[S.screen]) S.screen = "chat";
+if (!STATES[S.screen].some(([k]) => k === S.state)) S.state = STATES[S.screen][0][0];
+let ACKED = new Set(), SHOWALL = false;
+const NOTE_SETS = { severities: ["you", "removed", "added"], stack: ["you", "removed", "added", "restored", "upgrade"], one: ["added"], upgrade: ["upgrade"] };
+function keysFor() {
+  const base = S.screen === "notices" ? NOTE_SETS[S.state] || [] : S.screen === "groups" && S.state === "upgrade" ? ["upgrade"] : [];
+  return base.filter((k) => !ACKED.has(k));
+}
+function draw() {
+  root.dataset.theme = S.theme;
+  const st = $("#stage");
+  if (S.width === "narrow" && !EMBED) {
+    const p = new URLSearchParams({ screen: S.screen, state: S.state, theme: S.theme, embedded: "1" });
+    st.innerHTML = `<iframe title="The page at 400 px" src="?${p}"></iframe>`;
+  } else {
+    const keys = keysFor();
+    const html = S.screen === "chat" ? chatScreen(CHAT[S.state], S.state === "told" ? [] : [])
+      : S.screen === "groups" ? groupsScreen(S.state, keys)
+      : S.screen === "archived" ? (arSeed(), archivedScreen(keys))
+      : S.screen === "wall" ? wallScreen() : noticesScreen(S.state, SHOWALL ? keys.concat() : keys);
+    st.innerHTML = html;
+    if (SHOWALL) { const g = $(".gc-stack"); if (g) g.innerHTML = keys.map(note).join(""); }
+  }
+  $("#d-screen").innerHTML = Object.entries(SCREENS).map(([k, v]) => `<option value="${k}" ${k === S.screen ? "selected" : ""}>${v}</option>`).join("");
+  $("#d-state").innerHTML = STATES[S.screen].map(([k, v]) => `<option value="${k}" ${k === S.state ? "selected" : ""}>${v}</option>`).join("");
+  $$("#d-theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S.theme)));
+  $$("#d-width button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S.width)));
+  $("#d-cap").textContent = "Example data only. Not connected to a server.";
+  if (S.screen === "chat" && ["list", "secret"].includes(S.state) === false && EMBED === false) { /* both panes are shown at full width */ }
+}
+document.addEventListener("change", (e) => {
+  if (e.target.id === "d-screen" || e.target.id === "d-state") AR.key = "";
+  if (e.target.id === "d-screen") { S.screen = e.target.value; S.state = STATES[S.screen][0][0]; ACKED = new Set(); SHOWALL = false; draw(); }
+  if (e.target.id === "ar-size") { AR.size = Number(e.target.value); AR.page = 1; draw(); }
+  if (e.target.id === "d-state") { S.state = e.target.value; ACKED = new Set(); SHOWALL = false; draw(); }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.closest("#d-theme")) { S.theme = b.dataset.v; draw(); }
+  else if (b.closest("#d-width")) { S.width = b.dataset.v; draw(); }
+  else if (b.dataset.ack) { ACKED.add(b.dataset.ack); draw(); announce("Acknowledged. Podium recorded it."); }
+  else if (b.dataset.showall !== undefined) { SHOWALL = true; draw(); }
+  else if (b.dataset.open === "upgrade-list") { S.state = "upgrade-list"; draw(); }
+  else if (S.screen === "archived" && (b.dataset.sort || b.dataset.dir || b.dataset.unarch !== undefined || b.dataset.clear !== undefined || b.closest(".scrim"))) {
+    if (b.dataset.sort) { AR.dir = AR.sort === b.dataset.sort ? -AR.dir : 1; AR.sort = b.dataset.sort; }
+    else if (b.dataset.dir) AR.page += Number(b.dataset.dir);
+    else if (b.dataset.unarch !== undefined) { AR.row = Number(b.dataset.unarch); AR.dlg = "plain"; }
+    else if (b.dataset.clear !== undefined) { AR.q = ""; AR.page = 1; }
+    else if (b.classList.contains("x") || /^Cancel$/.test(b.textContent.trim())) AR.dlg = null;
+    else if (/^Unarchive channel/.test(b.textContent.trim()) && b.getAttribute("aria-disabled") !== "true") { AR.dlg = null; announce("This is a mockup. Nothing was unarchived."); }
+    draw();
+  }
+  else if (b.closest(".scrim") && (b.classList.contains("x") || /^(Cancel|Done)$/.test(b.textContent.trim()))) { if (S.screen === "groups") { S.state = "list"; draw(); } }
+});
+document.addEventListener("input", (e) => {
+  if (S.screen === "archived" && e.target.id === "ar-q") { AR.q = e.target.value; AR.page = 1; const p = $("#ar-panel"); if (p) p.innerHTML = archivedPanel(); }
+});
+draw();
+</script>
+</body>
+</html>

@@ -28,7 +28,7 @@ The fourteen rules, as decided.
 4. **Membership follows the group.** Adding a person to the group adds them to the channel, and removing them removes them. A person who leaves loses all access, and their past messages stay. A person added back sees everything. A revoked person is not a current member: never shown, no access, not counted as told, messages kept. Revoking and restoring a person each write a membership line.
 5. **A channel is kept once it exists,** even down to one member or none. It follows the Admin's chat retention. An archived channel is never removed by retention.
 6. **Renaming a group renames its channel.** The old name is released at once, and a rename to a taken name is refused. The built-in Administrators group cannot be renamed, and nothing can be renamed to its name.
-7. **Deleting a group archives its channel,** renaming it `<name>-<archiveEpoch>` (milliseconds), which frees the name, with no way to restore it. A new group of the same name gets a new, empty channel. A permanent delete that every Admin approves is #1496, in v1.10.
+7. **Deleting a group archives its channel,** renaming it `<name>-<archiveEpoch>` (milliseconds), which frees the name. An Admin can unarchive it in Admin > Archived channels (amended 2026-12-04, below), and nothing else restores it. A new group of the same name gets a new, empty channel. A permanent delete that every Admin approves is #1496, in v1.10.
 8. **An Admin may read a group channel only as a named Admin,** and only after a warning that offers a way to cancel. The admin secret may not, for any group channel. Every current member is told in the console and in `podium-reporter` (never the model), and the read is logged with who, whose and when, never the text. If the channel has no members, the other Admins are told too. If there are no other Admins, the log records it and the reading Admin sees a banner saying so.
 9. **Every membership change is a permanent line in the channel,** shown from `group_changes` (written in the same transaction, never swept). Members are told by a lower-right notice that stays until dismissed, and by a callout in `podium-reporter` when an Admin made the change. Acknowledgements are stored. The change is also logged outside the chat.
 10. **Agents.** A member may `@` their own agents. To `@` another member's agent, its owner must have allowed it; otherwise the message is held and the owner told. An agent joins only when its own person adds it, reads only under the call-in and one-hour rule of 69, and loses access at once when its owner leaves. It regains access automatically when its owner is added back, unless the owner had removed it on purpose while still a member. Access is checked again at delivery.
@@ -59,6 +59,17 @@ A read of a person's content must trace to a person. The admin secret is a crede
 - **74.** A conversation of people has no Admin read (unchanged). A group channel is not one, and rule 8 is the only Admin read of a conversation of people. It does not give an Admin a read of a Direct Message.
 - **Spec 7.7** said a group's name, a membership and a machine's name tell nobody. A membership no longer does: a member is told of every change (rule 9). A group's name and a machine's name still tell nobody, except that a rename is a line in the channel (rule 6).
 
+### Rule 7 amended: an Admin can unarchive (2026-12-04, decided with the maintainer)
+
+This amends the earlier wording of rule 7, "with no way to restore it".
+
+- An archived group channel leaves Chat and every list, for members and Admins alike. An Admin finds it in Admin > Archived channels, a searchable, paged list that shows names, dates and counts and never a message.
+- An Admin can unarchive it there, after a confirmation. It keeps its messages and its membership lines, and retention never removes it while it is archived.
+- Unarchive is refused while the channel's original name is used by another group or channel. The Admin renames the other one first and tries again. Nothing is renamed for them.
+- All Admins and all the people who were in the channel when it was archived are told, in the console with a lower-right notice and in `podium-reporter` (never the model). Those people get access again. The Admin log records the unarchive with who, which channel and when, never any text.
+- Reading it afterwards follows rule 8 again: a named Admin, after a warning, with its members told.
+- A permanent delete that every Admin approves is still #1496.
+
 ### The Administrators channel
 
 A group of fewer than two members has no channel (rule 3). The exception is Administrators: its channel always exists, even when the group holds one person, and cannot be archived or renamed (rule 11). The admin secret opens Admin without being a member, so the group may hold no people (7.7) and the channel may have none. Its members are the people in the Administrators group, who are told of their own membership and read it as members, with no warning, because there is no one else to tell. The admin secret and a setup Admin with no person are not members and have no read right on it. A member there may read and post, pause and disconnect agents in it, and may not clear it, as in every group channel. The other Admins are told when an Admin is added or removed, as for any group (rule 9).
@@ -81,6 +92,8 @@ Both were left open while #1484 was worked, and the maintainer has since decided
 **2. An Admin read is refused while orchestrator messaging is off (#1458).** Every Chat route answers `403` while the Admin's flag is off (7.1), and a group channel read follows it. The refusal is written to the Admin log with who, whose and when, and never the text, so an attempt is on record, and no member is told because nothing was read. The answer follows #1458: when people's chat stops depending on the switch, the read has the same rule as the rest of the channel. Allowing the read with the notices, or only when an agent is in the channel, was rejected for now, so that the one switch means what it says.
 
 ## Why
+
+- Unarchive is allowed because deleting a group by mistake should not lose its history for good. Refusing a taken name, and telling every Admin and every person in the channel, keeps it from being a quiet way back in.
 
 - A group channel gives the people of a group one private place whose history belongs to the group, which My group never could.
 - Its own tables and thread key keep 61's rule that a missed filter cannot show one audience's text to another, and its null link keeps a deleted group's history from being deleted with it.
