@@ -3,6 +3,7 @@
 // a turn, a tool result or system text: the model does not need it and must not be handed it. No `$` here; the harnesses do the showing.
 import type { AdminNotice } from './protocol.ts';
 import { oneLine } from './peers.ts';
+import { localStamp } from './tls/problems.ts';
 
 const TEXT_MAX = 300;
 /** How many ids are remembered to show each notice once; the server hands one over for a few minutes, so a short memory is enough. */
@@ -44,8 +45,8 @@ export class AdminNoticeSeen {
   }
 }
 
-/** The sentence, on one line. */
-export const adminNoticeLine = (n: AdminNotice): string => oneLine(n.text, TEXT_MAX);
+/** The sentence, on one line. A `{time}` in it is the notice's own time in this machine's local time (the server does not know the person's zone), 12-hour with no zone (#1434). */
+export const adminNoticeLine = (n: AdminNotice): string => oneLine(n.text.replaceAll('{time}', localStamp(n.at)), TEXT_MAX);
 
 /** The toast: it says whom it is from, since a toast stands alone. */
 export const adminNoticeToast = (n: AdminNotice): string => `Podium: ${adminNoticeLine(n)}`;

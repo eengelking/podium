@@ -2,7 +2,7 @@
 // sessions, never with anything that was read. The first sign-in and the first reporter connection with the new credential are marked once.
 import { afterEach, describe, expect, it } from 'vitest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
-import { CredentialReplacements, credentialWords } from './credentialReplacements.js';
+import { CredentialReplacements, projectList } from './credentialReplacements.js';
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -106,7 +106,39 @@ describe('a replaced credential is told to the person and to the maintainers of 
     expect(await w.cr.replacedCert('zz')).toBeNull();
   });
 
-  it('words an action for a person, a maintainer and a refusal', () => {
-    expect(credentialWords.refusal('Dana', NOW)).toMatch(/^this certificate was replaced by Dana \(an Admin\) on [A-Z][a-z]{2} \d+ at \d\d:\d\d UTC$/);
+  it('says the time as {time}, for the reporter to tell in its own local time, since the server does not know the person\'s zone', async () => {
+    const w = await setup();
+    await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
+    await w.cr.firstUse(w.sam.id, 'console', null);
+    const words = (await w.cr.noticesFor(w.sam.id)).map((n) => n.text);
+    expect(words).toContain('Dana (an Admin) rotated your console token on {time} and was shown it. If you did not expect this, ask Dana. It stays in your credential history.');
+    expect(words).toContain('The new console token was first used to sign in on {time}.');
+    expect(words.join(' ')).not.toMatch(/UTC/);
+  });
+
+  it('names the projects of the maintainer who is told, from the projects they maintain that the person is in, and not ones they do not', async () => {
+    const w = await setup();
+    await w.storage.people.addToGroup(w.ed.id, w.crew.id);
+    await w.storage.projects.appoint(w.shop.id, w.ed.id, NOW);
+    const garden = await w.storage.projects.create('garden', NOW);
+    await w.storage.projects.assignGroup(garden.id, w.crew.id, NOW);
+    const other = await w.storage.projects.create('other', NOW);
+    await w.storage.projects.assignGroup(other.id, w.crew.id, NOW);
+    await w.storage.projects.appoint(garden.id, w.ed.id, NOW);
+    await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
+    const owed = await w.cr.owedTo(w.ed.id);
+    expect(owed.map((r) => r.projects)).toEqual([['garden', 'shop']]);
+    expect((await w.cr.noticesFor(w.ed.id)).map((n) => n.text)).toEqual([expect.stringContaining('You maintain garden and shop.')]);
+    // The person's own notice names no project.
+    expect((await w.cr.owedTo(w.sam.id)).map((r) => r.projects)).toEqual([[]]);
+  });
+
+  it('lists up to three projects and counts the rest', () => {
+    expect(projectList(['a'])).toBe('a');
+    expect(projectList(['a', 'b'])).toBe('a and b');
+    expect(projectList(['a', 'b', 'c'])).toBe('a, b and c');
+    expect(projectList(['a', 'b', 'c', 'd'])).toBe('a, b, c and 1 more');
+    expect(projectList(['a', 'b', 'c', 'd', 'e', 'f'])).toBe('a, b, c and 3 more');
+    expect(projectList([])).toBe('');
   });
 });

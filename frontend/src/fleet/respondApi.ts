@@ -263,7 +263,7 @@ export interface CredentialRecord {
 /** What My reporters shows of replaced credentials: the notices owed (the person's own and those of people in projects they maintain, 30 days) and the person's own history, a page at a time. */
 export interface CredentialsRead {
   serverTime: number;
-  notices: (CredentialRecord & { personName: string; mine: boolean })[];
+  notices: (CredentialRecord & { personName: string; mine: boolean; projects: string[] })[];
   history: { total: number; page: number; pageSize: number; rows: CredentialRecord[] };
 }
 

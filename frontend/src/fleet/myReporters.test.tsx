@@ -145,7 +145,7 @@ describe("replaced credentials (#1434)", () => {
   it("shows the notices above the page and the history below it, for the signed-in person", async () => {
     const read = vi.fn(async () => ({
       serverTime: T0,
-      notices: [{ id: "a", kind: "token_rotated" as const, at: T0 - 60_000, byName: "Dana", firstUsedAt: null, firstUsedDetail: null, personName: "Ed", mine: true }],
+      notices: [{ id: "a", kind: "token_rotated" as const, at: T0 - 60_000, byName: "Dana", firstUsedAt: null, firstUsedDetail: null, personName: "Ed", mine: true, projects: [] }],
       history: { total: 1, page: 1, pageSize: 25, rows: [{ id: "a", kind: "token_rotated" as const, at: T0 - 60_000, byName: "Dana", firstUsedAt: null, firstUsedDetail: null }] },
     }));
     page({ credentialsApi: { read } });

@@ -99,7 +99,15 @@ export function configProblemFor(code: string, why: string | undefined, path: st
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const two = (n: number): string => String(n).padStart(2, '0')
+/**
+ * A time as a person reads it on their own machine: `Nov 26 at 2:02 PM`, in the machine's local time, 12-hour, with no zone (#1434). The reporter formats it itself, since the server does not know the
+ * person's time zone; the notices the server sends carry `{time}` where it goes (`adminNoticeLine`).
+ */
+export function localStamp(ms: number): string {
+  const d = new Date(ms)
+  const h = d.getHours()
+  return `${MONTHS[d.getMonth()]} ${d.getDate()} at ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
 /** The longest Admin name the line holds, so the whole line stays short enough for a status line and a callout. */
 const BY_MAX = 40
 
@@ -123,6 +131,6 @@ export function refusedProblem(host: string, body: string): Problem | null {
   const name = by.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, BY_MAX)
   const d = new Date(at)
   if (!name || Number.isNaN(d.getTime())) return problemFor('CLIENT_CERT_REJECTED', host)
-  const when = `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} at ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`
+  const when = localStamp(at)
   return { code: 'CERT_REPLACED', status: 'certificate replaced', text: `This certificate was replaced by ${name} (an Admin) on ${when}. Save the new reporter config in ~/.podium/ and start a new session.` }
 }

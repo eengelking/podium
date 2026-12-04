@@ -60,6 +60,19 @@ export function credentialHistoryCases(o: Openers): void {
     expect((await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 25 })).rows.find((r) => r.id === token.id)?.firstUsedAt).toBe(T0 + 30);
   });
 
+  onEachAdapter(o, 'a later sign-in does not mark a token that a newer replacement has already ended, which can never have been used (#1434)', async (s) => {
+    const sam = await person(s, 'sam');
+    const first = await s.credentialHistory.record({ personId: sam.id, kind: 'token_rotated', at: T0 + 1, byName: 'Dana', byId: null, toldIds: [] });
+    const second = await s.credentialHistory.record({ personId: sam.id, kind: 'token_rotated', at: T0 + 2, byName: 'Dana', byId: null, toldIds: [] });
+    expect(await s.credentialHistory.markFirstUse(sam.id, 'console', T0 + 3, null)).toBe(true);
+    // The next sign-in finds the newest already marked and marks nothing, so the earlier one stays unused.
+    expect(await s.credentialHistory.markFirstUse(sam.id, 'console', T0 + 4, null)).toBe(false);
+    expect(await s.credentialHistory.pending(sam.id)).toEqual({ console: false, reporter: false });
+    const rows = (await s.credentialHistory.listFor(sam.id, { page: 1, pageSize: 25 })).rows;
+    expect(rows.find((r) => r.id === second.id)?.firstUsedAt).toBe(T0 + 3);
+    expect(rows.find((r) => r.id === first.id)?.firstUsedAt).toBeNull();
+  });
+
   onEachAdapter(o, 'the people told are the ones named, newest first and only within the window, with the name of the person it was done to (#1434)', async (s) => {
     const sam = await person(s, 'sam');
     const priya = await person(s, 'priya');

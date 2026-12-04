@@ -31,7 +31,7 @@ export function mountCredentialBrowserRoutes(browser: Router, d: PeerDeps, h: Br
     res.json({
       ok: true,
       serverTime: fleet.now(),
-      notices: owed.map((r) => ({ id: r.id, kind: r.kind, at: r.at, byName: r.byName, personName: r.personName, mine: r.personId === me.id, firstUsedAt: r.firstUsedAt, firstUsedDetail: r.firstUsedDetail })),
+      notices: owed.map((r) => ({ id: r.id, kind: r.kind, at: r.at, byName: r.byName, personName: r.personName, mine: r.personId === me.id, firstUsedAt: r.firstUsedAt, firstUsedDetail: r.firstUsedDetail, projects: r.projects })),
       history: { ...history, rows: history.rows.map((r) => ({ id: r.id, kind: r.kind, at: r.at, byName: r.byName, firstUsedAt: r.firstUsedAt, firstUsedDetail: r.firstUsedDetail })) },
     });
   }));

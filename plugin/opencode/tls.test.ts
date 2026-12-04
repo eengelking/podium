@@ -347,10 +347,10 @@ describe('the handshake (#948)', () => {
       const { link: l, said } = await link(home);
       expect((await l!.fetch(`${up.url}${REPORT}`, POST)).status).toBe(401);
       expect(l!.problem()).toMatchObject({ code: 'CERT_REPLACED', status: 'certificate replaced' });
-      expect(l!.problem()?.text).toContain('replaced by Sam (an Admin) on Nov 26 at 14:02 UTC');
+      expect(l!.problem()?.text).toContain('replaced by Sam (an Admin) on Nov 26 at 2:02 PM');
       expect(said).toHaveLength(1);
       l!.stop();
-    }, { status: 401, answer: { ok: false, replaced: { by: 'Sam', at: Date.parse('2026-11-26T14:02:00Z') } } });
+    }, { status: 401, answer: { ok: false, replaced: { by: 'Sam', at: new Date(2026, 10, 26, 14, 2).getTime() } } });
   });
 
   it('a certificate the server turns away (a 401) is "certificate refused", and an accepted report clears it', async () => {

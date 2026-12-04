@@ -268,6 +268,33 @@ describe("the confirmation row", () => {
   });
 });
 
+describe("a replaced credential says who is told (#1434)", () => {
+  const told = (name: string) => `${name} and the maintainers of their projects are told that you replaced it and were shown it.`;
+  const ask = async (action: string, setup: (s: ReturnType<typeof fakeServer>) => void = () => {}) => {
+    const s = fakeServer({ people: 1 });
+    setup(s);
+    render(<AdminView />);
+    await unlock();
+    await screen.findByText("person-000");
+    choose("person-000", action);
+    return confirmRow();
+  };
+
+  it("tells the Admin, in a paragraph of its own, that the person and the maintainers are told, for Rotate token, Issue new token and Reissue config", async () => {
+    for (const [action, setup] of [["Rotate token", () => {}], ["Issue new token", (s: ReturnType<typeof fakeServer>) => void (s.people[0]!.revokedAt = 5)], ["Reissue config…", () => {}]] as const) {
+      const row = await ask(action, setup);
+      const paragraphs = [...row.querySelectorAll("p")].map((p) => p.textContent);
+      expect(paragraphs).toContain(told("person-000"));
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("says nothing of it for a revoke, which shows no credential", async () => {
+    const row = await ask("Revoke token");
+    expect(row).not.toHaveTextContent("maintainers of their projects");
+  });
+});
+
 describe("Issue new token (#629)", () => {
   const body = "A new token replaces the revoked one and is shown once. They can sign in to the console with it.";
   const ask = async (setup: (s: ReturnType<typeof fakeServer>) => void) => {

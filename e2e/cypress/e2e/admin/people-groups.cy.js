@@ -184,6 +184,7 @@ describe('admin: people and groups', () => {
       openMenu('Priya');
       choose('Rotate token');
       cy.contains('Rotate Priya’s token?');
+      cy.contains('.callout p', 'Priya and the maintainers of their projects are told that you replaced it and were shown it.');
       cy.contains('button', 'Cancel').click();
       cy.contains('Rotate Priya’s token?').should('not.exist');
       openMenu('Priya');

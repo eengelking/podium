@@ -37,7 +37,8 @@ describe('replaced credentials are told to the person and kept in their history'
     cy.tid('credential-notice').should('have.length.at.least', 2);
     cy.tid('credential-notice').first().should('contain.text', 'First sign-in with the new token.');
     cy.tid('credential-notice').last().should('contain.text', 'Admin rotated your console token and was shown it.').and('contain.text', 'This stays in your credential history.');
-    cy.get('table[aria-label="Credential history"] tbody tr').should('have.length', 1).first().should('contain.text', 'Console token rotated').and('contain.text', 'First sign-in');
+    cy.tid('credential-notice').last().invoke('text').should('match', /[A-Z][a-z]{2} \d{1,2} at \d{1,2}:\d\d (AM|PM)\./);
+    cy.get('table[aria-label="Credential history"] tbody tr').should('have.length', 1).first().should('contain.text', 'Console token rotated').and('contain.text', 'First sign-in').invoke('text').should('match', /[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d (AM|PM)/);
   });
 
   it('hides a notice in this browser only: the X removes the line and the history keeps the record, after a reload too', () => {

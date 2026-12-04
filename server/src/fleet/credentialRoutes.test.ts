@@ -70,6 +70,7 @@ describe('the callouts a reporter session shows', () => {
     expect(own.map((n) => n.text)).toEqual([expect.stringContaining('Dana (an Admin) rotated your console token')]);
     const maint = (await post(w, w.ed.token, 'Ed', 's2')).body.adminNotices as { text: string }[];
     expect(maint.map((n) => n.text)).toEqual([expect.stringContaining('rotated Sam’s console token')]);
+    expect(maint[0]!.text).toContain('You maintain shop.');
     expect((await post(w, w.priya.token, 'Priya', 's3')).body.adminNotices).toBeUndefined();
     // The same id on the next report, so a reporter shows it once.
     expect(((await post(w, w.sam.token, 'Sam')).body.adminNotices as { id: string }[]).map((n) => n.id)).toEqual(own.map((n) => n.id));
@@ -131,14 +132,14 @@ describe('the person\'s own notices and history', () => {
     const sam = await w.signIn('Sam', w.sam.token);
     const res = await sam.get('/api/fleet/respond/credentials').set(H);
     expect(res.status).toBe(200);
-    expect(res.body.notices).toEqual([expect.objectContaining({ kind: 'token_rotated', byName: 'Dana', mine: true, personName: 'Sam', at: NOW })]);
+    expect(res.body.notices).toEqual([expect.objectContaining({ kind: 'token_rotated', byName: 'Dana', mine: true, personName: 'Sam', at: NOW, projects: [] })]);
     expect(res.body.history).toMatchObject({ total: 1, page: 1 });
     expect(res.body.history.rows[0]).toMatchObject({ kind: 'token_rotated', byName: 'Dana', firstUsedAt: NOW });
     expect(JSON.stringify(res.body)).not.toMatch(/pdm_|tokenHash|PRIVATE KEY/);
     // A maintainer sees the notice and not Sam's history.
     const ed = await w.signIn('Ed', w.ed.token);
     const maint = (await ed.get('/api/fleet/respond/credentials').set(H)).body;
-    expect(maint.notices).toEqual([expect.objectContaining({ mine: false, personName: 'Sam' })]);
+    expect(maint.notices).toEqual([expect.objectContaining({ mine: false, personName: 'Sam', projects: ['shop'] })]);
     expect(maint.history.total).toBe(0);
     // Someone else sees nothing; the admin secret has no history of its own.
     const priya = await w.signIn('Priya', w.priya.token);

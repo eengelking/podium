@@ -37,7 +37,7 @@ asks first.
   keeps up to 10, and drops one not seen for 30 days when the person next reports.
 - Each row has one **Actions** menu, grouped Console token, Reporter certificate and Person. Arrow keys, Home and End
   move in it and Escape closes it; an action that does not apply is greyed out.
-- **Rotate token** gives a person a new token and stops the old one, and shows it once. Their reporter keeps working.
+- **Rotate token** gives a person a new token and stops the old one, and shows it once. Their reporter keeps working. Rotate token, **Issue new token** and **Reissue config** each show you a credential you could sign in with, so each says so before you confirm it: the person and the maintainers of their projects are told that you replaced it and were shown it, and the first use of the new credential is marked on their My reporters page.
 - **Revoke token** refuses their console sign-in from the next request, and their certificate too, so a
   person who is cut off cannot go on with the other credential. A revoked person's row offers **Issue new token**, which
   brings back the console sign-in only: their reporter stays refused until you choose **Reissue config**.

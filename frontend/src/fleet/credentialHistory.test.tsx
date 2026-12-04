@@ -19,7 +19,7 @@ const read = (over: Partial<CredentialsRead> = {}): CredentialsRead => ({
   ...over,
 });
 const row = (id: string, kind: "token_rotated" | "token_issued" | "config_reissued", over: Record<string, unknown> = {}) => ({ id, kind, at: AT, byName: "Dana", firstUsedAt: null, firstUsedDetail: null, ...over });
-const notice = (id: string, kind: "token_rotated" | "token_issued" | "config_reissued", over: Record<string, unknown> = {}) => ({ ...row(id, kind), personName: "Sam", mine: true, ...over });
+const notice = (id: string, kind: "token_rotated" | "token_issued" | "config_reissued", over: Record<string, unknown> = {}) => ({ ...row(id, kind), personName: "Sam", mine: true, projects: [] as string[], ...over });
 
 function api(data: CredentialsRead | ((page: number, size: number) => CredentialsRead)) {
   return { read: vi.fn(async (page: number, size: number) => (typeof data === "function" ? data(page, size) : data)) } satisfies CredentialsApi;
@@ -40,7 +40,7 @@ describe("the notices of a replaced credential", () => {
     render(<Page a={api(read({ notices: [notice("a", "token_rotated")], history: { total: 1, page: 1, pageSize: 25, rows: [row("a", "token_rotated")] } }))} />);
     const line = (await screen.findAllByTestId("credential-notice"))[0]!;
     expect(line).toHaveTextContent("Dana (an Admin) rotated your console token and was shown it.");
-    expect(line).toHaveTextContent("Nov 26 at 14:02");
+    expect(line).toHaveTextContent("Nov 26 at 2:02 PM");
     expect(line).toHaveTextContent("Your reporter keeps working. If you did not expect this, ask Dana. This stays in your credential history.");
     expect(within(line).getByRole("button", { name: /^Close notice/ })).toBeInTheDocument();
   });
@@ -50,7 +50,7 @@ describe("the notices of a replaced credential", () => {
       <Page
         a={api(
           read({
-            notices: [notice("c", "config_reissued"), notice("b", "token_issued"), notice("m", "token_rotated", { mine: false, personName: "Priya" })],
+            notices: [notice("c", "config_reissued"), notice("b", "token_issued"), notice("m", "token_rotated", { mine: false, personName: "Priya", projects: ["garden", "shop"] })],
           }),
         )}
       />,
@@ -61,7 +61,7 @@ describe("the notices of a replaced credential", () => {
     expect(lines[1]).toContain("Dana (an Admin) issued you a new console token and was shown it.");
     expect(lines[1]).toContain("It replaces the revoked one.");
     expect(lines[2]).toContain("Dana (an Admin) rotated Priya’s console token and was shown it.");
-    expect(lines[2]).toContain("You are told as a maintainer of a project Priya is in.");
+    expect(lines[2]).toContain("You are told as a maintainer of garden and shop.");
     expect(lines[2]).not.toContain("ask Dana");
   });
 
@@ -70,9 +70,9 @@ describe("the notices of a replaced credential", () => {
     render(<Page a={api(read({ notices: [notice("a", "token_rotated", { firstUsedAt: used }), notice("b", "config_reissued", { firstUsedAt: used + 60_000, firstUsedDetail: "build-box" })] }))} />);
     const text = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent).join("\n");
     expect(text).toContain("First sign-in with the new token.");
-    expect(text).toContain("Nov 26 at 14:09");
+    expect(text).toContain("Nov 26 at 2:09 PM");
     expect(text).toContain("First connection with the new certificate.");
-    expect(text).toContain("Nov 26 at 14:10, from build-box");
+    expect(text).toContain("Nov 26 at 2:10 PM, from build-box");
   });
 
   it("hide a line in this browser only: the X keeps the record in the history, and it stays hidden after a reload", async () => {
@@ -86,6 +86,24 @@ describe("the notices of a replaced credential", () => {
     render(<Page a={api(data)} />);
     await screen.findByRole("table", { name: "Credential history" });
     expect(screen.queryByTestId("credential-notice")).toBeNull();
+  });
+
+  it("name up to three projects and count the rest, and say a project Priya is in when none is known", async () => {
+    const mk = (projects: string[]) => notice("m" + projects.length, "token_rotated", { mine: false, personName: "Priya", projects });
+    render(<Page a={api(read({ notices: [mk(["a", "b", "c", "d", "e"]), mk(["solo"]), mk([])] }))} />);
+    const text = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent).join("\n");
+    expect(text).toContain("You are told as a maintainer of a, b, c and 2 more.");
+    expect(text).toContain("You are told as a maintainer of solo.");
+    expect(text).toContain("You are told as a maintainer of a project Priya is in.");
+  });
+
+  it("tell the hour in 12 hours: midnight is 12:05 AM and noon 12:30 PM", async () => {
+    const midnight = new Date(2026, 10, 26, 0, 5).getTime();
+    const noon = new Date(2026, 10, 26, 12, 30).getTime();
+    render(<Page a={api(read({ notices: [notice("a", "token_rotated", { at: midnight }), notice("b", "token_issued", { at: noon })] }))} />);
+    const text = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent).join("\n");
+    expect(text).toContain("Nov 26 at 12:05 AM");
+    expect(text).toContain("Nov 26 at 12:30 PM");
   });
 
   it("show three, and count the rest", async () => {
@@ -111,12 +129,12 @@ describe("the credential history table", () => {
     const table = await screen.findByRole("table", { name: "Credential history" });
     const body = within(table).getAllByRole("row").slice(1);
     expect(body).toHaveLength(3);
-    expect(body[0]).toHaveTextContent("Nov 26, 14:02");
+    expect(body[0]).toHaveTextContent("Nov 26, 2:02 PM");
     expect(body[0]).toHaveTextContent("Reporter config reissued");
     expect(body[0]).toHaveTextContent("Dana, an Admin");
-    expect(body[0]).toHaveTextContent("First connection Nov 26, 14:20, build-box");
+    expect(body[0]).toHaveTextContent("First connection Nov 26, 2:20 PM, build-box");
     expect(body[1]).toHaveTextContent("Console token rotated");
-    expect(body[1]).toHaveTextContent("First sign-in Nov 26, 14:09");
+    expect(body[1]).toHaveTextContent("First sign-in Nov 26, 2:09 PM");
     expect(body[2]).toHaveTextContent("New console token issued");
     expect(body[2]).toHaveTextContent("Not used yet");
     expect(screen.getByText("Nothing can remove these lines.")).toBeInTheDocument();

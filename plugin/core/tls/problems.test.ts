@@ -1,6 +1,6 @@
 // problems.ts: what an error code means to the person, word for word (#584, #650, #672, #948).
 import { describe, test, expect } from 'claude-code/testing'
-import { CLOCK_SKEW_MS, configProblemFor, nameMismatchProblem, problemFor, refusedProblem } from './problems.ts'
+import { CLOCK_SKEW_MS, configProblemFor, localStamp, nameMismatchProblem, problemFor, refusedProblem } from './problems.ts'
 
 const NOW = Date.parse('2026-02-01T00:00:00Z')
 
@@ -96,11 +96,19 @@ describe('a file for another name (#948)', () => {
 })
 
 describe('a refused certificate that an Admin replaced says so (#1434)', () => {
-  const AT = Date.parse('2026-11-26T14:02:00Z')
+  // Built from local parts: the words are in the machine's own time, so the test holds in any time zone.
+  const AT = new Date(2026, 10, 26, 14, 2).getTime()
 
   test('the server names who replaced it and when, in the same words for every harness', () => {
     const p = refusedProblem('h', JSON.stringify({ ok: false, error: 'client certificate refused', replaced: { by: 'Dana', at: AT } }))
-    expect(p).toEqual({ code: 'CERT_REPLACED', status: 'certificate replaced', text: 'This certificate was replaced by Dana (an Admin) on Nov 26 at 14:02 UTC. Save the new reporter config in ~/.podium/ and start a new session.' })
+    expect(p).toEqual({ code: 'CERT_REPLACED', status: 'certificate replaced', text: 'This certificate was replaced by Dana (an Admin) on Nov 26 at 2:02 PM. Save the new reporter config in ~/.podium/ and start a new session.' })
+  })
+
+  test('a time is told in the machine\'s own time, 12-hour, with no zone: midnight is 12:05 AM and noon 12:30 PM', () => {
+    expect(localStamp(new Date(2026, 10, 26, 0, 5).getTime())).toBe('Nov 26 at 12:05 AM')
+    expect(localStamp(new Date(2026, 10, 26, 12, 30).getTime())).toBe('Nov 26 at 12:30 PM')
+    expect(localStamp(new Date(2026, 0, 3, 9, 7).getTime())).toBe('Jan 3 at 9:07 AM')
+    expect(localStamp(new Date(2026, 11, 31, 23, 59).getTime())).toBe('Dec 31 at 11:59 PM')
   })
 
   test('a refusal with no word of a replacement, a body that is not JSON and a replacement that is not well formed read as a refused certificate', () => {

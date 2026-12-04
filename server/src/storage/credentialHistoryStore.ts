@@ -28,8 +28,8 @@ export interface CredentialHistoryDb {
   insert(r: DbReplacement): Promise<void>;
   /** Names a person as told of a replacement; once for each pair. */
   insertTold(replacementId: string, personId: number): Promise<void>;
-  /** The newest of the person's replacements of these kinds that has no first use, undefined when there is none. */
-  newestUnmarked(personId: number, kinds: readonly [string, string]): Promise<{ id: string } | undefined>;
+  /** The person's newest replacement of these kinds, marked or not, undefined when there is none. Only the newest can have been used: an older one was ended by it. */
+  newest(personId: number, kinds: readonly [string, string]): Promise<{ id: string; first_used_at: number | null } | undefined>;
   /** Fills the first-use blank of a row. Zero when it was already filled, so a mark is never overwritten. */
   markFirstUse(id: string, at: number, detail: string | null): Promise<number>;
   /** The person's replacements, newest first. */
@@ -81,11 +81,12 @@ export function credentialHistoryStoreOver(db: CredentialHistoryDb): CredentialH
     },
     async markFirstUse(personId, use, at, detail) {
       checkTime(at);
-      const row = await db.newestUnmarked(personId, KINDS_OF[use]);
-      return row ? (await db.markFirstUse(row.id, at, detail === null ? null : detail.slice(0, NAME_MAX))) > 0 : false;
+      const row = await db.newest(personId, KINDS_OF[use]);
+      return row && row.first_used_at === null ? (await db.markFirstUse(row.id, at, detail === null ? null : detail.slice(0, NAME_MAX))) > 0 : false;
     },
     async pending(personId) {
-      return { console: !!(await db.newestUnmarked(personId, KINDS_OF.console)), reporter: !!(await db.newestUnmarked(personId, KINDS_OF.reporter)) };
+      const blank = async (use: CredentialUse): Promise<boolean> => (await db.newest(personId, KINDS_OF[use]))?.first_used_at === null;
+      return { console: await blank('console'), reporter: await blank('reporter') };
     },
     async listFor(personId, o) {
       const { page, pageSize } = pageIn(o);

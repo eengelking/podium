@@ -6,7 +6,6 @@ import "./chat.css";
 import "./admin/admin.css";
 import { Panel, Section } from "./admin/Page";
 import { Pager } from "./admin/Pager";
-import { onDay } from "./chatData";
 import { ChKey } from "./components/ChatIcons";
 import { useDismissed } from "./sessionReads";
 import type { CredentialRecord, CredentialsApi, CredentialsRead } from "./respondApi";
@@ -41,8 +40,24 @@ const WHAT: Record<Kind, string> = {
 
 const byLine = (name: string): string => (name.toLowerCase() === "admin" ? "Admin" : `${name}, an Admin`);
 
-/** "Nov 26, 2:02 PM" in local time, as the table shows a day. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Nov 26 at 2:02 PM": local time, 12-hour, no zone, as the mockup draws it. A formatter of this page's own, so no other page's time changes. */
+function onDay(t: number): string {
+  const d = new Date(t);
+  const h = d.getHours();
+  return `${MONTHS[d.getMonth()]} ${d.getDate()} at ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "Nov 26, 2:02 PM", as the table shows a day. */
 const whenOf = (t: number): string => onDay(t).replace(" at ", ", ");
+
+/** "a", "a and b", "a, b and c", "a, b, c and 2 more": the projects a maintainer is told of, at most three named. */
+const projectList = (names: readonly string[]): string => {
+  const shown = names.slice(0, 3);
+  if (names.length > 3) return `${shown.join(", ")} and ${names.length - 3} more`;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : (shown[0] ?? "");
+};
 
 interface Line {
   key: string;
@@ -64,7 +79,7 @@ function linesOf(n: CredentialsRead["notices"][number]): Line[] {
   out.push({
     key: `credential|${n.id}`,
     head: `${adminWho(n.byName)} ${did(n.kind, n.mine ? "you" : n.personName)} and was shown it.`,
-    text: n.mine ? `${onDay(n.at)}. ${REST[n.kind]} If you did not expect this, ask ${n.byName}. This stays in your credential history.` : `${onDay(n.at)}. You are told as a maintainer of a project ${n.personName} is in.`,
+    text: n.mine ? `${onDay(n.at)}. ${REST[n.kind]} If you did not expect this, ask ${n.byName}. This stays in your credential history.` : `${onDay(n.at)}. You are told as a maintainer of ${n.projects.length ? projectList(n.projects) : `a project ${n.personName} is in`}.`,
   });
   return out;
 }

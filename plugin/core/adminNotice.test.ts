@@ -66,3 +66,12 @@ describe('the transport carries the callouts of a reply', () => {
     expect((await reply({ adminNotices: 'x' })).adminNotices).toEqual([]);
   });
 });
+
+describe('a time in a notice is told in the machine\'s own time (#1434)', () => {
+  test('replaces {time} with the notice\'s own time, 12-hour, no zone, and leaves any other text alone', () => {
+    const at = new Date(2026, 10, 26, 14, 2).getTime();
+    expect(adminNoticeLine({ id: 'a', at, text: 'Dana (an Admin) rotated your console token on {time} and was shown it.' })).toBe('Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.');
+    expect(adminNoticeLine({ id: 'b', at, text: 'Dana (an Admin) read your list.' })).toBe('Dana (an Admin) read your list.');
+    expect(adminNoticeToast({ id: 'c', at, text: 'First use {time}.' })).toBe('Podium: First use Nov 26 at 2:02 PM.');
+  });
+});
