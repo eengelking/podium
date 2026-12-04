@@ -10,7 +10,8 @@ import { ago, StateBadge, Version } from "./admin/ReportersTab";
 import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmented, SystemTag, useRightsLayout } from "./components/PeerRights";
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
 import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RefusedRead, type RightsModel } from "./peers";
-import type { BrainApi, BrainSwitchesApi, PeersApi } from "./respondApi";
+import type { BrainApi, BrainSwitchesApi, CredentialsApi, PeersApi } from "./respondApi";
+import { useCredentialsPage } from "./CredentialHistory";
 import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesButton, MemoriesDialog, useBrainAccess, type BrainState, type BrainTab } from "./BrainSwitches";
 import { DirectoryRules } from "./DirectoryRules";
 import { ADMIN } from "./people";
@@ -73,12 +74,14 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 /** `notice` is the console's own message, such as a failed Remove in the rail (#446), shown at the top of the page as on the wall. */
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
 /** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
-export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; brainAccessRev?: number; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
+export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; brainAccessRev?: number; credentials?: CredentialsApi; credentialsRev?: number; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
   // The brain's switches (#1395): read for a signed-in person whether or not messaging is on, since the Brain column and the Memories window are the person's own.
   const brainOn = props.brainOn === true;
   const person0 = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
   const brainState = useBrainAccess(props.switches, person0, brainOn, props.brainAccessRev ?? 0);
+  // The notices of a replaced credential and the person's history of them (#1434): read for a signed-in person whether or not messaging is on.
+  const credentialsPage = useCredentialsPage(props.credentials, person0, props.credentialsRev ?? 0);
   const [memOpen, setMemOpen] = useState<{ key: string; el: HTMLElement | null; tab?: BrainTab } | null>(null);
   // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
   const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
@@ -136,6 +139,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
           )}
           <h1 className="vh">My reporters</h1>
           <RequestReadNotes records={reads} />
+          {credentialsPage.notes}
           {person && props.switches && <BrainAdminOff data={brainState.data} />}
           {person && props.switches && <BrainIntro data={brainState.data} />}
           {person && props.refused?.loadError && (
@@ -144,6 +148,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
             </div>
           )}
           {body}
+          {credentialsPage.history}
           {person && props.switches && memOpen && <MemoriesDialog reporterKey={memOpen.key} state={brainState} adminOn={brainOn} sessions={props.sessions ?? []} opener={memOpen.el} tab={memOpen.tab} onClose={() => setMemOpen(null)} />}
         </div>
       </div>

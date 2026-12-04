@@ -248,3 +248,27 @@ export const brainSwitchesApi = {
 };
 
 export type BrainSwitchesApi = typeof brainSwitchesApi;
+
+/** One replaced credential: what an Admin did, when, and the first use of the new one. Content-free (#1434). */
+export interface CredentialRecord {
+  id: string;
+  kind: "token_rotated" | "token_issued" | "config_reissued";
+  at: number;
+  byName: string;
+  firstUsedAt: number | null;
+  /** Where a first reporter connection came from; null for a console sign-in. */
+  firstUsedDetail: string | null;
+}
+
+/** What My reporters shows of replaced credentials: the notices owed (the person's own and those of people in projects they maintain, 30 days) and the person's own history, a page at a time. */
+export interface CredentialsRead {
+  serverTime: number;
+  notices: (CredentialRecord & { personName: string; mine: boolean })[];
+  history: { total: number; page: number; pageSize: number; rows: CredentialRecord[] };
+}
+
+export const credentialsApi = {
+  read: (page: number, pageSize: number) => callRespond<CredentialsRead>("GET", `/credentials?page=${page}&pageSize=${pageSize}`),
+};
+
+export type CredentialsApi = typeof credentialsApi;
