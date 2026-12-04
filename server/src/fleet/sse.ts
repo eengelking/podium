@@ -16,7 +16,7 @@ export interface SseSink {
  */
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024;
 
-export type SseEventName = 'snapshot' | 'session' | 'activity' | 'removed' | 'tick' | 'wall' | 'chat' | 'reads' | 'replay' | 'brain-access';
+export type SseEventName = 'snapshot' | 'session' | 'activity' | 'removed' | 'tick' | 'wall' | 'chat' | 'reads' | 'replay' | 'brain-access' | 'credentials';
 
 export function formatSse(event: SseEventName, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;

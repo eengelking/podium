@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { jsonBody } from '../jsonBody.js';
 import type { AdminActs } from '../fleet/adminActs.js';
+import type { CredentialReplacements } from '../fleet/credentialReplacements.js';
 import { PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
@@ -87,6 +88,8 @@ export interface AdminRouterOptions {
   recordings?: { service: SessionRecordingsApi; settings: LiveRecordingSettings; changed: (sessionId: string) => void };
   /** Tells a person when an Admin stops or deletes their things (#1078). Without it the acts are only in the Admin log. */
   adminActs?: AdminActs;
+  /** Records a replaced credential and tells the person and the maintainers of their projects (#1434). Rotate token, Issue new token and Reissue config show the new credential to the Admin, so each is recorded in the same step as the change. */
+  credentials?: CredentialReplacements;
   /** What the Reporting pages read (#484). Without it the report routes are not mounted. */
   reports?: ReportDeps;
   now?: () => number;
@@ -408,7 +411,14 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     const id = idParam(req.params.id);
     if (id === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     try {
-      const out = await people.rotate(id, now());
+      // One step with the record (#1434): the new token is shown only once the person and the maintainers of their projects are on record as told, and a record that cannot be written leaves the old token as it was.
+      const by = await adminRef(req);
+      const out = await storage.tx(async () => {
+        const before = await people.getPerson(id);
+        const rotated = await people.rotate(id, now());
+        if (rotated) await opts.credentials?.replaced(by, { id, name: rotated.person.name }, before?.revokedAt != null ? 'token_issued' : 'token_rotated');
+        return rotated;
+      });
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person' });
       await audit(req, 'token_rotated', `Rotated the token of ${out.person.name}`, { person_id: id });
       res.json({ ok: true, person: publicPerson(out.person), token: out.token });
@@ -479,7 +489,14 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     const t = await certTarget(req, res);
     if (!t) return;
     try {
-      const config = await issueAndLog(req, t.person, t.store, t.issuer);
+      // One step with the record (#1434): the new config is shown only once the person and the maintainers of their projects are on record as told, and a record that cannot be written leaves the earlier certificate live.
+      const by = await adminRef(req);
+      const config = await storage.tx(async () => {
+        const ended = (await t.store.listFor(t.person.id)).find((c) => c.revokedAt === null);
+        const issued = await issueAndLog(req, t.person, t.store, t.issuer);
+        await opts.credentials?.replaced(by, t.person, 'config_reissued', ended?.fingerprint);
+        return issued;
+      });
       // A reissue brings a revoked person back; without it certAuth would refuse the new certificate.
       if (await people.restore(t.person.id)) await audit(req, 'person_restored', `Restored ${t.person.name} by reissuing their certificate`, { person_id: t.person.id });
       res.json({ ok: true, config });
