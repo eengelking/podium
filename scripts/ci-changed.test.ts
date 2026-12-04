@@ -9,19 +9,24 @@ const PR = ["pull_request", "development"] as const;
 
 describe("isDoc", () => {
   it("accepts Markdown in docs/ and at the root", () => {
-    for (const f of ["docs/SERVER.md", "docs/decisions/12-x.md", "docs/templates/page.md", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "./README.md", "docs\\REPORTER.md"]) expect(isDoc(f), f).toBe(true);
+    for (const f of ["changelog.d/1484-x.added.md", "changelog.d/README.md", "docs/SERVER.md", "docs/decisions/12-x.md","docs/templates/page.md", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "./README.md", "docs\\REPORTER.md"]) expect(isDoc(f), f).toBe(true);
   });
   it("rejects what tests outside the docs checks read", () => {
     for (const f of ["docs/standards/index.html", "docs/standards/README.md", "docs/atlas/ATLAS.md", "docs/atlas/podium-atlas.html", "docs/e2e/COVERAGE.md", "docs/fixtures/report.sample.json", "docs/images/a.png", "docs/downloads/podium-hook.mjs"]) expect(isDoc(f), f).toBe(false);
   });
   it("rejects code and Markdown that is not documentation", () => {
-    for (const f of ["server/src/a.ts", "package.json", "docs/data.json", "docs/diagram.png", "changelog.d/1.added.md", ".claude/skills/x/SKILL.md", ".github/pull_request_template.md", "plugin/opencode/README.md", "scripts/x.md", "site/x.md", "demo/x.md", "mockup/x.md", "dist/opencode/README.md", "server/README.md"]) expect(isDoc(f), f).toBe(false);
+    for (const f of ["server/src/a.ts", "package.json", "docs/data.json", "docs/diagram.png", "changelog.d/sub/1.added.md", "changelog.d/x.txt",".claude/skills/x/SKILL.md", ".github/pull_request_template.md", "plugin/opencode/README.md", "scripts/x.md", "site/x.md", "demo/x.md", "mockup/x.md", "dist/opencode/README.md", "server/README.md"]) expect(isDoc(f), f).toBe(false);
   });
 });
 
 describe("docsOnly", () => {
   it("is true when every file of a PR into development is documentation", () => {
     expect(docsOnly(...PR, ["docs/SERVER.md", "README.md", "docs/decisions/1-a.md"])).toBe(true);
+  });
+  it("counts a changelog fragment as documentation", () => {
+    expect(docsOnly(...PR, ["changelog.d/1.added.md"])).toBe(true);
+    expect(docsOnly(...PR, ["changelog.d/1.added.md", "docs/SERVER.md"])).toBe(true);
+    expect(docsOnly(...PR, ["changelog.d/1.added.md", "scripts/a.mjs"])).toBe(false);
   });
   it("is false when one file is code", () => {
     expect(docsOnly(...PR, ["docs/SERVER.md", "scripts/a.mjs"])).toBe(false);

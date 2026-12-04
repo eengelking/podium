@@ -12,13 +12,13 @@ Reads the changed file paths (one per line on stdin, or as arguments) and prints
 $GITHUB_OUTPUT. Exits 0 either way, and 2 for a bad argument.
 
 docs_only is true only for a pull request into development (--event pull_request --base development) whose every changed file is
-documentation: a Markdown file in docs/ or at the repository root. Anything else is false, and everything runs:
+documentation: a Markdown file in docs/, in changelog.d/ (a changelog fragment, or its README) or at the repository root. Anything else is
+false, and everything runs:
   - a push, a schedule, a manual run, and a pull request into main (a release or a hotfix) are never docs only
   - an empty list is never docs only
   - a file that is not Markdown is code, even in docs/ (docs/downloads/, docs/fixtures/)
   - a Markdown file under docs/standards/ (a test compares it to the app), docs/atlas/ (a test checks it against the code), docs/e2e/ and
-    docs/images/ is code; so is one outside docs/ and the root: changelog.d/ (npm test validates the fragments), .claude/, .github/,
-    plugin/, scripts/, site/, demo/ and mockup/
+    docs/images/ is code; so is one outside docs/, changelog.d/ and the root: .claude/, .github/, plugin/, scripts/, site/, demo/ and mockup/
 When --event or --base is left out, the answer is false.`;
 
 /** Folders of docs/ that tests outside the docs checks read, or that are not prose. A file in one of them is code. */
@@ -32,7 +32,8 @@ export function isDoc(file) {
   const f = clean(file);
   if (!f.endsWith(".md")) return false;
   if (CODE_UNDER_DOCS.some((d) => f.startsWith(d))) return false;
-  return f.startsWith("docs/") || !f.includes("/");
+  // A changelog fragment is prose: nearly every PR adds one, and only the changelog check in `npm test` (test-and-build) reads it.
+  return f.startsWith("docs/") || !f.includes("/") || /^changelog\.d\/[^/]+$/.test(f);
 }
 
 /** The answer for an event, a base branch and the changed files. Fails safe: anything in doubt is false. */
