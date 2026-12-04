@@ -65,5 +65,5 @@ produced the same state without anyone choosing it.
 <!-- nav:start -->
 ---
 
-Previous: [86. TLS is on by default, and the Admin makes each person a certificate (#684)](86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md) · Up: [Decisions](README.md)
+Previous: [86. TLS is on by default, and the Admin makes each person a certificate (#684)](86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md) · Up: [Decisions](README.md) · Next: [88. An Admin group has a private channel, and an Admin reads it only by name and with every member told (#1391)](88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)
 <!-- nav:end -->

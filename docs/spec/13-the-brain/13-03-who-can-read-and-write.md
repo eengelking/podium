@@ -35,7 +35,7 @@ reporter sends the repository name from the `origin` remote as its own field (`o
 ## 13.3 Members, groups and maintainers
 
 **An Admin decides who is a member of a project, by assigning the project to groups.** A person's projects are everything their
-groups are assigned. A person can be in as many groups as needed.
+groups are assigned. A person can be in as many groups as needed. A group also has a private chat channel for its members ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md), [7.7](../07-server/07-07-hardening.md#chat-1034)); that channel is not the brain, is not read by a project's maintainers as such, and gives or takes nothing in the brain.
 
 A **maintainer** manages a project's memories: adds, updates, removes, links, pins, marks checked, clears flags and decides requests.
 A maintainer is a member an Admin appoints, or an Admin who is a member. Leaving the project ends the role and any agent permission. A project can have none, and then says so to its members and to Admins; its requests wait.
