@@ -41,6 +41,11 @@ function timed(before: string, at: number, after: string): { text: string; span:
 
 const cut = (name: string): string => (name.length > NAME_CUT ? `${name.slice(0, NAME_CUT - 1)}…` : name);
 
+/** Who did it: the admin secret is "Admin" alone, as the console words it, and a person who is an Admin is "Dana (an Admin)". The console (`CredentialHistory.tsx`) and the reporter's refusal (`plugin/core/tls/problems.ts`) keep the same rule. */
+const isSecret = (name: string): boolean => name.trim().toLowerCase() === 'admin';
+const adminWho = (name: string): string => (isSecret(name) ? 'Admin' : `${cut(name)} (an Admin)`);
+const adminCalled = (name: string): string => (isSecret(name) ? 'Admin' : cut(name));
+
 /** What the Admin did, after "Dana (an Admin) ", for the person ("you") or for another's name. */
 const did = (kind: CredentialKind, whose: string): string =>
   kind === 'token_rotated' ? `rotated ${whose === 'you' ? 'your' : `${cut(whose)}’s`} console token` : kind === 'token_issued' ? `issued ${whose} a new console token` : `reissued ${whose === 'you' ? 'your' : `${cut(whose)}’s`} reporter config`;
@@ -55,10 +60,10 @@ export function projectList(names: readonly string[]): string {
 /** The sentences the person and a maintainer are told, each with where its time is. The console words them the same way, with its own time. */
 const credentialWords = {
   /** To the person: who, what, when, and what to do. */
-  own: (n: Pick<CredentialNotice, 'byName' | 'kind' | 'at'>) => timed(`${cut(n.byName)} (an Admin) ${did(n.kind, 'you')} on `, n.at, ` and was shown it. If you did not expect this, ask ${cut(n.byName)}. It stays in your credential history.`),
+  own: (n: Pick<CredentialNotice, 'byName' | 'kind' | 'at'>) => timed(`${adminWho(n.byName)} ${did(n.kind, 'you')} on `, n.at, ` and was shown it. If you did not expect this, ask ${adminCalled(n.byName)}. It stays in your credential history.`),
   /** To a maintainer of the projects the person is in. */
   maintainer: (n: Pick<CredentialNotice, 'byName' | 'kind' | 'personName' | 'at'>, projects: readonly string[]) =>
-    timed(`${cut(n.byName)} (an Admin) ${did(n.kind, n.personName)} on `, n.at, ` and was shown it. ${projects.length ? `You maintain ${projectList(projects)}.` : `You maintain a project ${cut(n.personName)} is in.`}`),
+    timed(`${adminWho(n.byName)} ${did(n.kind, n.personName)} on `, n.at, ` and was shown it. ${projects.length ? `You maintain ${projectList(projects)}.` : `You maintain a project ${cut(n.personName)} is in.`}`),
   /** The first use of the new credential. */
   first: (n: Pick<CredentialNotice, 'kind' | 'firstUsedDetail' | 'firstUsedAt'>, whose: string) => {
     const prefix = whose === 'you' ? '' : `${cut(whose)}: `;

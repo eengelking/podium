@@ -132,5 +132,5 @@ export function refusedProblem(host: string, body: string): Problem | null {
   const d = new Date(at)
   if (!name || Number.isNaN(d.getTime())) return problemFor('CLIENT_CERT_REJECTED', host)
   const when = localStamp(at)
-  return { code: 'CERT_REPLACED', status: 'certificate replaced', text: `This certificate was replaced by ${name} (an Admin) on ${when}. Save the new reporter config in ~/.podium/ and start a new session.` }
+  return { code: 'CERT_REPLACED', status: 'certificate replaced', text: `This certificate was replaced by ${name.toLowerCase() === 'admin' ? 'Admin' : `${name} (an Admin)`} on ${when}. Save the new reporter config in ~/.podium/ and start a new session.` }
 }

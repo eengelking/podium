@@ -121,6 +121,24 @@ describe('a replaced credential is told to the person and to the maintainers of 
     for (const n of await w.cr.noticesFor(w.sam.id)) expect(n.text.slice(n.span![0], n.span![1])).toBe('Jan 15 at 8:00 AM UTC');
   });
 
+  it('says "Admin" alone when the admin secret did it, and "Dana (an Admin)" for a person who is an Admin, with the span still on the time', async () => {
+    const w = await setup();
+    // Whatever the case the admin secret's name is kept in.
+    await w.cr.replaced({ name: 'ADMIN', id: null }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
+    await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'config_reissued');
+    const notices = (await w.cr.noticesFor(w.sam.id)).filter((n) => n.span);
+    const texts = notices.map((n) => n.text);
+    expect(texts.filter((t) => t.startsWith('Admin rotated your console token on Jan 15 at 8:00 AM UTC and was shown it. If you did not expect this, ask Admin.'))).toHaveLength(1);
+    expect(texts.some((t) => t.includes('(an Admin) rotated'))).toBe(false);
+    expect(texts.some((t) => t.startsWith('Dana (an Admin) reissued your reporter config on Jan 15 at 8:00 AM UTC'))).toBe(true);
+    for (const n of notices) expect(n.text.slice(n.span![0], n.span![1])).toBe('Jan 15 at 8:00 AM UTC');
+    // A maintainer is told the same way.
+    await w.storage.people.addToGroup(w.ed.id, w.crew.id);
+    await w.storage.projects.appoint(w.shop.id, w.ed.id, NOW);
+    (await w.cr.replaced({ name: 'Admin', id: null }, { id: w.sam.id, name: 'Sam' }, 'token_issued'))();
+    expect((await w.cr.noticesFor(w.ed.id)).map((n) => n.text)).toEqual([expect.stringMatching(/^Admin issued Sam a new console token on Jan 15 at 8:00 AM UTC and was shown it\. You maintain shop\./)]);
+  });
+
   it('marks the time by where it is, so a name that looks like a placeholder or like a time cannot move it', async () => {
     const w = await setup();
     const odd = (await w.storage.people.createPerson('x {time} y', [], NOW)).person;

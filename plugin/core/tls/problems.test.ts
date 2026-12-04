@@ -104,6 +104,13 @@ describe('a refused certificate that an Admin replaced says so (#1434)', () => {
     expect(p).toEqual({ code: 'CERT_REPLACED', status: 'certificate replaced', text: 'This certificate was replaced by Dana (an Admin) on Nov 26 at 2:02 PM. Save the new reporter config in ~/.podium/ and start a new session.' })
   })
 
+  test('the admin secret is "Admin" alone, and a person who is an Admin is "Dana (an Admin)"', () => {
+    for (const by of ['Admin', 'admin', 'ADMIN']) {
+      expect(refusedProblem('h', JSON.stringify({ replaced: { by, at: AT } }))?.text).toBe('This certificate was replaced by Admin on Nov 26 at 2:02 PM. Save the new reporter config in ~/.podium/ and start a new session.')
+    }
+    expect(refusedProblem('h', JSON.stringify({ replaced: { by: 'Dana', at: AT } }))?.text).toContain('replaced by Dana (an Admin) on')
+  })
+
   test('a time is told in the machine\'s own time, 12-hour, with no zone: midnight is 12:05 AM and noon 12:30 PM', () => {
     expect(localStamp(new Date(2026, 10, 26, 0, 5).getTime())).toBe('Nov 26 at 12:05 AM')
     expect(localStamp(new Date(2026, 10, 26, 12, 30).getTime())).toBe('Nov 26 at 12:30 PM')
