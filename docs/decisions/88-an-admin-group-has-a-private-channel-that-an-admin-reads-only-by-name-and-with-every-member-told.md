@@ -10,7 +10,7 @@ order: 88
 
 # 88. An Admin group has a private channel, and an Admin reads it only by name and with every member told (#1391)
 
-*Decided with the maintainer on 2026-12-03 and checked by two second-opinion agents, and written down in #1484 before any code. Amends 61 (what an Admin may do to a group, and the audiences), 74 (an Admin may read a conversation of people alone in one case) and 7.7 of the spec (a membership change no longer tells nobody). Builds on 69 (the call-in and one-hour rule), 77 (binding by id) and 82 (a read is told and logged). Relies on #1434, which closes "an Admin rotates a person's token and reads as them". Two points are open, below.*
+*Decided with the maintainer on 2026-12-03 and checked by two second-opinion agents, and written down in #1484 before any code. Amends 61 (what an Admin may do to a group, and the audiences), 74 (an Admin may read a conversation of people alone in one case) and 7.7 of the spec (a membership change no longer tells nobody). Builds on 69 (the call-in and one-hour rule), 77 (binding by id) and 82 (a read is told and logged). Relies on #1434, which closes "an Admin rotates a person's token and reads as them". Two points that were open are settled below, and the two departures from PROJECT.md are approved for now.*
 
 ## Context
 
@@ -31,8 +31,8 @@ The fourteen rules, as decided.
 7. **Deleting a group archives its channel,** renaming it `<name>-<archiveEpoch>` (milliseconds), which frees the name, with no way to restore it. A new group of the same name gets a new, empty channel. A permanent delete that every Admin approves is #1496, in v1.10.
 8. **An Admin may read a group channel only as a named Admin,** and only after a warning that offers a way to cancel. The admin secret may not, for any group channel. Every current member is told in the console and in `podium-reporter` (never the model), and the read is logged with who, whose and when, never the text. If the channel has no members, the other Admins are told too. If there are no other Admins, the log records it and the reading Admin sees a banner saying so.
 9. **Every membership change is a permanent line in the channel,** shown from `group_changes` (written in the same transaction, never swept). Members are told by a lower-right notice that stays until dismissed, and by a callout in `podium-reporter` when an Admin made the change. Acknowledgements are stored. The change is also logged outside the chat.
-10. **Agents.** A member may `@` their own agents. To `@` another member's agent, its owner must have allowed it; otherwise the message is held and the owner told. An agent joins only when its own person adds it, reads only under the call-in and one-hour rule of 69, and loses access at once when its owner leaves. Access is checked again at delivery.
-11. **What an Admin does to a channel with agents in it, and the Administrators channel.** Admins may pause or disconnect a channel that has agents in it, and never clear it. The Administrators group has a channel that always exists and cannot be archived or renamed; its members are the Admins and they read it without a warning.
+10. **Agents.** A member may `@` their own agents. To `@` another member's agent, its owner must have allowed it; otherwise the message is held and the owner told. An agent joins only when its own person adds it, reads only under the call-in and one-hour rule of 69, and loses access at once when its owner leaves. It regains access automatically when its owner is added back, unless the owner had removed it on purpose while still a member. Access is checked again at delivery.
+11. **What an Admin does to a channel with agents in it, and the Administrators channel.** Admins may pause or disconnect a channel that has agents in it, and never clear it. The Administrators group has a channel that always exists and cannot be archived or renamed; its members are the people in the Administrators group (named persons), and they read it without a warning. The admin secret, and any setup Admin with no person, has no read of it: it is for initial setup only, which is rule 8 for this channel too.
 12. **Chat retention defaults to 90 days on every server,** including upgraded ones that never set it (a changelog fragment says so), and Chat shows what it is set to.
 13. **Data binds to ids, never names** (77). Spend reports gain a group id, so a rename or a reused name never moves history.
 14. **One notice in the lower-right corner, with severity colors,** replaces the other notice places. It is its own issue and a standards change that needs the maintainer's approval.
@@ -61,33 +61,24 @@ A read of a person's content must trace to a person. The admin secret is a crede
 
 ### The Administrators channel
 
-A group of fewer than two members has no channel (rule 3). The exception is Administrators: its channel always exists, even when the group holds one person, and cannot be archived or renamed (rule 11). The admin secret opens Admin without being a member, so the group may hold no people (7.7) and the channel may have none. Its members are the Admins, who are told of their own membership and read it as members, with no warning, because there is no one else to tell. An Admin there may read and post, pause and disconnect agents in it, and may not clear it, as in every group channel. The other Admins are told when an Admin is added or removed, as for any group (rule 9).
+A group of fewer than two members has no channel (rule 3). The exception is Administrators: its channel always exists, even when the group holds one person, and cannot be archived or renamed (rule 11). The admin secret opens Admin without being a member, so the group may hold no people (7.7) and the channel may have none. Its members are the people in the Administrators group, who are told of their own membership and read it as members, with no warning, because there is no one else to tell. The admin secret and a setup Admin with no person are not members and have no read right on it. A member there may read and post, pause and disconnect agents in it, and may not clear it, as in every group channel. The other Admins are told when an Admin is added or removed, as for any group (rule 9).
 
-## Departures from PROJECT.md, for the maintainer to approve
+## Departures from PROJECT.md, approved by the maintainer for now
 
 PROJECT.md says "Whenever an Admin sees a person's non-public content, that person is told." Two readings of it are narrowed here, and the maintainer decided on both on 2026-12-03. A review read PROJECT.md the other way on the first; the maintainer decided against that review.
 
-1. **Only current members are told of an Admin's read.** A person who has left the group is not told, although their messages are in the channel and shown. The reason: they have no access, no console place to show a notice and no reporter session to call out in, and telling them would give them a standing view of what the group does. This stays the maintainer's to confirm, because PROJECT.md reads as "that person", and a person who left wrote some of that content.
+1. **Only current members are told of an Admin's read.** A person who has left the group is not told, although their messages are in the channel and shown. The reason: they have no access, no console place to show a notice and no reporter session to call out in, and telling them would give them a standing view of what the group does. PROJECT.md reads as "that person", and a person who left wrote some of that content, so the maintainer approved this for now and may revisit it.
 2. **A member's own add is the notice for an Admin who adds themselves.** An Admin who joins a group, reads and leaves is told to the members by the membership lines and notices of rule 9, which name the Admin. There is no second, separate alert, as there is in 82 for a project's memories, because a membership line in a channel the members read is already the notice and no read of anything goes unannounced.
 
 The rest of the rule is kept: a console notice and a reporter callout, never sent to the model, a log line with who, whose and when and never the text, and no setting that turns it off.
 
-## Open points, awaiting the maintainer
+## The two points settled with the maintainer
 
-The maintainer was asked to settle two points while #1484 was worked. They are not decided here, and no code or spec states an answer until they are.
+Both were left open while #1484 was worked, and the maintainer has since decided them.
 
-**1. Does an agent regain access when its owner is added back?** Rule 10 says an agent loses access at once when its owner leaves, and joins only when its own person adds it. What happens when the owner comes back is open.
+**1. An agent returns with its owner.** An agent that lost access because its owner left regains it automatically when the owner is added back. Its access was removed only because its owner was removed, so the owner regaining access restores it. It still reads only under the call-in and one-hour rule of 69, and an agent its owner removed on purpose while still a member does not come back. The alternative, that the owner joins the agent again, was rejected: it would make a restored membership need a second step for something the owner had already chosen.
 
-- *A: it does not.* The owner adds the agent again. Consent is ended by leaving, a session that joined earlier may be gone or be a different one, and a person coming back may not want an agent reading the history again.
-- *B: it does.* A member added back sees everything (rule 4), and the agent was joined by the owner before.
-- **Recommendation: A.** It follows rule 10's "only when its own person adds it", and the call-in and one-hour rule of 69 means an agent has no standing read anyway. B would turn a restored membership into an agent's read nobody asked for.
-
-**2. What does an Admin read of a group channel do while orchestrator messaging is off (#1458)?** Every Chat route answers `403` while the Admin's flag is off (7.1), and 74 lists that tie as a cost to remove.
-
-- *A: the read is refused with the rest of Chat,* and its warning, notices and log line never happen.
-- *B: the read is allowed,* with every notice and the log, because a channel of people needs no orchestrator to work and the Admin's reason to read may be an agent that already runs.
-- *C: the read is allowed only when an agent is in the channel.*
-- **Recommendation: A for now,** so the one switch means what it says today, and the answer follows #1458 when people's chat stops depending on the switch. At that point the read has the same rule as the rest of the channel, with every notice sent. B would make the first Admin read of a person's content that does not go through the switch that guards Chat.
+**2. An Admin read is refused while orchestrator messaging is off (#1458).** Every Chat route answers `403` while the Admin's flag is off (7.1), and a group channel read follows it. The refusal is written to the Admin log with who, whose and when, and never the text, so an attempt is on record, and no member is told because nothing was read. The answer follows #1458: when people's chat stops depending on the switch, the read has the same rule as the rest of the channel. Allowing the read with the notices, or only when an agent is in the channel, was rejected for now, so that the one switch means what it says.
 
 ## Why
 
@@ -113,7 +104,7 @@ The maintainer was asked to settle two points while #1484 was worked. They are n
 - A person who leaves a group still has messages in a channel they can no longer read, and cannot take them back.
 - An Admin who adds themselves is seen by the members, and that is the point, but it is also the one way an Admin reads a group channel with no warning: as a member. The membership line and notice are what the members get.
 - A channel with no member is kept and read by no one, until an Admin reads it or retention removes its messages.
-- Reading a group channel depends on orchestrator messaging being on, until #1458 and open point 2 are settled.
+- Reading a group channel depends on orchestrator messaging being on, until #1458 changes that.
 
 <!-- nav:start -->
 ---
