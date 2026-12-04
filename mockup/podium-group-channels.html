@@ -301,9 +301,15 @@ const NOTES = {
   restored: { sev: "info", at: "09:02", text: `<b>Boris Nilsen</b> was restored by Dana Whitlock (an Admin), so Boris is a member of <b>data-ml</b> again and can read everything in it.` },
   upgrade: { sev: "info", at: "07:00", text: `Podium renamed <b>3 groups</b> to follow the channel name format when it was updated. The built-in group is now <b>administrators</b>.`, link: ["Show which groups", "upgrade-list"] },
 };
+/** The text of a snippet of the mockup's own markup, read by the browser rather than stripped with a pattern. */
+function plainText(html) {
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  return t.content.textContent;
+}
 function note(k, i) {
   const n = NOTES[k], [word, icon] = SEV[n.sev];
-  return `<section class="gc-note ${n.sev}" role="group" aria-label="${word}: ${esc(n.text.replace(/<[^>]+>/g, ""))}" data-note="${k}">${icon}<div class="gc-sev"><span>${word}</span><time>${NOW} at ${n.at}</time></div><p>${n.text}</p><div class="gc-acts">${n.link ? `<button type="button" class="btn sm" data-open="${n.link[1]}">${n.link[0]}</button>` : ""}<button type="button" class="btn sm" data-ack="${k}" title="Podium records that you acknowledged it">Acknowledge</button></div></section>`;
+  return `<section class="gc-note ${n.sev}" role="group" aria-label="${word}: ${esc(plainText(n.text))}" data-note="${k}">${icon}<div class="gc-sev"><span>${word}</span><time>${NOW} at ${n.at}</time></div><p>${n.text}</p><div class="gc-acts">${n.link ? `<button type="button" class="btn sm" data-open="${n.link[1]}">${n.link[0]}</button>` : ""}<button type="button" class="btn sm" data-ack="${k}" title="Podium records that you acknowledged it">Acknowledge</button></div></section>`;
 }
 function stack(keys, max = 3) {
   if (!keys.length) return "";
@@ -728,7 +734,7 @@ document.addEventListener("click", (e) => {
     else if (/^Unarchive channel/.test(b.textContent.trim()) && b.getAttribute("aria-disabled") !== "true") { AR.dlg = null; announce("This is a mockup. Nothing was unarchived."); }
     draw();
   }
-  else if (b.closest(".scrim") && (b.classList.contains("x") || /^Cancel|Done$/.test(b.textContent.trim()))) { if (S.screen === "groups") { S.state = "list"; draw(); } }
+  else if (b.closest(".scrim") && (b.classList.contains("x") || /^(Cancel|Done)$/.test(b.textContent.trim()))) { if (S.screen === "groups") { S.state = "list"; draw(); } }
 });
 document.addEventListener("input", (e) => {
   if (S.screen === "archived" && e.target.id === "ar-q") { AR.q = e.target.value; AR.page = 1; const p = $("#ar-panel"); if (p) p.innerHTML = archivedPanel(); }
