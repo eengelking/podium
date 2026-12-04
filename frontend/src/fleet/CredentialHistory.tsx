@@ -51,7 +51,7 @@ interface Line {
 }
 
 /** The lines of one notice: the first use of the new credential, if it has been used, and then what was done. */
-export function linesOf(n: CredentialsRead["notices"][number]): Line[] {
+function linesOf(n: CredentialsRead["notices"][number]): Line[] {
   const signIn = n.kind !== "config_reissued";
   const out: Line[] = [];
   if (n.firstUsedAt !== null) {
@@ -100,7 +100,7 @@ export function useCredentials(api: CredentialsApi | undefined, on: boolean, rev
 }
 
 /** The notices: the quiet lines, newest first, three before "Show N more notices". A line's X hides it in this browser only; the record and the history stay. */
-export function CredentialNotes({ notices }: { notices: CredentialsRead["notices"] }) {
+function CredentialNotes({ notices }: { notices: CredentialsRead["notices"] }) {
   const dismissed = useDismissed();
   const [all, setAll] = useState(false);
   const lines = notices.flatMap(linesOf).filter((l) => !dismissed.has(l.key));
@@ -138,7 +138,7 @@ function firstUse(r: CredentialRecord): string {
 }
 
 /** The person's own history, a page at a time. Nothing here can remove a line. */
-export function CredentialHistory({ read, loadErr, page, pageSize, onPage, onSize }: { read: CredentialsRead | null; loadErr: string; page: number; pageSize: number; onPage: (p: number) => void; onSize: (s: number) => void }) {
+function CredentialHistory({ read, loadErr, page, pageSize, onPage, onSize }: { read: CredentialsRead | null; loadErr: string; page: number; pageSize: number; onPage: (p: number) => void; onSize: (s: number) => void }) {
   const h = read?.history;
   return (
     <Section id="credential-history" title="Credential history">

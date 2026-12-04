@@ -6,7 +6,7 @@ import { codeOf } from './requestReads.js';
 import type { CredentialKind, CredentialNotice, CredentialUse, Storage } from '../storage/types.js';
 
 /** A notice is owed this long, and the history keeps the record after it. */
-export const OWED_MS = 30 * 86_400_000;
+const OWED_MS = 30 * 86_400_000;
 /** The lines a session is shown at most; the rest is counted. */
 const LINES = 3;
 /** How much of the person's notices one look at the store reads. */
@@ -23,7 +23,7 @@ const PAGE = 100;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const two = (n: number): string => String(n).padStart(2, '0');
 /** `Nov 30 at 14:02 UTC`: the server does not know the person's time zone, so it says which one it used. */
-export function utcStamp(at: number): string {
+function utcStamp(at: number): string {
   const d = new Date(at);
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} at ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
 }
