@@ -28,10 +28,12 @@ export interface ProjectRoutesDeps {
   listQuery: <S extends string>(req: Request, res: Response, sorts: readonly S[]) => (ListIn<S> & { page: number; pageSize: number }) | null;
   idParam: (v: string) => number | null;
   fail: (res: Response, err: unknown) => void;
+  /** Tells open consoles that who is a member or a maintainer of a project changed, so My reporters reads its switches again (#1395). Carries nothing. */
+  onBrainAccessChanged?: () => void;
 }
 
 export function mountProjectRoutes(d: ProjectRoutesDeps): void {
-  const { router, projects, people, now, audit, adminRef, listQuery, idParam } = d;
+  const { router, projects, people, now, audit, adminRef, listQuery, idParam, onBrainAccessChanged } = d;
   /** The projects the signed-in Admin is a member of: none when the Admin session is not a person's. */
   const memberIds = async (req: Request): Promise<Set<number>> => {
     const me = (await adminRef(req)).id;
@@ -106,6 +108,7 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     if (id === null) return;
     try {
       const p = await projects.delete(id, now(), await adminRef(req));
+      onBrainAccessChanged?.();
       await audit(req, 'project_deleted', `Deleted the project ${p.name}`, { project_id: id });
       res.json({ ok: true });
     } catch (err) {
@@ -176,6 +179,7 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     try {
       const by = await adminRef(req);
       const r = assign ? await projects.assignGroup(id, groupId, now(), by) : await projects.unassignGroup(id, groupId, now(), by);
+      if (r.changed) onBrainAccessChanged?.();
       if (r.changed) await audit(req, assign ? 'project_group_assigned' : 'project_group_removed', assign ? `Assigned the project ${r.projectName} to the group ${r.groupName}` : `Took the project ${r.projectName} off the group ${r.groupName}`, { project_id: id, group_id: groupId });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {
@@ -211,6 +215,7 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     try {
       const by = await adminRef(req);
       const r = appoint ? await projects.appoint(id, personId, now(), by) : await projects.unappoint(id, personId, now(), by);
+      if (r.changed) onBrainAccessChanged?.();
       if (r.changed) await audit(req, appoint ? 'project_maintainer_appointed' : 'project_maintainer_removed', appoint ? `Appointed ${r.personName} a maintainer of the project ${r.projectName}` : `Ended ${r.personName}'s appointment as a maintainer of the project ${r.projectName}`, { project_id: id, person_id: personId });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {

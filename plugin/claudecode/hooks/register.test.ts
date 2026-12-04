@@ -1,7 +1,7 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, CommandRunInput, On, TurnStepChunk } from 'claude-code'
 import { MAIN_LOOP, type Report } from '../../core/protocol.ts'
-import { VERSION } from './register.ts'
+import { VERSION, readOptions } from './register.ts'
 import { TLS_HOME, TLS_NODE, tlsConfigPath, tlsConfigText } from './tlsWorld.ts'
 
 // The test runner has a console; the hooks sandbox's declarations do not.
@@ -2098,5 +2098,14 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     await w.clock.advance(1000)
     expect(spawned.length).toBe(1)
     expect(w.fetched.at(-1)?.socketPath).toBe(spawned[0]?.argv[3])
+  })
+})
+
+describe('the brain option (#1395)', () => {
+  test('is what the machine allows, off unless it is exactly sync or memory', () => {
+    expect(readOptions({}).brain).toBe('off')
+    expect(readOptions({ brain: 'sync' }).brain).toBe('sync')
+    expect(readOptions({ brain: 'memory' }).brain).toBe('memory')
+    for (const v of [true, 'true', 'on', 'SYNC', 'readwrite', 1, null]) expect(readOptions({ brain: v }).brain).toBe('off')
   })
 })

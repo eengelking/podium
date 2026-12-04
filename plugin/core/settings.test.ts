@@ -21,6 +21,15 @@ describe('trusted settings (#856)', () => {
     const on = trustedSettings({ PODIUM_RESPOND: 'true', PODIUM_SESSION_RECORDING: 'yes', PODIUM_PEERS: '1' }, 'PODIUM_FILE_DIFF=true\nPODIUM_ACTIVITY_FEED=TRUE')
     expect(on.consent).toMatchObject({ respond: true, sessionRecording: false, peers: false, fileDiff: true, activityFeed: false })
   })
+  test('PODIUM_BRAIN is what the machine allows the brain to do, and only sync or memory turn it on (#1395)', () => {
+    const mode = (v: string | undefined, file: string | null = null) => trustedSettings(v === undefined ? {} : { PODIUM_BRAIN: v }, file).brain
+    expect(mode(undefined)).toBe('off')
+    expect(mode('sync')).toBe('sync')
+    expect(mode('memory')).toBe('memory')
+    expect(mode(undefined, 'PODIUM_BRAIN=memory')).toBe('memory')
+    expect(mode('', 'PODIUM_BRAIN=memory')).toBe('off')
+    for (const v of ['off', 'true', 'on', 'SYNC', 'readwrite', 'all']) expect(mode(v)).toBe('off')
+  })
   test('PODIUM_RESPOND names how far answering goes, and a plain true is the lowest level', () => {
     const level = (v: string | undefined, file: string | null = null) => trustedSettings(v === undefined ? {} : { PODIUM_RESPOND: v }, file)
     expect(level(undefined).respondLevel).toBe('off')

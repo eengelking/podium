@@ -1,0 +1,653 @@
+// The brain's switches on My reporters (#1395, SPEC 13.1 and 13.8, mockup/podium-my-reporters-brain.html): a Brain column in the table of the person's reporters, a Memories button on each row, and the window it opens.
+// The mockup is the specification and its words are used as they are wherever they are true today. A tab or a row with nothing behind it says why in one sentence and draws no rows of its own (the window's Status, Folders
+// and Harness memory tabs, and the choice between read and read and write and the sync of memory folders, wait for the issues that build them). The mode is `off` until the person turns it on, the choice is kept while it is off,
+// and the machine has the last word: a session does the lowest of the Admin's switch, the machine's own `brain` option and this mode. It is the person's own data; the Admin sees none of it.
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lowerBrainMode, type BrainMode } from "../../../plugin/core/protocol";
+import { Panel, Section } from "./admin/Page";
+import { IconCheck, IconOff, IconWarn } from "./components/Icons";
+import { Modal } from "./components/Modal";
+import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
+import type { BrainAccess, BrainReporter, BrainSwitchesApi } from "./respondApi";
+
+const WORD: Record<BrainMode, string> = { off: "Off", sync: "Sync", memory: "Memory" };
+type Chosen = Exclude<BrainMode, "off">;
+
+/** The part of a session this window reads: its harness and the machine it runs on, to say how a machine's option is set. */
+export type SessionHarness = { harness?: string | null; machine?: { id: string } | null };
+
+/** The window's tabs, in the mockup's order. */
+export type BrainTab = "set" | "status" | "fold" | "dirs" | "own" | "maint";
+const TABS: readonly (readonly [BrainTab, string])[] = [
+  ["set", "Settings"],
+  ["status", "Status"],
+  ["fold", "Folders"],
+  ["dirs", "No git remote"],
+  ["own", "Harness memory"],
+  ["maint", "Maintainer"],
+];
+
+/** What the page holds for the brain: the read, the last failure to save, and the changes. */
+export interface BrainState {
+  data: BrainAccess | null;
+  loadErr: string;
+  err: string;
+  said: string;
+  setMode: (r: BrainReporter, mode: Chosen) => Promise<void>;
+  setOn: (r: BrainReporter, on: boolean) => Promise<void>;
+  setAgent: (r: BrainReporter, project: { id: number; name: string }, allow: boolean) => Promise<void>;
+}
+
+const failWords = (e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
+
+/** One read of the brain's switches, asked again when the stream's `brain` counter (`rev`) moves or the Admin turns the flag on or off, and the changes the page makes. Nothing asks on a timer (#1395). */
+export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, brainOn: boolean, rev: number): BrainState {
+  const [data, setData] = useState<BrainAccess | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [err, setErr] = useState("");
+  const [said, setSaid] = useState("");
+
+  const reload = useCallback(async () => {
+    if (!api) return;
+    try {
+      setData(await api.access());
+      setLoadErr("");
+    } catch (e) {
+      setLoadErr(failWords(e));
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (!on || !api) return;
+    void reload();
+  }, [on, api, brainOn, rev, reload]);
+
+  /** Shows a change at once, saves it, and reads again so the page holds what the server holds. */
+  const change = async (said: string, show: (r: BrainAccess) => BrainAccess, save: () => Promise<unknown>) => {
+    if (!api) return;
+    setErr("");
+    setSaid(said);
+    setData((d) => d && show(d));
+    try {
+      await save();
+    } catch (e) {
+      setErr(`Could not save the change: ${failWords(e)}. Nothing changed.`);
+    }
+    await reload();
+  };
+  const edit = (r: BrainReporter, to: Partial<BrainReporter>) => (d: BrainAccess) => ({ ...d, reporters: d.reporters.map((x) => (x.key === r.key ? { ...x, ...to } : x)) });
+
+  return {
+    data,
+    loadErr,
+    err,
+    said,
+    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, { mode, on: true }), () => api!.setMode(r.key, mode)),
+    setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, { on: to }), () => api!.setOn(r.key, to)),
+    setAgent: (r, project, allow) =>
+      change(
+        `Agents on ${r.machine} may act as maintainer in ${project.name}: ${allow ? "On" : "Off"}.`,
+        (d) => ({ ...d, agents: allow ? [...d.agents, { reporterKey: r.key, projectId: project.id }] : d.agents.filter((a) => !(a.reporterKey === r.key && a.projectId === project.id)) }),
+        () => api!.setAgent(r.key, project.id, allow),
+      ),
+  };
+}
+
+/** Why the mode chosen is not what sessions do, or null when it is. */
+export function whyNot(adminOn: boolean, r: BrainReporter): string | null {
+  if (!r.on) return null;
+  if (!adminOn) return "Your Admin has turned the brain off.";
+  if (r.option === null) return "This machine has not said what it allows yet. Its reporter may be older than the brain.";
+  if (r.option === "off") return "This machine has not allowed the brain. Only the machine can: set its brain option.";
+  if (lowerBrainMode(r.option, r.mode) !== r.mode) return `This machine allows only ${WORD[r.option]}.`;
+  return null;
+}
+
+/** What the person is told about one machine, as the mockup's `brainCell` has it: the word, a heading and a badged item for each thing worth knowing, each with where to go. */
+interface Item {
+  kind: "ok" | "off" | "serious" | "bad";
+  title: string;
+  text?: string;
+  go?: string;
+  tab?: BrainTab;
+}
+export function brainFacts(r: BrainReporter, adminOn: boolean): { kind: Item["kind"]; word: string; head: string; items: Item[] } {
+  const e = adminOn ? r.effective : "off";
+  const items: Item[] = [];
+  let head = "Off";
+  if (!adminOn) items.push({ kind: "serious", title: "Turned off by your Admin", text: "Agents on this machine have no memory tools." });
+  else if (r.option === null) {
+    head = "This machine has not said what it allows";
+    items.push({
+      kind: "serious",
+      title: "Not said",
+      text: "Its reporter may be older than the brain, which needs 1.8 or later. It says so with its next report if it is current.",
+      go: "See Settings",
+      tab: "set",
+    });
+  } else if (r.option === "off") items.push({ kind: "serious", title: "Not allowed on this machine", text: "", go: "See how in Settings", tab: "set" });
+  else if (e !== "off") {
+    head = `${WORD[e]} mode`;
+    if (r.on && r.mode === "memory" && e === "sync") items.push({ kind: "serious", title: "Memory not allowed there", text: "It runs in Sync until then.", go: "See Harness memory", tab: "own" });
+  }
+  const kind: Item["kind"] = e !== "off" ? "ok" : items.length ? "serious" : "off";
+  return { kind, word: r.option === null && adminOn && e === "off" ? "Not said" : WORD[e], head, items };
+}
+
+const Mark = ({ kind }: { kind: Item["kind"] }) => (kind === "ok" ? <IconCheck /> : kind === "off" ? <IconOff /> : <IconWarn />);
+
+/** The Brain cell of a row (mockup, `brainCell`): the mode its sessions really run, as a word that opens a note when there is something to tell, and where to go for each thing. */
+export function BrainCell({ r, adminOn, onGo }: { r: BrainReporter | undefined; adminOn: boolean; onGo?: (key: string, tab: BrainTab, opener: HTMLElement | null) => void }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const word = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Place the box under the word (above it when there is no room), kept inside the window, as every note is.
+  useLayoutEffect(() => {
+    if (!open || !word.current || !box.current) return setPos(null);
+    const t = word.current.getBoundingClientRect();
+    const b = box.current.getBoundingClientRect();
+    const below = t.bottom + 6;
+    setPos({ top: below + b.height > window.innerHeight - 8 && t.top - 6 - b.height >= 8 ? t.top - 6 - b.height : below, left: Math.max(8, Math.min(t.left, window.innerWidth - b.width - 8)) });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        word.current?.focus();
+      }
+    };
+    const away = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.(`[data-pop="${CSS.escape(id)}"]`)) setOpen(false);
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("mousedown", away);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("mousedown", away);
+    };
+  }, [open, id]);
+
+  if (!r) return <span className="muted">…</span>;
+  const f = brainFacts(r, adminOn);
+  const badge = (
+    <>
+      <Mark kind={f.kind} />
+      {f.word}
+    </>
+  );
+  if (!f.items.length)
+    return (
+      <span className={`badge ${f.kind}`} data-testid="brain-cell" data-machine={r.machine}>
+        {badge}
+      </span>
+    );
+  return (
+    <span className={`badge ${f.kind} mm-popwrap`} data-testid="brain-cell" data-machine={r.machine}>
+      <Mark kind={f.kind} />
+      <span className="tip mm-pop" data-pop={id}>
+        <button
+          ref={word}
+          type="button"
+          className="tt mm-word"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label={`Brain on ${r.machine}: ${f.word}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {f.word}
+        </button>
+        <span ref={box} id={id} role="dialog" aria-label={`Brain on ${r.machine}`} className="tipbox" hidden={!open} style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden" }}>
+          <b className="mm-thead">{f.head}</b>
+          {f.items.map((i) => {
+            const inner = (
+              <>
+                <span className={`badge ${i.kind}`}>
+                  <Mark kind={i.kind} />
+                  {i.title}
+                </span>
+                {i.text ? <span className="mm-ttext">{i.text}</span> : null}
+                {i.go ? <span className="mm-tgo">{i.go}</span> : null}
+              </>
+            );
+            return i.go && i.tab && onGo ? (
+              <button key={i.title} type="button" className="mm-titem" onClick={() => (setOpen(false), onGo(r.key, i.tab!, word.current))}>
+                {inner}
+              </button>
+            ) : (
+              <span key={i.title} className="mm-titem">
+                {inner}
+              </span>
+            );
+          })}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** The Memories button of a row. */
+export function MemoriesButton({ machine, onOpen }: { machine: string; onOpen: (el: HTMLButtonElement) => void }) {
+  return (
+    <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`Memories on ${machine}`} data-testid="brain-open" onClick={(e) => onOpen(e.currentTarget)}>
+      Memories
+    </button>
+  );
+}
+
+const Warn = ({ children }: { children: ReactNode }) => (
+  <div className="warnbar" role="status">
+    <IconWarn className="wicon" />
+    <div className="tx">{children}</div>
+  </div>
+);
+
+/** Said once at the top of the page while the Admin has the brain off for the server (mockup, "adminoff"). */
+export function BrainAdminOff({ data }: { data: BrainAccess | null }) {
+  if (!data || data.on || data.reporters.length === 0) return null;
+  return (
+    <Panel>
+      <div data-testid="brain-admin-off">
+        <Warn>
+          <b>Your Admin has turned the brain off for this server.</b> No agent can save or find memories, and no folder syncs. Your choices and memories are kept.
+        </Warn>
+      </div>
+    </Panel>
+  );
+}
+
+/** Said once, while no machine uses the brain (mockup, `offIntro`). */
+export function BrainIntro({ data }: { data: BrainAccess | null }) {
+  if (!data || !data.on || data.reporters.length === 0) return null;
+  if (!data.reporters.every((r) => !r.on) || !data.reporters.some((r) => r.option !== "off")) return null;
+  return (
+    <Panel>
+      <div className="mm-pad mm-intro" data-testid="brain-intro">
+        <h2>The brain is off on all your machines</h2>
+        <p>Turn it on for one machine with its Memories button. Nothing is shared with anyone until you share it. The machine's own brain option must allow it too.</p>
+      </div>
+    </Panel>
+  );
+}
+
+/** The table of the person's reporters when orchestrator messaging is off, so there is no Messaging table to hold the Brain column (mockup, `reportersTable`). */
+export function BrainReporters({
+  state,
+  adminOn,
+  onOpen,
+  onGo,
+}: {
+  state: BrainState;
+  adminOn: boolean;
+  onOpen: (key: string, el: HTMLElement) => void;
+  onGo: (key: string, tab: BrainTab, opener: HTMLElement | null) => void;
+}) {
+  const { data, loadErr } = state;
+  return (
+    <Section id="pm-brain-h" title="Your reporters" help="Every machine that reports with your name and token. Memories sets what each may do with the brain.">
+      <Panel>
+        {!data && loadErr && (
+          <div className="errbox" role="alert">
+            Could not load the brain's switches: {loadErr}. It tries again by itself every few seconds.
+          </div>
+        )}
+        {!data && !loadErr && <div className="hint">Loading…</div>}
+        {data && data.reporters.length === 0 && <p className="hint">A machine shows here once it reports with your name.</p>}
+        {data && data.reporters.length > 0 && (
+          <div className="mm-tbox">
+            <div className="tw2">
+              <table className="ptab mm-list mm-namefirst" aria-label="The brain on your reporters" data-testid="brain-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Machine</th>
+                    <th scope="col">System</th>
+                    <th scope="col">Brain</th>
+                    <th scope="col">
+                      <span className="vh">Memories</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.reporters.map((r) => (
+                    <tr key={r.key}>
+                      <td className="name">
+                        <span className="pm-name strong" title={r.key}>
+                          {r.machine}
+                        </span>
+                      </td>
+                      <td className="mm-c" data-l="System">
+                        {r.os ?? "Unknown"}
+                      </td>
+                      <td className="mm-c mm-br" data-l="Brain">
+                        <BrainCell r={r} adminOn={adminOn} onGo={onGo} />
+                      </td>
+                      <td className="n">
+                        <MemoriesButton machine={r.machine} onOpen={(el) => onOpen(r.key, el)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="apager">
+              <span className="hint" role="status">
+                Showing 1 to {data.reporters.length} of {data.reporters.length}
+              </span>
+            </div>
+          </div>
+        )}
+      </Panel>
+    </Section>
+  );
+}
+
+/** A group of buttons where one is pressed (mockup, `seg`). */
+function Seg<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  options: readonly { id: T; label: string; off?: boolean }[];
+  value: T | "";
+  onChange: (v: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <span className="seg mm-segw" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled || o.off} onClick={() => value !== o.id && onChange(o.id)}>
+          {o.label}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+const SwitchRow = ({ name, text, children, why }: { name: string; text: string; children: ReactNode; why?: string }) => (
+  <div className="srow">
+    <div className="setname">
+      <b>{name}</b>
+      <p className="hint ink2">{text}</p>
+    </div>
+    <div>
+      {children}
+      {why ? <span className="hint mm-dd">{why}</span> : null}
+    </div>
+  </div>
+);
+
+/** How the machine's own option is set, for the harnesses it runs (mockup, `optionHow`). The command is in mono. */
+function optionHow(want: string, harnesses: readonly string[]): ReactNode {
+  return harnesses.map((h) =>
+    h === "claude-code" ? (
+      <span key={h}>
+        In Claude Code there, run <span className="mono">{OPTION_CMD}</span> and set brain to {want}.{" "}
+      </span>
+    ) : (
+      <span key={h}>
+        In OpenCode there, add <span className="mono">PODIUM_BRAIN={want}</span> to <span className="mono">{OPENCODE_SETTINGS_FILE}</span>, then run <span className="mono">{OPENCODE_RESTART}</span>
+        .{" "}
+      </span>
+    ),
+  );
+}
+
+/** What a session there has to know first: why it cannot use the brain, or why it uses less than was chosen (mockup, `alerts`). */
+function Alerts({ r, adminOn, how }: { r: BrainReporter; adminOn: boolean; how: (want: string) => ReactNode }) {
+  if (!adminOn)
+    return (
+      <Warn>
+        <b>Your Admin has turned the brain off.</b> Nothing is deleted, and your choices are kept.
+      </Warn>
+    );
+  if (r.option === "off")
+    return (
+      <Warn>
+        <b>This machine has not allowed the brain.</b> Only the machine can allow it: a browser cannot. {how("sync or memory")}
+      </Warn>
+    );
+  if (r.option === null)
+    return (
+      <Warn>
+        <b>This machine has not said what it allows yet.</b> Its reporter may be older than the brain, which needs 1.8 or later. If it is current, it says so with its next report.
+      </Warn>
+    );
+  if (r.option === "sync" && r.mode === "memory" && r.on)
+    return (
+      <Warn>
+        <b>Sessions there do Sync.</b> You chose Memory, and this machine allows only Sync. {how("memory")}
+      </Warn>
+    );
+  return null;
+}
+
+const Nothing = ({ children }: { children: ReactNode }) => <p className="mm-what">{children}</p>;
+
+function SettingsTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean; state: BrainState }) {
+  const locked = !adminOn || r.option === "off";
+  const brainText = r.on ? "Agents there may use the brain, in the mode below." : "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written.";
+  const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? "The brain is the harness's memory." : "Agents ask for memories with a tool. The harness keeps its own memory.";
+  const modeWhy = locked ? "" : !r.on ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "";
+  return (
+    <>
+      <div className="pm-defs">
+        <SwitchRow name="Brain" text={brainText}>
+          <Seg
+            label={`Brain on ${r.machine}`}
+            options={[
+              { id: "off", label: "Off" },
+              { id: "on", label: "On" },
+            ]}
+            value={r.on ? "on" : "off"}
+            disabled={locked}
+            onChange={(v) => void state.setOn(r, v === "on")}
+          />
+        </SwitchRow>
+        <SwitchRow name="Mode" text={modeText} why={modeWhy}>
+          <Seg
+            label={`Mode on ${r.machine}`}
+            options={[
+              { id: "sync", label: "Sync" },
+              { id: "memory", label: "Memory", off: r.option === "sync" },
+            ]}
+            value={r.mode}
+            disabled={locked || !r.on}
+            onChange={(v) => void state.setMode(r, v)}
+          />
+        </SwitchRow>
+      </div>
+      <p className="hint">A session does the lower of these switches and the machine's own brain option.</p>
+    </>
+  );
+}
+
+/** The sentence a tab with nothing behind it yet says (mockup: "A tab with nothing to do on this machine says why, in one sentence"). */
+function StatusTab({ r, adminOn }: { r: BrainReporter; adminOn: boolean }) {
+  const off = !adminOn || r.option === "off" || !r.on;
+  return (
+    <Nothing>
+      {r.option === null
+        ? "There is no brain status until this machine's reporter has said what it allows."
+        : off
+          ? "The brain is off on this machine, so there is no connection or offline copy to show."
+          : "The connection, the offline copy and what waits to be sent are shown here once sessions use the brain."}
+    </Nothing>
+  );
+}
+
+function FoldersTab({ r, adminOn, harnesses }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[] }) {
+  if (r.option === null) return <Nothing>No folder syncs until this machine's reporter has said what it allows.</Nothing>;
+  if (harnesses.length > 0 && !harnesses.includes("claude-code")) return <Nothing>OpenCode has no memory folder, so there is nothing to sync on this machine.</Nothing>;
+  if (!adminOn) return <Nothing>No folder syncs while the brain is turned off for this server.</Nothing>;
+  if (r.option === "off") return <Nothing>No folder syncs until this machine allows the brain.</Nothing>;
+  if (!r.on) return <Nothing>Brain is off on this machine, so no folder syncs.</Nothing>;
+  if (r.mode === "memory") return <Nothing>Memory mode does not sync folders.</Nothing>;
+  return <Nothing>A memory folder is listed here once the sync of memory files runs on this machine.</Nothing>;
+}
+
+function DirsTab() {
+  return (
+    <>
+      <p className="mm-what mm-gap0">
+        A directory with no git remote has no project, so agents working there get only your Global memories. Name its project here to give them that project's memories too.
+      </p>
+      <p className="hint">Its directories are named under Directories with no git remote, further down this page.</p>
+    </>
+  );
+}
+
+function OwnTab({ r, adminOn }: { r: BrainReporter; adminOn: boolean }) {
+  if (adminOn && r.on && r.mode === "memory" && r.option === "memory")
+    return <Nothing>Turn the harness's own memory off so there is one memory, not two. You do that on the machine. What the reporter sees of it is shown here once memory mode runs.</Nothing>;
+  return <Nothing>Only memory mode replaces the harness's own memory, and sessions on this machine do not use it.</Nothing>;
+}
+
+function MaintainerTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean; state: BrainState }) {
+  const data = state.data;
+  if (!data) return null;
+  if (data.projects.length === 0) return <Nothing>You are not a maintainer of any project, so there is nothing to allow.</Nothing>;
+  const ro = !adminOn || r.effective === "off";
+  return (
+    <>
+      <h3 className="mm-h3 mm-pad0">Agent may act as maintainer</h3>
+      <p className="mm-what mm-gap0">
+        Off by default. Where on, agents on this machine change that project's memories at once and decide other people's requests, never one from your own sessions. Each act is logged with the agent
+        and you.
+      </p>
+      {ro && (
+        <p className="mm-warnline">
+          <IconWarn />
+          {!adminOn ? "Your Admin has turned the brain off." : r.option === null ? "Needs a reporter that has said what it allows." : "Needs the brain on for this machine."} What you chose here is
+          kept.
+        </p>
+      )}
+      <div className="pm-defs">
+        {data.projects.map((p) => {
+          const allowed = data.agents.some((a) => a.reporterKey === r.key && a.projectId === p.id);
+          return (
+            <div className="srow" key={p.id}>
+              <div className="setname">
+                <b>{p.name}</b>
+              </div>
+              <span className="sw">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={allowed}
+                  aria-label={`Agent may act as maintainer of ${p.name} on ${r.machine}`}
+                  disabled={ro}
+                  onClick={() => void state.setAgent(r, p, !allowed)}
+                />
+                <span>{allowed ? "On" : "Off"}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {data.others.length > 0 && <p className="hint">You are not a maintainer of {data.others.join(", ")}, so there is nothing to allow there.</p>}
+    </>
+  );
+}
+
+/** The window one reporter's Memories button opens (mockup, `memModal`): the six tabs, always all there, the saved line and Close. */
+export function MemoriesDialog({
+  reporterKey,
+  state,
+  adminOn,
+  sessions,
+  opener,
+  tab: first = "set",
+  onClose,
+}: {
+  reporterKey: string;
+  state: BrainState;
+  adminOn: boolean;
+  sessions: ReadonlyArray<SessionHarness>;
+  opener: HTMLElement | null;
+  tab?: BrainTab;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<BrainTab>(first);
+  const closed = useRef(onClose);
+  closed.current = onClose;
+  const r = state.data?.reporters.find((x) => x.key === reporterKey);
+  useEffect(() => {
+    if (!r) closed.current();
+  }, [r]);
+  if (!r) return null;
+  const harnesses = harnessesToShow(harnessesOnMachine(sessions, r.key));
+  const known = harnessesOnMachine(sessions, r.key);
+  const how = (want: string) => optionHow(want, harnesses);
+  const close = () => {
+    onClose();
+    opener?.focus();
+  };
+  const move = (to: BrainTab) => {
+    setTab(to);
+    document.getElementById(`brain-tab-${to}`)?.focus();
+  };
+  return (
+    <Modal
+      titleId="brainDlgTitle"
+      title={`Memories on ${r.machine}`}
+      sub={[r.os, harnesses.map((h) => (h === "claude-code" ? "Claude Code" : "OpenCode")).join(" and ")].filter(Boolean).join(", ") || undefined}
+      onClose={close}
+      className="sm mm-rm"
+      wrapClass="adminv"
+    >
+      <div className="tabs" role="tablist" aria-label={`Memories on ${r.machine}`}>
+        {TABS.map(([id, name], i) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`brain-tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls="brain-panel"
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}
+            onKeyDown={(e) => {
+              const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+              if (step) {
+                e.preventDefault();
+                move(TABS[(i + step + TABS.length) % TABS.length]![0]);
+              }
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="sbody" id="brain-panel" role="tabpanel" aria-labelledby={`brain-tab-${tab}`}>
+        <Alerts r={r} adminOn={adminOn} how={how} />
+        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} />}
+        {tab === "status" && <StatusTab r={r} adminOn={adminOn} />}
+        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} />}
+        {tab === "dirs" && <DirsTab />}
+        {tab === "own" && <OwnTab r={r} adminOn={adminOn} />}
+        {tab === "maint" && <MaintainerTab r={r} adminOn={adminOn} state={state} />}
+        {state.err && (
+          <div className="err" role="alert">
+            {state.err}
+          </div>
+        )}
+        <p className="vh" role="status">
+          {state.said}
+        </p>
+      </div>
+      <div className="sfoot">
+        <span className="grow">Changes save as you make them and take effect at the next session.</span>
+        <button type="button" className="btn" onClick={close}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}

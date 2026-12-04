@@ -117,6 +117,14 @@ describe('messaging is the person\'s to allow (#969)', () => {
     expect(rig({}).r.offersMessaging).toBe(false);
   });
 
+  it('states the machine\'s brain option in every report, off when it is not set or is not one of the three (#1395)', async () => {
+    for (const [env, want] of [[{}, 'off'], [{ PODIUM_BRAIN: 'sync' }, 'sync'], [{ PODIUM_BRAIN: 'memory' }, 'memory'], [{ PODIUM_BRAIN: 'readwrite' }, 'off']] as const) {
+      const x = rig({ ...env });
+      await x.r.tick();
+      expect(last(x.server).session.brain).toBe(want);
+    }
+  });
+
   it('takes no part either when the host cannot submit a prompt', async () => {
     const x = rig({ PODIUM_PEERS: 'true' }, { prompt: null });
     expect(x.r.messaging).toBe(false);

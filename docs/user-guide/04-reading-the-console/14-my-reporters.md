@@ -141,3 +141,24 @@ the link is paused, and **Proposed** means an Admin's change is waiting for you.
 
 Previous: [Session recording](13-session-recording.md) · Up: [Reading the console](README.md) · Next: [Traffic](15-traffic.md)
 <!-- nav:end -->
+
+## Brain
+
+The brain is memories that follow your work. It is set for each machine in your table of reporters.
+
+- **A banner** says when your Admin has turned the brain off for the server: no agent can save or find memories, and your choices and memories are kept. **An introduction** says the brain is off on all your machines until you turn it on for one.
+- **The Brain column** is one word, what sessions on that machine do now: **Off**, **Sync** or **Memory**, with a check for Sync and Memory and an empty circle for Off. When there is something to know, the word opens a note: a heading, a badged item for each thing, and a button
+  that opens the machine's window on the tab that explains it. The things are that your Admin turned the brain off, that the machine has not allowed it, that it has not said what it allows yet (its reporter may be older than the brain, which needs 1.8 or later), and that
+  Memory is not allowed there. A machine Podium refuses shows **Refused**. Narrow, each machine is a block with its name first and a label on each value, so the Brain word and the **Memories** button are in view.
+- **The Memories button** opens a window for that machine with six tabs, always all there: **Settings**, **Status**, **Folders**, **No git remote**, **Harness memory** and **Maintainer**. A line at the foot says that changes save as you make them and take effect at the next session, and **Close** ends it.
+  - **Settings** has **Brain** (**Off** or **On**) and **Mode** (**Sync** or **Memory**). It is off until you turn it on, and turning it on starts in Sync. Turning it off keeps the mode you chose, which stays shown and greyed with "Turn Brain on first.", and turning it on again returns to it. **Sync** lets
+    agents there ask for memories with a tool while the harness keeps its own memory. **Memory** lets the brain take the place of the harness's own memory. Only you can set it: an Admin cannot, and nobody sees another person's machines here. A bar at the top says what is in the way: the Admin's switch,
+    the machine's own option (with the command to set it, in Claude Code or OpenCode), or that the machine allows only Sync.
+  - **Status**, **Folders** and **Harness memory** say in one sentence why they have nothing to show on this machine yet. **No git remote** says what a directory with no remote is, and the directories are named under **Directories with no git remote** on this page.
+  - **Maintainer** appears with a switch for each project you maintain: **Agent may act as maintainer**. It is off until you turn it on, for one machine and one project. An agent never decides a request from a session of its own person. Leaving the project ends the role and the permission.
+    The switches wait while the brain is off for the machine, and keep what you chose.
+- **Sessions do the lowest of three switches:** the Admin's **Brain** flag in Admin > Settings, the machine's own `brain` option and your mode (Off, then Sync, then Memory). A browser alone can never turn on more than the machine allows, so a machine set to `sync` runs Sync even when you chose Memory, and the window says so.
+  Set the machine's option in Claude Code with `/plugin configure podium-reporter@eengelking-marketplace`, or for OpenCode with `PODIUM_BRAIN=sync` or `PODIUM_BRAIN=memory` in `~/.podium/config.env`. A session with no person behind it never has the brain.
+- **It follows changes at once.** When a machine states a different option, or you save a mode in another window, the column updates without a reload.
+- **When messaging is off** the table has the Brain column and the Memories button without the messaging columns.
+- **Not here yet:** the choice between read and read and write, the sync of memory folders, and what the Status, Folders and Harness memory tabs show come with the issues that build them.

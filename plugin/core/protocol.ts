@@ -482,6 +482,8 @@ export interface SessionReport {
   peers?: boolean;
   /** Whether the reporter's `sessionRecording` option is on (#353): the owner's consent to be recorded. Absent from a reporter older than the release that adds it. */
   sessionRecording?: boolean;
+  /** The reporter's `brain` option (#1395, SPEC 13.1): what this machine allows the brain to do for the session. Sent in every report; absent from a reporter older than the release that adds it, which has the brain off. */
+  brain?: BrainMode;
 }
 
 /** The names a reporter sends in `reporter.name` (#967): `podium-reporter` is the Claude Code reporter before it had a name of its own, and still accepted. */
@@ -533,6 +535,22 @@ export function backgroundSummary(b: BackgroundWait): string {
 /** A waiting session whose only wait is on background work or a wake-up, not on the person (#119). */
 export function idleOnBackground<T extends { status: string; waitReason: string | null; background?: BackgroundWait | null }>(s: T): s is T & { background: BackgroundWait } {
   return s.status === 'waiting' && s.waitReason === null && !!s.background;
+}
+
+// ---- The brain's switches (#1395, SPEC 13.1) ----------------------------------------------------
+
+/** How far the brain goes for a session: `off` (the default), `sync` (the tools and file sync, the harness keeps its own memory) or `memory` (the brain takes the harness's place). Lowest first. */
+export type BrainMode = 'off' | 'sync' | 'memory';
+export const BRAIN_MODES: readonly BrainMode[] = ['off', 'sync', 'memory'];
+
+/** The mode a stored or typed value names; anything that is not exactly one of the three is `off`, so a mistyped value never turns the brain on. */
+export function brainModeOf(v: unknown): BrainMode {
+  return v === 'sync' || v === 'memory' ? v : 'off';
+}
+
+/** The lower of two modes, as a session does of the machine's option and the console's switch (`off`, then `sync`, then `memory`). */
+export function lowerBrainMode(a: BrainMode, b: BrainMode): BrainMode {
+  return BRAIN_MODES.indexOf(a) <= BRAIN_MODES.indexOf(b) ? a : b;
 }
 
 // ---- Responding (#206, SPEC 5.3, 6.2, 7.1) --------------------------------------------------

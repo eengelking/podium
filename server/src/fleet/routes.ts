@@ -18,6 +18,7 @@ import { mountChatAgentRoutes, mountChatBrowserRoutes } from './chatRoutes.js';
 import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, type PeerDeps } from './peerRoutes.js';
 import { mountSessionReadRoutes } from './sessionReadRoutes.js';
 import { mountProjectBrowserRoutes } from './projectRoutes.js';
+import { mountBrainBrowserRoutes, mountBrainRoutes } from './brainRoutes.js';
 import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
@@ -301,6 +302,8 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
           },
           fleet.now(),
         );
+        // The brain (#1395) knows a session by its person, its reporter and the option the machine stated, and never has one with no person.
+        fleet.brain.noteReport(out.sessionId, { reporterKey: key, personId: id.kind === 'person' && !asHooks ? id.person.id : null, option: r.session.brain });
         // Orchestrator messaging (#347) knows a session by its reporter, and only a person's own reporter takes part.
         if (key && id.kind === 'person' && !asHooks) await fleet.noteOrchestrator(out.sessionId, key, id.person.name, id.person.id, r);
       }
@@ -593,6 +596,8 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   // Orchestrator messaging (#347): the mod's routes here, the owner's on responding's browser router below.
   const peerDeps: PeerDeps = { fleet, token: opts.token ?? null, people: opts.people ?? null, reporters: opts.reporters ?? null, logger, requireCertificate, identityOf };
   mountPeerRoutes(router, peerDeps);
+  // The brain's switches (#1395): the reporter's call here, the person's own on responding's browser router below.
+  mountBrainRoutes(router, peerDeps);
   mountChatAgentRoutes(router, peerDeps);
 
   // Session recording (#353): the mod's batch route here, the owner's and the Admin's on responding's browser router below.
@@ -617,6 +622,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
       mountRecordingBrowserRoutes(browser, peerDeps, h);
       mountSessionReadRoutes(browser, peerDeps, h);
       mountProjectBrowserRoutes(browser, peerDeps, h);
+      mountBrainBrowserRoutes(browser, peerDeps, h);
     },
   });
 

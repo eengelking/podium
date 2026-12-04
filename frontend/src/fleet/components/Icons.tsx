@@ -22,6 +22,7 @@ export const IconOrch = svg(<><circle cx="8" cy="4" r="2" /><path d="M8 6v3M3 13
 export const IconCheck = svg(<path d="M3.5 8.5l3 3 6-7" />);
 export const IconX = svg(<path d="M4 4l8 8M12 4l-8 8" />);
 export const IconClock = svg(<><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></>);
+export const IconOff = svg(<circle cx="8" cy="8" r="5.5" />);
 export const IconWarn = svg(<><path d="M8 2.5l6 10.5H2z" /><path d="M8 7v2.8M8 11.6v.1" /></>);
 export const IconCompact = svg(<path d="M2.5 3.5h11M4.5 8h7M6.5 12.5h3" />);
 export const IconCertCross = svg(<><circle cx="8" cy="8" r="5.5" /><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" /></>);

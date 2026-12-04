@@ -20,6 +20,7 @@ that has a person behind it. Every route is listed in `plugin/core/tls/routes.mj
 
 | Route | Tool or use |
 |---|---|
+| `GET /status` | What the session may do with the brain now: `{ ok: true, mode }` with `mode` `sync` or `memory`, or a refusal with the `code` `brain-off` or `no-person` (#1395). Every other route below is refused the same way before it does anything |
 | `POST /search` | `podium_brain_search` (a `POST`, so that no query term is in a URL or a log) |
 | `GET /tags` | `podium_brain_tags` |
 | `GET /memories/:memoryId` | `podium_brain_get` |
@@ -60,7 +61,7 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 | `GET /projects`, `PUT /projects/:id` | The person's projects, and a rename by a member. Only the name shown changes, and a person who is not a member is refused with 403. The admin secret has no projects of its own and is refused |
 | `GET /projects/access/:reporterKey`, `PUT /projects/access/:reporterKey`, `DELETE /projects/access/:reporterKey` | The directory rules of one of the person's own reporters and the folders that still need one, a rule set by `directory` and `name` in the body, and a rule removed by `?directory=` (#1396). A reporter that is not the person's is a 404 |
 | `DELETE /review/runs/:id` | End a run |
-| `GET /access`, `PUT /access/:reporterKey` | The mode, sync direction, folders, directory rules and maintainer-agent permission |
+| `GET /access`, `PUT /access/:reporterKey`, `PUT /access/:reporterKey/agents/:projectId` | The Admin's switch, the person's reporters with the machine's option, the mode they chose, whether the brain is on and what sessions do now (`GET`); `mode` (`sync` or `memory`, which also turns the brain on) or `on` (true or false, which keeps the mode chosen) in the body (`PUT`); and, for a maintainer of the project only, `allow` in the body to give or take back the permission for that reporter's agents to act as maintainer (#1395). A reporter that is not the person's is a 404, and the admin secret has no reporters of its own. The sync direction and the folders come with the sync |
 | `PUT /settings` | Reviewer |
 | `POST /review/runs`, `GET /review/proposals`, `POST /review/proposals/:id` | A review |
 
@@ -93,7 +94,7 @@ The `code` of a refusal, with its status:
 
 | `code` | Status | When |
 |---|---|---|
-| `brain-off` | 403 | The Admin flag, the machine's option or the console mode is off |
+| `brain-off` | 403 | The Admin flag, the machine's option or the console mode is off (#1395). A session whose option this server has not heard since it started is refused too, until its next report |
 | `not-a-maintainer` | 403 | A maintainer's act by someone who is not one, or an agent without permission |
 | `own-request` | 403 | An agent deciding a request from its own person |
 | `stale-request` | 409 | A request whose version is no longer current |

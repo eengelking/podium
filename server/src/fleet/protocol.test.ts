@@ -671,6 +671,28 @@ describe('protocol', () => {
       expect(validateReport(f)).toMatchObject({ ok: false, path: '$.session.peers' });
     });
 
+    it('keeps the brain option, off, sync or memory, leaves it out for an older reporter, and reads any other string as off (#1395)', () => {
+      const f = top(loadFixture());
+      expect(ok(validateReport(f)).session.brain).toBe('memory');
+      delete (f.session as Record<string, unknown>).brain;
+      expect(ok(validateReport(f)).session.brain).toBeUndefined();
+      for (const mode of ['off', 'sync', 'memory']) {
+        (f.session as Record<string, unknown>).brain = mode;
+        expect(ok(validateReport(f)).session.brain).toBe(mode);
+      }
+      (f.session as Record<string, unknown>).brain = null;
+      expect(ok(validateReport(f)).session.brain).toBeUndefined();
+      // A value this server does not know is off, as the reporters read it, and never costs the whole report.
+      for (const unknown of ['readwrite', 'MEMORY', '', 'on']) {
+        (f.session as Record<string, unknown>).brain = unknown;
+        expect(ok(validateReport(f)).session.brain).toBe('off');
+      }
+      for (const bad of [true, 1, {}]) {
+        (f.session as Record<string, unknown>).brain = bad;
+        expect(validateReport(f)).toMatchObject({ ok: false, path: '$.session.brain' });
+      }
+    });
+
     it('treats a null machine as none', () => {
       const f = top(loadFixture());
       f.machine = null;

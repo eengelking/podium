@@ -77,6 +77,7 @@ are mocked up with the pages. While the index builds, every brain page says that
 
 - **A `brain` event carries nothing about a memory.** It is `{ rev, scope: 'personal' | 'project' }`, with no id, name, person or
   count ([7.6](../07-server/07-06-sse-stream.md)). A console that gets one asks the gated routes.
+- My reporters' switches (#1395) are read again when the stream's `brain-access` counter moves ([7.6](../07-server/07-06-sse-stream.md)), and once when the page opens. Nothing asks on a timer.
 - A console asks again at most once a second.
 - Lists are paged as every list in the app is, 25, 50 or 100 rows with 50 the default, and a sort and a filter are part of the
   query.

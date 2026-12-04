@@ -10,7 +10,8 @@ import { ago, StateBadge, Version } from "./admin/ReportersTab";
 import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmented, SystemTag, useRightsLayout } from "./components/PeerRights";
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
 import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RefusedRead, type RightsModel } from "./peers";
-import type { BrainApi, PeersApi } from "./respondApi";
+import type { BrainApi, BrainSwitchesApi, PeersApi } from "./respondApi";
+import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesButton, MemoriesDialog, useBrainAccess, type BrainState, type BrainTab } from "./BrainSwitches";
 import { DirectoryRules } from "./DirectoryRules";
 import { ADMIN } from "./people";
 import type { MyPeers } from "./useMyPeers";
@@ -72,8 +73,13 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 /** `notice` is the console's own message, such as a failed Remove in the rail (#446), shown at the top of the page as on the wall. */
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
 /** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
-export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
+export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; brainAccessRev?: number; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
+  // The brain's switches (#1395): read for a signed-in person whether or not messaging is on, since the Brain column and the Memories window are the person's own.
+  const brainOn = props.brainOn === true;
+  const person0 = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
+  const brainState = useBrainAccess(props.switches, person0, brainOn, props.brainAccessRev ?? 0);
+  const [memOpen, setMemOpen] = useState<{ key: string; el: HTMLElement | null; tab?: BrainTab } | null>(null);
   // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
   const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
   const refusedRead = person ? (props.refused?.data ?? null) : null;
@@ -86,6 +92,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       <>
         <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>
         {refusedRows && <RefusedOnly read={refusedRows} />}
+        {person0 && props.switches && <BrainReporters state={brainState} adminOn={brainOn} onOpen={(key, el) => setMemOpen({ key, el })} onGo={(key, tab, el) => setMemOpen({ key, el, tab })} />}
       </>
     );
   } else if (!me) {
@@ -116,7 +123,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       </>
     );
   } else {
-    body = <Owner data={peers.data} peers={peers} api={props.api} brain={props.brain} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
+    body = <Owner data={peers.data} peers={peers} api={props.api} brain={props.brain} bs={props.switches ? brainState : null} brainOn={brainOn} onMemories={(key, el) => setMemOpen({ key, el })} onGo={(key, tab, el) => setMemOpen({ key, el, tab })} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
   }
   return (
     <main className="adminv" aria-label="My reporters">
@@ -129,12 +136,15 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
           )}
           <h1 className="vh">My reporters</h1>
           <RequestReadNotes records={reads} />
+          {person && props.switches && <BrainAdminOff data={brainState.data} />}
+          {person && props.switches && <BrainIntro data={brainState.data} />}
           {person && props.refused?.loadError && (
             <div className="errbox" role="alert">
               Could not load the machines Podium refuses: {props.refused.loadError.text}. It tries again by itself every few seconds.
             </div>
           )}
           {body}
+          {person && props.switches && memOpen && <MemoriesDialog reporterKey={memOpen.key} state={brainState} adminOn={brainOn} sessions={props.sessions ?? []} opener={memOpen.el} tab={memOpen.tab} onClose={() => setMemOpen(null)} />}
         </div>
       </div>
     </main>
@@ -143,7 +153,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Owner({ data, peers, api, brain, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; brain?: BrainApi; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
+function Owner({ data, peers, api, brain, bs, brainOn, onMemories, onGo, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; brain?: BrainApi; bs: BrainState | null; brainOn: boolean; onMemories: (key: string, el: HTMLElement) => void; onGo: (key: string, tab: BrainTab, el: HTMLElement | null) => void; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -254,24 +264,24 @@ function Owner({ data, peers, api, brain, now, sessions, refused }: { data: Peer
           </Panel>
         </Section>
       )}
-      <Section id="pm-mine-h" title="Your reporters" help="Every machine that reports with your name and token.">
+      <Section id="pm-mine-h" title="Your reporters" help={bs ? "Every machine that reports with your name and token. Memories sets what each may do with the brain." : "Every machine that reports with your name and token."}>
         <Panel>
           <ReportersTable>
                 {data.reporters.map((r) => {
                   return (
                     <tr key={r.key}>
-                      <td>
+                      <td className="mm-c" data-l="State">
                         <StateBadge r={r} serverTime={data.serverTime} serverStartedAt={data.serverStartedAt} />
                       </td>
-                      <td>
+                      <td className="name">
                         <span className="pm-name strong" title={r.machine}>
                           {r.machine}
                         </span>
                       </td>
-                      <td>
+                      <td className="mm-c" data-l="System">
                         <SystemTag os={r.os} />
                       </td>
-                      <td>
+                      <td className="mm-c" data-l="Messaging">
                         {r.peers === true ? (
                           <span className="badge ok">
                             <span className="dot running" aria-hidden="true" />
@@ -290,11 +300,14 @@ function Owner({ data, peers, api, brain, now, sessions, refused }: { data: Peer
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td className="mm-c mm-br" data-l="Brain">
+                        {bs ? <BrainCell r={bs.data?.reporters.find((x) => x.key === r.key)} adminOn={brainOn} onGo={onGo} /> : <span className="muted">Not shown</span>}
+                      </td>
+                      <td className="mm-c" data-l="Reporter version">
                         <Version r={r} />
                       </td>
-                      <td className="mono muted nowrap">{ago(data.serverTime, r.lastSeenAt)}</td>
-                      <td className="c">
+                      <td className="mm-c mono muted nowrap" data-l="Last report">{ago(data.serverTime, r.lastSeenAt)}</td>
+                      <td className="c mm-c" data-l="Admin may respond">
                         <div className="sw">
                           <button type="button" role="switch" aria-checked={r.adminRespond} aria-labelledby={`pm-adm-${r.key} pm-adm-s-${r.key}`} onClick={() => void setAdminRespond(r.key, !r.adminRespond)} />
                           <span id={`pm-adm-s-${r.key}`}>{r.adminRespond ? "On" : "Off"}</span>
@@ -303,7 +316,10 @@ function Owner({ data, peers, api, brain, now, sessions, refused }: { data: Peer
                           Admin may respond on {r.machine}:
                         </span>
                       </td>
-                      <td className="n mono">{r.live.length}</td>
+                      <td className="n mono mm-c" data-l="Live orchestrators">{r.live.length}</td>
+                      <td className="n">
+                        {bs && <MemoriesButton machine={r.machine} onOpen={(el) => onMemories(r.key, el)} />}
+                      </td>
                     </tr>
                   );
                 })}
@@ -436,24 +452,30 @@ function Owner({ data, peers, api, brain, now, sessions, refused }: { data: Peer
 function ReportersTable({ children }: { children: React.ReactNode }) {
   return (
     // A scrolling region takes focus so the keyboard can scroll it (accessibility.html).
-    <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
-      <table className="ptab">
+    <div className="mm-tbox">
+      <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
+      <table className="ptab mm-list mm-namefirst">
         <thead>
           <tr>
             <th>State</th>
             <th>Machine</th>
             <th>System</th>
             <th>Messaging</th>
+            <th>Brain</th>
             <th>Reporter version</th>
             <th>Last report</th>
             <th className="c" id="pm-adm-h">
               Admin may respond
             </th>
             <th className="n">Live orchestrators</th>
+            <th>
+              <span className="vh">Memories</span>
+            </th>
           </tr>
         </thead>
         <tbody>{children}</tbody>
       </table>
+    </div>
     </div>
   );
 }
@@ -469,19 +491,19 @@ function RefusedRows({ read }: { read: RefusedRead }) {
         const name = refusedName(r);
         return (
           <tr key={r.source}>
-            <td>
+            <td className="mm-c" data-l="State">
               <span className="badge bad">
                 <IconWarn />
                 Revoked
               </span>
             </td>
-            <td>
+            <td className="name">
               <span className={r.machineName === null ? "pm-name strong mono" : "pm-name strong"} title={`${name}, from ${r.source}`}>
                 {name}
               </span>
             </td>
-            <td className="muted">Unknown</td>
-            <td>
+            <td className="muted mm-c" data-l="System">Unknown</td>
+            <td className="mm-c" data-l="Messaging">
               <span className="badge bad">
                 <IconWarn />
                 <Tip className="tt" text="Nothing is sent or received. None of its sessions is listed for others to send to. Your links and rights for it are kept. Connect it again: see how in To connect this machine again, below the table.">
@@ -489,17 +511,26 @@ function RefusedRows({ read }: { read: RefusedRead }) {
                 </Tip>
               </span>
             </td>
-            <td className="muted">Unknown</td>
-            <td className="mono muted nowrap" title={`Refused ${num(r.count)} ${r.count === 1 ? "time" : "times"} since ${ago(read.serverTime, r.firstAt)}`}>
+            <td className="mm-c mm-br" data-l="Brain">
+              <span className="badge bad">
+                <IconWarn />
+                <Tip className="tt" text="This machine signs in with a token over plain HTTP, which Podium refuses from 1.8, so it cannot use the brain. Connect it again first.">
+                  Refused
+                </Tip>
+              </span>
+            </td>
+            <td className="muted mm-c" data-l="Reporter version">Unknown</td>
+            <td className="mm-c mono muted nowrap" data-l="Last report" title={`Refused ${num(r.count)} ${r.count === 1 ? "time" : "times"} since ${ago(read.serverTime, r.firstAt)}`}>
               Refused {ago(read.serverTime, r.lastAt)}
             </td>
-            <td className="c">
+            <td className="c mm-c" data-l="Admin may respond">
               <div className="sw">
                 <button type="button" role="switch" aria-checked="false" aria-label={`Admin may respond on ${name}`} disabled />
                 <span>Off</span>
               </div>
             </td>
-            <td className="n mono">0</td>
+            <td className="n mono mm-c" data-l="Live orchestrators">0</td>
+            <td />
           </tr>
         );
       })}

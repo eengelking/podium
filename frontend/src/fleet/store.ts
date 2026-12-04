@@ -36,6 +36,8 @@ export interface FleetState {
   readsRev: number;
   /** The console's content-free `replay` signal (#1075): when it moves, the person reads again who is replaying their recordings. */
   replayRev: number;
+  /** The console's content-free `brain-access` signal (#1395): when it moves, My reporters reads the brain's switches again. */
+  brainAccessRev: number;
 }
 
 export type FleetAction =
@@ -47,6 +49,7 @@ export type FleetAction =
   | { type: "chat" }
   | { type: "reads" }
   | { type: "replay" }
+  | { type: "brainAccess" }
   | { type: "tick"; serverTime: number; kpis: Kpis }
   | { type: "disconnected"; at: number }
   | { type: "error"; message: string }
@@ -69,6 +72,7 @@ export const initialState: FleetState = {
   chatRev: 0,
   readsRev: 0,
   replayRev: 0,
+  brainAccessRev: 0,
 };
 
 function capEvents(list: ActivityView[]): ActivityView[] {
@@ -103,6 +107,7 @@ export function fleetReducer(state: FleetState, action: FleetAction): FleetState
         chatRev: state.chatRev + 1,
         readsRev: state.readsRev + 1,
         replayRev: state.replayRev + 1,
+        brainAccessRev: state.brainAccessRev + 1,
         serverTime: action.body.serverTime,
         config: action.body.config ?? state.config,
         sessions,
@@ -153,6 +158,8 @@ export function fleetReducer(state: FleetState, action: FleetAction): FleetState
       return { ...state, readsRev: state.readsRev + 1 };
     case "replay":
       return { ...state, replayRev: state.replayRev + 1 };
+    case "brainAccess":
+      return { ...state, brainAccessRev: state.brainAccessRev + 1 };
     case "wall":
       return { ...state, ...live(), wall: action.wall };
     case "tick":

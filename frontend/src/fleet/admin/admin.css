@@ -105,7 +105,52 @@
 /* A column of switches is centered under its heading (#1251, mockup/podium-admin-respond-allow.html). */
 .adminv .ptab th.c, .adminv .ptab td.c { text-align: center; }
 :is(.adminv, .sg-adm) .ptab tr.revoked td { color: var(--muted); }
-:is(.adminv, .sg-adm) .who { font-weight: 600; white-space: nowrap; }
+/* My reporters > Brain (#1395, mockup/podium-my-reporters-brain.html): the Memories window, the Brain note and the words of a tab. These are the mockup's own rules, scoped as it scopes them. */
+.adminv .modal.sm.mm-rm { width: min(820px, 100%); height: min(78vh, 760px); max-height: 100%; }
+.adminv .modal.mm-rm .mh h2 { overflow-wrap: anywhere; }
+.adminv .modal.mm-rm .tabs { margin: 0; padding: 0 8px; flex: none; }
+.adminv .modal.mm-rm .mh, .adminv .modal.mm-rm .sfoot { flex: none; }
+.adminv .modal.mm-rm .sfoot { border-top: 1px solid var(--grid); }
+.adminv .modal.mm-rm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.adminv .modal.mm-rm .srow { padding: 12px 0; flex-wrap: wrap; gap: 8px 24px; }
+.adminv .modal.mm-rm .srow:last-child { border-bottom: 0; }
+.adminv .modal.mm-rm .srow .setname { flex: 1 1 260px; }
+.adminv .modal.mm-rm .srow .setname p { margin: 2px 0 0; }
+.adminv .modal.mm-rm .warnbar { margin: 0 -18px 4px; padding: 10px 18px; flex-wrap: nowrap; }
+.adminv .modal.mm-rm .warnbar .tx { flex: 1 1 0; overflow-wrap: anywhere; }
+.adminv .modal.mm-rm .sbody > .warnbar:first-child { margin-top: -14px; }
+/* A row that is only a name and a switch keeps them on one line. */
+.adminv .modal.mm-rm .srow .setname:has(> b:only-child) { flex: 1 1 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .adminv .modal.mm-rm .tabs { gap: 0; padding: 0 4px; }
+  .adminv .modal.mm-rm .tabs [role="tab"] { padding-inline: 7px; }
+  .adminv .modal.sm.mm-rm .sfoot .grow { order: 0; }
+  .adminv .modal.sm.mm-rm .sfoot .btn { margin-left: auto; }
+}
+.adminv .mm-segw { flex-wrap: wrap; }
+.adminv .mm-dd { display: block; margin-top: 2px; }
+.adminv .mm-what { margin: 0; color: var(--ink); }
+.adminv .mm-what.mm-gap0, .adminv .mm-gap0 { margin-bottom: 12px; }
+.adminv .mm-pad { padding: 12px 16px; }
+.adminv .mm-pad0 { padding: 0; margin: 0; }
+.adminv .mm-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+.adminv .mm-warnline { display: flex; gap: 6px; align-items: center; margin: 12px 0 0; color: var(--warn-text); font-size: 12.5px; }
+.adminv .mm-intro { display: grid; gap: 8px; }
+.adminv .mm-intro h2 { margin: 0; font-size: 16px; }
+.adminv .mm-intro p { margin: 0; color: var(--ink2); max-width: 75ch; }
+/* The popover of a Brain word: the tip's box, but it takes the pointer and holds buttons. */
+.adminv .tipbox .mm-thead { display: block; }
+.adminv .tipbox .mm-titem { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid); }
+.adminv .tipbox .mm-titem .badge { display: flex; white-space: normal; }
+.adminv .tipbox .mm-ttext, .adminv .tipbox .mm-tgo { display: block; color: var(--ink2); margin: 2px 0 0 20px; }
+.adminv .tipbox .mm-tgo { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.adminv .tipbox b { font-weight: 600; }
+.adminv .mm-pop .tipbox { pointer-events: auto; min-width: 220px; }
+.adminv .mm-pop button.mm-word { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px dotted var(--muted); border-radius: 0; padding: 0; cursor: pointer; }
+.adminv .mm-pop button.mm-titem { width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 8px 0 0; cursor: pointer; }
+.adminv .mm-pop button.mm-titem:hover .mm-tgo { text-decoration-thickness: 2px; }
+.adminv .mm-pop button:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+.adminv .badge.mm-popwrap { gap: 6px; }
 :is(.adminv, .sg-adm) .who.isadmin { color: var(--admin-text); }
 .adminv .acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .adminv .confirm { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; color: var(--ink2); font-size: 12px; }
@@ -550,4 +595,9 @@
   .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
   .adminv .mm-list td.n { display: block; padding-top: 6px; }
   .adminv .mm-list td .acts { justify-content: flex-start; }
+}
+/* Stacked, a reporter's block starts with its machine (mockup, `mm-list`): the name first, then the labelled cells. */
+@container (max-width: 900px) {
+  .adminv .mm-list.mm-namefirst tr { display: flex; flex-wrap: wrap; align-items: baseline; }
+  .adminv .mm-list.mm-namefirst td.name { order: -1; flex: 1 1 100%; }
 }

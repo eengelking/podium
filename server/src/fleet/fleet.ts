@@ -1,7 +1,7 @@
 // The fleet service: owns the live set, turns ingests and timer sweeps into SSE messages, and
 // answers the read endpoints. Storage is the async `Storage` (#313); rules are in ingest.ts and derive.ts. The clock is
 // injected so the lifecycle tests can move time without waiting.
-import { ROLLUP_KEEP_MS, SAME_USAGE, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
+import { ROLLUP_KEEP_MS, SAME_USAGE, BRAIN, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
 import { costFn, writeRollups } from './rollups.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
@@ -18,6 +18,7 @@ import { LiveActivityHistorySettings, LiveFeatureFlags, LiveModelPrices, LiveRec
 import { ActivityStore } from './activity.js';
 import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
+import { BrainSwitches } from '../brain/switches.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
@@ -155,6 +156,8 @@ export class Fleet {
   readonly diffs = new DiffBroker();
   /** The Admin's feature flags. Turning the activity feed off drops what it held; any change reaches open browsers. */
   readonly features: LiveFeatureFlags;
+  /** The brain's switches (#1395): whether a session has the brain, from the Admin's flag, its machine's option and its person's mode. */
+  readonly brain: BrainSwitches;
   /** Responding from Podium (#206): asks, answers and messages, in memory only. */
   readonly respond: RespondStore;
   /** Orchestrator messaging (#347, #412): rights, requests and messages, in the database. */
@@ -227,6 +230,7 @@ export class Fleet {
       if (id === UPDATE_CHECK && on) void this.updates.check();
       void this.broadcastSnapshot();
     });
+    this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
     this.recordingSettings = new LiveRecordingSettings(storage.recordingSettings);
@@ -889,6 +893,16 @@ export class Fleet {
     ping: (viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> => this.chat.adminReads.pingRequest(viewer, ownerId, requestId),
   };
 
+  private brainAccessRev = 0;
+
+  /**
+   * A person's brain switches changed (#1395): a reporter stated an option it had not, a mode was saved or a maintainer's permission changed. Open consoles are told with a counter and nothing
+   * else, so My reporters reads again, and nobody else's learns anything: the stream never carries a person, a machine, an option or a mode.
+   */
+  brainAccessChanged(): void {
+    void this.emit(() => ['brain-access', { rev: ++this.brainAccessRev }]);
+  }
+
   private replayRev = 0;
 
   /**
@@ -986,6 +1000,7 @@ export class Fleet {
     this.recordings.forgetSession(id);
     // Its recording goes with it, in chunks after this returns; a failure is logged.
     this.recordings.removeSession(id).catch((err: Error) => this.logger.error('recording.delete_failed', `podium: could not remove the recording of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
+    this.brain.forget(id);
     this.diffs.drop(id);
     this.respond.dropSession(id);
     // `person:<name>` is how Chat names a person's end, never a session; deleting by it would wipe that person's conversations (#1051).
@@ -1032,6 +1047,7 @@ export class Fleet {
     this.activity.dropSession(row.id);
     this.activityHistory.forgetSession(row.id);
     this.recordings.forgetSession(row.id);
+    this.brain.forget(row.id);
     this.diffs.drop(row.id);
     this.respond.endSession(row.id);
     this.respond.dropSession(row.id);

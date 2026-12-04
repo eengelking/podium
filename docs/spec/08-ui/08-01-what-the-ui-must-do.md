@@ -745,10 +745,17 @@ features that can be switched off appear here."
     feed on, and the reporter's backgroundOutput option on the machine as well. Output is held in memory while the tab is
     open and is never stored, so an Admin who reads it is recorded and the person is told. Off, the tab still lists each
     item's state and times." Off by default.
+  - **Brain** (`brain`, #1395, [13.1](../13-the-brain/13-01-what-the-brain-is.md)): "Agents can keep and find memories. Nothing
+    happens until a person turns a mode on in My reporters, and the machine's own brain option (off, sync or memory) must
+    allow it too. A session does the lowest of the three. A session with no person behind it never has the brain. Turning
+    this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default." It sits
+    before the Release check. The mockup (`mockup/podium-admin-memories.html`) asks before the switch turns the brain on or
+    off ("Turn the brain on?"); no other flag asks, so that question is not built, and the mockup's sentence that the console
+    then asks everyone to sign in is not true since DECISIONS 86 and is not used.
   - **Release check** (`update-check`, #499, [6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml),
     `mockup/podium-update-check-admin.html`): "Asks GitHub once a day for the latest Podium release and says at the
     bottom of the wall when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
-- Flags default to on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `my-usage` and `background-output`, which are off by default.
+- Flags default to on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `my-usage`, `background-output` and `brain`, which are off by default.
 - They live in the server's `settings` table (`feature.<id>`), apply to every browser, survive a restart, and
   each change is written to the admin log (`feature_changed`).
 - The console gets them in `StateBody.features` and a change as a fresh snapshot.
