@@ -45,8 +45,16 @@ export class AdminNoticeSeen {
   }
 }
 
-/** The sentence, on one line. A `{time}` in it is the notice's own time in this machine's local time (the server does not know the person's zone), 12-hour with no zone (#1434). */
-export const adminNoticeLine = (n: AdminNotice): string => oneLine(n.text.replaceAll('{time}', localStamp(n.at)), TEXT_MAX);
+/** Whether a notice's `span` is a position inside its text: two whole numbers, the first before the second, the second no further than the end. */
+const validSpan = (n: AdminNotice): n is AdminNotice & { span: [number, number] } =>
+  Array.isArray(n.span) && n.span.length === 2 && Number.isInteger(n.span[0]) && Number.isInteger(n.span[1]) && n.span[0] >= 0 && n.span[0] < n.span[1] && n.span[1] <= n.text.length;
+
+/**
+ * The sentence, on one line. The server writes it whole, with a time in UTC, so a reporter that knows nothing more shows it as it is. When the notice says where its time is (`span`, #1434), the time
+ * is told in this machine's local time instead, 12-hour with no zone, from the notice's own `at`. It is a position the server gave, and no text is searched for: a name that looks like a time or a
+ * placeholder is left as it is.
+ */
+export const adminNoticeLine = (n: AdminNotice): string => oneLine(validSpan(n) ? `${n.text.slice(0, n.span[0])}${localStamp(n.at)}${n.text.slice(n.span[1])}` : n.text, TEXT_MAX);
 
 /** The toast: it says whom it is from, since a toast stands alone. */
 export const adminNoticeToast = (n: AdminNotice): string => `Podium: ${adminNoticeLine(n)}`;

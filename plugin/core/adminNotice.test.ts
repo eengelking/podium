@@ -67,11 +67,35 @@ describe('the transport carries the callouts of a reply', () => {
   });
 });
 
-describe('a time in a notice is told in the machine\'s own time (#1434)', () => {
-  test('replaces {time} with the notice\'s own time, 12-hour, no zone, and leaves any other text alone', () => {
-    const at = new Date(2026, 10, 26, 14, 2).getTime();
-    expect(adminNoticeLine({ id: 'a', at, text: 'Dana (an Admin) rotated your console token on {time} and was shown it.' })).toBe('Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.');
-    expect(adminNoticeLine({ id: 'b', at, text: 'Dana (an Admin) read your list.' })).toBe('Dana (an Admin) read your list.');
-    expect(adminNoticeToast({ id: 'c', at, text: 'First use {time}.' })).toBe('Podium: First use Nov 26 at 2:02 PM.');
+describe('a time in a notice is told in the machine\'s own time when the server says where it is (#1434)', () => {
+  const at = new Date(2026, 10, 26, 14, 2).getTime();
+  const UTC = 'Nov 26 at 10:02 PM UTC';
+  const sentence = (who: string) => `${who} (an Admin) rotated your console token on ${UTC} and was shown it.`;
+  const spanOf = (text: string): [number, number] => [text.indexOf(UTC), text.indexOf(UTC) + UTC.length];
+
+  test('replaces the span with the notice\'s own time, 12-hour, no zone, and leaves the rest of the sentence alone', () => {
+    const text = sentence('Dana');
+    expect(adminNoticeLine({ id: 'a', at, text, span: spanOf(text) })).toBe('Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.');
+    expect(adminNoticeToast({ id: 'c', at, text, span: spanOf(text) })).toBe('Podium: Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.');
+  });
+
+  test('shows a notice with no span, from a server that has none or an older one, as the server wrote it, whole and with its time in UTC', () => {
+    const text = sentence('Dana');
+    expect(adminNoticeLine({ id: 'a', at, text })).toBe(text);
+  });
+
+  test('never substitutes over names: an Admin named "x {time} y" or one named like a time is shown as named', () => {
+    for (const who of ['x {time} y', UTC, '{time}']) {
+      const text = sentence(who);
+      const span: [number, number] = [text.lastIndexOf(UTC), text.lastIndexOf(UTC) + UTC.length];
+      expect(adminNoticeLine({ id: 'a', at, text, span })).toBe(`${who} (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.`);
+    }
+  });
+
+  test('ignores a span that is not a position inside the text, so the server\'s sentence is shown whole', () => {
+    const text = sentence('Dana');
+    for (const span of [[5, 3], [-1, 4], [0, 9999], [1.5, 4], [4, 4], 'x', null, [1], [1, 2, 3]]) {
+      expect(adminNoticeLine({ id: 'a', at, text, span } as unknown as AdminNotice)).toBe(text);
+    }
   });
 });

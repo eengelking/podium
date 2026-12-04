@@ -65,7 +65,7 @@ describe('the callouts a reporter session shows', () => {
   it('carry the replacement to the person and to the maintainers of their projects, in the reply to a report, and to nobody else', async () => {
     const w = await setup();
     expect((await post(w, w.sam.token, 'Sam')).body.adminNotices).toBeUndefined();
-    await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated');
+    (await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated'))();
     const own = (await post(w, w.sam.token, 'Sam')).body.adminNotices as { id: string; text: string }[];
     expect(own.map((n) => n.text)).toEqual([expect.stringContaining('Dana (an Admin) rotated your console token')]);
     const maint = (await post(w, w.ed.token, 'Ed', 's2')).body.adminNotices as { text: string }[];
@@ -78,7 +78,7 @@ describe('the callouts a reporter session shows', () => {
 
   it('hold no credential, token, certificate or key', async () => {
     const w = await setup();
-    await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'config_reissued', 'ab12');
+    (await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'config_reissued', 'ab12'))();
     const body = JSON.stringify((await post(w, w.sam.token, 'Sam')).body.adminNotices);
     expect(body).not.toMatch(/pdm_|PRIVATE KEY|ab12/);
   });
@@ -87,7 +87,7 @@ describe('the callouts a reporter session shows', () => {
 describe('the first use of the new credential is marked', () => {
   it('marks the first console sign-in with the new token, once', async () => {
     const w = await setup();
-    await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated');
+    (await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated'))();
     const rotated = await w.storage.people.rotate(w.sam.person.id, NOW);
     await w.signIn('Sam', rotated!.token);
     const rows = (await w.storage.credentialHistory.listFor(w.sam.person.id, { page: 1, pageSize: 25 })).rows;
@@ -96,7 +96,7 @@ describe('the first use of the new credential is marked', () => {
 
   it('marks the first reporter connection with the new certificate, once, and says where it came from', async () => {
     const w = await setup();
-    await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'config_reissued', 'old');
+    (await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'config_reissued', 'old'))();
     expect((await post(w, w.sam.token, 'Sam')).status).toBe(200);
     const rows = (await w.storage.credentialHistory.listFor(w.sam.person.id, { page: 1, pageSize: 25 })).rows;
     expect(rows[0]).toMatchObject({ kind: 'config_reissued', firstUsedAt: NOW });
@@ -112,7 +112,7 @@ describe('a refused old certificate says that it was replaced', () => {
     const mk = (fp: string) => ({ cert: `-----BEGIN CERTIFICATE-----\n${fp}\n-----END CERTIFICATE-----\n`, info: { fingerprintSha256: fp, serial: fp, notBefore: '1970-01-01T00:00:00.000Z', notAfter: '2100-01-01T00:00:00.000Z' } as never, issuerFingerprint: 'test-ca' });
     await store.replace(id, mk('oldcert'), NOW - 1000);
     await store.replace(id, mk('newcert'), NOW);
-    await w.fleet.credentials.replaced(DANA, { id, name: 'Sam' }, 'config_reissued', 'oldcert');
+    (await w.fleet.credentials.replaced(DANA, { id, name: 'Sam' }, 'config_reissued', 'oldcert'))();
     const res = await request(w.app).post('/api/fleet/report').set('x-test-fingerprint', 'oldcert').send(report('s1', 'Sam'));
     expect(res.status).toBe(401);
     expect(res.body).toMatchObject({ ok: false, error: 'client certificate refused', replaced: { by: 'Dana', at: NOW } });
@@ -127,7 +127,7 @@ describe('a refused old certificate says that it was replaced', () => {
 describe('the person\'s own notices and history', () => {
   it('lists the notices, the history and the first use, for the person only, and needs a sign-in as a person', async () => {
     const w = await setup();
-    await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated');
+    (await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated'))();
     expect((await request(w.app).get('/api/fleet/respond/credentials')).status).toBe(401);
     const sam = await w.signIn('Sam', w.sam.token);
     const res = await sam.get('/api/fleet/respond/credentials').set(H);
@@ -161,7 +161,7 @@ describe('the person\'s own notices and history', () => {
 
   it('is not cleared by a session that holds the new credential: signing in again, rotating again and hiding a line change no record', async () => {
     const w = await setup();
-    await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated');
+    (await w.fleet.credentials.replaced(DANA, { id: w.sam.person.id, name: 'Sam' }, 'token_rotated'))();
     const rotated = await w.storage.people.rotate(w.sam.person.id, NOW);
     const sam = await w.signIn('Sam', rotated!.token);
     expect((await sam.get('/api/fleet/respond/credentials').set(H)).body.history.total).toBe(1);

@@ -101,7 +101,7 @@ export function configProblemFor(code: string, why: string | undefined, path: st
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /**
  * A time as a person reads it on their own machine: `Nov 26 at 2:02 PM`, in the machine's local time, 12-hour, with no zone (#1434). The reporter formats it itself, since the server does not know the
- * person's time zone; the notices the server sends carry `{time}` where it goes (`adminNoticeLine`).
+ * person's time zone; a notice's time is told the same way when the server says where it is (`adminNoticeLine`).
  */
 export function localStamp(ms: number): string {
   const d = new Date(ms)

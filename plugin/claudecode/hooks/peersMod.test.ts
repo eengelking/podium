@@ -770,6 +770,24 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     expect(w.submitted).toEqual([])
     expect(w.commands).toEqual([])
   }
+  test('tells a time in this machine\'s own time when the server says where it is, and shows an older server\'s sentence whole (#1434)', async ($, on) => {
+    const at = new Date(2026, 10, 26, 14, 2).getTime()
+    const utc = 'Nov 26 at 10:02 PM UTC'
+    const text = `Dana (an Admin) rotated your console token on ${utc} and was shown it.`
+    const w = world(on)
+    w.server.adminNotices = [{ id: 'cr-1', at, text, span: [text.indexOf(utc), text.indexOf(utc) + utc.length] }, { id: 'cr-2', at, text: 'Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.' }]
+    await started($, w)
+    await nextReply(w)
+    expect(w.toasts.filter((t) => t.includes('(an Admin)'))).toEqual([
+      'Podium: Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.',
+      'Podium: Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.',
+    ])
+    expect(w.logs.filter((l) => l.includes('(an Admin)'))).toEqual([
+      'Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.',
+      'Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.',
+    ])
+    expect(w.submitted).toEqual([])
+  })
   test('is a toast and a transcript line for the person, once, with the peers option off, and nothing reaches the model', async ($, on) => shownOnce($, on))
   test('is the same with the peers option on', { options: ON }, async ($, on) => shownOnce($, on))
 

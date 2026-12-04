@@ -34,7 +34,10 @@ describe('a replaced credential is told to the person and to the maintainers of 
     // Ed is a maintainer of shop (appointed), so is told; Priya is in no project of Sam's; Dana did it.
     await w.storage.people.addToGroup(w.ed.id, w.crew.id);
     await w.storage.projects.appoint(w.shop.id, w.ed.id, NOW);
-    await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
+    const settle = await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
+    // Nothing is told until the step that recorded it has committed.
+    expect(w.changes()).toBe(0);
+    settle();
     expect((await w.cr.noticesFor(w.sam.id)).map((n) => n.text)).toEqual([expect.stringContaining('Dana (an Admin) rotated your console token')]);
     expect((await w.cr.noticesFor(w.ed.id)).map((n) => n.text)).toEqual([expect.stringContaining("Dana (an Admin) rotated Sam’s console token")]);
     expect(await w.cr.noticesFor(w.priya.id)).toEqual([]);
@@ -106,14 +109,26 @@ describe('a replaced credential is told to the person and to the maintainers of 
     expect(await w.cr.replacedCert('zz')).toBeNull();
   });
 
-  it('says the time as {time}, for the reporter to tell in its own local time, since the server does not know the person\'s zone', async () => {
+  it('says the time in UTC, 12-hour with the zone named, in a whole sentence an older reporter shows as it is, and marks where the time is for a newer one', async () => {
     const w = await setup();
     await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
     await w.cr.firstUse(w.sam.id, 'console', null);
     const words = (await w.cr.noticesFor(w.sam.id)).map((n) => n.text);
-    expect(words).toContain('Dana (an Admin) rotated your console token on {time} and was shown it. If you did not expect this, ask Dana. It stays in your credential history.');
-    expect(words).toContain('The new console token was first used to sign in on {time}.');
-    expect(words.join(' ')).not.toMatch(/UTC/);
+    // NOW is Jan 15 2027, 08:00 UTC.
+    expect(words).toContain('Dana (an Admin) rotated your console token on Jan 15 at 8:00 AM UTC and was shown it. If you did not expect this, ask Dana. It stays in your credential history.');
+    expect(words).toContain('The new console token was first used to sign in on Jan 15 at 8:00 AM UTC.');
+    expect(words.join(' ')).not.toContain('{time}');
+    for (const n of await w.cr.noticesFor(w.sam.id)) expect(n.text.slice(n.span![0], n.span![1])).toBe('Jan 15 at 8:00 AM UTC');
+  });
+
+  it('marks the time by where it is, so a name that looks like a placeholder or like a time cannot move it', async () => {
+    const w = await setup();
+    const odd = (await w.storage.people.createPerson('x {time} y', [], NOW)).person;
+    await w.cr.replaced({ name: 'Jan 15 at 8:00 AM UTC {time}', id: null }, { id: odd.id, name: 'x {time} y' }, 'token_rotated');
+    const [n] = await w.cr.noticesFor(odd.id);
+    expect(n!.text.slice(n!.span![0], n!.span![1])).toBe('Jan 15 at 8:00 AM UTC');
+    expect(n!.text.startsWith('Jan 15 at 8:00 AM UTC {time} (an Admin) rotated your console token on ')).toBe(true);
+    expect(n!.span![0]).toBe(n!.text.indexOf(' on ') + 4);
   });
 
   it('names the projects of the maintainer who is told, from the projects they maintain that the person is in, and not ones they do not', async () => {
@@ -131,6 +146,46 @@ describe('a replaced credential is told to the person and to the maintainers of 
     expect((await w.cr.noticesFor(w.ed.id)).map((n) => n.text)).toEqual([expect.stringContaining('You maintain garden and shop.')]);
     // The person's own notice names no project.
     expect((await w.cr.owedTo(w.sam.id)).map((r) => r.projects)).toEqual([[]]);
+  });
+
+  it('does not clear what it caches or tell any console until the step has committed, so a read during the step leaves nothing stale', async () => {
+    let committed = false;
+    const stored = { id: 'r1', personId: 1, kind: 'token_rotated' as const, at: NOW, byName: 'Dana', byId: null, fingerprintReplaced: null, firstUsedAt: null, firstUsedDetail: null };
+    const store = {
+      credentialHistory: {
+        record: async () => stored,
+        toldTo: async () => (committed ? [{ ...stored, personName: 'Sam' }] : []),
+        pending: async () => ({ console: false, reporter: false }),
+        markFirstUse: async () => false,
+        listFor: async () => ({ total: 0, page: 1, pageSize: 25, rows: [] }),
+        replacedCert: async () => undefined,
+      },
+      projects: { projectsOf: async () => [], maintainersOf: async () => ({ total: 0, page: 1, pageSize: 100, rows: [] }) },
+    };
+    let changed = 0;
+    const cr = new CredentialReplacements(store as never, () => NOW, () => void changed++);
+    const settle = await cr.replaced({ name: 'Dana', id: null }, { id: 1, name: 'Sam' }, 'token_rotated');
+    // Another request reads while the step is open and sees nothing yet.
+    expect(await cr.owedTo(1)).toEqual([]);
+    committed = true;
+    expect(changed).toBe(0);
+    settle();
+    expect(changed).toBe(1);
+    expect((await cr.owedTo(1)).map((r) => r.id)).toEqual(['r1']);
+  });
+
+  it('bounds what it remembers, dropping the oldest, so it does not grow with every person ever seen', async () => {
+    const w = await setup();
+    const small = new CredentialReplacements(w.storage, () => NOW, () => {}, 3);
+    for (const p of [w.sam, w.ed, w.priya, w.dana]) {
+      await small.owedTo(p.id);
+      await small.firstUse(p.id, 'console', null);
+    }
+    const inner = small as unknown as { owed: Map<number, unknown>; pending: Map<number, unknown> };
+    expect(inner.owed.size).toBe(3);
+    expect(inner.pending.size).toBe(3);
+    expect(inner.owed.has(w.sam.id)).toBe(false);
+    expect(inner.owed.has(w.dana.id)).toBe(true);
   });
 
   it('lists up to three projects and counts the rest', () => {

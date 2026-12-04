@@ -13,14 +13,31 @@ const LINES = 3;
 const READ = 40;
 /** A name is cut here in a line, so the longest line fits a reporter's 300 characters. */
 const NAME_CUT = 40;
-/** The time in a line: the reporter tells it in the person's own local time, 12-hour, with no zone (the server does not know their zone), from the line's own `at`. */
-const TIME = '{time}';
+/** The most people the two caches below hold; a new one past it drops the oldest, as the sign-ins do (`MAX_SIGN_INS`). */
+const MAX_TRACKED = 1000;
 /** How long one look at what a person is owed is reused, so a report every few seconds does not read it every time. */
 const CACHE_MS = 15_000;
 /** The most projects, and the most people of each, looked at to find the maintainers to tell. */
 const MAX_PROJECTS = 50;
 const MAX_TOLD = 200;
 const PAGE = 100;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** `Nov 26 at 2:02 PM UTC`: the server does not know the person's time zone, so it tells the time in UTC and names the zone. */
+function utcStamp(at: number): string {
+  const d = new Date(at);
+  const h = d.getUTCHours();
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} at ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} UTC`;
+}
+
+/**
+ * A sentence with a time in it, and where the time is. The sentence is whole, with the time in UTC, so a reporter that knows nothing of `span` shows it as it is. A newer reporter replaces
+ * exactly `text.slice(span[0], span[1])` with the notice's `at` in its machine's own time. The span is a position, never a marker found in the text, so a name that looks like one cannot move it.
+ */
+function timed(before: string, at: number, after: string): { text: string; span: [number, number] } {
+  const stamp = utcStamp(at);
+  return { text: `${before}${stamp}${after}`, span: [before.length, before.length + stamp.length] };
+}
 
 const cut = (name: string): string => (name.length > NAME_CUT ? `${name.slice(0, NAME_CUT - 1)}…` : name);
 
@@ -35,19 +52,20 @@ export function projectList(names: readonly string[]): string {
   return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : (shown[0] ?? '');
 }
 
-/** The sentences the person and a maintainer are told. The console words them the same way, with its own time. */
+/** The sentences the person and a maintainer are told, each with where its time is. The console words them the same way, with its own time. */
 const credentialWords = {
   /** To the person: who, what, when, and what to do. */
-  own: (n: Pick<CredentialNotice, 'byName' | 'kind'>): string => `${cut(n.byName)} (an Admin) ${did(n.kind, 'you')} on ${TIME} and was shown it. If you did not expect this, ask ${cut(n.byName)}. It stays in your credential history.`,
+  own: (n: Pick<CredentialNotice, 'byName' | 'kind' | 'at'>) => timed(`${cut(n.byName)} (an Admin) ${did(n.kind, 'you')} on `, n.at, ` and was shown it. If you did not expect this, ask ${cut(n.byName)}. It stays in your credential history.`),
   /** To a maintainer of the projects the person is in. */
-  maintainer: (n: Pick<CredentialNotice, 'byName' | 'kind' | 'personName'>, projects: readonly string[]): string =>
-    `${cut(n.byName)} (an Admin) ${did(n.kind, n.personName)} on ${TIME} and was shown it. ${projects.length ? `You maintain ${projectList(projects)}.` : `You maintain a project ${cut(n.personName)} is in.`}`,
+  maintainer: (n: Pick<CredentialNotice, 'byName' | 'kind' | 'personName' | 'at'>, projects: readonly string[]) =>
+    timed(`${cut(n.byName)} (an Admin) ${did(n.kind, n.personName)} on `, n.at, ` and was shown it. ${projects.length ? `You maintain ${projectList(projects)}.` : `You maintain a project ${cut(n.personName)} is in.`}`),
   /** The first use of the new credential. */
-  first: (n: Pick<CredentialNotice, 'kind' | 'firstUsedDetail'>, whose: string): string => {
+  first: (n: Pick<CredentialNotice, 'kind' | 'firstUsedDetail' | 'firstUsedAt'>, whose: string) => {
     const prefix = whose === 'you' ? '' : `${cut(whose)}: `;
+    const the = prefix ? 'the' : 'The';
     return n.kind === 'config_reissued'
-      ? `${prefix}${prefix ? 'the' : 'The'} new certificate first connected on ${TIME}${n.firstUsedDetail ? `, from ${cut(n.firstUsedDetail)}` : ''}.`
-      : `${prefix}${prefix ? 'the' : 'The'} new console token was first used to sign in on ${TIME}.`;
+      ? timed(`${prefix}${the} new certificate first connected on `, n.firstUsedAt ?? 0, `${n.firstUsedDetail ? `, from ${cut(n.firstUsedDetail)}` : ''}.`)
+      : timed(`${prefix}${the} new console token was first used to sign in on `, n.firstUsedAt ?? 0, '.');
   },
 };
 
@@ -63,7 +81,14 @@ export class CredentialReplacements {
     private readonly storage: Pick<Storage, 'credentialHistory' | 'projects'>,
     private readonly now: () => number,
     private readonly changed: () => void = () => {},
+    private readonly cap = MAX_TRACKED,
   ) {}
+
+  /** Keeps one more entry, and drops the oldest when the cache is full, as the sign-ins do. */
+  private remember<V>(map: Map<number, V>, key: number, value: V): void {
+    if (!map.has(key) && map.size >= this.cap) map.delete(map.keys().next().value as number);
+    map.set(key, value);
+  }
 
   /** The people to tell: the person and the maintainers of the projects they are in, never the Admin who did it. */
   private async toldOf(admin: { id: number | null }, personId: number): Promise<number[]> {
@@ -81,14 +106,17 @@ export class CredentialReplacements {
   }
 
   /**
-   * An Admin replaced a person's credential. Records it first, with the people told, so none is handed over unrecorded; the caller shows the new credential only after this resolves.
+   * An Admin replaced a person's credential. Records it, with the people told, so none is handed over unrecorded, and returns what to call once the step that holds the record has committed: it
+   * drops what was cached and tells the open consoles. Neither is done before the commit, so a read during the step cannot leave a list without the new row, and a step that rolls back tells no one.
    * `fingerprintReplaced` is the certificate a reissue ended, so a reporter still on it can be told why it is refused.
    */
-  async replaced(admin: { name: string; id: number | null }, person: { id: number; name: string }, kind: CredentialKind, fingerprintReplaced?: string): Promise<void> {
+  async replaced(admin: { name: string; id: number | null }, person: { id: number; name: string }, kind: CredentialKind, fingerprintReplaced?: string): Promise<() => void> {
     await this.storage.credentialHistory.record({ personId: person.id, kind, at: this.now(), byName: admin.name, byId: admin.id, fingerprintReplaced, toldIds: await this.toldOf(admin, person.id) });
-    this.pending.delete(person.id);
-    this.owed.clear();
-    this.changed();
+    return () => {
+      this.pending.delete(person.id);
+      this.owed.clear();
+      this.changed();
+    };
   }
 
   /**
@@ -99,7 +127,7 @@ export class CredentialReplacements {
     let p = this.pending.get(personId);
     if (!p) {
       p = await this.storage.credentialHistory.pending(personId);
-      this.pending.set(personId, p);
+      this.remember(this.pending, personId, p);
     }
     if (!p[use]) return;
     if (await this.storage.credentialHistory.markFirstUse(personId, use, this.now(), detail)) {
@@ -121,7 +149,7 @@ export class CredentialReplacements {
     const of = new Map<number, string[]>();
     for (const id of new Set(others.map((r) => r.personId))) of.set(id, (await this.storage.projects.projectsOf(id)).filter((p) => maintained.has(p.id)).map((p) => p.name).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     const rows = told.map((r): OwedNotice => ({ ...r, projects: of.get(r.personId) ?? [] }));
-    this.owed.set(personId, { at: now, rows });
+    this.remember(this.owed, personId, { at: now, rows });
     return rows;
   }
 
@@ -133,8 +161,8 @@ export class CredentialReplacements {
     const lines: AdminNotice[] = [];
     for (const r of await this.owedTo(personId)) {
       const mine = r.personId === personId;
-      lines.push({ id: `cr-${r.id}`, at: r.at, text: mine ? credentialWords.own(r) : credentialWords.maintainer(r, r.projects) });
-      if (r.firstUsedAt !== null) lines.push({ id: `cr-first-${r.id}`, at: r.firstUsedAt, text: credentialWords.first(r, mine ? 'you' : r.personName) });
+      lines.push({ id: `cr-${r.id}`, at: r.at, ...(mine ? credentialWords.own(r) : credentialWords.maintainer(r, r.projects)) });
+      if (r.firstUsedAt !== null) lines.push({ id: `cr-first-${r.id}`, at: r.firstUsedAt, ...credentialWords.first(r, mine ? 'you' : r.personName) });
     }
     lines.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
     if (lines.length <= LINES) return lines.reverse();

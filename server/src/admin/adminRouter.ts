@@ -413,12 +413,15 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     try {
       // One step with the record (#1434): the new token is shown only once the person and the maintainers of their projects are on record as told, and a record that cannot be written leaves the old token as it was.
       const by = await adminRef(req);
+      let settle = (): void => {};
       const out = await storage.tx(async () => {
         const before = await people.getPerson(id);
         const rotated = await people.rotate(id, now());
-        if (rotated) await opts.credentials?.replaced(by, { id, name: rotated.person.name }, before?.revokedAt != null ? 'token_issued' : 'token_rotated');
+        if (rotated) settle = (await opts.credentials?.replaced(by, { id, name: rotated.person.name }, before?.revokedAt != null ? 'token_issued' : 'token_rotated')) ?? settle;
         return rotated;
       });
+      // Only now that the step has committed are the caches dropped and the open consoles told.
+      settle();
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person' });
       await audit(req, 'token_rotated', `Rotated the token of ${out.person.name}`, { person_id: id });
       res.json({ ok: true, person: publicPerson(out.person), token: out.token });
@@ -491,12 +494,16 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     try {
       // One step with the record (#1434): the new config is shown only once the person and the maintainers of their projects are on record as told, and a record that cannot be written leaves the earlier certificate live.
       const by = await adminRef(req);
+      let settle = (): void => {};
       const config = await storage.tx(async () => {
-        const ended = (await t.store.listFor(t.person.id)).find((c) => c.revokedAt === null);
+        const had = await t.store.listFor(t.person.id);
+        const ended = had.find((c) => c.revokedAt === null);
         const issued = await issueAndLog(req, t.person, t.store, t.issuer);
-        await opts.credentials?.replaced(by, t.person, 'config_reissued', ended?.fingerprint);
+        // A person who never had a certificate has none to replace, so nothing is recorded and nobody is told; one whose certificate was revoked still counts, since that one is being replaced.
+        if (had.length > 0) settle = (await opts.credentials?.replaced(by, t.person, 'config_reissued', ended?.fingerprint)) ?? settle;
         return issued;
       });
+      settle();
       // A reissue brings a revoked person back; without it certAuth would refuse the new certificate.
       if (await people.restore(t.person.id)) await audit(req, 'person_restored', `Restored ${t.person.name} by reissuing their certificate`, { person_id: t.person.id });
       res.json({ ok: true, config });

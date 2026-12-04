@@ -7,6 +7,8 @@ export interface AdminNotice {
   id: string;
   at: number;
   text: string;
+  /** Where a time is in `text`, for a reporter that tells it in its own local time (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC. A reporter that does not know it shows `text` as it is. */
+  span?: [number, number];
 }
 
 /** A notice is handed over in every reply for this long, so one lost reply does not lose it. */

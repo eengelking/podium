@@ -59,15 +59,41 @@ describe('a replaced credential is recorded in the same step as the change', () 
 
   it('Reissue config records the certificate it ended, so a reporter still on it can be told why it is refused', async () => {
     const w = await setup();
+    // A person who never had a certificate has none to replace: nothing is recorded and nobody is told.
     const one = await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/reissue`).set(H);
     expect(one.status).toBe(200);
+    expect(await w.history()).toEqual([]);
+    expect(w.changed).toHaveLength(0);
+    // One who had a live one: it is recorded with the fingerprint of the one it ended.
     const two = await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/reissue`).set(H);
     expect(two.status).toBe(200);
     const rows = await w.history();
-    expect(rows.map((r) => [r.kind, r.fingerprintReplaced])).toEqual(expect.arrayContaining([['config_reissued', one.body.config.fingerprint]]));
-    expect(rows).toHaveLength(2);
-    expect(rows.every((r) => r.kind === 'config_reissued')).toBe(true);
+    expect(rows.map((r) => [r.kind, r.fingerprintReplaced])).toEqual([['config_reissued', one.body.config.fingerprint]]);
     expect(await w.credentials.replacedCert(one.body.config.fingerprint)).toEqual({ by: 'Admin', at: NOW });
+    expect(w.changed).toHaveLength(1);
+  });
+
+  it('Reissue config after the certificate was revoked still counts: the revoked one is being replaced', async () => {
+    const w = await setup();
+    expect((await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/reissue`).set(H)).status).toBe(200);
+    expect((await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/revoke`).set(H)).status).toBe(200);
+    expect((await w.storage.personCerts.listFor(w.sam.id)).every((c) => c.revokedAt !== null)).toBe(true);
+    expect((await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/reissue`).set(H)).status).toBe(200);
+    expect((await w.history()).map((r) => [r.kind, r.fingerprintReplaced])).toEqual([['config_reissued', null]]);
+  });
+
+  it('tells no console and caches nothing when the step does not commit, and tells them once it has', async () => {
+    const w = await setup();
+    const real = w.storage.tx;
+    w.storage.tx = (async (fn: () => Promise<unknown>) => {
+      await fn();
+      throw new Error('commit failed');
+    }) as typeof real;
+    expect((await w.agent.post(`/api/admin/people/${w.sam.id}/rotate`).set(H)).status).toBe(500);
+    expect(w.changed).toHaveLength(0);
+    w.storage.tx = real;
+    expect((await w.agent.post(`/api/admin/people/${w.sam.id}/rotate`).set(H)).status).toBe(200);
+    expect(w.changed).toHaveLength(1);
   });
 
   it('refuses to show the new token when the record cannot be written, and leaves the old token as it was', async () => {
@@ -82,6 +108,7 @@ describe('a replaced credential is recorded in the same step as the change', () 
 
   it('refuses to show the new config when the record cannot be written, and the earlier certificate stays live', async () => {
     const w = await setup();
+    expect((await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/reissue`).set(H)).status).toBe(200);
     expect((await w.agent.post(`/api/admin/people/${w.sam.id}/certificate/reissue`).set(H)).status).toBe(200);
     const live = (await w.storage.personCerts.listFor(w.sam.id)).filter((c) => c.revokedAt === null).map((c) => c.fingerprint);
     w.storage.credentialHistory.record = () => Promise.reject(new Error('db down'));
