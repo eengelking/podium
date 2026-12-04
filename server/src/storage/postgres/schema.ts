@@ -883,6 +883,23 @@ CREATE TABLE brain_agent_maintainers (
 CREATE INDEX brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);
 `),
   },
+  {
+    version: 43,
+    // The record of replaced credentials (#1434): one row for each Rotate token, Issue new token and Reissue config, and the people told of each. See SQLite migration 68.
+    sql: typed(`
+CREATE TABLE credential_replacements (
+  id TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TXT NOT NULL, t INT NOT NULL, by_name TXT NOT NULL, by_id INT,
+  fingerprint_replaced TXT, first_used_at INT, first_used_detail TXT
+);
+CREATE INDEX credential_replacements_person ON credential_replacements(person_id, t, id);
+CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE credential_replacement_told (
+  replacement_id TXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (replacement_id, person_id)
+);
+CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

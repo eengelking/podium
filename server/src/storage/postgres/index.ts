@@ -19,6 +19,8 @@ import { pgActivityHistorySettings } from './activityHistorySettings.js';
 import { pgTlsSettings } from './tlsSettings.js';
 import { pgPersonCerts } from './personCerts.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
+import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
+import { pgCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { pgBrainAccessDb } from './brainAccess.js';
 import { pgProjectDb } from './projects.js';
@@ -73,6 +75,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     personCerts: pgPersonCerts(main),
     projects: projectStoreOver(pgProjectDb(main)),
     brainAccess: brainAccessStoreOver(pgBrainAccessDb(main)),
+    credentialHistory: credentialHistoryStoreOver(pgCredentialHistoryDb(main)),
     tx: (fn) => main.tx(fn),
     close: async () => {
       if (closed) return;

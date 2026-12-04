@@ -1206,6 +1206,25 @@ CREATE TABLE brain_agent_maintainers (
 );
 CREATE INDEX brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);`,
   },
+  {
+    version: 68,
+    // The record of replaced credentials (#1434, SPEC 13.13). `credential_replacements` has one row for each Rotate token, Issue new token and Reissue config: who did it (`by_name` as it was then, `by_id` the Admin's person,
+    // null for the admin secret), when, the fingerprint of the certificate a reissue replaced, and the first console sign-in or reporter connection with the new credential (`first_used_*`, filled once). `id` is made by the
+    // server, so every database has the same key. `credential_replacement_told` names the people told of each: the person and the maintainers of their projects. Both go with their person. Both are new, so no row is
+    // rewritten. The same step is PostgreSQL step 43 and MariaDB step 43.
+    sql: `
+CREATE TABLE credential_replacements (
+  id TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL, t INTEGER NOT NULL, by_name TEXT NOT NULL, by_id INTEGER,
+  fingerprint_replaced TEXT, first_used_at INTEGER, first_used_detail TEXT
+);
+CREATE INDEX credential_replacements_person ON credential_replacements(person_id, t, id);
+CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE credential_replacement_told (
+  replacement_id TEXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (replacement_id, person_id)
+);
+CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

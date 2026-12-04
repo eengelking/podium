@@ -1155,6 +1155,52 @@ export interface BrainAccessApi {
   setAgentMayAct(personId: number, reporterKey: string, projectId: number, allow: boolean, now: number): Promise<boolean>;
 }
 
+/** What an Admin did to a person's credential: Rotate token, Issue new token (after the token was revoked), Reissue config. */
+export const CREDENTIAL_KINDS = ['token_rotated', 'token_issued', 'config_reissued'] as const;
+export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
+/** Which use of a new credential is marked: a console sign-in (a token) or a reporter connection (a certificate). */
+export type CredentialUse = 'console' | 'reporter';
+
+/** One replaced credential, as the person keeps it in their history. Content-free: who, what and when, and the first use. */
+export interface CredentialReplacement {
+  id: string;
+  personId: number;
+  kind: CredentialKind;
+  at: number;
+  /** The name the Admin had then, for display; `byId` is the Admin's `people.id`, null for the admin secret. */
+  byName: string;
+  byId: number | null;
+  /** The certificate this reissue replaced (its SHA-256 fingerprint), so a refusal can say it was replaced; null for a token. */
+  fingerprintReplaced: string | null;
+  firstUsedAt: number | null;
+  /** Where a first reporter connection came from (its machine); null for a console sign-in. */
+  firstUsedDetail: string | null;
+}
+
+/** A replacement a person is told of, with the name of the person it was done to. */
+export interface CredentialNotice extends CredentialReplacement {
+  personName: string;
+}
+
+/**
+ * The record of replaced credentials (#1434, SPEC 13.13). There is no way to change or remove a row but the first-use mark, which is set once, so a session that holds
+ * the new credential cannot clear the person's history. A row goes only with its person.
+ */
+export interface CredentialHistoryApi {
+  /** Records a replacement and the people told of it (`toldIds`, `people.id`). Rejects with a RangeError for a kind that is none of the three. */
+  record(r: { personId: number; kind: CredentialKind; at: number; byName: string; byId: number | null; fingerprintReplaced?: string; toldIds: number[] }): Promise<CredentialReplacement>;
+  /** Marks the first use of the person's newest replacement of that use (`console` for a token, `reporter` for a config) that has none. False when there is none to mark. */
+  markFirstUse(personId: number, use: CredentialUse, at: number, detail: string | null): Promise<boolean>;
+  /** Whether the person has a replacement of each use with no first use marked yet. */
+  pending(personId: number): Promise<Record<CredentialUse, boolean>>;
+  /** The person's own history, newest first. */
+  listFor(personId: number, page: PageIn): Promise<Paged<CredentialReplacement>>;
+  /** What the person was told of since `since` (ms), newest first, at most `limit`: their own and those of people in projects they maintain. */
+  toldTo(personId: number, since: number, limit: number): Promise<CredentialNotice[]>;
+  /** The replacement that ended the certificate with this fingerprint; undefined for one never replaced. */
+  replacedCert(fingerprint: string): Promise<CredentialReplacement | undefined>;
+}
+
 /** All the stores over one backing database. */
 export interface Storage {
   readonly fleet: FleetStore;
@@ -1174,6 +1220,7 @@ export interface Storage {
   readonly personCerts: PersonCertsApi;
   readonly projects: ProjectStoreApi;
   readonly brainAccess: BrainAccessApi;
+  readonly credentialHistory: CredentialHistoryApi;
   /**
    * The Activity store: the Activity history, the session recordings and the loops. It is kept apart from the main store so a
    * slow write there does not hold up reports, and an adapter decides where it lives. It has its own lock and transactions;
