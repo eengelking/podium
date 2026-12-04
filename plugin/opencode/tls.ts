@@ -11,7 +11,7 @@ import { trimTrailingSlashes } from '../core/machine.ts';
 import { StartError } from '../core/tls/config.mjs';
 import { createTlsClient, type TlsClient } from '../core/tls/client.mjs';
 import { findConfig, readEnv, type ConfigSource, type FoundConfig } from '../core/tls/findConfig.ts';
-import { configProblemFor, nameMismatchProblem, NO_CONFIG_PROBLEM, problemFor, type Problem } from '../core/tls/problems.ts';
+import { configProblemFor, nameMismatchProblem, NO_CONFIG_PROBLEM, problemFor, refusedProblem, type Problem } from '../core/tls/problems.ts';
 import type { FetchLike } from '../core/transport.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -165,7 +165,7 @@ function makeLink(i: LinkInputs, file: FoundConfig, say: (p: Problem | null) => 
       if (Number.isFinite(sent)) serverOffsetMs = sent - i.now();
       if (res.status === 401) {
         // The server read the certificate and turned it away. A person with a config file has no token to blame (#646).
-        problem = problemFor('CLIENT_CERT_REJECTED', host) ?? problem;
+        problem = refusedProblem(host, res.text) ?? problem;
         say(problem);
       } else if (res.ok) {
         problem = null;

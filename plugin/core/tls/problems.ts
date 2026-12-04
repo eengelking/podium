@@ -97,3 +97,32 @@ export function configProblemFor(code: string, why: string | undefined, path: st
   if (code === 'CONFIG_INVALID' || code === 'CONFIG_MISSING') return { code, status: configStatus(why), text: `The reporter config file ${path} cannot be used: ${why ?? code}.` };
   return null;
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const two = (n: number): string => String(n).padStart(2, '0')
+/** The longest Admin name the line holds, so the whole line stays short enough for a status line and a callout. */
+const BY_MAX = 40
+
+/**
+ * The server turned the certificate away (401). When its answer says an Admin replaced it (`replaced: { by, at }`, #1434), the problem says who and when, so the person is not left to guess from
+ * "revoked or expired"; any other answer is the refused certificate of `problemFor`. The answer's words are data: the name is stripped of control characters and cut, and anything that is not
+ * a name and a time falls back to the general words. Shared by every reporter, so the same words show in each.
+ */
+export function refusedProblem(host: string, body: string): Problem | null {
+  let by: unknown
+  let at: unknown
+  try {
+    const replaced = (JSON.parse(body) as { replaced?: { by?: unknown; at?: unknown } } | null)?.replaced
+    by = replaced?.by
+    at = replaced?.at
+  } catch {
+    // not JSON: the general words
+  }
+  if (typeof by !== 'string' || typeof at !== 'number' || !Number.isFinite(at)) return problemFor('CLIENT_CERT_REJECTED', host)
+  // eslint-disable-next-line no-control-regex
+  const name = by.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, BY_MAX)
+  const d = new Date(at)
+  if (!name || Number.isNaN(d.getTime())) return problemFor('CLIENT_CERT_REJECTED', host)
+  const when = `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} at ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`
+  return { code: 'CERT_REPLACED', status: 'certificate replaced', text: `This certificate was replaced by ${name} (an Admin) on ${when}. Save the new reporter config in ~/.podium/ and start a new session.` }
+}

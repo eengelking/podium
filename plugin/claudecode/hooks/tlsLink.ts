@@ -7,7 +7,7 @@ import { decodeBase64Utf8, isWindowsPath, mailboxDirFor, socketPathFor, SOCKET_P
 import { trimTrailingSlashes } from '../../core/machine.ts';
 import { envValue, findConfig, readEnv, type ConfigSource, type EnvValues, type FoundConfig } from '../../core/tls/findConfig.ts';
 import { checkNodeVersion, HELPER_NODE_MIN } from '../../core/tls/errors.mjs';
-import { configProblemFor, nameMismatchProblem, problemFor, type Problem } from '../../core/tls/problems.ts';
+import { configProblemFor, nameMismatchProblem, problemFor, refusedProblem, type Problem } from '../../core/tls/problems.ts';
 import { podiumHome, trimTrailingSeparators, type ConfigHeaders } from '../../core/tls/reporterConfig.ts';
 import type { FetchLike, HttpResult } from '../../core/transport.ts';
 
@@ -375,7 +375,7 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
       if (Number.isFinite(sent)) serverOffsetMs = sent - o.now();
       if (res.status === 401) {
         // The server read the certificate and turned it away (revoked, expired, not one it issued). A person with a config file has no token to blame (#646).
-        problem = problemFor('CLIENT_CERT_REJECTED', host) ?? problem;
+        problem = refusedProblem(host, res.text) ?? problem;
       } else if (res.ok) {
         problem = null;
       }

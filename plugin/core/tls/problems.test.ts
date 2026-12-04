@@ -1,6 +1,6 @@
 // problems.ts: what an error code means to the person, word for word (#584, #650, #672, #948).
 import { describe, test, expect } from 'claude-code/testing'
-import { CLOCK_SKEW_MS, configProblemFor, nameMismatchProblem, problemFor } from './problems.ts'
+import { CLOCK_SKEW_MS, configProblemFor, nameMismatchProblem, problemFor, refusedProblem } from './problems.ts'
 
 const NOW = Date.parse('2026-02-01T00:00:00Z')
 
@@ -92,5 +92,26 @@ describe('a file for another name (#948)', () => {
     expect(nameMismatchProblem('Dana', 'Boss')).toEqual({ code: 'NAME_MISMATCH', status: 'wrong config for this name', text: 'The reporter config file is for "Dana", but this session reports as "Boss". Use the file for "Boss", or change the name.' })
     expect(nameMismatchProblem('Dana', 'Boss', 'PODIUM_USER', true).text).toBe('The reporter config file is for "Dana", but this session reports as "Boss", and "Boss" comes from PODIUM_USER. Use the file for "Boss", or leave that empty so the session takes the file\'s name.')
     expect(nameMismatchProblem('Dana', 'Boss', 'the held identity', false).text).toContain('or change the name.')
+  })
+})
+
+describe('a refused certificate that an Admin replaced says so (#1434)', () => {
+  const AT = Date.parse('2026-11-26T14:02:00Z')
+
+  test('the server names who replaced it and when, in the same words for every harness', () => {
+    const p = refusedProblem('h', JSON.stringify({ ok: false, error: 'client certificate refused', replaced: { by: 'Dana', at: AT } }))
+    expect(p).toEqual({ code: 'CERT_REPLACED', status: 'certificate replaced', text: 'This certificate was replaced by Dana (an Admin) on Nov 26 at 14:02 UTC. Save the new reporter config in ~/.podium/ and start a new session.' })
+  })
+
+  test('a refusal with no word of a replacement, a body that is not JSON and a replacement that is not well formed read as a refused certificate', () => {
+    for (const body of ['', 'not json', '{}', '{"replaced":{"by":"Dana"}}', '{"replaced":{"by":7,"at":1}}', '{"replaced":{"by":"Dana","at":"x"}}', 'null', '[1]']) {
+      expect(refusedProblem('h', body)).toEqual(problemFor('CLIENT_CERT_REJECTED', 'h'))
+    }
+  })
+
+  test('a name with control characters or a long one cannot take over the line', () => {
+    const p = refusedProblem('h', JSON.stringify({ replaced: { by: `Da\u001b[31mna${'x'.repeat(200)}`, at: AT } }))
+    expect(p?.text).not.toMatch(/[\u0000-\u001f]/)
+    expect(p?.text.length).toBeLessThan(300)
   })
 })

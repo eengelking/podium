@@ -107,7 +107,7 @@ interface Up {
 }
 async function upstream<T>(
   body: (up: Up) => Promise<T>,
-  o: { tls?: { cert: string; key: string }; trust?: string[]; status?: number } = {},
+  o: { tls?: { cert: string; key: string }; trust?: string[]; status?: number; answer?: unknown } = {},
 ): Promise<T> {
   const sockets = new Set<Socket>();
   const up: Up = { url: '', hits: [] };
@@ -119,7 +119,7 @@ async function upstream<T>(
     req.on('end', () => {
       up.hits.push({ method: req.method ?? '', url: req.url ?? '', token: req.headers['x-podium-token'] as string | undefined, body: text, peer: raw ? new X509Certificate(raw).fingerprint256 : null });
       res.writeHead(o.status ?? 200, { 'content-type': 'application/json', date: new Date().toUTCString() });
-      res.end(JSON.stringify({ ackedEvents: 100, liveSessions: 1 }));
+      res.end(JSON.stringify(o.answer ?? { ackedEvents: 100, liveSessions: 1 }));
     });
   });
   server.on('connection', (s: Socket) => {
@@ -338,6 +338,19 @@ describe('the handshake (#948)', () => {
     expect(l?.problem()).toMatchObject({ code: 'INSECURE_URL', status: 'server address not https' });
     expect(said).toHaveLength(1);
     expect((await rejection(l!.fetch('https://127.0.0.1:4318/api/fleet/report', POST))).message).toContain('never sends a credential over http');
+  });
+
+  it('a 401 that says an Admin replaced the certificate names who and when (#1434)', async () => {
+    await upstream(async (up) => {
+      const home = tmp();
+      putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', up.url));
+      const { link: l, said } = await link(home);
+      expect((await l!.fetch(`${up.url}${REPORT}`, POST)).status).toBe(401);
+      expect(l!.problem()).toMatchObject({ code: 'CERT_REPLACED', status: 'certificate replaced' });
+      expect(l!.problem()?.text).toContain('replaced by Sam (an Admin) on Nov 26 at 14:02 UTC');
+      expect(said).toHaveLength(1);
+      l!.stop();
+    }, { status: 401, answer: { ok: false, replaced: { by: 'Sam', at: Date.parse('2026-11-26T14:02:00Z') } } });
   });
 
   it('a certificate the server turns away (a 401) is "certificate refused", and an accepted report clears it', async () => {
