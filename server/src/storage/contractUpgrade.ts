@@ -881,7 +881,8 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect(renames.every((r) => r.t > 0)).toBe(true);
       // Each rename is in the Admin log, by the upgrade, with no one's text.
       const log = (await s.people.listLog({ pageSize: 50 })).rows.filter((l) => l.kind === 'group_renamed');
-      expect(log.map((l) => [l.actor, l.source, l.detail]).sort()).toEqual(renames.map((r) => ['Podium upgrade', 'upgrade', `Renamed the group ${r.from} to ${r.to}, so it follows the channel naming format`]).sort());
+      const byRow = (a: (string | null)[], b: (string | null)[]): number => a.join('\n').localeCompare(b.join('\n'));
+      expect(log.map((l) => [l.actor, l.source, l.detail]).sort(byRow)).toEqual(renames.map((r) => ['Podium upgrade', 'upgrade', `Renamed the group ${r.from} to ${r.to}, so it follows the channel naming format`]).sort(byRow));
       // Memberships stay with their groups, and the converted names are free of nothing: a name now taken is refused, and the public channel keeps its own.
       expect((await s.people.groupsOfPerson((await s.people.findByName('m0'))!.id, {})).rows.map((g) => g.name)).toEqual(['red-team-2']);
       await expect(s.people.createGroup('Gold-Team', T0)).rejects.toThrow('That group already exists');

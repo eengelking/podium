@@ -7,7 +7,7 @@ describe('a group name (#1504)', () => {
     expect(checkGroupName('Front-End')).toEqual({ ok: true, name: 'front-end' });
     expect(checkGroupName('0')).toEqual({ ok: true, name: '0' });
     expect(checkGroupName('a'.repeat(40))).toEqual({ ok: true, name: 'a'.repeat(40) });
-    for (const bad of ['', 'a'.repeat(41), '-a', 'a b', 'a_b', 'é', 'a‮', 42, null, undefined]) {
+    for (const bad of ['', 'a'.repeat(41), '-a', 'a b', 'a_b', 'é', 'a\u202e', 42, null, undefined]) {
       expect(checkGroupName(bad), String(bad)).toEqual({ ok: false, code: 'invalid', message: GROUP_NAME_FORMAT });
     }
     expect(checkGroupName('General')).toEqual({ ok: false, code: 'invalid', message: `"general" is reserved. ${GROUP_NAME_FORMAT}` });

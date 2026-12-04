@@ -26,7 +26,14 @@ export function checkGroupName(raw: unknown): GroupNameCheck {
 /** What an existing name becomes at upgrade: lowercase, spaces to hyphens, any other character dropped, cut to 40, and no hyphen at either end (a name starts with a letter or digit). May be empty. */
 export function convertGroupName(old: string): string {
   const kept = String(old).toLowerCase().replace(/ /g, '-').replace(/[^a-z0-9-]/g, '').replace(/^-+/, '').slice(0, GROUP_NAME_MAX);
-  return kept.replace(/-+$/, '');
+  return trimEndHyphens(kept);
+}
+
+/** `s` without the hyphens at its end. A loop, because a pattern for it backtracks over a long run of hyphens. */
+function trimEndHyphens(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '-') end--;
+  return s.slice(0, end);
 }
 
 export interface GroupToConvert {
@@ -58,7 +65,7 @@ export function planGroupRenames(groups: readonly GroupToConvert[], channels: re
     if (base && !taken.has(base)) return base;
     for (let n = 2; ; n++) {
       const suffix = `-${n}`;
-      const name = `${(base || 'group').slice(0, GROUP_NAME_MAX - suffix.length).replace(/-+$/, '')}${suffix}`;
+      const name = `${trimEndHyphens((base || 'group').slice(0, GROUP_NAME_MAX - suffix.length))}${suffix}`;
       if (!taken.has(name)) return name;
     }
   };
