@@ -36,7 +36,7 @@ export function projectList(names: readonly string[]): string {
 }
 
 /** The sentences the person and a maintainer are told. The console words them the same way, with its own time. */
-export const credentialWords = {
+const credentialWords = {
   /** To the person: who, what, when, and what to do. */
   own: (n: Pick<CredentialNotice, 'byName' | 'kind'>): string => `${cut(n.byName)} (an Admin) ${did(n.kind, 'you')} on ${TIME} and was shown it. If you did not expect this, ask ${cut(n.byName)}. It stays in your credential history.`,
   /** To a maintainer of the projects the person is in. */
