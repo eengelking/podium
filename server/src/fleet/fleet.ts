@@ -230,7 +230,7 @@ export class Fleet {
       if (id === UPDATE_CHECK && on) void this.updates.check();
       void this.broadcastSnapshot();
     });
-    this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN));
+    this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
     this.recordingSettings = new LiveRecordingSettings(storage.recordingSettings);
@@ -892,6 +892,16 @@ export class Fleet {
     },
     ping: (viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> => this.chat.adminReads.pingRequest(viewer, ownerId, requestId),
   };
+
+  private brainAccessRev = 0;
+
+  /**
+   * A person's brain switches changed (#1395): a reporter stated an option it had not, a mode was saved or a maintainer's permission changed. Open consoles are told with a counter and nothing
+   * else, so My reporters reads again, and nobody else's learns anything: the stream never carries a person, a machine, an option or a mode.
+   */
+  brainAccessChanged(): void {
+    void this.emit(() => ['brain-access', { rev: ++this.brainAccessRev }]);
+  }
 
   private replayRev = 0;
 

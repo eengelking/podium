@@ -49,6 +49,8 @@ export interface AdminRouterOptions {
   people: PeopleStoreApi;
   /** The projects of the brain (#1396): names, groups and maintainers. Without it the Memory projects routes are not mounted. */
   projects?: ProjectStoreApi;
+  /** Called when who is a member or a maintainer of a project changed (#1395): My reporters reads the brain's switches again. */
+  onBrainAccessChanged?: () => void;
   /** The wall's notice switches. Without it the Settings tab has nothing to change. */
   wall?: LiveWallSettings;
   /** The Admin's model prices (issue #117). Without it the Model prices group has nothing to change. */
@@ -603,6 +605,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       const out = op === 'add' ? await people.addToGroup(id, groupId, now(), by) : await people.removeFromGroup(id, groupId, now(), by);
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person or group' });
       if (out.changed) {
+        opts.onBrainAccessChanged?.();
         const words = op === 'add' ? `${out.personName} added to ${out.groupName}` : `${out.personName} removed from ${out.groupName}`;
         await audit(req, op === 'add' ? 'group_member_added' : 'group_member_removed', words, { person_id: id, group_id: groupId });
       }
@@ -681,6 +684,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
         return g && members ? { name: g.name, members, projectsLeft } : null;
       });
       if (!gone) return void res.status(404).json({ ok: false, error: 'unknown group' });
+      if (gone.projectsLeft) opts.onBrainAccessChanged?.();
       if (gone.projectsLeft) await audit(req, 'project_group_removed', `The group ${gone.name} left ${gone.projectsLeft} ${gone.projectsLeft === 1 ? 'project' : 'projects'} (the group was deleted)`, { group_id: id });
       await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
       for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
@@ -690,7 +694,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
-  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail });
+  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail, onBrainAccessChanged: opts.onBrainAccessChanged });
 
   // ---- reporters (#142) -----------------------------------------------------------------------
 

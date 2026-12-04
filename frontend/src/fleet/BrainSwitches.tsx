@@ -40,8 +40,8 @@ export interface BrainState {
 
 const failWords = (e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
 
-/** One read of the brain's switches, asked again every few seconds while the page is open and when the Admin turns the flag on or off, and the changes the page makes. */
-export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, brainOn: boolean): BrainState {
+/** One read of the brain's switches, asked again when the stream's `brain` counter (`rev`) moves or the Admin turns the flag on or off, and the changes the page makes. Nothing asks on a timer (#1395). */
+export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, brainOn: boolean, rev: number): BrainState {
   const [data, setData] = useState<BrainAccess | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [err, setErr] = useState("");
@@ -60,11 +60,7 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
   useEffect(() => {
     if (!on || !api) return;
     void reload();
-    const t = setInterval(() => {
-      if (document.visibilityState !== "hidden") void reload();
-    }, 10_000);
-    return () => clearInterval(t);
-  }, [on, api, brainOn, reload]);
+  }, [on, api, brainOn, rev, reload]);
 
   /** Shows a change at once, saves it, and reads again so the page holds what the server holds. */
   const change = async (said: string, show: (r: BrainAccess) => BrainAccess, save: () => Promise<unknown>) => {

@@ -1,6 +1,6 @@
 // The Admin routes for the projects of the brain (#1396): naming, renaming, repository names, groups and maintainers, what each refuses, the Admin log's words,
 // a group's deletion taking it off every project, and the guard that keeps a project holding memories from being deleted.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.js';
@@ -18,12 +18,12 @@ afterEach(async () => {
   while (opened.length) await opened.pop()!.close();
 });
 
-async function setup(projects?: (s: SqliteStorage) => ProjectStoreApi) {
+async function setup(projects?: (s: SqliteStorage) => ProjectStoreApi, onBrainAccessChanged: () => void = () => undefined) {
   const storage = openSqliteStorage(':memory:', 0);
   opened.push(storage);
   const store = projects ? projects(storage) : storage.projects;
   const app = express();
-  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, projects: store, now: () => 5000, log: () => undefined }));
+  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, projects: store, onBrainAccessChanged, now: () => 5000, log: () => undefined }));
   const agent = request.agent(app);
   await agent.post(`${A}/unlock`).set(H).send({ name: 'Admin', token: SECRET }).expect(200);
   const logged = async () => (await storage.people.listLog({ pageSize: 100 })).rows.filter((r) => r.kind !== 'unlock').map((r) => [r.kind, r.detail]).reverse();
@@ -148,5 +148,65 @@ describe('projects', () => {
     expect(await answer('not-a-member')).toEqual([403, 'not-a-member']);
     expect(await answer('name-taken')).toEqual([409, 'name-taken']);
     expect(await answer('invalid')).toEqual([400, 'invalid']);
+  });
+});
+
+describe('a change of who is a member or a maintainer of a project tells the consoles once, and a refused or empty request tells nobody (#1395)', () => {
+  it('rings on each change a person\'s membership or role of a project goes through, and not on a refusal or a request that changes nothing', async () => {
+    const rang = vi.fn();
+    const { agent, storage, store } = await setup(undefined, rang);
+    const p = await store.create('shop', 1);
+    const crew = await storage.people.createGroup('Crew');
+    const ann = (await storage.people.createPerson('ann', [crew.id])).person;
+    const out = (await storage.people.createPerson('out')).person;
+    const g = `${P}/${p.id}/groups/${crew.id}`;
+    /** How many times the console was told by one request. */
+    const told = async (request: Promise<{ status: number }>) => {
+      rang.mockClear();
+      await request;
+      return rang.mock.calls.length;
+    };
+    // Membership of the project: a group assigned, assigned again, taken off, taken off again, a group that is not there.
+    expect(await told(agent.put(g).set(H))).toBe(1);
+    expect(await told(agent.put(g).set(H))).toBe(0);
+    expect(await told(agent.put(`${P}/${p.id}/groups/999`).set(H))).toBe(0);
+    // The role: appointed, appointed again, refused for a person who is not a member, ended, ended again.
+    expect(await told(agent.put(`${P}/${p.id}/maintainers/${ann.id}`).set(H))).toBe(1);
+    expect(await told(agent.put(`${P}/${p.id}/maintainers/${ann.id}`).set(H))).toBe(0);
+    expect(await told(agent.put(`${P}/${p.id}/maintainers/${out.id}`).set(H))).toBe(0);
+    expect(await told(agent.delete(`${P}/${p.id}/maintainers/${ann.id}`).set(H))).toBe(1);
+    expect(await told(agent.delete(`${P}/${p.id}/maintainers/${ann.id}`).set(H))).toBe(0);
+    expect(await told(agent.delete(g).set(H))).toBe(1);
+    expect(await told(agent.delete(g).set(H))).toBe(0);
+    // A person added to a group, or taken out of it, is a member or not of every project the group is on.
+    expect(await told(agent.put(`${A}/people/${out.id}/groups/${crew.id}`).set(H))).toBe(1);
+    expect(await told(agent.put(`${A}/people/${out.id}/groups/${crew.id}`).set(H))).toBe(0);
+    expect(await told(agent.delete(`${A}/people/${out.id}/groups/${crew.id}`).set(H))).toBe(1);
+    expect(await told(agent.delete(`${A}/people/${out.id}/groups/${crew.id}`).set(H))).toBe(0);
+    expect(await told(agent.put(`${A}/people/999/groups/${crew.id}`).set(H))).toBe(0);
+    // A project deleted, or refused because it holds memories or is not there.
+    expect(await told(agent.delete(`${P}/${p.id}`).set(H))).toBe(1);
+    expect(await told(agent.delete(`${P}/${p.id}`).set(H))).toBe(0);
+  });
+
+  it('rings when a deleted group leaves the projects it was on, and not when it was on none', async () => {
+    const rang = vi.fn();
+    const { agent, storage, store } = await setup(undefined, rang);
+    const p = await store.create('shop', 1);
+    const on = await storage.people.createGroup('On');
+    const off = await storage.people.createGroup('Off');
+    await store.assignGroup(p.id, on.id, 1);
+    expect((await agent.delete(`${A}/groups/${off.id}`).set(H)).status).toBe(200);
+    expect(rang).not.toHaveBeenCalled();
+    expect((await agent.delete(`${A}/groups/${on.id}`).set(H)).status).toBe(200);
+    expect(rang).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ring when the store refuses the deletion of a project', async () => {
+    const rang = vi.fn();
+    const { agent, store } = await setup((s) => ({ ...s.projects, delete: async () => { throw new ProjectError('holds-memories', holdsMemoriesWords(1)); } }), rang);
+    const p = await store.create('shop', 1);
+    expect((await agent.delete(`${P}/${p.id}`).set(H)).status).toBe(409);
+    expect(rang).not.toHaveBeenCalled();
   });
 });

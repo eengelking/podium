@@ -51,6 +51,8 @@ export class BrainSwitches {
     private readonly store: BrainAccessApi,
     /** The Admin's `brain` flag, read at every call so a change stops the calls at once. */
     private readonly flagOn: () => boolean,
+    /** Called when a reporter's stated option became known or changed, so open consoles read My reporters again (#1395). It carries nothing. */
+    private readonly changed: () => void = () => {},
   ) {}
 
   /** Notes one accepted report: who sent it, the reporter it came from and the option it stated (absent from a reporter older than the brain, which has it off). */
@@ -59,7 +61,12 @@ export class BrainSwitches {
     this.sessions.delete(sessionId); // re-insert, so the oldest entry is the one forgotten at the cap
     this.sessions.set(sessionId, { reporterKey: from.reporterKey, personId: from.personId, option });
     if (this.sessions.size > MAX_SESSIONS) this.sessions.delete(this.sessions.keys().next().value as string);
-    if (from.reporterKey && option !== null) this.options.set(from.reporterKey, option);
+    if (from.reporterKey && option !== null) {
+      const before = this.options.get(from.reporterKey);
+      this.options.set(from.reporterKey, option);
+      // Only a first statement or a different one is news: every report states the option again, and none of those may wake a console.
+      if (before !== option) this.changed();
+    }
   }
 
   /** A session that ended or was deleted. */

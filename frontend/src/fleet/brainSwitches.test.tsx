@@ -1,11 +1,14 @@
 // My reporters > Brain (#1395, mockup/podium-my-reporters-brain.html): the Brain column and its note, the Memories window with its six tabs, the words each says, and the page notes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesDialog, brainFacts, useBrainAccess, whyNot, type BrainTab } from "./BrainSwitches";
 import type { BrainAccess, BrainReporter, BrainSwitchesApi } from "./respondApi";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, effective: "off" };
 
@@ -42,8 +45,8 @@ function api(initial: BrainAccess, fail = false) {
 const base: BrainAccess = { on: true, reporters: [laptop], projects: [], agents: [], others: [] };
 
 /** The table and the window, as My reporters holds them. */
-function Page({ a, adminOn = true, sessions = [], tab }: { a: BrainSwitchesApi; adminOn?: boolean; sessions?: { harness?: string; machine?: { id: string } }[]; tab?: BrainTab }) {
-  const state = useBrainAccess(a, true, adminOn);
+function Page({ a, adminOn = true, sessions = [], tab, rev = 0 }: { a: BrainSwitchesApi; rev?: number; adminOn?: boolean; sessions?: { harness?: string; machine?: { id: string } }[]; tab?: BrainTab }) {
+  const state = useBrainAccess(a, true, adminOn, rev);
   const [open, setOpen] = useState<{ key: string; el: HTMLElement | null; tab?: BrainTab } | null>(tab ? { key: "m1", el: null, tab } : null);
   return (
     <>
@@ -58,6 +61,27 @@ const openWindow = async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Memories on laptop" }));
   return screen.findByRole("dialog", { name: /Memories on laptop/ });
 };
+
+describe("the page reads the switches again when the stream says they changed (#1395)", () => {
+  it("reads once on mount and again each time the stream's brain-access counter moves, and not on a timer", async () => {
+    vi.useFakeTimers();
+    const { a } = api(base);
+    const { rerender } = renderHook(({ rev }) => useBrainAccess(a, true, true, rev), { initialProps: { rev: 0 } });
+    await act(async () => {});
+    expect(a.access).toHaveBeenCalledTimes(1);
+    // Nothing moved, so a minute passes without a read.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(a.access).toHaveBeenCalledTimes(1);
+    rerender({ rev: 1 });
+    await act(async () => {});
+    expect(a.access).toHaveBeenCalledTimes(2);
+    rerender({ rev: 1 });
+    await act(async () => {});
+    expect(a.access).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("why a mode is not what sessions do", () => {
   it("says nothing when the brain is off or the mode is what runs", () => {

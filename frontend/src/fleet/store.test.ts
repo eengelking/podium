@@ -7,6 +7,15 @@ function snap(over = {}): FleetState {
 }
 
 describe("fleetReducer", () => {
+  it("counts a brain-access signal, and every snapshot, so My reporters reads the brain's switches again (#1395)", () => {
+    const one = fleetReducer(initialState, { type: "brainAccess" });
+    expect(one.brainAccessRev).toBe(1);
+    expect(fleetReducer(one, { type: "brainAccess" }).brainAccessRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).brainAccessRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).brainAccessRev).toBe(1);
+    expect(fleetReducer(one, { type: "reads" }).brainAccessRev).toBe(1);
+  });
+
   it("counts a replay signal, and every snapshot, so the owner reads again who is replaying their recordings (#1075)", () => {
     const one = fleetReducer(initialState, { type: "replay" });
     expect(one.replayRev).toBe(1);

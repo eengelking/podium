@@ -159,5 +159,6 @@ The brain is memories that follow your work. It is set for each machine in your 
     The switches wait while the brain is off for the machine, and keep what you chose.
 - **Sessions do the lowest of three switches:** the Admin's **Brain** flag in Admin > Settings, the machine's own `brain` option and your mode (Off, then Sync, then Memory). A browser alone can never turn on more than the machine allows, so a machine set to `sync` runs Sync even when you chose Memory, and the window says so.
   Set the machine's option in Claude Code with `/plugin configure podium-reporter@eengelking-marketplace`, or for OpenCode with `PODIUM_BRAIN=sync` or `PODIUM_BRAIN=memory` in `~/.podium/config.env`. A session with no person behind it never has the brain.
+- **It follows changes at once.** When a machine states a different option, or you save a mode in another window, the column updates without a reload.
 - **When messaging is off** the table has the Brain column and the Memories button without the messaging columns.
 - **Not here yet:** the choice between read and read and write, the sync of memory folders, and what the Status, Folders and Harness memory tabs show come with the issues that build them.

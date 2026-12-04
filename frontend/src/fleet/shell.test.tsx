@@ -525,6 +525,19 @@ describe("useFleet", () => {
     expect(result.current.chatRev).toBe(before);
   });
 
+  it("counts the stream's content-free brain-access event, for My reporters to read the brain's switches again (#1395)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.brainAccessRev;
+    act(() => FakeSource.last!.emit("brain-access", { rev: 1 }));
+    expect(result.current.brainAccessRev).toBe(before + 1);
+    expect(result.current.readsRev).toBe(before);
+  });
+
   it("reopens a stream the browser closed on error", () => {
     vi.useFakeTimers();
     FakeSource.opened = 0;

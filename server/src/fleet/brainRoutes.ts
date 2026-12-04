@@ -106,6 +106,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     else return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
     await store.setMode(me.id, key, mode, now());
     const after = await store.modeOf(key);
+    fleet.brainAccessChanged();
     if (was.mode !== after.mode || was.chosen !== after.chosen) logger.info('brain.mode_set', `podium: ${me.actor} set the brain to ${after.mode} on one of their reporters`, { person_id: me.id, reporter: key, mode: after.mode, was: was.mode });
     res.json({ ok: true, mode: after.chosen, on: after.on });
   }));
@@ -121,6 +122,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     // Only a maintainer of the project gives it, and only while they are one. Taking it back needs no role, so a stale grant of a person who left the project can still be cleared.
     if (allow && !(await fleet.storage.projects.maintainerOf(projectId, me.id))) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
     const changed = await store.setAgentMayAct(me.id, key, projectId, allow, now());
+    if (changed) fleet.brainAccessChanged();
     if (changed) logger.info('brain.agent_permission', `podium: ${me.actor} ${allow ? 'allowed' : 'stopped'} agents of one of their reporters acting as maintainer`, { person_id: me.id, reporter: key, project_id: projectId, allow });
     res.json({ ok: true, allow });
   }));

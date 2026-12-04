@@ -73,12 +73,12 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 /** `notice` is the console's own message, such as a failed Remove in the rail (#446), shown at the top of the page as on the wall. */
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
 /** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
-export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
+export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; brainAccessRev?: number; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
   // The brain's switches (#1395): read for a signed-in person whether or not messaging is on, since the Brain column and the Memories window are the person's own.
   const brainOn = props.brainOn === true;
   const person0 = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
-  const brainState = useBrainAccess(props.switches, person0, brainOn);
+  const brainState = useBrainAccess(props.switches, person0, brainOn, props.brainAccessRev ?? 0);
   const [memOpen, setMemOpen] = useState<{ key: string; el: HTMLElement | null; tab?: BrainTab } | null>(null);
   // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
   const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();

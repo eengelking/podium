@@ -30,7 +30,7 @@ order: 18
   `REPORTER_SUPPORT` are separate and still only warn. `scripts/versions.test.ts` holds the list's shape and that it ends at
   the line of `package.json`'s version.
 - **The stream.** `sse.ts` sends `snapshot` (on every connect), `session`, `activity`, `removed`, `tick` (every
-  2 s), `wall`, `chat`, `reads` and `replay`, and accepts at most 100 clients.
+  2 s), `wall`, `chat`, `reads`, `replay` and `brain-access`, and accepts at most 100 clients.
 - **Admin pages.** `AdminView` lists nineteen pages in four groups: People, Groups and Reporters (People and
   access); Settings, Model prices, Security, Certificates, Data, Stored activity and About (Server); Usage, Spend, People and groups,
   Sessions, Tools, Harness updates, Failures and Admin activity (Reporting); Admin log (Activity). Most have a `*Tab.tsx` file under

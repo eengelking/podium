@@ -1,6 +1,6 @@
 // The brain's switches (#1395, SPEC 13.1): a session has the brain only when a person is behind it and the Admin's flag, the reporter's own option and the person's mode all allow it, and it does the lowest of the
 // last two. Each switch is tested off on its own, and a call refused for one of them says `brain-off` or `no-person`.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -290,5 +290,55 @@ describe('turning the brain off keeps the mode the person chose', () => {
     // A mode set as off by the older form keeps the choice too, and a bad body is refused.
     expect((await w.edA.put(url).set(H).send({ mode: 'off' })).body).toMatchObject({ on: false, mode: 'memory' });
     expect((await w.edA.put(url).set(H).send({ on: 'yes' })).status).toBe(400);
+  });
+});
+
+describe('the stream tells every console that the brain changed, with a counter and nothing else (#1395)', () => {
+  /** What the stream's `brain` events carried since the call. */
+  const watch = (w: W) => {
+    const seen: unknown[] = [];
+    vi.spyOn((w.fleet as unknown as { hub: { broadcast: (e: string, d: unknown) => void } }).hub, 'broadcast').mockImplementation((e, d) => {
+      if (e === 'brain-access') seen.push(d);
+    });
+    return async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return seen.splice(0);
+    };
+  };
+
+  it('sends a counter when a reporter states an option it had not, or a different one, and not when it states the same again', async () => {
+    const w = await setup();
+    const drain = watch(w);
+    await post(w, w.ed.token, report('s1', 'memory'));
+    expect(await drain()).toEqual([{ rev: 1 }]);
+    await post(w, w.ed.token, report('s1', 'memory'));
+    await post(w, w.ed.token, report('s2', 'memory'));
+    expect(await drain()).toEqual([]);
+    await post(w, w.ed.token, report('s1', 'sync'));
+    expect(await drain()).toEqual([{ rev: 2 }]);
+    // A reporter older than the brain states nothing, so nothing is known and nothing changed.
+    await post(w, w.ed.token, report('s3', undefined));
+    expect(await drain()).toEqual([]);
+  });
+
+  it('sends a counter after a mode is saved and after a maintainer gives or takes back the permission, and never what was set', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'sync'));
+    const key = await keyOf(w);
+    const shop = await w.storage.projects.create('shop', NOW);
+    await w.storage.projects.assignGroup(shop.id, w.crew.id, NOW);
+    await w.storage.projects.appoint(shop.id, w.ed.person.id, NOW);
+    const drain = watch(w);
+    expect((await setMode(w, 'memory')).status).toBe(200);
+    const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}/agents/${shop.id}`;
+    expect((await w.edA.put(url).set(H).send({ allow: true })).status).toBe(200);
+    expect((await w.edA.put(url).set(H).send({ allow: false })).status).toBe(200);
+    const out = (await drain()) as { rev: number }[];
+    expect(out).toHaveLength(3);
+    expect(out.every((x) => Object.keys(x).join() === 'rev')).toBe(true);
+    expect(out[2]!.rev).toBeGreaterThan(out[0]!.rev);
+    // A refused save changes nothing, so it tells nobody.
+    expect((await w.edA.put(url).set(H).send({ allow: 'yes' })).status).toBe(400);
+    expect(await drain()).toEqual([]);
   });
 });

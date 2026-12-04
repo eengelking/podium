@@ -126,6 +126,32 @@ describe('brain: the switches that turn it on', () => {
     cy.get('[data-testid=brain-cell]').should('have.length.greaterThan', 0).each(($c) => expect($c.attr('data-machine')).to.eq('alex-laptop'));
   });
 
+  it('shows a machine\'s changed option at once, without a reload or a wait, when its reporter reports the new one (#1395)', () => {
+    cy.setFlags({ brain: true });
+    cy.signIn('Ed');
+    reporters();
+    row('ed-mbp').find('[data-testid=brain-cell]').should('contain.text', 'Memory');
+    // The stream tells the page that something changed with a counter, and the page reads again: no wait for a timer (it was 10 seconds).
+    cy.reportAgain('invoice', { brain: 'sync' });
+    row('ed-mbp').find('[data-testid=brain-cell]').should('contain.text', 'Memory not allowed there');
+    cy.reportAgain('invoice', { brain: 'memory' });
+    row('ed-mbp').find('[data-testid=brain-cell]').should('not.contain.text', 'Memory not allowed there').and('contain.text', 'Memory');
+  });
+
+  it('shows a change the person made in another window at once, without a reload or a wait (#1395)', () => {
+    cy.setFlags({ brain: true });
+    cy.signIn('Ed');
+    reporters();
+    row('ed-mbp').find('[data-testid=brain-cell]').should('contain.text', 'Memory');
+    readAccess().then((body) => {
+      const key = body.reporters.find((r) => r.machine === 'ed-mbp').key;
+      cy.task('respond:as', { as: 'Ed', method: 'PUT', path: `/brain/access/${encodeURIComponent(key)}`, body: { mode: 'sync' } }).its('status').should('eq', 200);
+      row('ed-mbp').find('[data-testid=brain-cell]').should('contain.text', 'Sync').and('not.contain.text', 'Memory');
+      cy.task('respond:as', { as: 'Ed', method: 'PUT', path: `/brain/access/${encodeURIComponent(key)}`, body: { mode: 'memory' } }).its('status').should('eq', 200);
+      row('ed-mbp').find('[data-testid=brain-cell]').should('contain.text', 'Memory');
+    });
+  });
+
   it('refuses a person who tries to set the mode of another person\'s reporter', () => {
     cy.signIn('Ed');
     readAccess().then((body) => {
