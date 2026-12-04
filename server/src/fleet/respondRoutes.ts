@@ -457,6 +457,8 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
       return;
     }
     lockout.succeed(src);
+    // The first sign-in with a token an Admin replaced is marked (#1434). A failure to mark it never refuses the person.
+    if (found?.person) await fleet.credentials.firstUse(found.person.id, 'console', null).catch((err: unknown) => logger.warn('credential.first_use_failed', `podium: could not mark the first use of a token: ${(err as Error).message}`, { reason: (err as Error).message }));
     if (signIns.size >= MAX_SIGN_INS) signIns.delete(signIns.keys().next().value as string);
     const sid = randomBytes(32).toString('hex');
     signIns.set(sid, signIn);

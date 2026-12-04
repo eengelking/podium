@@ -19,6 +19,7 @@ import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, type PeerDeps } 
 import { mountSessionReadRoutes } from './sessionReadRoutes.js';
 import { mountProjectBrowserRoutes } from './projectRoutes.js';
 import { mountBrainBrowserRoutes, mountBrainRoutes } from './brainRoutes.js';
+import { mountCredentialBrowserRoutes } from './credentialRoutes.js';
 import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
@@ -148,10 +149,16 @@ function intParam(v: unknown): number | null | 'bad' {
 const routeName = (req: Request): string => `${req.baseUrl}${(req.route as { path?: string } | undefined)?.path ?? req.path}`;
 
 /** The callouts for this session's person when an Admin read or stopped their conversation (#1034): present only while there is one. Older reporters ignore the field. */
-async function adminNoticesOf(fleet: Fleet, sessionId: string): Promise<{ adminNotices?: AdminNotice[] }> {
-  const adminNotices = await fleet.chat.adminNoticesFor(sessionId);
+async function adminNoticesOf(fleet: Fleet, sessionId: string, id: Identity): Promise<{ adminNotices?: AdminNotice[] }> {
+  const others = await fleet.chat.adminNoticesFor(sessionId);
+  // A replaced credential of the person's, or of a person in a project they maintain (#1434). It goes ahead of the others, which a reporter's board drops last, and the others keep what room is left of the reporter's eight.
+  const replaced = id.kind === 'person' ? await fleet.credentials.noticesFor(id.person.id) : [];
+  const adminNotices = [...replaced, ...others.slice(0, Math.max(0, MAX_NOTICES - replaced.length))];
   return adminNotices.length ? { adminNotices } : {};
 }
+
+/** The callouts a reporter keeps from one reply (`MAX_ADMIN_NOTICES` of `plugin/core/transport.ts`). */
+const MAX_NOTICES = 8;
 
 export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): Router {
   const logger = opts.logger ?? (opts.log ? loggerFromLine(opts.log) : createLogger({ secrets: opts.token ? [opts.token] : [] }));
@@ -173,18 +180,20 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   const requireCertificate = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const source = machineOf(req) ?? 'unknown';
     const route = routeName(req);
-    const refuse = async (reason: string, error: string): Promise<void> => {
+    const refuse = async (reason: string, error: string, extra: Record<string, unknown> = {}): Promise<void> => {
       logger.warn('auth.failed', `podium: refused ${req.method} ${route} from ${source}: ${reason}`, { route, method: req.method, status: 401, reason, source: machineOf(req) });
       await opts.reporters?.rejected(machineOf(req), reason, fleet.now());
-      res.status(401).json({ ok: false, error, path: '$' });
+      res.status(401).json({ ok: false, error, path: '$', ...extra });
     };
     if (opts.certs && opts.people) {
-      const c = await certAuth(req.socket as unknown as ClientSocket, { certs: opts.certs.store, people: opts.people, trustedIssuers: opts.certs.trustedIssuers, now: fleet.now });
+      const c = await certAuth(req.socket as unknown as ClientSocket, { certs: opts.certs.store, people: opts.people, trustedIssuers: opts.certs.trustedIssuers, now: fleet.now, replacedCert: (fp) => fleet.credentials.replacedCert(fp) });
       if (c.kind === 'person') {
         res.locals.identity = { kind: 'person', person: c.person, via: 'certificate' } satisfies Identity;
+        // The first connection with a certificate an Admin reissued is marked (#1434). A failure to mark it never refuses the reporter.
+        await fleet.credentials.firstUse(c.person.id, 'reporter', source).catch((err: unknown) => logger.warn('credential.first_use_failed', `podium: could not mark the first use of a certificate: ${(err as Error).message}`, { reason: (err as Error).message }));
         return next();
       }
-      if (c.kind === 'refused') return refuse(c.reason, 'client certificate refused');
+      if (c.kind === 'refused') return refuse(c.reason, 'client certificate refused', c.replaced ? { replaced: c.replaced } : {});
     }
     if (!opts.token) {
       res.locals.identity = { kind: 'open' } satisfies Identity;
@@ -316,7 +325,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
         status: result.report.session.status,
         reporter_version: result.report.reporter.version,
       });
-      res.json({ ok: true, serverTime: fleet.now(), ackedEvents: result.report.events.length, sessionId: out.sessionId, liveSessions: await fleet.visibleCount(), serverVersion: serverVersion(), serverBuild: serverBuild(), serverNightly: serverNightly(), reporterSupport: supportFor(result.report.reporter.name), reporterCompat: checkReporter(result.report.reporter.version, result.report.reporter.name), watch: await fleet.watchedLoops(out.sessionId), watchOutput: fleet.activity.watchedOutput(out.sessionId), watchBackground: fleet.activity.watchedBackground(out.sessionId), ...(await replyFor(fleet, opts.token ?? null, out.sessionId)), ...(await peerReplyFor(fleet, opts.token ?? null, out.sessionId, id)), ...(await adminNoticesOf(fleet, out.sessionId)), recording: await fleet.recordings.grant(out.sessionId) });
+      res.json({ ok: true, serverTime: fleet.now(), ackedEvents: result.report.events.length, sessionId: out.sessionId, liveSessions: await fleet.visibleCount(), serverVersion: serverVersion(), serverBuild: serverBuild(), serverNightly: serverNightly(), reporterSupport: supportFor(result.report.reporter.name), reporterCompat: checkReporter(result.report.reporter.version, result.report.reporter.name), watch: await fleet.watchedLoops(out.sessionId), watchOutput: fleet.activity.watchedOutput(out.sessionId), watchBackground: fleet.activity.watchedBackground(out.sessionId), ...(await replyFor(fleet, opts.token ?? null, out.sessionId)), ...(await peerReplyFor(fleet, opts.token ?? null, out.sessionId, id)), ...(await adminNoticesOf(fleet, out.sessionId, id)), recording: await fleet.recordings.grant(out.sessionId) });
     } catch (err) {
       if (err instanceof HarnessConflict) {
         logger.warn('report.conflict', `podium: refused a report for session ${result.report.session.id}: it belongs to another harness`, {
@@ -623,6 +632,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
       mountSessionReadRoutes(browser, peerDeps, h);
       mountProjectBrowserRoutes(browser, peerDeps, h);
       mountBrainBrowserRoutes(browser, peerDeps, h);
+      mountCredentialBrowserRoutes(browser, peerDeps, h);
     },
   });
 
