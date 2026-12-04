@@ -21,7 +21,7 @@ export interface DbNotice extends DbReplacement {
 }
 
 /** The kinds a use of each sort marks: a console sign-in is a token's, a reporter connection a config's. */
-const KINDS_OF: Record<CredentialUse, readonly CredentialKind[]> = { console: ['token_rotated', 'token_issued'], reporter: ['config_reissued'] };
+const KINDS_OF: Record<CredentialUse, readonly [CredentialKind, CredentialKind]> = { console: ['token_rotated', 'token_issued'], reporter: ['config_reissued', 'config_reissued'] };
 
 /** The queries the store needs. Every list is ordered newest first, ending on the id, so a tie on the time reads the same on every database. */
 export interface CredentialHistoryDb {
@@ -29,7 +29,7 @@ export interface CredentialHistoryDb {
   /** Names a person as told of a replacement; once for each pair. */
   insertTold(replacementId: string, personId: number): Promise<void>;
   /** The newest of the person's replacements of these kinds that has no first use, undefined when there is none. */
-  newestUnmarked(personId: number, kinds: readonly string[]): Promise<{ id: string } | undefined>;
+  newestUnmarked(personId: number, kinds: readonly [string, string]): Promise<{ id: string } | undefined>;
   /** Fills the first-use blank of a row. Zero when it was already filled, so a mark is never overwritten. */
   markFirstUse(id: string, at: number, detail: string | null): Promise<number>;
   /** The person's replacements, newest first. */
