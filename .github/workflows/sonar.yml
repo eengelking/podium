@@ -18,16 +18,56 @@ concurrency:
   group: sonar-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # Decides whether this PR changes documentation only (scripts/ci-changed.mjs). A docs-only PR skips coverage and scan: a docs change has
+  # no code to measure. The workflow still triggers on every PR on purpose, because a required check (scan) that never starts leaves the PR
+  # waiting forever, while a job skipped with `if:` reports as skipped, which GitHub counts as passing for a required check. Only a PR into
+  # development can be docs only: a push and a PR into main (the release PR) are always scanned.
+  changes:
+    name: Which files changed
+    permissions:
+      contents: read # checkout only
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' && github.base_ref == 'development'
+        with:
+          fetch-depth: 0 # the diff against the base branch needs its history
+
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'pull_request' && github.base_ref == 'development'
+        with:
+          node-version: 26
+
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE" = "development" ]; then
+            files=$(git diff --name-only "origin/$BASE...HEAD" || true)
+            # Anything in doubt (a failed diff, an empty list, a script error) is not docs only, so everything runs.
+            printf '%s\n' "$files" | node scripts/ci-changed.mjs --event "$EVENT" --base "$BASE" >> "$GITHUB_OUTPUT" || echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+          grep docs_only "$GITHUB_OUTPUT" || true
+
   # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB service: scan's self-hosted runner is a container
   # on a shared Podman host, where a service's published port is not reachable as localhost. This job holds no secret; it hands scan the lcov
   # files. Coverage needs every adapter's tests in one run, so both services are here, each on the one version tested (PostgreSQL 17, MariaDB 11.4).
   coverage:
+    needs: changes
     permissions:
       contents: read # checkout only; this job holds no secret
     if: >-
-      github.event_name == 'push' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.base_ref == 'development' || github.head_ref == 'development'))
+      !cancelled() && needs.changes.outputs.docs_only != 'true' &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.base_ref == 'development' || github.head_ref == 'development')))
     runs-on: ubuntu-latest
     timeout-minutes: 45 # three test attempts of up to 12 minutes, plus install
     services:
@@ -90,15 +130,17 @@ jobs:
           if-no-files-found: error
 
   scan:
-    needs: coverage
+    needs: [changes, coverage]
     permissions:
       contents: read
       pull-requests: read # the scanner reads the PR it decorates
-    # A fork's PR gets no SONAR_TOKEN, so it cannot be scanned.
+    # A fork's PR gets no SONAR_TOKEN, so it cannot be scanned. A docs-only PR is not scanned either (the same rule as coverage, whose skip
+    # would skip this job anyway; it is said here so the skip does not depend on that).
     if: >-
-      github.event_name == 'push' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.base_ref == 'development' || github.head_ref == 'development'))
+      !cancelled() && needs.coverage.result == 'success' && needs.changes.outputs.docs_only != 'true' &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.base_ref == 'development' || github.head_ref == 'development')))
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 30
     steps:

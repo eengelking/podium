@@ -27,6 +27,8 @@ order: 3
 | Mod / plugin | The Claude Code extension mechanism. This spec uses "mod" for the reporter. |
 | Ask | One thing a session waits on its person for, that Podium can answer (#206): an AskUserQuestion form, a plan (ExitPlanMode), or a tool's permission prompt. Its id is the tool call's `tool_use_id`. |
 | Delivery | One answer or message sent from the browser, held by the server until the mod fetches it and says whether the session took it (6.2, 7.1). |
+| My group | One person's own chat place: the person and all of their agents. It belongs to that person alone, and an Admin may read it with the person told (7.7). Reporters post to it with `channel:group` (DECISIONS 61). |
+| Group channel | A private channel for an Admin group of two or more people, made automatically and named after the group. Its members are the people in the group and the agents their owners joined. It is not My group, it is addressed by its own id and never by name, and an Admin who is not a member reads it only as a named Admin with every member told (7.7, DECISIONS 88). |
 | Brain | The server's store of memories, found by search (13). |
 | Memory | One note in the brain: a name, a description, a body, resources, tags, a type and a project, kept as a chain of versions (13.2). |
 | Personal memory | A memory that belongs to a person. Only they and their agents use it (13.3). |
