@@ -38,7 +38,7 @@ async function setup(over: { secret?: string | null; idleMs?: number; logRetainM
       log: (l) => lines.push(l),
     }),
   );
-  return { app, people, wall, prices, features, reporters, clock, lines };
+  return { app, people, wall, prices, features, reporters, clock, lines, storage };
 }
 
 const H = { 'X-Podium-Admin': '1' };
@@ -216,16 +216,33 @@ describe('groups and settings', () => {
     const g = await agent.post('/api/admin/groups').set(H).send({ name: 'Frontend' });
     expect(g.status).toBe(201);
     expect((await agent.post('/api/admin/groups').set(H).send({ name: 'frontend' })).status).toBe(409);
-    expect((await agent.post('/api/admin/groups').set(H).send({ name: 'x'.repeat(25) })).status).toBe(400);
+    expect((await agent.post('/api/admin/groups').set(H).send({ name: 'x'.repeat(41) })).status).toBe(400);
     const p = await agent.post('/api/admin/people').set(H).send({ name: 'Dana' });
     expect((await agent.put(`/api/admin/people/${p.body.person.id}/groups/${g.body.id}`).set(H)).status).toBe(200);
     expect((await agent.put(`/api/admin/people/${p.body.person.id}/groups/999`).set(H)).status).toBe(404);
-    expect((await agent.get('/api/admin/groups').set(H)).body.rows.find((r: { name: string }) => r.name === 'Frontend')).toMatchObject({ memberCount: 1 });
+    expect((await agent.get('/api/admin/groups').set(H)).body.rows.find((r: { name: string }) => r.name === 'frontend')).toMatchObject({ memberCount: 1 });
     expect((await agent.delete(`/api/admin/groups/${g.body.id}`).set(H)).body).toEqual({ ok: true, removed: 1 });
     expect((await agent.get('/api/admin/people').set(H)).body.rows[0]).toMatchObject({ name: 'Dana', groupCount: 0 });
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).toEqual(
       expect.arrayContaining(['group_created', 'group_member_added', 'group_deleted', 'group_member_removed']),
     );
+  });
+
+  it('refuses a group name outside the channel format with a reason a form can show, folds a capital, and shares its names with the public channels (#1504)', async () => {
+    const { agent, storage } = await unlocked();
+    const refused = async (name: unknown) => agent.post('/api/admin/groups').set(H).send({ name });
+    for (const bad of ['Front End', '-lead', 'a_b', '', 'x'.repeat(41)]) {
+      const res = await refused(bad);
+      expect([res.status, res.body.error]).toEqual([400, 'A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.']);
+    }
+    for (const word of ['general', 'GROUP']) expect((await refused(word)).body.error).toMatch(/is reserved\. A group name is 1 to 40/);
+    expect((await refused(42)).status).toBe(400);
+    expect(await refused('x'.repeat(40))).toMatchObject({ status: 201 });
+    expect((await refused('Front-End')).body).toMatchObject({ ok: true, name: 'front-end' });
+    // A public channel's name is taken, and a group's name is taken for a public channel.
+    await storage.chat({ now: () => 1 }).channels.create({ name: 'ops', createdBy: 'Admin', createdById: null }, 1);
+    expect([(await refused('Ops')).status, (await refused('OPS')).body.error]).toEqual([409, 'There is already a channel named ops.']);
+    expect(await storage.chat({ now: () => 2 }).channels.create({ name: 'front-end', createdBy: 'Admin', createdById: null }, 2)).toMatchObject({ ok: false, error: 'name-taken', message: 'There is already a group named front-end.' });
   });
 
   it('has no admin-secret reporting switch: the settings do not list it and a write of it is refused and logged as nothing (#683)', async () => {

@@ -208,7 +208,7 @@ describe('an Admin reads a waiting request, and the person is told', () => {
   it('shows an Administrator their own request with Show and Hide, with no dialog, notice or record', () => {
     cy.unlockAdmin();
     cy.request({ url: '/api/admin/groups', log: false }).then(({ body }) => {
-      const admins = body.rows.find((g) => g.builtIn && g.name === 'Administrators');
+      const admins = body.rows.find((g) => g.builtIn && g.name === 'administrators');
       cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Ed.id}/groups/${admins.id}`, headers: H, log: false }).its('status').should('eq', 200);
     });
     hold('HELD-E2E own: mine to read.');

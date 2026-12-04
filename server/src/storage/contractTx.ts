@@ -59,7 +59,7 @@ export function txCases(o: Openers): void {
 
   onEachAdapter(o, 'keeps a person added to a group inside a transaction whole when that group is deleted at the same time', async (s) => {
     const { person } = await s.people.createPerson('Ann');
-    const g = await s.people.createGroup('Crew');
+    const g = await s.people.createGroup('crew');
     const added = latch();
     const go = latch();
     const txn = s.tx(async () => {
@@ -87,7 +87,7 @@ export function txCases(o: Openers): void {
     expect(results.map((r) => r.status).sort((x, y) => x.localeCompare(y))).toEqual(['fulfilled', 'rejected']);
     expect((await s.people.groupSummary(admins))!.activeCount).toBe(1);
     const before = (await s.people.membershipChanges({})).total;
-    const crew = await s.people.createGroup('Crew');
+    const crew = await s.people.createGroup('crew');
     await expect(s.tx(async () => {
       await s.people.addToGroup(a.id, crew.id);
       throw new Error('no');

@@ -14,9 +14,9 @@ const BY = { name: 'Root', id: 77 };
 
 /** Zed, Alpha and Mid, made in that order, so their ids rise in it and not in the order of their names. */
 async function threeGroups(s: Storage) {
-  const zed = await s.people.createGroup('Zed', T0);
-  const alpha = await s.people.createGroup('Alpha', T0);
-  const mid = await s.people.createGroup('Mid', T0);
+  const zed = await s.people.createGroup('zed', T0);
+  const alpha = await s.people.createGroup('alpha', T0);
+  const mid = await s.people.createGroup('mid', T0);
   return { zed, alpha, mid, admins: (await s.people.administratorsGroupId())! };
 }
 
@@ -67,22 +67,22 @@ export function groupCases(o: Openers): void {
     const { person: bob } = await s.people.createPerson('bob', [g.mid.id, g.alpha.id], T0);
     await f.upsertSession(session({ id: 'a1', owner: 'ann', owner_id: ann.id, cost_usd: 3 }));
     await f.upsertSession(session({ id: 'b1', owner: 'bob', owner_id: bob.id, cost_usd: 2 }));
-    expect((await f.sessionSpendSince(0, priced)).map((r) => [r.id, r.grp, r.usd])).toEqual([['a1', 'Zed', 3], ['b1', 'Alpha', 2]]);
+    expect((await f.sessionSpendSince(0, priced)).map((r) => [r.id, r.grp, r.usd])).toEqual([['a1', 'zed', 3], ['b1', 'alpha', 2]]);
     expect(await f.costSince(0, priced)).toBe(5);
-    const split = [{ owner: 'ann', group: 'Zed', costUsd: 3 }, { owner: 'bob', group: 'Alpha', costUsd: 2 }];
+    const split = [{ owner: 'ann', group: 'zed', costUsd: 3 }, { owner: 'bob', group: 'alpha', costUsd: 2 }];
     expect(await f.costByOwnerSince(0, priced)).toEqual(split);
     expect(await f.spendTotals(0, priced)).toEqual({ total: 5, byOwner: split });
-    expect((await f.sessionsSince(0)).map((r) => [r.id, r.grp])).toEqual([['a1', 'Zed'], ['b1', 'Alpha']]);
-    expect(await f.ownerGroupNames()).toEqual([{ n: 'ann', g: 'Zed' }, { n: 'bob', g: 'Alpha' }]);
-    expect((await f.knownPeople()).map((p) => [p.name, p.grp])).toEqual([['ann', 'Zed'], ['bob', 'Alpha']]);
-    expect(await f.groupOfOwner(ann.id)).toBe('Zed');
-    expect(await f.groupOfOwner(bob.id)).toBe('Alpha');
-    expect([...(await f.groupsOfOwners([ann.id, bob.id, null]))]).toEqual([[ann.id, 'Zed'], [bob.id, 'Alpha'], [null, null]]);
+    expect((await f.sessionsSince(0)).map((r) => [r.id, r.grp])).toEqual([['a1', 'zed'], ['b1', 'alpha']]);
+    expect(await f.ownerGroupNames()).toEqual([{ n: 'ann', g: 'zed' }, { n: 'bob', g: 'alpha' }]);
+    expect((await f.knownPeople()).map((p) => [p.name, p.grp])).toEqual([['ann', 'zed'], ['bob', 'alpha']]);
+    expect(await f.groupOfOwner(ann.id)).toBe('zed');
+    expect(await f.groupOfOwner(bob.id)).toBe('alpha');
+    expect([...(await f.groupsOfOwners([ann.id, bob.id, null]))]).toEqual([[ann.id, 'zed'], [bob.id, 'alpha'], [null, null]]);
     // Taken out of it, the next longest takes over; put back, it is now the newest.
     await s.people.removeFromGroup(ann.id, g.zed.id, T0 + 30);
-    expect(await f.groupOfOwner(ann.id)).toBe('Alpha');
+    expect(await f.groupOfOwner(ann.id)).toBe('alpha');
     await s.people.addToGroup(ann.id, g.zed.id, T0 + 40);
-    expect(await f.groupOfOwner(ann.id)).toBe('Alpha');
+    expect(await f.groupOfOwner(ann.id)).toBe('alpha');
     expect((await f.sessionSpendSince(0, priced)).length).toBe(2);
   });
 
@@ -103,7 +103,7 @@ export function groupCases(o: Openers): void {
     const second = await s.people.list({ sort: 'groups', dir: 'desc', page: 2, pageSize: 2 });
     expect([second.total, second.page, names(second)]).toEqual([4, 2, ['cy', 'dee']]);
     expect((await s.people.list({})).rows.map((r) => [r.name, r.groupCount, r.machineCount, r.inAdministrators, r.soleOtherGroup])).toEqual([
-      ['ann', 2, 1, false, null], ['Bob', 2, 3, false, null], ['cy', 1, 0, false, 'Zed'], ['dee', 0, 2, false, null],
+      ['ann', 2, 1, false, null], ['Bob', 2, 3, false, null], ['cy', 1, 0, false, 'zed'], ['dee', 0, 2, false, null],
     ]);
     const found = async (q: string) => {
       const page = await s.people.list({ q });
@@ -115,26 +115,26 @@ export function groupCases(o: Openers): void {
     expect(await found('box-')).toEqual(['ann', 'dee']);
     expect(await found('bo')).toEqual(['ann', 'Bob', 'dee']);
     expect(await found('%')).toEqual([]);
-    expect(await s.people.membershipOf(w.cy.id)).toEqual({ id: w.cy.id, name: 'cy', revokedAt: T0 + 2, groupCount: 1, inAdministrators: false, soleOtherGroup: 'Zed' });
+    expect(await s.people.membershipOf(w.cy.id)).toEqual({ id: w.cy.id, name: 'cy', revokedAt: T0 + 2, groupCount: 1, inAdministrators: false, soleOtherGroup: 'zed' });
     await s.people.addToGroup(w.ann.id, w.admins, T0 + 100);
     await s.people.addToGroup(w.dee.id, w.admins, T0 + 100);
     await s.people.addToGroup(w.dee.id, w.mid.id, T0 + 100);
     expect(await s.people.membershipOf(w.ann.id)).toMatchObject({ groupCount: 3, inAdministrators: true, soleOtherGroup: null });
-    expect(await s.people.membershipOf(w.dee.id)).toMatchObject({ groupCount: 2, inAdministrators: true, soleOtherGroup: 'Mid' });
+    expect(await s.people.membershipOf(w.dee.id)).toMatchObject({ groupCount: 2, inAdministrators: true, soleOtherGroup: 'mid' });
   });
 
   onEachAdapter(o, 'sorts, searches and pages a person\'s groups and machines, the groups and a group\'s members (#1390)', async (s) => {
     const w = await world(s);
     const p = s.people;
     expect((await p.groupsOfPerson(w.bob.id, {})).rows).toEqual([
-      { id: w.alpha.id, name: 'Alpha', builtIn: false, memberCount: 2, addedAt: T0 },
-      { id: w.mid.id, name: 'Mid', builtIn: false, memberCount: 1, addedAt: T0 },
+      { id: w.alpha.id, name: 'alpha', builtIn: false, memberCount: 2, addedAt: T0 },
+      { id: w.mid.id, name: 'mid', builtIn: false, memberCount: 1, addedAt: T0 },
     ]);
-    expect(names(await p.groupsOfPerson(w.bob.id, { sort: 'name', dir: 'desc' }))).toEqual(['Mid', 'Alpha']);
-    expect(names(await p.groupsOfPerson(w.bob.id, { sort: 'count' }))).toEqual(['Mid', 'Alpha']);
-    expect(names(await p.groupsOfPerson(w.bob.id, { sort: 'count', dir: 'desc' }))).toEqual(['Alpha', 'Mid']);
-    expect(await p.groupsOfPerson(w.bob.id, { q: 'mI', pageSize: 1 })).toMatchObject({ total: 1, rows: [{ name: 'Mid' }] });
-    expect(await p.groupsOfPerson(w.bob.id, { page: 2, pageSize: 1 })).toMatchObject({ total: 2, rows: [{ name: 'Mid' }] });
+    expect(names(await p.groupsOfPerson(w.bob.id, { sort: 'name', dir: 'desc' }))).toEqual(['mid', 'alpha']);
+    expect(names(await p.groupsOfPerson(w.bob.id, { sort: 'count' }))).toEqual(['mid', 'alpha']);
+    expect(names(await p.groupsOfPerson(w.bob.id, { sort: 'count', dir: 'desc' }))).toEqual(['alpha', 'mid']);
+    expect(await p.groupsOfPerson(w.bob.id, { q: 'mI', pageSize: 1 })).toMatchObject({ total: 1, rows: [{ name: 'mid' }] });
+    expect(await p.groupsOfPerson(w.bob.id, { page: 2, pageSize: 1 })).toMatchObject({ total: 2, rows: [{ name: 'mid' }] });
 
     expect(names(await p.machinesOfPerson(w.bob.id, {}))).toEqual(['alpha (0002)', 'beta (0003)', 'Gamma (0001)']);
     expect(names(await p.machinesOfPerson(w.bob.id, { sort: 'name', dir: 'desc' }))).toEqual(['Gamma (0001)', 'beta (0003)', 'alpha (0002)']);
@@ -144,16 +144,16 @@ export function groupCases(o: Openers): void {
     expect(await p.machinesOfPerson(w.bob.id, { q: '_' })).toMatchObject({ total: 0, rows: [] });
 
     const groups = await p.listGroups({});
-    expect(groups.rows.map((g) => [g.name, g.memberCount, g.activeCount, g.builtIn])).toEqual([['Administrators', 0, 0, true], ['Alpha', 2, 2, false], ['Mid', 1, 1, false], ['Zed', 2, 1, false]]);
-    expect(names(await p.listGroups({ sort: 'name', dir: 'desc' }))).toEqual(['Zed', 'Mid', 'Alpha', 'Administrators']);
-    expect(names(await p.listGroups({ sort: 'count' }))).toEqual(['Administrators', 'Mid', 'Alpha', 'Zed']);
-    expect(names(await p.listGroups({ sort: 'count', dir: 'desc' }))).toEqual(['Alpha', 'Zed', 'Mid', 'Administrators']);
-    expect(await p.listGroups({ sort: 'count', page: 2, pageSize: 3 })).toMatchObject({ total: 4, rows: [{ name: 'Zed' }] });
-    expect(await p.groupSummary(w.zed.id)).toMatchObject({ name: 'Zed', memberCount: 2, activeCount: 1, onlyGroupCount: 1 });
+    expect(groups.rows.map((g) => [g.name, g.memberCount, g.activeCount, g.builtIn])).toEqual([['administrators', 0, 0, true], ['alpha', 2, 2, false], ['mid', 1, 1, false], ['zed', 2, 1, false]]);
+    expect(names(await p.listGroups({ sort: 'name', dir: 'desc' }))).toEqual(['zed', 'mid', 'alpha', 'administrators']);
+    expect(names(await p.listGroups({ sort: 'count' }))).toEqual(['administrators', 'mid', 'alpha', 'zed']);
+    expect(names(await p.listGroups({ sort: 'count', dir: 'desc' }))).toEqual(['alpha', 'zed', 'mid', 'administrators']);
+    expect(await p.listGroups({ sort: 'count', page: 2, pageSize: 3 })).toMatchObject({ total: 4, rows: [{ name: 'zed' }] });
+    expect(await p.groupSummary(w.zed.id)).toMatchObject({ name: 'zed', memberCount: 2, activeCount: 1, onlyGroupCount: 1 });
     expect(await p.groupSummary(w.alpha.id)).toMatchObject({ memberCount: 2, onlyGroupCount: 0 });
     expect(await p.groupSummary(99_999)).toBeUndefined();
 
-    expect((await p.membersOfGroup(w.zed.id, {})).rows.map((m) => [m.name, m.groupCount, m.soleOtherGroup, m.revokedAt])).toEqual([['ann', 2, null, null], ['cy', 1, 'Zed', T0 + 2]]);
+    expect((await p.membersOfGroup(w.zed.id, {})).rows.map((m) => [m.name, m.groupCount, m.soleOtherGroup, m.revokedAt])).toEqual([['ann', 2, null, null], ['cy', 1, 'zed', T0 + 2]]);
     expect(names(await p.membersOfGroup(w.zed.id, { sort: 'name', dir: 'desc' }))).toEqual(['cy', 'ann']);
     expect(names(await p.membersOfGroup(w.zed.id, { sort: 'token' }))).toEqual(['ann', 'cy']);
     expect(names(await p.membersOfGroup(w.zed.id, { sort: 'token', dir: 'desc' }))).toEqual(['cy', 'ann']);
@@ -164,12 +164,12 @@ export function groupCases(o: Openers): void {
     const w = await world(s);
     const p = s.people;
     const picked = (r: { total: number; rows: { name: string; has: boolean }[] }) => [r.total, r.rows.map((x) => (x.has ? `${x.name}*` : x.name))];
-    expect(picked(await p.pickGroups({ personId: w.ann.id }))).toEqual([4, ['Administrators', 'Mid', 'Alpha*', 'Zed*']]);
-    expect(picked(await p.pickGroups({ q: 'M' }))).toEqual([2, ['Mid', 'Administrators']]);
-    expect(picked(await p.pickGroups({ have: [w.zed.id, w.mid.id] }))).toEqual([4, ['Administrators', 'Alpha', 'Mid*', 'Zed*']]);
-    expect(picked(await p.pickGroups({ limit: 1 }))).toEqual([4, ['Administrators']]);
+    expect(picked(await p.pickGroups({ personId: w.ann.id }))).toEqual([4, ['administrators', 'mid', 'alpha*', 'zed*']]);
+    expect(picked(await p.pickGroups({ q: 'M' }))).toEqual([2, ['mid', 'administrators']]);
+    expect(picked(await p.pickGroups({ have: [w.zed.id, w.mid.id] }))).toEqual([4, ['administrators', 'alpha', 'mid*', 'zed*']]);
+    expect(picked(await p.pickGroups({ limit: 1 }))).toEqual([4, ['administrators']]);
     expect(picked(await p.pickGroups({ q: '%' }))).toEqual([0, []]);
-    expect((await p.pickGroups({ q: 'alpha' })).rows).toEqual([{ id: w.alpha.id, name: 'Alpha', builtIn: false, memberCount: 2, has: false }]);
+    expect((await p.pickGroups({ q: 'alpha' })).rows).toEqual([{ id: w.alpha.id, name: 'alpha', builtIn: false, memberCount: 2, has: false }]);
     expect((await p.pickGroups({ q: 'admin' })).rows[0]).toMatchObject({ builtIn: true });
     const people = await p.pickPeople({ groupId: w.zed.id });
     expect(picked(people)).toEqual([4, ['Bob', 'dee', 'ann*', 'cy*']]);
@@ -187,10 +187,10 @@ export function groupCases(o: Openers): void {
     await expect(p.createPerson('half', Array.from({ length: 501 }, (_, i) => i + 1), T0)).rejects.toThrow('At most 500 groups at once');
     expect((await p.membershipChanges({})).total).toBe(0);
     const made = await p.createPerson('boss', [g.admins, g.zed.id, g.admins], T0);
-    expect(made.groups).toEqual([{ id: g.admins, name: 'Administrators' }, { id: g.zed.id, name: 'Zed' }]);
+    expect(made.groups).toEqual([{ id: g.admins, name: 'administrators' }, { id: g.zed.id, name: 'zed' }]);
     const boss = made.person;
-    expect(await p.addToGroup(boss.id, g.zed.id, T0)).toEqual({ personName: 'boss', groupName: 'Zed', changed: false });
-    expect(await p.removeFromGroup(boss.id, g.mid.id, T0)).toEqual({ personName: 'boss', groupName: 'Mid', changed: false });
+    expect(await p.addToGroup(boss.id, g.zed.id, T0)).toEqual({ personName: 'boss', groupName: 'zed', changed: false });
+    expect(await p.removeFromGroup(boss.id, g.mid.id, T0)).toEqual({ personName: 'boss', groupName: 'mid', changed: false });
     expect(await p.addToGroup(boss.id, 99_999, T0)).toBeNull();
     expect(await p.removeFromGroup(99_999, g.zed.id, T0)).toBeNull();
     expect((await p.membershipChanges({})).total).toBe(2);
@@ -213,6 +213,58 @@ export function groupCases(o: Openers): void {
     await expect(p.deleteGroup(g.admins, T0)).rejects.toThrow('built in');
   });
 
+  onEachAdapter(o, 'folds a group\'s name and checks it as a public channel\'s is, with a reason a form can show, and shares its names with the public channels (#1504)', async (s) => {
+    const p = s.people;
+    const FORMAT = 'A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.';
+    const outcome = (name: string) => p.createGroup(name, T0).then((g) => g.name, (e: Error & { code?: string }) => [e.code, e.message]);
+    expect(await outcome('Front-End')).toBe('front-end');
+    expect(await outcome('x'.repeat(40))).toBe('x'.repeat(40));
+    expect(await outcome('9-lives')).toBe('9-lives');
+    for (const bad of ['', ' ', 'front end', 'Front End', '-lead', '_a', 'a_b', 'é', 'ops\u202E', 'x'.repeat(41), 'a\nb']) expect(await outcome(bad), JSON.stringify(bad)).toEqual(['invalid', FORMAT]);
+    expect(await outcome('General')).toEqual(['invalid', '"general" is reserved. ' + FORMAT]);
+    expect(await outcome('GROUP')).toEqual(['invalid', '"group" is reserved. ' + FORMAT]);
+    expect(await outcome(undefined as unknown as string)).toEqual(['invalid', FORMAT]);
+    // Another group has the name, in any case; so does the built-in one.
+    expect(await outcome('FRONT-end')).toEqual(['duplicate', 'That group already exists']);
+    expect(await outcome('Administrators')).toEqual(['duplicate', 'That group already exists']);
+    // A public channel has the name, and a group has the name of a public channel: one list.
+    const chat = s.chat({ now: () => T0 });
+    expect(await chat.channels.create({ name: 'ops', createdBy: 'Ed', createdById: null }, T0)).toMatchObject({ ok: true });
+    expect(await outcome('OPS')).toEqual(['duplicate', 'There is already a channel named ops.']);
+    expect(await chat.channels.create({ name: 'front-end', createdBy: 'Ed', createdById: null }, T0)).toEqual({ ok: false, error: 'name-taken', message: 'There is already a group named front-end.' });
+    expect(await chat.channels.create({ name: 'Administrators', createdBy: 'Ed', createdById: null }, T0)).toEqual({ ok: false, error: 'name-taken', message: 'There is already a group named administrators.' });
+    expect((await p.allGroups()).map((g) => g.name)).toEqual(['9-lives', 'administrators', 'front-end', 'x'.repeat(40)]);
+    expect(await p.groupRenames()).toEqual([]);
+  });
+
+  onEachAdapter(o, 'finds the built-in group by its flag, and refuses to change its name or to give its name to another group (#1504)', async (s) => {
+    const p = s.people;
+    const admins = (await p.administratorsGroupId())!;
+    expect((await p.allGroups()).filter((g) => g.builtIn)).toEqual([{ id: admins, name: 'administrators', builtIn: true }]);
+    expect((await p.listGroups({})).rows.filter((g) => g.builtIn).map((g) => g.id)).toEqual([admins]);
+    const crew = await p.createGroup('crew', T0);
+    await expect(p.renameGroup(admins, 'bosses', T0)).rejects.toThrow('administrators is built in and cannot be renamed');
+    await expect(p.renameGroup(admins, 'administrators', T0)).rejects.toThrow('administrators is built in and cannot be renamed');
+    await expect(p.renameGroup(crew.id, 'Administrators', T0)).rejects.toThrow('That group already exists');
+    expect((await p.getGroup(admins))!.name).toBe('administrators');
+    // The name is checked as a new one is, a taken one is refused, and a group may be given its own name again, folded.
+    await expect(p.renameGroup(crew.id, 'Crew Two', T0)).rejects.toThrow('A group name is 1 to 40 lowercase letters');
+    await expect(p.renameGroup(crew.id, 'general', T0)).rejects.toThrow('is reserved');
+    await expect(p.renameGroup(99_999, 'ghost', T0)).rejects.toThrow('That group does not exist');
+    await p.createGroup('ops', T0);
+    await expect(p.renameGroup(crew.id, 'OPS', T0)).rejects.toThrow('That group already exists');
+    await s.chat({ now: () => T0 }).channels.create({ name: 'room', createdBy: 'Ed', createdById: null }, T0);
+    await expect(p.renameGroup(crew.id, 'room', T0)).rejects.toThrow('There is already a channel named room.');
+    expect(await p.renameGroup(crew.id, 'CREW', T0)).toEqual({ id: crew.id, name: 'crew' });
+    expect(await p.renameGroup(crew.id, 'Crew-2', T0)).toEqual({ id: crew.id, name: 'crew-2' });
+    expect((await p.allGroups()).map((g) => g.name)).toEqual(['administrators', 'crew-2', 'ops']);
+    // The old name is free at once.
+    expect(await p.createGroup('crew', T0)).toMatchObject({ name: 'crew' });
+    // Its own flag, not its name, is what makes it the group that opens Admin.
+    const boss = (await p.createPerson('boss', [admins], T0)).person;
+    expect(await p.isAdministrator(boss.id)).toBe(true);
+  });
+
   onEachAdapter(o, 'records every membership added and removed, by id with the group\'s name then, and keeps the record when the person or the group is deleted (#1390)', async (s) => {
     const p = s.people;
     const g = await threeGroups(s);
@@ -226,14 +278,14 @@ export function groupCases(o: Openers): void {
     const all = await p.membershipChanges({});
     expect(all.total).toBe(8);
     expect(all.rows.map(line)).toEqual([
-      [6, bob.id, g.alpha.id, 'Alpha', 'removed', 'Root', 77],
-      [5, bob.id, g.zed.id, 'Zed', 'removed', 'Root', 77],
-      [5, ann.id, g.zed.id, 'Zed', 'removed', 'Root', 77],
-      [4, ann.id, g.mid.id, 'Mid', 'removed', 'Root', 77],
-      [3, ann.id, g.mid.id, 'Mid', 'added', 'Admin', null],
-      [2, bob.id, g.alpha.id, 'Alpha', 'added', 'Podium', null],
-      [2, bob.id, g.zed.id, 'Zed', 'added', 'Podium', null],
-      [1, ann.id, g.zed.id, 'Zed', 'added', 'Root', 77],
+      [6, bob.id, g.alpha.id, 'alpha', 'removed', 'Root', 77],
+      [5, bob.id, g.zed.id, 'zed', 'removed', 'Root', 77],
+      [5, ann.id, g.zed.id, 'zed', 'removed', 'Root', 77],
+      [4, ann.id, g.mid.id, 'mid', 'removed', 'Root', 77],
+      [3, ann.id, g.mid.id, 'mid', 'added', 'Admin', null],
+      [2, bob.id, g.alpha.id, 'alpha', 'added', 'Podium', null],
+      [2, bob.id, g.zed.id, 'zed', 'added', 'Podium', null],
+      [1, ann.id, g.zed.id, 'zed', 'added', 'Root', 77],
     ]);
     expect((await p.membershipChanges({ page: 2, pageSize: 3 })).rows.map(line)).toEqual(all.rows.slice(3, 6).map(line));
     expect((await p.membershipOf(ann.id))!.groupCount).toBe(0);

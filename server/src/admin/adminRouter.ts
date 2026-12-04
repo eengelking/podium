@@ -657,6 +657,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     res.json(await people.pickGroups({ q: str(req.query.q), personId, have, limit: Number(req.query.limit) }));
   }));
 
+  /** The groups the upgrade renamed to the channel format (#1504), for the notice every Admin is shown on Admin > Groups. */
+  router.get('/groups/renamed', asyncHandler(async (_req, res) => {
+    res.json({ renames: await people.groupRenames() });
+  }));
+
   /** The group a request is about; otherwise it has already answered. */
   async function groupTarget(req: Request, res: Response): Promise<GroupSummary | null> {
     const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');

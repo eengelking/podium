@@ -83,7 +83,7 @@ async function world() {
   expect((await alexOne(s)).status).toBe(200);
   const edB = await signedIn(s, 'Ed', s.ed.token);
   const alexB = await signedIn(s, 'Alex', s.alex.token);
-  const admins = (await s.people.allGroups()).find((g) => g.name === 'Administrators')!;
+  const admins = (await s.people.allGroups()).find((g) => g.builtIn)!;
   const rootB = await signedIn(s, 'Root', (await s.people.createPerson('Root', admins.id)).token);
   const secretB = await signedIn(s, 'Admin', SECRET);
   return { ...s, edB, alexB, rootB, secretB };

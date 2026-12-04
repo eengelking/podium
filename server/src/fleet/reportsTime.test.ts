@@ -34,7 +34,7 @@ const D5 = addDays(TODAY, -5);
  */
 async function filled(): Promise<World> {
   const w = world();
-  const g = await w.people.createGroup('Platform', NOW);
+  const g = await w.people.createGroup('platform', NOW);
   const maya = (await w.people.createPerson('Maya', g.id, NOW - 60 * DAY_MS)).person;
   const jonas = (await w.people.createPerson('Jonas', null, NOW - 60 * DAY_MS)).person;
   const add = (id: string, owner: string, daysAgo: number, harness: string, minutes: number) =>
@@ -103,7 +103,7 @@ describe('sessiontime: length and waiting', () => {
 
   it('refuses a person, group or model filter, which the figures are not kept by, instead of ignoring it', async () => {
     const { get } = await api(await filled());
-    for (const f of ['person=Maya', 'group=Platform', 'model=opus']) {
+    for (const f of ['person=Maya', 'group=platform', 'model=opus']) {
       const res = await get(`sessiontime?from=${D5}&to=${TODAY}&${f}`);
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/cannot be filtered by person, group or model/);
@@ -161,13 +161,13 @@ describe('workload: sessions per person per day', () => {
     const { get } = await api(await filled());
     const r = (await get(`workload?from=${D5}&to=${TODAY}`)).body as ReportReply;
     expect(r.columns.map((c) => c.key)).toEqual(['person', 'group', 'activeDays', 'sessions', 'perActiveDay', 'busiestDay', 'busiestDaySessions']);
-    expect(rowsOf(r)).toEqual([`Maya|Platform|3|4|1.3|${D3}|2`, `Jonas|-|1|1|1|${D3}|1`]);
+    expect(rowsOf(r)).toEqual([`Maya|platform|3|4|1.3|${D3}|2`, `Jonas|-|1|1|1|${D3}|1`]);
     expect(r.total).toEqual({ people: 2, activeDays: 4, sessions: 5, perActiveDay: 1.3, busiestDay: D3, busiestDaySessions: 3 });
   });
 
   it('filters by group and by harness, and refuses a person filter', async () => {
     const { get } = await api(await filled());
-    expect(rowsOf((await get(`workload?from=${D5}&to=${TODAY}&group=Platform`)).body as ReportReply)).toEqual([`Maya|Platform|3|4|1.3|${D3}|2`]);
+    expect(rowsOf((await get(`workload?from=${D5}&to=${TODAY}&group=platform`)).body as ReportReply)).toEqual([`Maya|platform|3|4|1.3|${D3}|2`]);
     expect(rowsOf((await get(`workload?from=${D5}&to=${TODAY}&harness=opencode`)).body as ReportReply)).toEqual([`Jonas|-|1|1|1|${D3}|1`]);
     expect((await get(`workload?from=${D5}&to=${TODAY}&person=Maya`)).status).toBe(400);
   });
@@ -194,7 +194,7 @@ describe('workload: busiest hours', () => {
 
   it('refuses a group filter, because the peak counts every session', async () => {
     const { get } = await api(await filled());
-    expect((await get(`workload?from=${D5}&to=${TODAY}&breakdown=hour&group=Platform`)).status).toBe(400);
+    expect((await get(`workload?from=${D5}&to=${TODAY}&breakdown=hour&group=platform`)).status).toBe(400);
   });
 });
 

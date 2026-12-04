@@ -747,12 +747,73 @@ describe("Admin > Groups", () => {
     expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Design" } });
     click("Create group");
-    expect(await screen.findByRole("button", { name: "No one in Design" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "No one in design" })).toBeInTheDocument();
     s.groupError = { status: 401, error: "locked" };
     s.expire = true;
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ops" } });
     click("Create group");
     expect(await screen.findByLabelText("Token")).toBeInTheDocument();
+  });
+});
+
+describe("the name of a group (#1504)", () => {
+  const FORMAT = "A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.";
+
+  it("shows the format beside the field and allows 40 characters", async () => {
+    await open();
+    await openGroups();
+    const field = screen.getByLabelText("Name");
+    expect(field).toHaveAttribute("maxlength", "40");
+    expect(field).toHaveAccessibleDescription(/1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit\. A capital is made lowercase\. A group and a public channel cannot have the same name, and general and group are reserved\./);
+  });
+
+  it("shows the reason the server gives for a name it refuses, and creates the name folded to lowercase", async () => {
+    await open();
+    await openGroups();
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Front End" } });
+    click("Create group");
+    expect(await screen.findByRole("alert")).toHaveTextContent(FORMAT);
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(name, { target: { value: "General" } });
+    click("Create group");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent('"general" is reserved.'));
+    fireEvent.change(name, { target: { value: "Dev-Ops" } });
+    click("Create group");
+    expect(await screen.findByRole("button", { name: "No one in dev-ops" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("finds the built-in group by its flag and not by its name, in the question before it changes", async () => {
+    const s = await open((x) => {
+      x.groups[0]!.name = "bosses";
+    });
+    click("2 groups: groups of person-001");
+    await screen.findByRole("table", { name: "Groups of person-001" });
+    click("Remove person-001 from bosses", dialog());
+    expect(screen.getByText("Remove person-001 from Administrators?")).toBeInTheDocument();
+    click("Cancel", dialog());
+    expect(s.people[1]!.groupIds).toEqual([1, 2]);
+  });
+
+  it("tells every Admin which groups the upgrade renamed, with the ten first and the rest counted", async () => {
+    await open((s) => {
+      s.renames = Array.from({ length: 12 }, (_, i) => ({ seq: i + 1, t: 5, groupId: 100 + i, from: `Old Name ${i}`, to: `old-name-${i}` }));
+    });
+    await openGroups();
+    await waitFor(() => expect(document.getElementById("admin-group-renames")).not.toBeNull());
+    const box = document.getElementById("admin-group-renames");
+    expect(box).toHaveTextContent("12 groups were renamed when Podium was upgraded, so every name follows the channel format. Each rename is in the Admin log.");
+    expect(box).toHaveTextContent("Old Name 0 is now old-name-0.");
+    expect(box).toHaveTextContent("Old Name 9 is now old-name-9.");
+    expect(box).not.toHaveTextContent("Old Name 10");
+    expect(box).toHaveTextContent("And 2 more.");
+  });
+
+  it("says nothing of renames when there were none", async () => {
+    await open();
+    await openGroups();
+    expect(document.getElementById("admin-group-renames")).toBeNull();
   });
 });
 

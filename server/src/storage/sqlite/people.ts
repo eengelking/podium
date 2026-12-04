@@ -5,12 +5,13 @@ import { newPersonToken, parsePersonToken, tokenMatches } from '../../fleet/toke
 import { stripFormat } from '../peerText.js';
 import { personKeyOf } from '../../fleet/peerTypes.js';
 import { FLAG_PREFIX, isFlagOfPerson, withoutPerson } from '../chatRows.js';
+import { groupNameOf } from '../groupNames.js';
 import { removePersonOf } from './conversations.js';
 import {
   PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
   SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
   lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
-  type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
+  type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
   type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
@@ -19,7 +20,6 @@ import {
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
 const MACHINES_KEPT = 10;
 const NAME_MAX = 48;
-const GROUP_MAX = 24;
 
 /** Page and size clamped to what the Admin API allows. */
 export function clampPage(p: Partial<PageIn>): PageIn {
@@ -481,13 +481,35 @@ export class PeopleStore {
   // ---- groups ---------------------------------------------------------------------------------
 
   createGroup(rawName: string, now = Date.now()): { id: number; name: string } {
-    const name = cleanName(rawName, GROUP_MAX, 'A group name');
+    const name = groupNameOf(rawName);
     checkTime(now, 'A group time');
-    if (this.stmt('SELECT 1 AS x FROM groups WHERE name_lower = ?').get(name.toLowerCase())) {
-      throw new PeopleError('duplicate', 'That group already exists');
-    }
-    const r = this.stmt('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, ?)').run(name, name.toLowerCase(), now);
+    this.assertNameFree(name, null);
+    const r = this.stmt('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, ?)').run(name, name, now);
     return { id: Number(r.lastInsertRowid), name };
+  }
+
+  /** Throws `duplicate` when another group (not `except`) or a public channel has this folded name: the two share one list (#1504). */
+  private assertNameFree(name: string, except: number | null): void {
+    const other = this.stmt('SELECT id FROM groups WHERE name_lower = ?').get(name) as { id: number } | undefined;
+    if (other && other.id !== except) throw new PeopleError('duplicate', 'That group already exists');
+    if (this.stmt('SELECT 1 AS x FROM public_channels WHERE name = ?').get(name)) throw new PeopleError('duplicate', `There is already a channel named ${name}.`);
+  }
+
+  renameGroup(id: number, rawName: string, now = Date.now()): { id: number; name: string } {
+    const name = groupNameOf(rawName);
+    checkTime(now, 'A group time');
+    return this.atomic(() => {
+      if (!this.getGroup(id)) throw new PeopleError('not_found', 'That group does not exist');
+      if (id === this.administratorsGroupId()) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be renamed`);
+      this.assertNameFree(name, id);
+      this.stmt('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?').run(name, name, id);
+      return { id, name };
+    });
+  }
+
+  groupRenames(): GroupRenameRow[] {
+    const rows = this.stmt('SELECT seq, t, group_id, old_name, new_name FROM group_renames ORDER BY seq').all() as unknown as { seq: number; t: number; group_id: number; old_name: string; new_name: string }[];
+    return rows.map((r) => ({ seq: r.seq, t: r.t, groupId: r.group_id, from: r.old_name, to: r.new_name }));
   }
 
   getGroup(id: number): { id: number; name: string } | undefined {
@@ -538,7 +560,7 @@ export class PeopleStore {
   // ---- administrators (issue #172) -------------------------------------------------------------
 
   administratorsGroupId(): number | null {
-    const r = this.stmt('SELECT id FROM groups WHERE name_lower = ?').get(ADMINISTRATORS_GROUP.toLowerCase()) as { id: number } | undefined;
+    const r = this.stmt('SELECT id FROM groups WHERE built_in = 1').get() as { id: number } | undefined;
     return r?.id ?? null;
   }
 

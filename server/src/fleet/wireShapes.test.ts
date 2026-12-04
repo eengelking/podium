@@ -235,7 +235,7 @@ describe('the browser\'s conversation routes (#1296)', () => {
     await w.people.createPerson('Sam');
     const added = await w.edB.post(`${CH}/conversations/${id}/members`).set(H).send({ members: [{ kind: 'person', name: 'Sam' }] });
     expect([added.status, shape(added.body)]).toEqual([200, { ok: B, conversation: info([AGENT, ME, OTHER, OTHER]) }]);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await signedIn(w, 'Root', (await w.people.createPerson('Root', admins.id)).token);
     const ping = await root.post(`${CH}/conversations/${id}/reading`).set(H);
     expect([ping.status, shape(ping.body)]).toEqual([200, { ok: B }]);

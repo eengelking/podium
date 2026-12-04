@@ -5,7 +5,7 @@ import type { AsyncLock } from '../lock.js';
 import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, ProjectDb } from '../projectStore.js';
 
 /** What makes a person an Administrator: they are in the built-in group. */
-const IS_ADMIN = `(SELECT COUNT(*) FROM person_groups ag JOIN groups g ON g.id = ag.group_id WHERE ag.person_id = ID AND g.name_lower = 'administrators')`;
+const IS_ADMIN = `(SELECT COUNT(*) FROM person_groups ag JOIN groups g ON g.id = ag.group_id WHERE ag.person_id = ID AND g.built_in = 1)`;
 
 export function sqliteProjectDb(db: DatabaseSync, lock: AsyncLock): ProjectDb {
   const get = <T>(sql: string, ...args: SQLInputValue[]): Promise<T | undefined> => lock.run(() => db.prepare(sql).get(...args) as unknown as T | undefined);

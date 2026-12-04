@@ -16,7 +16,7 @@ describe.skipIf(!TEST_PG)('postgres: several groups per person', () => {
       await first.close();
       const again = await openPostgresStorage(target, 0);
       try {
-        expect((await again.people.groupsOfPerson(person.id, {})).rows.map((g) => g.name)).toEqual(['Administrators', 'Crew']);
+        expect((await again.people.groupsOfPerson(person.id, {})).rows.map((g) => g.name)).toEqual(['administrators', 'crew']);
         expect(await again.people.isAdministrator(person.id)).toBe(true);
       } finally {
         await again.close();

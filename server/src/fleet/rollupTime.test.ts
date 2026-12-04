@@ -70,7 +70,7 @@ describe('buildRollups agents and people', () => {
 
   it('counts sessions for each person, harness and day, with the group the person is in', async () => {
     const w = world();
-    const platform = await w.people.createGroup('Platform', NOW);
+    const platform = await w.people.createGroup('platform', NOW);
     const maya = (await w.people.createPerson('Maya', platform.id, NOW - 60 * DAY_MS)).person;
     await w.fdb.upsertSession(session({ id: 's1', owner: 'Maya', owner_id: maya.id, harness: 'claude-code', last_seen_at: at(2, 11), started_at: at(2, 9) }));
     await w.fdb.upsertSession(session({ id: 's2', owner: 'Maya', owner_id: maya.id, harness: 'claude-code', last_seen_at: at(2, 12), started_at: at(2, 9) }));
@@ -78,7 +78,7 @@ describe('buildRollups agents and people', () => {
     await w.fdb.upsertSession(session({ id: 's4', owner: null, harness: 'claude-code', last_seen_at: at(1, 12), started_at: at(1, 9) }));
     const b = await buildRollups(w.fdb, costFn(w.deps.pricing()), dayStart(addDays(TODAY, -5)));
     const got = b.personDays.map((r) => `${r.day}|${r.owner}|${r.group}|${r.harness}=${r.sessions}`).sort();
-    expect(got).toEqual([`${addDays(TODAY, -1)}|||claude-code=1`, `${DAY}|Maya|Platform|claude-code=2`, `${DAY}|Maya|Platform|opencode=1`].sort());
+    expect(got).toEqual([`${addDays(TODAY, -1)}|||claude-code=1`, `${DAY}|Maya|platform|claude-code=2`, `${DAY}|Maya|platform|opencode=1`].sort());
   });
 });
 

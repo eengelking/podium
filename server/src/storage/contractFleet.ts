@@ -46,7 +46,7 @@ export function fleetCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       const f = s.fleet;
       const { person } = await s.people.createPerson('Ann', null, T0);
-      const crew = await s.people.createGroup('Crew', T0);
+      const crew = await s.people.createGroup('crew', T0);
       await s.people.addToGroup(person.id, crew.id, T0);
       const { person: annTwo } = await s.people.createPerson('ann-two', null, T0);
       // equal spend on three owners, so the order of the split is decided by the tie rule and not by the amounts
@@ -75,7 +75,7 @@ export function fleetCases(o: Openers): void {
       await rec('group of an id nobody holds', f.groupOfOwner(person.id + 1000));
     });
     expect(t.get('group of nobody')).toBeNull();
-    expect(t.get('group of Ann')).toBe('Crew');
+    expect(t.get('group of Ann')).toBe('crew');
   });
 
   it('agrees on every adapter for sessions that were cleared, dropped, deleted or ended, and for the reporter versions they carry', async () => {
@@ -135,7 +135,7 @@ export function fleetCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       const f = s.fleet;
       const { person } = await s.people.createPerson('Ann', null, T0);
-      const crew = await s.people.createGroup('Crew', T0);
+      const crew = await s.people.createGroup('crew', T0);
       await s.people.addToGroup(person.id, crew.id, T0);
       const { person: solo } = await s.people.createPerson('solo', null, T0);
       await f.upsertSession(session({ id: 'b', owner: 'Ann', owner_id: person.id, started_at: T0 + 2 }));
@@ -237,19 +237,19 @@ export function fleetCases(o: Openers): void {
     expect(t.get('live kept')).toBeDefined();
   });
 
-  it('keeps the characters that draw nothing out of a person\'s name and a group\'s, and refuses a line separator (#1051)', async () => {
+  it('keeps the characters that draw nothing out of a person\'s name, refuses a line separator, and refuses them in a group\'s name (#1051, #1504)', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       await rec('person with bidi and zero-width', s.people.createPerson('Al\u202Eex\u200B', null, T0).then((r) => r.person.name));
       await rec('the plain name is taken', s.people.createPerson('Alex', null, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person with a line separator', s.people.createPerson('A\u2028B', null, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person with a next-line', s.people.createPerson('A\u0085B', null, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person of only format characters', s.people.createPerson('\u200B\u200D', null, T0).then(() => 'created', (e: Error) => e.message));
-      await rec('group with a bidi control', s.people.createGroup('Ops\u202E', T0).then((g) => g.name));
+      await rec('group with a bidi control', s.people.createGroup('Ops\u202E', T0).then(() => 'created', (e: Error) => e.message));
     });
     expect(t.get('person with bidi and zero-width')).toBe('Alex');
     expect(String(t.get('the plain name is taken'))).toMatch(/taken/);
     for (const k of ['person with a line separator', 'person with a next-line', 'person of only format characters']) expect(t.get(k), k).not.toBe('created');
-    expect(t.get('group with a bidi control')).toBe('Ops');
+    expect(t.get('group with a bidi control')).toBe('A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.');
   });
 
   it('stores text with non-ASCII letters, emoji, quotes, backslashes and wildcards as it is, and finds it by a search that treats them as plain characters (#1007)', async () => {
@@ -266,7 +266,7 @@ export function fleetCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       // the people, group, machine and Admin-log paths
       for (const [i, name] of odd.entries()) await rec(`person ${i}`, s.people.createPerson(name, null, T0 + i).then((r) => plain(r.person)));
-      for (const [i, name] of odd.entries()) await rec(`group ${i}`, s.people.createGroup(`g ${name}`, T0 + i));
+      for (const [i, name] of odd.entries()) await rec(`group ${i}`, s.people.createGroup(`g ${name}`, T0 + i).then(() => 'created', (e: Error) => e.message));
       for (const [i, name] of odd.entries()) await s.people.log('note', name, name, T0 + i, name);
       await rec('people', s.people.list({ pageSize: 50 }).then((r) => ({ ...r, rows: r.rows.map(plain) })));
       // the built-in group is created when the database is, so its time is the wall clock's and is not compared
@@ -335,7 +335,7 @@ export function fleetCases(o: Openers): void {
     // value far past its length. A difference here is a store that throws on one database and not another; the answer is one rule for all.
     const long = 'y'.repeat(70_000);
     const t = await sameOnAll(o, async (s, rec) => {
-      await rec('group', s.people.createGroup(long, T0));
+      await rec('group', s.people.createGroup(long, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person', s.people.createPerson(long, null, T0).then((r) => r.person.name.length));
       await rec('person by name', s.people.findByName(long).then((p) => p?.name.length ?? null));
       await rec('feature', s.featureFlags.setFeature(long, true));
@@ -416,7 +416,7 @@ export function peopleCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       // a time that is not a number is refused; only that it was refused is compared, since the message is the database's
       await rec('refused', s.people.createGroup('s2', Number.NaN).then(() => 'created', () => 'refused'));
-      await rec('next', s.people.createGroup('é', 2 ** 31));
+      await rec('next', s.people.createGroup('late', 2 ** 31));
       await rec('after that', s.people.createGroup('plain', T0));
       // the same for the other rows that take an id: a person, an Admin log line and an ignore rule, each after a refused call
       await rec('person refused', s.people.createPerson('p1', null, Number.NaN).then(() => 'created', () => 'refused'));
@@ -447,7 +447,7 @@ export function peopleCases(o: Openers): void {
       await rec('administrator by token', p.findAdministratorByToken(token).then(bare));
       await rec('not an administrator', p.findAdministratorByToken(rankToken));
       await rec('wrong token', p.findAdministratorByToken('podium_x'));
-      const g = await rec('group', p.createGroup('Crew', T0));
+      const g = await rec('group', p.createGroup('crew', T0));
       await rec('get group', p.getGroup(g.id));
       await rec('get unknown group', p.getGroup(99_999));
       await rec('add to group', p.addToGroup(rank.id, g.id, T0 + 1));

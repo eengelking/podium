@@ -122,11 +122,11 @@ export function projectCases(o: Openers): void {
   onEachAdapter(o, 'makes a person a member of every project assigned to any of their groups, and a person added to an assigned group a member (#1396)', async (s) => {
     const p = await s.projects.create('shop', T0);
     const q = await s.projects.create('docs', T0);
-    const crew = await s.people.createGroup('Crew', T0);
-    const ops = await s.people.createGroup('Ops', T0);
+    const crew = await s.people.createGroup('crew', T0);
+    const ops = await s.people.createGroup('ops', T0);
     const ann = await person(s, 'ann', [crew.id, ops.id]);
     const bob = await person(s, 'bob');
-    expect(await s.projects.assignGroup(p.id, crew.id, T0 + 1, BY)).toEqual({ projectName: 'shop', groupName: 'Crew', changed: true });
+    expect(await s.projects.assignGroup(p.id, crew.id, T0 + 1, BY)).toEqual({ projectName: 'shop', groupName: 'crew', changed: true });
     expect(await s.projects.assignGroup(p.id, crew.id, T0 + 2, BY)).toMatchObject({ changed: false });
     await s.projects.assignGroup(q.id, crew.id, T0 + 3, BY);
     await s.projects.assignGroup(q.id, ops.id, T0 + 4, BY);
@@ -136,14 +136,14 @@ export function projectCases(o: Openers): void {
     await s.people.addToGroup(bob.id, crew.id, T0 + 5);
     expect(await s.projects.memberOf(p.id, bob.id)).toBe(true);
     expect((await s.projects.projectsOf(bob.id)).map((m) => m.name)).toEqual(['docs', 'shop']);
-    expect((await s.projects.groupsOf(p.id, {})).rows).toEqual([{ id: crew.id, name: 'Crew', people: 2, assignedAt: T0 + 1 }]);
-    expect((await s.projects.groupsOf(q.id, { sort: 'people', dir: 'desc' })).rows.map((g) => [g.name, g.people])).toEqual([['Crew', 2], ['Ops', 1]]);
-    expect((await s.projects.groupsOf(q.id, { q: 'op' })).rows.map((g) => g.name)).toEqual(['Ops']);
+    expect((await s.projects.groupsOf(p.id, {})).rows).toEqual([{ id: crew.id, name: 'crew', people: 2, assignedAt: T0 + 1 }]);
+    expect((await s.projects.groupsOf(q.id, { sort: 'people', dir: 'desc' })).rows.map((g) => [g.name, g.people])).toEqual([['crew', 2], ['ops', 1]]);
+    expect((await s.projects.groupsOf(q.id, { q: 'op' })).rows.map((g) => g.name)).toEqual(['ops']);
     await refused(s.projects.groupsOf(9999, {}), 'not-found');
     // Out of every group that is assigned, a person is no longer a member.
     await s.people.removeFromGroup(bob.id, crew.id, T0 + 6);
     expect(await s.projects.projectsOf(bob.id)).toEqual([]);
-    expect(await s.projects.unassignGroup(q.id, ops.id, T0 + 7, BY)).toEqual({ projectName: 'docs', groupName: 'Ops', changed: true });
+    expect(await s.projects.unassignGroup(q.id, ops.id, T0 + 7, BY)).toEqual({ projectName: 'docs', groupName: 'ops', changed: true });
     expect(await s.projects.unassignGroup(q.id, ops.id, T0 + 8, BY)).toMatchObject({ changed: false });
     // Every group a project has, whatever page of the list is shown, by id.
     expect(await s.projects.assignedGroupIds(p.id)).toEqual([crew.id]);
@@ -160,7 +160,7 @@ export function projectCases(o: Openers): void {
 
   onEachAdapter(o, 'appoints maintainers among the members, and an Admin who is a member is one (#1396)', async (s) => {
     const p = await s.projects.create('shop', T0);
-    const crew = await s.people.createGroup('Crew', T0);
+    const crew = await s.people.createGroup('crew', T0);
     const admins = (await s.people.administratorsGroupId())!;
     const ann = await person(s, 'ann', [crew.id]);
     const dee = await person(s, 'dee', [crew.id, admins]);
@@ -200,7 +200,7 @@ export function projectCases(o: Openers): void {
 
   onEachAdapter(o, 'records every group assigned or removed and every maintainer appointed or removed, with the names then, for the notices of #1433 (#1396)', async (s) => {
     const p = await s.projects.create('shop', T0);
-    const crew = await s.people.createGroup('Crew', T0);
+    const crew = await s.people.createGroup('crew', T0);
     const ann = await person(s, 'ann', [crew.id]);
     await s.projects.assignGroup(p.id, crew.id, T0 + 1, BY);
     await s.projects.assignGroup(p.id, crew.id, T0 + 2, BY);
@@ -210,11 +210,11 @@ export function projectCases(o: Openers): void {
     await s.projects.unassignGroup(p.id, crew.id, T0 + 6, BY);
     const rows = (await s.projects.changes({})).rows;
     expect(rows.map((r) => [r.t, r.kind, r.projectName, r.groupName, r.personName, r.byName, r.byId])).toEqual([
-      [T0 + 6, 'group-removed', 'shop', 'Crew', null, 'Root', 77],
+      [T0 + 6, 'group-removed', 'shop', 'crew', null, 'Root', 77],
       [T0 + 5, 'maintainer-appointed', 'shop', null, 'ann', 'Podium', null],
       [T0 + 4, 'maintainer-removed', 'shop', null, 'ann', 'Podium', null],
       [T0 + 3, 'maintainer-appointed', 'shop', null, 'ann', 'Root', 77],
-      [T0 + 1, 'group-assigned', 'shop', 'Crew', null, 'Root', 77],
+      [T0 + 1, 'group-assigned', 'shop', 'crew', null, 'Root', 77],
     ]);
     expect(rows[0]).toMatchObject({ projectId: p.id, groupId: crew.id, personId: null });
     expect(await s.projects.changes({ pageSize: 2, page: 3 })).toMatchObject({ total: 5, page: 3, pageSize: 2, rows: [{ t: T0 + 1 }] });
@@ -222,14 +222,14 @@ export function projectCases(o: Openers): void {
     await s.projects.assignGroup(p.id, crew.id, T0 + 20, BY);
     await s.projects.appoint(p.id, ann.id, T0 + 21, BY);
     await s.projects.delete(p.id, T0 + 22, BY);
-    expect((await s.projects.changes({ pageSize: 3 })).rows.map((r) => [r.kind, r.groupName, r.personName])).toEqual([['maintainer-removed', null, 'ann'], ['group-removed', 'Crew', null], ['group-assigned', 'Crew', null]]);
+    expect((await s.projects.changes({ pageSize: 3 })).rows.map((r) => [r.kind, r.groupName, r.personName])).toEqual([['maintainer-removed', null, 'ann'], ['group-removed', 'crew', null], ['group-assigned', 'crew', null]]);
     expect(await s.projects.get(p.id)).toBeUndefined();
     await refused(s.projects.delete(p.id, T0 + 23, BY), 'not-found');
   });
 
   onEachAdapter(o, 'deletes a project, its names, groups and maintainers with it, and a session that held it keeps none (#1396)', async (s) => {
     const p = await s.projects.create('shop', T0);
-    const crew = await s.people.createGroup('Crew', T0);
+    const crew = await s.people.createGroup('crew', T0);
     await s.projects.assignGroup(p.id, crew.id, T0, BY);
     await sess(s, 'a');
     expect(await start(s, 'a', 'shop')).toBe(p.id);

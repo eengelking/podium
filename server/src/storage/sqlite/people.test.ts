@@ -119,11 +119,12 @@ describe('people', () => {
 });
 
 describe('groups', () => {
-  it('creates unique groups of 1 to 24 characters and puts a person in several', () => {
+  it('creates unique groups named in the channel format and puts a person in several', () => {
     const g = store.createGroup('Frontend');
     expect(code(() => store.createGroup('frontend'))).toBe('duplicate');
     expect(code(() => store.createGroup(''))).toBe('invalid');
-    expect(code(() => store.createGroup('x'.repeat(25)))).toBe('invalid');
+    expect(code(() => store.createGroup('x'.repeat(41)))).toBe('invalid');
+    expect(code(() => store.createGroup('Front End'))).toBe('invalid');
     const a = store.createPerson('Dana');
     const other = store.createGroup('Backend');
     expect(store.addToGroup(a.person.id, g.id)).toMatchObject({ changed: true });
@@ -131,7 +132,7 @@ describe('groups', () => {
     expect(store.addToGroup(a.person.id, g.id)).toMatchObject({ changed: false });
     expect(store.addToGroup(a.person.id, 999)).toBeNull();
     expect(store.membershipOf(a.person.id)).toMatchObject({ groupCount: 2, inAdministrators: false });
-    expect(store.listGroups({ page: 1, pageSize: 50 }).rows.find((r) => r.name === 'Frontend')).toMatchObject({ memberCount: 1, builtIn: false });
+    expect(store.listGroups({ page: 1, pageSize: 50 }).rows.find((r) => r.name === 'frontend')).toMatchObject({ memberCount: 1, builtIn: false });
   });
 
   it('deleting a group takes its people out of it and keeps them in their others', () => {
@@ -140,7 +141,7 @@ describe('groups', () => {
     const a = store.createPerson('Dana', [g.id, kept.id]);
     expect(store.deleteGroup(g.id)).toEqual([{ id: a.person.id, name: 'Dana' }]);
     expect(store.deleteGroup(g.id)).toBeNull();
-    expect(store.membershipOf(a.person.id)).toMatchObject({ name: 'Dana', groupCount: 1, soleOtherGroup: 'Web' });
+    expect(store.membershipOf(a.person.id)).toMatchObject({ name: 'Dana', groupCount: 1, soleOtherGroup: 'web' });
   });
 
   it('records a change of a group a nested transaction rolls back as not made', () => {

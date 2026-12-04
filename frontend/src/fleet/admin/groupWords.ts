@@ -1,13 +1,11 @@
 // The counts and sentences of Admin's group pages (#1390), in one place so a button, a dialog and a status line say the same.
-export const ADMINISTRATORS = "Administrators";
-
 export const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
 export const peopleWord = (k: number): string => plural(k, "person", "people");
 export const groupsWord = (k: number): string => (k ? plural(k, "group", "groups") : "No group");
 
 /** The line under a group's name in a search-to-pick. */
-export function groupPickLine(g: { name: string; memberCount: number }): string {
-  if (g.name === ADMINISTRATORS) return "Can open Admin with their own token";
+export function groupPickLine(g: { builtIn: boolean; memberCount: number }): string {
+  if (g.builtIn) return "Can open Admin with their own token";
   return g.memberCount ? peopleWord(g.memberCount) : "No one";
 }
 

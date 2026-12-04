@@ -835,18 +835,70 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const id = async (name: string) => (await s.people.findByName(name))!.id;
       const [ann, bea, cy, dee] = [await id('ann'), await id('bea'), await id('cy'), await id('dee')];
       const groupsOf = async (person: number) => (await s.people.groupsOfPerson(person, {})).rows.map((g) => [g.name, g.addedAt]);
-      expect(await groupsOf(ann)).toEqual([['Crew', 1000]]);
-      expect(await groupsOf(bea)).toEqual([['Administrators', 2000]]);
+      expect(await groupsOf(ann)).toEqual([['crew', 1000]]);
+      expect(await groupsOf(bea)).toEqual([['administrators', 2000]]);
       expect(await groupsOf(cy)).toEqual([]);
-      expect(await groupsOf(dee)).toEqual([['Crew', 4000]]);
+      expect(await groupsOf(dee)).toEqual([['crew', 4000]]);
       expect(await s.people.isAdministrator(bea)).toBe(true);
-      expect(await s.fleet.groupOfOwner(ann)).toBe('Crew');
+      expect(await s.fleet.groupOfOwner(ann)).toBe('crew');
       expect((await s.people.membershipChanges({})).total).toBe(0);
       // The group that was there stays the one used where one is needed, whatever is added after it.
       const early = await s.people.createGroup('Aaa', T0);
       expect(await s.people.addToGroup(ann, early.id, T0)).toMatchObject({ changed: true });
-      expect(await groupsOf(ann)).toEqual([['Aaa', T0], ['Crew', 1000]]);
-      expect(await s.fleet.groupOfOwner(ann)).toBe('Crew');
+      expect(await groupsOf(ann)).toEqual([['aaa', T0], ['crew', 1000]]);
+      expect(await s.fleet.groupOfOwner(ann)).toBe('crew');
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('converts each group\'s name to the channel format, finds the built-in group by its flag, tells every Admin which were renamed and logs each, when the database is upgraded (#1504)', async () => {
+    const long = 'Abcdefghij Abcdefghij Abcdefghij Abcdefghij xyz';
+    const groups = ['Red Team', 'red-team', 'Gold Team', 'Gold-Team', 'Ops', long, 'Q&A Team!', '\u65E5\u672C\u8A9E'];
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [{ name: 'Bea', group: 'Administrators', createdAt: 100 }, ...groups.map((group, i) => ({ name: `m${i}`, group, createdAt: 1000 + i }))],
+    }, { channels: [{ name: 'ops', createdBy: 'Ed', createdByName: 'Ed', createdAt: 500 }] });
+    try {
+      const all = await s.people.allGroups();
+      // A name with spaces and capitals, a name that clashes after conversion, a name that clashes with a public channel, and a name over 40 characters.
+      expect(all.map((g) => g.name)).toEqual([
+        'administrators', 'abcdefghij-abcdefghij-abcdefghij-abcdefg'.slice(0, 40), 'gold-team', 'gold-team-2', 'group-2', 'ops-2', 'qa-team', 'red-team', 'red-team-2',
+      ].sort((a, b) => (a < b ? -1 : 1)));
+      const idOf = (name: string) => all.find((g) => g.name === name)!.id;
+      expect(all.find((g) => g.name.startsWith('abcdefghij'))!.name).toHaveLength(40);
+      // The built-in group is the one the flag marks, and its member still opens Admin.
+      expect(all.filter((g) => g.builtIn).map((g) => g.name)).toEqual(['administrators']);
+      expect(await s.people.administratorsGroupId()).toBe(idOf('administrators'));
+      expect(await s.people.isAdministrator((await s.people.findByName('bea'))!.id)).toBe(true);
+      // The group that already fit kept its name, so the one converted into it took the next.
+      const renames = await s.people.groupRenames();
+      expect(renames.map((r) => [r.from, r.to])).toEqual([
+        ['Administrators', 'administrators'], ['Red Team', 'red-team-2'], ['Gold Team', 'gold-team'], ['Gold-Team', 'gold-team-2'], ['Ops', 'ops-2'],
+        [long, 'abcdefghij-abcdefghij-abcdefghij-abcdefg'], ['Q&A Team!', 'qa-team'], ['\u65E5\u672C\u8A9E', 'group-2'],
+      ]);
+      expect(renames.map((r) => r.seq)).toEqual([...renames.map((r) => r.seq)].sort((a, b) => a - b));
+      expect(new Set(renames.map((r) => r.groupId)).size).toBe(8);
+      expect(renames.every((r) => r.t > 0)).toBe(true);
+      // Each rename is in the Admin log, by the upgrade, with no one's text.
+      const log = (await s.people.listLog({ pageSize: 50 })).rows.filter((l) => l.kind === 'group_renamed');
+      const byRow = (a: (string | null)[], b: (string | null)[]): number => a.join('\n').localeCompare(b.join('\n'));
+      expect(log.map((l) => [l.actor, l.source, l.detail]).sort(byRow)).toEqual(renames.map((r) => ['Podium upgrade', 'upgrade', `Renamed the group ${r.from} to ${r.to}, so it follows the channel naming format`]).sort(byRow));
+      // Memberships stay with their groups, and the converted names are free of nothing: a name now taken is refused, and the public channel keeps its own.
+      expect((await s.people.groupsOfPerson((await s.people.findByName('m0'))!.id, {})).rows.map((g) => g.name)).toEqual(['red-team-2']);
+      await expect(s.people.createGroup('Gold-Team', T0)).rejects.toThrow('That group already exists');
+      await expect(s.people.createGroup('Ops', T0)).rejects.toThrow('There is already a channel named ops.');
+      expect((await s.chat({ now: () => T0 }).channels.list()).map((c) => c.name)).toEqual(['ops']);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('converts nothing and tells no one on a database that holds no one and no group but the built-in one, and keeps it named administrators (#1504)', async () => {
+    const s = await o.openUpgraded([]);
+    try {
+      expect((await s.people.allGroups()).map((g) => [g.name, g.builtIn])).toEqual([['administrators', true]]);
+      expect(await s.people.groupRenames()).toEqual([]);
+      expect((await s.people.listLog({ pageSize: 50 })).rows.filter((l) => l.kind === 'group_renamed')).toEqual([]);
     } finally {
       await s.close();
     }

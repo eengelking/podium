@@ -8,11 +8,11 @@ order: 1
 # Getting in
 
 The **Admin** button in the top bar's upper right shows only when you are signed in to the console as someone in the
-**Administrators** group (see [Groups](04-groups.md)), or as **Admin** with the admin secret. It opens Admin with no second
+**administrators** group (see [Groups](04-groups.md)), or as **Admin** with the admin secret. It opens Admin with no second
 sign-in.
 
 Anyone else goes to `#/admin`, which asks for a name and a token. Use your own name and token if you are in
-Administrators, or the name **Admin** and the admin secret, which `podiumctl token` prints. The default Admin is for setting up and as a
+administrators, or the name **Admin** and the admin secret, which `podiumctl token` prints. The default Admin is for setting up and as a
 backup way in; it is not a person and does not use `podium-reporter`. Make the first person under People (or with `podiumctl person add <name>`).
 
 - Admin locks again after 10 minutes without activity. Activity is what you do, such as opening a page, turning a

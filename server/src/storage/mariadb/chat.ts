@@ -173,6 +173,7 @@ class MariaPublicChannels {
     if ('ok' in c) return Promise.resolve(c);
     return this.db.tx(async () => {
       if (await this.row(c.name)) return channelRefusal('name-taken', `There is already a channel named ${c.name}.`);
+      if (await this.db.get('SELECT 1 AS x FROM groups WHERE name_lower = ?', [c.name])) return channelRefusal('name-taken', `There is already a group named ${c.name}.`);
       if (c.link && (await this.db.get('SELECT 1 AS x FROM public_channels WHERE link_key = ?', [c.link.key]))) return channelRefusal('link-taken', 'That link already has a channel.');
       const have = ((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public_channels')) as { n: number }).n;
       if (Number(have) >= MAX_PUBLIC_CHANNELS) return channelRefusal('limit-reached', `There are already ${MAX_PUBLIC_CHANNELS} channels besides General.`);

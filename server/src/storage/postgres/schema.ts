@@ -7,6 +7,7 @@
 import { PgDb } from './conn.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { nameKey } from '../rows.js';
 
 type DB = PgDb;
@@ -208,6 +209,28 @@ async function fillOwed(db: DB): Promise<void> {
     for (const p of owedIds(r)) await db.run('INSERT INTO chat_admin_owed (person_id, thread, admin_key, started_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [p, r.thread, r.admin_key, Number(r.started_at)]);
   }
   await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [OWED_FILLED_KEY, '1']);
+}
+
+/**
+ * Once, converts every group's name to the channel naming format (#1504, DECISIONS 88 rule 2), as SQLite's `convertGroupNames` does: see it for the rules. It runs in the step's own transaction.
+ */
+async function convertGroupNames(db: DB): Promise<void> {
+  const body = async (): Promise<void> => {
+    const groups = (await db.all<{ id: number; name: string; built_in: number }>('SELECT id, name, built_in FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), name: g.name, builtIn: Number(g.built_in) === 1 }));
+    const channels = (await db.all<{ name: string }>('SELECT name FROM public_channels ORDER BY name')).map((c) => c.name);
+    const tell = !isNewServer(groups.length, Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM people'))!.n));
+    const now = Date.now();
+    const renames = planGroupRenames(groups, channels);
+    // Every group to be renamed lets go of its key first, because a new name can be the key another group still holds (`Gold Team` and `Gold-Team` both fold to `gold-team`).
+    for (const r of renames) await db.run('UPDATE groups SET name_lower = ? WHERE id = ?', [`~upgrade-converting-group-${r.id}`, r.id]);
+    for (const r of renames) {
+      await db.run('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?', [r.to, r.to, r.id]);
+      if (!tell) continue;
+      await db.run('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)', [now, r.id, r.from, r.to]);
+      await db.run('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)', [now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR]);
+    }
+  };
+  await body();
 }
 
 export const MAIN_STEPS: Step[] = [
@@ -899,6 +922,18 @@ CREATE TABLE credential_replacement_told (
 );
 CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
 `),
+  },
+  {
+    version: 44,
+    // Group names follow the channel naming format (#1504, DECISIONS 88 rule 2). See SQLite migration 69.
+    sql: typed(`
+ALTER TABLE groups ADD COLUMN built_in INT NOT NULL DEFAULT 0;
+UPDATE groups SET built_in = 1 WHERE name_lower = 'administrators';
+CREATE TABLE group_renames (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, group_id INT NOT NULL, old_name TXT NOT NULL, new_name TXT NOT NULL
+);
+`),
+    after: convertGroupNames,
   },
 ];
 

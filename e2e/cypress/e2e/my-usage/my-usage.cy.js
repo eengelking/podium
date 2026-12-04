@@ -185,7 +185,7 @@ describe('my usage', () => {
 
     it('as Ed: asking for another person, group or session in the request changes nothing', () => {
       cy.signIn('Ed');
-      cy.request(`${USAGE}/spend?breakdown=project&person=Alex&group=Platform&owner=Alex&session=e2e-s-alex-session`).should((res) => {
+      cy.request(`${USAGE}/spend?breakdown=project&person=Alex&group=platform&owner=Alex&session=e2e-s-alex-session`).should((res) => {
         const body = JSON.stringify(res.body);
         expect(res.status).to.eq(200);
         expect(body).to.not.contain(ALEX_ONLY.project);

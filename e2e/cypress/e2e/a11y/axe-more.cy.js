@@ -24,7 +24,7 @@ describe('accessibility (axe): orchestrator page, dialogs and Admin', () => {
     it('the dialogs of Admin > People and Groups', () => {
       cy.openAdmin('People');
       cy.get('button[aria-label$="groups of Alex"]').click();
-      cy.get('[role=dialog] table[aria-label="Groups of Alex"]').should('contain.text', 'Platform');
+      cy.get('[role=dialog] table[aria-label="Groups of Alex"]').should('contain.text', 'platform');
       cy.checkA11y();
       cy.get('[role=dialog]').contains('button', 'Done').click();
       cy.get('button[aria-label$="seen for Ed"]').click();
@@ -32,11 +32,11 @@ describe('accessibility (axe): orchestrator page, dialogs and Admin', () => {
       cy.checkA11y();
       cy.get('[role=dialog]').contains('button', 'Done').click();
       cy.adminPage('Groups');
-      cy.get('button[aria-label$=" in Platform"]').click();
-      cy.get('[role=dialog] table[aria-label="People in Platform"]').should('contain.text', 'Alex');
+      cy.get('button[aria-label$=" in platform"]').click();
+      cy.get('[role=dialog] table[aria-label="People in platform"]').should('contain.text', 'Alex');
       cy.checkA11y();
       cy.get('[role=dialog]').contains('button', 'Done').click();
-      cy.get('button[aria-label="Delete the group Platform"]').click();
+      cy.get('button[aria-label="Delete the group platform"]').click();
       cy.get('[role=dialog]').should('contain.text', 'leaves it.');
       cy.checkA11y();
     });

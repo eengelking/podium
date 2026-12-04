@@ -652,7 +652,22 @@ CREATE TABLE group_changes (   -- every membership added or removed
   rows already stored keep the group name they were written with.
 - **The record** has no foreign key, so it outlives the person and the group. A change is recorded when one membership is added or removed,
   when a person is created in groups, and for each membership that ends because the group or the person is deleted. Nothing purges it.
-- A person is an Administrator when any of their groups is Administrators and their token is not revoked.
+- A person is an Administrator when any of their groups is the built-in group and their token is not revoked.
+
+## Group names (#1504)
+
+Migration 69 (PostgreSQL and MariaDB main step 44) gives a group's name the format of a public channel's ([7.7](07-07-hardening.md)) and makes the built-in group a flag, not a name:
+
+```sql
+ALTER TABLE groups ADD COLUMN built_in INTEGER NOT NULL DEFAULT 0;      -- 1 for the built-in group: the one that opens Admin
+UPDATE groups SET built_in = 1 WHERE name_lower = 'administrators';     -- the only place the name is read; nothing reads it afterwards
+CREATE TABLE group_renames (   -- each group the upgrade renamed, kept
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, group_id INTEGER NOT NULL, old_name TEXT NOT NULL, new_name TEXT NOT NULL   -- no foreign key
+);
+```
+
+- **The upgrade** renames the built-in group `administrators` and each other group that does not already fit and is free: lowercase, a space to a hyphen, any other character dropped, cut to 40, and a number (`-2` and up, the whole name kept within 40) when another group or a public channel has the name. It writes one `group_renames` row and one Admin log row (`group_renamed`, source `upgrade`) for each, and Admin > Groups lists them. A new server (no person and no group but the built-in one) is renamed with no record.
+- **A name** is checked on create and rename as a public channel's is, and a group and a public channel cannot share one (`createGroup`, `renameGroup` and a public channel's create). `renameGroup` refuses the built-in group.
 
 A delivery's conversation was its message's conversation said again, and a key that began with it left the retention delete no way in but a scan of every delivery. A conversation's deliveries are now those of its messages, and a store call that names a message in another conversation finds nothing, as before. `chat_admin_owed.person_key` was the older name key and said the id again, and its person index duplicated the key's first columns; a row that names no person (`person_id` NULL) is not kept, because nothing can see it and step 51 had already removed such rows. `chat_admin_reads.seen` held `[]` for every record made since `chat_admin_owed` was made, because a record is seen when its owed row is deleted, so the owed table was filled once from the lists an older record holds (step 57, in code, as the store did before) and the column goes after it (step 58). `people` stays: deleting a person decides from it whether a record other people had seen is kept, and no Admin notice, record line or Admin log row changes.
 

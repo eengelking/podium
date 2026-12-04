@@ -31,8 +31,20 @@ export const DEFAULT_PAGE_SIZE = 50;
 /** The owner of a session reported with the admin secret. */
 export const ADMIN_OWNER = 'Admin';
 
-/** The built-in group (issue #172) whose members can open Admin with their own token. It cannot be deleted. */
-export const ADMINISTRATORS_GROUP = 'Administrators';
+/** The built-in group's name in words (issue #172, #1504): its members can open Admin with their own token, and it cannot be deleted or renamed. The group is found by its stored flag, never by this name. */
+export const ADMINISTRATORS_GROUP = 'administrators';
+
+/** A group renamed when the server was upgraded to group names in the channel format (#1504). Kept for good, so every Admin can be told, whenever they next open Admin > Groups. */
+export interface GroupRenameRow {
+  /** The order the renames were made in. */
+  seq: number;
+  /** When, in ms. */
+  t: number;
+  /** The group's id. The group may be gone since. */
+  groupId: number;
+  from: string;
+  to: string;
+}
 
 /** The actor the Admin log records for a change made with the admin secret. */
 export const ADMIN_SECRET_ACTOR = 'Admin secret';

@@ -70,7 +70,7 @@ async function unlocked(app: express.Express) {
 
 /** Two Administrators, both active; the admin secret opens Admin and is not one of them. */
 async function twoAdministrators(storage: SqliteStorage) {
-  const admins = (await storage.people.allGroups()).find((g) => g.name === 'Administrators')!;
+  const admins = (await storage.people.allGroups()).find((g) => g.builtIn)!;
   const a = (await storage.people.createPerson('Ada', admins.id)).person;
   const b = (await storage.people.createPerson('Bo', admins.id)).person;
   const active = async () => Number(await storage.people.isAdministrator(a.id)) + Number(await storage.people.isAdministrator(b.id));
@@ -106,7 +106,7 @@ describe('Admin changes that read, decide and write', () => {
     const agent = await unlocked(app);
     const res = await Promise.all([agent.post(`/api/admin/people/${a.id}/revoke`).set(H), agent.post(`/api/admin/people/${b.id}/revoke`).set(H)]);
     expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
-    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in Administrators/);
+    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in administrators/);
     expect(await active()).toBe(1);
   });
 
@@ -136,7 +136,7 @@ describe('Admin changes that read, decide and write', () => {
     const agent = await unlocked(app);
     const res = await Promise.all([a, b].map((p) => agent.delete(`/api/admin/people/${p.id}/groups/${admins.id}`).set(H)));
     expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
-    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in Administrators who can sign in. Add another person to it first./);
+    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in administrators who can sign in. Add another person to it first./);
     expect(await active()).toBe(1);
   });
 
@@ -151,13 +151,13 @@ describe('Admin changes that read, decide and write', () => {
 
   it('names the group in a deletion\'s entries when two deletes of it arrive at once', async () => {
     const { storage, app } = setup();
-    const g = await storage.people.createGroup('Backend');
+    const g = await storage.people.createGroup('backend');
     await storage.people.createPerson('Priya', g.id);
     const agent = await unlocked(app);
     const res = await Promise.all([1, 2].map(() => agent.delete(`/api/admin/groups/${g.id}`).set(H)));
     expect(res.map((r) => r.status).sort()).toEqual([200, 404]);
     const entries = (await storage.people.listLog({})).rows.filter((r) => r.kind === 'group_member_removed');
-    expect(entries.map((r) => r.detail)).toEqual(['Priya removed from Backend (the group was deleted)']);
+    expect(entries.map((r) => r.detail)).toEqual(['Priya removed from backend (the group was deleted)']);
   });
 
   it('counts what each of two added ignore rules took off the list, not the other rule too (naive: fails)', async () => {

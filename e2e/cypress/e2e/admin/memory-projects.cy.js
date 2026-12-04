@@ -70,18 +70,18 @@ describe('admin: memory projects', () => {
   });
 
   it('assigns a group, so its people are the members, and removes it after asking', () => {
-    cy.request({ method: 'POST', url: '/api/admin/groups', headers: H_ADMIN, body: { name: 'Crew' } }).then((g) => {
+    cy.request({ method: 'POST', url: '/api/admin/groups', headers: H_ADMIN, body: { name: 'crew' } }).then((g) => {
       const id = g.body.group?.id ?? g.body.id;
       cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Ed.id}/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200);
     });
     manage('Shop');
     cy.tid('project-no-groups').should('contain.text', 'No group assigned');
-    pick('#project-group', 'Crew');
+    pick('#project-group', 'crew');
     // The line under the group counts the people in it and names them.
-    rows('Assigned groups').contains('li', 'Crew').should('contain.text', '1 person: Ed');
+    rows('Assigned groups').contains('li', 'crew').should('contain.text', '1 person: Ed');
     cy.contains('You are not a member of this project.');
     // The same group again is greyed in the list.
-    cy.get('#project-group').click().type('Crew');
+    cy.get('#project-group').click().type('crew');
     cy.contains('[role=option]', 'Already assigned');
     cy.get('#project-group').type('{esc}');
   });
@@ -90,14 +90,14 @@ describe('admin: memory projects', () => {
     manage('Shop');
     cy.tid('project-no-maintainer').should('contain.text', 'No maintainer.');
     pick('#project-maintainer', 'Ed');
-    rows('Maintainers').contains('li', 'Ed').should('contain.text', 'Appointed').and('contain.text', 'In Crew');
+    rows('Maintainers').contains('li', 'Ed').should('contain.text', 'Appointed').and('contain.text', 'In crew');
     cy.tid('project-no-maintainer').should('not.exist');
     cy.get('button[aria-label="Remove Ed as a maintainer"]').click();
     cy.get('[role=alertdialog]').should('contain.text', 'They stay a member of Shop');
     yes();
     cy.tid('project-no-maintainer').should('exist');
     // Take the group off, and the project has no member to appoint.
-    cy.get('button[aria-label="Remove the Crew group"]').click();
+    cy.get('button[aria-label="Remove the crew group"]').click();
     cy.get('[role=alertdialog]').should('contain.text', 'stop being members of Shop');
     yes();
     cy.tid('project-no-groups').should('exist');
@@ -124,6 +124,6 @@ describe('admin: memory projects', () => {
     yes();
     table('Memory projects').should('not.contain.text', 'storefront');
     cy.adminPage('Admin log');
-    cy.get('table').should('contain.text', 'Created the project Shop').and('contain.text', 'Renamed the project Shop to storefront').and('contain.text', 'Deleted the project storefront').and('contain.text', 'Assigned the project Shop to the group Crew');
+    cy.get('table').should('contain.text', 'Created the project Shop').and('contain.text', 'Renamed the project Shop to storefront').and('contain.text', 'Deleted the project storefront').and('contain.text', 'Assigned the project Shop to the group crew');
   });
 });

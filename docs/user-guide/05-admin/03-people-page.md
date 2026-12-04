@@ -8,7 +8,7 @@ order: 3
 # People page
 
 Under **Create user**, type a name and choose Create user. **Groups (optional)** is a search field: pick any number
-of groups, and they show as one row of chips, each with an X, with the rest behind **+N more**. Picking Administrators
+of groups, and they show as one row of chips, each with an X, with the rest behind **+N more**. Picking administrators
 asks first.
 
 - Podium shows the token once, above the page (it stays there when you switch pages). The token is for the person's
@@ -31,7 +31,7 @@ asks first.
 - A heading sorts the whole list, not only the page you are on. Choose it again to turn the order around.
 - The **Groups** button counts a person's groups and opens the list of them. Search above to add one, or choose
   **Remove**. Each change is saved as you make it and recorded in the Admin log. Adding to or removing from
-  Administrators asks first, and if you remove yourself Admin locks at once. The last person in Administrators who can
+  administrators asks first, and if you remove yourself Admin locks at once. The last person in administrators who can
   sign in cannot be removed. A revoked person's groups cannot be changed until they have a new token.
 - The **Machines seen** button opens the machines that have reported with their token and when each was last seen. Podium
   keeps up to 10, and drops one not seen for 30 days when the person next reports.
@@ -50,9 +50,9 @@ asks first.
   name can be used again later. A person who takes the name is a new person ([DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)): they own none of those sessions, spend
   or messages. To delete several people, tick their rows (the box in the header ticks the page), then
   choose **Delete N…** in the bar above the list. Ticks are for the page you are on. Podium refuses, and deletes no
-  one, if the choice includes you or would leave Administrators with no active member.
+  one, if the choice includes you or would leave administrators with no active member.
 - The search finds a person by name, group or machine.
-- A person in the Administrators group has their name in orange.
+- A person in the administrators group has their name in orange.
 
 A person signs in to the console with their name and token whenever authentication is on, with no optional feature needed, and that stays when
 reporters move to a certificate: only `podium-reporter` loses the token (in 1.8).

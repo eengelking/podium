@@ -319,7 +319,8 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   open session.
 
 **Administrators (#172)**
-- Migration 14 creates the group `Administrators` on every server (a group already of that name is adopted).
+- Migration 14 creates the group on every server (a group already of that name is adopted). It is named `administrators` since #1504, and is found by its `built_in` flag and never by its name.
+- A group's name follows the public channels' naming format (#1504): folded to lowercase, then `^[a-z0-9][a-z0-9-]{0,39}$`, with `general` and `group` refused, and the refusal (`400`) carries the reason a form shows. Group names and public channel names share one list: a name one has is refused to the other (`409`). Changing the built-in group's name is refused in the store.
 - It is built in: `DELETE groups/:id` on it is a `400` that says why, and group listings carry `builtIn`.
 - The admin secret opens Admin without being a member: it is a credential and not a person, and no person row
   stands for it, so the group may hold no people and nobody can be locked out of Admin.

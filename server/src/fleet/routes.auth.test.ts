@@ -214,7 +214,7 @@ describe('the owner id on the wall (#1284)', () => {
 describe('the people view fields (issue #34)', () => {
   it('shows each session’s owner, its group and its machine, and splits today’s spend by owner', async () => {
     const { app, people } = await setup();
-    const backend = await people.createGroup('Backend');
+    const backend = await people.createGroup('backend');
     const priya = await people.createPerson('Priya N.', backend.id);
     const dana = await people.createPerson('Dana K.');
     const withMachine = (r: ReturnType<typeof report>, name: string, id: string) => ({ ...r, machine: { name, id } });
@@ -226,12 +226,12 @@ describe('the people view fields (issue #34)', () => {
       kpis: { costToday: number; costTodayByOwner: { owner: string | null; group: string | null; costUsd: number }[] };
     };
     const byId = Object.fromEntries(body.sessions.map((s) => [s.id, s]));
-    expect(byId.p1).toMatchObject({ owner: 'Priya N.', ownerGroup: 'Backend', machine: { name: 'priya-mbp', id: 'aaaa1111' } });
-    expect(byId.p2).toMatchObject({ owner: 'Priya N.', ownerGroup: 'Backend', machine: { name: 'build-01', id: 'bbbb2222' } });
+    expect(byId.p1).toMatchObject({ owner: 'Priya N.', ownerGroup: 'backend', machine: { name: 'priya-mbp', id: 'aaaa1111' } });
+    expect(byId.p2).toMatchObject({ owner: 'Priya N.', ownerGroup: 'backend', machine: { name: 'build-01', id: 'bbbb2222' } });
     expect(byId.d1).toMatchObject({ owner: 'Dana K.', ownerGroup: null, machine: null });
     const cost = byId.p1!.costUsd;
     expect(body.kpis.costTodayByOwner).toEqual([
-      { owner: 'Priya N.', group: 'Backend', costUsd: cost * 2 },
+      { owner: 'Priya N.', group: 'backend', costUsd: cost * 2 },
       { owner: 'Dana K.', group: null, costUsd: cost },
     ]);
     expect(body.kpis.costTodayByOwner.reduce((n, r) => n + r.costUsd, 0)).toBeCloseTo(body.kpis.costToday);
