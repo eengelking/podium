@@ -13,6 +13,7 @@
 import { COLLATION, type MariaDbConn } from './conn.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { nameKey } from '../rows.js';
 
 type DB = MariaDbConn;
@@ -237,6 +238,28 @@ async function fillOwed(db: DB): Promise<void> {
     for (const p of owedIds(r)) await db.run('INSERT INTO chat_admin_owed (person_id, thread, admin_key, started_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE person_id = person_id', [p, r.thread, r.admin_key, Number(r.started_at)]);
   }
   await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = value', [OWED_FILLED_KEY, '1']);
+}
+
+/**
+ * Once, converts every group's name to the channel naming format (#1504, DECISIONS 88 rule 2), as SQLite's `convertGroupNames` does: see it for the rules. The renames and their records are one transaction, so a run that stopped half way leaves nothing and a run that committed finds every name converted and writes nothing.
+ */
+async function convertGroupNames(db: DB): Promise<void> {
+  const body = async (): Promise<void> => {
+    const groups = (await db.all<{ id: number; name: string; built_in: number }>('SELECT id, name, built_in FROM "groups" ORDER BY id')).map((g) => ({ id: Number(g.id), name: g.name, builtIn: Number(g.built_in) === 1 }));
+    const channels = (await db.all<{ name: string }>('SELECT name FROM public_channels ORDER BY name')).map((c) => c.name);
+    const tell = !isNewServer(groups.length, Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM people'))!.n));
+    const now = Date.now();
+    const renames = planGroupRenames(groups, channels);
+    // Every group to be renamed lets go of its key first, because a new name can be the key another group still holds (`Gold Team` and `Gold-Team` both fold to `gold-team`).
+    for (const r of renames) await db.run('UPDATE "groups" SET name_lower = ? WHERE id = ?', [`~upgrade-converting-group-${r.id}`, r.id]);
+    for (const r of renames) {
+      await db.run('UPDATE "groups" SET name = ?, name_lower = ? WHERE id = ?', [r.to, r.to, r.id]);
+      if (!tell) continue;
+      await db.run('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)', [now, r.id, r.from, r.to]);
+      await db.run('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)', [now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR]);
+    }
+  };
+  await db.tx(body);
 }
 
 export const MAIN_STEPS: Step[] = [
@@ -941,6 +964,18 @@ CREATE TABLE IF NOT EXISTS credential_replacement_told (
 ) TABLE_OPTIONS;
 CREATE INDEX IF NOT EXISTS credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
 `),
+  },
+  {
+    version: 44,
+    // Group names follow the channel naming format (#1504, DECISIONS 88 rule 2). See SQLite migration 69. A step that stopped half way runs again: the column and the table are made only if missing, flagging the group is the same write twice, and `convertGroupNames` finds every name converted.
+    statements: steps(`
+ALTER TABLE "groups" ADD COLUMN IF NOT EXISTS built_in INT NOT NULL DEFAULT 0;
+UPDATE "groups" SET built_in = 1 WHERE name_lower = 'administrators';
+CREATE TABLE IF NOT EXISTS group_renames (
+  seq AUTO_ID, t INT NOT NULL, group_id INT NOT NULL, old_name K(255) NOT NULL, new_name K(255) NOT NULL
+) TABLE_OPTIONS;
+`),
+    after: convertGroupNames,
   },
 ];
 

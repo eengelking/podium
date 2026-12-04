@@ -707,6 +707,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       rows: [{ name, lastSeenAt }] }`.
     - `GET groups`: sort `name` or `count`. Rows: `id, name, createdAt, builtIn, memberCount, activeCount` (members
       whose token is not revoked).
+    - `GET groups/renamed` (#1504): `{ renames: [{ seq, t, groupId, from, to }] }`, the groups the upgrade to the channel naming format renamed, oldest first.
     - `GET groups/:id`: one such row and `onlyGroupCount`, the members who are in no other group.
     - `GET groups/:id/members`: sort `name` or `token`; `q` matches a name. `{ group, total, page, pageSize, rows }`,
       each row shaped as `person` above.

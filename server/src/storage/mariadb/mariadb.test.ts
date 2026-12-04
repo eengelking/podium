@@ -31,7 +31,7 @@ describe.skipIf(!TEST_MARIADB)('opening the MariaDB storage (#823)', () => {
     const td = await fresh();
     const s = await openMariaDbStorage(target(td));
     await s.people.createGroup('Crew', 3);
-    expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['Administrators', 'Crew']);
+    expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators', 'crew']);
     const tables = await withConnection(td.url, async (c) => (await c.query<{ t: string }[]>('SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY 1')).map((r) => r.t));
     expect(tables).toEqual(expect.arrayContaining(['sessions', 'people', 'entries', 'rec_entries', MAIN_MIGRATIONS, ACTIVITY_MIGRATIONS]));
     const versions = await withConnection(td.url, async (c) => ({

@@ -2,7 +2,7 @@
 // A pick that includes Administrators asks first.
 import { useRef, useState, type FormEvent } from "react";
 import { AdminError, type AdminApi, type ConfigFile, type GroupPick, type PersonRow } from "./adminApi";
-import { ADMINISTRATORS, groupPickLine, plural } from "./groupWords";
+import { groupPickLine, plural } from "./groupWords";
 import { AskCallout } from "./membership";
 import type { Created } from "./OnceBox";
 import { Panel, Section } from "./Page";
@@ -50,7 +50,7 @@ export function CreateUser(props: { api: AdminApi; onCreated: (c: Created) => vo
     }
     setErr("");
     setInvalid(false);
-    if (groups.some((g) => g.name === ADMINISTRATORS)) setAsk(true);
+    if (groups.some((g) => g.builtIn)) setAsk(true);
     else void create();
   };
   const pick = (next: GroupPick[]) => {

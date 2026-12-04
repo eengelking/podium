@@ -31,15 +31,15 @@ async function setup() {
 describe('creating a person in groups', () => {
   it('takes any number of group ids, logs each as added when created, and makes nobody when one is unknown', async () => {
     const { agent, people, admins, logged } = await setup();
-    const web = await people.createGroup('Web');
+    const web = await people.createGroup('web');
     const res = await agent.post(`${A}/people`).set(H).send({ name: 'Jo', groupIds: [web.id, admins] });
     expect(res.status).toBe(201);
-    expect(res.body.person.groups).toEqual([{ id: web.id, name: 'Web' }, { id: admins, name: 'Administrators' }]);
+    expect(res.body.person.groups).toEqual([{ id: web.id, name: 'web' }, { id: admins, name: 'administrators' }]);
     expect(res.body.person).not.toHaveProperty('groupId');
     expect(await logged()).toEqual([
       ['person_created', 'Added Jo'],
-      ['group_member_added', 'Jo added to Web (when created)'],
-      ['group_member_added', 'Jo added to Administrators (when created)'],
+      ['group_member_added', 'Jo added to web (when created)'],
+      ['group_member_added', 'Jo added to administrators (when created)'],
     ]);
     expect((await people.membershipChanges({})).rows[0]).toMatchObject({ byName: 'Admin', byId: null, t: 5000 });
     const refused = await agent.post(`${A}/people`).set(H).send({ name: 'Kim', groupIds: [web.id, 999] });
@@ -55,19 +55,19 @@ describe('creating a person in groups', () => {
 describe('adding and removing a membership', () => {
   it('changes one membership at a time and logs it once', async () => {
     const { agent, people, logged } = await setup();
-    const web = await people.createGroup('Web');
+    const web = await people.createGroup('web');
     const { person } = await people.createPerson('Jo');
     const url = `${A}/people/${person.id}/groups/${web.id}`;
     expect((await agent.put(url).set(H)).body).toEqual({ ok: true, changed: true, locked: false });
     expect((await agent.put(url).set(H)).body).toEqual({ ok: true, changed: false, locked: false });
     expect((await agent.delete(url).set(H)).body).toEqual({ ok: true, changed: true, locked: false });
     expect((await agent.delete(url).set(H)).body).toEqual({ ok: true, changed: false, locked: false });
-    expect(await logged()).toEqual([['group_member_added', 'Jo added to Web'], ['group_member_removed', 'Jo removed from Web']]);
+    expect(await logged()).toEqual([['group_member_added', 'Jo added to web'], ['group_member_removed', 'Jo removed from web']]);
   });
 
   it('refuses a bad or unknown id, a revoked person, the last Administrator and a request without the header', async () => {
     const { app, agent, people, admins } = await setup();
-    const web = await people.createGroup('Web');
+    const web = await people.createGroup('web');
     const { person: boss } = await people.createPerson('Boss', admins);
     const { person: gone } = await people.createPerson('Gone', web.id);
     await people.revoke(gone.id);
@@ -82,15 +82,15 @@ describe('adding and removing a membership', () => {
       expect((await request(app)[method](`${A}/people/${boss.id}/groups/${web.id}`).set(H)).status).toBe(401);
     }
     const last = await agent.delete(`${A}/people/${boss.id}/groups/${admins}`).set(H);
-    expect([last.status, last.body.error]).toEqual([400, 'Boss is the last person in Administrators who can sign in. Add another person to it first.']);
+    expect([last.status, last.body.error]).toEqual([400, 'Boss is the last person in administrators who can sign in. Add another person to it first.']);
     expect(await people.isAdministrator(boss.id)).toBe(true);
     const deleted = await agent.post(`${A}/people/delete`).set(H).send({ ids: [boss.id] });
-    expect([deleted.status, deleted.body.error]).toEqual([400, 'That would remove the last person in Administrators. Add another person to it first.']);
+    expect([deleted.status, deleted.body.error]).toEqual([400, 'That would remove the last person in administrators. Add another person to it first.']);
   });
 
   it('keeps the Admin session of someone who is still in Administrators after leaving another group', async () => {
     const { app, people, admins } = await setup();
-    const web = await people.createGroup('Web');
+    const web = await people.createGroup('web');
     const { person, token } = await people.createPerson('Priya', [web.id, admins]);
     const mine = request.agent(app);
     await mine.post(`${A}/unlock`).set(H).send({ name: 'Priya', token }).expect(200);
@@ -100,23 +100,23 @@ describe('adding and removing a membership', () => {
 
   it('records the Admin who deleted a person, each membership that ended, and logs only the deletion', async () => {
     const { agent, people, logged } = await setup();
-    const web = await people.createGroup('Web');
+    const web = await people.createGroup('web');
     const { person } = await people.createPerson('Jo', web.id);
     expect((await agent.post(`${A}/people/delete`).set(H).send({ ids: [person.id] })).status).toBe(200);
-    expect((await people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: person.id, groupId: web.id, groupName: 'Web', byName: 'Admin', t: 5000 });
+    expect((await people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: person.id, groupId: web.id, groupName: 'web', byName: 'Admin', t: 5000 });
     expect(await logged()).toEqual([['person_deleted', 'Deleted Jo']]);
   });
 
   it('logs a deleted group and then each person taken out of it', async () => {
     const { agent, people, admins, logged } = await setup();
-    const web = await people.createGroup('Web');
+    const web = await people.createGroup('web');
     await people.createPerson('Jo', web.id);
     await people.createPerson('Al', web.id);
     expect((await agent.delete(`${A}/groups/${web.id}`).set(H)).body).toEqual({ ok: true, removed: 2 });
     expect(await logged()).toEqual([
-      ['group_deleted', 'Deleted the group Web'],
-      ['group_member_removed', 'Al removed from Web (the group was deleted)'],
-      ['group_member_removed', 'Jo removed from Web (the group was deleted)'],
+      ['group_deleted', 'Deleted the group web'],
+      ['group_member_removed', 'Al removed from web (the group was deleted)'],
+      ['group_member_removed', 'Jo removed from web (the group was deleted)'],
     ]);
     expect((await agent.delete(`${A}/groups/${web.id}`).set(H)).status).toBe(404);
     expect((await agent.delete(`${A}/groups/${admins}`).set(H)).status).toBe(400);
@@ -126,8 +126,8 @@ describe('adding and removing a membership', () => {
 describe('the lists', () => {
   async function filled() {
     const s = await setup();
-    const web = await s.people.createGroup('Web');
-    const api = await s.people.createGroup('Api');
+    const web = await s.people.createGroup('web');
+    const api = await s.people.createGroup('api');
     const { person: jo } = await s.people.createPerson('Jo', [web.id, api.id]);
     const { person: al } = await s.people.createPerson('Al', web.id);
     await s.people.touch(jo.id, null, 100, { name: 'laptop', id: 'aaaa' });
@@ -142,7 +142,7 @@ describe('the lists', () => {
     expect(res.body).not.toHaveProperty('tls');
     expect(res.body.rows[0]).toMatchObject({ name: 'Jo', groupCount: 2, machineCount: 2, inAdministrators: false, soleOtherGroup: null, certificate: null });
     expect(res.body.rows[0]).not.toHaveProperty('tokenHash');
-    expect(res.body.groups.find((g: { id: number }) => g.id === web.id)).toEqual({ id: web.id, name: 'Web', builtIn: false });
+    expect(res.body.groups.find((g: { id: number }) => g.id === web.id)).toEqual({ id: web.id, name: 'web', builtIn: false });
     expect((await agent.get(`${A}/people?q=api`)).body.rows.map((r: { name: string }) => r.name)).toEqual(['Jo']);
     for (const bad of ['sort=nope', 'dir=up', 'sort=name&sort=last']) expect((await agent.get(`${A}/people?${bad}`)).status, bad).toBe(400);
   });
@@ -164,8 +164,8 @@ describe('the lists', () => {
   it('lists the groups, one group and its members', async () => {
     const { agent, web, jo, al } = await filled();
     const list = await agent.get(`${A}/groups?sort=count&dir=desc`);
-    expect(list.body.rows.map((g: { name: string; memberCount: number }) => [g.name, g.memberCount])).toEqual([['Web', 2], ['Api', 1], ['Administrators', 0]]);
-    expect((await agent.get(`${A}/groups/${web.id}`)).body).toMatchObject({ id: web.id, name: 'Web', builtIn: false, memberCount: 2, activeCount: 2, onlyGroupCount: 1 });
+    expect(list.body.rows.map((g: { name: string; memberCount: number }) => [g.name, g.memberCount])).toEqual([['web', 2], ['api', 1], ['administrators', 0]]);
+    expect((await agent.get(`${A}/groups/${web.id}`)).body).toMatchObject({ id: web.id, name: 'web', builtIn: false, memberCount: 2, activeCount: 2, onlyGroupCount: 1 });
     const members = await agent.get(`${A}/groups/${web.id}/members?q=j`);
     expect(members.body).toMatchObject({ group: { id: web.id, memberCount: 2 }, total: 1, rows: [{ id: jo.id, groupCount: 2 }] });
     expect((await agent.get(`${A}/groups/${web.id}/members`)).body.rows.map((m: { id: number }) => m.id)).toEqual([al.id, jo.id]);
@@ -180,8 +180,8 @@ describe('the lists', () => {
     const { agent, web, api, al } = await filled();
     const groups = await agent.get(`${A}/groups/pick?person=${al.id}`);
     expect(groups.body.total).toBe(3);
-    expect(groups.body.rows.map((g: { name: string; has: boolean }) => [g.name, g.has])).toEqual([['Administrators', false], ['Api', false], ['Web', true]]);
-    expect((await agent.get(`${A}/groups/pick?have=${web.id},${api.id}&q=&limit=2`)).body.rows.map((g: { name: string }) => g.name)).toEqual(['Administrators', 'Api']);
+    expect(groups.body.rows.map((g: { name: string; has: boolean }) => [g.name, g.has])).toEqual([['administrators', false], ['api', false], ['web', true]]);
+    expect((await agent.get(`${A}/groups/pick?have=${web.id},${api.id}&q=&limit=2`)).body.rows.map((g: { name: string }) => g.name)).toEqual(['administrators', 'api']);
     expect((await agent.get(`${A}/groups/pick?have=`)).status).toBe(200);
     for (const bad of ['person=x', 'have=1,x', 'have=1&have=2', `have=${Array.from({ length: 501 }, () => 1).join(',')}`]) expect((await agent.get(`${A}/groups/pick?${bad}`)).status, bad.slice(0, 20)).toBe(400);
     const people = await agent.get(`${A}/people/pick?group=${api.id}`);

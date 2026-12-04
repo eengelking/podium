@@ -36,7 +36,7 @@ The secret is PODIUM_E2E_SECRET or PODIUM_TOKEN when --secret is not given. The 
   --talk           also put eight messages between the orchestrators on Traffic (needs peer-messaging)
   -h, --help       show this help
 
-Fixed values: people Ed and Alex, group Platform (Alex), machines ed-mbp, ci-runner-01, build-pi and alex-laptop, and the session ids in
+Fixed values: people Ed and Alex, group platform (Alex), machines ed-mbp, ci-runner-01, build-pi and alex-laptop, and the session ids in
 SESSIONS below (they start with "e2e-"). Tokens are issued by the server, so they are fake and fresh for each database; they
 are in the manifest and nowhere else.`;
 
@@ -371,7 +371,7 @@ export async function seed({ url, secret, flags = 'all', bulk = 0, ended = 0, ta
     if (!made.body.config?.content) throw new Error(`person ${name}: the server made no reporter config (is TLS on?): ${JSON.stringify(made.body.configError ?? null)}`);
     people[name] = { id: made.body.person.id, name: made.body.person.name, token: made.body.token, config: made.body.config.content };
   }
-  const group = must(await c.admin('POST', '/groups', { name: 'Platform' }), 'group');
+  const group = must(await c.admin('POST', '/groups', { name: 'platform' }), 'group');
   must(await c.admin('PUT', `/people/${people.Alex.id}/groups/${group.body.id}`), 'group member');
 
   const reports = fleetReports({}, { bulk, ended, rich, reporters, compaction });
@@ -383,7 +383,7 @@ export async function seed({ url, secret, flags = 'all', bulk = 0, ended = 0, ta
   if (stored) await seedStored(c, people);
   if (reporters) must(await c.mod(people.Ed.config, 'POST', '/hook', { hook_event_name: 'SessionStart', session_id: 'e2e-s-hook-only', transcript_path: '/Users/dev/.claude/projects/x/hook.jsonl', cwd: '/Users/dev/hooky', permission_mode: 'default', source: 'startup', model: 'claude-sonnet-5-5' }), 'hook-only session');
 
-  const manifest = { url: origin, people, sessions: { ...SESSIONS }, machines: MACHINES, group: { id: group.body.id, name: 'Platform' }, flags: listed ? on : 'defaults', version: VERSION };
+  const manifest = { url: origin, people, sessions: { ...SESSIONS }, machines: MACHINES, group: { id: group.body.id, name: 'platform' }, flags: listed ? on : 'defaults', version: VERSION };
   return manifest;
 }
 

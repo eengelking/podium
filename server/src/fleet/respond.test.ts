@@ -1108,7 +1108,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('opens Admin, with no second sign-in, for an Administrator signed in to respond', async () => {
     const { app, people } = await setup();
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.get('/api/admin/people').set(AH)).status).toBe(401);
@@ -1134,7 +1134,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('stays locked after an explicit Lock Admin, until the person unlocks with a name and token or signs in again (#272)', async () => {
     const { app, people } = await setup();
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(200);
@@ -1151,7 +1151,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('keeps the hold when a different Administrator unlocks Admin with their own name and token in that browser (#272)', async () => {
     const { app, people } = await setup();
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const quinn = await people.createPerson('Quinn', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
@@ -1164,7 +1164,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('lets a new sign-in to respond open Admin again after Lock Admin (#272)', async () => {
     const { app, people } = await setup();
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(200);
@@ -1177,7 +1177,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
   it('opens Admin from a sign-in made with every optional feature off (#432, #684)', async () => {
     const { app, fleet, people } = await setup({ respond: false });
     expect(fleet.respondFlagsOn()).toBe(false);
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.post('/api/admin/unlock/from-respond').set(AH)).status).toBe(200);
@@ -1190,7 +1190,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('refuses it once the Administrator is revoked, even for a sign-in made earlier', async () => {
     const { app, people } = await setup({ respond: false });
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     await people.revoke(priya.person.id);
@@ -1200,7 +1200,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('does not hold another browser signed in as the same Administrator (#272)', async () => {
     const { app, people } = await setup();
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const laptop = await signedIn(app, 'Priya', priya.token);
     const desk = await signedIn(app, 'Priya', priya.token);
@@ -1211,7 +1211,7 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 
   it('refuses once the person has left Administrators, and without the Admin header', async () => {
     const { app, people } = await setup();
-    const admins = (await people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await people.allGroups()).find((g) => g.builtIn)!;
     const priya = await people.createPerson('Priya', admins.id);
     const agent = await signedIn(app, 'Priya', priya.token);
     expect((await agent.post('/api/admin/unlock/from-respond')).status).toBe(403);

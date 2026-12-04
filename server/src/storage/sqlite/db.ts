@@ -8,6 +8,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { cleanBinds } from './bind.js';
 import { mainGroupName } from './mainGroup.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
 import { type SessionRow, type SessionWaitRow, type AgentRow, type EventRow, type BlowoutRow, type SampleRow, SAME_USAGE, type CostRow, type CostOf, type SessionSpend, type RetentionPolicy, type StorageInfo, ADMIN_LOG_KEEP, nameKey } from '../rows.js';
 
@@ -246,6 +247,29 @@ function fillOwed(db: DatabaseSync): void {
     for (const p of owedIds(r)) add.run(p, r.thread, r.admin_key, r.started_at);
   }
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING').run(OWED_FILLED_KEY, '1');
+}
+
+/**
+ * Once, converts every group's name to the channel naming format (#1504, DECISIONS 88 rule 2), by `planGroupRenames`: the built-in group takes `administrators`, a name that clashes with another group or a public channel takes a
+ * numeric suffix, and each rename is kept in `group_renames` (which Admin > Groups reads so every Admin is told) and written to the Admin log. Run again it finds every name converted and writes nothing. A server that is new has
+ * no one to tell, so its built-in group is renamed without a record (`isNewServer`).
+ */
+function convertGroupNames(db: DatabaseSync): void {
+  // order-insensitive: `planGroupRenames` sorts the groups by id itself.
+  const groups = (db.prepare('SELECT id, name, built_in FROM groups ORDER BY id').all() as unknown as { id: number; name: string; built_in: number }[]).map((g) => ({ id: g.id, name: g.name, builtIn: g.built_in === 1 }));
+  // order-insensitive: the names are folded into a set.
+  const channels = (db.prepare('SELECT name FROM public_channels ORDER BY name').all() as unknown as { name: string }[]).map((c) => c.name);
+  const tell = !isNewServer(groups.length, Number((db.prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number }).n));
+  const now = Date.now();
+  const renames = planGroupRenames(groups, channels);
+  // Every group to be renamed lets go of its key first, because a new name can be the key another group still holds (`Gold Team` and `Gold-Team` both fold to `gold-team`).
+  for (const r of renames) db.prepare('UPDATE groups SET name_lower = ? WHERE id = ?').run(`~upgrade-converting-group-${r.id}`, r.id);
+  for (const r of renames) {
+    db.prepare('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?').run(r.to, r.to, r.id);
+    if (!tell) continue;
+    db.prepare('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)').run(now, r.id, r.from, r.to);
+    db.prepare('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)').run(now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR);
+  }
 }
 
 /** The migrations, in order. Exported so a test can run a step's `after` hook a second time. */
@@ -1224,6 +1248,19 @@ CREATE TABLE credential_replacement_told (
   PRIMARY KEY (replacement_id, person_id)
 );
 CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);`,
+  },
+  {
+    version: 69,
+    // Group names follow the channel naming format (#1504, DECISIONS 88 rule 2). `groups.built_in` flags the built-in administrators group, so it is found by the flag and never by its name: the one group called
+    // Administrators (since #172) is adopted here, by the name it has until this step renames it, and nothing reads a name after it. `group_renames` keeps every group the conversion renamed, for the Admins to be told, with no
+    // foreign key so it outlives the group. `convertGroupNames` then renames the groups that exist. The same step is PostgreSQL step 44 and MariaDB step 44.
+    sql: `
+ALTER TABLE groups ADD COLUMN built_in INTEGER NOT NULL DEFAULT 0;
+UPDATE groups SET built_in = 1 WHERE name_lower = 'administrators';
+CREATE TABLE group_renames (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, group_id INTEGER NOT NULL, old_name TEXT NOT NULL, new_name TEXT NOT NULL
+);`,
+    after: convertGroupNames,
   },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;

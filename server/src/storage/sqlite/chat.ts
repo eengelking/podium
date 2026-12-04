@@ -172,6 +172,7 @@ class PublicChannels {
     const c = checkNewChannel(input);
     if ('ok' in c) return c;
     if (this.row(c.name)) return channelRefusal('name-taken', `There is already a channel named ${c.name}.`);
+    if (this.db.prepare('SELECT 1 AS x FROM groups WHERE name_lower = ?').get(c.name)) return channelRefusal('name-taken', `There is already a group named ${c.name}.`);
     if (c.link && this.db.prepare('SELECT 1 AS x FROM public_channels WHERE link_key = ?').get(c.link.key)) return channelRefusal('link-taken', 'That link already has a channel.');
     // The limit is in the insert itself, so no second insert can pass it between a count and this statement.
     const made = this.db

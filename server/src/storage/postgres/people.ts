@@ -4,12 +4,13 @@ import { newPersonToken, parsePersonToken, tokenMatches } from '../../fleet/toke
 import { stripFormat } from '../peerText.js';
 import { personKeyOf } from '../../fleet/peerTypes.js';
 import { FLAG_PREFIX, isFlagOfPerson, withoutPerson } from '../chatRows.js';
+import { groupNameOf } from '../groupNames.js';
 import { removePersonOf } from './conversations.js';
 import {
   PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
   SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
   lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
-  type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
+  type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
   type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
@@ -20,7 +21,6 @@ import type { PgDb, Param } from './conn.js';
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
 const MACHINES_KEPT = 10;
 const NAME_MAX = 48;
-const GROUP_MAX = 24;
 
 /** Page and size clamped to what the Admin API allows. */
 export function clampPage(p: Partial<PageIn>): PageIn {
@@ -461,13 +461,37 @@ class PgPeopleStore implements PeopleStoreApi {
   // ---- groups ---------------------------------------------------------------------------------
 
   async createGroup(rawName: string, now = Date.now()): Promise<{ id: number; name: string }> {
-    const name = cleanName(rawName, GROUP_MAX, 'A group name');
+    const name = groupNameOf(rawName);
     checkTime(now, 'A group time');
     return await this.db.tx(async () => {
-      if (await this.db.get('SELECT 1 AS x FROM groups WHERE name_lower = ?', [name.toLowerCase()])) throw new PeopleError('duplicate', 'That group already exists');
-      const r = await this.db.get<{ id: number }>('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, ?) RETURNING id', [name, name.toLowerCase(), now]);
+      await this.assertNameFree(name, null);
+      const r = await this.db.get<{ id: number }>('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, ?) RETURNING id', [name, name, now]);
       return { id: r!.id, name };
     });
+  }
+
+  /** Throws `duplicate` when another group (not `except`) or a public channel has this folded name: the two share one list (#1504). */
+  private async assertNameFree(name: string, except: number | null): Promise<void> {
+    const other = await this.db.get<{ id: number }>('SELECT id FROM groups WHERE name_lower = ?', [name]);
+    if (other && other.id !== except) throw new PeopleError('duplicate', 'That group already exists');
+    if (await this.db.get('SELECT 1 AS x FROM public_channels WHERE name = ?', [name])) throw new PeopleError('duplicate', `There is already a channel named ${name}.`);
+  }
+
+  async renameGroup(id: number, rawName: string, now = Date.now()): Promise<{ id: number; name: string }> {
+    const name = groupNameOf(rawName);
+    checkTime(now, 'A group time');
+    return await this.db.tx(async () => {
+      if (!(await this.getGroup(id))) throw new PeopleError('not_found', 'That group does not exist');
+      if (id === (await this.administratorsGroupId())) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be renamed`);
+      await this.assertNameFree(name, id);
+      await this.db.run('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?', [name, name, id]);
+      return { id, name };
+    });
+  }
+
+  async groupRenames(): Promise<GroupRenameRow[]> {
+    const rows = await this.db.all<{ seq: number; t: number; group_id: number; old_name: string; new_name: string }>('SELECT seq, t, group_id, old_name, new_name FROM group_renames ORDER BY seq');
+    return rows.map((r) => ({ seq: Number(r.seq), t: Number(r.t), groupId: Number(r.group_id), from: r.old_name, to: r.new_name }));
   }
 
   getGroup(id: number): Promise<{ id: number; name: string } | undefined> {
@@ -516,7 +540,7 @@ class PgPeopleStore implements PeopleStoreApi {
   // ---- administrators (issue #172) -------------------------------------------------------------
 
   async administratorsGroupId(): Promise<number | null> {
-    return (await this.db.get<{ id: number }>('SELECT id FROM groups WHERE name_lower = ?', [ADMINISTRATORS_GROUP.toLowerCase()]))?.id ?? null;
+    return (await this.db.get<{ id: number }>('SELECT id FROM groups WHERE built_in = 1'))?.id ?? null;
   }
 
   async isAdministrator(personId: number): Promise<boolean> {

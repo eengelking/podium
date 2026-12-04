@@ -218,7 +218,7 @@ function ownCases(adapter: ContractAdapter): void {
       const listed = await p.list({});
       expect(listed.rows.map((r) => r.name)).toEqual(['Ed', 'Una']);
       for (const r of listed.rows) expectShape(`person ${r.name} (listed)`, r, PERSON_LIST_SHAPE);
-      expect(listed.rows[0]).toMatchObject({ groupCount: 1, machineCount: 1, inAdministrators: false, soleOtherGroup: 'Crew' });
+      expect(listed.rows[0]).toMatchObject({ groupCount: 1, machineCount: 1, inAdministrators: false, soleOtherGroup: 'crew' });
       expectShape('membership', (await p.membershipOf(person.id))!, PERSON_MEMBERSHIP_SHAPE);
       for (const r of (await p.membersOfGroup(group.id, {})).rows) expectShape(`member ${r.name}`, r, PERSON_MEMBERSHIP_SHAPE);
       for (const g of (await p.groupsOfPerson(person.id, {})).rows) expectShape(`group ${g.name} of a person`, g, PERSON_GROUP_SHAPE);
@@ -318,8 +318,8 @@ function ownCases(adapter: ContractAdapter): void {
       for (const n of ['bob', 'Alice', 'Carol', 'alice-2']) await p.createPerson(n, null, T0);
       expect((await p.list({})).rows.map((r) => r.name)).toEqual(['Alice', 'alice-2', 'bob', 'Carol']);
       for (const n of ['crew', 'Beta', 'alpha']) await p.createGroup(n, T0);
-      expect((await p.allGroups()).map((g) => g.name)).toEqual(['Administrators', 'alpha', 'Beta', 'crew']);
-      expect((await p.listGroups({})).rows.map((g) => g.name)).toEqual(['Administrators', 'alpha', 'Beta', 'crew']);
+      expect((await p.allGroups()).map((g) => g.name)).toEqual(['administrators', 'alpha', 'beta', 'crew']);
+      expect((await p.listGroups({})).rows.map((g) => g.name)).toEqual(['administrators', 'alpha', 'beta', 'crew']);
       // The Admin log: newest first, and rows written in the same millisecond newest-written first.
       for (const d of ['first', 'second', 'third']) await p.log('k', d, 's', T0);
       expect((await p.listLog({})).rows.map((l) => l.detail)).toEqual(['third', 'second', 'first']);

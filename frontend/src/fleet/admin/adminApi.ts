@@ -44,12 +44,20 @@ export interface GroupRow {
   id: number;
   name: string;
   createdAt: number;
-  /** Administrators: cannot be deleted, and the admin secret also opens Admin. */
+  /** The built-in administrators group: it cannot be deleted or renamed, and the admin secret also opens Admin. */
   builtIn: boolean;
   /** Everyone in it, revoked or not. */
   memberCount: number;
   /** The people in it whose token is not revoked. */
   activeCount: number;
+}
+/** A group the upgrade to the channel naming format renamed (#1504). */
+export interface GroupRename {
+  seq: number;
+  t: number;
+  groupId: number;
+  from: string;
+  to: string;
 }
 export interface GroupSummary extends GroupRow {
   /** How many of its members are in no other group. */

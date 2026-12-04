@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { Modal } from "../components/Modal";
 import { AdminError, type AdminApi, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
-import { ADMINISTRATORS, deleteWords, groupsWord, peopleWord } from "./groupWords";
+import { deleteWords, groupsWord, peopleWord } from "./groupWords";
 import { Finder, ListDialog, useDialogList, useLastPage } from "./ListDialog";
 import { ChangeLines, RemoveButton, useMembership } from "./membership";
 import { NameCell } from "./NameCell";
@@ -148,7 +148,7 @@ export function GroupPeopleDialog(props: {
                         </span>
                       )}
                     </td>
-                    <td>{!revoked && <RemoveButton label={`Remove ${p.name} from ${group.name}`} admins={group.name === ADMINISTRATORS} onClick={() => m.choose({ add: false, person: p, group })} />}</td>
+                    <td>{!revoked && <RemoveButton label={`Remove ${p.name} from ${group.name}`} admins={group.builtIn} onClick={() => m.choose({ add: false, person: p, group })} />}</td>
                   </tr>
                 );
               })}

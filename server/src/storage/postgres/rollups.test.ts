@@ -35,7 +35,7 @@ describe.skipIf(!TEST_PG)('postgres rollups', () => {
       const b = await buildRollups(w.fdb, costFn(w.deps.pricing()), dayStart(addDays(TODAY, -5)));
       const day3 = b.usage.filter((u) => u.day === addDays(TODAY, -3));
       expect(day3).toHaveLength(1);
-      expect(day3[0]).toMatchObject({ owner: 'Priya', group: 'Backend', model: 'claude-opus-5-5', project: 'demo', sessions: 1, agents: 2, unpricedSessions: 0, tokIn: 100 });
+      expect(day3[0]).toMatchObject({ owner: 'Priya', group: 'backend', model: 'claude-opus-5-5', project: 'demo', sessions: 1, agents: 2, unpricedSessions: 0, tokIn: 100 });
       expect(day3[0]!.costUsd).toBeGreaterThan(0);
       const p2 = b.usage.find((u) => u.day === addDays(TODAY, -2) && u.owner === 'Priya')!;
       expect(p2).toMatchObject({ sessions: 1, costUsd: 0, unpricedSessions: 1, model: 'llama-local' });

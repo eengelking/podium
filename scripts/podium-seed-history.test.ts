@@ -161,11 +161,11 @@ describe('podium-seed-history: the history', () => {
   it('keeps the people and groups that are already there', () => {
     const f = path.join(tmp(), 'h.db');
     const db = openDb(f);
-    const ids = db.prepare("INSERT INTO groups (name, name_lower, created_at) VALUES ('Backend', 'backend', 1)").run();
+    const ids = db.prepare("INSERT INTO groups (name, name_lower, created_at) VALUES ('backend', 'backend', 1)").run();
     db.close();
     seedHistory(f, { days: 20, seed: 3, today: TODAY });
     const after = openDb(f);
-    expect(after.prepare("SELECT COUNT(*) AS n FROM groups WHERE name = 'Backend'").get()).toEqual({ n: 1 });
+    expect(after.prepare("SELECT COUNT(*) AS n FROM groups WHERE name = 'backend'").get()).toEqual({ n: 1 });
     expect(after.prepare("SELECT pg.group_id AS g FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE p.name = 'Priya'").all()).toEqual([{ g: Number(ids.lastInsertRowid) }]);
     after.close();
   });

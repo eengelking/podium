@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { IconWarn } from "../components/Icons";
 import { AdminError, type AdminApi, type PersonMembership } from "./adminApi";
-import { ADMINISTRATORS } from "./groupWords";
 import { failText, useList } from "./useList";
 
 type Who = Pick<PersonMembership, "id" | "name" | "groupCount" | "soleOtherGroup">;
@@ -75,7 +74,7 @@ export function useMembership(opts: {
     choose: (c) => {
       setErr("");
       setNote("");
-      if (c.group.name === ADMINISTRATORS) setAsk(c);
+      if (c.group.builtIn) setAsk(c);
       else void send(c);
     },
     confirm: () => {

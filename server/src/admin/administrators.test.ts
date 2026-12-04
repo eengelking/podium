@@ -32,7 +32,7 @@ async function setup() {
       log: () => undefined,
     }),
   );
-  const admins = (await people.allGroups()).find((g) => g.name === 'Administrators');
+  const admins = (await people.allGroups()).find((g) => g.builtIn);
   return { app, people, clock, admins };
 }
 
@@ -63,7 +63,7 @@ describe('unlocking Admin with a person token', () => {
     const agent = request.agent(app);
     expect((await unlockWith(app, agent, 'Priya', token)).status).toBe(200);
     expect((await agent.get('/api/admin/people').set(H)).status).toBe(200);
-    expect((await agent.post('/api/admin/groups').set(H).send({ name: 'Backend' })).status).toBe(201);
+    expect((await agent.post('/api/admin/groups').set(H).send({ name: 'backend' })).status).toBe(201);
     const log = (await people.listLog({ page: 1, pageSize: 50 })).rows;
     expect(log.find((r) => r.kind === 'group_created')?.actor).toBe('Priya');
     expect(log.find((r) => r.kind === 'unlock')?.actor).toBe('Priya');
@@ -74,7 +74,7 @@ describe('unlocking Admin with a person token', () => {
     const { app, people } = await setup();
     const agent = request.agent(app);
     await unlockWith(app, agent, 'Admin', SECRET);
-    await agent.post('/api/admin/groups').set(H).send({ name: 'Backend' });
+    await agent.post('/api/admin/groups').set(H).send({ name: 'backend' });
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.find((r) => r.kind === 'group_created')?.actor).toBe('Admin secret');
   });
 
@@ -160,8 +160,8 @@ describe('who is recorded', () => {
     await unlockWith(app, agent, 'Priya', token);
     expect((await agent.get('/api/admin/session')).body).toMatchObject({ unlocked: true, personId: person.id });
     expect((await agent.delete(`/api/admin/people/${person.id}/groups/${admins!.id}`).set(H)).body).toEqual({ ok: true, changed: true, locked: true });
-    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.find((r) => r.kind === 'group_member_removed')).toMatchObject({ actor: 'Priya', detail: 'Priya removed from Administrators' });
-    expect((await people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: person.id, groupName: 'Administrators', byId: person.id, byName: 'Priya' });
+    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.find((r) => r.kind === 'group_member_removed')).toMatchObject({ actor: 'Priya', detail: 'Priya removed from administrators' });
+    expect((await people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: person.id, groupName: 'administrators', byId: person.id, byName: 'Priya' });
     expect((await agent.get('/api/admin/groups').set(H)).status).toBe(401);
     expect((await agent.get('/api/admin/session')).body).toMatchObject({ unlocked: false, personId: null });
   });

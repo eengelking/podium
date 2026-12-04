@@ -69,7 +69,7 @@ export async function world(db: MariaDbConn): Promise<World> {
     for (const t of TABLES.split(', ')) await db.exec(`TRUNCATE TABLE ${t}`);
     await db.exec('SET FOREIGN_KEY_CHECKS = 1');
   });
-  await db.exec("DELETE FROM groups WHERE name_lower <> 'administrators'");
+  await db.exec("DELETE FROM groups WHERE built_in = 0");
   const fdb = mariaFleet(db);
   const people = mariaPeople(db);
   const storage = { fleet: fdb, people, tx: <T>(fn: () => Promise<T>) => db.tx(fn) } as unknown as Storage;
@@ -83,7 +83,7 @@ export async function world(db: MariaDbConn): Promise<World> {
  * known and has not, and a session of the Admin has no group. Returns the session ids by name.
  */
 export async function populate(w: World): Promise<void> {
-  const backend = await w.people.createGroup('Backend', NOW);
+  const backend = await w.people.createGroup('backend', NOW);
   const priya = (await w.people.createPerson('Priya', backend.id, NOW - 60 * DAY_MS)).person;
   const dana = (await w.people.createPerson('Dana', null, NOW - 60 * DAY_MS)).person;
   await w.people.createPerson('Quiet', null, NOW - 60 * DAY_MS);

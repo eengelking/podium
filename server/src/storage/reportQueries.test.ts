@@ -10,7 +10,7 @@ describe('report queries', () => {
     const from = NOW - 5 * DAY_MS;
     const sessions = await w.fdb.sessionsSince(from);
     expect(sessions.map((s) => s.id)).toEqual(expect.arrayContaining(['p1', 'p3', 'p4']));
-    expect(sessions.find((s) => s.id === 'p1')?.grp).toBe('Backend');
+    expect(sessions.find((s) => s.id === 'p1')?.grp).toBe('backend');
     expect(await w.fdb.agentCountsSince(from)).toEqual(expect.arrayContaining([{ id: 'p1', n: 2 }, { id: 'p4', n: 2 }]));
     expect(await w.fdb.reporterKeysSince(from)).toEqual(expect.arrayContaining([{ id: 'p1', k: 'm1' }]));
     expect((await w.fdb.failureRowsSince(from)).map((r) => r.id).sort()).toEqual(['p1', 'p1', 'p3']);
@@ -20,8 +20,8 @@ describe('report queries', () => {
 
   it('read the people, groups and reporters', async () => {
     const w = await filled();
-    expect((await w.fdb.knownPeople()).map((p) => [p.name, p.grp]).sort()).toEqual([['Dana', null], ['Priya', 'Backend'], ['Quiet', null]]);
-    expect(await w.fdb.ownerGroupNames()).toEqual(expect.arrayContaining([{ n: 'Priya', g: 'Backend' }, { n: 'Dana', g: '' }]));
+    expect((await w.fdb.knownPeople()).map((p) => [p.name, p.grp]).sort()).toEqual([['Dana', null], ['Priya', 'backend'], ['Quiet', null]]);
+    expect(await w.fdb.ownerGroupNames()).toEqual(expect.arrayContaining([{ n: 'Priya', g: 'backend' }, { n: 'Dana', g: '' }]));
     expect(await w.fdb.countReporters()).toBe(1);
     expect(await w.fdb.countGroups()).toBeGreaterThanOrEqual(1);
   });

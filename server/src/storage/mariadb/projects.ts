@@ -3,7 +3,7 @@ import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbNam
 import type { MariaDbConn } from './conn.js';
 
 /** What makes a person an Administrator: they are in the built-in group. */
-const IS_ADMIN = `(SELECT COUNT(*) FROM person_groups ag JOIN "groups" g ON g.id = ag.group_id WHERE ag.person_id = ID AND g.name_lower = 'administrators')`;
+const IS_ADMIN = `(SELECT COUNT(*) FROM person_groups ag JOIN "groups" g ON g.id = ag.group_id WHERE ag.person_id = ID AND g.built_in = 1)`;
 
 export function mariaProjectDb(db: MariaDbConn): ProjectDb {
   const run = (sql: string, params: (string | number | null)[]): Promise<number> => db.run(sql, params);

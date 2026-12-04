@@ -27,12 +27,14 @@ export interface FakeMemberships {
   listsFail: boolean;
   /** While set, deleting or creating a group fails with this status and message. */
   groupError: { status: number; error: string } | null;
+  /** The groups the upgrade renamed to the channel format (#1504), as `GET /groups/renamed` lists them. */
+  renames: { seq: number; t: number; groupId: number; from: string; to: string }[];
 }
 
 type Reply = [number, unknown];
 
-const ADMINS = "Administrators";
-const adminsId = (s: FakeMemberships) => s.groups.find((g) => g.name === ADMINS)?.id;
+const FORMAT = "A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.";
+const adminsId = (s: FakeMemberships) => s.groups.find((g) => g.builtIn === true)?.id;
 const membersOf = (s: FakeMemberships, id: number) => s.people.filter((p) => p.groupIds.includes(id));
 const activeAdmins = (s: FakeMemberships) => membersOf(s, adminsId(s) ?? -1).filter((p) => p.revokedAt === null);
 
@@ -53,7 +55,7 @@ const groupRow = (s: FakeMemberships, g: FakeGroup) => ({
   id: g.id,
   name: g.name,
   createdAt: 1,
-  builtIn: g.name === ADMINS,
+  builtIn: g.builtIn === true,
   memberCount: membersOf(s, g.id).length,
   activeCount: membersOf(s, g.id).filter((p) => p.revokedAt === null).length,
 });
@@ -84,10 +86,10 @@ const broken: Reply = [500, { ok: false, error: "HTTP 500" }];
 function change(s: FakeMemberships, add: boolean, p: FakePerson, g: FakeGroup): Reply {
   if (s.membershipError) return [s.membershipError.status, { ok: false, error: s.membershipError.error }];
   const had = p.groupIds.includes(g.id);
-  if (!add && had && g.name === ADMINS && p.revokedAt === null && activeAdmins(s).length === 1) return [400, { ok: false, error: `${p.name} is the last person in ${ADMINS} who can sign in. Add another person to it first.` }];
+  if (!add && had && g.builtIn === true && p.revokedAt === null && activeAdmins(s).length === 1) return [400, { ok: false, error: `${p.name} is the last person in ${g.name} who can sign in. Add another person to it first.` }];
   if (add && !had) p.groupIds.push(g.id);
   if (!add) p.groupIds = p.groupIds.filter((i) => i !== g.id);
-  return [200, { ok: true, changed: add !== had, locked: !add && g.name === ADMINS && p.id === s.me }];
+  return [200, { ok: true, changed: add !== had, locked: !add && g.builtIn === true && p.id === s.me }];
 }
 
 function underPerson(s: FakeMemberships, url: URL, method: string, m: RegExpExecArray): Reply {
@@ -134,11 +136,15 @@ export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: 
     const have = new Set([...(url.searchParams.get("have") ?? "").split(",").filter(Boolean).map(Number), ...(person?.groupIds ?? [])]);
     return [200, picked(url, s.groups.map((g) => ({ ...groupRow(s, g), has: have.has(g.id) })))];
   }
+  if (path === "/groups/renamed" && method === "GET") return [200, { renames: s.renames }];
   if (path === "/groups" && method === "GET") return [200, listed(url, s.groups.map((g) => groupRow(s, g)), { count: (x) => x.memberCount })];
   if (path === "/groups" && method === "POST") {
     if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
-    const name = (body() as { name: string }).name;
-    if (s.groups.some((g) => g.name.toLowerCase() === name.toLowerCase())) return [409, { ok: false, error: "That group already exists" }];
+    // The server folds the name and refuses one outside the channel format, with the reason it gives here.
+    const name = String((body() as { name: string }).name).toLowerCase();
+    if (name === "general" || name === "group") return [400, { ok: false, error: `"${name}" is reserved. ${FORMAT}` }];
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) return [400, { ok: false, error: FORMAT }];
+    if (s.groups.some((g) => g.name.toLowerCase() === name)) return [409, { ok: false, error: "That group already exists" }];
     const g = { id: s.groups.reduce((n, x) => Math.max(n, x.id), 0) + 1, name };
     s.groups.push(g);
     return [201, { ok: true, ...g }];

@@ -13,7 +13,7 @@ import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
 import type { ReportQueries } from './reportQueries.js';
 import type {
   AdminPeersView, ActivityHistoryOpts, AgentRow, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
-  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
+  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupRenameRow, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
   ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RefusedTokenReporter, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
@@ -180,7 +180,18 @@ export interface PeopleStoreApi {
   pickPeople(opts: { q?: string; groupId: number; limit?: number }): Promise<Picks<PersonPick>>;
   /** Every membership added or removed, newest first. */
   membershipChanges(opts: Partial<PageIn>): Promise<Paged<MembershipChangeRow>>;
+  /**
+   * Makes a group. The name is folded to lowercase and checked as a public channel's name is (`^[a-z0-9][a-z0-9-]{0,39}$`; `general` and `group` are reserved). Rejects, making nothing, with `invalid` and a reason a
+   * form can show for a name outside the format, and with `duplicate` for a name another group or a public channel already has: groups and public channels share one list of names (#1504).
+   */
   createGroup(rawName: string, now?: number): Promise<{ id: number; name: string }>;
+  /**
+   * Changes a group's name, checked as `createGroup` checks one. Rejects, changing nothing, for the built-in group (`invalid`), for a name outside the format (`invalid`), for a name another group or a public channel has,
+   * or the built-in group has (`duplicate`) and for an unknown group (`not_found`). Resolves with the group as it is named now. It is the store's rule only: renaming a group in the console is #1487.
+   */
+  renameGroup(id: number, rawName: string, now?: number): Promise<{ id: number; name: string }>;
+  /** The groups the upgrade to the channel format renamed, oldest first, so every Admin can be told which. Empty on a server that never had a name to convert. */
+  groupRenames(): Promise<GroupRenameRow[]>;
   getGroup(id: number): Promise<{ id: number; name: string } | undefined>;
   groupSummary(id: number): Promise<GroupSummary | undefined>;
   /**
@@ -191,6 +202,7 @@ export interface PeopleStoreApi {
   listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>>;
   /** Every group, for the report filters. */
   allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]>;
+  /** The built-in administrators group's id, found by its stored flag and never by its name. */
   administratorsGroupId(): Promise<number | null>;
   /** True when the person exists, their token is not revoked and one of their groups is Administrators. */
   isAdministrator(personId: number): Promise<boolean>;

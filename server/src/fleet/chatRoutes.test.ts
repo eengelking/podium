@@ -199,7 +199,7 @@ describe('posting to a channel', () => {
   it('lets an Admin read and stop another person\'s group but never write in it', async () => {
     const s = await world();
     await say(s.edB, 'group', 'for the admin');
-    const admins = (await s.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await s.people.allGroups()).find((g) => g.builtIn)!;
     const rootB = await signedIn(s, 'Root', (await s.people.createPerson('Root', admins.id)).token);
     const secretB = await signedIn(s, 'Admin', SECRET);
     for (const b of [rootB, secretB]) {
@@ -1996,7 +1996,7 @@ describe('a person writing to another person\'s agent (#1034)', () => {
 
   it('holds an Administrator\'s @ of another person\'s agent for its owner, like anyone\'s', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const res = await say(rootB, 'general', '@review@alex-box look at this');
@@ -2136,7 +2136,7 @@ describe('an Admin reading a conversation (#1034)', () => {
 
   it('records an Admin who is a person under that person\'s name', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     await read(rootB, 'group', '?owner=Ed');
@@ -2423,7 +2423,7 @@ describe('an Admin reading a conversation (#1034)', () => {
 
   it('names every Admin who is reading at once, each with their own record', async () => {
     const w = await crossWorld();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const secret = await signedIn(w, 'Admin', SECRET);
@@ -2494,7 +2494,7 @@ describe('an Admin reading a conversation (#1034)', () => {
   it('names the Admin who paused a link by their own name, when that Admin is a person, and keeps the pause theirs', async () => {
     const w = await world();
     await linkedConversation(w);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const rootB = await signedIn(w, 'Root', (await w.people.createPerson('Root', admins.id)).token);
     expect((await linkOp(rootB, 'pause')).body).toMatchObject({ ok: true, link: 'paused' });
     expect(await dmInfo(w.edB)).toMatchObject({ pausedBy: 'admin', pausedByAdmin: 'Root' });
@@ -2682,7 +2682,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
 
   it('uses the Admin\'s own name when the Admin is a person', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const rootB = await signedIn(w, 'Root', (await w.people.createPerson('Root', admins.id)).token);
     await read(rootB, 'group', '?owner=Ed');
     expect((await noticesOf(w, 'dev'))[0]!.text).toBe('Root (an Admin) is reading your Podium group.');
@@ -2847,7 +2847,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
   it('gives a signed-in Administrator and the admin secret the same overview, about that person and with no message text', async () => {
     const w = await browseWorld();
     await say(w.edB, 'general', `@review@alex-box ${TEXTS[1]}`);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const secretB = await signedIn(w, 'Admin', SECRET);
@@ -2964,7 +2964,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
 
   it('names an Admin who is a signed-in person by their own name in the log', async () => {
     const w = await browseWorld();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     await rootB.get(`${BROWSE}Ed`);
@@ -2983,7 +2983,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
     expect(none.status).toBe(404);
     expect(none.body.error).toBe('There is no person named Nobody.');
     expect((await a.get(`${BROWSE}`)).status).toBe(400);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const own = await rootB.get(`${BROWSE}root`);

@@ -82,8 +82,8 @@ describe('projects', () => {
   it('marks the groups a project already has in its picker, whatever the search shows (#1396)', async () => {
     const { agent, storage, store } = await setup();
     const p = await store.create('shop', 1);
-    const crew = await storage.people.createGroup('Crew');
-    const ops = await storage.people.createGroup('Ops');
+    const crew = await storage.people.createGroup('crew');
+    const ops = await storage.people.createGroup('ops');
     await agent.put(`${P}/${p.id}/groups/${crew.id}`).set(H);
     const pick = (await agent.get(`${P}/${p.id}/groups/pick`).set(H)).body.rows as { id: number; has: boolean }[];
     expect(pick.filter((g) => g.id === crew.id || g.id === ops.id).map((g) => [g.id, g.has])).toEqual([[ops.id, false], [crew.id, true]]);
@@ -94,13 +94,13 @@ describe('projects', () => {
   it('assigns groups and appoints maintainers, records each change for the notices, and refuses a non-member', async () => {
     const { agent, storage, store, logged } = await setup();
     const p = await store.create('shop', 1);
-    const crew = await storage.people.createGroup('Crew');
+    const crew = await storage.people.createGroup('crew');
     const ann = (await storage.people.createPerson('ann', [crew.id])).person;
     const out = (await storage.people.createPerson('out')).person;
     const g = `${P}/${p.id}/groups/${crew.id}`;
     expect((await agent.put(g).set(H)).body).toEqual({ ok: true, changed: true });
     expect((await agent.put(g).set(H)).body).toEqual({ ok: true, changed: false });
-    expect((await agent.get(`${P}/${p.id}/groups`).set(H)).body).toMatchObject({ total: 1, rows: [{ name: 'Crew', people: 1 }] });
+    expect((await agent.get(`${P}/${p.id}/groups`).set(H)).body).toMatchObject({ total: 1, rows: [{ name: 'crew', people: 1 }] });
     expect((await agent.put(`${P}/${p.id}/groups/999`).set(H)).status).toBe(404);
     const notMember = await agent.put(`${P}/${p.id}/maintainers/${out.id}`).set(H);
     expect([notMember.status, notMember.body.code]).toEqual([403, 'not-a-member']);
@@ -111,17 +111,17 @@ describe('projects', () => {
     expect((await agent.delete(g).set(H)).body).toEqual({ ok: true, changed: true });
     expect((await agent.get(`${P}/changes`).set(H)).body.rows.map((r: { kind: string }) => r.kind)).toEqual(['group-removed', 'maintainer-removed', 'maintainer-appointed', 'group-assigned']);
     expect(await logged()).toEqual([
-      ['project_group_assigned', 'Assigned the project shop to the group Crew'],
+      ['project_group_assigned', 'Assigned the project shop to the group crew'],
       ['project_maintainer_appointed', 'Appointed ann a maintainer of the project shop'],
       ['project_maintainer_removed', "Ended ann's appointment as a maintainer of the project shop"],
-      ['project_group_removed', 'Took the project shop off the group Crew'],
+      ['project_group_removed', 'Took the project shop off the group crew'],
     ]);
   });
 
   it('takes a deleted group off every project it was assigned to, and records it', async () => {
     const { agent, storage, store } = await setup();
     const p = await store.create('shop', 1);
-    const crew = await storage.people.createGroup('Crew');
+    const crew = await storage.people.createGroup('crew');
     await store.assignGroup(p.id, crew.id, 1);
     expect((await agent.delete(`${A}/groups/${crew.id}`).set(H)).body).toMatchObject({ ok: true });
     expect((await store.groupsOf(p.id, {})).total).toBe(0);
@@ -156,7 +156,7 @@ describe('a change of who is a member or a maintainer of a project tells the con
     const rang = vi.fn();
     const { agent, storage, store } = await setup(undefined, rang);
     const p = await store.create('shop', 1);
-    const crew = await storage.people.createGroup('Crew');
+    const crew = await storage.people.createGroup('crew');
     const ann = (await storage.people.createPerson('ann', [crew.id])).person;
     const out = (await storage.people.createPerson('out')).person;
     const g = `${P}/${p.id}/groups/${crew.id}`;
@@ -193,8 +193,8 @@ describe('a change of who is a member or a maintainer of a project tells the con
     const rang = vi.fn();
     const { agent, storage, store } = await setup(undefined, rang);
     const p = await store.create('shop', 1);
-    const on = await storage.people.createGroup('On');
-    const off = await storage.people.createGroup('Off');
+    const on = await storage.people.createGroup('on');
+    const off = await storage.people.createGroup('off');
     await store.assignGroup(p.id, on.id, 1);
     expect((await agent.delete(`${A}/groups/${off.id}`).set(H)).status).toBe(200);
     expect(rang).not.toHaveBeenCalled();

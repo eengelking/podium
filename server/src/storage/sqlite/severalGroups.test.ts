@@ -17,7 +17,7 @@ describe('sqlite: several groups per person', () => {
       const { person } = await first.people.createPerson('Ann', [admins, crew.id], 4);
       await first.close();
       const again = openSqliteStorage(file, 0);
-      expect((await again.people.groupsOfPerson(person.id, {})).rows.map((g) => g.name)).toEqual(['Administrators', 'Crew']);
+      expect((await again.people.groupsOfPerson(person.id, {})).rows.map((g) => g.name)).toEqual(['administrators', 'crew']);
       expect(await again.people.isAdministrator(person.id)).toBe(true);
       await again.close();
     } finally {

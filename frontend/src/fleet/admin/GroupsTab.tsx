@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Tip } from "../components/Tip";
-import { AdminError, query, type AdminApi, type GroupRow, type Paged, type Sorting } from "./adminApi";
+import { AdminError, query, type AdminApi, type GroupRename, type GroupRow, type Paged, type Sorting } from "./adminApi";
 import { DeleteGroupDialog, GroupPeopleDialog } from "./GroupDialogs";
-import { ADMINISTRATORS, peopleWord } from "./groupWords";
+import { peopleWord, plural } from "./groupWords";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
 import { SortTh } from "./SortTh";
 import { failText, useList } from "./useList";
+
+/** How many of the groups the upgrade renamed Admin > Groups names; the Admin log has all of them. */
+const SHOWN_RENAMES = 10;
 
 export interface GroupPaging {
   page: number;
@@ -31,6 +34,7 @@ export function GroupsTab(
   const opener = useRef<Element | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const list = useList<Paged<GroupRow>>(api, `/groups${query({ page, pageSize, sort, dir })}`, props.onLocked);
+  const renamed = useList<{ renames: GroupRename[] }>(api, "/groups/renamed", props.onLocked);
   const total = list.data?.total;
   useEffect(() => {
     if (total !== undefined) onCount(total);
@@ -62,6 +66,7 @@ export function GroupsTab(
     else nameField.current?.focus();
   };
 
+  const renames = renamed.data?.renames ?? [];
   const rows = list.data?.rows ?? [];
   const by: Sorting = { sort, dir };
   const onSort = (next: Sorting) => props.onPaging({ ...next, page: 1 });
@@ -72,7 +77,10 @@ export function GroupsTab(
           <form className="tool alone" onSubmit={(e) => void create(e)} autoComplete="off">
             <div className="f grow">
               <label htmlFor="admin-new-group">Name</label>
-              <input ref={nameField} className="field" id="admin-new-group" placeholder="For example Frontend, Backend or DevOps" maxLength={24} value={name} aria-invalid={err ? true : undefined} onChange={(e) => setName(e.target.value)} />
+              <input ref={nameField} className="field" id="admin-new-group" placeholder="For example frontend, backend or devops" maxLength={40} value={name} aria-invalid={err ? true : undefined} aria-describedby="admin-new-group-format" onChange={(e) => setName(e.target.value)} />
+              <span className="hint" id="admin-new-group-format">
+                1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit. A capital is made lowercase. A group and a public channel cannot have the same name, and general and group are reserved.
+              </span>
             </div>
             <button type="submit" className="btn pri">
               Create group
@@ -137,7 +145,7 @@ export function GroupsTab(
                               <div className="acts">
                                 {g.builtIn ? (
                                   // Not `disabled`: it keeps hover and focus, so it can say why.
-                                  <Tip bare text={`${ADMINISTRATORS} is built in. It cannot be renamed or deleted.`}>
+                                  <Tip bare text={`${g.name} is built in. It cannot be renamed or deleted.`}>
                                     {(tip) => (
                                       <button type="button" className="btn sm" aria-disabled="true" aria-describedby={tip} aria-label={`Delete the group ${g.name}`}>
                                         Delete
@@ -160,6 +168,17 @@ export function GroupsTab(
                 <div className="pm-note">
                   <p className="hint">A person in several groups is counted in each. The wall and the reports count them once, in the group they have been in longest.</p>
                 </div>
+                {renames.length > 0 && (
+                  <div className="pm-note" id="admin-group-renames" role="status">
+                    <p className="hint">{`${plural(renames.length, "group was", "groups were")} renamed when Podium was upgraded, so every name follows the channel format. Each rename is in the Admin log.`}</p>
+                    {renames.slice(0, SHOWN_RENAMES).map((r) => (
+                      <p className="hint" key={r.seq}>
+                        {r.from} is now {r.to}.
+                      </p>
+                    ))}
+                    {renames.length > SHOWN_RENAMES && <p className="hint">{`And ${renames.length - SHOWN_RENAMES} more.`}</p>}
+                  </div>
+                )}
               </>
             )
           )}

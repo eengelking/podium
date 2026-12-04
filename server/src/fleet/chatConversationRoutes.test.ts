@@ -136,7 +136,7 @@ describe('a conversation of people', () => {
     const w = await world();
     const sam = await w.people.createPerson('Sam');
     const samB = await signedIn(w, 'Sam', sam.token);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const id = (await OPEN(w.edB, [person('Alex')], 'private')).body.conversation.id as string;
@@ -196,7 +196,7 @@ describe('a conversation of people', () => {
 describe('a conversation with an agent in it', () => {
   it('hands a person\'s message to their own agent, tells the people in it of an Admin who reads, and refuses another person\'s agent', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const res = await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-tester' }], 'run the suite');
@@ -225,7 +225,7 @@ describe('a conversation with an agent in it', () => {
 describe('an Admin reads a conversation with an agent in it', () => {
   it('tells every person in it in the console and in their reporter sessions, and writes the Admin log row, and tells no one else', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const res = await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-dev' }], 'a private plan');
@@ -424,7 +424,7 @@ describe('what a conversation refuses, and what it writes to the Admin log (#129
 
   it('answers an Admin\'s ping of a conversation with an agent in it with ok, keeps the reading live for its people, and refuses a ping from a person who is no Admin', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const id = (await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-tester' }], 'run the suite')).body.conversation.id as string;

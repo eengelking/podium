@@ -8,7 +8,7 @@ describe('wall: people view', () => {
   it('groups the wall in a band per person by default, with counts and the share of spend', () => {
     cy.get('button.bh').should('have.length', 2);
     cy.contains('button.bh', 'Ed').and('contain.text', 'ed-mbp, build-pi, ci-runner-01').and('contain.text', '10 live').and('contain.text', '5 waiting').and('contain.text', "Share of today's spend");
-    cy.contains('button.bh', 'Alex').and('contain.text', 'Platform').and('contain.text', '1 live');
+    cy.contains('button.bh', 'Alex').and('contain.text', 'platform').and('contain.text', '1 live');
   });
 
   it('collapses and expands a band, and keeps that in podium.people', () => {
@@ -23,7 +23,7 @@ describe('wall: people view', () => {
 
   it('groups by group and flat, and orders by name', () => {
     by('Group').click();
-    cy.contains('button.bh', 'Platform');
+    cy.contains('button.bh', 'platform');
     cy.contains('button.bh', 'Unassigned').should('exist');
     by('All').click();
     cy.get('button.bh').should('not.exist');

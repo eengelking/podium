@@ -36,7 +36,7 @@ Options:
   --today DAY   Treat DAY (YYYY-MM-DD) as today, for a repeatable run (default: today)
   -h, --help    Show this help
 
-What it writes: people Ed, Priya, Marcus, Tomoko, Sam and Lena in groups Backend and Platform (Sam was active on only 2 days,
+What it writes: people Ed, Priya, Marcus, Tomoko, Sam and Lena in groups backend and platform (Sam was active on only 2 days,
 so his projection says "Not enough history"; Lena never reported), one model with no price (its cost is null), failures
 across classes and tools, a few agent-heavy days, a spread of reporter and engine versions, and Admin log entries.
 Then run the server on that file, for example:
@@ -59,7 +59,7 @@ export interface SeedResult {
   adminLog: number;
 }
 
-const GROUPS = { Backend: ['Priya', 'Marcus', 'Ed'], Platform: ['Tomoko', 'Sam'] } as const;
+const GROUPS = { backend: ['Priya', 'Marcus', 'Ed'], platform: ['Tomoko', 'Sam'] } as const;
 const PEOPLE = ['Ed', 'Priya', 'Marcus', 'Tomoko', 'Sam', 'Lena'] as const;
 /** Who works how much: the chance of a session slot on a weekday. Sam is handled apart, Lena never reports. */
 const PACE: Record<string, number> = { Ed: 0.9, Priya: 0.8, Marcus: 0.6, Tomoko: 0.45 };
@@ -519,9 +519,9 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
     // The Admin log: who did what, spread over the span, written the way Admin writes it.
     db.prepare('DELETE FROM admin_log WHERE source = ?').run(SRC);
     const entries: [string, string][] = [
-      ['unlock', 'Admin unlocked'], ['group_created', 'Created group Backend'], ['group_created', 'Created group Platform'], ['person_created', 'Created person Priya'],
+      ['unlock', 'Admin unlocked'], ['group_created', 'Created group backend'], ['group_created', 'Created group platform'], ['person_created', 'Created person Priya'],
       ['person_created', 'Created person Marcus'], ['person_created', 'Created person Tomoko'], ['person_created', 'Created person Sam'], ['person_created', 'Created person Lena'],
-      ['person_group_set', 'Moved Tomoko to Platform'], ['model_price_changed', 'Set the price of local-llama-3'], ['setting_changed', 'Turned the wall notice about stale sessions off'],
+      ['person_group_set', 'Moved Tomoko to platform'], ['model_price_changed', 'Set the price of local-llama-3'], ['setting_changed', 'Turned the wall notice about stale sessions off'],
       ['token_rotated', 'Rotated the token of Marcus'], ['unlock', 'Admin unlocked'], ['unlock_failed', 'A wrong admin secret was tried'], ['reporter_removed', 'Removed the reporter chromebook'],
       ['person_revoked', 'Revoked the token of Sam'], ['unlock', 'Admin unlocked'], ['setting_changed', 'Turned Respond from Podium on'],
     ];

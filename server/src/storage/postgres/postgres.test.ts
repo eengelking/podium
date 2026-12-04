@@ -31,7 +31,7 @@ describe.skipIf(!TEST_PG)('opening the PostgreSQL storage', () => {
     const td = await fresh();
     const s = await openPostgresStorage(target(td));
     await s.people.createGroup('Crew', 3);
-    expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['Administrators', 'Crew']);
+    expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators', 'crew']);
     const c = new pg.Client({ connectionString: td.url });
     await c.connect();
     const r = await c.query("SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('podium', 'podium_activity') ORDER BY 1");
