@@ -695,3 +695,76 @@ describe('a group channel route called with no body (#1489)', () => {
     }
   });
 });
+
+describe('the review findings of a group channel (#1489)', () => {
+  const internals = (w: W) => w.fleet.chat.groupChannels as unknown as { called: Map<string, number>; pending: Map<string, unknown> };
+
+  it('does not call an agent into a channel because of an answer about another message from the same person', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    expect((await say(w.b.ed, w, '@review@alex-box please read the channel')).body.message.mentions[0]).toMatchObject({ state: 'approval' });
+    // What became of some other message of Ed's to the same agent (a direct message, or a public channel's) says nothing about this one.
+    for (const state of ['waiting', 'working'] as const) w.fleet.chat.core.tellAcross({ personId: w.ed.person.id, sessionId: 'sess-alex', from: ['approval', 'waiting'], state, why: null, messageId: 'some-other-message' });
+    expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(403);
+    expect((await agentSay(w, 'sess-alex', w.alex.token, 'sneaking in')).status).toBe(403);
+  });
+
+  it('calls an agent in once its owner allows the channel message itself', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    await say(w.b.ed, w, '@review@alex-box please read the channel');
+    const [q] = await requestsOf(w.b.alex);
+    expect((await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' })).status).toBe(200);
+    expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(200);
+  });
+
+  it('forgets a call-in older than the hour when the next ask is noted', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    await say(w.b.ed, w, '@review@alex-box one');
+    const [q] = await requestsOf(w.b.alex);
+    await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' });
+    expect(internals(w).called.size).toBe(1);
+    w.tick(2 * 60 * 60_000);
+    await say(w.b.sam, w, '@review@alex-box two');
+    expect(internals(w).called.size).toBe(0);
+  });
+
+  it('is not left tracking a delivery that ended before the store answered', async () => {
+    const w = await world();
+    await join(w.b.ed, w, 'sess-dev');
+    const store = w.fleet.chat.core.store.groupChannels;
+    const real = store.post.bind(store);
+    const post = vi.spyOn(store, 'post').mockImplementationOnce(async (...args) => {
+      // The agent takes the delivery while the message is being stored.
+      const [d] = await deliveriesOf(w.reports.dev());
+      await request(w.app).post(`/api/fleet/sessions/sess-dev/deliveries/${d!.id}/result`).set('X-Podium-Token', w.ed.token).send({ result: 'took' });
+      return real(...args);
+    });
+    expect((await say(w.b.ed, w, '@dev@ed-mbp quick')).status).toBe(201);
+    post.mockRestore();
+    expect(internals(w).pending.size).toBe(0);
+  });
+
+  it('answers an Admin who is not a member no such conversation for an archived channel that still has agents', async () => {
+    const w = await world();
+    await join(w.b.ed, w, 'sess-dev');
+    await w.people.deleteGroup(w.id, w.now());
+    for (const [flag, route] of [['paused', '/pause'], ['disconnected', '/disconnect']] as const) {
+      const out = await w.b.root.put(path(w, route)).set(H).send({ [flag]: true, everyone: true });
+      expect(out.status).toBe(404);
+      expect(out.body.error).toBe(NO_SUCH);
+    }
+    expect((await logRows(w)).some((r) => r.kind === 'gch_paused' || r.kind === 'gch_disconnected')).toBe(false);
+  });
+
+  it('reads gch: in any case as a group channel on an agent route, and never lets a name reach one', async () => {
+    const w = await world();
+    await join(w.b.ed, w, 'sess-dev');
+    await say(w.b.ed, w, '@dev@ed-mbp hi');
+    expect((await agentRead(w, 'sess-dev', w.ed.token, `GCH:${w.id}`)).status).toBe(200);
+    expect((await agentSay(w, 'sess-dev', w.ed.token, 'hello', `Gch:${w.id}`)).status).toBe(201);
+    expect((await agentRead(w, 'sess-dev', w.ed.token, 'GCH:99')).status).toBe(404);
+    expect((await agentRead(w, 'sess-dev', w.ed.token, 'crew')).status).toBe(404);
+  });
+});

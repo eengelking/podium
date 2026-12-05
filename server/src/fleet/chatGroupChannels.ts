@@ -77,8 +77,8 @@ const lockedWords = (m: ChannelMessage): string => sentWords([...new Set(m.menti
 export class GroupChannelChat {
   /** When an agent was last called into a channel by a message of another member's that its owner allowed: `<id>|<session>`. Memory only; the stored mention carries the rest. */
   private readonly called = new Map<string, number>();
-  /** The asks made to an agent's owner for a message in a channel, until the owner answers: `<person>|<session>`. */
-  private readonly asked = new Map<string, { id: number; at: number }[]>();
+  /** The asks made to an agent's owner for a message in a channel, until the owner answers: by the id of the copy held with the owner, so only an answer about that message counts. */
+  private readonly asked = new Map<string, { id: number; at: number }>();
   /** Deliveries handed to an agent for a channel and not yet taken, so access is checked again when the agent's next report would take them. */
   private readonly pending = new Map<string, { id: number; sessionId: string; ownerId: number }>();
 
@@ -238,24 +238,20 @@ export class GroupChannelChat {
   }
 
   /** Remembers that an agent's owner was asked about a message in a channel, until the owner answers. Entries older than the one-hour window are forgotten. */
-  private noteAsk(personId: number, sessionId: string, id: number): void {
+  private noteAsk(copyId: string, id: number): void {
     const now = this.core.host.now();
-    for (const [key, list] of this.asked) {
-      const fresh = list.filter((e) => now - e.at < HOUR_MS);
-      if (fresh.length) this.asked.set(key, fresh);
-      else this.asked.delete(key);
-    }
-    const key = `${personId}|${sessionId}`;
-    this.asked.set(key, [...(this.asked.get(key) ?? []), { id, at: now }]);
+    // The called map is only ever read for the last hour, so older entries are dropped here and it does not grow for the life of the server.
+    for (const [key, at] of this.called) if (now - at >= HOUR_MS) this.called.delete(key);
+    for (const [key, e] of this.asked) if (now - e.at >= HOUR_MS) this.asked.delete(key);
+    this.asked.set(copyId, { id, at: now });
   }
 
-  /** What became of a person's message to another person's agent: once the owner allowed it, the agent is called into the channel it was asked about. */
+  /** What became of a person's message to another person's agent: once the owner allowed that message, the agent is called into the channel it was asked about. An answer about any other message does nothing here. */
   private acrossUpdate(u: AcrossUpdate): void {
-    const key = `${u.personId}|${u.sessionId}`;
-    const list = this.asked.get(key);
-    if (!list) return;
-    if (CALLED.has(u.state)) for (const e of list) this.called.set(`${e.id}|${u.sessionId}`, this.core.host.now());
-    if (CALLED.has(u.state) || u.state === 'not-delivered' || u.state === 'dropped') this.asked.delete(key);
+    const e = u.messageId ? this.asked.get(u.messageId) : undefined;
+    if (!e) return;
+    if (CALLED.has(u.state)) this.called.set(`${e.id}|${u.sessionId}`, this.core.host.now());
+    if (CALLED.has(u.state) || u.state === 'not-delivered' || u.state === 'dropped') this.asked.delete(u.messageId as string);
   }
 
   /** Follows a delivery until the agent takes it or it ends, so a queued one is known to this channel and access can be checked again before it is handed over. */
@@ -312,8 +308,8 @@ export class GroupChannelChat {
           // Another member's agent needs its owner's allow: the message is held with the owner, who is told (the direct-message side asks), and the agent gets it once they allow.
           const asked = this.core.across ? await this.core.across(viewer, o.sessionId, text, { rate: false }) : null;
           if (asked?.ok) {
-            this.noteAsk(pid, o.sessionId, id);
             if (asked.state === 'approval') {
+              this.noteAsk(asked.messageId, id);
               copies.push(asked.messageId);
               input = { ...input, state: 'approval', why: `Waiting for ${asked.owner} to approve`, copyId: asked.messageId };
             } else {
@@ -329,6 +325,8 @@ export class GroupChannelChat {
           const out = this.core.deliver(o.sessionId, viewer.name, o.name, framed, 'channel', false, o.peers === true ? groupChannelAddress(id) : null, pid);
           if (out.ok) {
             sent.push({ deliveryId: out.delivery.id, sessionId: o.sessionId, ownerId });
+            // Followed from the moment it is handed over: the agent may take it while the message is still being stored.
+            this.track(out.delivery.id, id, o.sessionId, ownerId);
             input = { ...input, state: 'waiting' };
           } else {
             input = { ...input, state: 'not-delivered', why: out.error };
@@ -339,7 +337,10 @@ export class GroupChannelChat {
       inputs.push(input);
     }
     const undo = () => {
-      for (const s of sent) this.core.host.respond.discard(s.deliveryId, viewer.name, true);
+      for (const s of sent) {
+        this.pending.delete(s.deliveryId);
+        this.core.host.respond.discard(s.deliveryId, viewer.name, true);
+      }
       for (const copy of copies) void this.core.changeAcross?.(viewer, copy, { kind: 'delete' });
     };
     let message: ChannelMessage | null;
@@ -354,7 +355,6 @@ export class GroupChannelChat {
       undo();
       return noConversation();
     }
-    for (const s of sent) this.track(s.deliveryId, id, s.sessionId, s.ownerId);
     await this.afterPost(id, pid, new Set(planned.flatMap((p) => (p.bump === null ? [] : [p.bump]))));
     this.core.onEvent({ kind: 'gch', what: 'sent', id, by: viewer.actor, messageId: message.id });
     return { ok: true as const, message: messageView(message, viewer, await this.ownersOf([message])), warnings };

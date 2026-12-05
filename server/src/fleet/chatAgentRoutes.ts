@@ -37,7 +37,7 @@ export function mountChatAgentRoutes(router: Router, d: PeerDeps): void {
    * A group channel (#1489) is addressed by `gch:<id>` and by nothing else: this is answered before any name is looked up, so a name can never reach it and `gch:` can never reach
    * a public channel or My group. The id of an address that is not one, and of a channel the agent is not in, is the answer of a channel that does not exist.
    */
-  const groupChannelOf = (req: Request): { id: number | null } | null => (String(req.params.channel).startsWith('gch:') ? { id: groupChannelIdOf(req.params.channel) } : null);
+  const groupChannelOf = (req: Request): { id: number | null } | null => (String(req.params.channel).toLowerCase().startsWith('gch:') ? { id: groupChannelIdOf(String(req.params.channel).toLowerCase()) } : null);
 
   /** The channels an agent can use (#1035): General and every public channel, as the catalogue says them (decision 69), never My group and never a message. The flags are this person's. */
   router.get('/sessions/:id/chat/channels', d.requireCertificate, chatHandler(async (req, res) => {

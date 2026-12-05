@@ -35,6 +35,8 @@ export interface AcrossUpdate {
   from: MentionState[];
   state: MentionState;
   why: string | null;
+  /** The message the answer is about, so a hearer that asked about one message is not moved by an answer about another. */
+  messageId?: string;
 }
 
 export interface ChatLimits extends ChatSettings {
