@@ -38,6 +38,7 @@ import { SettingsTab } from "./SettingsTab";
 import { SpendPage } from "./SpendPage";
 import { StoredActivityTab } from "./StoredActivityTab";
 import { AboutTab } from "./AboutTab";
+import { NoticeCorner } from "../components/NoticeCorner";
 
 type Status = "checking" | "locked" | "open" | "disabled";
 type TabId = "people" | "groups" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects";
@@ -345,6 +346,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
           )}
         </main>
       </div>
+      <NoticeCorner />
     </div>
   );
 }

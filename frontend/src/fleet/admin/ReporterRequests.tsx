@@ -13,6 +13,7 @@ import { WarnIcon } from "./ReporterMessaging";
 import { Blank } from "../components/Blank";
 import { ChEye } from "../components/ChatIcons";
 import { Modal } from "../components/Modal";
+import { useCornerNotices } from "../components/NoticeCorner";
 import { QuotedText } from "../components/PeerRights";
 import { rightWords, type PeerLevel } from "../peers";
 import { heldDoing, reasonDoing } from "../requestReads";
@@ -121,6 +122,12 @@ export function ReporterRequests(props: RequestsProps) {
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [toast, setToast] = useState(false);
+  // "Stopped reading" is a notice in the lower-right corner (#1506), with its X.
+  useCornerNotices(
+    toast
+      ? [{ id: "stopped-reading", severity: "info", name: "Stopped reading", onClose: () => setToast(false), body: <><b>Stopped reading</b> {owner} gets a line for this read. Reading it again tells {owner} again.</> }]
+      : [],
+  );
   const [focusId, setFocusId] = useState<{ id: string } | null>(null);
   const cancelBtn = useRef<HTMLButtonElement>(null);
   // Counts the reads asked for and ended, so an answer that comes after the Admin has moved on is not drawn.
@@ -347,19 +354,6 @@ export function ReporterRequests(props: RequestsProps) {
         </>
       )}
       {asking && <Confirm r={asking} owner={owner} viewer={props.viewer} second={!!reading} cancelRef={cancelBtn} onCancel={cancel} onConfirm={confirm} />}
-      {toast && (
-        <div className="toast" role="status">
-          <div className="t">
-            <b>Stopped reading</b>
-            <span>{owner} gets a line for this read. Reading it again tells {owner} again.</span>
-          </div>
-          <button type="button" className="x" aria-label="Close notice: Stopped reading" onClick={() => setToast(false)}>
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M2 2l8 8M10 2l-8 8" />
-            </svg>
-          </button>
-        </div>
-      )}
     </Section>
   );
 }

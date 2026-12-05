@@ -520,15 +520,20 @@ describe("sessions nobody is attached to (#45)", () => {
 describe("wall notices (#114)", () => {
   const hidden = () => stateFrom({ sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })] });
 
-  it("sits below the cards, and never above or between them", () => {
+  it("is in the lower-right corner, an ordinary notice with its word, and not in the wall (#1506)", () => {
     const { container } = render(<FleetView state={hidden()} />);
-    const stack = container.querySelector(".notices")!;
+    const stack = container.querySelector(".corner")!;
     expect(stack).toBeTruthy();
-    const wall = container.querySelector(".wall");
-    const last = wall ?? container.querySelector(".kpis")!;
-    expect(last.compareDocumentPosition(stack) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container.querySelectorAll(".fold")).toHaveLength(1);
+    expect(stack).toHaveAttribute("aria-label", "Notices");
+    expect(container.querySelector(".wall-area")!.contains(stack)).toBe(false);
+    const note = within(stack as HTMLElement).getByRole("status", { name: "Info: Background sessions" });
+    expect(note).toHaveClass("cnote", "info");
+    expect(note).toHaveTextContent("Info");
+    expect(note).toHaveTextContent("1 background session hidden");
+    expect(container.querySelectorAll(".cnote")).toHaveLength(1);
+    expect(container.querySelector(".notices")).toBeNull();
   });
+
 
   it("closes with its X, says which notice was turned off and links to Admin > Settings, and the confirmation has its own X", async () => {
     const fetchFn = vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 })));
@@ -536,7 +541,7 @@ describe("wall notices (#114)", () => {
     render(<FleetView state={hidden()} />);
     fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
     expect(fetchFn).toHaveBeenCalledWith("/api/fleet/notices/background-sessions/close", { method: "POST" });
-    const toast = (await screen.findByText("Notice turned off")).closest(".toast") as HTMLElement;
+    const toast = (await screen.findByText("Notice turned off")).closest(".cnote") as HTMLElement;
     expect(toast).toHaveTextContent("Background sessions");
     expect(within(toast).getByRole("link", { name: /Open Admin > Settings/ })).toHaveAttribute("href", "#/admin/settings");
     fireEvent.click(within(toast).getByRole("button", { name: "Close this message" }));
@@ -554,7 +559,7 @@ describe("wall notices (#114)", () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      const toast = screen.getByText("Notice turned off").closest(".toast") as HTMLElement;
+      const toast = screen.getByText("Notice turned off").closest(".cnote") as HTMLElement;
       fireEvent.mouseEnter(toast);
       act(() => void vi.advanceTimersByTime(30_000));
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
@@ -589,7 +594,7 @@ describe("wall notices (#114)", () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      const toast = screen.getByText("Notice turned off").closest(".toast") as HTMLElement;
+      const toast = screen.getByText("Notice turned off").closest(".cnote") as HTMLElement;
       const link = within(toast).getByRole("link", { name: /Open Admin > Settings/ });
       fireEvent.focus(link);
       fireEvent.mouseEnter(toast);
@@ -611,8 +616,8 @@ describe("wall notices (#114)", () => {
       wall: { notices: { "background-sessions": false }, showBackgroundSessions: false, cardTitleMachine: false },
     });
     const { container } = render(<FleetView state={st} />);
-    expect(container.querySelector(".fold")).toBeNull();
-    expect(container.querySelector(".notices")).toBeNull();
+    expect(container.querySelector(".cnote")).toBeNull();
+    expect(container.querySelector(".corner")).toBeNull();
   });
 });
 
@@ -627,11 +632,10 @@ describe("the update notice (#499)", () => {
   });
   const newer = () => stateFrom({ server, wall: wall({ latest: "0.15.0", url: RELEASE }) });
 
-  it("says which release is available in a green pill, with the release notes link, and which version runs only on hover (#1394)", () => {
+  it("says which release is available, with the release notes link, and which version runs only on hover (#1394)", () => {
     const { container } = render(<FleetView state={newer()} />);
-    const note = container.querySelector(".notices .fold") as HTMLElement;
-    const pill = within(note).getByText("Podium 0.15.0 is available");
-    expect(pill).toHaveClass("pill", "good");
+    const note = container.querySelector(".cnote") as HTMLElement;
+    const pill = within(note).getByText("Podium 0.15.0 is available").parentElement!;
     expect(pill).toHaveAttribute("title", "You are running 0.14.3");
     expect(note).not.toHaveTextContent("You are running");
     const link = within(note).getByRole("link", { name: "Release notes" });
@@ -643,7 +647,7 @@ describe("the update notice (#499)", () => {
   it("names a development build and a nightly in the hover, with the label", () => {
     for (const [extra, label] of [[{ build: "a1b2c3d4" }, "0.14.3-dev+a1b2c3d4"], [{ build: "a1b2c3d4", nightly: "20261201" }, "0.14.3-nightly.20261201+a1b2c3d4"]] as const) {
       const { container, unmount } = render(<FleetView state={stateFrom({ server: { ...server, ...extra }, wall: wall({ latest: "0.15.0", url: RELEASE }) })} />);
-      expect(within(container.querySelector(".notices .fold") as HTMLElement).getByText("Podium 0.15.0 is available")).toHaveAttribute("title", `You are running ${label}`);
+      expect(within(container.querySelector(".cnote") as HTMLElement).getByText("Podium 0.15.0 is available").parentElement).toHaveAttribute("title", `You are running ${label}`);
       unmount();
     }
   });
@@ -651,17 +655,15 @@ describe("the update notice (#499)", () => {
   it("shows nothing when there is no newer release, or the server sends no update field", () => {
     for (const w of [wall(null), wall(undefined)]) {
       const { container, unmount } = render(<FleetView state={stateFrom({ server, wall: w })} />);
-      expect(container.querySelector(".notices")).toBeNull();
+      expect(container.querySelector(".corner")).toBeNull();
       unmount();
     }
   });
 
-  it("joins the stack with the other notices, at the bottom of the wall", () => {
+  it("joins the other notices in the corner (#1506)", () => {
     const st = stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) });
     const { container } = render(<FleetView state={st} />);
-    expect(container.querySelectorAll(".notices .fold")).toHaveLength(2);
-    const above = container.querySelector(".wall") ?? container.querySelector(".kpis")!;
-    expect(above.compareDocumentPosition(container.querySelector(".notices")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll(".corner .cnote")).toHaveLength(2);
   });
 
   it("closes with its X for the release it names, and the confirmation says it comes back for a newer one and links to Admin > Settings", async () => {
@@ -675,7 +677,7 @@ describe("the update notice (#499)", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version: "0.15.0" }),
       });
-      const toast = (await screen.findByText("Notice dismissed")).closest(".toast") as HTMLElement;
+      const toast = (await screen.findByText("Notice dismissed")).closest(".cnote") as HTMLElement;
       expect(toast).toHaveTextContent("“Update available” will show again when a release newer than 0.15.0 comes out.");
       expect(toast).toHaveTextContent("turn the release check off in Admin > Settings");
       expect(within(toast).getByRole("link", { name: /Open Admin > Settings/ })).toHaveAttribute("href", "#/admin/settings");
@@ -693,7 +695,7 @@ describe("the update notice (#499)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close notice: Update available" }));
       expect(await screen.findByText(/Could not close the notice: HTTP 500\. Try again\./)).toBeInTheDocument();
       expect(screen.queryByText("Notice dismissed")).toBeNull();
-      expect(container.querySelector(".notices .fold")).not.toBeNull();
+      expect(container.querySelector(".cnote")).not.toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -705,7 +707,7 @@ describe("the update notice (#499)", () => {
     expect(kept.wall.update).toEqual({ latest: "0.15.0", url: RELEASE });
     const gone = fleetReducer(st, { type: "wall", wall: { ...st.wall, update: null } });
     const { container } = render(<FleetView state={gone} />);
-    expect(container.querySelector(".notices")).toBeNull();
+    expect(container.querySelector(".corner")).toBeNull();
   });
 
   it("closing the background-sessions note still says it was turned off, not dismissed", async () => {

@@ -22,7 +22,8 @@ import { TopBarTab } from "./components/TopBarTab";
 import { Legend } from "./components/Legend";
 import { Wall } from "./components/Wall";
 import { Board } from "./components/Board";
-import { CONCLUDED_PREFIX, NoticeClosed, UPDATE_NOTICE_ID, type NoticeItem } from "./components/NoticeStack";
+import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
+import { CONCLUDED_PREFIX, closedNotice, UPDATE_NOTICE_ID, type NoticeItem } from "./components/wallNotices";
 import { useConcluded } from "./useConcluded";
 import { closeNotice, closeUpdateNotice, removeSession, setShowBackgroundSessions, useFleet, type UseFleetOptions } from "./useFleet";
 import { useDayNow, useNow } from "./useNow";
@@ -227,8 +228,6 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const showDetached = state.wall.showBackgroundSessions;
   /** The notice just closed, for the confirmation; `until` is the release an update notice was closed for. */
   const [closed, setClosed] = useState<{ name: string; until?: string; once?: boolean } | null>(null);
-  /** The pointer or focus is on the confirmation, so its timer waits. */
-  const [held, setHeld] = useState(false);
   const sets = splitDetached(sorted, now, showDetached);
   // The people view (#34) switches on once any live session belongs to a named person.
   const people = usePeoplePrefs();
@@ -417,13 +416,8 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
       .then(() => setClosed({ name: n.name, until: version }))
       .catch((err: Error) => setNotice(`Could not close the notice: ${err.message}. Try again.`));
   };
-  // The confirmation clears itself after about 9 seconds, and waits while the pointer or focus is on it (WCAG 2.2.1);
-  // when both leave, the full wait starts again.
-  useEffect(() => {
-    if (closed === null || held) return;
-    const t = setTimeout(() => setClosed(null), 9000);
-    return () => clearTimeout(t);
-  }, [closed, held]);
+  // The confirmation is a notice in the lower-right corner like the rest; it clears itself after about 9 seconds and waits while the pointer or focus is on it (WCAG 2.2.1).
+  useCornerNotices(closed ? [closedNotice(closed, () => setClosed(null))] : []);
 
   const onRemove = (id: string) => {
     removeSession(id).catch((err: Error) => setNotice(`Could not remove the session: ${err.message}. Try again.`));
@@ -662,7 +656,6 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
                     people={wallPeople}
                   />
                 )}
-                {closed !== null && <NoticeClosed name={closed.name} until={closed.until} once={closed.once} onDismiss={() => { setClosed(null); setHeld(false); }} onHold={setHeld} />}
               </main>
             )}
             {/* My reporters and My usage show no legend (#446, #726). */}
@@ -691,6 +684,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
         )}
       </div>
       <RespondHost sessions={state.sessions} now={now} adminFeedOn={state.features["activity-feed"] !== false} />
+      <NoticeCorner />
     </div>
   );
 }

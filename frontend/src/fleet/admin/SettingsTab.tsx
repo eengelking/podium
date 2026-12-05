@@ -107,7 +107,7 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
           </Panel>
         </Section>
       )}
-      <Section id="admin-notices-h" title="Wall notices" help="Notices sit at the bottom of the wall. Closing one there turns it off here, for everyone.">
+      <Section id="admin-notices-h" title="Wall notices" help="Notices show in the lower-right corner. Closing one there turns it off here, for everyone.">
         <Panel>
           {data
             ? data.notices.map((n) => row(`notice-${n.id}`, n.name, n.description, n.on, () => put({ notices: { [n.id]: !n.on } })))

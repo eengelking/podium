@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useCredentials, useCredentialsPage } from "./CredentialHistory";
+import { NoticeCorner } from "./components/NoticeCorner";
 import type { CredentialsApi, CredentialsRead } from "./respondApi";
 
 beforeEach(() => localStorage.clear());
@@ -24,19 +25,25 @@ const notice = (id: string, kind: "token_rotated" | "token_issued" | "config_rei
 function api(data: CredentialsRead | ((page: number, size: number) => CredentialsRead)) {
   return { read: vi.fn(async (page: number, size: number) => (typeof data === "function" ? data(page, size) : data)) } satisfies CredentialsApi;
 }
-/** The notices above and the history below, as My reporters places them. */
+/** The history below and the notices in the corner, as My reporters places them. */
 function Page({ a, rev = 0, on = true }: { a: CredentialsApi; rev?: number; on?: boolean }) {
-  const { notes, history } = useCredentialsPage(a, on, rev);
+  const { history } = useCredentialsPage(a, on, rev);
   return (
     <>
-      {notes}
       {history}
+      <NoticeCorner />
     </>
   );
 }
 
 describe("the notices of a replaced credential", () => {
-  it("say who did it, what, when, and what to do, in the person's words, with a key and an X", async () => {
+  it("are a warning for the replacement and an ordinary notice for the first use of the new credential", async () => {
+    render(<Page a={api(read({ notices: [notice("a", "token_rotated", { firstUsedAt: AT + 60_000 })] }))} />);
+    const lines = await screen.findAllByTestId("credential-notice");
+    expect(lines.map((l) => l.getAttribute("data-severity"))).toEqual(["warn", "info"]);
+  });
+
+  it("say who did it, what, when, and what to do, in the person's words, with a severity shape and an X", async () => {
     render(<Page a={api(read({ notices: [notice("a", "token_rotated")], history: { total: 1, page: 1, pageSize: 25, rows: [row("a", "token_rotated")] } }))} />);
     const line = (await screen.findAllByTestId("credential-notice"))[0]!;
     expect(line).toHaveTextContent("Dana (an Admin) rotated your console token and was shown it.");
@@ -68,7 +75,8 @@ describe("the notices of a replaced credential", () => {
   it("mark the first sign-in and the first reporter connection with the new credential", async () => {
     const used = AT + 7 * 60_000;
     render(<Page a={api(read({ notices: [notice("a", "token_rotated", { firstUsedAt: used }), notice("b", "config_reissued", { firstUsedAt: used + 60_000, firstUsedDetail: "build-box" })] }))} />);
-    const text = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent).join("\n");
+    fireEvent.click(await screen.findByRole("button", { name: "Show all 4" }));
+    const text = screen.getAllByTestId("credential-notice").map((l) => l.textContent).join("\n");
     expect(text).toContain("First sign-in with the new token.");
     expect(text).toContain("Nov 26 at 2:09 PM");
     expect(text).toContain("First connection with the new certificate.");
@@ -110,7 +118,8 @@ describe("the notices of a replaced credential", () => {
     const notices = [1, 2, 3, 4, 5].map((n) => notice(`n${n}`, "token_rotated"));
     render(<Page a={api(read({ notices }))} />);
     expect(await screen.findAllByTestId("credential-notice")).toHaveLength(3);
-    fireEvent.click(screen.getByRole("button", { name: "Show 2 more notices" }));
+    expect(screen.getByText("2 more notices, less severe or older")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
     expect(screen.getAllByTestId("credential-notice")).toHaveLength(5);
   });
 

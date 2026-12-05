@@ -8,6 +8,7 @@ import axe from "axe-core";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
+import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
 import { HistoryView } from "./HistoryView";
 import { AdminView } from "./admin/AdminView";
 import { fakeServer } from "./admin/fakeAdmin";
@@ -69,6 +70,22 @@ describe("axe on the console's pages (#636)", () => {
   it("the wall", async () => {
     const { container } = render(<FleetView state={state()} />);
     expect(await violations(container, [SEPARATORS, CARD_COPY])).toEqual([]);
+  });
+
+  it("the lower-right notice, with one of each severity and the rest behind a count (#1506)", async () => {
+    const sev = ["info", "warn", "crit", "info"] as const;
+    function Place() {
+      useCornerNotices(sev.map((severity, i) => ({ id: String(i), severity, name: `Notice ${i}`, body: `Body ${i}`, onClose: () => {}, actions: <a href="#/admin/settings">Open it</a> })));
+      return null;
+    }
+    const { container } = render(
+      <div className="podium">
+        <Place />
+        <NoticeCorner />
+      </div>,
+    );
+    expect(container.querySelectorAll(".cnote")).toHaveLength(3);
+    expect(await violations(container, [])).toEqual([]);
   });
 
   it("the wall with the Wall options drawer open (#1129)", async () => {

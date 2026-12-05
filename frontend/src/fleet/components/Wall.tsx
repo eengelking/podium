@@ -11,7 +11,8 @@ import type { ComponentProps, CSSProperties, JSX } from "react";
 import { useWallColumns } from "../useWallColumns";
 import { Sparkline } from "./Sparkline";
 import { placePinned, type Pin } from "../pins";
-import { CONCLUDED_NOTICE_ID, CONCLUDED_PREFIX, NoticeStack, UPDATE_NOTICE_ID, type NoticeItem } from "./NoticeStack";
+import { useCornerNotices } from "./NoticeCorner";
+import { CONCLUDED_NOTICE_ID, CONCLUDED_PREFIX, UPDATE_NOTICE_ID, type NoticeItem } from "./wallNotices";
 import { undeliveredWords, type Concluded } from "../chatData";
 
 const COST_TODAY_TITLE = "What the fleet has spent since midnight on the server, counting only the part of a session that came after midnight.";
@@ -205,12 +206,14 @@ export function Wall(props: {
         <>
           <b>
             {props.detached.count} background {props.detached.count === 1 ? "session" : "sessions"} {props.detached.show ? "shown" : "hidden"}
-          </b>
-          <span>nobody is attached{props.detached.costUsd > 0 ? `, ${fmtUsd(props.detached.costUsd)} so far` : ""}</span>
-          <button type="button" className="link" onClick={props.detached.onToggle}>
-            {props.detached.show ? "Hide them" : "Show them"}
-          </button>
+          </b>{" "}
+          nobody is attached{props.detached.costUsd > 0 ? `, ${fmtUsd(props.detached.costUsd)} so far` : ""}
         </>
+      ),
+      actions: (
+        <button type="button" className="btn sm" onClick={props.detached.onToggle}>
+          {props.detached.show ? "Hide them" : "Show them"}
+        </button>
       ),
     });
   }
@@ -221,8 +224,8 @@ export function Wall(props: {
         name: "Concluded direct messages",
         body: (
           <>
-            <b>{c.agent} {c.cleared ? "was cleared." : "ended."}</b>
-            <span>{c.cleared ? "It is still running under a new session. " : ""}Its direct message with {c.with.join(", ")} was concluded and deleted. A conversation with two or more people stays.{undeliveredWords(c.undelivered)}</span>
+            <b>{c.agent} {c.cleared ? "was cleared." : "ended."}</b>{" "}
+            {c.cleared ? "It is still running under a new session. " : ""}Its direct message with {c.with.join(", ")} was concluded and deleted. A conversation with two or more people stays.{undeliveredWords(c.undelivered)}
           </>
         ),
       });
@@ -233,17 +236,18 @@ export function Wall(props: {
       id: UPDATE_NOTICE_ID,
       name: "Update available",
       body: (
-        <>
-          <span className="pill good" title={props.runningVersion ? `You are running ${props.runningVersion}` : undefined}>
-            Podium {props.update.latest} is available
-          </span>
-          <a className="link" href={props.update.url} target="_blank" rel="noopener noreferrer">
-            Release notes
-          </a>
-        </>
+        <span title={props.runningVersion ? `You are running ${props.runningVersion}` : undefined}>
+          <b>Podium {props.update.latest} is available</b>
+        </span>
+      ),
+      actions: (
+        <a className="btn sm" href={props.update.url} target="_blank" rel="noopener noreferrer">
+          Release notes
+        </a>
       ),
     });
   }
+  useCornerNotices(notices.map((n) => ({ id: n.id, severity: "info", name: n.name, body: n.body, actions: n.actions, onClose: () => props.onCloseNotice?.(n) })));
   return (
     <>
       <KpiStrip kpis={props.kpis} split={props.split} />
@@ -267,7 +271,6 @@ export function Wall(props: {
           <code>npm run podium:sim -- --config &lt;file&gt;</code>.
         </div>
       )}
-      <NoticeStack items={notices} onClose={(n) => props.onCloseNotice?.(n)} />
     </>
   );
 }
