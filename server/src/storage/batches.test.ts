@@ -1,3 +1,4 @@
+// Bulk storage writes are split into fixed-size batches, including around the batch boundary (#1296).
 import { describe, expect, it } from 'vitest';
 import { BATCH, chunksOf } from './batches.js';
 
