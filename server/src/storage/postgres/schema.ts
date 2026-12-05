@@ -199,7 +199,7 @@ const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_da
 /** Gives the daily rows that exist the id of the group their name is (#1505). See SQLite's `fillDailyGroupIds`. Only rows with no id and a name are written, so a step run again adds nothing. */
 async function fillDailyGroupIds(db: DB): Promise<void> {
   const groups = (await db.all<{ id: number; name_lower: string }>('SELECT id, name_lower FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), nameLower: g.name_lower }));
-  const renames = (await db.all<{ group_id: number; old_name: string }>('SELECT group_id, old_name FROM group_renames ORDER BY seq')).map((r) => ({ groupId: Number(r.group_id), oldName: r.old_name }));
+  const renames = (await db.all<{ seq: number; group_id: number; old_name: string }>('SELECT seq, group_id, old_name FROM group_renames ORDER BY seq')).map((r) => ({ seq: Number(r.seq), groupId: Number(r.group_id), oldName: r.old_name }));
   for (const table of GROUPED_DAILY) {
     for (const r of await db.all<{ group_name: string }>(`SELECT DISTINCT group_name FROM ${table} WHERE group_id = 0 AND group_name <> '' ORDER BY group_name`)) {
       const id = groupIdForName(r.group_name, groups, renames);

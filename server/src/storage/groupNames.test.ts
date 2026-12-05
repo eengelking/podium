@@ -59,7 +59,7 @@ describe('converting existing names (#1504)', () => {
 
 describe('the group a daily row\'s kept name belongs to (#1505)', () => {
   const groups = [{ id: 1, nameLower: 'administrators' }, { id: 2, nameLower: 'front-end' }, { id: 3, nameLower: 'crew' }];
-  const renames = [{ groupId: 2, oldName: 'Front End' }, { groupId: 9, oldName: 'Old Gone' }, { groupId: 3, oldName: 'Crew' }];
+  const renames = [{ seq: 1, groupId: 2, oldName: 'Front End' }, { seq: 2, groupId: 9, oldName: 'Old Gone' }, { seq: 3, groupId: 3, oldName: 'Crew' }];
 
   it('is the group of that name without regard to case, else the group the channel format renamed from it, else 0', () => {
     expect(groupIdForName('Administrators', groups, renames)).toBe(1);
@@ -73,7 +73,7 @@ describe('the group a daily row\'s kept name belongs to (#1505)', () => {
   });
 
   it('takes the group that has the name now before the one that had it once, and the newest rename of a name', () => {
-    expect(groupIdForName('crew', [{ id: 3, nameLower: 'crew' }, { id: 4, nameLower: 'x' }], [{ groupId: 4, oldName: 'crew' }])).toBe(3);
-    expect(groupIdForName('Dev', [{ id: 4, nameLower: 'dev-1' }, { id: 5, nameLower: 'dev-2' }], [{ groupId: 4, oldName: 'Dev' }, { groupId: 5, oldName: 'dev' }])).toBe(5);
+    expect(groupIdForName('crew', [{ id: 3, nameLower: 'crew' }, { id: 4, nameLower: 'x' }], [{ seq: 1, groupId: 4, oldName: 'crew' }])).toBe(3);
+    expect(groupIdForName('Dev', [{ id: 4, nameLower: 'dev-1' }, { id: 5, nameLower: 'dev-2' }], [{ seq: 2, groupId: 5, oldName: 'dev' }, { seq: 1, groupId: 4, oldName: 'Dev' }])).toBe(5);
   });
 });

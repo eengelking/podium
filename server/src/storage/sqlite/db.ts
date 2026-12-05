@@ -243,9 +243,10 @@ const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_da
  * that matches no group keeps 0 and its text. Only rows with no id and a name are written, so a run that is repeated adds nothing.
  */
 function fillDailyGroupIds(db: DatabaseSync): void {
-  // order-insensitive: the groups and renames are only looked up by name.
+  // order-insensitive: the groups are only looked up by name.
   const groups = (db.prepare('SELECT id, name_lower FROM groups ORDER BY id').all() as unknown as { id: number; name_lower: string }[]).map((g) => ({ id: g.id, nameLower: g.name_lower }));
-  const renames = (db.prepare('SELECT group_id, old_name FROM group_renames ORDER BY seq').all() as unknown as { group_id: number; old_name: string }[]).map((r) => ({ groupId: r.group_id, oldName: r.old_name }));
+  // order-insensitive: `groupIdForName` takes the newest rename of a name by its `seq`, whatever order they come in.
+  const renames = (db.prepare('SELECT seq, group_id, old_name FROM group_renames ORDER BY seq').all() as unknown as { seq: number; group_id: number; old_name: string }[]).map((r) => ({ seq: Number(r.seq), groupId: r.group_id, oldName: r.old_name }));
   for (const table of GROUPED_DAILY) {
     const set = db.prepare(`UPDATE ${table} SET group_id = ? WHERE group_name = ? AND group_id = 0`);
     // order-insensitive: each name is written on its own rows, whatever the order.

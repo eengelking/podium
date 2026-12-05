@@ -102,13 +102,13 @@ export const isNewServer = (groupCount: number, personCount: number): boolean =>
 
 /**
  * The group a daily row's kept name belongs to (#1505), for the upgrade that gives those rows a group id: the group whose name is the same without case, and when none is, the group the upgrade to the
- * channel format renamed from that name (`renames`, newest first wins). 0 for no match, and for an empty name, so the row keeps its text and no group. Every adapter's step calls this, so the three read a name one way.
+ * channel format renamed from that name (`renames`: the newest by `seq` wins, whatever order they are given in). 0 for no match, and for an empty name, so the row keeps its text and no group. Every adapter's step calls this, so the three read a name one way.
  */
-export function groupIdForName(name: string, groups: readonly { id: number; nameLower: string }[], renames: readonly { groupId: number; oldName: string }[]): number {
+export function groupIdForName(name: string, groups: readonly { id: number; nameLower: string }[], renames: readonly { seq: number; groupId: number; oldName: string }[]): number {
   const key = nameKey(name);
   if (key === '') return 0;
   const now = groups.find((g) => g.nameLower === key);
   if (now) return now.id;
-  const before = [...renames].reverse().find((r) => nameKey(r.oldName) === key);
+  const before = renames.filter((r) => nameKey(r.oldName) === key).sort((a, b) => b.seq - a.seq)[0];
   return before && groups.some((g) => g.id === before.groupId) ? before.groupId : 0;
 }
