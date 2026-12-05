@@ -33,7 +33,8 @@ export interface NoticeItem {
 export function closedNotice(c: { name: string; until?: string; once?: boolean }, onDismiss: () => void): CornerNotice {
   const { name, until, once } = c;
   return {
-    id: "notice-closed",
+    // One id per closed notice, so closing a second one while the first confirmation shows starts a fresh notice and a fresh 9 seconds.
+    id: `notice-closed:${name}:${until ?? ""}:${once ? "once" : ""}`,
     severity: "info",
     name: "Notice closed",
     closeLabel: "Close this message",

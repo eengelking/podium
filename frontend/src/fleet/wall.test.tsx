@@ -710,6 +710,30 @@ describe("the update notice (#499)", () => {
     expect(container.querySelector(".corner")).toBeNull();
   });
 
+  it("gives a second closed notice its own confirmation and its own 9 seconds (#1506)", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 }))));
+    render(<FleetView state={stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) })} />);
+    vi.useFakeTimers();
+    try {
+      const flushClose = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+      await flushClose();
+      expect(screen.queryByText("Notice turned off")).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(8_000));
+      fireEvent.click(screen.getByRole("button", { name: "Close notice: Update available" }));
+      await flushClose();
+      expect(screen.queryByText("Notice dismissed")).not.toBeNull();
+      // The first confirmation's 9 seconds end here; the second one's have only begun.
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(screen.queryByText("Notice dismissed")).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(7_100));
+      expect(screen.queryByText("Notice dismissed")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("closing the background-sessions note still says it was turned off, not dismissed", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 }))));
     try {

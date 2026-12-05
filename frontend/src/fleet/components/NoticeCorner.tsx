@@ -149,6 +149,8 @@ function Note({ n }: { n: Entry }) {
 export function NoticeCorner() {
   const all = useSyncExternalStore(subscribe, () => snapshot);
   const [showAll, setShowAll] = useState(false);
+  // Show all lasts only while there is more than three to show, so later arrivals start from three again.
+  if (showAll && all.length <= SHOWN) setShowAll(false);
   if (!all.length) return null;
   const shown = showAll ? all : all.slice(0, SHOWN);
   const rest = all.length - shown.length;

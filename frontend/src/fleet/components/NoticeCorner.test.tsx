@@ -63,6 +63,25 @@ describe("the lower-right notice", () => {
     expect(screen.queryByText(/more notices?, less severe/)).toBeNull();
   });
 
+  it("goes back to three shown after Show all once the notices drop to three or fewer", () => {
+    const five = [1, 2, 3, 4, 5].map((n) => note(String(n)));
+    const { rerender } = show(five);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
+    const draw = (items: CornerNotice[]) =>
+      rerender(
+        <>
+          <Place items={items} />
+          <NoticeCorner />
+        </>,
+      );
+    draw(five.slice(0, 3));
+    expect(document.querySelectorAll(".cnote")).toHaveLength(3);
+    // New ones arriving later start from three again, not from "all".
+    draw(five);
+    expect(document.querySelectorAll(".cnote")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Show all 5" })).toBeInTheDocument();
+  });
+
   it("says notice, not notices, for one more", () => {
     show([1, 2, 3, 4].map((n) => note(String(n))));
     expect(screen.getByText("1 more notice, less severe or older")).toBeInTheDocument();
