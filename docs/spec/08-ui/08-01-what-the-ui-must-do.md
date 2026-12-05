@@ -900,9 +900,9 @@ becomes a standard in the release-prep PR, not in the feature PR.
   modal's confirmation box: a bold question, Cancel, and the critical-colored action button. Stop, Delete and Delete
   this recording all ask first and say what stays and what goes.
 
-## Wall notices (#114, `mockup/podium-wall-notices.html`) and the lower-right notice (#1506, `mockup/podium-group-channels.html`)
+## Wall notices (#114, `mockup/podium-wall-notices.html`)
 
-Every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
+The lower-right notice (#1506, `mockup/podium-group-channels.html`): every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
 among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #1391).
 
 - **Severity.** There are three, each a shape, a word and a color, so none is shown by color alone: **Info** (a circle with an i, the ordinary notice), **Warning** (a triangle, the warning color) and **Critical**
