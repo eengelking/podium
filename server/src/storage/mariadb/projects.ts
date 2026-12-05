@@ -24,7 +24,7 @@ export function mariaProjectDb(db: MariaDbConn): ProjectDb {
     moveName: async (key, projectId) => void (await run('UPDATE project_names SET project_id = ? WHERE name_key = ?', [projectId, key])),
     assigned: (projectId) => {
       const sql = `SELECT pg.project_id AS project_id, g.id AS id, g.name AS name, pg.assigned_at AS assigned_at, (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS people
-        FROM project_groups pg JOIN "groups" g ON g.id = pg.group_id`;
+        FROM project_groups pg JOIN "groups" g ON g.id = pg.group_id AND g.archived_at IS NULL`;
       return projectId === null ? db.all<DbAssigned>(`${sql} ORDER BY pg.project_id, g.id`) : db.all<DbAssigned>(`${sql} WHERE pg.project_id = ? ORDER BY pg.project_id, g.id`, [projectId]);
     },
     assignedAt: async (projectId, groupId) => (await db.get<{ assigned_at: number }>('SELECT assigned_at FROM project_groups WHERE project_id = ? AND group_id = ?', [projectId, groupId]))?.assigned_at,
@@ -32,20 +32,20 @@ export function mariaProjectDb(db: MariaDbConn): ProjectDb {
     deleteAssignment: async (projectId, groupId) => void (await run('DELETE FROM project_groups WHERE project_id = ? AND group_id = ?', [projectId, groupId])),
     memberCounts: () =>
       db.all<{ project_id: number; n: number }>(
-        `SELECT pr.project_id AS project_id, COUNT(DISTINCT pg.person_id) AS n FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id GROUP BY pr.project_id ORDER BY pr.project_id`,
+        `SELECT pr.project_id AS project_id, COUNT(DISTINCT pg.person_id) AS n FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL GROUP BY pr.project_id ORDER BY pr.project_id`,
       ),
     members: (projectId) =>
       db.all<DbMember>(
         `SELECT p.id AS id, p.name AS name FROM people p WHERE p.revoked_at IS NULL
-           AND p.id IN (SELECT pg.person_id FROM person_groups pg JOIN project_groups pr ON pr.group_id = pg.group_id WHERE pr.project_id = ?) ORDER BY p.id`,
+           AND p.id IN (SELECT pg.person_id FROM person_groups pg JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL JOIN project_groups pr ON pr.group_id = pg.group_id WHERE pr.project_id = ?) ORDER BY p.id`,
         [projectId],
       ),
     memberOf: async (projectId, personId) =>
-      ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM person_groups pg JOIN project_groups pr ON pr.group_id = pg.group_id WHERE pr.project_id = ? AND pg.person_id = ?', [projectId, personId]))?.n ?? 0) > 0,
+      ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM person_groups pg JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL JOIN project_groups pr ON pr.group_id = pg.group_id WHERE pr.project_id = ? AND pg.person_id = ?', [projectId, personId]))?.n ?? 0) > 0,
     projectIdsOf: async (personId) =>
-      (await db.all<{ project_id: number }>('SELECT DISTINCT pr.project_id AS project_id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id WHERE pg.person_id = ? ORDER BY pr.project_id', [personId])).map((r) => r.project_id),
+      (await db.all<{ project_id: number }>('SELECT DISTINCT pr.project_id AS project_id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL WHERE pg.person_id = ? ORDER BY pr.project_id', [personId])).map((r) => r.project_id),
     maintainers: (projectId) => {
-      const base = `SELECT DISTINCT pr.project_id AS project_id, pg.person_id AS person_id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id${projectId === null ? '' : ' WHERE pr.project_id = ?'}`;
+      const base = `SELECT DISTINCT pr.project_id AS project_id, pg.person_id AS person_id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL${projectId === null ? '' : ' WHERE pr.project_id = ?'}`;
       const sql = `SELECT m.project_id AS project_id, m.person_id AS person_id, p.name AS name, m.appointed AS appointed, m.admin AS admin, m.appointed_at AS appointed_at, m.by_name AS by_name FROM (
           SELECT x.project_id AS project_id, x.person_id AS person_id,
             (SELECT COUNT(*) FROM project_maintainers a WHERE a.project_id = x.project_id AND a.person_id = x.person_id) AS appointed,

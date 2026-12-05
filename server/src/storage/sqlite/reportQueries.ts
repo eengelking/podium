@@ -63,7 +63,7 @@ export class SqliteReportQueries implements ReportQueries {
   }
 
   countGroups(): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM groups').get() as { n: number }).n;
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM groups WHERE archived_at IS NULL').get() as { n: number }).n;
   }
 
   adminLogRows(from: number, to: number, kind: string | undefined, limit: number): RollupRaw[] {

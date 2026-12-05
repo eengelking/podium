@@ -111,7 +111,7 @@ export interface LegacyExtras {
   newcomers?: string[];
   ownerSettings?: { owner: string; trust: boolean }[];
   /** People as a database from before a person could be in several groups stores them (#1390): each with the one group they are in, made once however many are in it. */
-  members?: { name: string; group: string | null; createdAt: number }[];
+  members?: { name: string; group: string | null; createdAt: number; revoked?: boolean }[];
 }
 
 /**
@@ -899,6 +899,49 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect((await s.people.allGroups()).map((g) => [g.name, g.builtIn])).toEqual([['administrators', true]]);
       expect(await s.people.groupRenames()).toEqual([]);
       expect((await s.people.listLog({ pageSize: 50 })).rows.filter((l) => l.kind === 'group_renamed')).toEqual([]);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('gives every group of two or more members a channel under its own id, made when its second member was added, and none to a group of one, when the database is upgraded (#1486)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [
+        { name: 'Bea', group: 'Administrators', createdAt: 50 }, { name: 'Cal', group: 'Administrators', createdAt: 60 },
+        { name: 'a1', group: 'Duo Team', createdAt: 1000 }, { name: 'a2', group: 'Duo Team', createdAt: 2000 },
+        { name: 'b1', group: 'Trio', createdAt: 1500 }, { name: 'b2', group: 'Trio', createdAt: 3000 }, { name: 'b3', group: 'Trio', createdAt: 2500 },
+        { name: 'c1', group: 'Solo', createdAt: 100 },
+        // A revoked person does not count toward the two (#1486): this group has one current member, and the next has two once the revoked one is left out.
+        { name: 'd1', group: 'Half', createdAt: 100 }, { name: 'd2', group: 'Half', createdAt: 200, revoked: true },
+        { name: 'e1', group: 'Most', createdAt: 100 }, { name: 'e2', group: 'Most', createdAt: 150, revoked: true }, { name: 'e3', group: 'Most', createdAt: 400 },
+      ],
+    });
+    try {
+      const gc = s.chat({ now: () => T0 }).groupChannels;
+      const groups = await s.people.allGroups();
+      const idOf = (name: string): number => groups.find((g) => g.name === name)!.id;
+      expect(groups.map((g) => g.name)).toEqual(['administrators', 'duo-team', 'half', 'most', 'solo', 'trio']);
+      expect(await gc.get(idOf('half'))).toBeNull();
+      expect(await gc.get(idOf('most'))).toMatchObject({ id: idOf('most'), createdAt: 400 });
+      // One id for the group and its channel; the channel is named as the group is after the names were converted.
+      expect(await gc.get(idOf('duo-team'))).toEqual({ id: idOf('duo-team'), name: 'duo-team', createdAt: 2000, unarchivedAt: null });
+      expect(await gc.get(idOf('trio'))).toEqual({ id: idOf('trio'), name: 'trio', createdAt: 2500, unarchivedAt: null });
+      expect(await gc.get(idOf('administrators'))).toMatchObject({ name: 'administrators', createdAt: 60 });
+      expect(await gc.get(idOf('solo'))).toBeNull();
+      const a1 = (await s.people.findByName('a1'))!;
+      const c1 = (await s.people.findByName('c1'))!;
+      expect((await gc.listFor(a1.id)).map((c) => c.name)).toEqual(['duo-team']);
+      expect(await gc.listFor(c1.id)).toEqual([]);
+      // The channels are empty, and the members read and write at once; the membership of an older database has no lines.
+      expect(await gc.page(idOf('duo-team'), a1.id, { limit: 50 })).toEqual({ items: [], older: null });
+      expect(await gc.post(idOf('duo-team'), { authorKind: 'person', authorRef: 'a1', authorName: 'a1', authorId: a1.id, text: 'first' })).toMatchObject({ text: 'first', authorId: a1.id });
+      // A group of one that gets a second member now has its channel from then on.
+      await s.people.addToGroup((await s.people.findByName('a2'))!.id, idOf('solo'), T0 + 5);
+      expect(await gc.get(idOf('solo'))).toMatchObject({ id: idOf('solo'), createdAt: T0 + 5 });
+      // The upgraded group is archived and unarchived as any other.
+      expect((await s.people.deleteGroup(idOf('trio'), T0 + 10))!.map((p) => p.name)).toEqual(['b1', 'b2', 'b3']);
+      expect(await gc.get(idOf('trio'))).toBeNull();
+      expect(await s.people.unarchiveGroup(idOf('trio'), T0 + 11)).toEqual({ id: idOf('trio'), name: 'trio' });
     } finally {
       await s.close();
     }

@@ -276,11 +276,10 @@ export function groupCases(o: Openers): void {
     expect((await p.deleteMany([bob.id], T0 + 6, BY)).map((x) => x.name)).toEqual(['bob']);
     const line = (c: MembershipChangeRow) => [c.t - T0, c.personId, c.groupId, c.groupName, c.action, c.byName, c.byId];
     const all = await p.membershipChanges({});
-    expect(all.total).toBe(8);
+    // Deleting a group archives it (#1486): its memberships stay, so it records none removed, and the person deleted after it leaves the archived group with no line.
+    expect(all.total).toBe(6);
     expect(all.rows.map(line)).toEqual([
       [6, bob.id, g.alpha.id, 'alpha', 'removed', 'Root', 77],
-      [5, bob.id, g.zed.id, 'zed', 'removed', 'Root', 77],
-      [5, ann.id, g.zed.id, 'zed', 'removed', 'Root', 77],
       [4, ann.id, g.mid.id, 'mid', 'removed', 'Root', 77],
       [3, ann.id, g.mid.id, 'mid', 'added', 'Admin', null],
       [2, bob.id, g.alpha.id, 'alpha', 'added', 'Podium', null],

@@ -1262,6 +1262,36 @@ CREATE TABLE group_renames (
 );`,
     after: convertGroupNames,
   },
+  {
+    version: 70,
+    // Group channels (#1486, DECISIONS 88): the private channel of a group of two or more, a fifth audience with its own tables, none of them named `group_*` (My group's name). `gchannels.id` is the id of its group,
+    // for life; the channel keeps its own name, which is the group's while it is live and the name to restore while the group is archived, because archiving a group renames it `<name>-<archiveEpoch>` to free the name
+    // (`groups.archived_at` is set in the same transaction as `gchannels.archived_at`, and a group with no channel is archived the same way). `gchannel_messages` has the shape of `public_messages` with the channel's
+    // id; `gchannel_agents` holds the agents a person joined, by session and owner. Membership lines are not stored here: they are read from `group_changes` (the archive and unarchive of a channel are rows of it with no
+    // person, `person_id` 0), which gets an index on its group. Every group that has two members or more gets a channel, made at the time its second member was added. No foreign key, as the other Chat tables have none.
+    // The same step is PostgreSQL step 45 and MariaDB step 45.
+    sql: `
+ALTER TABLE groups ADD COLUMN archived_at INTEGER;
+CREATE TABLE gchannels (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, archived_at INTEGER, archived_by_id INTEGER, archived_by_name TEXT,
+  unarchived_at INTEGER, unarchived_by_id INTEGER, unarchived_by_name TEXT
+);
+CREATE TABLE gchannel_messages (
+  id TEXT PRIMARY KEY, channel_id INTEGER NOT NULL, author_kind TEXT NOT NULL, author_ref TEXT NOT NULL, author_name TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL,
+  issue TEXT, project TEXT, milestone TEXT, reply_to TEXT, mentions_json TEXT NOT NULL DEFAULT '[]', seq INTEGER NOT NULL, author_id INTEGER, edited_at INTEGER, deleted_at INTEGER
+);
+CREATE INDEX gchannel_messages_channel ON gchannel_messages(channel_id, created_at, seq);
+CREATE INDEX gchannel_messages_created ON gchannel_messages(created_at);
+CREATE INDEX gchannel_messages_counter ON gchannel_messages(seq);
+CREATE TABLE gchannel_agents (
+  channel_id INTEGER NOT NULL, session_id TEXT NOT NULL, owner_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (channel_id, session_id)
+);
+CREATE INDEX gchannel_agents_owner ON gchannel_agents(owner_id);
+CREATE INDEX group_changes_group ON group_changes(group_id, t, id);
+INSERT INTO gchannels (id, name, created_at)
+  SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
+  FROM groups g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 ORDER BY g.id;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 
