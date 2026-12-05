@@ -139,7 +139,6 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
           )}
           <h1 className="vh">My reporters</h1>
           <RequestReadNotes records={reads} />
-          {credentialsPage.notes}
           {person && props.switches && <BrainAdminOff data={brainState.data} />}
           {person && props.switches && <BrainIntro data={brainState.data} />}
           {person && props.refused?.loadError && (

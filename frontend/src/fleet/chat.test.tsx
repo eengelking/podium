@@ -4693,7 +4693,7 @@ describe("a Direct Message concluded because an agent ended (#1283)", () => {
     expect(chat.api.dismissConcluded).toHaveBeenCalledWith(ENDED.id);
     expect(wallNotice()).toBeNull();
     expect(screen.getByText("infra-notes ended.")).toBeInTheDocument();
-    const toast = screen.getByText("Notice dismissed").closest(".toast") as HTMLElement;
+    const toast = screen.getByText("Notice dismissed").closest(".cnote") as HTMLElement;
     expect(toast).toHaveTextContent("will show again the next time a direct message is concluded");
     expect(within(toast).getByRole("link", { name: /Open Admin > Settings/ })).toHaveAttribute("href", "#/admin/settings");
   });

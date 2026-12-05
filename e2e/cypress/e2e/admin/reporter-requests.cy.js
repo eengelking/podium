@@ -102,8 +102,8 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     cy.get('#ar-words').should('not.exist');
     banner().should('not.exist');
     readButton('Held message').should('have.focus');
-    cy.contains('.toast', 'Stopped reading').should('contain.text', 'Ed gets a line for this read.').find('button[aria-label="Close notice: Stopped reading"]').click();
-    cy.contains('.toast', 'Stopped reading').should('not.exist');
+    cy.contains('.corner .cnote', 'Stopped reading').should('contain.text', 'Ed gets a line for this read.').find('button[aria-label="Close notice: Stopped reading"]').click();
+    cy.contains('.corner .cnote', 'Stopped reading').should('not.exist');
     cy.openAdmin('Admin log');
     cy.contains('td', `${ADMIN} read a held message of Ed (Ed told`).should('exist');
   });

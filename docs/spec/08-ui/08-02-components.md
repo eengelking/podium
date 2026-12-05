@@ -18,7 +18,7 @@ Create these. Split further only if a file passes about 250 lines.
   `PlanPanel`, `AgentTree`, `AgentRow`).
 - **Chat and the people pages:** `Chat` (with `ChatSidebar`, `ChatThread`, `ChatComposer`, `ChatMembers` (the avatar stack and the members panel), `ChatAvatar` (the agent, person and you avatars and the overlapped pair), `ChatMenu` (rows and avatars), `ChatForms`, `ChatRules`, `ChatAdmin`), `MyReporters`, `MyUsage`, `PeerRights`, `PeerLimits`, `TrafficMap` (the retired Traffic page's code, kept until 1.9).
 - **History and Admin:** `HistoryView`; `AdminView` with one file per tab under `admin/` (`PeopleTab`, `GroupsTab`, `ReportersTab`, `SettingsTab`, `ReportingTab`, `CertificatesTab`, `LogTab`, `StoredActivityTab`, `SpendTab`, `ModelPricesTab` and the report pages `ToolsPage`, `SpendPage`, `TimePages`, `HarnessPage`, `DataPage`).
-- **Notices and reads:** `NoticeStack` (the wall notices), `SessionReadNotes` (the red notice an owner sees while an Admin reads their live Activity or Respond window), `SignIn` (the lock screen).
+- **Notices and reads:** `NoticeCorner` (the one lower-right notice, with `wallNotices.tsx` for the wall's own), `SessionReadNotes` (the red notice an owner sees while an Admin reads their live Activity or Respond window), `SignIn` (the lock screen).
 - **Recording and replay:** `RecordPicker`, `RecordingLayer`, `ReplayPage`, with `replayItems.ts` and `replayReads.tsx`.
 - **Side panel:** `SidePanel` (with `ActivityList`, `AgentDetail`, `FailureBox`, `BlowoutBox`, `ReportDocs`,
   `ActivityFeed`, `ActivityTabs`, `BackgroundList`, `FilesList`, `FileDiffModal`, `Respond`, `Modal`).

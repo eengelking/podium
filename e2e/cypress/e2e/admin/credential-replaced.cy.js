@@ -34,22 +34,24 @@ describe('replaced credentials are told to the person and kept in their history'
     });
     cy.then(() => cy.signInAs(sam));
     cy.openConsole('#/me/reporters');
-    cy.tid('credential-notice').should('have.length.at.least', 2);
-    cy.tid('credential-notice').first().should('contain.text', 'First sign-in with the new token.');
-    cy.tid('credential-notice').last().should('contain.text', 'Admin rotated your console token and was shown it.').and('contain.text', 'This stays in your credential history.');
-    cy.tid('credential-notice').last().invoke('text').should('match', /[A-Z][a-z]{2} \d{1,2} at \d{1,2}:\d\d (AM|PM)\./);
+    cy.get('.corner .cnote').should('have.length.at.least', 2);
+    // The notices are in the lower-right corner (#1506): the replacement is a warning and the first use an ordinary notice, so the warning comes first.
+    cy.get('.corner').should('have.attr', 'aria-label', 'Notices');
+    cy.contains('.corner .cnote', 'First sign-in with the new token.').should('have.attr', 'data-severity', 'info').and('contain.text', 'Info');
+    cy.contains('.corner .cnote', 'Admin rotated your console token and was shown it.').should('have.attr', 'data-severity', 'warn').and('contain.text', 'Warning').and('contain.text', 'This stays in your credential history.');
+    cy.contains('.corner .cnote', 'Admin rotated your console token and was shown it.').invoke('text').should('match', /[A-Z][a-z]{2} \d{1,2} at \d{1,2}:\d\d (AM|PM)\./);
     cy.get('table[aria-label="Credential history"] tbody tr').should('have.length', 1).first().should('contain.text', 'Console token rotated').and('contain.text', 'First sign-in').invoke('text').should('match', /[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d (AM|PM)/);
   });
 
   it('hides a notice in this browser only: the X removes the line and the history keeps the record, after a reload too', () => {
     reporters();
-    cy.tid('credential-notice').its('length').then((n) => {
-      cy.tid('credential-notice').last().find('button.x').click();
-      cy.tid('credential-notice').should('have.length', n - 1);
+    cy.get('.corner .cnote').its('length').then((n) => {
+      cy.contains('.corner .cnote', 'rotated your console token').find('button.x').click();
+      cy.get('.corner .cnote').should('have.length', n - 1);
     });
     cy.reload();
     cy.get('table[aria-label="Credential history"]').should('contain.text', 'Console token rotated');
-    cy.tid('credential-notice').should('not.contain.text', 'rotated your console token');
+    cy.get('.corner .cnote').should('not.contain.text', 'rotated your console token');
   });
 
   it('has nothing on the history that changes or removes a line, and the server has no route for it', () => {
@@ -66,13 +68,13 @@ describe('replaced credentials are told to the person and kept in their history'
     cy.get('table[aria-label="Credential history"] tbody tr').should('have.length', 1);
     adminPost('certificate/reissue');
     cy.get('table[aria-label="Credential history"] tbody tr', { timeout: 20000 }).should('have.length', 2).first().should('contain.text', 'Reporter config reissued').and('contain.text', 'Not used yet');
-    cy.tid('credential-notice').first().should('contain.text', 'Admin reissued your reporter config and was shown it.').and('contain.text', 'Your old certificate stopped working.');
+    cy.get('.corner .cnote').first().should('contain.text', 'Admin reissued your reporter config and was shown it.').and('contain.text', 'Your old certificate stopped working.');
   });
 
   it('tells nobody else: another person has an empty history and no notice', () => {
     cy.signIn('Ed');
     cy.openConsole('#/me/reporters');
     cy.contains('No credential of yours has been replaced.').should('exist');
-    cy.tid('credential-notice').should('not.exist');
+    cy.get('.corner .cnote').should('not.exist');
   });
 });

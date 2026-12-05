@@ -13,7 +13,7 @@ order: 18
   Admin > Model prices reaches every cost figure (DECISIONS 23).
 - **Wall notices.** `wallSettings.ts` defines the notices (today, `background-sessions`) and the setting behind
   them. `POST /api/fleet/notices/:id/close` and `PUT /api/fleet/wall/background-sessions` change only how the
-  wall looks, so they take no token. `components/NoticeStack.tsx` draws them (DECISIONS 22).
+  wall looks, so they take no token. `components/NoticeCorner.tsx` draws them in the console's lower-right corner, with the other notices (#1506, DECISIONS 22).
 - **Release check.** `updateCheck.ts` asks GitHub for the latest release once a day (`startUpdateCheck`, started in
   `index.ts`) and keeps the answer in memory. `Fleet.wallView()` adds it to `StateBody.wall.update` unless it is not
   newer than the server, the `update-check` flag is off, or the notice was closed for that release

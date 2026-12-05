@@ -76,7 +76,7 @@ export const APP_SCREENS: Record<string, Screen> = {
   "app-notice-closed": app(
     [makeSession({ id: "s1", name: "api-refactor" }), makeSession({ id: "s9", name: "spare", attached: false, hideAt: 1_000_000, status: "stale" })],
     async (b) => {
-      click(b.querySelector(".notices .x"));
+      click(b.querySelector(".corner .cnote .x"));
       await flush();
     },
   ),

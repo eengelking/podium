@@ -644,26 +644,24 @@ body.modal-open #root { filter: blur(5px); }
 .podium .card.detached { background: transparent; border-style: dashed; }
 .podium .card.detached .nm, .podium .card.detached .path, .podium .card.detached .z3 .v { color: var(--muted); }
 .podium .chip.detached { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
-.podium .fold { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 9px 12px; border: 1px dashed var(--border); border-radius: 8px; color: var(--ink2); font-size: 12.5px; }
-.podium .fold b { color: var(--ink); font-weight: 600; }
-.podium .fold .link { margin-left: auto; color: var(--ink2); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
-.podium .fold .link:hover { color: var(--ink); }
-.podium .notices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.podium .notices .fold { margin-top: 0; padding: 7px 8px 7px 14px; flex-wrap: nowrap; }
-.podium .fold .txt { flex: 1; min-width: 0; display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; }
-/* A pill in a notice (the update notice, #499) is middle-aligned with the text beside it, trimmed so the row is no taller than one without it, and its link sits next to the text. */
-.podium .fold .pill { padding: 1px 9px; font-size: 12.5px; line-height: 1.4; }
-.podium .fold .txt:has(.pill) > :not(.pill) { line-height: 1.4; }
-.podium .fold .txt:has(.pill) .link { margin-left: 0; }
+/* The one notice in the lower-right corner (#1506): three severities, each a shape, a word and a color; the most severe first, three shown, the rest behind a count. */
+.podium .corner { position: fixed; right: 14px; bottom: 14px; z-index: 30; width: min(420px, calc(100% - 28px)); display: grid; gap: 8px; max-height: calc(100vh - 100px); overflow: auto; }
+.podium .cnote { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: 12.5px; color: var(--ink); }
+.podium .cnote.warn { --c: var(--warn); --ct: var(--warn-text); }
+.podium .cnote.crit { --c: var(--crit); --ct: var(--crit-text); }
+.podium .cnote > svg { width: 16px; height: 16px; margin-top: 1px; color: var(--ct); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.podium .cnote .sev { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 650; color: var(--ct); }
+.podium .cnote .sev time { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11.5px; }
+.podium .cnote .sev .x { margin: -4px -6px -4px 0; }
+.podium .cnote p { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
+.podium .cnote p b { font-weight: 600; }
+.podium .cnote .acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.podium .cnote .acts a:not(.btn) { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.podium .cmore { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
+@media (max-width: 760px) { .podium .cnote { font-size: 13px; } .podium .corner { right: 8px; bottom: 8px; width: calc(100% - 16px); } }
 .podium .x { width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center; color: var(--ink2); flex: none; }
 .podium .x:hover { background: var(--sel, var(--border)); color: var(--ink); }
 .podium .x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
-.podium .toast { position: fixed; right: 14px; bottom: 14px; z-index: 30; max-width: min(420px, calc(100% - 28px)); background: var(--raised, var(--surface, var(--bg))); border: 1px solid var(--border); border-radius: 8px; padding: 10px 10px 10px 14px; display: flex; gap: 12px; align-items: flex-start; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: 12.5px; }
-.podium .toast .t { flex: 1; min-width: 0; }
-.podium .toast b { display: block; color: var(--ink); margin-bottom: 2px; }
-.podium .toast .t span { color: var(--ink2); }
-.podium .toast .go { display: inline-block; margin-top: 6px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-@media (max-width: 560px) { .podium .notices .fold { flex-wrap: wrap; } }
 .podium .card.risk { border-color: var(--crit); box-shadow: inset 0 3px 0 var(--crit); }
 .podium .ritem.risk { border-left-color: var(--crit); }
 .podium .callout { display: flex; gap: 10px; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12.5px; }
