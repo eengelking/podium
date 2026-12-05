@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AgentDay, CostDay, ToolCostDay, FailureDay, FleetDay, FeatureVersionDay, HarnessVersionDay, HourPeakDay, PlaceDay, SkillDay, PersonDay, SessionTimeDay, SessionsDay, ToolDay, ToolSessionDay, ToolStatDay, UsageDay } from '../../fleet/rollups.js';
 import type { ReportQueries, RollupRaw, RollupTable, StoredSession } from '../reportQueries.js';
 import type { SessionWaitRow } from '../rows.js';
-import { mainGroupName } from './mainGroup.js';
+import { mainGroupId, mainGroupName } from './mainGroup.js';
 
 const TABLES: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily'];
 /** The tables that are rebuilt from the stored sessions (the fleet table and the hour peaks are upserted, so a peak never goes down). */
@@ -58,6 +58,10 @@ export class SqliteReportQueries implements ReportQueries {
     return this.db.prepare(`SELECT p.name AS name, ${mainGroupName('p.id')} AS grp, p.last_report_at AS last FROM people p ORDER BY p.id`).all() as unknown as { name: string; grp: string | null; last: number | null }[];
   }
 
+  groupNamesById(): { id: number; name: string }[] {
+    return this.db.prepare('SELECT id, name FROM groups ORDER BY id').all() as unknown as { id: number; name: string }[];
+  }
+
   countReporters(): number {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM reporters').get() as { n: number }).n;
   }
@@ -75,7 +79,7 @@ export class SqliteReportQueries implements ReportQueries {
   sessionsSince(fromMs: number): StoredSession[] {
     return this.db
       .prepare(
-        `SELECT s.*, ${mainGroupName('s.owner_id')} AS grp FROM sessions s
+        `SELECT s.*, ${mainGroupName('s.owner_id')} AS grp, ${mainGroupId('s.owner_id')} AS grp_id FROM sessions s
        WHERE s.last_seen_at >= ? ORDER BY s.last_seen_at, s.id`,
       )
       .all(fromMs) as unknown as StoredSession[];
@@ -138,8 +142,8 @@ export class SqliteReportQueries implements ReportQueries {
   }
 
   insertUsage(rows: UsageDay[]): void {
-    const putUsage = this.db.prepare('INSERT INTO usage_daily (day, owner_id, owner, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    for (const u of rows) putUsage.run(u.day, u.ownerId, u.owner, u.group, u.model, u.project, u.sessions, u.agents, u.costUsd, u.unpricedSessions, u.tokIn, u.tokOut, u.tokCr, u.tokCw);
+    const putUsage = this.db.prepare('INSERT INTO usage_daily (day, owner_id, owner, group_id, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const u of rows) putUsage.run(u.day, u.ownerId, u.owner, u.groupId, u.group, u.model, u.project, u.sessions, u.agents, u.costUsd, u.unpricedSessions, u.tokIn, u.tokOut, u.tokCr, u.tokCw);
   }
 
   insertSessionsDaily(rows: SessionsDay[]): void {
@@ -173,8 +177,8 @@ export class SqliteReportQueries implements ReportQueries {
   }
 
   insertPlacesDaily(rows: PlaceDay[]): void {
-    const put = this.db.prepare('INSERT INTO person_places_daily (day, owner_id, owner, group_name, harness, project, branch, sessions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    for (const r of rows) put.run(r.day, r.ownerId, r.owner, r.group, r.harness, r.project, r.branch, r.sessions);
+    const put = this.db.prepare('INSERT INTO person_places_daily (day, owner_id, owner, group_id, group_name, harness, project, branch, sessions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const r of rows) put.run(r.day, r.ownerId, r.owner, r.groupId, r.group, r.harness, r.project, r.branch, r.sessions);
   }
 
   insertFeatureVersionsDaily(rows: FeatureVersionDay[]): void {
@@ -200,8 +204,8 @@ export class SqliteReportQueries implements ReportQueries {
   }
 
   insertPersonSessionsDaily(rows: PersonDay[]): void {
-    const put = this.db.prepare('INSERT INTO person_sessions_daily (day, owner_id, owner, group_name, harness, sessions) VALUES (?, ?, ?, ?, ?, ?)');
-    for (const r of rows) put.run(r.day, r.ownerId, r.owner, r.group, r.harness, r.sessions);
+    const put = this.db.prepare('INSERT INTO person_sessions_daily (day, owner_id, owner, group_id, group_name, harness, sessions) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const r of rows) put.run(r.day, r.ownerId, r.owner, r.groupId, r.group, r.harness, r.sessions);
   }
 
   insertCostDaily(rows: CostDay[]): void {

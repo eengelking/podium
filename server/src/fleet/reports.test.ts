@@ -125,6 +125,24 @@ describe('spend', () => {
     const project = (await get('spend?breakdown=project&person=Priya')).body as ReportReply;
     expect([...new Set(project.rows.map((x) => x.key))].sort()).toEqual(['api', 'demo']);
   });
+  it('shows a group by the name it has now over its whole history, stored days and today, though the rows kept the name they were written with (#1505)', async () => {
+    const w = await filled();
+    const { get } = await api(w);
+    const before = (await get('spend?breakdown=group')).body as ReportReply;
+    expect(before.rows.map((x) => x.key)).toContain('backend');
+    const id = (await w.storage.fleet.groupNamesById()).find((g) => g.name === 'backend')!.id;
+    // Stored rows carry the group by id, written when the rollups were.
+    expect((await w.storage.fleet.rollupRows('usage_daily', addDays(TODAY, -30), TODAY)).some((r) => Number(r.group_id) === id)).toBe(true);
+    await w.storage.people.renameGroup(id, 'platform', NOW);
+    const after = (await get('spend?breakdown=group')).body as ReportReply;
+    expect(after.rows.map((x) => x.key)).toEqual(expect.arrayContaining(['platform', '-']));
+    expect(after.rows.map((x) => x.key)).not.toContain('backend');
+    expect(after.total).toEqual(before.total);
+    // The filter by the new name finds the same people, and the old name finds none.
+    expect(((await get('usage?group=platform')).body as ReportReply).total).toMatchObject({ people: 1 });
+    expect(((await get('usage?group=backend')).body as ReportReply).total).toMatchObject({ people: 0 });
+  });
+
 });
 
 describe('people', () => {

@@ -5,7 +5,7 @@ import type { RollupRaw, RollupTable, StoredSession, ReportQueries } from '../re
 import type { SessionWaitRow } from '../rows.js';
 import type { Async } from '../types.js';
 import type { PgDb } from './conn.js';
-import { mainGroupName } from './mainGroup.js';
+import { mainGroupId, mainGroupName } from './mainGroup.js';
 
 const TABLES: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily'];
 /** The tables that are rebuilt from the stored sessions (the fleet table and the hour peaks are upserted, so a peak never goes down). */
@@ -63,6 +63,10 @@ export class PgReportQueries implements Async<ReportQueries> {
     return this.db.all<{ name: string; grp: string | null; last: number | null }>(`SELECT p.name AS name, ${mainGroupName('p.id')} AS grp, p.last_report_at AS last FROM people p ORDER BY p.id`);
   }
 
+  async groupNamesById(): Promise<{ id: number; name: string }[]> {
+    return (await this.db.all<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), name: g.name }));
+  }
+
   async countReporters(): Promise<number> {
     return Number((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM reporters'))!.n);
   }
@@ -78,7 +82,7 @@ export class PgReportQueries implements Async<ReportQueries> {
 
   sessionsSince(fromMs: number): Promise<StoredSession[]> {
     return this.db.all<StoredSession>(
-      `SELECT s.*, ${mainGroupName('s.owner_id')} AS grp FROM sessions s
+      `SELECT s.*, ${mainGroupName('s.owner_id')} AS grp, ${mainGroupId('s.owner_id')} AS grp_id FROM sessions s
        WHERE s.last_seen_at >= ? ORDER BY s.last_seen_at, s.id`,
       [fromMs],
     );
@@ -144,8 +148,8 @@ export class PgReportQueries implements Async<ReportQueries> {
     return this.db.tx(async () => {
       for (const u of rows) {
         await this.db.run(
-          'INSERT INTO usage_daily (day, owner_id, owner, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [u.day, u.ownerId, u.owner, u.group, u.model, u.project, u.sessions, u.agents, u.costUsd, u.unpricedSessions, u.tokIn, u.tokOut, u.tokCr, u.tokCw],
+          'INSERT INTO usage_daily (day, owner_id, owner, group_id, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [u.day, u.ownerId, u.owner, u.groupId, u.group, u.model, u.project, u.sessions, u.agents, u.costUsd, u.unpricedSessions, u.tokIn, u.tokOut, u.tokCr, u.tokCw],
         );
       }
     });
@@ -194,7 +198,7 @@ export class PgReportQueries implements Async<ReportQueries> {
 
   insertPlacesDaily(rows: PlaceDay[]): Promise<void> {
     return this.db.tx(async () => {
-      for (const r of rows) await this.db.run('INSERT INTO person_places_daily (day, owner_id, owner, group_name, harness, project, branch, sessions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [r.day, r.ownerId, r.owner, r.group, r.harness, r.project, r.branch, r.sessions]);
+      for (const r of rows) await this.db.run('INSERT INTO person_places_daily (day, owner_id, owner, group_id, group_name, harness, project, branch, sessions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [r.day, r.ownerId, r.owner, r.groupId, r.group, r.harness, r.project, r.branch, r.sessions]);
     });
   }
 
@@ -229,7 +233,7 @@ export class PgReportQueries implements Async<ReportQueries> {
 
   insertPersonSessionsDaily(rows: PersonDay[]): Promise<void> {
     return this.db.tx(async () => {
-      for (const r of rows) await this.db.run('INSERT INTO person_sessions_daily (day, owner_id, owner, group_name, harness, sessions) VALUES (?, ?, ?, ?, ?, ?)', [r.day, r.ownerId, r.owner, r.group, r.harness, r.sessions]);
+      for (const r of rows) await this.db.run('INSERT INTO person_sessions_daily (day, owner_id, owner, group_id, group_name, harness, sessions) VALUES (?, ?, ?, ?, ?, ?, ?)', [r.day, r.ownerId, r.owner, r.groupId, r.group, r.harness, r.sessions]);
     });
   }
 

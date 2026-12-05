@@ -13,7 +13,7 @@
 import { COLLATION, type MariaDbConn } from './conn.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
-import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { nameKey } from '../rows.js';
 
 type DB = MariaDbConn;
@@ -202,6 +202,21 @@ async function fillDailyOwnerIds(db: DB): Promise<void> {
       if (p) await db.run(`UPDATE ${table} SET owner_id = ? WHERE owner = ? AND owner_id = 0 AND day >= ?`, [p.id, r.owner, personFirstDay(p.createdAt)]);
     }
     if (table !== 'failures_daily' && table !== 'skills_daily') await db.run(`UPDATE ${table} SET group_name = '' WHERE owner_id = 0 AND group_name <> ''`);
+  }
+}
+
+/** The daily tables that carry a group (#1505): a row names the group it was counted in by `group_id`, 0 for none, beside the name kept as text. */
+const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const;
+
+/** Gives the daily rows that exist the id of the group their name is (#1505). See SQLite's `fillDailyGroupIds`. Only rows with no id and a name are written, so a step run again adds nothing. */
+async function fillDailyGroupIds(db: DB): Promise<void> {
+  const groups = (await db.all<{ id: number; name_lower: string }>('SELECT id, name_lower FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), nameLower: g.name_lower }));
+  const renames = (await db.all<{ seq: number; group_id: number; old_name: string }>('SELECT seq, group_id, old_name FROM group_renames ORDER BY seq')).map((r) => ({ seq: Number(r.seq), groupId: Number(r.group_id), oldName: r.old_name }));
+  for (const table of GROUPED_DAILY) {
+    for (const r of await db.all<{ group_name: string }>(`SELECT DISTINCT group_name FROM ${table} WHERE group_id = 0 AND group_name <> '' ORDER BY group_name`)) {
+      const id = groupIdForName(r.group_name, groups, renames);
+      if (id !== 0) await db.run(`UPDATE ${table} SET group_id = ? WHERE group_name = ? AND group_id = 0`, [id, r.group_name]);
+    }
   }
 }
 
@@ -1002,6 +1017,16 @@ INSERT INTO gchannels (id, name, created_at)
   SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
   FROM "groups" g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id) ORDER BY g.id;
 `),
+  },
+  {
+    version: 46,
+    // The daily rows that name a group are bound to the group by id (#1505). See SQLite migration 71. `group_id` is `groups.id`, which is never reused (an AUTO_INCREMENT counter is kept across a restart on MariaDB 11.4), and 0 is no group. A step that stopped half way runs again: the columns are added only if missing, and `fillDailyGroupIds` writes only rows that have no id.
+    statements: steps(`
+ALTER TABLE usage_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL DEFAULT 0;
+ALTER TABLE person_sessions_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL DEFAULT 0;
+ALTER TABLE person_places_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL DEFAULT 0;
+`),
+    after: fillDailyGroupIds,
   },
 ];
 
