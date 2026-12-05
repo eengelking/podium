@@ -646,7 +646,7 @@ body.modal-open #root { filter: blur(5px); }
 .podium .chip.detached { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 /* The one notice in the lower-right corner (#1506): three severities, each a shape, a word and a color; the most severe first, three shown, the rest behind a count. */
 .podium .corner { position: fixed; right: 14px; bottom: 14px; z-index: 30; width: min(420px, calc(100% - 28px)); display: grid; gap: 8px; max-height: calc(100vh - 100px); overflow: auto; }
-.podium .cnote { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 30%, transparent); font-size: 12.5px; color: var(--ink); }
+.podium .cnote { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: 12.5px; color: var(--ink); }
 .podium .cnote.warn { --c: var(--warn); --ct: var(--warn-text); }
 .podium .cnote.crit { --c: var(--crit); --ct: var(--crit-text); }
 .podium .cnote > svg { width: 16px; height: 16px; margin-top: 1px; color: var(--ct); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
