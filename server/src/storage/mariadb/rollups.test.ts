@@ -23,6 +23,18 @@ describe.skipIf(!TEST_MARIADB)('mariadb rollups', () => {
 
   const dump = async (w: World) => JSON.stringify(await Promise.all(['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily'].map((t) => w.db.all(`SELECT * FROM ${t} ORDER BY 1, 2, 3, 4, 5`))));
 
+  it('gives a group an id that is never given again, which the daily rows bind to (#1505)', async () => {
+    const add = async (name: string) => { await db.run('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, 1)', [name, name]); return Number((await db.get<{ id: number }>('SELECT id FROM groups WHERE name_lower = ?', [name]))!.id); };
+    const first = await add('ids-one');
+    await db.run('DELETE FROM groups WHERE id = ?', [first]);
+    const second = await add('ids-two');
+    expect(second).toBeGreaterThan(first);
+    await db.run('DELETE FROM groups WHERE id = ?', [second]);
+    // the column is on all three tables, and a row written without one has none
+    for (const t of ['usage_daily', 'person_sessions_daily', 'person_places_daily']) expect(await db.all(`SELECT group_id FROM ${t} WHERE group_id <> 0`), t).toEqual([]);
+    expect((await db.get<{ extra: string }>("SELECT extra AS extra FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'groups' AND column_name = 'id'"))!.extra).toContain('auto_increment');
+  });
+
   it('creates the four rollup tables', async () => {
     const tables = (await db.all<{ table_name: string }>('SELECT table_name AS table_name FROM information_schema.tables WHERE table_schema = DATABASE()')).map((r) => r.table_name);
     expect(tables).toEqual(expect.arrayContaining(['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily']));
