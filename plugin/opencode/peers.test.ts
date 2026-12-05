@@ -504,6 +504,28 @@ describe('the messaging tools (#969)', () => {
     expect(x.server.calls.map((c) => c.path)).toEqual(['/api/fleet/sessions/ses_root/chat/channels/general/messages']);
   });
 
+  it('reads and answers a group channel by its id, and never by its name (#1489)', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.answer = () => ({ status: 200, text: JSON.stringify({ ok: true, channel: 'gch:5', messages: [{ id: 'gch_1', authorKind: 'person', authorName: 'Ed', text: 'hi crew', createdAt: Date.UTC(2026, 10, 6, 9, 30) }], older: 'cur_2' }) });
+    const text = await tool(x, 'podium_chat_read', { channel: 'GCH:5', before: 'cur 1' });
+    expect(x.server.calls.at(-1)).toMatchObject({ method: 'GET', path: '/api/fleet/sessions/ses_root/chat/channels/gch:5/messages?before=cur%201' });
+    expect(text).toContain('in Podium Chat, the group channel gch:5, from the last hour');
+    expect(text).toContain('call podium_chat_read again with channel "gch:5" and before "cur_2"');
+    x.server.answer = () => ({ status: 201, text: JSON.stringify({ ok: true, id: 'gch_2', createdAt: 1 }) });
+    expect(await tool(x, 'podium_send', { to: 'channel:gch:5', text: 'Done.' })).toBe('Posted in the group channel gch:5. Everyone who can read the channel sees it, and Ed can too.');
+    expect(x.server.calls.at(-1)).toMatchObject({ method: 'POST', path: '/api/fleet/sessions/ses_root/chat/channels/gch:5/messages', body: { text: 'Done.' } });
+    expect(await tool(x, 'podium_send', { to: 'gch:5', text: 'Again.' })).toContain('Posted in the group channel gch:5.');
+    // A name is a public channel's name and goes the public way, and an address that is not an id is refused here, so a name never reaches a group channel.
+    x.server.answer = () => ({ status: 404, text: JSON.stringify({ ok: false, error: 'no such channel' }) });
+    expect(await tool(x, 'podium_chat_read', { channel: 'crew' })).toBe('Not read. No such channel.');
+    expect(x.server.calls.at(-1)).toMatchObject({ path: '/api/fleet/sessions/ses_root/chat/channels/crew/messages' });
+    const before = x.server.calls.length;
+    expect(await tool(x, 'podium_chat_read', { channel: 'gch:x' })).toBe(CHAT_READ_REFUSAL);
+    expect(await tool(x, 'podium_send', { to: 'channel:gch:x', text: 'hi' })).toBe(CHANNEL_ADDRESS_REFUSAL);
+    expect(x.server.calls).toHaveLength(before);
+  });
+
   it('answers in the conversation a message was written in, on its own route, and not as a person or a peer (#1299)', async () => {
     const x = rig();
     await reported(x);

@@ -87,6 +87,14 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatRoutes.test.ts',
     "refuses an ended agent, another person's agent and the admin secret",
   ]),
+  ownerOnly({ call: 'gc.page', files: ['fleet/chatGroupChannelRoutes.ts'], what: "a page of a group channel (DECISIONS 88), read by its current members only: an Admin who is not a member, the admin secret and any stranger are answered no such conversation. The Admin read, with its warning and its notice to every member, is #1490" }, [
+    'fleet/chatGroupChannels.test.ts',
+    'answers an Admin who is not a member, the admin secret and a stranger with no such conversation, on a page and on a send',
+  ]),
+  ownerOnly({ call: 'groupChannels.agentRead', files: ['fleet/chatAgentRoutes.ts'], what: "the last hour of a group channel, read by an agent that its own person joined to it and that was called in, while its person is a member (DECISIONS 88 rule 10)" }, [
+    'fleet/chatGroupChannels.test.ts',
+    "refuses an agent that was not joined, one whose person left, and another person's agent, as no such conversation",
+  ]),
   ownerOnly({ call: 'peers.ownerView', files: ['fleet/peerRoutes.ts'], what: "the signed-in person's own messaging requests, with a waiting message's text and an agent's reason (My reporters); the admin secret has none" }, [
     'fleet/peerRoutes.test.ts',
     'need the flag and a person signed in, not the admin secret',

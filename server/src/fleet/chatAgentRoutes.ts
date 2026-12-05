@@ -7,7 +7,7 @@ import { jsonBody } from '../jsonBody.js';
 import { agentGate, refuser } from './routeGate.js';
 import { peersEnabled, type PeerDeps } from './peerRoutes.js';
 import { agentMessageView } from './chatChannels.js';
-import type { Fail } from './chatTypes.js';
+import { groupChannelAddress, groupChannelIdOf, noConversation, type Fail } from './chatTypes.js';
 import type { LiveOrchestrator } from './peerTypes.js';
 import type { PublicChannel } from '../storage/types.js';
 
@@ -33,6 +33,12 @@ export function mountChatAgentRoutes(router: Router, d: PeerDeps): void {
   };
   const failed = (req: Request, res: Response, f: Fail) => refuse(req, res, f.status, f.error);
 
+  /**
+   * A group channel (#1489) is addressed by `gch:<id>` and by nothing else: this is answered before any name is looked up, so a name can never reach it and `gch:` can never reach
+   * a public channel or My group. The id of an address that is not one, and of a channel the agent is not in, is the answer of a channel that does not exist.
+   */
+  const groupChannelOf = (req: Request): { id: number | null } | null => (String(req.params.channel).startsWith('gch:') ? { id: groupChannelIdOf(req.params.channel) } : null);
+
   /** The channels an agent can use (#1035): General and every public channel, as the catalogue says them (decision 69), never My group and never a message. The flags are this person's. */
   router.get('/sessions/:id/chat/channels', d.requireCertificate, chatHandler(async (req, res) => {
     const o = await session(req, res);
@@ -54,12 +60,20 @@ export function mountChatAgentRoutes(router: Router, d: PeerDeps): void {
     };
     const channels = [await entry('general', null)];
     for (const c of await fleet.chat.core.store.channels.list()) channels.push(await entry(c.name, c));
-    res.json({ ok: true, channels });
+    // The group channels this agent is in, by id (#1489): never one it is not in, and no message.
+    const groupChannels = await fleet.chat.groupChannels.channelsOfAgent(o);
+    res.json(groupChannels.length ? { ok: true, channels, groupChannels } : { ok: true, channels });
   }));
 
   router.post('/sessions/:id/chat/channels/:channel/messages', d.requireCertificate, json, chatHandler(async (req, res) => {
     const o = await session(req, res);
     if (!o) return;
+    const group = groupChannelOf(req);
+    if (group) {
+      const done = group.id === null ? noConversation() : await fleet.chat.groupChannels.agentPost(o, group.id, (req.body ?? {}) as Record<string, unknown>);
+      if (!done.ok) return void failed(req, res, done);
+      return void res.status(201).json({ ok: true, id: done.message.id, createdAt: done.message.createdAt });
+    }
     const channel = await channelOrNot(req, res);
     if (!channel) return;
     const out = await fleet.chat.channels.agentPost(o, channel, (req.body ?? {}) as Record<string, unknown>);
@@ -80,9 +94,15 @@ export function mountChatAgentRoutes(router: Router, d: PeerDeps): void {
   router.get('/sessions/:id/chat/channels/:channel/messages', d.requireCertificate, chatHandler(async (req, res) => {
     const o = await session(req, res);
     if (!o) return;
+    const before = typeof req.query.before === 'string' ? req.query.before : null;
+    const group = groupChannelOf(req);
+    if (group) {
+      const done = group.id === null ? noConversation() : await fleet.chat.groupChannels.agentRead(o, group.id, before);
+      if ('status' in done) return void failed(req, res, done);
+      return void res.json({ ok: true, channel: groupChannelAddress(group.id as number), messages: done.messages.map(agentMessageView), older: done.older });
+    }
     const channel = await channelOrNot(req, res);
     if (!channel) return;
-    const before = typeof req.query.before === 'string' ? req.query.before : null;
     const out = await fleet.chat.channels.agentRead(o, channel, before);
     if ('status' in out) return void failed(req, res, out);
     res.json({ ok: true, channel, messages: out.messages.map(agentMessageView), older: out.older });

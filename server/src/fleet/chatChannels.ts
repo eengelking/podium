@@ -130,7 +130,7 @@ export const agentMessageView = (m: ChannelMessage): AgentMessageView =>
     : { id: m.id, authorKind: m.authorKind, authorName: m.authorName, text: m.text, createdAt: m.createdAt, replyTo: m.replyTo, ...(m.editedAt === null ? {} : { editedAt: m.editedAt }) };
 
 /** Whether two texts name the same @mentions, by what was typed, folded as the stored `typed` is: an edit may not add or remove one (#1269). */
-function sameMentions(before: string, after: string): boolean {
+export function sameMentions(before: string, after: string): boolean {
   const names = (t: string): string[] => parseMentions(t).map((m) => m.typed.toLowerCase()).sort((x, y) => x.localeCompare(y));
   const a = names(before);
   const b = names(after);

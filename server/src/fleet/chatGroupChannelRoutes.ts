@@ -1,0 +1,105 @@
+// The browser's routes for Chat's group channels (#1489, DECISIONS 88), under /respond/chat/group-channels. A channel is named by the id it shares with its group, never by a name.
+// Only a current member may use them: a stranger, a revoked person, a person who left and an archived or unknown channel are all answered "no such conversation". These routes read
+// and write `gchannel_*` only, through the group channel service; they never touch a public channel, My group, a direct message or a conversation. There is no clear.
+import { type Request, type Response, type Router } from 'express';
+import { pageOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import { groupChannelIdOf, noConversation } from './chatTypes.js';
+
+export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
+  const chatHandler = d.fleet.chat.handler;
+  const gc = () => d.fleet.chat.groupChannels;
+
+  /** The viewer and the channel a route is about, or an answer already sent. An id that is not one (a name, a zero) is the answer of a channel that does not exist. */
+  const target = async (req: Request, res: Response) => {
+    const v = await d.viewer(req, res);
+    if (!v) return null;
+    const id = groupChannelIdOf(req.params.id);
+    if (id === null) {
+      d.refuse(req, res, noConversation());
+      return null;
+    }
+    return { v, id };
+  };
+
+  /** The channels the viewer is a member of, with their unread counts, flags and agents. */
+  browser.get('/chat/group-channels', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    res.json(await gc().list(v));
+  }));
+
+  /** A page of the channel, newest first with `older` for the page before it: its messages merged with the membership and archive lines by time. */
+  browser.get('/chat/group-channels/:id/messages', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    const out = await gc().page(t.v, t.id, page);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  browser.post('/chat/group-channels/:id/messages', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().send(t.v, t.id, (req.body ?? {}) as Record<string, unknown>);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.status(201).json(out);
+  }));
+
+  /** The author edits their own message: `{ text }`. */
+  browser.patch('/chat/group-channels/:id/messages/:messageId', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().change(t.v, t.id, String(req.params.messageId), (req.body ?? {}) as Record<string, unknown>);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /** The author deletes their own message; a tombstone stays. */
+  browser.delete('/chat/group-channels/:id/messages/:messageId', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().change(t.v, t.id, String(req.params.messageId), null);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /** `{ sessionId }`: a member joins one of their own running agents. */
+  browser.post('/chat/group-channels/:id/agents', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().joinAgent(t.v, t.id, ((req.body ?? {}) as Record<string, unknown>).sessionId);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.status(out.joined ? 201 : 200).json(out);
+  }));
+
+  browser.delete('/chat/group-channels/:id/agents/:sessionId', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().leaveAgent(t.v, t.id, String(req.params.sessionId));
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /** `{ paused, everyone? }`: a member pauses it for their own agents; an Admin may pause it for everyone, and its members are told. */
+  browser.put('/chat/group-channels/:id/pause', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof b.paused !== 'boolean') return void res.status(400).json({ ok: false, error: 'paused must be true or false' });
+    const out = await gc().setPaused(t.v, t.id, b.paused, b.everyone === true);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  browser.put('/chat/group-channels/:id/disconnect', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof b.disconnected !== 'boolean') return void res.status(400).json({ ok: false, error: 'disconnected must be true or false' });
+    const out = await gc().setDisconnected(t.v, t.id, b.disconnected, b.everyone === true);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+}
