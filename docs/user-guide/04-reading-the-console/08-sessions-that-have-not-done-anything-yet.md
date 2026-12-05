@@ -35,8 +35,8 @@ ends. See [Closing a background session](09-closing-a-background-session.md) to 
 A session with no window on it is marked:
 
 1. After `/exit`, the card turns dashed and muted with a "nobody attached" chip and a countdown.
-2. After `DETACHED_HIDE_AFTER_MS` (a minute by default) it leaves the wall. A note at the bottom of the wall says how many
-   background sessions are hidden and what they cost, with a Show them link. It still counts in the totals and in
+2. After `DETACHED_HIDE_AFTER_MS` (a minute by default) it leaves the wall. A note in the lower-right corner says how many
+   background sessions are hidden and what they cost, with a Show them button. It still counts in the totals and in
    History.
 3. Run `claude attach` and the card comes back as a normal card at once.
 

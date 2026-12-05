@@ -156,7 +156,7 @@ describe('writeRollups session time', () => {
     const columns = (t: string): string[] => (w.storage.sqliteHandle.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
     expect(columns('session_waits')).toEqual(['session_id', 'permission_ms', 'permission_n', 'question_ms', 'question_n', 'plan_ms', 'plan_n', 'tracked_since', 'open_kind', 'open_since']);
     expect(columns('agents_daily')).toEqual(['day', 'harness', 'type', 'depth', 'agents']);
-    expect(columns('person_sessions_daily')).toEqual(['day', 'owner', 'group_name', 'harness', 'sessions', 'owner_id']);
+    expect(columns('person_sessions_daily')).toEqual(['day', 'owner', 'group_name', 'harness', 'sessions', 'owner_id', 'group_id']);
     expect(columns('hour_peaks_daily')).toEqual(['day', 'harness', 'hour', 'peak']);
     expect(columns('session_time_daily')).toEqual(['day', 'harness', 'sessions', 'duration_s', 'max_duration_s', 'tracked_sessions', 'tracked_s', 'permission_s', 'permission_n', 'question_s', 'question_n', 'plan_s', 'plan_n']);
   });

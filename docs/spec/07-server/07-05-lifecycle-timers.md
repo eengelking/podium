@@ -61,7 +61,7 @@ Admin > Settings > Chat ([7.2](07-02-database.md#what-chat-keeps-and-where-1034)
   conversation. A person's message still waiting for the owner's approval is discarded with the conversation, its request is closed, and the person is told how many messages
   were not delivered. A new message to the ended agent is refused as `409` "has ended". Concluding twice finds nothing the second time and does nothing. The agent that remains
   gets a notice in Podium's own words (it starts `A direct message you were in has ended.`, and both reporters turn it into a turn), once per conversation. The people in it are told
-  in the console: a wall notice (a dismissible row, `concluded-direct-messages` in Admin > Settings > Wall notices, on by default; closing one dismisses only that one) and, in an
+  in the console: a notice in the lower-right corner (a dismissible card, `concluded-direct-messages` in Admin > Settings > Wall notices, on by default; closing one dismisses only that one) and, in an
   open thread, a banner. That list is kept in memory for 24 hours, at most 20 for a person, and holds names and times, never text. An Admin's record of reading the conversation is
   not removed with it (`forget` keeps a record a person has not seen), and the Admin log gets one `chat_concluded` row with counts and never text.
 - A conversation is hidden for the person who owns it; hiding it changes nothing about the link or the rights.

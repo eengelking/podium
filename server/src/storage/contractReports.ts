@@ -2,7 +2,7 @@
 // the reports read, the people and counts beside them, and the Admin log. One scenario runs over every adapter
 // (`sameOnAll`). Several rows share a day, an owner or a time on purpose, so the order of ties is part of what is compared.
 import { it, expect } from 'vitest';
-import { sameOnAll, type Openers } from './contractSame.js';
+import { onEachAdapter, sameOnAll, type Openers } from './contractSame.js';
 import { session } from './contract.js';
 import type { AgentRow, SessionWaitRow } from './rows.js';
 import type { RollupTable } from './reportQueries.js';
@@ -11,7 +11,7 @@ import { buildRollups, costFn } from '../fleet/rollups.js';
 const T0 = 1_800_000_000_000;
 const TABLES: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily'];
 const usage = (day: string, owner: string, model: string, over: object = {}) => ({
-  day, owner, ownerId: ({ zed: 3, Ann: 1, ann: 1, bob: 2 } as Record<string, number>)[owner] ?? 0, group: 'crew', model, project: 'acme', sessions: 1, agents: 2, costUsd: 1.25, unpricedSessions: 0, tokIn: 1, tokOut: 2, tokCr: 3, tokCw: 4, ...over,
+  day, owner, ownerId: ({ zed: 3, Ann: 1, ann: 1, bob: 2 } as Record<string, number>)[owner] ?? 0, groupId: 0, group: 'crew', model, project: 'acme', sessions: 1, agents: 2, costUsd: 1.25, unpricedSessions: 0, tokIn: 1, tokOut: 2, tokCr: 3, tokCw: 4, ...over,
 });
 
 export function reportCases(o: Openers): void {
@@ -62,8 +62,8 @@ export function reportCases(o: Openers): void {
         { day: '2026-10-02', harness: 'claude-code', type: 'Explore', depth: 1, agents: 3 }, { day: '2026-10-02', harness: 'claude-code', type: 'explore', depth: 1, agents: 1 }, { day: '2026-10-01', harness: 'claude-code', type: '', depth: 10, agents: 1 },
       ]);
       await f.insertPersonSessionsDaily([
-        { day: '2026-10-02', ownerId: 3, owner: 'zed', group: '', harness: 'opencode', sessions: 1 }, { day: '2026-10-02', ownerId: 1, owner: 'Ann', group: 'crew', harness: 'claude-code', sessions: 2 }, { day: '2026-10-02', ownerId: 1, owner: 'ann', group: 'crew', harness: 'claude-code', sessions: 1 },
-        { day: '2026-10-02', ownerId: 1, owner: 'ann', group: 'crew', harness: 'opencode', sessions: 4 }, { day: '2026-10-01', ownerId: 0, owner: '', group: '', harness: 'claude-code', sessions: 1 },
+        { day: '2026-10-02', ownerId: 3, owner: 'zed', groupId: 0, group: '', harness: 'opencode', sessions: 1 }, { day: '2026-10-02', ownerId: 1, owner: 'Ann', groupId: 0, group: 'crew', harness: 'claude-code', sessions: 2 }, { day: '2026-10-02', ownerId: 1, owner: 'ann', groupId: 0, group: 'crew', harness: 'claude-code', sessions: 1 },
+        { day: '2026-10-02', ownerId: 1, owner: 'ann', groupId: 0, group: 'crew', harness: 'opencode', sessions: 4 }, { day: '2026-10-01', ownerId: 0, owner: '', groupId: 0, group: '', harness: 'claude-code', sessions: 1 },
       ]);
       // what sessions cost and how they ended, by harness, model and effort, and by tool (#723): ties on every key but one, and a model with no price (cost 0, none priced)
       const cost = (day: string, harness: string, model: string, effort: string, over: object = {}) => ({ day, harness, model, effort, sessions: 2, pricedSessions: 2, calls: 10, pricedCalls: 10, costUsd: 0.1 + 0.2, callCostUsd: 0.25, tokIn: 5, tokOut: 6, tokCr: 7, tokCw: 8, endedLow: 1, endedMid: 0, endedHigh: 1, endedUnknown: 0, compacted: 1, cleared: 0, ...over });
@@ -87,8 +87,8 @@ export function reportCases(o: Openers): void {
         { day: '2026-10-01', ownerId: 1, owner: 'ann', harness: 'claude-code', skill: 'simplify', sessions: 1 },
       ]);
       await f.insertPlacesDaily([
-        { day: '2026-10-02', ownerId: 1, owner: 'ann', group: 'crew', harness: 'claude-code', project: 'acme', branch: 'main', sessions: 2 }, { day: '2026-10-02', ownerId: 1, owner: 'ann', group: 'crew', harness: 'opencode', project: 'acme', branch: 'fix-1', sessions: 1 },
-        { day: '2026-10-01', ownerId: 2, owner: 'bob', group: 'crew', harness: 'claude-code', project: '', branch: '', sessions: 1 },
+        { day: '2026-10-02', ownerId: 1, owner: 'ann', groupId: 0, group: 'crew', harness: 'claude-code', project: 'acme', branch: 'main', sessions: 2 }, { day: '2026-10-02', ownerId: 1, owner: 'ann', groupId: 0, group: 'crew', harness: 'opencode', project: 'acme', branch: 'fix-1', sessions: 1 },
+        { day: '2026-10-01', ownerId: 2, owner: 'bob', groupId: 0, group: 'crew', harness: 'claude-code', project: '', branch: '', sessions: 1 },
       ]);
       await f.upsertHourPeaks([{ day: '2026-10-02', harness: '', hour: 14, peak: 3 }, { day: '2026-10-02', harness: 'opencode', hour: 14, peak: 1 }, { day: '2026-10-02', harness: 'claude-code', hour: 9, peak: 2 }, { day: '2026-10-01', harness: '', hour: 0, peak: 1 }]);
       await rec('hour peaks stored', f.rollupRows('hour_peaks_daily', '2026-10-01', '2026-10-31'));
@@ -246,13 +246,13 @@ export function reportCases(o: Openers): void {
       await rec('group of ann before', f.groupOfOwner(ann.id));
       // the stored rows of an earlier day, written with the id
       await f.insertUsage([
-        { day, ownerId: ann.id, owner: 'Ann', group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 3, unpricedSessions: 0, tokIn: 1, tokOut: 1, tokCr: 1, tokCw: 1 },
-        { day, ownerId: bob.id, owner: 'Bob', group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 2, unpricedSessions: 0, tokIn: 1, tokOut: 1, tokCr: 1, tokCw: 1 },
+        { day, ownerId: ann.id, owner: 'Ann', groupId: 0, group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 3, unpricedSessions: 0, tokIn: 1, tokOut: 1, tokCr: 1, tokCw: 1 },
+        { day, ownerId: bob.id, owner: 'Bob', groupId: 0, group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 2, unpricedSessions: 0, tokIn: 1, tokOut: 1, tokCr: 1, tokCw: 1 },
       ]);
-      await f.insertPersonSessionsDaily([{ day, ownerId: ann.id, owner: 'Ann', group: 'crew', harness: 'claude-code', sessions: 1 }]);
+      await f.insertPersonSessionsDaily([{ day, ownerId: ann.id, owner: 'Ann', groupId: 0, group: 'crew', harness: 'claude-code', sessions: 1 }]);
       await f.insertFailures([{ day, ownerId: ann.id, owner: 'Ann', cls: 'timeout', tool: 'Bash', count: 1 }]);
       await f.insertSkillsDaily([{ day, ownerId: ann.id, owner: 'Ann', harness: 'claude-code', skill: 'simplify', sessions: 1 }]);
-      await f.insertPlacesDaily([{ day, ownerId: ann.id, owner: 'Ann', group: 'crew', harness: 'claude-code', project: 'acme', branch: 'main', sessions: 1 }]);
+      await f.insertPlacesDaily([{ day, ownerId: ann.id, owner: 'Ann', groupId: 0, group: 'crew', harness: 'claude-code', project: 'acme', branch: 'main', sessions: 1 }]);
       await s.people.deleteMany([ann.id]);
       const { person: again } = await s.people.createPerson('Ann', crew.id, T0 + 1);
       await rec('the id is new', again.id !== ann.id);
@@ -270,7 +270,7 @@ export function reportCases(o: Openers): void {
       }
       await rec('stored cost', f.rollupRows('usage_daily', day, day).then((rows) => rows.reduce((n, r) => n + Number(r.cost_usd), 0)));
       // a day written again keeps the two Anns apart: the same name, day, model and project under two ids is two rows
-      await f.insertUsage([{ day: '2026-10-03', ownerId: again.id, owner: 'Ann', group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 1, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 }, { day: '2026-10-03', ownerId: 0, owner: 'Ann', group: '', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 4, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 }]);
+      await f.insertUsage([{ day: '2026-10-03', ownerId: again.id, owner: 'Ann', groupId: 0, group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 1, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 }, { day: '2026-10-03', ownerId: 0, owner: 'Ann', groupId: 0, group: '', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 4, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 }]);
       await rec('two of a name', f.rollupRows('usage_daily', '2026-10-03', '2026-10-03').then((rows) => rows.map((r) => [r.owner, r.owner_id === 0 || Number(r.owner_id) === 0 ? 0 : 'id', r.cost_usd])));
     });
     expect(t.get('rows before')).toEqual([['Ann', 'ann', 'crew', 3], ['Bob', 'bob', 'crew', 2]]);
@@ -295,4 +295,60 @@ export function reportCases(o: Openers): void {
     expect(t.get('stored cost')).toBe(5);
     expect(t.get('two of a name')).toHaveLength(2);
   });
+  onEachAdapter(o, 'binds the daily rows to a group by id: a rename, an archive and an unarchive change no row, a new group of an old name starts at zero, an id is never reused, and a person in two groups is one row (#1505)', async (s) => {
+    const f = s.fleet;
+    const day = '2026-10-02';
+    const crew = await s.people.createGroup('crew', T0);
+    const { person: ann } = await s.people.createPerson('Ann', crew.id, T0);
+    const { person: bob } = await s.people.createPerson('Bob', crew.id, T0);
+    const other = await s.people.createGroup('other', T0 + 1);
+    // Ann is in two groups: her one group is the one she has been in longest, so a row and her spend are counted once, under crew.
+    await s.people.addToGroup(ann.id, other.id, T0 + 5);
+    await f.upsertSession(session({ id: 'a1', owner: 'Ann', owner_id: ann.id, cost_usd: 3, started_at: T0, last_seen_at: T0 + 10, ended_at: T0 + 10, repo_name: 'acme' }));
+    const live = await buildRollups(f, costFn(undefined), 0);
+    expect(live.usage.map((r) => [r.owner, r.groupId, r.group, r.costUsd])).toEqual([['Ann', crew.id, 'crew', 3]]);
+    expect(live.personDays.map((r) => [r.owner, r.groupId, r.group])).toEqual([['Ann', crew.id, 'crew']]);
+    expect(live.places.map((r) => [r.owner, r.groupId, r.group])).toEqual([['Ann', crew.id, 'crew']]);
+    // The rows are written with the group's id beside the name kept with them, in all three tables.
+    const write = async (d: string) => {
+      await f.insertUsage([{ day: d, ownerId: ann.id, owner: 'Ann', groupId: crew.id, group: 'crew', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 3, unpricedSessions: 0, tokIn: 1, tokOut: 1, tokCr: 1, tokCw: 1 }]);
+      await f.insertPersonSessionsDaily([{ day: d, ownerId: ann.id, owner: 'Ann', groupId: crew.id, group: 'crew', harness: 'claude-code', sessions: 1 }]);
+      await f.insertPlacesDaily([{ day: d, ownerId: ann.id, owner: 'Ann', groupId: crew.id, group: 'crew', harness: 'claude-code', project: 'acme', branch: 'main', sessions: 1 }]);
+    };
+    await write(day);
+    const stored = async () => {
+      const out: unknown[] = [];
+      for (const tb of ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const) out.push((await f.rollupRows(tb, day, day)).map((r) => [tb, Number(r.group_id), r.group_name]));
+      return out;
+    };
+    const asWritten = [[['usage_daily', crew.id, 'crew']], [['person_sessions_daily', crew.id, 'crew']], [['person_places_daily', crew.id, 'crew']]];
+    expect(await stored()).toEqual(asWritten);
+    const names = async () => (await f.groupNamesById()).map((g) => [g.id === crew.id ? 'crew' : g.id === other.id ? 'other' : g.id < crew.id ? 'built-in' : 'new', g.name]);
+    expect(await names()).toEqual([['built-in', 'administrators'], ['crew', 'crew'], ['other', 'other']]);
+    // A rename shows the new name for the whole history and changes no row.
+    await s.people.renameGroup(crew.id, 'squad', T0 + 20);
+    expect(await names()).toEqual([['built-in', 'administrators'], ['crew', 'squad'], ['other', 'other']]);
+    expect(await stored()).toEqual(asWritten);
+    // An archive frees the name as `<name>-<archiveEpoch>`, and the history stays under the id.
+    expect(await s.people.deleteGroup(crew.id, T0 + 30, { name: 'Root', id: 77 })).toHaveLength(2);
+    expect(await names()).toEqual([['built-in', 'administrators'], ['crew', `squad-${T0 + 30}`], ['other', 'other']]);
+    expect(await stored()).toEqual(asWritten);
+    // A new group of the old name is a new id, with no history, and the archived group's rows are not its rows. An id is never given again.
+    const again = await s.people.createGroup('squad', T0 + 40);
+    expect(again.id).toBeGreaterThan(other.id);
+    expect(again.id).not.toBe(crew.id);
+    expect(await names()).toEqual([['built-in', 'administrators'], ['crew', `squad-${T0 + 30}`], ['other', 'other'], ['new', 'squad']]);
+    expect((await f.rollupRows('usage_daily', day, day)).filter((r) => Number(r.group_id) === again.id)).toEqual([]);
+    // The unarchive is refused while the name is taken, then brings the name back, and the rows are what they were.
+    await expect(s.people.unarchiveGroup(crew.id, T0 + 50, { name: 'Root', id: 77 })).rejects.toThrow();
+    await s.people.renameGroup(again.id, 'squad-two', T0 + 51);
+    expect(await s.people.unarchiveGroup(crew.id, T0 + 52, { name: 'Root', id: 77 })).toEqual({ id: crew.id, name: 'squad' });
+    expect(await names()).toEqual([['built-in', 'administrators'], ['crew', 'squad'], ['other', 'other'], ['new', 'squad-two']]);
+    expect(await stored()).toEqual(asWritten);
+    // A person who is deleted loses the group on their rows: the fleet counts the spend, no group does.
+    await s.people.deleteMany([bob.id]);
+    await s.people.deleteMany([ann.id]);
+    expect(await stored()).toEqual([[['usage_daily', 0, '']], [['person_sessions_daily', 0, '']], [['person_places_daily', 0, '']]]);
+  });
+
 }

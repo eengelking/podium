@@ -754,7 +754,7 @@ features that can be switched off appear here."
     then asks everyone to sign in is not true since DECISIONS 86 and is not used.
   - **Release check** (`update-check`, #499, [6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml),
     `mockup/podium-update-check-admin.html`): "Asks GitHub once a day for the latest Podium release and says at the
-    bottom of the wall when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
+    in the lower-right corner when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
 - Flags default to on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `my-usage`, `background-output` and `brain`, which are off by default.
 - They live in the server's `settings` table (`feature.<id>`), apply to every browser, survive a restart, and
   each change is written to the admin log (`feature_changed`).
@@ -902,11 +902,20 @@ becomes a standard in the release-prep PR, not in the feature PR.
 
 ## Wall notices (#114, `mockup/podium-wall-notices.html`)
 
-Informational notes about the wall sit in one stack at the bottom of the wall, below the cards, one per row.
+The lower-right notice (#1506, `mockup/podium-group-channels.html`): every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
+among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #1391).
 
-- Each has an X (accessible name "Close notice: `<name>`"). Its action link, if it has one, stays in the note.
-- Closing a notice turns it off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation,
-  bottom right, that names the notice and links to `#/admin/settings`. The confirmation clears itself after
+- **Severity.** There are three, each a shape, a word and a color, so none is shown by color alone: **Info** (a circle with an i, the ordinary notice), **Warning** (a triangle, the warning color) and **Critical**
+  (a circle with a cross, the critical color, announced as an alert). Each card is the severity's color on a 4 px edge, with the word and the time it first appeared.
+- **Order and count.** The most severe first, then the newest; three are shown and the rest are behind "N more notices, less severe or older" with a **Show all N** button. A critical notice stays until it is dismissed
+  and never clears itself; so does any notice that has an X or an Acknowledge button. The corner draws nothing while no place has a notice, and it is fixed, so closing one never moves the next.
+- **Controls.** A notice may have an X (accessible name "Close notice: `<name>`"), an **Acknowledge** button for an event the person is told of once, and actions of its own (a link or a small button) in a row under the text.
+- **Where it is used today.** The wall's notices (below), the confirmation after one is closed, the notices of a replaced credential on My reporters (#1434; the replacement a warning, the first use of the new
+  credential an Info notice) and an Admin's "Stopped reading" on Admin > Reporters. The group channel notices (#1488, #1490) are built on it. An Admin's in-thread red notice, the record lines of an ended read,
+  the consent bands of a recording and the errors a page shows (the status message at the top of the main column) are not notices of this kind and keep their place.
+- The wall's notes keep their rules: each has an X that works as before, and its action stays in the note.
+- Closing a notice turns it off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation, an Info notice
+  in the same corner, that names the notice and links to `#/admin/settings`. The confirmation clears itself after
   about 9 seconds and has its own X. It waits while the pointer is over it or focus is inside it, and the 9 seconds
   start again when both have left.
 - Errors and connection problems are not notices. They keep their place and have no X, and so does the short
@@ -935,8 +944,8 @@ Informational notes about the wall sit in one stack at the bottom of the wall, b
   tag in the header, the thread ends with the line `Tester ended. This direct message has been concluded for Tester. You and Maya can keep writing here.`, and a message that would
   go to the agent is skipped with `it ended, so it did not get this message`. A conversation with two people and one agent shows this way. "Ended" is read from the session, so it holds after a restart.
 - **The update notice (#499, `mockup/podium-update-notice.html`)** is the one notice that is not in `NOTICES`. It reads
-  `Podium 0.15.0 is available`, in a green pill (`pill good`), and a **Release notes**
-  link that opens the release in a new tab. The pill is the notice's text; hovering it shows `You are running 0.14.3` and the running label (6.8, The label), and Admin > About shows the same on a screen with no hover. The offered release is a plain number. It shows only while `StateBody.wall.update` is set
+  `Podium 0.15.0 is available` and a **Release notes**
+  button that opens the release in a new tab. The words are the notice's text; hovering it shows `You are running 0.14.3` and the running label (6.8, The label), and Admin > About shows the same on a screen with no hover. The offered release is a plain number. It shows only while `StateBody.wall.update` is set
   ([6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml)).
   - Its X is "Close notice: Update available". It hides the release the notice names, for everyone
     (`POST /api/fleet/update-notice/close`), not the notice: a newer release shows it again. The confirmation is titled

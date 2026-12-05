@@ -1,17 +1,14 @@
 // My reporters > replaced credentials (#1434, SPEC 13.13, mockup/podium-memory-notices.html view 5): the notices of a token or a reporter certificate an Admin replaced, and the person's history of them.
-// The notices are the app's quiet record line (`.ch-nav.ro` with a key), told to the person and to the maintainers of their projects; a line's X hides it in this browser only, so a session that holds the
+// The notices are in the lower-right corner (#1506), told to the person and to the maintainers of their projects; a line's X hides it in this browser only, so a session that holds the
 // new credential cannot clear it anywhere else. The history has no control that changes or removes a line. Nothing here holds a credential.
 import { useEffect, useState, type ReactNode } from "react";
 import "./chat.css";
 import "./admin/admin.css";
 import { Panel, Section } from "./admin/Page";
 import { Pager } from "./admin/Pager";
-import { ChKey } from "./components/ChatIcons";
+import { useCornerNotices } from "./components/NoticeCorner";
 import { useDismissed } from "./sessionReads";
 import type { CredentialRecord, CredentialsApi, CredentialsRead } from "./respondApi";
-
-/** Notice lines shown before "Show N more notices". */
-const SHOWN = 3;
 
 type Kind = CredentialRecord["kind"];
 
@@ -63,6 +60,8 @@ interface Line {
   key: string;
   head: string;
   text: string;
+  /** The first use of the new credential, not the replacement itself. */
+  first?: boolean;
 }
 
 /** The lines of one notice: the first use of the new credential, if it has been used, and then what was done. */
@@ -72,6 +71,7 @@ function linesOf(n: CredentialsRead["notices"][number]): Line[] {
   if (n.firstUsedAt !== null) {
     out.push({
       key: `credential-first|${n.id}`,
+      first: true,
       head: signIn ? "First sign-in with the new token." : "First connection with the new certificate.",
       text: `${n.mine ? "" : `${n.personName}, `}${onDay(n.firstUsedAt)}${n.firstUsedDetail ? `, from ${n.firstUsedDetail}` : ""}.`,
     });
@@ -114,35 +114,26 @@ export function useCredentials(api: CredentialsApi | undefined, on: boolean, rev
   return { data, loadErr };
 }
 
-/** The notices: the quiet lines, newest first, three before "Show N more notices". A line's X hides it in this browser only; the record and the history stay. */
-function CredentialNotes({ notices }: { notices: CredentialsRead["notices"] }) {
+/**
+ * The notices: one in the lower-right corner for each line (#1506), the replacement a warning and the first use of the new credential an ordinary notice. A line's X hides it
+ * in this browser only; the record and the history stay. They show while My reporters is open, as the lines above the page did.
+ */
+function useCredentialNotes(notices: CredentialsRead["notices"] | undefined): void {
   const dismissed = useDismissed();
-  const [all, setAll] = useState(false);
-  const lines = notices.flatMap(linesOf).filter((l) => !dismissed.has(l.key));
-  if (!lines.length) return null;
-  const shown = all ? lines : lines.slice(0, SHOWN);
-  const rest = lines.length - shown.length;
-  return (
-    <div className="read-notes above" data-testid="credential-notes">
-      {shown.map((l) => (
-        <div key={l.key} className="ch-nav ro" role="status" data-testid="credential-notice">
-          <ChKey />
-          <span>
-            <b>{l.head}</b> {l.text}
-          </span>
-          <button type="button" className="x" aria-label={`Close notice: ${l.head}`} onClick={() => dismissed.dismiss(l.key)}>
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M2 2l8 8M10 2l-8 8" />
-            </svg>
-          </button>
-        </div>
-      ))}
-      {rest > 0 && (
-        <button type="button" className="btn sm ar-more" onClick={() => setAll(true)}>
-          Show {rest} more {rest === 1 ? "notice" : "notices"}
-        </button>
-      )}
-    </div>
+  const lines = (notices ?? []).flatMap(linesOf).filter((l) => !dismissed.has(l.key));
+  useCornerNotices(
+    lines.map((l) => ({
+      id: l.key,
+      severity: l.first ? "info" : "warn",
+      name: l.head,
+      testId: "credential-notice",
+      body: (
+        <>
+          <b>{l.head}</b> {l.text}
+        </>
+      ),
+      onClose: () => dismissed.dismiss(l.key),
+    })),
   );
 }
 
@@ -207,14 +198,14 @@ function CredentialHistory({ read, loadErr, page, pageSize, onPage, onSize }: { 
   );
 }
 
-/** The notices and the history of a signed-in person, for My reporters to place: the notices above the page, the history below. Both are null for anyone else. */
-export function useCredentialsPage(api: CredentialsApi | undefined, person: boolean, rev: number): { notes: ReactNode; history: ReactNode } {
+/** The notices and the history of a signed-in person: the notices go to the corner, and My reporters places the history below. The history is null for anyone else. */
+export function useCredentialsPage(api: CredentialsApi | undefined, person: boolean, rev: number): { history: ReactNode } {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const { data, loadErr } = useCredentials(api, person, rev, page, pageSize);
-  if (!person || !api) return { notes: null, history: null };
+  useCredentialNotes(person && api ? data?.notices : undefined);
+  if (!person || !api) return { history: null };
   return {
-    notes: data ? <CredentialNotes notices={data.notices} /> : null,
     history: (
       <CredentialHistory
         read={data}

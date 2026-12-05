@@ -41,7 +41,7 @@ describe('chat: a Direct Message concluded because an agent finished', () => {
   it('puts a notice on the wall that says what was concluded, and the Admin can switch the kind off and on', () => {
     cy.signIn('Ed');
     cy.openConsole('#/');
-    cy.get('.notices .fold').should('have.length', 1).and('contain.text', 'Tester ended.')
+    cy.get('.corner .cnote').should('have.length', 1).and('contain.text', 'Tester ended.')
       .and('contain.text', 'Its direct message with invoice-v2 was concluded and deleted. A conversation with two or more people stays.');
     cy.openAdmin('Settings');
     cy.settingSwitch('notice-concluded-direct-messages').should('have.attr', 'aria-checked', 'true').click().should('have.attr', 'aria-checked', 'false');
@@ -49,25 +49,24 @@ describe('chat: a Direct Message concluded because an agent finished', () => {
     cy.signIn('Ed');
     cy.openConsole('#/');
     cy.cards().should('have.length.greaterThan', 0);
-    cy.get('.notices').should('not.exist');
+    cy.get('.corner').should('not.exist');
     cy.openAdmin('Settings');
     cy.settingSwitch('notice-concluded-direct-messages').click().should('have.attr', 'aria-checked', 'true');
     cy.signIn('Ed');
     cy.openConsole('#/');
-    cy.get('.notices .fold').should('have.length', 1).and('contain.text', 'Tester ended.');
+    cy.get('.corner .cnote').should('have.length', 1).and('contain.text', 'Tester ended.');
   });
 
   it('dismisses the one notice with its X, confirms it, and keeps it gone after a reload', () => {
     cy.signIn('Ed');
     cy.openConsole('#/');
     cy.get('button[aria-label="Close notice: Concluded direct messages"]').click();
-    cy.get('.notices').should('not.exist');
-    cy.get('.toast').should('contain.text', 'Notice dismissed').within(() => {
-      cy.contains('a.go', 'Open Admin > Settings').should('have.attr', 'href', '#/admin/settings');
+    cy.get('.corner .cnote').should('contain.text', 'Notice dismissed').within(() => {
+      cy.contains('a', 'Open Admin > Settings').should('have.attr', 'href', '#/admin/settings');
     });
     cy.reload();
     cy.cards().should('have.length.greaterThan', 0);
-    cy.get('.notices').should('not.exist');
+    cy.get('.corner').should('not.exist');
     // Dismissing only removes the row: the kind is still on for the next one.
     cy.openAdmin('Settings');
     cy.settingSwitch('notice-concluded-direct-messages').should('have.attr', 'aria-checked', 'true');
@@ -94,7 +93,7 @@ describe('chat: a Direct Message concluded because an agent was cleared with /cl
     cy.tid('chat-message').should('not.exist');
     cy.chatRow(DM).should('not.exist');
     cy.openConsole('#/');
-    cy.get('.notices .fold').should('have.length', 1).and('contain.text', 'Tester was cleared.')
+    cy.get('.corner .cnote').should('have.length', 1).and('contain.text', 'Tester was cleared.')
       .and('contain.text', 'It is still running under a new session.')
       .and('contain.text', 'Its direct message with invoice-v2 was concluded and deleted.')
       .and('not.contain.text', 'Tester ended.');
@@ -127,7 +126,7 @@ describe('chat: a conversation of people and agents that stays when an agent fin
     cy.get('#ch-members').should('contain.text', 'Tester').and('contain.text', 'Agent, ended');
     // The seeded conversation of the two agents was concluded when Tester finished, and is the one notice; this conversation stays, so none names Maya.
     cy.openConsole('#/');
-    cy.get('.notices .fold').should('have.length', 1).and('contain.text', 'Its direct message with invoice-v2 was concluded').and('not.contain.text', 'Maya');
+    cy.get('.corner .cnote').should('have.length', 1).and('contain.text', 'Its direct message with invoice-v2 was concluded').and('not.contain.text', 'Maya');
   });
 });
 
