@@ -291,6 +291,8 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const { prefs } = people;
   const spendByOwner = state.kpis?.costTodayByOwner ?? [];
   const units: Unit[] = active ? orderUnits(buildUnits(sorted, groupBy, spendByOwner, me), prefs.order) : [];
+  // A person in several groups is in several bands, so picking one group leaves only its band, as the other bands would show the same cards (#1491).
+  const shownUnits = peopleFilter.group ? units.filter((u) => u.key === peopleFilter.group) : units;
   const pickUnit = (u: Unit) => {
     const asGroup = u.kind === "group" || u.kind === "nogroup";
     setPf((cur) => (asGroup ? { person: null, group: cur.group === u.key ? null : u.key } : { person: cur.person === u.key ? null : u.key, group: null }));
@@ -308,7 +310,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
           canMe: !!me,
         },
         groupBy,
-        units,
+        units: shownUnits,
         machines: machineLabels(sorted),
         total: state.kpis?.costToday ?? 0,
         collapsed: new Set(prefs.collapsed),
@@ -316,7 +318,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
       }
     : undefined;
   const railPeople: RailPeople | undefined = active
-    ? { groupBy, units, picked: pf.person ?? pf.group, onPick: pickUnit, visible: new Set(filterByPeople(sorted, peopleFilter).map((s) => s.id)) }
+    ? { groupBy, units: shownUnits, picked: pf.person ?? pf.group, onPick: pickUnit, visible: new Set(filterByPeople(sorted, peopleFilter).map((s) => s.id)) }
     : undefined;
 
   // A selected session that leaves the live set clears the selection, with a message, and the address goes back to the wall's.

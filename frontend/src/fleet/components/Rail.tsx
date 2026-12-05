@@ -154,10 +154,11 @@ export function Rail(props: {
   const bandUnits: Unit[] = [];
   const blocks: RailBlock[] = [];
   if (banded) {
-    const unitOf = new Map<string, string>();
-    for (const u of pv.units) for (const s of u.sessions) unitOf.set(s.id, u.key);
+    // A person in several groups is in several bands (#1491), so a session can be in more than one.
+    const unitsOf = new Map<string, Set<string>>();
+    for (const u of pv.units) for (const s of u.sessions) unitsOf.set(s.id, (unitsOf.get(s.id) ?? new Set<string>()).add(u.key));
     for (const u of pv.units) {
-      const rows = visible.filter((s) => unitOf.get(s.id) === u.key).map((s) => s.id);
+      const rows = visible.filter((s) => unitsOf.get(s.id)?.has(u.key)).map((s) => s.id);
       if (rows.length) {
         bandUnits.push(u);
         blocks.push({ key: u.key, rows });

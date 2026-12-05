@@ -274,15 +274,16 @@ export function Wall(props: {
 
 /** The wall as bands: each band holds its shown sessions in the wall's sort order; a band with none shown is left out. */
 function Bands({ sessions, people, card, pins }: { sessions: SessionView[]; people: WallPeople; card: (s: SessionView, showName: boolean, slot: number) => JSX.Element; pins?: readonly Pin[] }) {
-  const unitOf = new Map<string, string>();
-  for (const u of people.units) for (const s of u.sessions) unitOf.set(s.id, u.key);
+  // A person in several groups is in several bands (#1491), so a session can be in more than one.
+  const unitsOf = new Map<string, string[]>();
+  for (const u of people.units) for (const s of u.sessions) unitsOf.set(s.id, [...(unitsOf.get(s.id) ?? []), u.key]);
   const shownBy = new Map<string, SessionView[]>();
   for (const s of sessions) {
-    const k = unitOf.get(s.id);
-    if (!k) continue;
-    const list = shownBy.get(k) ?? [];
-    list.push(s);
-    shownBy.set(k, list);
+    for (const k of unitsOf.get(s.id) ?? []) {
+      const list = shownBy.get(k) ?? [];
+      list.push(s);
+      shownBy.set(k, list);
+    }
   }
   return (
     <div className="bands">

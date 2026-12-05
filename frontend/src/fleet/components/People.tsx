@@ -56,6 +56,9 @@ export function PeopleCluster(props: { groupBy: GroupBy; onGroupBy: (g: GroupBy)
   );
 }
 
+/** Why a group's spend is less than all its people's: each person's spend is counted once, in the group they have been in longest (#1491). */
+const elsewhereWords = (u: Pick<Unit, "elsewhere">): string => `Each person's spend is counted once, in the group they have been in longest, so the totals add up. Counted in another group: ${u.elsewhere.map((e) => `${e.person} (${e.group})`).join(", ")}.`;
+
 /** One band: a header that collapses it, and the cards. */
 export function Band(props: { unit: Unit; total: number; machines: string[]; open: boolean; onToggle: () => void; shown: number; children: ReactNode }) {
   const u = props.unit;
@@ -78,7 +81,7 @@ export function Band(props: { unit: Unit; total: number; machines: string[]; ope
           <Monogram name={u.name} kind={u.kind} size="lg" />
           <b>{u.name}</b>
           {u.mine && <YouTag kind={u.kind} />}
-          {u.kind === "person" && u.group && <span className="chip">{u.group}</span>}
+          {u.kind === "person" && u.groups.map((g) => <span className="chip" key={g.id}>{g.name}</span>)}
           {sub && (
             <span className="h" title={sub}>
               {sub}
@@ -95,7 +98,7 @@ export function Band(props: { unit: Unit; total: number; machines: string[]; ope
           )}
           {!props.open && <span className="sum">{props.shown} hidden</span>}
         </span>
-        <span className="spend" title={`${u.name} is ${share}% of today's estimated spend (${fmtUsd(u.spend)} of ${fmtUsd(props.total)})`}>
+        <span className="spend" title={`${u.name} is ${share}% of today's estimated spend (${fmtUsd(u.spend)} of ${fmtUsd(props.total)})${u.elsewhere.length ? `. ${elsewhereWords(u)}` : ""}`}>
           <span className="lab">Share of today's spend</span>
           <span className="v mono">
             {fmtUsd(u.spend)} <span className="pct">{share}%</span>
@@ -103,6 +106,7 @@ export function Band(props: { unit: Unit; total: number; machines: string[]; ope
           <span className="share" aria-hidden="true">
             <i style={{ width: `${Math.min(100, share)}%` }} />
           </span>
+          {u.elsewhere.length > 0 && <span className="lab">{u.elsewhere.length === 1 ? "1 person is" : `${u.elsewhere.length} people are`} counted in another group</span>}
         </span>
       </button>
       <div className="bgrid wall" id={bodyId} hidden={!props.open}>

@@ -69,6 +69,12 @@ export interface FleetStoreApi {
   groupOfOwner(ownerId: number | null): Promise<string | null>;
   /** `groupOfOwner` for many owners at once (#906): a key for every id asked. */
   groupsOfOwners(ownerIds: (number | null)[]): Promise<Map<number | null, string | null>>;
+  /**
+   * Every group each of these owners is in that is not archived (#1491), as `{ id, name }`, in the order they were added and the lower group id first when two were added at the same time: the first is
+   * `groupOfOwner`. A key for every id asked, with an empty list for a person in none or an id nobody holds. Only the wall's people and group view reads it; a total that needs one group per person
+   * keeps `groupOfOwner`, so no figure counts a person twice.
+   */
+  allGroupsOfOwners(ownerIds: number[]): Promise<Map<number, { id: number; name: string }[]>>;
   distinctReporterVersions(): Promise<string[]>;
   /** What the database says about itself: its engine and version, the schema version Podium reached and its size (null when it cannot be told) (#862). */
   engineInfo(): Promise<StorageInfo>;

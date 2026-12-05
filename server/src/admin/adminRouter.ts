@@ -52,6 +52,8 @@ export interface AdminRouterOptions {
   projects?: ProjectStoreApi;
   /** Called when who is a member or a maintainer of a project changed (#1395): My reporters reads the brain's switches again. */
   onBrainAccessChanged?: () => void;
+  /** A membership changed or a group was deleted (#1491): open consoles read the wall's groups again. The rename (#1487) and unarchive (#1511) routes call it too. */
+  onGroupsChanged?: () => void;
   /** The wall's notice switches. Without it the Settings tab has nothing to change. */
   wall?: LiveWallSettings;
   /** The Admin's model prices (issue #117). Without it the Model prices group has nothing to change. */
@@ -630,6 +632,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person or group' });
       if (out.changed) {
         opts.onBrainAccessChanged?.();
+        opts.onGroupsChanged?.();
         const words = op === 'add' ? `${out.personName} added to ${out.groupName}` : `${out.personName} removed from ${out.groupName}`;
         await audit(req, op === 'add' ? 'group_member_added' : 'group_member_removed', words, { person_id: id, group_id: groupId });
       }
@@ -714,6 +717,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       if (!gone) return void res.status(404).json({ ok: false, error: 'unknown group' });
       // The people of the group no longer reach its projects, so what a reporter may read has changed (#1396).
       opts.onBrainAccessChanged?.();
+      opts.onGroupsChanged?.();
       await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
       for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
       res.json({ ok: true, removed: gone.members.length });

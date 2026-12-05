@@ -1591,6 +1591,17 @@ export class FleetDb {
     return out;
   }
 
+  /** Every group of each owner that is not archived, in the order `mainGroupName` takes the first from (#1491). */
+  allGroupsOfOwners(ownerIds: number[]): Map<number, { id: number; name: string }[]> {
+    const ids = [...new Set(ownerIds)];
+    const out = new Map<number, { id: number; name: string }[]>(ids.map((o) => [o, []]));
+    for (const part of pieces(ids)) {
+      const rows = this.many(`SELECT pg.person_id AS pid, g.id AS gid, g.name AS gname FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE g.archived_at IS NULL AND pg.person_id IN (${marks(part.length)}) ORDER BY pg.person_id, pg.added_at, pg.group_id`, part) as unknown as { pid: number; gid: number; gname: string }[];
+      for (const r of rows) out.get(r.pid)!.push({ id: r.gid, name: r.gname });
+    }
+    return out;
+  }
+
   distinctReporterVersions(): string[] {
     return (
       this.stmt('SELECT DISTINCT reporter_version AS v FROM sessions WHERE reporter_version IS NOT NULL ORDER BY v').all() as {

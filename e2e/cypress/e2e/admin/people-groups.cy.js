@@ -470,19 +470,46 @@ describe('admin: a person in several groups on the wall', () => {
     done();
   };
 
-  it('counts the person once, in the group they have been in longest', () => {
+  const band = (group) => cy.get(`section.pband[aria-label="${group}"]`);
+  const removeFromGroup = (person, group) =>
+    groupId(group).then((id) => cy.request({ method: 'DELETE', url: `/api/admin/people/${seeded().people[person].id}/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200));
+
+  it('lists the person under each group they are in, and counts their spend once, in the group they have been in longest (#1491)', () => {
     cy.openAdmin();
     groupsButton('Alex').should('have.text', '2 groups');
     wall();
-    cy.contains('button.bh', 'platform');
-    cy.contains('button.bh', 'aardvark').should('not.exist');
+    band('platform').find('.h').should('contain.text', 'Alex');
+    band('aardvark').find('.h').should('contain.text', 'Alex');
+    band('platform').should('contain.text', '1 live').and('not.contain.text', 'counted in another group');
+    band('aardvark').should('contain.text', '1 live').and('contain.text', '1 person is counted in another group');
+    band('aardvark').find('.spend').should('have.attr', 'title').and('contain', 'Alex (platform)');
   });
 
-  it('moves the person to the group they stay in when they leave that one', () => {
+  it('shows a membership change and a group delete on the open wall with no refresh (#1491)', () => {
+    cy.unlockAdmin();
+    wall();
+    band('aardvark').should('exist');
+    // Another browser's change reaches this open page over the stream: the page is never reloaded.
+    makeGroup('zebra');
+    putInGroup('Alex', 'zebra');
+    band('zebra').find('.h').should('contain.text', 'Alex');
+    removeFromGroup('Alex', 'zebra');
+    band('zebra').should('not.exist');
+    putInGroup('Alex', 'zebra');
+    band('zebra').should('exist');
+    // Deleting a group archives it: its band leaves, and Alex stays under the others.
+    groupId('zebra').then((id) => cy.request({ method: 'DELETE', url: `/api/admin/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200));
+    band('zebra').should('not.exist');
+    band('aardvark').should('exist');
+    band('platform').should('exist');
+  });
+
+  it('moves the person to the group they stay in when they leave the other', () => {
     leave('platform');
     wall();
     cy.contains('button.bh', 'aardvark');
     cy.contains('button.bh', 'platform').should('not.exist');
+    band('aardvark').should('not.contain.text', 'counted in another group');
   });
 
   it('puts a person with no group under Unassigned', () => {

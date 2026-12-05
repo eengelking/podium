@@ -55,6 +55,16 @@ describe("fleetReducer", () => {
     expect(s2.gone.s1).toBe("done");
   });
 
+  it("a later snapshot moves a person's groups on the same session, so a membership change, a rename or an archive shows with no refresh (#1491)", () => {
+    const g = (id: number, name: string) => ({ id, name });
+    const s = snap({ sessions: [makeSession({ id: "s1", owner: "Ed", ownerGroup: "web", ownerGroups: [g(1, "web"), g(2, "data")] })] });
+    expect(s.sessions.s1!.ownerGroups.map((x) => x.name)).toEqual(["web", "data"]);
+    const renamed = fleetReducer(s, { type: "snapshot", body: makeState({ sessions: [makeSession({ id: "s1", owner: "Ed", ownerGroup: "web", ownerGroups: [g(1, "web"), g(2, "analytics")] })] }) });
+    expect(renamed.sessions.s1!.ownerGroups).toEqual([g(1, "web"), g(2, "analytics")]);
+    const archived = fleetReducer(renamed, { type: "snapshot", body: makeState({ sessions: [makeSession({ id: "s1", owner: "Ed", ownerGroup: "analytics", ownerGroups: [g(2, "analytics")] })] }) });
+    expect(archived.sessions.s1!.ownerGroups).toEqual([g(2, "analytics")]);
+  });
+
   it("snapshot carries the Admin's feature flags, and keeps the last ones when a body has none", () => {
     expect(initialState.features).toEqual({});
     let s = snap({ features: { "activity-feed": false } });
