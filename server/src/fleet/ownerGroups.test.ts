@@ -20,7 +20,7 @@ afterEach(async () => {
 
 async function setup() {
   const storage = openSqliteStorage(':memory:');
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/srv/podium-test', dbPath: ':memory:' });
   await fleet.init();
   const app = express();
   app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: 'admin-secret', people: storage.people, log: () => undefined }));
