@@ -2,7 +2,7 @@
 // share one list of names. These are the pure rules every adapter uses, so the three cannot read them three ways: the check a new or renamed group passes, and the plan the upgrade follows to convert
 // the names that exist. Nothing here reads a database.
 import { CHANNEL_NAME, GENERAL_CHANNEL, channelKey } from './chatRows.js';
-import { ADMINISTRATORS_GROUP, PeopleError } from './rows.js';
+import { ADMINISTRATORS_GROUP, PeopleError, nameKey } from './rows.js';
 
 /** Words no group may be named, as for a public channel: General is built in, and `group` is the thread name of a person's group. */
 const RESERVED: readonly string[] = [GENERAL_CHANNEL, 'group'];
@@ -99,3 +99,16 @@ export const renameLogDetail = (r: GroupRename): string => `Renamed the group ${
  * group's name is then converted without a record, because nobody was ever shown the old name.
  */
 export const isNewServer = (groupCount: number, personCount: number): boolean => groupCount <= 1 && personCount === 0;
+
+/**
+ * The group a daily row's kept name belongs to (#1505), for the upgrade that gives those rows a group id: the group whose name is the same without case, and when none is, the group the upgrade to the
+ * channel format renamed from that name (`renames`, newest first wins). 0 for no match, and for an empty name, so the row keeps its text and no group. Every adapter's step calls this, so the three read a name one way.
+ */
+export function groupIdForName(name: string, groups: readonly { id: number; nameLower: string }[], renames: readonly { groupId: number; oldName: string }[]): number {
+  const key = nameKey(name);
+  if (key === '') return 0;
+  const now = groups.find((g) => g.nameLower === key);
+  if (now) return now.id;
+  const before = [...renames].reverse().find((r) => nameKey(r.oldName) === key);
+  return before && groups.some((g) => g.id === before.groupId) ? before.groupId : 0;
+}

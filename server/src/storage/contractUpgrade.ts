@@ -697,9 +697,36 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect(await read('usage_daily')).toEqual([[D1, 'Admin', 0, ''], [D1, 'ghost', 0, ''], [D1, 'ANN', ann, ''], [D2, 'Ann', ann, '']]);
       expect((await s.fleet.rollupRows('usage_daily', D1, D2)).filter((r) => Number(r.owner_id) === again)).toEqual([]);
       // The same name, day, model and project under two ids is two rows, not a clash of keys.
-      const usage = (ownerId: number, costUsd: number) => ({ day: D1, ownerId, owner: 'Ann', group: '', model: 'm', project: 'p', sessions: 1, agents: 0, costUsd, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 });
+      const usage = (ownerId: number, costUsd: number) => ({ day: D1, ownerId, owner: 'Ann', groupId: 0, group: '', model: 'm', project: 'p', sessions: 1, agents: 0, costUsd, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 });
       await s.fleet.insertUsage([usage(ann, 1), usage(again, 2), usage(0, 4)]);
       expect((await s.fleet.rollupRows('usage_daily', D1, D1)).filter((r) => r.owner === 'Ann').map((r) => Number(r.cost_usd))).toEqual([4, 1, 2]);
+    } finally {
+      await s.close();
+    }
+  });
+  it('gives the daily rows an older database holds the id of the group their kept name is, without regard to case or, for a group the channel format renamed, by its old name, and leaves the others with 0 and their text, when the database is upgraded (#1505)', async () => {
+    const D1 = '2026-10-01';
+    const D2 = '2026-10-02';
+    const row = (table: LegacyDaily['table'], day: string, group: string): LegacyDaily => ({ table, day, owner: 'Ann', group, person: 'Ann' });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      // Two groups the older database held: `Crew`, which the upgrade to the channel format lowercases, and `Front End`, which it renames to `front-end`.
+      members: [{ name: 'Gus', group: 'Crew', createdAt: 1000 }, { name: 'Hal', group: 'Front End', createdAt: 1000 }],
+    }, undefined, [
+      row('usage_daily', D1, 'CREW'),
+      row('usage_daily', D2, ''),
+      row('person_sessions_daily', D1, 'Front End'),
+      row('person_places_daily', D1, 'Gone'),
+      row('person_places_daily', D2, 'crew'),
+    ]);
+    try {
+      const names = await s.fleet.groupNamesById();
+      const crew = names.find((g) => g.name === 'crew')!.id;
+      const front = names.find((g) => g.name === 'front-end')!.id;
+      expect(new Set([crew, front]).size).toBe(2);
+      const read = async (table: LegacyDaily['table']) => (await s.fleet.rollupRows(table, D1, D2)).map((r) => [r.day, Number(r.group_id), r.group_name]);
+      expect(await read('usage_daily')).toEqual([[D1, crew, 'CREW'], [D2, 0, '']]);
+      expect(await read('person_sessions_daily')).toEqual([[D1, front, 'Front End']]);
+      expect(await read('person_places_daily')).toEqual([[D1, 0, 'Gone'], [D2, crew, 'crew']]);
     } finally {
       await s.close();
     }

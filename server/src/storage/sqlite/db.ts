@@ -8,7 +8,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { cleanBinds } from './bind.js';
 import { mainGroupName } from './mainGroup.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
-import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
 import { type SessionRow, type SessionWaitRow, type AgentRow, type EventRow, type BlowoutRow, type SampleRow, SAME_USAGE, type CostRow, type CostOf, type SessionSpend, type RetentionPolicy, type StorageInfo, ADMIN_LOG_KEEP, nameKey } from '../rows.js';
 
@@ -232,6 +232,27 @@ function fillDailyOwnerIds(db: DatabaseSync): void {
       if (p) set.run(p.id, r.owner, personFirstDay(p.createdAt));
     }
     if (table !== 'failures_daily' && table !== 'skills_daily') db.exec(`UPDATE ${table} SET group_name = '' WHERE owner_id = 0 AND group_name <> ''`);
+  }
+}
+
+/** The daily tables that carry a group (#1505): a row names the group it was counted in by `group_id`, 0 for none, beside the name kept as text. */
+const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const;
+
+/**
+ * Gives the daily rows that exist the id of the group their name is (#1505), by `groupIdForName`: the group with that name without regard to case, else the group the upgrade to the channel format renamed from it. A row
+ * that matches no group keeps 0 and its text. Only rows with no id and a name are written, so a run that is repeated adds nothing.
+ */
+function fillDailyGroupIds(db: DatabaseSync): void {
+  // order-insensitive: the groups and renames are only looked up by name.
+  const groups = (db.prepare('SELECT id, name_lower FROM groups ORDER BY id').all() as unknown as { id: number; name_lower: string }[]).map((g) => ({ id: g.id, nameLower: g.name_lower }));
+  const renames = (db.prepare('SELECT group_id, old_name FROM group_renames ORDER BY seq').all() as unknown as { group_id: number; old_name: string }[]).map((r) => ({ groupId: r.group_id, oldName: r.old_name }));
+  for (const table of GROUPED_DAILY) {
+    const set = db.prepare(`UPDATE ${table} SET group_id = ? WHERE group_name = ? AND group_id = 0`);
+    // order-insensitive: each name is written on its own rows, whatever the order.
+    for (const r of db.prepare(`SELECT DISTINCT group_name FROM ${table} WHERE group_id = 0 AND group_name <> '' ORDER BY group_name`).all() as unknown as { group_name: string }[]) {
+      const id = groupIdForName(r.group_name, groups, renames);
+      if (id !== 0) set.run(id, r.group_name);
+    }
   }
 }
 
@@ -1291,6 +1312,18 @@ CREATE INDEX group_changes_group ON group_changes(group_id, t, id);
 INSERT INTO gchannels (id, name, created_at)
   SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
   FROM groups g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 ORDER BY g.id;`,
+  },
+  {
+    version: 71,
+    // The daily rows that name a group are bound to the group by id (#1505, DECISIONS 88 rule 13, as owner_id binds a person, #1284): `group_id` is `groups.id`, never reused (the key is AUTOINCREMENT), and 0 is no group.
+    // The key does not change, so each table only gains the column. `group_name` stays as the name kept with the row, for a row with no group and for a group that no longer exists; reports look the name up by the id.
+    // Existing rows are given the group of their name by `fillDailyGroupIds`; the rest keep 0 and their
+    // text. A rename, an archive or an unarchive of a group changes no row. The same step is PostgreSQL step 46 and MariaDB step 46.
+    sql: `
+ALTER TABLE usage_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE person_sessions_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE person_places_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;`,
+    after: fillDailyGroupIds,
   },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;

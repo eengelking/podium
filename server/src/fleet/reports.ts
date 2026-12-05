@@ -194,7 +194,7 @@ interface Facts {
 
 type Raw = RollupRaw;
 
-const usageOf = (r: Raw): UsageDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), group: String(r.group_name), model: String(r.model), project: String(r.project), sessions: Number(r.sessions), agents: Number(r.agents), costUsd: Number(r.cost_usd), unpricedSessions: Number(r.unpriced_sessions), tokIn: Number(r.tok_in), tokOut: Number(r.tok_out), tokCr: Number(r.tok_cr), tokCw: Number(r.tok_cw) });
+const usageOf = (r: Raw): UsageDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), groupId: Number(r.group_id ?? 0), group: String(r.group_name), model: String(r.model), project: String(r.project), sessions: Number(r.sessions), agents: Number(r.agents), costUsd: Number(r.cost_usd), unpricedSessions: Number(r.unpriced_sessions), tokIn: Number(r.tok_in), tokOut: Number(r.tok_out), tokCr: Number(r.tok_cr), tokCw: Number(r.tok_cw) });
 const sessionsOf = (r: Raw): SessionsDay => ({ day: String(r.day), outcome: String(r.outcome), model: String(r.model), effort: String(r.effort), plan: String(r.plan), sessions: Number(r.sessions), durationS: Number(r.duration_s), maxDurationS: Number(r.max_duration_s), agents: Number(r.agents), blowouts: Number(r.blowouts), maxContextPct: Number(r.max_context_pct) });
 const failureOf = (r: Raw): FailureDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), cls: String(r.class), tool: String(r.tool), count: Number(r.count) });
 const fleetOf = (r: Raw): FleetDay => ({ day: String(r.day), activePeople: Number(r.active_people), activeReporters: Number(r.active_reporters), sessionsStarted: Number(r.sessions_started), peakLive: Number(r.peak_live_sessions), reporterVersions: JSON.parse(String(r.reporter_versions_json)) as Record<string, number>, engineVersions: JSON.parse(String(r.engine_versions_json)) as Record<string, number> });
@@ -204,12 +204,12 @@ const toolSessionOf = (r: Raw): ToolSessionDay => ({ day: String(r.day), harness
 const toolStatOf = (r: Raw): ToolStatDay => ({ day: String(r.day), harness: String(r.harness), tool: String(r.tool), failed: Number(r.failed), asked: Number(r.asked), allowed: Number(r.allowed), denied: Number(r.denied), podium: Number(r.podium), timesJson: String(r.times_json) });
 const sessionTimeOf = (r: Raw): SessionTimeDay => ({ day: String(r.day), harness: String(r.harness), sessions: Number(r.sessions), durationS: Number(r.duration_s), maxDurationS: Number(r.max_duration_s), trackedSessions: Number(r.tracked_sessions), trackedS: Number(r.tracked_s), permissionS: Number(r.permission_s), permissionN: Number(r.permission_n), questionS: Number(r.question_s), questionN: Number(r.question_n), planS: Number(r.plan_s), planN: Number(r.plan_n) });
 const agentOf = (r: Raw): AgentDay => ({ day: String(r.day), harness: String(r.harness), type: String(r.type), depth: Number(r.depth), agents: Number(r.agents) });
-const personDayOf = (r: Raw): PersonDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), group: String(r.group_name), harness: String(r.harness), sessions: Number(r.sessions) });
+const personDayOf = (r: Raw): PersonDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), groupId: Number(r.group_id ?? 0), group: String(r.group_name), harness: String(r.harness), sessions: Number(r.sessions) });
 const costDayOf = (r: Raw): CostDay => ({ day: String(r.day), harness: String(r.harness), model: String(r.model), effort: String(r.effort), sessions: Number(r.sessions), pricedSessions: Number(r.priced_sessions), calls: Number(r.calls), pricedCalls: Number(r.priced_calls), costUsd: Number(r.cost_usd), callCostUsd: Number(r.call_cost_usd), tokIn: Number(r.tok_in), tokOut: Number(r.tok_out), tokCr: Number(r.tok_cr), tokCw: Number(r.tok_cw), endedLow: Number(r.ended_low), endedMid: Number(r.ended_mid), endedHigh: Number(r.ended_high), endedUnknown: Number(r.ended_unknown), compacted: Number(r.compacted), cleared: Number(r.cleared) });
 const toolCostOf = (r: Raw): ToolCostDay => ({ day: String(r.day), harness: String(r.harness), tool: String(r.tool), sessions: Number(r.sessions), pricedSessions: Number(r.priced_sessions), costUsd: Number(r.cost_usd), calls: Number(r.calls) });
 const hourPeakOf = (r: Raw): HourPeakDay => ({ day: String(r.day), harness: String(r.harness), hour: Number(r.hour), peak: Number(r.peak) });
 const skillOf = (r: Raw): SkillDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), harness: String(r.harness), skill: String(r.skill), sessions: Number(r.sessions) });
-const placeOf = (r: Raw): PlaceDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), group: String(r.group_name), harness: String(r.harness), project: String(r.project), branch: String(r.branch), sessions: Number(r.sessions) });
+const placeOf = (r: Raw): PlaceDay => ({ day: String(r.day), ownerId: Number(r.owner_id), owner: String(r.owner), groupId: Number(r.group_id ?? 0), group: String(r.group_name), harness: String(r.harness), project: String(r.project), branch: String(r.branch), sessions: Number(r.sessions) });
 const featureVersionOf = (r: Raw): FeatureVersionDay => ({ day: String(r.day), harness: String(r.harness), version: String(r.version), feature: String(r.feature), sessions: Number(r.sessions) });
 const harnessVersionOf = (r: Raw): HarnessVersionDay => ({ day: String(r.day), harness: String(r.harness), version: String(r.version), reporters: Number(r.reporters) });
 
@@ -356,7 +356,19 @@ async function loadFacts(deps: ReportDeps, scope: Scope, from: string, to: strin
       f.toolCosts = f.live.toolCosts.filter((r) => within(r.day));
     }
   }
+  await nameGroups(db, [...f.usage, ...f.personDays, ...f.places]);
   return f;
+}
+
+/**
+ * A daily row names its group by id (#1505), so a rename, an archive or an unarchive of the group moves no row: each row shows the name its group has now, and an archived group shows as `<name>-<archiveEpoch>`, as stored.
+ * A row with group id 0, or whose group no longer exists, keeps the name written with it.
+ */
+async function nameGroups(db: FleetStore, all: { groupId: number; group: string }[]): Promise<void> {
+  const rows = all.filter((r) => r.groupId > 0);
+  if (rows.length === 0) return;
+  const names = new Map((await db.groupNamesById()).map((g) => [g.id, g.name]));
+  for (const r of rows) r.group = names.get(r.groupId) ?? r.group;
 }
 
 const ownerGroups = async (db: FleetStore): Promise<Map<string, string>> => new Map((await db.ownerGroupNames()).map((r) => [r.n, r.g]));
@@ -1670,6 +1682,7 @@ async function projectionOf(deps: ReportDeps, q: Query): Promise<ReportReply> {
     ...(await select(deps.db, 'usage_daily', winFrom < monthFrom ? winFrom : monthFrom, winTo)).map(usageOf),
     ...(await buildRollups(deps.db, cost, dayStart(today))).usage.filter((r) => r.day === today),
   ];
+  await nameGroups(deps.db, rows);
   for (const r of rows) {
     const a = acc(keyOf(r));
     for (const x of [a, sum]) {

@@ -58,6 +58,8 @@ export interface UsageDay {
   /** The owner's `people.id` (#1284); 0 when the row belongs to no person (the admin secret, or a person since deleted). */
   ownerId: number;
   owner: string;
+  /** The `groups.id` of the person's one group when the row was made (#1505); 0 for none. Reports look the name up by it, so a rename moves no row; `group` is the name kept with the row. */
+  groupId: number;
   group: string;
   model: string;
   project: string;
@@ -164,6 +166,8 @@ export interface PlaceDay {
   day: string;
   ownerId: number;
   owner: string;
+  /** The `groups.id` of the person's one group when the row was made (#1505); 0 for none. Reports look the name up by it, so a rename moves no row; `group` is the name kept with the row. */
+  groupId: number;
   group: string;
   harness: string;
   project: string;
@@ -228,6 +232,8 @@ export interface PersonDay {
   day: string;
   ownerId: number;
   owner: string;
+  /** The `groups.id` of the person's one group when the row was made (#1505); 0 for none. Reports look the name up by it, so a rename moves no row; `group` is the name kept with the row. */
+  groupId: number;
   group: string;
   harness: string;
   sessions: number;
@@ -528,7 +534,7 @@ export async function buildRollups(db: FleetStore, cost: CostOf, fromMs: number,
     const uk = `${day}\u0000${ownerId}\u0000${owner}\u0000${model}\u0000${s.repo_name ?? ''}`;
     const u =
       usage.get(uk) ??
-      ({ day, ownerId, owner, group: s.grp ?? '', model, project: s.repo_name ?? '', sessions: 0, agents: 0, costUsd: 0, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 } satisfies UsageDay);
+      ({ day, ownerId, owner, groupId: s.grp_id ?? 0, group: s.grp ?? '', model, project: s.repo_name ?? '', sessions: 0, agents: 0, costUsd: 0, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 } satisfies UsageDay);
     u.sessions += 1;
     u.agents += agents;
     if (c === null) u.unpricedSessions += 1;
@@ -631,7 +637,7 @@ export async function buildRollups(db: FleetStore, cost: CostOf, fromMs: number,
 
     // Sessions per person per day (#722).
     const pk = `${day}\u0000${ownerId}\u0000${owner}\u0000${harness}`;
-    const pd = personDays.get(pk) ?? ({ day, ownerId, owner, group: s.grp ?? '', harness, sessions: 0 } satisfies PersonDay);
+    const pd = personDays.get(pk) ?? ({ day, ownerId, owner, groupId: s.grp_id ?? 0, group: s.grp ?? '', harness, sessions: 0 } satisfies PersonDay);
     pd.sessions += 1;
     personDays.set(pk, pd);
 
@@ -689,7 +695,7 @@ export async function buildRollups(db: FleetStore, cost: CostOf, fromMs: number,
       const project = s.repo_name ?? '';
       const branch = safeParse<{ branch?: string | null } | null>(s.git_json, null)?.branch ?? '';
       const pk = `${day}\u0000${ownerId}\u0000${owner}\u0000${harness}\u0000${project}\u0000${branch}`;
-      const place = placeDays.get(pk) ?? ({ day, ownerId, owner, group: s.grp ?? '', harness, project, branch, sessions: 0 } satisfies PlaceDay);
+      const place = placeDays.get(pk) ?? ({ day, ownerId, owner, groupId: s.grp_id ?? 0, group: s.grp ?? '', harness, project, branch, sessions: 0 } satisfies PlaceDay);
       place.sessions += 1;
       placeDays.set(pk, place);
     }
