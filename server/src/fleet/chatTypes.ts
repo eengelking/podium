@@ -87,7 +87,7 @@ export function groupChannelIdOf(raw: unknown): number | null {
   return m ? Number(m[1]) : null;
 }
 /** A group channel's thread, the key of its read counts: the same string as its address. */
-export const groupChannelThreadOf = groupChannelAddress;
+export const groupChannelThreadOf = (id: number): string => groupChannelAddress(id);
 /** The group channel a thread names, or null for any other thread. */
 export const groupChannelOfThread = (thread: string): number | null => (thread.startsWith('gch:') ? groupChannelIdOf(thread) : null);
 /** The scope keys of a group channel's flags in `settings`: the Admin's for everyone in it, and one person's for their own agents. */

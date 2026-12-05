@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'claude-code/testing';
 import type { PeerRequest } from './protocol.ts';
+import { reporterTarget } from './tls/routes.mjs';
 import { CHANNEL_ADDRESS_REFUSAL, CHAT_READ_REFUSAL, CONVO_ADDRESS_REFUSAL, SEND_NO_TO } from './peers.ts';
 import { PEER_TOOLS, peerToolDefinitions, RequestBook, runPeerTool, UNANSWERED, UNREACHABLE, type PeerCallOutcome, type PeerToolIo, type PeerToolName } from './peerTools.ts';
 
@@ -183,6 +184,13 @@ describe('a messaging tool call, the same in every harness (#1312)', () => {
       { method: 'POST', path: `${SESSION}/chat/channels/issue-1035/messages`, body: { text: 'key [redacted]' } },
       { method: 'POST', path: `${SESSION}/chat/channels/general/messages`, body: { text: 'hi' } },
     ]);
+
+    // A group channel's id has a colon, which goes into the path escaped: the reporter's route gate refuses a bare one (#1489).
+    const g = rig(ok(201, { ok: true }));
+    await run('podium_send', { to: 'channel:gch:2', text: 'hi' }, g.io);
+    await run('podium_chat_read', { channel: 'gch:2' }, g.io);
+    expect(g.calls.map((c) => c.path)).toEqual([`${SESSION}/chat/channels/gch%3A2/messages`, `${SESSION}/chat/channels/gch%3A2/messages`]);
+    for (const c of g.calls) expect(reporterTarget(c.method, c.path), c.path).not.toBeNull();
 
     const v = rig(ok(201, { ok: true }));
     expect(await run('podium_send', { to: 'convo:cnv_1', text: 'hi' }, v.io)).toBe('Posted in the conversation. The people in it see it, and Ed can too.');

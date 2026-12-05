@@ -44,7 +44,7 @@ export interface GroupChannelState {
   disconnectedForEveryone: boolean;
 }
 
-export interface GroupChannelAgentView {
+interface GroupChannelAgentView {
   sessionId: string;
   name: string;
   /** The agent's person, as its session was last stored: display text. */
@@ -67,7 +67,7 @@ export interface GroupChannelInfo extends GroupChannelState {
   can: { pause: boolean; disconnect: boolean; stopEveryone: boolean };
 }
 
-export type GroupChannelItemView =
+type GroupChannelItemView =
   | { kind: 'message'; message: ChannelMessageView }
   | { kind: 'line'; line: { id: number; t: number; action: 'added' | 'removed' | 'archived' | 'unarchived'; person: string | null; by: string } };
 

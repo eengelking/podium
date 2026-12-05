@@ -6,6 +6,7 @@ import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import { CHANNEL_ADDRESS_REFUSAL, CONVO_ADDRESS_REFUSAL, CHAT_READ_REFUSAL, MID_TURN_NOTE, SUBAGENT_CHAT_READ, SUBAGENT_SEND } from '../../core/peers.ts'
 import { PEER_TOOLS, peerToolDefinitions } from '../../core/peerTools.ts'
 import { assertKeptApart, assertSubmittedFramed, type AfterPeerMessage } from './peerChecks.ts'
+import { reporterTarget } from '../../core/tls/routes.mjs'
 
 // Orchestrator messaging in the reporter (#414, SPEC 5.3). The world beneath the plugin is a fake Podium server whose
 // report replies carry `peers`, `peerDeliveries` and `peerRequests`, its messaging routes, and responding's routes, so a
@@ -1076,18 +1077,22 @@ describe('podium_chat_read: an addressed agent reads the last hour of its channe
 
   test('reads and answers a group channel by its id, and never by its name (#1489)', { options: ON }, async ($, on) => {
     const w = world(on)
-    w.server.routes['GET /chat/channels/gch:5/messages'] = { status: 200, body: page({ channel: 'gch:5', older: 'cur_2' }) }
-    w.server.routes['POST /chat/channels/gch:5/messages'] = { status: 201, body: { ok: true, id: 'gch_1', createdAt: NOW } }
+    w.server.routes['GET /chat/channels/gch%3A5/messages'] = { status: 200, body: page({ channel: 'gch:5', older: 'cur_2' }) }
+    w.server.routes['POST /chat/channels/gch%3A5/messages'] = { status: 201, body: { ok: true, id: 'gch_1', createdAt: NOW } }
     w.server.routes['GET /chat/channels/crew/messages'] = { status: 404, body: { ok: false, error: 'no such channel' } }
     await started($, w)
     const answer = await callTool($, w, 'podium_chat_read', { channel: 'GCH:5', before: 'cur 1' })
-    expect(w.calls.filter((c) => c.path === `/api/fleet/sessions/${SID}/chat/channels/gch:5/messages`).map((c) => c.search)).toEqual(['?before=cur%201'])
+    expect(w.calls.filter((c) => c.path === `/api/fleet/sessions/${SID}/chat/channels/gch%3A5/messages`).map((c) => c.search)).toEqual(['?before=cur%201'])
     expect(answer).toContain('in Podium Chat, the group channel gch:5, from the last hour')
     expect(answer).toContain('call podium_chat_read again with channel "gch:5" and before "cur_2"')
     expect(await callTool($, w, 'podium_send', { to: 'channel:gch:5', text: 'Done.' })).toBe('Posted in the group channel gch:5. Everyone who can read the channel sees it, and Ed can too.')
     expect(await callTool($, w, 'podium_send', { to: 'gch:5', text: 'Again.' })).toContain('Posted in the group channel gch:5.')
-    const posts = w.calls.filter((c) => c.method === 'POST' && c.path === `/api/fleet/sessions/${SID}/chat/channels/gch:5/messages`)
+    const posts = w.calls.filter((c) => c.method === 'POST' && c.path === `/api/fleet/sessions/${SID}/chat/channels/gch%3A5/messages`)
     expect(posts.map((c) => c.body)).toEqual([{ text: 'Done.' }, { text: 'Again.' }])
+    // The reporter's TLS helper forwards only a path its route gate accepts, and a bare ":" in the id is not one (found by the live test), so every gch call must pass it.
+    const sent = w.calls.filter((c) => c.path.includes('/chat/channels/gch'))
+    expect(sent.length).toBeGreaterThan(0)
+    for (const c of sent) expect(reporterTarget(c.method, c.path + c.search), `${c.method} ${c.path}`).not.toBeNull()
     // A name is a public channel's name and goes the public way: it never becomes the address of a group channel, and an address that is not an id is refused here.
     expect(await callTool($, w, 'podium_chat_read', { channel: 'crew' })).toBe('Not read. No such channel.')
     expect(await callTool($, w, 'podium_chat_read', { channel: 'gch:x' })).toBe(CHAT_READ_REFUSAL)

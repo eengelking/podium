@@ -7,6 +7,7 @@ import { CHANNEL_ADDRESS_REFUSAL, CONVO_ADDRESS_REFUSAL, CHAT_READ_REFUSAL, MID_
 import { PEER_TOOLS, peerToolDefinitions } from '../core/peerTools.ts';
 import { podiumTools } from './tools.ts';
 import type { BusEvent } from './state.ts';
+import { reporterTarget } from '../core/tls/routes.mjs';
 
 let n = 0;
 const ev = (type: string, data: Record<string, unknown>, created = 10_000): BusEvent => ({ id: `p${++n}`, created, type, data, location: { directory: '/work/project' } });
@@ -509,13 +510,17 @@ describe('the messaging tools (#969)', () => {
     await reported(x);
     x.server.answer = () => ({ status: 200, text: JSON.stringify({ ok: true, channel: 'gch:5', messages: [{ id: 'gch_1', authorKind: 'person', authorName: 'Ed', text: 'hi crew', createdAt: Date.UTC(2026, 10, 6, 9, 30) }], older: 'cur_2' }) });
     const text = await tool(x, 'podium_chat_read', { channel: 'GCH:5', before: 'cur 1' });
-    expect(x.server.calls.at(-1)).toMatchObject({ method: 'GET', path: '/api/fleet/sessions/ses_root/chat/channels/gch:5/messages?before=cur%201' });
+    expect(x.server.calls.at(-1)).toMatchObject({ method: 'GET', path: '/api/fleet/sessions/ses_root/chat/channels/gch%3A5/messages?before=cur%201' });
     expect(text).toContain('in Podium Chat, the group channel gch:5, from the last hour');
     expect(text).toContain('call podium_chat_read again with channel "gch:5" and before "cur_2"');
     x.server.answer = () => ({ status: 201, text: JSON.stringify({ ok: true, id: 'gch_2', createdAt: 1 }) });
     expect(await tool(x, 'podium_send', { to: 'channel:gch:5', text: 'Done.' })).toBe('Posted in the group channel gch:5. Everyone who can read the channel sees it, and Ed can too.');
-    expect(x.server.calls.at(-1)).toMatchObject({ method: 'POST', path: '/api/fleet/sessions/ses_root/chat/channels/gch:5/messages', body: { text: 'Done.' } });
+    expect(x.server.calls.at(-1)).toMatchObject({ method: 'POST', path: '/api/fleet/sessions/ses_root/chat/channels/gch%3A5/messages', body: { text: 'Done.' } });
     expect(await tool(x, 'podium_send', { to: 'gch:5', text: 'Again.' })).toContain('Posted in the group channel gch:5.');
+    // The reporter's TLS helper forwards only a path its route gate accepts, and a bare ":" in the id is not one (found by the live test), so every gch call must pass it.
+    const sent = x.server.calls.filter((c) => c.path.includes('/chat/channels/gch'));
+    expect(sent.length).toBeGreaterThan(0);
+    for (const c of sent) expect(reporterTarget(c.method, c.path), `${c.method} ${c.path}`).not.toBeNull();
     // A name is a public channel's name and goes the public way, and an address that is not an id is refused here, so a name never reaches a group channel.
     x.server.answer = () => ({ status: 404, text: JSON.stringify({ ok: false, error: 'no such channel' }) });
     expect(await tool(x, 'podium_chat_read', { channel: 'crew' })).toBe('Not read. No such channel.');

@@ -108,7 +108,7 @@ export const PEER_TOOLS = {
       // An answer to a channel that called this agent in goes to the channel, not to the person (#1065); Podium decides whether it was called in.
       const target = channelSendTarget(to);
       if (target && 'refusal' in target) return target.refusal;
-      if (target) return post(`${sessionPath(io.sessionId)}/chat/channels/${target.channel}/messages`, () => channelSendAnswer(target.channel, { owner: io.owner, redactions: red.redactions }));
+      if (target) return post(`${sessionPath(io.sessionId)}/chat/channels/${encodeURIComponent(target.channel)}/messages`, () => channelSendAnswer(target.channel, { owner: io.owner, redactions: red.redactions }));
       // An answer in a Direct Message of people and agents goes to that conversation (#1299); Podium decides whether this agent is in it and was written to.
       const convoTarget = convoSendTarget(to);
       if (convoTarget && 'refusal' in convoTarget) return convoTarget.refusal;
@@ -160,7 +160,7 @@ export const PEER_TOOLS = {
       const target = chatReadTarget(input);
       if ('refusal' in target) return target.refusal;
       if ('list' in target) return answered(NOT_READ, await io.call('GET', `${sessionPath(io.sessionId)}/chat/channels`), (body) => channelListAnswer(body, { owner: io.owner }));
-      const out = await io.call('GET', `${sessionPath(io.sessionId)}/chat/channels/${target.channel}/messages${target.query}`);
+      const out = await io.call('GET', `${sessionPath(io.sessionId)}/chat/channels/${encodeURIComponent(target.channel)}/messages${target.query}`);
       return answered(NOT_READ, out, (body) => chatReadAnswer(body, { channel: target.channel, owner: io.owner }));
     },
   },

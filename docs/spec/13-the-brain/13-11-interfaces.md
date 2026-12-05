@@ -100,7 +100,7 @@ The `code` of a refusal, with its status:
 | `stale-request` | 409 | A request whose version is no longer current |
 | `no-project` | 422 | A save that needs a project, from a directory that has none |
 | `not-a-member` | 403 | A request or an offer in a project the person is not a member of |
-| `invalid` | 400 | A field or tag breaks its rule |
+| `invalid` | 400 | A field or tag breaks its rule, or a flag that must be true or false is not (the group channel pause and disconnect routes, #1489) |
 | `stale-proposal` | 409 | A proposal against a version that has changed |
 | `conflict-open` | 409 | An action that an open conflict blocks |
 | `paused` | 409 | A sync waiting for the person's approval |

@@ -360,6 +360,11 @@ describe('agents in a group channel (#1489)', () => {
     expect(got.status).toBe(200);
     expect(got.body.messages.map((m: { text: string; authorKind: string }) => m.text)).toEqual(['@dev@ed-mbp hello', '@dev@ed-mbp hello again']);
     expect(got.body.messages[0]).not.toHaveProperty('sessionId');
+    // The reporter writes the id with its colon escaped (the TLS helper's route gate refuses a bare one); the server reads it as the same channel.
+    const escaped = await agentRead(w, 'sess-dev', w.ed.token, w.gch.replace(':', '%3A'));
+    expect(escaped.status).toBe(200);
+    expect(escaped.body.messages).toEqual(got.body.messages);
+    expect((await agentSay(w, 'sess-dev', w.ed.token, 'escaped hi', w.gch.replace(':', '%3A'))).status).toBe(201);
     // Another person's token on Ed's session is refused by the session gate, and Alex's agent is not in the channel.
     expect((await agentRead(w, 'sess-dev', w.alex.token)).status).not.toBe(200);
     expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(404);
@@ -406,6 +411,9 @@ describe('stopping a group channel (#1489)', () => {
     const w = await world();
     await join(w.b.ed, w, 'sess-dev');
     await say(w.b.ed, w, '@dev@ed-mbp hello');
+    // A flag that is not true or false is refused with a code (PATTERNS: a refusal carries a lowercase, hyphenated code).
+    expect((await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: 'yes' })).body).toEqual({ ok: false, error: 'paused must be true or false', code: 'invalid' });
+    expect((await w.b.ed.put(path(w, '/disconnect')).set(H).send({})).body).toEqual({ ok: false, error: 'disconnected must be true or false', code: 'invalid' });
     const paused = await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: true });
     expect(paused.body).toMatchObject({ ok: true, paused: true, pausedByAdmin: null, pausedForEveryone: false });
     expect((await agentSay(w, 'sess-dev', w.ed.token, 'hi')).status).toBe(409);
@@ -670,5 +678,20 @@ describe('the routes refuse before they look (#1489)', () => {
     }
     expect(store).not.toHaveBeenCalled();
     store.mockRestore();
+  });
+});
+
+describe('a group channel route called with no body (#1489)', () => {
+  it('answers each route that reads a body as a refusal, never a crash', async () => {
+    const w = await world();
+    const mid = (await say(w.b.ed, w, 'hello')).body.message.id as string;
+    expect((await w.b.ed.post(path(w, '/messages')).set(H)).status).toBe(400);
+    expect((await w.b.ed.patch(path(w, `/messages/${mid}`)).set(H)).status).toBe(400);
+    expect((await w.b.ed.post(path(w, '/agents')).set(H)).status).toBeGreaterThanOrEqual(400);
+    for (const verb of ['pause', 'disconnect']) {
+      const res = await w.b.ed.put(path(w, `/${verb}`)).set(H);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('invalid');
+    }
   });
 });

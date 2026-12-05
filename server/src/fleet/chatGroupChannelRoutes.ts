@@ -87,7 +87,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     const t = await target(req, res);
     if (!t) return;
     const b = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof b.paused !== 'boolean') return void res.status(400).json({ ok: false, error: 'paused must be true or false' });
+    if (typeof b.paused !== 'boolean') return void res.status(400).json({ ok: false, error: 'paused must be true or false', code: 'invalid' });
     const out = await gc().setPaused(t.v, t.id, b.paused, b.everyone === true);
     if ('status' in out) return void d.refuse(req, res, out);
     res.json(out);
@@ -97,7 +97,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     const t = await target(req, res);
     if (!t) return;
     const b = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof b.disconnected !== 'boolean') return void res.status(400).json({ ok: false, error: 'disconnected must be true or false' });
+    if (typeof b.disconnected !== 'boolean') return void res.status(400).json({ ok: false, error: 'disconnected must be true or false', code: 'invalid' });
     const out = await gc().setDisconnected(t.v, t.id, b.disconnected, b.everyone === true);
     if ('status' in out) return void d.refuse(req, res, out);
     res.json(out);
