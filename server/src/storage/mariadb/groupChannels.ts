@@ -98,8 +98,8 @@ class MariaGroupChannels {
   }
 
   async page(groupId: number, reader: number | 'admin', opts: { before?: string | null; limit: number }): Promise<GroupChannelPage | null> {
-    const cursor = opts.before === undefined || opts.before === null ? null : decodePlace(opts.before);
     if (!(await this.live(groupId)) || (reader !== 'admin' && !(await this.member(groupId, reader)))) return null;
+    const cursor = opts.before === undefined || opts.before === null ? null : decodePlace(opts.before);
     const limit = pageSize(opts.limit);
     const mb = messagesBefore(cursor);
     const lb = linesBefore(cursor);

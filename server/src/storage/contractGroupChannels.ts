@@ -413,6 +413,23 @@ export function groupChannelCases(o: Openers): void {
     expect((await s.people.membershipOf(ann.id))!.groupCount).toBe(2);
   });
 
+  onEachAdapter(o, 'checks access before the cursor: a reader with no access gets null whatever the cursor, and a bad cursor throws only for a reader who has access (#1486)', async (s) => {
+    const gc = chatOf(s).chat.groupChannels;
+    const { g, ann } = await crew(s);
+    const outsider = await person(s, 'zed', [], T0 + 3);
+    const bad = 'abc';
+    // No access: not a member, an unknown channel, and an archived one for a member and for 'admin'. All are not found, with no throw.
+    expect(await gc.page(g.id, outsider.id, { limit: 5, before: bad })).toBeNull();
+    expect(await gc.page(999_999, 'admin', { limit: 5, before: bad })).toBeNull();
+    expect(await gc.page(999_999, ann.id, { limit: 5, before: bad })).toBeNull();
+    // Access: a current member and 'admin' on a live channel are told the cursor is bad.
+    await expect(gc.page(g.id, ann.id, { limit: 5, before: bad })).rejects.toThrow(NOT_GIVEN_OUT);
+    await expect(gc.page(g.id, 'admin', { limit: 5, before: bad })).rejects.toThrow(NOT_GIVEN_OUT);
+    await s.people.deleteGroup(g.id, T0 + 10, ROOT);
+    expect(await gc.page(g.id, ann.id, { limit: 5, before: bad })).toBeNull();
+    expect(await gc.page(g.id, 'admin', { limit: 5, before: bad })).toBeNull();
+  });
+
   onEachAdapter(o, 'keeps a group\'s channel in step with its name when the group is renamed, under the same id (#1486)', async (s) => {
     const gc = chatOf(s).chat.groupChannels;
     const { g, ann } = await crew(s);

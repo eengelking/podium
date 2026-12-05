@@ -923,7 +923,7 @@ export interface GroupChannelsApi {
   agentHasAccess(groupId: number, sessionId: string): Promise<boolean>;
   /**
    * The newest page first; `before` is the `older` of the page after it. `reader` is a person's id, who must be a current member, or `'admin'` for a read the service has already warned and told people of. Null when the channel
-   * is not live or the person is not a member. Throws for a cursor the server did not give out.
+   * is not live or the person is not a member, whatever the cursor: access is checked first, so a reader with no access never learns the cursor was bad. Throws for a cursor the server did not give out only for a reader who has access.
    */
   page(groupId: number, reader: number | 'admin', opts: { before?: string | null; limit: number }): Promise<GroupChannelPage | null>;
   /**
