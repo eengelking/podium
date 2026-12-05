@@ -6,6 +6,7 @@ import { personKeyOf } from '../../fleet/peerTypes.js';
 import { FLAG_PREFIX, isFlagOfPerson, withoutPerson } from '../chatRows.js';
 import { groupNameOf } from '../groupNames.js';
 import { removePersonOf } from './conversations.js';
+import { ensureChannel, ensureChannelsOf } from './groupChannels.js';
 import {
   PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
   SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
@@ -14,6 +15,7 @@ import {
   type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
+import { NO_PERSON } from '../groupChannelRows.js';
 import type { PeopleStoreApi } from '../types.js';
 import type { PgDb, Param } from './conn.js';
 
@@ -70,9 +72,9 @@ const toPerson = (r: DbPerson): PersonRow => ({
 });
 
 /** What `PersonMembership` reads of the person `p`; `:admins` is the Administrators group's id. */
-const MEMBERSHIP = `(SELECT COUNT(*) FROM person_groups c WHERE c.person_id = p.id) AS group_count,
+const MEMBERSHIP = `(SELECT COUNT(*) FROM person_groups c JOIN groups cg ON cg.id = c.group_id WHERE c.person_id = p.id AND cg.archived_at IS NULL) AS group_count,
   (SELECT COUNT(*) FROM person_groups a WHERE a.person_id = p.id AND a.group_id = :admins) AS admin_count,
-  (SELECT MIN(g.name) FROM person_groups o JOIN groups g ON g.id = o.group_id WHERE o.person_id = p.id AND o.group_id <> :admins) AS other_name`;
+  (SELECT MIN(g.name) FROM person_groups o JOIN groups g ON g.id = o.group_id WHERE o.person_id = p.id AND o.group_id <> :admins AND g.archived_at IS NULL) AS other_name`;
 interface DbMembership {
   group_count: number;
   admin_count: number;
@@ -87,7 +89,7 @@ const toMembership = (r: DbMembership): Pick<PersonMembership, 'groupCount' | 'i
 /** What each list can be sorted by, as the value its rows are ordered on. A value that is missing sorts before every other, so no NULL is left to place. */
 const PEOPLE_BY: Record<(typeof PEOPLE_SORTS)[number], string> = {
   name: 'p.name_lower',
-  groups: '(SELECT COUNT(*) FROM person_groups s WHERE s.person_id = p.id)',
+  groups: '(SELECT COUNT(*) FROM person_groups s JOIN groups sg ON sg.id = s.group_id WHERE s.person_id = p.id AND sg.archived_at IS NULL)',
   machines: '(SELECT COUNT(*) FROM person_machines s WHERE s.person_id = p.id)',
   // The certificate the console shows: the newest that is not revoked. A person with none sorts first.
   cert: 'COALESCE((SELECT s.not_after FROM person_certificates s WHERE s.person_id = p.id AND s.revoked_at IS NULL ORDER BY s.issued_at DESC, s.seq DESC LIMIT 1), -1)',
@@ -104,6 +106,9 @@ const MEMBER_BY: Record<(typeof MEMBER_SORTS)[number], string> = {
 };
 const MACHINE_BY: Record<(typeof MACHINE_SORTS)[number], string> = { name: 'podium_lower(machine)', seen: 'last_seen_at' };
 const direction = (dir: string | undefined): 'ASC' | 'DESC' => (dir === 'desc' ? 'DESC' : 'ASC');
+
+/** An archived group is in no list: it looks deleted to everyone (#1486). */
+const LIVE = 'g.archived_at IS NULL';
 
 /** The columns of `GroupListRow` for the group `g`. */
 const GROUP_COUNTS = `g.id AS id, g.name AS name, g.created_at AS created_at,
@@ -174,12 +179,18 @@ class PgPeopleStore implements PeopleStoreApi {
       if (!(await this.getPerson(id))) return null;
       const t = newPersonToken();
       await this.db.run('UPDATE people SET key_id = ?, token_hash = ?, rotated_at = ?, revoked_at = NULL WHERE id = ?', [t.keyId, t.hash, now, id]);
+      // The person may be the second current member of a group, which then has its channel (#1486).
+      await ensureChannelsOf(this.db, id, now);
       return { person: (await this.getPerson(id))!, token: t.token };
     });
   }
 
-  async restore(id: number): Promise<boolean> {
-    return (await this.db.run('UPDATE people SET revoked_at = NULL WHERE id = ? AND revoked_at IS NOT NULL', [id])) > 0;
+  restore(id: number, now = Date.now()): Promise<boolean> {
+    return this.db.tx(async () => {
+      const restored = (await this.db.run('UPDATE people SET revoked_at = NULL WHERE id = ? AND revoked_at IS NOT NULL', [id])) > 0;
+      if (restored) await ensureChannelsOf(this.db, id, now);
+      return restored;
+    });
   }
 
   async revoke(id: number, now = Date.now()): Promise<boolean> {
@@ -217,7 +228,8 @@ class PgPeopleStore implements PeopleStoreApi {
         throw new PeopleError('invalid', LAST_ADMINISTRATORS_DELETE_WORDS);
       }
       for (const p of found) {
-        const groups = await this.db.all<{ id: number; name: string }>('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? ORDER BY g.name_lower, g.id', [p.id]);
+        const groups = await this.db.all<{ id: number; name: string }>('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? AND g.archived_at IS NULL ORDER BY g.name_lower, g.id', [p.id]);
+        // A group that is archived is no one's, so its change writes no line, no notice and no acknowledgement (#1486); the person's own memberships go with them all the same.
         for (const g of groups) await this.recordChange(p.id, g, 'removed', now, by);
         await this.db.run('DELETE FROM people WHERE id = ?', [p.id]);
         // Their sessions and reporters keep the name as text but are no one's now (#1284): a new person who takes the name owns none of them.
@@ -245,6 +257,8 @@ class PgPeopleStore implements PeopleStoreApi {
     // The channels they opened stay, public like General, but no longer name them as the opener, so a new person of the same name cannot edit them (#1035).
     await this.db.run('UPDATE public_channels SET created_by_id = NULL WHERE created_by_id = ?', [personId]);
     await this.db.run('DELETE FROM chat_read_state WHERE person_id = ?', [personId]);
+    // The agents they joined to a group channel go; their messages in it stay, with the author id kept (DECISIONS 77), and nobody matches that id now (#1486).
+    await this.db.run('DELETE FROM gchannel_agents WHERE owner_id = ?', [personId]);
     // Their own flags (a paused or disconnected group or channel) go too, so a new person of the same name does not start paused.
     // order-insensitive: each flag is deleted on its own key.
     for (const s of await this.db.all<{ key: string }>("SELECT key FROM settings WHERE substr(key, 1, 10) = 'chat.flag.' ORDER BY key")) {
@@ -286,13 +300,16 @@ class PgPeopleStore implements PeopleStoreApi {
 
   // ---- memberships (#1390) --------------------------------------------------------------------
 
-  private async recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed', now: number, by: ChangeBy): Promise<void> {
+  /** One row of `group_changes`: a membership added or removed, or (with no person) the archive or unarchive of the group, which the group's channel shows as a permanent line. */
+  private async recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed' | 'archived' | 'unarchived', now: number, by: ChangeBy): Promise<void> {
     await this.db.run('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)', [now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80)]);
   }
 
   private async join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): Promise<void> {
     await this.db.run('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)', [personId, g.id, now]);
     await this.recordChange(personId, g, 'added', now, by);
+    // A group that now has two members has a channel, and keeps it however few it has after (#1486).
+    await ensureChannel(this.db, g.id, g.name, now);
   }
 
   /** The person and group of one change, after the checks both directions share. Null when either does not exist. */
@@ -329,9 +346,9 @@ class PgPeopleStore implements PeopleStoreApi {
 
   async membershipChanges(opts: Partial<PageIn>): Promise<Paged<MembershipChangeRow>> {
     const { page, pageSize } = clampPage(opts);
-    const total = (await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM group_changes'))!.n;
+    const total = (await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM group_changes WHERE action IN ('added', 'removed')"))!.n;
     const rows = await this.db.all<{ id: number; t: number; person_id: number; group_id: number; group_name: string; action: 'added' | 'removed'; by_id: number | null; by_name: string }>(
-      'SELECT id, t, person_id, group_id, group_name, action, by_id, by_name FROM group_changes ORDER BY id DESC LIMIT ? OFFSET ?',
+      "SELECT id, t, person_id, group_id, group_name, action, by_id, by_name FROM group_changes WHERE action IN ('added', 'removed') ORDER BY id DESC LIMIT ? OFFSET ?",
       [pageSize, (page - 1) * pageSize],
     );
     return { total, page, pageSize, rows: rows.map((r) => ({ id: r.id, t: r.t, personId: r.person_id, groupId: r.group_id, groupName: r.group_name, action: r.action, byId: r.by_id, byName: r.by_name })) };
@@ -345,7 +362,7 @@ class PgPeopleStore implements PeopleStoreApi {
     // EXISTS and never a join, so a person in several matching groups is one row and counted once.
     const where = q
       ? `WHERE p.name_lower LIKE :like ESCAPE '\\'
-           OR EXISTS (SELECT 1 FROM person_groups s JOIN groups g ON g.id = s.group_id WHERE s.person_id = p.id AND g.name_lower LIKE :like ESCAPE '\\')
+           OR EXISTS (SELECT 1 FROM person_groups s JOIN groups g ON g.id = s.group_id WHERE s.person_id = p.id AND ${LIVE} AND g.name_lower LIKE :like ESCAPE '\\')
            OR EXISTS (SELECT 1 FROM person_machines m WHERE m.person_id = p.id AND podium_lower(m.machine) LIKE :like ESCAPE '\\')`
       : '';
     const params: Record<string, Param> = q ? { like: likeTerm(q) } : {};
@@ -380,7 +397,7 @@ class PgPeopleStore implements PeopleStoreApi {
   async groupsOfPerson(personId: number, opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<PersonGroupRow>> {
     const { page, pageSize } = clampPage(opts);
     const q = searchOf(opts.q);
-    const where = `WHERE pg.person_id = :person${q ? " AND g.name_lower LIKE :like ESCAPE '\\'" : ''}`;
+    const where = `WHERE pg.person_id = :person AND ${LIVE}${q ? " AND g.name_lower LIKE :like ESCAPE '\\'" : ''}`;
     const params: Record<string, Param> = { person: personId, ...(q ? { like: likeTerm(q) } : {}) };
     const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM person_groups pg JOIN groups g ON g.id = pg.group_id ${where}`, params))!.n;
     const by = GROUP_BY[sortOf(GROUP_SORTS, opts.sort)];
@@ -412,7 +429,7 @@ class PgPeopleStore implements PeopleStoreApi {
   async membersOfGroup(groupId: number, opts: ListIn<(typeof MEMBER_SORTS)[number]>): Promise<Paged<PersonMembership>> {
     const { page, pageSize } = clampPage(opts);
     const q = searchOf(opts.q);
-    const where = `WHERE pg.group_id = :group${q ? " AND p.name_lower LIKE :like ESCAPE '\\'" : ''}`;
+    const where = `WHERE pg.group_id = :group AND EXISTS (SELECT 1 FROM groups g WHERE g.id = pg.group_id AND ${LIVE})${q ? " AND p.name_lower LIKE :like ESCAPE '\\'" : ''}`;
     const params: Record<string, Param> = { group: groupId, ...(q ? { like: likeTerm(q) } : {}) };
     const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM person_groups pg JOIN people p ON p.id = pg.person_id ${where}`, params))!.n;
     const by = MEMBER_BY[sortOf(MEMBER_SORTS, opts.sort)];
@@ -429,13 +446,13 @@ class PgPeopleStore implements PeopleStoreApi {
     const q = searchOf(opts.q);
     const have = groupIdList(opts.have ?? []).slice(0, MAX_GROUP_IDS);
     const like = { like: likeTerm(q) };
-    const total = (await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM groups g WHERE g.name_lower LIKE :like ESCAPE '\\'", like))!.n;
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM groups g WHERE ${LIVE} AND g.name_lower LIKE :like ESCAPE '\\'`, like))!.n;
     const chosen = have.length ? `g.id IN (${have.map((_, i) => `:have${i}`).join(',')}) OR ` : '';
     const rows = await this.db.all<{ id: number; name: string; member_count: number; had: number }>(
       `SELECT g.id AS id, g.name AS name, (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count,
          CASE WHEN ${chosen}EXISTS (SELECT 1 FROM person_groups h WHERE h.group_id = g.id AND h.person_id = :person) THEN 1 ELSE 0 END AS had,
          CASE WHEN g.name_lower LIKE :starts ESCAPE '\\' THEN 0 ELSE 1 END AS later
-       FROM groups g WHERE g.name_lower LIKE :like ESCAPE '\\' ORDER BY had, later, g.name_lower, g.id LIMIT :limit`,
+       FROM groups g WHERE ${LIVE} AND g.name_lower LIKE :like ESCAPE '\\' ORDER BY had, later, g.name_lower, g.id LIMIT :limit`,
       { ...like, ...Object.fromEntries(have.map((id, i) => [`have${i}`, id])), person: opts.personId ?? 0, starts: `${escapeLike(q)}%`, limit: pickLimit(opts.limit) },
     );
     const adminsId = await this.administratorsGroupId();
@@ -448,7 +465,7 @@ class PgPeopleStore implements PeopleStoreApi {
     const total = (await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM people p WHERE p.name_lower LIKE :like ESCAPE '\\'", like))!.n;
     const inIt = 'EXISTS (SELECT 1 FROM person_groups h WHERE h.person_id = p.id AND h.group_id = :group)';
     const rows = await this.db.all<{ id: number; name: string; revoked_at: number | null; group_count: number; had: number }>(
-      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, (SELECT COUNT(*) FROM person_groups c WHERE c.person_id = p.id) AS group_count,
+      `SELECT p.id AS id, p.name AS name, p.revoked_at AS revoked_at, (SELECT COUNT(*) FROM person_groups c JOIN groups cg ON cg.id = c.group_id WHERE c.person_id = p.id AND cg.archived_at IS NULL) AS group_count,
          CASE WHEN ${inIt} THEN 1 ELSE 0 END AS had,
          CASE WHEN p.revoked_at IS NOT NULL OR ${inIt} THEN 1 ELSE 0 END AS unusable,
          CASE WHEN p.name_lower LIKE :starts ESCAPE '\\' THEN 0 ELSE 1 END AS later
@@ -485,6 +502,8 @@ class PgPeopleStore implements PeopleStoreApi {
       if (id === (await this.administratorsGroupId())) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be renamed`);
       await this.assertNameFree(name, id);
       await this.db.run('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?', [name, name, id]);
+      // Its channel is named after it, under the same id (#1486).
+      await this.db.run('UPDATE gchannels SET name = ? WHERE id = ?', [name, id]);
       return { id, name };
     });
   }
@@ -495,14 +514,14 @@ class PgPeopleStore implements PeopleStoreApi {
   }
 
   getGroup(id: number): Promise<{ id: number; name: string } | undefined> {
-    return this.db.get<{ id: number; name: string }>('SELECT id, name FROM groups WHERE id = ?', [id]);
+    return this.db.get<{ id: number; name: string }>('SELECT id, name FROM groups WHERE id = ? AND archived_at IS NULL', [id]);
   }
 
   async groupSummary(id: number): Promise<GroupSummary | undefined> {
     const g = await this.db.get<DbGroupCounts & { only_count: number }>(
       `SELECT ${GROUP_COUNTS},
-         (SELECT COUNT(*) FROM person_groups s WHERE s.group_id = g.id AND NOT EXISTS (SELECT 1 FROM person_groups o WHERE o.person_id = s.person_id AND o.group_id <> s.group_id)) AS only_count
-       FROM groups g WHERE g.id = ?`,
+         (SELECT COUNT(*) FROM person_groups s WHERE s.group_id = g.id AND NOT EXISTS (SELECT 1 FROM person_groups o JOIN groups og ON og.id = o.group_id WHERE o.person_id = s.person_id AND o.group_id <> s.group_id AND og.archived_at IS NULL)) AS only_count
+       FROM groups g WHERE g.id = ? AND ${LIVE}`,
       [id],
     );
     return g && { ...toGroupRow(g, (await this.administratorsGroupId()) ?? 0), onlyGroupCount: g.only_count };
@@ -515,25 +534,41 @@ class PgPeopleStore implements PeopleStoreApi {
       const group = await this.getGroup(id);
       if (!group) return null;
       const members = await this.db.all<{ id: number; name: string }>('SELECT p.id AS id, p.name AS name FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? ORDER BY p.name_lower, p.id', [id]);
-      for (const p of members) await this.recordChange(p.id, group, 'removed', now, by);
-      await this.db.run('DELETE FROM groups WHERE id = ?', [id]);
+      const archivedName = `${group.name}-${now}`;
+      await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = ? WHERE id = ?', [archivedName, archivedName, now, id]);
+      // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it has no line and nothing to unarchive.
+      const channel = await this.db.run('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL', [now, by.id, by.name.slice(0, 80), id]);
+      if (channel > 0) await this.recordChange(NO_PERSON, group, 'archived', now, by);
       return members.map((p) => ({ id: p.id, name: p.name }));
+    });
+  }
+
+  async unarchiveGroup(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<{ id: number; name: string } | null> {
+    checkTime(now, 'An unarchive time');
+    return await this.db.tx(async () => {
+      const c = await this.db.get<{ name: string }>('SELECT c.name AS name FROM gchannels c JOIN groups g ON g.id = c.id WHERE c.id = ? AND c.archived_at IS NOT NULL AND g.archived_at IS NOT NULL', [id]);
+      if (!c) return null;
+      await this.assertNameFree(c.name, id);
+      await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = NULL WHERE id = ?', [c.name, c.name, id]);
+      await this.db.run('UPDATE gchannels SET archived_at = NULL, archived_by_id = NULL, archived_by_name = NULL, unarchived_at = ?, unarchived_by_id = ?, unarchived_by_name = ? WHERE id = ?', [now, by.id, by.name.slice(0, 80), id]);
+      await this.recordChange(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
+      return { id, name: c.name };
     });
   }
 
   async listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>> {
     const { page, pageSize } = clampPage(opts);
-    const total = (await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM groups'))!.n;
+    const total = (await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM groups WHERE archived_at IS NULL'))!.n;
     const by = GROUP_BY[sortOf(GROUP_SORTS, opts.sort)];
     const dir = direction(opts.dir);
-    const rows = await this.db.all<DbGroupCounts>(`SELECT ${GROUP_COUNTS}, ${by} AS sort_key FROM groups g ORDER BY sort_key ${dir}, g.name_lower, g.id LIMIT ? OFFSET ?`, [pageSize, (page - 1) * pageSize]);
+    const rows = await this.db.all<DbGroupCounts>(`SELECT ${GROUP_COUNTS}, ${by} AS sort_key FROM groups g WHERE ${LIVE} ORDER BY sort_key ${dir}, g.name_lower, g.id LIMIT ? OFFSET ?`, [pageSize, (page - 1) * pageSize]);
     const adminsId = (await this.administratorsGroupId()) ?? 0;
     return { total, page, pageSize, rows: rows.map((g) => toGroupRow(g, adminsId)) };
   }
 
   async allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]> {
     const adminsId = await this.administratorsGroupId();
-    const rows = await this.db.all<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY name_lower');
+    const rows = await this.db.all<{ id: number; name: string }>('SELECT id, name FROM groups WHERE archived_at IS NULL ORDER BY name_lower');
     return rows.map((g) => ({ ...g, builtIn: g.id === adminsId }));
   }
 

@@ -12,11 +12,11 @@ const MENTION_STATES: readonly MentionState[] = ['waiting', 'working', 'done', '
 export const CHAT_SCOPE_KEY = 'chat_scope';
 
 /**
- * A channel message's id: `<table>_<scope>_<random>`. `<table>` is `grp` (group_messages) or `pub` (public_messages); `<scope>` is the
+ * A channel message's id: `<table>_<scope>_<random>`. `<table>` is `grp` (group_messages), `pub` (public_messages) or `gch` (gchannel_messages, a group channel); `<scope>` is the
  * server's 8 hex digits, minted once and kept in `settings` (`chat_scope`), so ids from two servers can be told apart and a bridge can
  * carry them unchanged later; `<random>` is 24 hex digits. Example: `pub_3fa9c1d2_9e1b0c47d5a86f3e2b4a7c10`.
  */
-export const newChannelId = (prefix: 'grp' | 'pub', scope: string): string => `${prefix}_${scope}_${randomBytes(12).toString('hex')}`;
+export const newChannelId = (prefix: 'grp' | 'pub' | 'gch', scope: string): string => `${prefix}_${scope}_${randomBytes(12).toString('hex')}`;
 
 /** A fresh server scope: 8 hex digits. */
 export const newServerScope = (): string => randomBytes(4).toString('hex');

@@ -118,14 +118,19 @@ describe('projects', () => {
     ]);
   });
 
-  it('takes a deleted group off every project it was assigned to, and records it', async () => {
+  it('keeps the projects a deleted group was assigned to, hidden while it is archived and back when it is unarchived, and records no removal (#1486)', async () => {
     const { agent, storage, store } = await setup();
     const p = await store.create('shop', 1);
     const crew = await storage.people.createGroup('crew');
+    await storage.people.createPerson('ann', [crew.id], 1);
+    await storage.people.createPerson('bob', [crew.id], 1);
     await store.assignGroup(p.id, crew.id, 1);
     expect((await agent.delete(`${A}/groups/${crew.id}`).set(H)).body).toMatchObject({ ok: true });
     expect((await store.groupsOf(p.id, {})).total).toBe(0);
-    expect((await store.changes({})).rows.map((r) => r.kind)).toEqual(['group-removed', 'group-assigned']);
+    expect((await store.assignGroup(p.id, crew.id, 2)).changed).toBe(false);
+    expect((await store.changes({})).rows.map((r) => r.kind)).toEqual(['group-assigned']);
+    await storage.people.unarchiveGroup(crew.id, 3);
+    expect((await store.groupsOf(p.id, {})).rows.map((r) => r.name)).toEqual(['crew']);
   });
 
   it('answers the store\'s refusal to delete a project that holds memories with its words and a 409 (the store\'s own guard is tested in the storage folder)', async () => {
@@ -189,14 +194,13 @@ describe('a change of who is a member or a maintainer of a project tells the con
     expect(await told(agent.delete(`${P}/${p.id}`).set(H))).toBe(0);
   });
 
-  it('rings when a deleted group leaves the projects it was on, and not when it was on none', async () => {
+  it('rings once when a group is deleted, because its people no longer reach its projects while it is archived (#1486), and not when the group is unknown', async () => {
     const rang = vi.fn();
     const { agent, storage, store } = await setup(undefined, rang);
     const p = await store.create('shop', 1);
     const on = await storage.people.createGroup('on');
-    const off = await storage.people.createGroup('off');
     await store.assignGroup(p.id, on.id, 1);
-    expect((await agent.delete(`${A}/groups/${off.id}`).set(H)).status).toBe(200);
+    expect((await agent.delete(`${A}/groups/99999`).set(H)).status).toBe(404);
     expect(rang).not.toHaveBeenCalled();
     expect((await agent.delete(`${A}/groups/${on.id}`).set(H)).status).toBe(200);
     expect(rang).toHaveBeenCalledTimes(1);

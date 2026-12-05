@@ -145,8 +145,8 @@ export function openUpgradedSqlite(rows: LegacyRequest[], reporters: LegacyRepor
     for (const m of extras.members) {
       const group = m.group === null ? null : nameKey(m.group);
       if (group !== null && !late.prepare('SELECT 1 FROM groups WHERE name_lower = ?').get(group)) late.prepare('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, 1000)').run(m.group, group);
-      late.prepare('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at) VALUES (?, ?, ?, ?, (SELECT id FROM groups WHERE name_lower = ?), ?)')
-        .run(m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), group, m.createdAt);
+      late.prepare('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at, revoked_at) VALUES (?, ?, ?, ?, (SELECT id FROM groups WHERE name_lower = ?), ?, ?)')
+        .run(m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), group, m.createdAt, m.revoked ? m.createdAt + 1 : null);
     }
     late.close();
   }

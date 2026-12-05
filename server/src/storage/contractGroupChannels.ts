@@ -1,0 +1,443 @@
+// Contract cases for the group channels (#1486, DECISIONS 88): the private channel of a group of two or more, with the id of its group, its messages, its agents, and the archive that deleting a group
+// is now. The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
+import { expect } from 'vitest';
+import { onEachAdapter, type Openers } from './contractSame.js';
+import { groupChannelThread } from './groupChannelRows.js';
+import type { PersonRow } from './rows.js';
+import type { ChannelPostInput, GroupChannelPage, Storage } from './types.js';
+
+const T0 = 1_800_000_000_000;
+const ROOT = { name: 'Root', id: 77 };
+const NOT_GIVEN_OUT = 'The cursor is not one this server gave out.';
+
+const person = async (s: Storage, name: string, groups: number[] = [], at = T0): Promise<PersonRow> => (await s.people.createPerson(name, groups, at)).person;
+const said = (p: PersonRow, text: string, over: Partial<ChannelPostInput> = {}): ChannelPostInput => ({ authorKind: 'person', authorRef: p.name, authorName: p.name, authorId: p.id, text, ...over });
+const agentSays = (session: string, text: string): ChannelPostInput => ({ authorKind: 'orchestrator', authorRef: session, authorName: session, text });
+
+/** A storage's chat with a clock the case moves. */
+function chatOf(s: Storage, start = T0 + 1000) {
+  const clock = { at: start };
+  return { clock, chat: s.chat({ now: () => clock.at }) };
+}
+
+/** What a page holds, in order: `m:<text>` for a message and `l:<action>:<person>:<by>` for a line. */
+const brief = (p: GroupChannelPage | null): string[] | null =>
+  p === null ? null : p.items.map((i) => (i.kind === 'message' ? `m:${i.message.text}` : `l:${i.line.action}:${i.line.personName ?? '-'}:${i.line.byName}`));
+
+/** A group of two people, `crew`, with its channel. */
+async function crew(s: Storage) {
+  const g = await s.people.createGroup('crew', T0);
+  const ann = await person(s, 'ann', [g.id], T0 + 1);
+  const bob = await person(s, 'bob', [g.id], T0 + 2);
+  return { g, ann, bob };
+}
+
+export function groupChannelCases(o: Openers): void {
+  onEachAdapter(o, 'makes a group\'s channel when it reaches two members, under the group\'s id, and keeps it at one member and at none (#1486)', async (s) => {
+    const { chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const g = await s.people.createGroup('crew', T0);
+    const ann = await person(s, 'ann', [g.id], T0 + 1);
+    expect(await gc.get(g.id)).toBeNull();
+    expect(await gc.isMember(g.id, ann.id)).toBe(false);
+    const bob = await person(s, 'bob', [g.id], T0 + 2);
+    // One id for the group and its channel, for life.
+    expect(await gc.get(g.id)).toEqual({ id: g.id, name: 'crew', createdAt: T0 + 2, unarchivedAt: null });
+    expect((await gc.listFor(ann.id)).map((c) => [c.id, c.name])).toEqual([[g.id, 'crew']]);
+    expect(await gc.listFor(999_999)).toEqual([]);
+    // Kept at one member, and at none, and not made again when someone is added back.
+    await s.people.removeFromGroup(bob.id, g.id, T0 + 3);
+    expect(await gc.get(g.id)).toMatchObject({ id: g.id, createdAt: T0 + 2 });
+    await s.people.removeFromGroup(ann.id, g.id, T0 + 4);
+    expect(await gc.get(g.id)).toMatchObject({ id: g.id, createdAt: T0 + 2 });
+    expect(await gc.listFor(ann.id)).toEqual([]);
+    await s.people.addToGroup(ann.id, g.id, T0 + 5);
+    expect(await gc.get(g.id)).toMatchObject({ id: g.id, createdAt: T0 + 2 });
+    expect(brief(await gc.page(g.id, 'admin', { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'l:removed:bob:Podium', 'l:removed:ann:Podium', 'l:added:ann:Podium']);
+    // A group that never had two has no channel, and the one that has is another group's.
+    const solo = await s.people.createGroup('solo', T0);
+    await person(s, 'cy', [solo.id], T0 + 6);
+    expect(await gc.get(solo.id)).toBeNull();
+    expect(await gc.page(solo.id, 'admin', { limit: 50 })).toBeNull();
+    // A person added to two groups at once makes the channel of the one that reaches two.
+    const duo = await s.people.createGroup('duo', T0);
+    await person(s, 'di', [duo.id, solo.id], T0 + 7);
+    expect(await gc.get(duo.id)).toBeNull();
+    expect(await gc.get(solo.id)).toMatchObject({ id: solo.id, name: 'solo', createdAt: T0 + 7 });
+  });
+
+  onEachAdapter(o, 'gives a leaver no access, keeps their messages, and lets a person added back see everything; a revoked person is not a member (#1486)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    const cy = await person(s, 'cy', [g.id], T0 + 3);
+    clock.at = T0 + 10;
+    const first = (await gc.post(g.id, said(bob, 'bob first')))!;
+    clock.at = T0 + 11;
+    await gc.post(g.id, said(ann, 'ann first'));
+    // bob leaves: he reads, writes and changes nothing, and his message stays.
+    await s.people.removeFromGroup(bob.id, g.id, T0 + 20);
+    expect(await gc.isMember(g.id, bob.id)).toBe(false);
+    expect(await gc.page(g.id, bob.id, { limit: 50 })).toBeNull();
+    expect(await gc.post(g.id, said(bob, 'bob after'))).toBeNull();
+    expect(await gc.editMessage(g.id, first.id, { author: bob.id, text: 'edited', now: T0 + 21 })).toEqual({ ok: false, reason: 'not-found' });
+    expect(await gc.deleteMessage(g.id, first.id, { author: bob.id, now: T0 + 21 })).toEqual({ ok: false, reason: 'not-found' });
+    expect(await gc.listFor(bob.id)).toEqual([]);
+    clock.at = T0 + 25;
+    const meanwhile = (await gc.post(g.id, said(ann, 'ann meanwhile')))!;
+    expect(brief(await gc.page(g.id, ann.id, { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'l:added:cy:Podium', 'm:bob first', 'm:ann first', 'l:removed:bob:Podium', 'm:ann meanwhile']);
+    // Added back, he sees all of it, the lines too, and can change his own message again.
+    await s.people.addToGroup(bob.id, g.id, T0 + 30);
+    const all = await gc.page(g.id, bob.id, { limit: 50 });
+    expect(brief(all)).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'l:added:cy:Podium', 'm:bob first', 'm:ann first', 'l:removed:bob:Podium', 'm:ann meanwhile', 'l:added:bob:Podium']);
+    const mine = all!.items.flatMap((i) => (i.kind === 'message' ? [i.message] : [])).find((m) => m.text === 'bob first')!;
+    expect(mine).toMatchObject({ id: first.id, authorId: bob.id, authorKind: 'person', ownerId: null, channel: null, createdAt: T0 + 10 });
+    expect(await gc.editMessage(g.id, first.id, { author: bob.id, text: 'bob edited', now: T0 + 31 })).toMatchObject({ ok: true, message: { text: 'bob edited', editedAt: T0 + 31 } });
+    expect(await gc.editMessage(g.id, meanwhile.id, { author: bob.id, text: 'not mine', now: T0 + 31 })).toEqual({ ok: false, reason: 'not-yours' });
+    // A revoked person is not a current member: no access, not listed, messages kept; restored, they are back.
+    await s.people.revoke(cy.id, T0 + 40);
+    expect(await gc.isMember(g.id, cy.id)).toBe(false);
+    expect(await gc.page(g.id, cy.id, { limit: 50 })).toBeNull();
+    expect(await gc.post(g.id, said(cy, 'cy while revoked'))).toBeNull();
+    expect(await gc.listFor(cy.id)).toEqual([]);
+    expect(await s.people.restore(cy.id)).toBe(true);
+    expect(await gc.isMember(g.id, cy.id)).toBe(true);
+    expect(await gc.post(g.id, said(cy, 'cy back'))).toMatchObject({ authorId: cy.id });
+    // Nobody who is not in the group reads it, and a reporter's message is never stored there.
+    const dee = await person(s, 'dee', [], T0 + 50);
+    expect(await gc.page(g.id, dee.id, { limit: 50 })).toBeNull();
+    expect(await gc.post(g.id, said(dee, 'dee'))).toBeNull();
+    expect(await gc.post(g.id, { authorKind: 'reporter', authorRef: 'k', authorName: 'k', text: 'x' })).toBeNull();
+    expect(await gc.post(g.id, { authorKind: 'person', authorRef: 'ann', authorName: 'ann', text: 'no id' })).toBeNull();
+    await expect(gc.post(g.id, { authorKind: 'robot' as never, authorRef: 'k', authorName: 'k', text: 'x' })).rejects.toThrow('The author kind is not one of');
+  });
+
+  onEachAdapter(o, 'lets an owner join an agent, gives it access only while the owner is a current member, and gives it back when the owner is (#1486)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    const dee = await person(s, 'dee', [], T0 + 3);
+    expect(await gc.joinAgent(g.id, 'sess-a', ann.id, T0 + 10)).toBe('joined');
+    expect(await gc.joinAgent(g.id, 'sess-a', ann.id, T0 + 11)).toBe('already');
+    // Another person cannot take it, a person outside the group cannot join one, and no channel takes none.
+    expect(await gc.joinAgent(g.id, 'sess-a', bob.id, T0 + 12)).toBe('refused');
+    expect(await gc.joinAgent(g.id, 'sess-d', dee.id, T0 + 12)).toBe('refused');
+    expect(await gc.joinAgent(999_999, 'sess-x', ann.id, T0 + 12)).toBe('refused');
+    expect(await gc.joinAgent(g.id, 'sess-b', bob.id, T0 + 13)).toBe('joined');
+    expect(await gc.agents(g.id)).toEqual([
+      { sessionId: 'sess-a', ownerId: ann.id, addedAt: T0 + 10, active: true },
+      { sessionId: 'sess-b', ownerId: bob.id, addedAt: T0 + 13, active: true },
+    ]);
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(true);
+    expect(await gc.agentHasAccess(g.id, 'sess-nobody')).toBe(false);
+    clock.at = T0 + 20;
+    expect(await gc.post(g.id, agentSays('sess-a', 'agent speaks'))).toMatchObject({ authorKind: 'orchestrator', authorRef: 'sess-a', authorId: null, text: 'agent speaks' });
+    expect(await gc.post(g.id, agentSays('sess-nobody', 'stranger'))).toBeNull();
+    // The owner leaves the group: the agent loses access at once, its row stays, and it is back when the owner is.
+    await s.people.removeFromGroup(ann.id, g.id, T0 + 30);
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(false);
+    expect(await gc.post(g.id, agentSays('sess-a', 'while out'))).toBeNull();
+    expect((await gc.agents(g.id)).map((a) => [a.sessionId, a.active])).toEqual([['sess-a', false], ['sess-b', true]]);
+    await s.people.addToGroup(ann.id, g.id, T0 + 40);
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(true);
+    // An owner who takes the agent out on purpose does not get it back by returning.
+    expect(await gc.leaveAgent(g.id, 'sess-b', ann.id)).toBe(false);
+    expect(await gc.leaveAgent(g.id, 'sess-b', bob.id)).toBe(true);
+    expect(await gc.leaveAgent(g.id, 'sess-b', bob.id)).toBe(false);
+    expect((await gc.agents(g.id)).map((a) => a.sessionId)).toEqual(['sess-a']);
+    // A revoked owner's agent has no access either.
+    await s.people.revoke(ann.id, T0 + 50);
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(false);
+    expect(await gc.agents(999_999)).toEqual([]);
+  });
+
+  onEachAdapter(o, 'lists, pages, sends, edits and deletes one\'s own messages, merged with the membership lines by time, and refuses a cursor it did not give out (#1486)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    for (let i = 1; i <= 5; i++) {
+      clock.at = T0 + 100 + i * 10;
+      await gc.post(g.id, said(i % 2 ? ann : bob, `m${i}`));
+    }
+    // A line and a message at the same time: the line first. A change made at T0 + 125 sits between m2 and m3, and so does the message at that time.
+    await s.people.addToGroup((await person(s, 'cy', [], T0 + 5)).id, g.id, T0 + 125, ROOT);
+    clock.at = T0 + 125;
+    await gc.post(g.id, said(ann, 'same time'));
+    const newest = (await gc.page(g.id, ann.id, { limit: 4 }))!;
+    expect(brief(newest)).toEqual(['m:same time', 'm:m3', 'm:m4', 'm:m5']);
+    expect(newest.older).not.toBeNull();
+    const second = (await gc.page(g.id, 'admin', { limit: 4, before: newest.older }))!;
+    expect(brief(second)).toEqual(['l:added:bob:Podium', 'm:m1', 'm:m2', 'l:added:cy:Root']);
+    const last = (await gc.page(g.id, ann.id, { limit: 4, before: second.older }))!;
+    expect(brief(last)).toEqual(['l:added:ann:Podium']);
+    expect(last.older).toBeNull();
+    expect(brief(await gc.page(g.id, ann.id, { limit: 500 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'm:m1', 'm:m2', 'l:added:cy:Root', 'm:same time', 'm:m3', 'm:m4', 'm:m5']);
+    for (const bad of ['abc', '1', '1.2', '1.5.3', '-1.0.1', '1.0.1.']) await expect(gc.page(g.id, ann.id, { limit: 3, before: bad }), bad).rejects.toThrow(NOT_GIVEN_OUT);
+    // A message holds what the store was given, with no owner and no public channel.
+    const sent = (await gc.post(g.id, said(ann, 'with fields', { issue: '12', project: 'podium', milestone: 'v1.8', replyTo: 'x', mentions: [{ sessionId: 'sess-z', peerKey: null, typed: '@z', state: 'held' }] })))!;
+    expect(sent).toMatchObject({ ownerId: null, channel: null, issue: '12', project: 'podium', milestone: 'v1.8', replyTo: 'x', editedAt: null, deletedAt: null, mentions: [{ sessionId: 'sess-z', state: 'held', stateAt: T0 + 125 }] });
+    expect(sent.id).toMatch(/^gch_[0-9a-f]{8}_[0-9a-f]{24}$/);
+    // Edit and delete one's own: the text changes, the place does not; a deleted message stays as a tombstone.
+    expect(await gc.editMessage(g.id, sent.id, { author: ann.id, text: 'changed', now: T0 + 200 })).toMatchObject({ ok: true, message: { text: 'changed', editedAt: T0 + 200, createdAt: T0 + 125 } });
+    expect(await gc.editMessage(g.id, sent.id, { author: bob.id, text: 'mine now', now: T0 + 201 })).toEqual({ ok: false, reason: 'not-yours' });
+    expect(await gc.editMessage(g.id, 'gch_00000000_000000000000000000000000', { author: ann.id, text: 'x', now: T0 + 201 })).toEqual({ ok: false, reason: 'not-found' });
+    expect(await gc.deleteMessage(g.id, sent.id, { author: ann.id, now: T0 + 210 })).toMatchObject({ ok: true, message: { text: '', mentions: [], deletedAt: T0 + 210, authorId: ann.id } });
+    expect(await gc.deleteMessage(g.id, sent.id, { author: ann.id, now: T0 + 211 })).toEqual({ ok: false, reason: 'deleted' });
+    expect(await gc.editMessage(g.id, sent.id, { author: ann.id, text: 'back', now: T0 + 211 })).toEqual({ ok: false, reason: 'deleted' });
+    // One handed to an agent is locked.
+    const handed = (await gc.post(g.id, said(bob, 'to the agent', { mentions: [{ sessionId: 'sess-a', peerKey: null, typed: '@a', state: 'waiting' }] })))!;
+    expect(await gc.editMessage(g.id, handed.id, { author: bob.id, text: 'late', now: T0 + 220 })).toEqual({ ok: false, reason: 'locked' });
+    expect(await gc.deleteMessage(g.id, handed.id, { author: bob.id, now: T0 + 220 })).toEqual({ ok: false, reason: 'locked' });
+    // Another channel's message is not found here.
+    const other = await s.people.createGroup('other', T0);
+    await person(s, 'eve', [other.id], T0 + 6);
+    await person(s, 'fay', [other.id], T0 + 7);
+    expect(await gc.editMessage(other.id, handed.id, { author: bob.id, text: 'x', now: T0 + 221 })).toEqual({ ok: false, reason: 'not-found' });
+  });
+
+  onEachAdapter(o, 'archives the group and its channel under one id when the group is deleted, frees the name, writes "Archived", and hides both from every list and from every reader (#1486)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    clock.at = T0 + 10;
+    await gc.post(g.id, said(ann, 'before'));
+    await gc.joinAgent(g.id, 'sess-a', ann.id, T0 + 11);
+    const admins = (await s.people.administratorsGroupId())!;
+    const boss = await person(s, 'boss', [admins], T0 + 12);
+    expect(await s.people.deleteGroup(g.id, T0 + 100, ROOT)).toEqual([{ id: ann.id, name: 'ann' }, { id: bob.id, name: 'bob' }]);
+    // To everyone it looks deleted.
+    expect(await s.people.getGroup(g.id)).toBeUndefined();
+    expect(await s.people.groupSummary(g.id)).toBeUndefined();
+    expect((await s.people.listGroups({})).rows.map((x) => x.name)).toEqual(['administrators']);
+    expect((await s.people.listGroups({})).total).toBe(1);
+    expect((await s.people.allGroups()).map((x) => x.name)).toEqual(['administrators']);
+    expect((await s.people.pickGroups({ q: 'cre' })).rows).toEqual([]);
+    expect((await s.people.pickGroups({ q: '' })).total).toBe(1);
+    expect((await s.people.groupsOfPerson(ann.id, {})).rows).toEqual([]);
+    expect((await s.people.membershipOf(ann.id))!.groupCount).toBe(0);
+    expect((await s.people.list({ q: 'crew' })).total).toBe(0);
+    expect((await s.people.list({})).rows.find((p) => p.id === boss.id)!.groupCount).toBe(1);
+    expect((await s.people.membersOfGroup(g.id, {})).rows).toEqual([]);
+    expect(await s.fleet.groupOfOwner(ann.id)).toBeNull();
+    expect((await s.fleet.groupsOfOwners([ann.id, boss.id])).get(ann.id)).toBeNull();
+    // Its channel is found by no member and no Admin, and no one writes to it.
+    expect(await gc.get(g.id)).toBeNull();
+    expect(await gc.listFor(ann.id)).toEqual([]);
+    expect(await gc.isMember(g.id, ann.id)).toBe(false);
+    expect(await gc.page(g.id, ann.id, { limit: 50 })).toBeNull();
+    expect(await gc.page(g.id, 'admin', { limit: 50 })).toBeNull();
+    expect(await gc.post(g.id, said(ann, 'after'))).toBeNull();
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(false);
+    expect(await gc.agents(g.id)).toEqual([]);
+    expect(await gc.joinAgent(g.id, 'sess-c', ann.id, T0 + 101)).toBe('refused');
+    // Nothing changes it while it is archived: no member is added or removed, it cannot be renamed, and it cannot be deleted twice.
+    expect(await s.people.addToGroup(boss.id, g.id, T0 + 102)).toBeNull();
+    expect(await s.people.removeFromGroup(ann.id, g.id, T0 + 102)).toBeNull();
+    await expect(s.people.renameGroup(g.id, 'crew-two', T0 + 103)).rejects.toThrow('That group does not exist');
+    expect(await s.people.deleteGroup(g.id, T0 + 104, ROOT)).toBeNull();
+    // The name is free, and a new group of it is a new group with its own, empty channel.
+    const again = await s.people.createGroup('crew', T0 + 105);
+    expect(again.id).not.toBe(g.id);
+    const cy = await person(s, 'cy', [again.id], T0 + 106);
+    await person(s, 'di', [again.id], T0 + 107);
+    expect(await gc.get(again.id)).toMatchObject({ id: again.id, name: 'crew' });
+    expect(brief(await gc.page(again.id, cy.id, { limit: 50 }))).toEqual(['l:added:cy:Podium', 'l:added:di:Podium']);
+    // The archive was one transaction with its group: the old group is still there for its spend history, and is not found by an id that is the new one's.
+    expect(await gc.get(g.id)).toBeNull();
+    // The memberships stayed, and the archive wrote one line, by whom: unarchiving brings it all back under the old id.
+    await expect(s.people.unarchiveGroup(g.id, T0 + 200, ROOT)).rejects.toThrow('That group already exists');
+    await s.people.renameGroup(again.id, 'crew-new', T0 + 201);
+    expect(await gc.get(again.id)).toMatchObject({ id: again.id, name: 'crew-new' });
+    expect(await s.people.unarchiveGroup(g.id, T0 + 202, { name: 'Root', id: 77 })).toEqual({ id: g.id, name: 'crew' });
+    expect(await s.people.getGroup(g.id)).toEqual({ id: g.id, name: 'crew' });
+    expect(await gc.get(g.id)).toEqual({ id: g.id, name: 'crew', createdAt: T0 + 2, unarchivedAt: T0 + 202 });
+    expect((await s.people.membersOfGroup(g.id, {})).rows.map((m) => m.name)).toEqual(['ann', 'bob']);
+    expect(await gc.isMember(g.id, ann.id)).toBe(true);
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(true);
+    expect(brief(await gc.page(g.id, ann.id, { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'm:before', 'l:archived:-:Root', 'l:unarchived:-:Root']);
+    expect(await s.people.unarchiveGroup(g.id, T0 + 203, ROOT)).toBeNull();
+    expect(await s.people.unarchiveGroup(99_999, T0 + 203, ROOT)).toBeNull();
+    // The membership changes of the Admin log are memberships and not the archive.
+    expect((await s.people.membershipChanges({})).rows.map((c) => c.action)).toEqual(['added', 'added', 'added', 'added', 'added']);
+  });
+
+  onEachAdapter(o, 'archives a group of fewer than two members with no channel, and has nothing to unarchive for it; a name a public channel took blocks an unarchive (#1486)', async (s) => {
+    const { chat } = chatOf(s);
+    const solo = await s.people.createGroup('solo', T0);
+    const cy = await person(s, 'cy', [solo.id], T0 + 1);
+    expect(await s.people.deleteGroup(solo.id, T0 + 10, ROOT)).toEqual([{ id: cy.id, name: 'cy' }]);
+    expect(await s.people.getGroup(solo.id)).toBeUndefined();
+    expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators']);
+    expect(await s.people.unarchiveGroup(solo.id, T0 + 11, ROOT)).toBeNull();
+    // Its name is free for a group and for a public channel.
+    expect(await s.people.createGroup('solo', T0 + 12)).toMatchObject({ name: 'solo' });
+    // An empty group is archived as well, and so is one with a channel and no member.
+    const empty = await s.people.createGroup('empty', T0);
+    expect(await s.people.deleteGroup(empty.id, T0 + 13, ROOT)).toEqual([]);
+    const { g, ann, bob } = await crew(s);
+    await s.people.removeFromGroup(ann.id, g.id, T0 + 20);
+    await s.people.removeFromGroup(bob.id, g.id, T0 + 21);
+    expect(await s.people.deleteGroup(g.id, T0 + 22, ROOT)).toEqual([]);
+    expect(await chat.groupChannels.get(g.id)).toBeNull();
+    // A public channel takes the name of the archived group; the unarchive is refused until it is gone.
+    expect(await chat.channels.create({ name: 'crew', createdBy: 'Ed', createdById: null }, T0 + 30)).toMatchObject({ ok: true });
+    await expect(s.people.unarchiveGroup(g.id, T0 + 31, ROOT)).rejects.toThrow('There is already a channel named crew.');
+    expect(await chat.groupChannels.get(g.id)).toBeNull();
+    expect(await chat.channels.remove('crew')).toEqual({ removed: true, messages: 0 });
+    expect(await s.people.unarchiveGroup(g.id, T0 + 32, ROOT)).toEqual({ id: g.id, name: 'crew' });
+    expect(await chat.groupChannels.get(g.id)).toMatchObject({ id: g.id, unarchivedAt: T0 + 32 });
+    await expect(s.people.deleteGroup((await s.people.administratorsGroupId())!, T0 + 33)).rejects.toThrow('built in');
+  });
+
+  onEachAdapter(o, 'writes no line, notice or acknowledgement for a membership change while the group is archived, and works out who is a member from the group as it is after the unarchive (#1486)', async (s) => {
+    const { chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    const cy = await person(s, 'cy', [g.id], T0 + 3);
+    await s.people.deleteGroup(g.id, T0 + 10, ROOT);
+    const before = (await s.people.membershipChanges({})).total;
+    // A person deleted while it is archived leaves no line; one revoked is still revoked after it.
+    expect((await s.people.deleteMany([bob.id], T0 + 11, ROOT)).map((p) => p.name)).toEqual(['bob']);
+    await s.people.revoke(cy.id, T0 + 12);
+    expect((await s.people.membershipChanges({})).total).toBe(before);
+    expect(await s.people.unarchiveGroup(g.id, T0 + 20, ROOT)).toEqual({ id: g.id, name: 'crew' });
+    // bob was deleted, so his line names no one now.
+    expect(brief(await gc.page(g.id, ann.id, { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:-:Podium', 'l:added:cy:Podium', 'l:archived:-:Root', 'l:unarchived:-:Root']);
+    expect(await gc.isMember(g.id, ann.id)).toBe(true);
+    expect(await gc.isMember(g.id, bob.id)).toBe(false);
+    expect(await gc.isMember(g.id, cy.id)).toBe(false);
+    // A deletion of a person when the group is live does leave one.
+    await s.people.deleteMany([ann.id], T0 + 30, ROOT);
+    expect((await s.people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: ann.id, groupId: g.id, groupName: 'crew', byName: 'Root', t: T0 + 30 });
+  });
+
+  onEachAdapter(o, 'removes a deleted person\'s agent joins and read state and keeps their messages, with the author id kept (#1486)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    clock.at = T0 + 10;
+    await gc.post(g.id, said(ann, 'ann was here'));
+    await gc.post(g.id, said(bob, 'bob here'));
+    await gc.joinAgent(g.id, 'sess-a', ann.id, T0 + 11);
+    await gc.joinAgent(g.id, 'sess-b', bob.id, T0 + 12);
+    await chat.readState.bumpMany(groupChannelThread(g.id), [{ personId: ann.id, mention: false }, { personId: bob.id, mention: true }]);
+    expect((await chat.readState.get(ann.id, groupChannelThread(g.id))).unread).toBe(1);
+    await s.people.deleteMany([ann.id], T0 + 20, ROOT);
+    expect(await chat.readState.list(ann.id)).toEqual([]);
+    expect((await chat.readState.get(bob.id, groupChannelThread(g.id))).mentions).toBe(1);
+    expect((await gc.agents(g.id)).map((a) => a.sessionId)).toEqual(['sess-b']);
+    expect(await gc.agentHasAccess(g.id, 'sess-a')).toBe(false);
+    const page = (await gc.page(g.id, bob.id, { limit: 50 }))!;
+    const messages = page.items.flatMap((i) => (i.kind === 'message' ? [i.message] : []));
+    // The messages stay, with the id of the person who is gone, and nobody matches it.
+    expect(messages.map((m) => [m.text, m.authorId])).toEqual([['ann was here', ann.id], ['bob here', bob.id]]);
+    expect(await gc.editMessage(g.id, messages[0]!.id, { author: bob.id, text: 'mine', now: T0 + 21 })).toEqual({ ok: false, reason: 'not-yours' });
+    const removed = page.items.flatMap((i) => (i.kind === 'line' ? [i.line] : [])).find((l) => l.action === 'removed')!;
+    expect(removed).toMatchObject({ personId: ann.id, personName: null, byName: 'Root', t: T0 + 20 });
+  });
+
+  onEachAdapter(o, 'counts only current members toward the two a channel needs: a revoked person does not count, and the channel is made when one is restored or a second current member joins (#1486)', async (s) => {
+    const gc = chatOf(s).chat.groupChannels;
+    // A revoked person and a current one are one current member: no channel yet.
+    const g = await s.people.createGroup('crew', T0);
+    const ann = await person(s, 'ann', [g.id], T0 + 1);
+    await s.people.revoke(ann.id, T0 + 2);
+    const bob = await person(s, 'bob', [g.id], T0 + 3);
+    expect(await gc.get(g.id)).toBeNull();
+    // Restoring the revoked person makes two current members, and the channel is made then, with the restore's time.
+    expect(await s.people.restore(ann.id, T0 + 4)).toBe(true);
+    expect(await gc.get(g.id)).toEqual({ id: g.id, name: 'crew', createdAt: T0 + 4, unarchivedAt: null });
+    expect(await gc.isMember(g.id, ann.id)).toBe(true);
+    // A new token restores too, and a person restored into a group that is still short of two makes no channel.
+    const h = await s.people.createGroup('duo', T0);
+    const cy = await person(s, 'cy', [h.id], T0 + 5);
+    await s.people.revoke(cy.id, T0 + 6);
+    await person(s, 'dee', [h.id], T0 + 7);
+    expect(await gc.get(h.id)).toBeNull();
+    expect(await s.people.rotate(cy.id, T0 + 8)).not.toBeNull();
+    expect(await gc.get(h.id)).toEqual({ id: h.id, name: 'duo', createdAt: T0 + 8, unarchivedAt: null });
+    // A restore that leaves a group short of two makes none, and one with no revocation does nothing.
+    const k = await s.people.createGroup('lone', T0);
+    const eve = await person(s, 'eve', [k.id], T0 + 9);
+    await s.people.revoke(eve.id, T0 + 10);
+    expect(await s.people.restore(eve.id, T0 + 11)).toBe(true);
+    expect(await s.people.restore(eve.id, T0 + 12)).toBe(false);
+    expect(await gc.get(k.id)).toBeNull();
+    // A third who joins a group whose second member is revoked makes the channel at that join.
+    const m = await s.people.createGroup('mix', T0);
+    const fay = await person(s, 'fay', [m.id], T0 + 13);
+    await s.people.revoke(fay.id, T0 + 14);
+    const gus = await person(s, 'gus', [m.id], T0 + 15);
+    expect(await gc.get(m.id)).toBeNull();
+    await person(s, 'hal', [m.id], T0 + 16);
+    expect(await gc.get(m.id)).toMatchObject({ id: m.id, createdAt: T0 + 16 });
+    expect(await gc.isMember(m.id, fay.id)).toBe(false);
+    expect(await gc.isMember(m.id, gus.id)).toBe(true);
+    expect(bob.id).toBeGreaterThan(0);
+  });
+
+  onEachAdapter(o, 'archives a group whose second member is revoked with no channel, no line and nothing to unarchive (#1486)', async (s) => {
+    const gc = chatOf(s).chat.groupChannels;
+    const g = await s.people.createGroup('crew', T0);
+    const ann = await person(s, 'ann', [g.id], T0 + 1);
+    await person(s, 'bob', [g.id], T0 + 2);
+    await s.people.revoke(ann.id, T0 + 3);
+    const h = await s.people.createGroup('pair', T0);
+    const cy = await person(s, 'cy', [h.id], T0 + 4);
+    await s.people.revoke(cy.id, T0 + 5);
+    await person(s, 'dee', [h.id], T0 + 6);
+    expect(await gc.get(h.id)).toBeNull();
+    expect((await s.people.deleteGroup(h.id, T0 + 10, ROOT))!.map((p) => p.name)).toEqual(['cy', 'dee']);
+    expect(await s.people.unarchiveGroup(h.id, T0 + 11, ROOT)).toBeNull();
+    expect((await s.people.membershipChanges({})).rows.filter((c) => c.groupId === h.id).map((c) => c.action)).toEqual(['added', 'added']);
+  });
+
+  onEachAdapter(o, 'does not count an archived group in what a person is in: the people of the other group are only in it, and their group lists and counts leave it out (#1486)', async (s) => {
+    const a = await s.people.createGroup('alpha', T0);
+    const b = await s.people.createGroup('beta', T0);
+    const ann = await person(s, 'ann', [a.id, b.id], T0 + 1);
+    const bob = await person(s, 'bob', [b.id], T0 + 2);
+    expect((await s.people.groupSummary(a.id))!.onlyGroupCount).toBe(0);
+    expect((await s.people.groupSummary(b.id))!.onlyGroupCount).toBe(1);
+    await s.people.deleteGroup(b.id, T0 + 10, ROOT);
+    // Ann's other group is archived, so she is only in alpha now; bob is in none.
+    expect((await s.people.groupSummary(a.id))!.onlyGroupCount).toBe(1);
+    expect((await s.people.groupsOfPerson(ann.id, {})).rows.map((g) => g.name)).toEqual(['alpha']);
+    expect((await s.people.groupsOfPerson(bob.id, {})).rows).toEqual([]);
+    expect((await s.people.membershipOf(ann.id))!.groupCount).toBe(1);
+    expect((await s.people.membershipOf(bob.id))!.groupCount).toBe(0);
+    expect((await s.people.list({})).rows.filter((p) => p.name === 'ann' || p.name === 'bob').map((p) => [p.name, p.groupCount])).toEqual([['ann', 1], ['bob', 0]]);
+    // Brought back, the same people are in both again.
+    await s.people.unarchiveGroup(b.id, T0 + 20, ROOT);
+    expect((await s.people.groupSummary(a.id))!.onlyGroupCount).toBe(0);
+    expect((await s.people.membershipOf(ann.id))!.groupCount).toBe(2);
+  });
+
+  onEachAdapter(o, 'keeps a group\'s channel in step with its name when the group is renamed, under the same id (#1486)', async (s) => {
+    const gc = chatOf(s).chat.groupChannels;
+    const { g, ann } = await crew(s);
+    expect(await s.people.renameGroup(g.id, 'Crew-Two', T0 + 10)).toEqual({ id: g.id, name: 'crew-two' });
+    expect(await gc.get(g.id)).toEqual({ id: g.id, name: 'crew-two', createdAt: T0 + 2, unarchivedAt: null });
+    expect((await gc.listFor(ann.id)).map((c) => [c.id, c.name])).toEqual([[g.id, 'crew-two']]);
+    // Archived and brought back, it has the name it had.
+    await s.people.deleteGroup(g.id, T0 + 20, ROOT);
+    expect(await s.people.unarchiveGroup(g.id, T0 + 21, ROOT)).toEqual({ id: g.id, name: 'crew-two' });
+  });
+
+  onEachAdapter(o, 'leaves an archived group out of the projects it is assigned to, so its people do not see them until it is unarchived (#1486)', async (s) => {
+    const { g, ann } = await crew(s);
+    const project = await s.projects.create('podium', T0);
+    await s.projects.assignGroup(project.id, g.id, T0 + 5);
+    expect((await s.projects.groupsOf(project.id, {})).rows.map((r) => r.name)).toEqual(['crew']);
+    expect(await s.projects.assignedGroupIds(project.id)).toEqual([g.id]);
+    expect((await s.projects.projectsOf(ann.id)).map((p) => p.name)).toEqual(['podium']);
+    await s.people.deleteGroup(g.id, T0 + 10, ROOT);
+    // The assignment is kept while the group is archived (it is by id, and hidden): assigning again finds it there, and nothing else was recorded.
+    expect((await s.projects.assignGroup(project.id, g.id, T0 + 11)).changed).toBe(false);
+    expect((await s.projects.groupsOf(project.id, {})).rows).toEqual([]);
+    expect((await s.projects.projectsOf(ann.id)).map((p) => p.name)).toEqual([]);
+    await s.people.unarchiveGroup(g.id, T0 + 20, ROOT);
+    expect((await s.projects.groupsOf(project.id, {})).rows.map((r) => r.name)).toEqual(['crew']);
+    expect((await s.projects.projectsOf(ann.id)).map((p) => p.name)).toEqual(['podium']);
+  });
+}

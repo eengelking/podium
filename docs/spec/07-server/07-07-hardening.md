@@ -332,7 +332,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 - A membership added or removed is recorded with who did it ([7.2](07-02-database.md#several-groups-per-person-1390))
   and in the admin log, one entry per person and group (`group_member_added`, `group_member_removed`): `<person> added to
   <group>`, `<person> removed from <group>`, and `(when created)` or `(the group was deleted)` after it. Deleting a
-  person writes only `person_deleted` to the admin log; the memberships that end are in the record.
+  person writes only `person_deleted` to the admin log; the memberships that end are in the record. Deleting a group archives it and its channel under one id (DECISIONS 88, #1486): its memberships and its project assignments stay (its people do not reach its projects while it is archived), and an Admin can unarchive it.
 - A revoked person's groups cannot be changed (`400`) until they have a new token.
 - A group's name and a machine's name are not a person's content, so these routes tell nobody and
   are not in the Admin read registry. A membership is told: every current member of the group's channel sees the

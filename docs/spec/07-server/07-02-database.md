@@ -622,10 +622,10 @@ ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';        
 
 A group channel is a private channel for an Admin group of two or more people ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), and a fifth audience in Chat. It is not a row of `group_messages` (My group, one person's), not a key of `public_messages`, and not in the conversation tables of #1278 (they merge with Direct Messages, delete a conversation that has no person left and cap members at 50). It has its own tables, which do not use the `group_*` prefix, so a reader of the schema cannot mistake it for My group; #1486 gives their names and columns, in every adapter, with a `contract.ts` case.
 
-- **Its key** is its own id, linked to the group. The link is set to null when the group is deleted and never cascades, so deleting a group cannot delete its history. Access is worked out from current membership (`person_groups`, not revoked) when the channel is read, and not stored as a copy of it.
+- **Its key** is the id of its group (#1486): `gchannels.id` is `groups.id`, with no foreign key, and `gchannel_messages` and `gchannel_agents` name it as `channel_id`. Deleting a group archives the group and its channel together (`groups.archived_at`, `gchannels.archived_at`), so deleting a group cannot delete its history, and `unarchiveGroup` restores both. Access is worked out from current membership (`person_groups`, not revoked) when the channel is read, and not stored as a copy of it.
 - **A membership change** is the permanent line in the channel and is read from `group_changes` below, written in the same transaction as the change and never swept.
 - **Names** follow the channel naming format and share one list with the public channels' names (7.7). An archived channel is renamed `<name>-<archiveEpoch>` and is never removed by retention. Data binds to ids (DECISIONS 77), and spend reports gain a group id (#1505).
-- **A group of fewer than two** has no channel, except Administrators, whose channel always exists.
+- **A group of fewer than two** has no channel, except Administrators, whose channel always exists. Only current members count (a revoked person does not): the channel is made when a second current member joins, or a revoked person is restored and the group then has two (#1486). The upgrade gives a channel to each group with two current members.
 
 ## Several groups per person (#1390)
 

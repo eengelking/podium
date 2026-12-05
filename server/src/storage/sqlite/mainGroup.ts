@@ -4,4 +4,4 @@
 
 /** The name of the one group of the person whose `people.id` is the SQL expression `person`; NULL for no person or no group. */
 export const mainGroupName = (person: string): string =>
-  `(SELECT g.name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ${person} ORDER BY pg.added_at, pg.group_id LIMIT 1)`;
+  `(SELECT g.name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ${person} AND g.archived_at IS NULL ORDER BY pg.added_at, pg.group_id LIMIT 1)`;

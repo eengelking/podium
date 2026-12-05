@@ -1,0 +1,115 @@
+// The pure part of the group channels (#1486, DECISIONS 88), shared by every adapter: neither adapter imports the other. Nothing here touches a
+// database. A group channel is its own audience with its own tables (`gchannels`, `gchannel_messages`, `gchannel_agents`), none of them named
+// `group_*` (My group's name) and none of them a row of `public_messages` or a conversation table.
+import { BAD_CURSOR } from './peerText.js';
+import type { DbChannelRow } from './chatRows.js';
+import type { ChannelChange, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage } from './types.js';
+
+/** The key of a group channel's read counts and flags: `gch:<group id>`. The id is the group's, which never changes, so a rename, an archive or an unarchive never moves it. */
+export const groupChannelThread = (groupId: number): string => `gch:${groupId}`;
+
+/** The columns of a channel message, in the one order every adapter selects them. */
+export const GCH_COLS = 'id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
+
+/** The `group_changes` actions that are lines of a channel: a membership added or removed, and the archive and unarchive of the group, which have no person. */
+export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'archived', 'unarchived'] as const;
+
+/** The person a line of the archive or the unarchive names: nobody. */
+export const NO_PERSON = 0;
+
+export interface DbGroupChannel {
+  id: number;
+  name: string;
+  created_at: number;
+  unarchived_at: number | null;
+}
+
+export const toGroupChannel = (r: DbGroupChannel): GroupChannel => ({ id: Number(r.id), name: r.name, createdAt: Number(r.created_at), unarchivedAt: r.unarchived_at == null ? null : Number(r.unarchived_at) });
+
+export interface DbGroupChannelAgent {
+  session_id: string;
+  owner_id: number;
+  added_at: number;
+  active: number;
+}
+
+export const toGroupChannelAgent = (r: DbGroupChannelAgent): GroupChannelAgent => ({ sessionId: r.session_id, ownerId: Number(r.owner_id), addedAt: Number(r.added_at), active: Number(r.active) === 1 });
+
+/** One `group_changes` row of a group, with the name of its person now (null for none). */
+export interface DbLine {
+  id: number;
+  t: number;
+  action: string;
+  person_id: number;
+  person_name: string | null;
+  by_id: number | null;
+  by_name: string;
+}
+
+const toLine = (r: DbLine): GroupChannelLine => ({
+  id: Number(r.id),
+  t: Number(r.t),
+  action: r.action as GroupChannelLine['action'],
+  personId: Number(r.person_id) === NO_PERSON ? null : Number(r.person_id),
+  personName: r.person_name,
+  byId: r.by_id == null ? null : Number(r.by_id),
+  byName: r.by_name,
+});
+
+/**
+ * A place in a channel: the time, then a line before a message at the same time (`rank` 0 and 1), then the line's id or the message's insertion number. The cursor of a page is the place of its oldest item,
+ * and a page back starts strictly before it, so an item that has since been removed cannot break it.
+ */
+export interface Place {
+  t: number;
+  rank: 0 | 1;
+  n: number;
+}
+
+const encodePlace = (p: Place): string => `${p.t}.${p.rank}.${p.n}`;
+
+export function decodePlace(cursor: string): Place {
+  const m = /^(\d{1,16})\.([01])\.(\d{1,16})$/.exec(cursor);
+  if (!m) throw new Error(BAD_CURSOR);
+  return { t: Number(m[1]), rank: Number(m[2]) as 0 | 1, n: Number(m[3]) };
+}
+
+/** The condition and values that keep the messages strictly older than the cursor (none for the newest page). A line at the same time is older than a message, so a message is older than a cursor only before its time, or at it by insertion number when the cursor is a message. */
+export function messagesBefore(c: Place | null): { sql: string; args: number[] } {
+  if (!c) return { sql: '1 = 1', args: [] };
+  return c.rank === 0 ? { sql: 'created_at < ?', args: [c.t] } : { sql: '(created_at < ? OR (created_at = ? AND seq < ?))', args: [c.t, c.t, c.n] };
+}
+
+/** The same for the lines: a line is older than a message at its time, and by id than another line. */
+export function linesBefore(c: Place | null): { sql: string; args: number[] } {
+  if (!c) return { sql: '1 = 1', args: [] };
+  return c.rank === 1 ? { sql: 't <= ?', args: [c.t] } : { sql: '(t < ? OR (t = ? AND id < ?))', args: [c.t, c.t, c.n] };
+}
+
+const newestFirst = (a: Place, b: Place): number => b.t - a.t || b.rank - a.rank || b.n - a.n;
+
+/**
+ * One page from the two kinds of row: `messages` and `lines` are each the newest rows before the cursor, newest first, up to `limit + 1` of each. The newest `limit` of both together are kept, oldest first; the extra
+ * row only says there is an older page.
+ */
+export function mergePage(messages: readonly DbChannelRow[], lines: readonly DbLine[], limit: number, toMessage: (r: DbChannelRow) => GroupChannelItem & { kind: 'message' }): GroupChannelPage {
+  const all = [
+    ...messages.map((r) => ({ place: { t: Number(r.created_at), rank: 1 as const, n: Number(r.seq) }, item: toMessage(r) as GroupChannelItem })),
+    ...lines.map((r) => ({ place: { t: Number(r.t), rank: 0 as const, n: Number(r.id) }, item: { kind: 'line' as const, line: toLine(r) } as GroupChannelItem })),
+  ].sort((a, b) => newestFirst(a.place, b.place));
+  const kept = all.slice(0, limit).reverse();
+  const oldest = kept[0];
+  return { items: kept.map((k) => k.item), older: all.length > limit && oldest ? encodePlace(oldest.place) : null };
+}
+
+/** Why the author of a message cannot be stored or changed: who they are in the channel. A person is their `people.id`; an agent is its session; a reporter is never in a group channel. */
+type GroupAuthor = { kind: 'person'; personId: number } | { kind: 'agent'; sessionId: string } | { kind: 'none' };
+
+export function authorOf(input: ChannelPostInput): GroupAuthor {
+  if (input.authorKind === 'person') return input.authorId == null ? { kind: 'none' } : { kind: 'person', personId: input.authorId };
+  if (input.authorKind === 'orchestrator' || input.authorKind === 'subagent') return { kind: 'agent', sessionId: input.authorRef };
+  return { kind: 'none' };
+}
+
+/** What an edit or a delete finds when the author is not a current member, or the channel is not live: no such message. */
+export const NOT_FOUND: Extract<ChannelChange, { ok: false }> = { ok: false, reason: 'not-found' };

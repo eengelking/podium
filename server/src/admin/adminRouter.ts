@@ -505,7 +505,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       });
       settle();
       // A reissue brings a revoked person back; without it certAuth would refuse the new certificate.
-      if (await people.restore(t.person.id)) await audit(req, 'person_restored', `Restored ${t.person.name} by reissuing their certificate`, { person_id: t.person.id });
+      if (await people.restore(t.person.id, now())) await audit(req, 'person_restored', `Restored ${t.person.name} by reissuing their certificate`, { person_id: t.person.id });
       res.json({ ok: true, config });
     } catch (err) {
       logger.error('tls.issue_failed', `podium: could not issue a certificate: ${(err as Error).message}`, { person_id: t.person.id, reason: (err as Error).message });
@@ -707,14 +707,13 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       // One step, so the name in the entries is the group's even if it is deleted twice at once.
       const gone = await storage.tx(async () => {
         const g = await people.getGroup(id);
-        // A deleted group leaves every project it was assigned to, and each is recorded for the notices (#1396). It is done first: deleting the group removes its assignments with it.
-        const projectsLeft = g && opts.projects ? await opts.projects.unassignGroupEverywhere(id, now(), by) : 0;
+        // Deleting a group archives it (#1486): its project assignments stay, by id, hidden from its people while it is archived and back when it is unarchived (DECISIONS 88), so none is removed or recorded here.
         const members = g ? await people.deleteGroup(id, now(), by) : null;
-        return g && members ? { name: g.name, members, projectsLeft } : null;
+        return g && members ? { name: g.name, members } : null;
       });
       if (!gone) return void res.status(404).json({ ok: false, error: 'unknown group' });
-      if (gone.projectsLeft) opts.onBrainAccessChanged?.();
-      if (gone.projectsLeft) await audit(req, 'project_group_removed', `The group ${gone.name} left ${gone.projectsLeft} ${gone.projectsLeft === 1 ? 'project' : 'projects'} (the group was deleted)`, { group_id: id });
+      // The people of the group no longer reach its projects, so what a reporter may read has changed (#1396).
+      opts.onBrainAccessChanged?.();
       await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
       for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
       res.json({ ok: true, removed: gone.members.length });

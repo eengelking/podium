@@ -68,7 +68,7 @@ export class PgReportQueries implements Async<ReportQueries> {
   }
 
   async countGroups(): Promise<number> {
-    return Number((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM groups'))!.n);
+    return Number((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM groups WHERE archived_at IS NULL'))!.n);
   }
 
   adminLogRows(from: number, to: number, kind: string | undefined, limit: number): Promise<RollupRaw[]> {

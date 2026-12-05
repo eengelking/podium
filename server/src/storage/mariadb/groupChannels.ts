@@ -1,0 +1,176 @@
+// The group channels on MariaDB (#1486, DECISIONS 88): the SQLite store's logic over `MariaDbConn`. `gchannels` (one row per channel, with the id of its group), `gchannel_messages` and `gchannel_agents`. The
+// membership lines of a channel are not stored here: they are read from `group_changes` and merged with the messages by time. Access is worked out from `person_groups` and `people.revoked_at` each time
+// a channel is read or written, and an archived channel is not found by anyone. Every call that reads then writes is one transaction, and the gate in `MariaDbConn.tx` takes them one at a time.
+import { pageSize } from '../peerText.js';
+import { checkAuthorKind, mentionsOf, newChannelId, refuseChange, toChannelMessage, type DbChannelRow } from '../chatRows.js';
+import {
+  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, decodePlace, linesBefore, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent, type DbGroupChannel, type DbGroupChannelAgent, type DbLine,
+} from '../groupChannelRows.js';
+import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi } from '../types.js';
+import type { MariaDbConn } from './conn.js';
+
+/** A current member of a live channel: a person of the group whose token is not revoked. */
+const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
+  WHERE c.id = ? AND c.archived_at IS NULL AND pg.person_id = ? AND p.revoked_at IS NULL`;
+
+/** Makes the channel of a group when the group has two current members or more (a revoked person does not count) and has none yet. The channel's id is the group's; its name is the group's now. Called inside the transaction that adds the member. */
+export async function ensureChannel(db: MariaDbConn, groupId: number, name: string, at: number): Promise<void> {
+  const members = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = ? AND cp.revoked_at IS NULL', [groupId]))!.n);
+  if (members < 2 || (await db.get('SELECT 1 AS x FROM gchannels WHERE id = ?', [groupId]))) return;
+  await db.run('INSERT INTO gchannels (id, name, created_at) VALUES (?, ?, ?)', [groupId, name, at]);
+}
+
+/** A person restored (a new token, a reissued certificate) may be the second current member of a group: makes the channel of each live group of theirs that now has two and none. Called inside the transaction. */
+export async function ensureChannelsOf(db: MariaDbConn, personId: number, at: number): Promise<void> {
+  const groups = await db.all<{ id: number; name: string }>('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN "groups" g ON g.id = pg.group_id WHERE pg.person_id = ? AND g.archived_at IS NULL ORDER BY g.id', [personId]);
+  for (const g of groups) await ensureChannel(db, g.id, g.name, at);
+}
+
+class MariaGroupChannels {
+  constructor(
+    private readonly db: MariaDbConn,
+    private readonly scope: () => Promise<string>,
+    private readonly now: () => number,
+  ) {}
+
+  private live(groupId: number): Promise<DbGroupChannel | undefined> {
+    return this.db.get<DbGroupChannel>('SELECT id, name, created_at, unarchived_at FROM gchannels WHERE id = ? AND archived_at IS NULL', [groupId]);
+  }
+
+  private async member(groupId: number, personId: number): Promise<boolean> {
+    return (await this.db.get(MEMBER, [groupId, personId])) !== undefined;
+  }
+
+  private async agentAccess(groupId: number, sessionId: string): Promise<boolean> {
+    const r = await this.db.get(
+      `SELECT 1 AS x FROM gchannels c JOIN gchannel_agents a ON a.channel_id = c.id JOIN person_groups pg ON pg.group_id = c.id AND pg.person_id = a.owner_id JOIN people p ON p.id = pg.person_id
+       WHERE c.id = ? AND c.archived_at IS NULL AND a.session_id = ? AND p.revoked_at IS NULL`,
+      [groupId, sessionId],
+    );
+    return r !== undefined;
+  }
+
+  async get(groupId: number): Promise<GroupChannel | null> {
+    const r = await this.live(groupId);
+    return r ? toGroupChannel(r) : null;
+  }
+
+  async listFor(personId: number): Promise<GroupChannel[]> {
+    const rows = await this.db.all<DbGroupChannel>(
+      `SELECT c.id AS id, c.name AS name, c.created_at AS created_at, c.unarchived_at AS unarchived_at FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
+       WHERE pg.person_id = ? AND p.revoked_at IS NULL AND c.archived_at IS NULL ORDER BY c.name, c.id`,
+      [personId],
+    );
+    return rows.map(toGroupChannel);
+  }
+
+  isMember(groupId: number, personId: number): Promise<boolean> {
+    return this.member(groupId, personId);
+  }
+
+  joinAgent(groupId: number, sessionId: string, ownerId: number, now: number): Promise<'joined' | 'already' | 'refused'> {
+    return this.db.tx(async () => {
+      if (!(await this.live(groupId)) || !(await this.member(groupId, ownerId))) return 'refused' as const;
+      const have = await this.db.get<{ owner_id: number }>('SELECT owner_id FROM gchannel_agents WHERE channel_id = ? AND session_id = ?', [groupId, sessionId]);
+      if (have) return Number(have.owner_id) === ownerId ? ('already' as const) : ('refused' as const);
+      await this.db.run('INSERT INTO gchannel_agents (channel_id, session_id, owner_id, added_at) VALUES (?, ?, ?, ?)', [groupId, sessionId, ownerId, now]);
+      return 'joined' as const;
+    });
+  }
+
+  async leaveAgent(groupId: number, sessionId: string, ownerId: number): Promise<boolean> {
+    return (await this.db.run('DELETE FROM gchannel_agents WHERE channel_id = ? AND session_id = ? AND owner_id = ?', [groupId, sessionId, ownerId])) > 0;
+  }
+
+  async agents(groupId: number): Promise<GroupChannelAgent[]> {
+    if (!(await this.live(groupId))) return [];
+    const rows = await this.db.all<DbGroupChannelAgent>(
+      `SELECT a.session_id AS session_id, a.owner_id AS owner_id, a.added_at AS added_at,
+         CASE WHEN EXISTS (SELECT 1 FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = a.channel_id AND pg.person_id = a.owner_id AND p.revoked_at IS NULL) THEN 1 ELSE 0 END AS active
+       FROM gchannel_agents a WHERE a.channel_id = ? ORDER BY a.added_at, a.session_id`,
+      [groupId],
+    );
+    return rows.map(toGroupChannelAgent);
+  }
+
+  agentHasAccess(groupId: number, sessionId: string): Promise<boolean> {
+    return this.agentAccess(groupId, sessionId);
+  }
+
+  async page(groupId: number, reader: number | 'admin', opts: { before?: string | null; limit: number }): Promise<GroupChannelPage | null> {
+    const cursor = opts.before === undefined || opts.before === null ? null : decodePlace(opts.before);
+    if (!(await this.live(groupId)) || (reader !== 'admin' && !(await this.member(groupId, reader)))) return null;
+    const limit = pageSize(opts.limit);
+    const mb = messagesBefore(cursor);
+    const lb = linesBefore(cursor);
+    const messages = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`, [groupId, ...mb.args, limit + 1]);
+    const actions = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
+    const lines = await this.db.all<DbLine>(
+      `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, by_id, by_name FROM group_changes
+       WHERE group_id = ? AND action IN (${actions}) AND ${lb.sql} ORDER BY t DESC, id DESC LIMIT ?`,
+      [groupId, ...lb.args, limit + 1],
+    );
+    return mergePage(messages, lines, limit, (r) => ({ kind: 'message', message: toChannelMessage(r) }));
+  }
+
+  private byId(groupId: number, id: string): Promise<DbChannelRow | undefined> {
+    return this.db.get<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE id = ? AND channel_id = ?`, [id, groupId]);
+  }
+
+  post(groupId: number, input: ChannelPostInput): Promise<ChannelMessage | null> {
+    return this.db.tx(async () => {
+      const kind = checkAuthorKind(input.authorKind);
+      const at = this.now();
+      const mentions = mentionsOf(input, at);
+      if (!(await this.live(groupId))) return null;
+      const who = authorOf(input);
+      if (who.kind === 'none' || !(who.kind === 'person' ? await this.member(groupId, who.personId) : await this.agentAccess(groupId, who.sessionId))) return null;
+      const id = newChannelId('gch', await this.scope());
+      // `seq` is the next number in the table: the gate in `MariaDbConn.tx` lets one transaction at a time reach this insert.
+      await this.db.run(
+        `INSERT INTO gchannel_messages (id, channel_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gchannel_messages))`,
+        [id, groupId, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, JSON.stringify(mentions), who.kind === 'person' ? who.personId : null],
+      );
+      return toChannelMessage((await this.byId(groupId, id)) as DbChannelRow);
+    });
+  }
+
+  editMessage(groupId: number, id: string, x: { author: number; text: string; now: number }): Promise<ChannelChange> {
+    return this.db.tx(async () => {
+      if (!(await this.member(groupId, x.author))) return NOT_FOUND;
+      const refused = refuseChange(await this.byId(groupId, id), x.author);
+      if (refused) return refused;
+      await this.db.run('UPDATE gchannel_messages SET text = ?, edited_at = ? WHERE id = ?', [x.text, x.now, id]);
+      return { ok: true as const, message: toChannelMessage((await this.byId(groupId, id)) as DbChannelRow) };
+    });
+  }
+
+  deleteMessage(groupId: number, id: string, x: { author: number; now: number }): Promise<ChannelChange> {
+    return this.db.tx(async () => {
+      if (!(await this.member(groupId, x.author))) return NOT_FOUND;
+      const refused = refuseChange(await this.byId(groupId, id), x.author);
+      if (refused) return refused;
+      await this.db.run("UPDATE gchannel_messages SET text = '', mentions_json = '[]', deleted_at = ? WHERE id = ?", [x.now, id]);
+      return { ok: true as const, message: toChannelMessage((await this.byId(groupId, id)) as DbChannelRow) };
+    });
+  }
+}
+
+/** The `GroupChannelsApi` over the pool. */
+export function mariaGroupChannels(db: MariaDbConn, scope: () => Promise<string>, now: () => number): GroupChannelsApi {
+  const c = new MariaGroupChannels(db, scope, now);
+  return {
+    get: (g) => c.get(g),
+    listFor: (p) => c.listFor(p),
+    isMember: (g, p) => c.isMember(g, p),
+    joinAgent: (g, s, o, at) => c.joinAgent(g, s, o, at),
+    leaveAgent: (g, s, o) => c.leaveAgent(g, s, o),
+    agents: (g) => c.agents(g),
+    agentHasAccess: (g, s) => c.agentHasAccess(g, s),
+    page: (g, r, o) => c.page(g, r, o),
+    post: (g, input) => c.post(g, input),
+    editMessage: (g, id, x) => c.editMessage(g, id, x),
+    deleteMessage: (g, id, x) => c.deleteMessage(g, id, x),
+  };
+}

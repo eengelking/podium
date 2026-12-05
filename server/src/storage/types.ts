@@ -136,7 +136,7 @@ export interface PeopleStoreApi {
   /** New token for a person; the old one stops working and a revoked person is restored. Null if no such person. */
   rotate(id: number, now?: number): Promise<{ person: PersonRow; token: string } | null>;
   /** Lifts a revocation without touching the token, as a certificate reissue does. True if the person was revoked. */
-  restore(id: number): Promise<boolean>;
+  restore(id: number, now?: number): Promise<boolean>;
   revoke(id: number, now?: number): Promise<boolean>;
   /**
    * Rejects, changing nothing, when `id` is the only active member of Administrators: revoking their token would leave nobody
@@ -195,10 +195,18 @@ export interface PeopleStoreApi {
   getGroup(id: number): Promise<{ id: number; name: string } | undefined>;
   groupSummary(id: number): Promise<GroupSummary | undefined>;
   /**
-   * Deletes a group, recording each membership as removed. Its people stay, in their other groups. Resolves with the people who were in
-   * it, by name, or null for an unknown group. Rejects for Administrators.
+   * What the Admin calls deleting a group is its archive (#1486, DECISIONS 88 rule 7): the group and its channel, which share one id, are archived in one transaction, and nothing is removed. The group's name is released by
+   * renaming it `<name>-<archiveEpoch>` (the milliseconds of `now`); its memberships stay as the record of who was in it; its channel (a group of two or more has one) keeps its original name for the unarchive. One permanent line,
+   * "Archived on <date>" by `by`, is written in the channel, and a membership change while the group is archived writes none. An archived group is in no list of groups, in no person's groups and is no person's main group,
+   * and its channel is found by no one. Resolves with the people who were in it, by name, or null for an unknown or an already archived group. Rejects for Administrators.
    */
   deleteGroup(id: number, now?: number, by?: ChangeBy): Promise<{ id: number; name: string }[] | null>;
+  /**
+   * Undoes the archive of a group that has a channel, under the same id: the original name comes back, the memberships and the channel with its messages were never gone, and one permanent line, "Unarchived on <date>" by `by`,
+   * is written. Resolves with the group, or null for a group that is unknown, is not archived or never had a channel (nothing to unarchive). Rejects with `duplicate`, changing nothing, while another group or a public channel has
+   * the original name. It is the one call that restores an archived group; the page that calls it is #1511.
+   */
+  unarchiveGroup(id: number, now?: number, by?: ChangeBy): Promise<{ id: number; name: string } | null>;
   listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>>;
   /** Every group, for the report filters. */
   allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]>;
@@ -844,6 +852,89 @@ export interface ChatStoreApi {
   readonly adminReads: ChatAdminReadsApi;
   /** The Admin's limits and the channels' pause and disconnect flags, in `settings`. */
   readonly settings: ChatSettingsApi;
+  /** The group channels, a fifth audience with its own tables (#1486, DECISIONS 88). */
+  readonly groupChannels: GroupChannelsApi;
+}
+
+/** A group channel (#1486): the private channel of a group of two or more. It has the group's own id for life, and only the names change. An archived channel is never returned. */
+export interface GroupChannel {
+  /** The group's id, which is also the channel's. */
+  id: number;
+  name: string;
+  createdAt: number;
+  /** When an Admin last unarchived it, or null for a channel never archived. Retention reads it (#1494). */
+  unarchivedAt: number | null;
+}
+
+/** One line a group channel shows that is not a message: a membership change, or the archive or unarchive of the channel, read from `group_changes` and never stored as a message. */
+export interface GroupChannelLine {
+  /** The `group_changes` id. */
+  id: number;
+  t: number;
+  action: 'added' | 'removed' | 'archived' | 'unarchived';
+  /** The person added or removed, by id; null for an archive and an unarchive. */
+  personId: number | null;
+  /** That person's name now; null when there is no person (an archive) or the person was deleted. */
+  personName: string | null;
+  byId: number | null;
+  byName: string;
+}
+
+export type GroupChannelItem = { kind: 'message'; message: ChannelMessage } | { kind: 'line'; line: GroupChannelLine };
+
+/** One page of a group channel, oldest first within the page: its messages and its lines merged by time. `older` is the cursor of the page before it, or null when this page starts the channel. */
+export interface GroupChannelPage {
+  items: GroupChannelItem[];
+  older: string | null;
+}
+
+/** An agent a person joined to a group channel. It has access only while its owner is a current member (checked again at every read and write), and the row stays while the owner is out. */
+export interface GroupChannelAgent {
+  sessionId: string;
+  /** The person who joined it, by `people.id`. */
+  ownerId: number;
+  addedAt: number;
+  /** True while its owner is a current member of the group. */
+  active: boolean;
+}
+
+/**
+ * The group channels (#1486, DECISIONS 88 rules 3, 4, 5, 7, 10). A channel has the id of its group, is created when the group reaches two members and is kept after that, and is archived and unarchived with its group. Access is worked out
+ * from `person_groups` each time: a current member is a person in the group whose token is not revoked. A channel that is archived, or that does not exist, is not found, for members and Admins alike. No method reads or returns a direct message
+ * or a message of another audience.
+ */
+export interface GroupChannelsApi {
+  /** The channel of a group, or null when there is none or it is archived. */
+  get(groupId: number): Promise<GroupChannel | null>;
+  /** The channels the person is a current member of, by name then id; an archived one is left out. */
+  listFor(personId: number): Promise<GroupChannel[]>;
+  /** Whether the person is a current member of a channel that exists and is not archived. */
+  isMember(groupId: number, personId: number): Promise<boolean>;
+  /**
+   * The person joins one of their agents (a session) to the channel. `refused` when there is no live channel or the person is not a current member; `already` when it is joined. A session joined by one person is not joined by another:
+   * `refused` as well, until the first leaves it.
+   */
+  joinAgent(groupId: number, sessionId: string, ownerId: number, now: number): Promise<'joined' | 'already' | 'refused'>;
+  /** The owner takes the agent out on purpose. False when it was not joined by this person. */
+  leaveAgent(groupId: number, sessionId: string, ownerId: number): Promise<boolean>;
+  /** The agents joined to the channel, by session id, with whether each has access now. Empty for a channel that is not live. */
+  agents(groupId: number): Promise<GroupChannelAgent[]>;
+  /** True while the agent is joined to a live channel and its owner is a current member. */
+  agentHasAccess(groupId: number, sessionId: string): Promise<boolean>;
+  /**
+   * The newest page first; `before` is the `older` of the page after it. `reader` is a person's id, who must be a current member, or `'admin'` for a read the service has already warned and told people of. Null when the channel
+   * is not live or the person is not a member. Throws for a cursor the server did not give out.
+   */
+  page(groupId: number, reader: number | 'admin', opts: { before?: string | null; limit: number }): Promise<GroupChannelPage | null>;
+  /**
+   * Stores a message. A person's message needs `authorId` to be a current member; an agent's (`orchestrator` or `subagent`) needs `authorRef`, its session, to have access; a reporter's is never stored here. Null when
+   * there is no live channel or the author has no access.
+   */
+  post(groupId: number, input: ChannelPostInput): Promise<ChannelMessage | null>;
+  /** The author changes their own message, as `ChannelStoreApi.editMessage` does, and must be a current member: `not-found` for anyone else, and for a channel that is not live. */
+  editMessage(groupId: number, messageId: string, x: { author: number; text: string; now: number }): Promise<ChannelChange>;
+  /** The author deletes their own message under the same checks; the row stays as a tombstone. */
+  deleteMessage(groupId: number, messageId: string, x: { author: number; now: number }): Promise<ChannelChange>;
 }
 
 /** The Admin's feature flags, one `settings` row each. */
@@ -1119,7 +1210,7 @@ export interface ProjectStoreApi {
   assignedGroupIds(id: number): Promise<number[]>;
   assignGroup(id: number, groupId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; groupName: string; changed: boolean }>;
   unassignGroup(id: number, groupId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; groupName: string; changed: boolean }>;
-  /** Takes a group off every project it is assigned to, recording each. Resolves with how many. For a group that is being deleted. */
+  /** Takes a group off every project it is assigned to, recording each. Resolves with how many. Deleting a group no longer calls it: that archives the group and keeps its assignments, by id (#1486). */
   unassignGroupEverywhere(groupId: number, now: number, by?: ChangeBy): Promise<number>;
   /** The maintainers: members appointed by an Admin, and Admins who are members. */
   maintainersOf(id: number, opts: ListIn<(typeof MAINTAINER_SORTS)[number]>): Promise<Paged<ProjectMaintainerRow>>;

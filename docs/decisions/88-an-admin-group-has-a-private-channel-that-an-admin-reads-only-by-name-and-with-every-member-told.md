@@ -70,6 +70,16 @@ This amends the earlier wording of rule 7, "with no way to restore it".
 - Reading it afterwards follows rule 8 again: a named Admin, after a warning, with its members told.
 - A permanent delete that every Admin approves is still #1496.
 
+### A group and its channel share one id, and deleting a group archives both (2026-12-04, #1486)
+
+This amends "addressed by its own id, linked to the group" and "set to null when the group is deleted" in "Its own kind, its own tables", and rule 7.
+
+- A channel has the id of its group, so there is no link to set to null. `gchannels.id` is `groups.id` and has no foreign key. The channel is made when its group reaches two members and is kept at one or none.
+- Deleting a group archives the group and its channel together in one transaction, under the one id. The group is renamed `<name>-<archiveEpoch>` and so is out of every list and every reader's reach, and its memberships stay. The channel keeps the original name for an unarchive. A membership that changes while the group is archived writes no line, notice or acknowledgement.
+- The archive and unarchive are permanent lines in the channel, read from `group_changes` with the membership lines.
+- A group of fewer than two members has no channel and is archived all the same, with nothing to unarchive. Only current members count toward the two: a person whose token is revoked does not. The channel is made when a second current member joins, or when a revoked person is restored (a new token or a reissued certificate) and the group then has two, with the time of that change.
+- Deleting a group keeps its project assignments, by id. While it is archived its people do not reach its projects, and unarchiving brings them back. The Admin delete no longer takes the group off its projects, and no removal is recorded for them.
+
 ### The Administrators channel
 
 A group of fewer than two members has no channel (rule 3). The exception is Administrators: its channel always exists, even when the group holds one person, and cannot be archived or renamed (rule 11). The admin secret opens Admin without being a member, so the group may hold no people (7.7) and the channel may have none. Its members are the people in the Administrators group, who are told of their own membership and read it as members, with no warning, because there is no one else to tell. The admin secret and a setup Admin with no person are not members and have no read right on it. A member there may read and post, pause and disconnect agents in it, and may not clear it, as in every group channel. The other Admins are told when an Admin is added or removed, as for any group (rule 9).

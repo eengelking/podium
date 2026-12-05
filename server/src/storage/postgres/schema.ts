@@ -935,6 +935,32 @@ CREATE TABLE group_renames (
 `),
     after: convertGroupNames,
   },
+  {
+    version: 45,
+    // Group channels (#1486, DECISIONS 88). See SQLite migration 70. `gchannels.id` is the id of its group; `groups.archived_at` and `gchannels.archived_at` are set together when a group is archived.
+    sql: typed(`
+ALTER TABLE groups ADD COLUMN archived_at INT;
+CREATE TABLE gchannels (
+  id INT PRIMARY KEY, name TXT NOT NULL, created_at INT NOT NULL, archived_at INT, archived_by_id INT, archived_by_name TXT,
+  unarchived_at INT, unarchived_by_id INT, unarchived_by_name TXT
+);
+CREATE TABLE gchannel_messages (
+  id TXT PRIMARY KEY, channel_id INT NOT NULL, author_kind TXT NOT NULL, author_ref TXT NOT NULL, author_name TXT NOT NULL, text TXT NOT NULL, created_at INT NOT NULL,
+  issue TXT, project TXT, milestone TXT, reply_to TXT, mentions_json TXT NOT NULL DEFAULT '[]', seq INT NOT NULL, author_id INT, edited_at INT, deleted_at INT
+);
+CREATE INDEX gchannel_messages_channel ON gchannel_messages(channel_id, created_at, seq);
+CREATE INDEX gchannel_messages_created ON gchannel_messages(created_at);
+CREATE INDEX gchannel_messages_counter ON gchannel_messages(seq);
+CREATE TABLE gchannel_agents (
+  channel_id INT NOT NULL, session_id TXT NOT NULL, owner_id INT NOT NULL, added_at INT NOT NULL, PRIMARY KEY (channel_id, session_id)
+);
+CREATE INDEX gchannel_agents_owner ON gchannel_agents(owner_id);
+CREATE INDEX group_changes_group ON group_changes(group_id, t, id);
+INSERT INTO gchannels (id, name, created_at)
+  SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
+  FROM groups g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 ORDER BY g.id;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [
