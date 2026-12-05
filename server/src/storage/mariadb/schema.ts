@@ -205,7 +205,6 @@ async function fillDailyOwnerIds(db: DB): Promise<void> {
   }
 }
 
-
 /** The daily tables that carry a group (#1505): a row names the group it was counted in by `group_id`, 0 for none, beside the name kept as text. */
 const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const;
 
