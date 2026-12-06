@@ -142,6 +142,39 @@ describe('scrub of common secret shapes (#155)', () => {
     expect(scrub('password=12345678', [])).toBe('password=12345678');
   });
 
+  it('leaves an already-redacted value unchanged across label-and-value patterns (#1455)', () => {
+    const cases = [
+      'DB_PASSWORD=[redacted]',
+      'password=[redacted]',
+      'passwd=[redacted]',
+      'pwd=[redacted]',
+      'client_secret=[redacted]',
+      'token=[redacted]',
+      'api_key=[redacted]',
+      'x-api-key=[redacted]',
+      'access_key=[redacted]',
+      'GET /x?a=1&client_secret=[redacted]&b=2',
+      '`DB_PASSWORD=[redacted]`',
+      '(DB_PASSWORD=[redacted])',
+      '[DB_PASSWORD=[redacted]]',
+      'it is DB_PASSWORD=[redacted].',
+      '{"password": [redacted], "ok": true}',
+      '{"password": "[redacted]", "ok": true}',
+      "{'token': [redacted]}",
+      "{'token': '[redacted]'}",
+      'Authorization: Bearer [redacted]',
+      'Authorization: Basic [redacted]',
+      'connect https://[redacted]@db.example.com/x failed',
+    ];
+    for (const input of cases) {
+      expect(scrubStored(input, [], true), `${input} stored`).toBe(input);
+      expect(scrub(input, []), input).toBe(input);
+    }
+    const once = scrubStored('DB_PASSWORD=hunter22', [], true);
+    expect(once).toBe('DB_PASSWORD=[redacted]');
+    expect(scrubStored(once, [], true)).toBe('DB_PASSWORD=[redacted]');
+  });
+
   it('finds a secret assignment that straddles a window cut, at every offset (#1051)', () => {
     const cases = ['password= hunter2', 'password=hunter2', 'password = hunter2', '"token": "hunter2 and more"', 'api_key=hunter2hunter2'];
     for (const secret of cases) {
