@@ -1,0 +1,1 @@
+Atlas and docs: group notices (#1488) are described, with `group_change_told` (migration 72, PostgreSQL and MariaDB step 47), the `group-notices` stream event, the two notice routes and the notices in a reporter callout.

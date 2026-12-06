@@ -16,13 +16,17 @@ let sam;
 let gid;
 let row;
 
+/** Acknowledges what the person is owed (#1488): a group notice stays in the lower-right corner until it is dismissed, over the message box's Send button. */
+const clearNotices = () => cy.request({ url: '/api/fleet/respond/group-notices', headers: H, log: false }).its('body.notices', { log: false }).each((n) => cy.request({ method: 'POST', url: `/api/fleet/respond/group-notices/${n.id}/acknowledge`, headers: H, log: false }));
 const openChat = (who) => {
   cy.signIn(who);
+  clearNotices();
   cy.openConsole('#/chat');
   cy.chatRow('c:general').should('exist');
 };
 const openAs = (person) => {
   cy.signInAs(person);
+  clearNotices();
   cy.openConsole('#/chat');
   cy.chatRow('c:general').should('exist');
 };
