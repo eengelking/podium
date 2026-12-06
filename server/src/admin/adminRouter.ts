@@ -54,6 +54,8 @@ export interface AdminRouterOptions {
   onBrainAccessChanged?: () => void;
   /** A membership changed or a group was deleted (#1491): open consoles read the wall's groups again. The rename (#1487) and unarchive (#1511) routes call it too. */
   onGroupsChanged?: () => void;
+  /** A change was written that tells people of a group's channel (#1488: a membership, a revoke or restore, an archive): open consoles read their notices again. Called after the change has committed. */
+  onGroupNoticesChanged?: () => void;
   /** The wall's notice switches. Without it the Settings tab has nothing to change. */
   wall?: LiveWallSettings;
   /** The Admin's model prices (issue #117). Without it the Model prices group has nothing to change. */
@@ -392,6 +394,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       const { person, token, groups } = await people.createPerson(name, groupIds as number[], now(), await adminRef(req));
       await audit(req, 'person_created', `Added ${person.name}`, { person_id: person.id });
       for (const g of groups) await audit(req, 'group_member_added', `${person.name} added to ${g.name} (when created)`, { person_id: person.id, group_id: g.id });
+      if (groups.length > 0) opts.onGroupNoticesChanged?.();
       const body: Record<string, unknown> = { ok: true, person: { ...publicPerson(person), groups }, token };
       // The config file comes back here too, once. A failure to make it must not lose the token, which is also shown once.
       if (certs?.people) {
@@ -409,6 +412,19 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
+  /**
+   * A revoke takes a person out of every group they are in as far as its channel goes, and a restore puts them back (#1488): each writes a membership line there, and so one Admin log row for each group,
+   * in addition to the row of the revoke or the restore itself. The members are told, and the open consoles read their notices again, only once the change has committed.
+   */
+  async function groupAccessRows(req: Request, person: { id: number; name: string }, kind: 'group_member_added' | 'group_member_removed', why: string): Promise<void> {
+    opts.onGroupNoticesChanged?.();
+    for (let page = 1; ; page++) {
+      const got = await people.groupsOfPerson(person.id, { page, pageSize: MAX_PAGE_SIZE });
+      for (const g of got.rows) await audit(req, kind, `${person.name} ${kind === 'group_member_added' ? 'added to' : 'removed from'} ${g.name} (${why})`, { person_id: person.id, group_id: g.id });
+      if (page * got.pageSize >= got.total) return;
+    }
+  }
+
   router.post('/people/:id/rotate', asyncHandler(async (req, res) => {
     const id = idParam(req.params.id);
     if (id === null) return void res.status(400).json({ ok: false, error: 'bad id' });
@@ -416,9 +432,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       // One step with the record (#1434): the new token is shown only once the person and the maintainers of their projects are on record as told, and a record that cannot be written leaves the old token as it was.
       const by = await adminRef(req);
       let settle = (): void => {};
+      let restored = false;
       const out = await storage.tx(async () => {
         const before = await people.getPerson(id);
-        const rotated = await people.rotate(id, now());
+        const rotated = await people.rotate(id, now(), by);
+        restored = rotated !== null && before?.revokedAt != null;
         if (rotated) settle = (await opts.credentials?.replaced(by, { id, name: rotated.person.name }, before?.revokedAt != null ? 'token_issued' : 'token_rotated')) ?? settle;
         return rotated;
       });
@@ -426,6 +444,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       settle();
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person' });
       await audit(req, 'token_rotated', `Rotated the token of ${out.person.name}`, { person_id: id });
+      // A rotate brings a revoked person back, which the groups they are in are told of (#1488).
+      if (restored) await groupAccessRows(req, out.person, 'group_member_added', 'access restored');
       res.json({ ok: true, person: publicPerson(out.person), token: out.token });
     } catch (err) {
       fail(res, err);
@@ -437,6 +457,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (id === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     // One step: two Administrators revoked at once must not each find the other still active.
     let out: { p: PersonRow; certsRevoked: number; revoked: boolean } | null;
+    const by = await adminRef(req);
     try {
       out = await storage.tx(async () => {
         const p = await people.getPerson(id);
@@ -444,7 +465,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
         await people.assertNotLastAdministrator(id);
         // Revoking the token revokes the person's certificate too, so a reporter cannot go on with the other credential (#583).
         const certsRevoked = (await certs?.people?.store.revokeFor(id, 'revoked', now())) ?? 0;
-        return { p, certsRevoked, revoked: await people.revoke(id, now()) };
+        return { p, certsRevoked, revoked: await people.revoke(id, now(), by) };
       });
     } catch (err) {
       if (err instanceof PeopleError) return fail(res, err);
@@ -453,7 +474,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (!out) return void res.status(404).json({ ok: false, error: 'unknown person' });
     if (out.revoked) {
       await audit(req, 'token_revoked', `Revoked the token of ${out.p.name}${out.certsRevoked > 0 ? ' and their certificate' : ''}`, { person_id: id, certificates_revoked: out.certsRevoked });
-      await acts?.onPerson(await adminRef(req), 'access_revoked', { id: out.p.id, name: out.p.name });
+      await groupAccessRows(req, out.p, 'group_member_removed', 'access revoked');
+      await acts?.onPerson(by, 'access_revoked', { id: out.p.id, name: out.p.name });
     }
     res.json({ ok: true });
   }));
@@ -507,7 +529,10 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       });
       settle();
       // A reissue brings a revoked person back; without it certAuth would refuse the new certificate.
-      if (await people.restore(t.person.id, now())) await audit(req, 'person_restored', `Restored ${t.person.name} by reissuing their certificate`, { person_id: t.person.id });
+      if (await people.restore(t.person.id, now(), by)) {
+        await audit(req, 'person_restored', `Restored ${t.person.name} by reissuing their certificate`, { person_id: t.person.id });
+        await groupAccessRows(req, t.person, 'group_member_added', 'access restored');
+      }
       res.json({ ok: true, config });
     } catch (err) {
       logger.error('tls.issue_failed', `podium: could not issue a certificate: ${(err as Error).message}`, { person_id: t.person.id, reason: (err as Error).message });
@@ -528,11 +553,12 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     const t = await certTarget(req, res);
     if (!t) return;
     let out: { n: number; tokenRevoked: boolean };
+    const by = await adminRef(req);
     try {
       out = await storage.tx(async () => {
         await people.assertNotLastAdministrator(t.person.id);
         const n = await t.store.revokeFor(t.person.id, 'revoked', now());
-        return { n, tokenRevoked: await people.revoke(t.person.id, now()) };
+        return { n, tokenRevoked: await people.revoke(t.person.id, now(), by) };
       });
     } catch (err) {
       if (err instanceof PeopleError) return fail(res, err);
@@ -540,7 +566,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
     if (out.n > 0 || out.tokenRevoked) {
       await audit(req, 'revoked_all', `Revoked the certificate and the token of ${t.person.name}`, { person_id: t.person.id });
-      await acts?.onPerson(await adminRef(req), 'access_revoked', { id: t.person.id, name: t.person.name });
+      if (out.tokenRevoked) await groupAccessRows(req, t.person, 'group_member_removed', 'access revoked');
+      await acts?.onPerson(by, 'access_revoked', { id: t.person.id, name: t.person.name });
     }
     res.json({ ok: true, revoked: out.n, tokenRevoked: out.tokenRevoked });
   }));
@@ -569,6 +596,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       const by = await adminRef(req);
       const gone = await people.deleteMany(ids as number[], now(), by);
       if (gone.length === 0) return void res.status(404).json({ ok: false, error: 'unknown person' });
+      opts.onGroupNoticesChanged?.();
       for (const p of gone) {
         await audit(req, 'person_deleted', `Deleted ${p.name}`, { person_id: p.id });
         await acts?.onPerson(by, 'person_deleted', { id: p.id, name: p.name });
@@ -633,6 +661,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       if (out.changed) {
         opts.onBrainAccessChanged?.();
         opts.onGroupsChanged?.();
+        opts.onGroupNoticesChanged?.();
         const words = op === 'add' ? `${out.personName} added to ${out.groupName}` : `${out.personName} removed from ${out.groupName}`;
         await audit(req, op === 'add' ? 'group_member_added' : 'group_member_removed', words, { person_id: id, group_id: groupId });
       }
@@ -756,6 +785,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       // The people of the group no longer reach its projects, so what a reporter may read has changed (#1396).
       opts.onBrainAccessChanged?.();
       opts.onGroupsChanged?.();
+      opts.onGroupNoticesChanged?.();
       await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
       for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
       res.json({ ok: true, removed: gone.members.length });

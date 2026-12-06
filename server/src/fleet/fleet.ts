@@ -20,6 +20,7 @@ import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
 import { CredentialReplacements } from './credentialReplacements.js';
+import { GroupNotices } from './groupNotices.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
@@ -162,6 +163,8 @@ export class Fleet {
   readonly brain: BrainSwitches;
   /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
   readonly credentials: CredentialReplacements;
+  /** The notices of a group channel's membership lines (#1488): what a person is owed and the callouts of their reporter sessions. */
+  readonly groupNotices: GroupNotices;
   /** Responding from Podium (#206): asks, answers and messages, in memory only. */
   readonly respond: RespondStore;
   /** Orchestrator messaging (#347, #412): rights, requests and messages, in the database. */
@@ -236,6 +239,7 @@ export class Fleet {
     });
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
+    this.groupNotices = new GroupNotices(storage, now, () => this.groupNoticesChanged());
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
     this.recordingSettings = new LiveRecordingSettings(storage.recordingSettings);
@@ -929,6 +933,16 @@ export class Fleet {
    */
   credentialsChanged(): void {
     void this.emit(() => ['credentials', { rev: ++this.credentialsRev }]);
+  }
+
+  private groupNoticesRev = 0;
+
+  /**
+   * A notice of a group channel's membership lines was written or acknowledged (#1488). Open consoles are told with a counter and nothing else, so each reads its own person's notices again, and nobody
+   * else's learns anything: the stream never carries a person, a group, an Admin or a change.
+   */
+  groupNoticesChanged(): void {
+    void this.emit(() => ['group-notices', { rev: ++this.groupNoticesRev }]);
   }
 
   private replayRev = 0;
