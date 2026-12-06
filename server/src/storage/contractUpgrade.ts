@@ -982,6 +982,28 @@ export function upgradeCases(o: UpgradeOpeners): void {
     }
   });
 
+  it('gives the Administrators group a channel whatever the number of Admins it holds, made once and kept, when the database is upgraded (#1493)', async () => {
+    for (const members of [[], [{ name: 'Bea', group: 'Administrators', createdAt: 50 }]]) {
+      const s = await o.openUpgraded([], [], [], [], [], [], [], { members });
+      try {
+        const gc = s.chat({ now: () => T0 }).groupChannels;
+        const admins = (await s.people.administratorsGroupId())!;
+        const row = (await s.people.listGroups({})).rows.find((g) => g.id === admins)!;
+        expect(row).toMatchObject({ name: 'administrators', builtIn: true, hasChannel: true });
+        // The channel is the group's own, made when the group was, and it is still found by id.
+        expect(await gc.get(admins)).toEqual({ id: admins, name: 'administrators', createdAt: row.createdAt, unarchivedAt: null });
+        // The Admin of an older database reads it at once; a person who is in no group does not.
+        for (const m of members) expect(await gc.page(admins, (await s.people.findByName(m.name))!.id, { limit: 50 })).toEqual({ items: [], older: null });
+        // A second Admin does not make a second channel.
+        const second = (await s.people.createPerson('Cal', [admins], T0 + 5)).person;
+        expect(await gc.get(admins)).toMatchObject({ createdAt: row.createdAt });
+        expect((await gc.listFor(second.id)).map((c) => c.id)).toEqual([admins]);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
   it('keeps every message of a conversation an older database holds, with no delivery, and takes who a later message is for beside them, when the database is upgraded (#1282)', async () => {
     const CID = 'cnv_00000000_aaaaaaaaaaaaaaaaaaaaaaaa';
     const s = await o.openUpgraded([], [], [], [], [], [], [], { people: ['ed'] }, {

@@ -505,10 +505,10 @@ export function groupChannelCases(o: Openers): void {
     const solo = await s.people.createGroup('solo', T0);
     await s.people.createGroup('empty', T0);
     await person(s, 'ann', [g.id, solo.id], T0 + 1);
-    // No group has a channel before it has two people, and Administrators has none of its own while it has fewer.
-    expect(await has()).toEqual({ administrators: false, crew: false, solo: false, empty: false });
+    // No group has a channel before it has two people, but Administrators always has its own (#1493).
+    expect(await has()).toEqual({ administrators: true, crew: false, solo: false, empty: false });
     const bob = await person(s, 'bob', [g.id], T0 + 2);
-    expect(await has()).toEqual({ administrators: false, crew: true, solo: false, empty: false });
+    expect(await has()).toEqual({ administrators: true, crew: true, solo: false, empty: false });
     expect((await s.people.groupSummary(g.id))!.hasChannel).toBe(true);
     expect((await s.people.groupSummary(solo.id))!.hasChannel).toBe(false);
     // Kept down to one member and to none.
@@ -517,7 +517,7 @@ export function groupChannelCases(o: Openers): void {
     await s.people.removeFromGroup((await s.people.findByName('ann'))!.id, g.id, T0 + 4);
     expect((await has()).crew).toBe(true);
     expect((await s.people.groupSummary(g.id))!).toMatchObject({ memberCount: 0, hasChannel: true });
-    // The Administrators group has its channel once it has two people, like any other, and the flag is the stored channel's.
+    // The Administrators group's channel stays as people join it, and the flag is the stored channel's.
     const admins = (await s.people.administratorsGroupId())!;
     await person(s, 'boss', [admins], T0 + 5);
     await person(s, 'chief', [admins], T0 + 6);
@@ -526,6 +526,35 @@ export function groupChannelCases(o: Openers): void {
     // A rename does not move it.
     await s.people.renameGroup(g.id, 'crew-two', T0 + 7);
     expect((await has())['crew-two']).toBe(true);
+  });
+
+  onEachAdapter(o, 'gives the Administrators group a channel from the start, whatever the number of Admins, that the Admins are members of, that cannot be archived, deleted or renamed (#1493)', async (s) => {
+    const gc = chatOf(s).chat.groupChannels;
+    const admins = (await s.people.administratorsGroupId())!;
+    // It exists with no Admin in the group, found by the group's id and named after it.
+    expect(await gc.get(admins)).toMatchObject({ id: admins, name: 'administrators', unarchivedAt: null });
+    expect(await gc.page(admins, 'admin', { limit: 50 })).toEqual({ items: [], older: null });
+    // With one Admin and with two it is the same channel: made once, never again, and its members are the Admins.
+    const boss = await person(s, 'boss', [admins], T0 + 1);
+    const made = (await gc.get(admins))!.createdAt;
+    expect(await gc.isMember(admins, boss.id)).toBe(true);
+    const chief = await person(s, 'chief', [admins], T0 + 2);
+    expect(await gc.get(admins)).toMatchObject({ createdAt: made });
+    expect((await gc.listFor(chief.id)).map((c) => c.name)).toEqual(['administrators']);
+    expect(await gc.post(admins, said(boss, 'hello admins'))).toMatchObject({ text: 'hello admins' });
+    expect(brief(await gc.page(admins, chief.id, { limit: 50 }))).toEqual(['l:added:boss:Podium', 'l:added:chief:Podium', 'm:hello admins']);
+    // A person who is not an Admin is not in it, and a revoked Admin is not a member.
+    const other = await person(s, 'other', [], T0 + 3);
+    expect(await gc.page(admins, other.id, { limit: 50 })).toBeNull();
+    await s.people.revoke(chief.id, T0 + 4);
+    expect(await gc.isMember(admins, chief.id)).toBe(false);
+    expect(await gc.listFor(chief.id)).toEqual([]);
+    // It cannot be archived (deleting a group is its archive) or renamed, so it is never an archived channel, and it is still there after each refusal.
+    await expect(s.people.deleteGroup(admins, T0 + 5, ROOT)).rejects.toMatchObject({ code: 'invalid', message: 'administrators is built in and cannot be deleted' });
+    await expect(s.people.renameGroup(admins, 'bosses', T0 + 6)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.people.unarchiveGroup(admins, T0 + 7, ROOT)).resolves.toBeNull();
+    expect(await gc.get(admins)).toMatchObject({ id: admins, name: 'administrators', unarchivedAt: null });
+    expect((await s.people.groupSummary(admins))!).toMatchObject({ builtIn: true, hasChannel: true, name: 'administrators' });
   });
 
   onEachAdapter(o, 'refuses to rename a group to a name a public channel or another group has, and to the built-in name, and leaves the group and channel as they were (#1487)', async (s) => {

@@ -14,10 +14,14 @@ import { LIKE_ESCAPE, type MariaDbConn } from './conn.js';
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
   WHERE c.id = ? AND c.archived_at IS NULL AND pg.person_id = ? AND p.revoked_at IS NULL`;
 
-/** Makes the channel of a group when the group has two current members or more (a revoked person does not count) and has none yet. The channel's id is the group's; its name is the group's now. Called inside the transaction that adds the member. */
+/**
+ * Makes the channel of a group when the group has two current members or more (a revoked person does not count) and has none yet, or when it is the built-in Administrators group, whose channel always exists (#1493).
+ * The channel's id is the group's; its name is the group's now. Called inside the transaction that adds the member.
+ */
 export async function ensureChannel(db: MariaDbConn, groupId: number, name: string, at: number): Promise<void> {
   const members = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = ? AND cp.revoked_at IS NULL', [groupId]))!.n);
-  if (members < 2 || (await db.get('SELECT 1 AS x FROM gchannels WHERE id = ?', [groupId]))) return;
+  const builtIn = Boolean(await db.get('SELECT 1 AS x FROM "groups" WHERE id = ? AND built_in = 1', [groupId]));
+  if ((members < 2 && !builtIn) || (await db.get('SELECT 1 AS x FROM gchannels WHERE id = ?', [groupId]))) return;
   await db.run('INSERT INTO gchannels (id, name, created_at) VALUES (?, ?, ?)', [groupId, name, at]);
 }
 

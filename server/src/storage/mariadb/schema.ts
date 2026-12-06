@@ -1039,6 +1039,13 @@ CREATE TABLE IF NOT EXISTS group_change_told (
 CREATE INDEX IF NOT EXISTS group_change_told_person ON group_change_told(person_id, change_id);
 `),
   },
+  {
+    version: 48,
+    // The built-in Administrators group's channel always exists (#1493). See SQLite migration 73. One a step before made (a group of two or more Admins) is kept as it is. A step that stopped half way runs again: the row is made only if missing.
+    statements: steps(`
+INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM "groups" g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [
