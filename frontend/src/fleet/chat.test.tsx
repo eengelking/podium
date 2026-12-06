@@ -5877,6 +5877,36 @@ describe("an Admin reads a group channel they are not in, and its members are to
     expect(screen.getByTestId("chat-group-read-record")).toHaveTextContent("Dana (an Admin) read this channel on");
   });
 
+  it("clears a member's red notice and an Admin's tag about 30 seconds after the last ping, with no signal to move the page (#1490)", async () => {
+    const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval", "setTimeout"] });
+    jest.setSystemTime(T0);
+    const w = world();
+    w.groupChannels = [{ id: "gch:5", groupId: 5, name: "platform-team", thread: "gch:5", unread: 0, mentions: 0, paused: false, pausedByAdmin: null, pausedForEveryone: false, disconnected: false, disconnectedForEveryone: false, agents: [], people: [{ name: "Ed", you: true }, { name: "Maya", you: false }], adminReading: [live("Dana", T0 - 5000, T0 + 30_000)], can: { pause: true, disconnect: true, stopEveryone: false } }];
+    w.gcItems[5] = [];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open("g:5");
+    expect(screen.getByTestId("chat-group-reading-banner")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(40_000);
+    });
+    await flush();
+    expect(screen.queryByTestId("chat-group-reading-banner")).toBeNull();
+    // The Admin who is not in a channel sees the same tag go.
+    cleanup();
+    const o = world();
+    o.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    o.gcOthers = [{ id: "gch:7", groupId: 7, name: "docs-team", members: 3, adminReading: [live("Priya", T0 - 5000, T0 + 30_000)] }];
+    page({ chat: fakeChat(o), me: ROOT });
+    await flush();
+    expect(within(row("g:7")).getByText("Admin reading")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(40_000);
+    });
+    await flush();
+    expect(within(row("g:7")).queryByText("Admin reading")).toBeNull();
+  });
+
   it("words the warning for a search of group channels (#1036), which tells the members of every channel it searches", async () => {
     const { ReadWarning } = await import("./components/GroupChannelReads");
     const onRead = vi.fn();

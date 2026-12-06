@@ -143,10 +143,12 @@ describe('chat: an Admin reads a group channel', () => {
     openAs(maya);
     cy.chatRow(`g:${gid}`).find('button.ch-row').click();
     cy.tid('chat-group-reading-banner').should('contain.text', 'Dana (an Admin) is reading this channel.').and('contain.text', 'Everyone in it is told while an Admin reads.').and('contain.text', 'The notice clears about 30 seconds after Dana stops.');
-    // Not asserted: that the banner clears about 30 seconds after the last ping. The member's page reads the group channels again only on a signal and takes the clock from the overview, so the banner stays until
-    // something else reads again (reported, #1490). The record line is there at once and stays.
+    // The record line is there at once and stays.
     cy.tid('chat-group-read-record').first().should('contain.text', 'Dana (an Admin) read this channel on ');
     cy.tid('chat-group-read-record').first().should('not.contain.text', TEXT);
+    // Dana does not ping again, so the banner clears about 30 seconds after the read, with no signal to move the page.
+    cy.tid('chat-group-reading-banner', { timeout: 60000 }).should('not.exist');
+    cy.tid('chat-group-read-record').first().should('contain.text', 'Dana (an Admin) read this channel on ');
   });
 
   it('offers the admin secret no read and refuses its route', () => {

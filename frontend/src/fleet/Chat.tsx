@@ -85,7 +85,8 @@ function ChatBody(props: ChatPageProps) {
   const overview = useChatOverview(api, true, rev, readAs, landing);
   const o = overview.data;
   // The group channels the person is in (#1492): their own list, so none while an Admin reads as someone else. It reads again on the same signal as the overview.
-  const gchs = useGroupChannels(api, readAs === null, rev, landing);
+  const gchs = useGroupChannels(api, readAs === null, rev, landing, overview.skew);
+  const groupNow = gchs.readAt || Date.now();
   // The data on hand belongs to the person last read; until the chosen person's own list lands, none of it is drawn (#1051).
   const stale = !!o && overview.owner !== readAs;
   const ro = !!o && o.me.admin && readAs !== null && overview.owner === readAs;
@@ -737,6 +738,7 @@ function ChatBody(props: ChatPageProps) {
           picked={readAs}
           onReadAs={chooseReader}
           serverNow={serverNow}
+          groupNow={groupNow}
         />
         {idle ? (
           <section className="ch-thread" aria-label="Chat" data-testid="chat-idle">
@@ -770,7 +772,7 @@ function ChatBody(props: ChatPageProps) {
             onDraft={(v) => setDrafts((cur) => ({ ...cur, [key]: v }))}
             onChanged={refresh}
             onSaid={setSaid}
-            serverNow={serverNow}
+            serverNow={groupNow}
           />
         ) : gcOther ? (
           <ChatGroupChannelOther
@@ -798,7 +800,7 @@ function ChatBody(props: ChatPageProps) {
             onDraft={() => {}}
             onChanged={refresh}
             onSaid={setSaid}
-            serverNow={serverNow}
+            serverNow={groupNow}
           />
         ) : cv ? (
           <ChatConversation

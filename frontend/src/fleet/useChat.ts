@@ -430,6 +430,8 @@ export interface GroupChannelsRead {
   loaded: boolean;
   /** Why the last read failed, in the server's words; null after a good one. */
   error: string | null;
+  /** The server's clock at the last read that landed (the overview's skew applied to the browser's), which a reading's end is judged by: a reading is hidden once a read after its end has landed, never on the clock alone. */
+  readAt: number;
   reload: () => Promise<void>;
 }
 
@@ -437,10 +439,12 @@ export interface GroupChannelsRead {
  * The group channels the viewer is in (#1492), read the way the overview is: when the page opens and again whenever the console's content-free `chat` signal moves `rev`.
  * A person who left, or a channel that was archived, is gone from the next read, and so from the list. `on` is false where the list is not the viewer's own (an Admin reading as a person).
  */
-export function useGroupChannels(api: ChatApi, on: boolean, rev: number, landing: Landing): GroupChannelsRead {
+export function useGroupChannels(api: ChatApi, on: boolean, rev: number, landing: Landing, skew = 0): GroupChannelsRead {
   const [list, setList] = useState<GroupChannelInfo[] | null>(null);
   const [others, setOthers] = useState<GroupChannelOther[]>(NO_OTHERS);
   const [error, setError] = useState<string | null>(null);
+  const [readAt, setReadAt] = useState(0);
+  const [tries, setTries] = useState(0);
   const [gate] = useState(() => new ReadGate());
   const reload = useCallback(() => {
     // Off while an Admin reads as someone else: a read of the Admin's own channels would be drawn as that person's.
@@ -453,14 +457,17 @@ export function useGroupChannels(api: ChatApi, on: boolean, rev: number, landing
           if (!gate.land(at)) return;
           setList(r.channels);
           setOthers(r.others ?? NO_OTHERS);
+          setReadAt(Date.now() + skew);
           setError(null);
         };
       },
       (err) => () => {
-        if (gate.land(at)) setError(plain(failReason(err)));
+        if (!gate.land(at)) return;
+        setError(plain(failReason(err)));
+        setTries((n) => n + 1);
       },
     );
-  }, [api, gate, landing, on]);
+  }, [api, gate, landing, on, skew]);
   useEffect(() => {
     if (!on) {
       setList(null);
@@ -472,7 +479,19 @@ export function useGroupChannels(api: ChatApi, on: boolean, rev: number, landing
     return () => gate.drop();
     // rev moving is the signal: read again.
   }, [on, rev, reload, gate]);
-  return { list: list ?? NO_CHANNELS, others, loaded: list !== null, error, reload };
+  // The same rule as the overview's: a reading is kept alive by pings that move `rev`, but a page cannot rely on one arriving, so it reads again just before the
+  // earliest reading ends and once after, and a read that fails is tried again (#1490). The readings of a channel's Admin tag and a member's red notice are these.
+  useEffect(() => {
+    if (!on) return;
+    let end: number | null = null;
+    for (const r of [...(list ?? NO_CHANNELS).flatMap((c) => c.adminReading ?? []), ...others.flatMap((c) => c.adminReading)]) if (r.until > readAt && (end === null || r.until < end)) end = r.until;
+    if (end === null) return;
+    const ahead = end - (Date.now() + skew);
+    const delay = ahead > READ_LEAD_MS + READ_AFTER_MS ? ahead - READ_LEAD_MS : ahead > 0 ? ahead + READ_AFTER_MS : READ_RETRY_MS;
+    const timer = setTimeout(() => void reload(), delay);
+    return () => clearTimeout(timer);
+  }, [on, list, others, readAt, skew, tries, reload]);
+  return { list: list ?? NO_CHANNELS, others, loaded: list !== null, error, readAt, reload };
 }
 
 const NO_CHANNELS: GroupChannelInfo[] = [];

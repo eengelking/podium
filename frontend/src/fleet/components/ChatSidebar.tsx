@@ -122,6 +122,8 @@ export interface SidebarProps {
   onReadAs: (name: string | null) => void;
   /** The server's clock now, for hiding a reading whose time has passed. */
   serverNow: number;
+  /** The same for the group channels, whose list is read apart from the overview and so has its own clock (#1490). */
+  groupNow: number;
 }
 
 /** A conversation of people and agents: the other person's avatar, or two of them overlapped (the people first, then the agents). Its row and its header draw it (#1345). */
@@ -257,7 +259,7 @@ export function ChatSidebar(p: SidebarProps) {
   /** A group channel the Admin is not in (#1490): it says that reading asks first and tells its members; the admin secret is told it needs a named Admin. It has no menu, because the Admin stops nothing here until they read it. */
   const otherRow = (c: GroupChannelOther) => {
     const named = o.me.person;
-    const readers = liveReaders(c.adminReading, p.serverNow);
+    const readers = liveReaders(c.adminReading, p.groupNow);
     return row(`g:${c.groupId}`, null, (
       <>
         <span className="ic-wrap gc-priv">
