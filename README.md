@@ -32,7 +32,7 @@ Cost is an estimate from token counts and a price table you can edit in Admin > 
 
 You need Node 26 and npm, and Claude Code or OpenCode 2.x for the sessions you want to watch. Podman or Docker is recommended for the server. See [What you need](docs/user-guide/01-what-you-need.md).
 
-1. Run the server, and make yourself a person. The `podiumctl person add` command saves your reporter config in `~/.podium/`.
+1. Run the server, and make yourself a person. The `podiumctl person add` command saves your reporter config in `~/.podium/`. That file is a certificate: it is how the reporter proves who you are.
 
    ```sh
    git clone https://github.com/eengelking/podium.git && cd podium && npm link
@@ -40,7 +40,7 @@ You need Node 26 and npm, and Claude Code or OpenCode 2.x for the sessions you w
    podiumctl person add <your name>
    ```
 
-2. Install the reporter for your harness, as shown in [Install the reporter](#install-the-reporter), and start a new session.
+2. Install the reporter for your harness, as shown in [Install the reporter](#install-the-reporter), and start a new session. If the session does not appear, look at the reporter's status line first: it names a certificate problem, such as a missing or refused file.
 3. Open http://127.0.0.1:4317/#/. Your session appears within a couple of seconds.
 
 To see the console with no agents running, run `npm install` in the clone, start a throwaway dev server with `npm run dev` and, in a second terminal, run `npm run podium:sim -- --open --sessions 5 --chaos`. `npm run podium:sim -- --help` lists the simulator's options. The rest of the developer loop is in [Contributing](CONTRIBUTING.md#setting-up).
@@ -53,6 +53,8 @@ To see the console with no agents running, run `npm install` in the clone, start
 | `podium-reporter` for Claude Code | A Claude Code plugin that sends a session's data | Inside each Claude Code session |
 | `podium-reporter` for OpenCode | An OpenCode plugin that sends a session's data | Inside each OpenCode session |
 
+Reporters connect on a separate encrypted port (4318) with a client certificate. The console on 4317 stays plain HTTP on your machine.
+
 Both reporters share one core, so a status, a failure or a consent option reads the same on the wall whichever harness runs the session. A few things differ because the harnesses do, and [The reporter mod](docs/REPORTER.md) lists them.
 
 More harnesses are planned. Podium's reporter protocol is documented, and a harness other than Claude Code can report to it with the v2 report ([6.2 The report](docs/spec/06-reporter-protocol/06-02-the-report.md)). Nothing beyond Claude Code and OpenCode is supported yet.
@@ -60,6 +62,8 @@ More harnesses are planned. Podium's reporter protocol is documented, and a harn
 ## Install the reporter
 
 Install it on every machine where you run a harness, for each harness you use. The reporter connects with the config file from `podiumctl person add`, or one an Admin makes for you in Admin > People. With no config it sends nothing.
+
+**Why a certificate.** The reporter config is a certificate. The reporter connects to the server's reporter port over HTTPS, and the certificate proves who you are. The port accepts only a valid one, and no token is sent. Keep the file private. It is yours alone, so on another machine copy the same file into that machine's `~/.podium/`. An Admin can reissue it in Admin > People.
 
 **Claude Code**, in a session:
 
