@@ -1,3 +1,4 @@
+// Background shell and monitor payloads, output budgets and loop-agent items (#897, #1242).
 import { describe, test, expect } from 'claude-code/testing'
 import {
   BACKGROUND_CUT_MARKER,
