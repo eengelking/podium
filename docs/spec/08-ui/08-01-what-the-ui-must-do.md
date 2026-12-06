@@ -507,7 +507,7 @@ menu and the page scroll on their own.
 **Groups**
 - Lead: "Arrange people into groups. The fleet wall shows a band per group."
 - **Create group** (help: "A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token."): a **Name** field (placeholder "For example frontend, backend or devops", at most 40 characters, with the format under it: 1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit, and the server's reason when a name is refused, #1504) and a primary **Create group** button.
-- **Manage groups** (help: "Deleting a group takes its people out of it. They stay in their other groups."): a table with the columns Group and People, both sortable from their headings, and a hidden Actions column, with fixed widths, then the line "A person in several groups is counted in each. The wall and the reports count them once, in the group they have been in longest." and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page."
+- **Manage groups** (help: "Deleting a group takes its people out of it. They stay in their other groups."): a table with the columns Group and People, both sortable from their headings, and a hidden Actions column, with fixed widths, then the line "A person in several groups is counted in each. The wall lists them under each group, and the reports count them once, in the group they have been in longest." and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page."
 - A group's People cell is one button ("12 people", "1 person" or "No one") that opens "People in `<group>`": an **Add a person** search-to-pick, **Search people in this group**, and the columns Person, Token and **Remove**, with the same Administrators questions as the person's dialog. For Administrators the dialog says how many people there can open Admin with their own token, and that the admin secret also opens it. The admin secret is a credential and is not listed as a member.
 - The built-in **administrators** group carries a "built in" tag, whose tip says a person in it can open Admin with their own token and that the admin secret also opens it. Its **Delete** is greyed with `aria-disabled`, so it keeps hover and focus, and its tip says "administrators is built in. It cannot be renamed or deleted." Any other group's **Delete** opens a dialog, "Delete the group `<name>`?", that says how many people leave it and how many are then in no group, with **Cancel** and **Delete group**.
 
@@ -1025,7 +1025,12 @@ and the right panel are exactly as above.
     **Unassigned** band, always after the people.
   - Each card in a person's band gets a line with its machine (`machine.name`, plus the first four characters
     of `machine.id` when one person has two machines with the same name).
-- *Group*: one band per group from Admin holding every member's orchestrators, each card naming its owner.
+- *Group*: one band per group from Admin that is not archived, holding every member's orchestrators, each card naming its owner.
+  A person in several groups is under each of them (#1491), by the group's id, so a rename moves no one. A change of
+  membership, a rename, an archive or an unarchive reaches an open console with a fresh snapshot, with no refresh.
+  Spend is not counted twice: a person's spend is counted in the one group they have been in longest, and another band
+  that lists them says "N people are counted in another group", with the names in its tooltip. Picking a group in the
+  list leaves only its band.
   - A group with no live session has no band.
   - People with no group, Admin and Unassigned are under **No group**, last.
   - The viewer's group is marked "your group".

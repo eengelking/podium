@@ -126,6 +126,7 @@ interface Prefetched {
   compactions: number;
   samples: SampleRow[];
   ownerGroup: string | null;
+  ownerGroups: { id: number; name: string }[];
   recording: RecordingView | null;
 }
 
@@ -657,6 +658,7 @@ export class Fleet {
     const compactions = pre?.compactions ?? (await this.db.countAutoCompactions(row.id));
     const samples = pre?.samples ?? (await this.db.samplesSince(row.id, Math.floor(now / 1000) - 61));
     const ownerGroup = pre ? pre.ownerGroup : await this.db.groupOfOwner(row.owner_id);
+    const ownerGroups = pre ? pre.ownerGroups : row.owner_id === null ? [] : ((await this.db.allGroupsOfOwners([row.owner_id])).get(row.owner_id) ?? []);
     const entry = this.live.get(row.id);
     return sessionView(
       {
@@ -669,6 +671,7 @@ export class Fleet {
         dropAt: entry ? this.dropAtFor(row, entry.heard, now) : null,
         hideAt: row.attached === 0 && row.detached_at !== null ? row.detached_at + this.cfg.detachedHideAfterMs : null,
         ownerGroup,
+        ownerGroups,
         pricing: this.prices.pricing(),
         activityFeed: this.activity.feedOn(row.id),
         activityOutput: this.activity.outputOptionOn(row.id),
@@ -710,6 +713,8 @@ export class Fleet {
       const compactions = await this.db.countAutoCompactionsOf(ids);
       const samples = await this.db.samplesSinceOf(ids, Math.floor(now / 1000) - 61);
       const groups = await this.db.groupsOfOwners(shown.map((r) => r.owner_id));
+      const owners = shown.map((r) => r.owner_id).filter((o): o is number => o !== null);
+      const allGroups = await this.db.allGroupsOfOwners(owners);
       const recordings = await this.recordings.viewMany(ids.map((sessionId) => ({ sessionId, loops: loopsOfAgents(agentsOf.get(sessionId) ?? []) })));
       const out: SessionView[] = [];
       for (const row of shown) {
@@ -721,6 +726,7 @@ export class Fleet {
             compactions: compactions.get(row.id) ?? 0,
             samples: samples.get(row.id) ?? [],
             ownerGroup: groups.get(row.owner_id) ?? null,
+            ownerGroups: (row.owner_id === null ? undefined : allGroups.get(row.owner_id)) ?? [],
             recording: recordings.get(row.id) ?? null,
           }),
         );
@@ -896,6 +902,14 @@ export class Fleet {
     },
     ping: (viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> => this.chat.adminReads.pingRequest(viewer, ownerId, requestId),
   };
+
+  /**
+   * A group changed (#1491): a person was added to or taken out of one, or a group was deleted (the rename and unarchive routes of #1487 and #1511 call it as well). Every open console gets a fresh snapshot, so each person is under the groups they are in now with no
+   * refresh. The sessions carry each group by id, so a rename never moves anyone. The snapshot holds only what the wall already shows.
+   */
+  groupsChanged(): Promise<void> {
+    return this.broadcastSnapshot();
+  }
 
   private brainAccessRev = 0;
 

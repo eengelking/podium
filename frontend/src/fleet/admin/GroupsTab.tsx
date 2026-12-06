@@ -166,7 +166,7 @@ export function GroupsTab(
                   </table>
                 </div>
                 <div className="pm-note">
-                  <p className="hint">A person in several groups is counted in each. The wall and the reports count them once, in the group they have been in longest.</p>
+                  <p className="hint">A person in several groups is counted in each. The wall lists them under each group, and the reports count them once, in the group they have been in longest.</p>
                 </div>
                 {renames.length > 0 && (
                   <div className="pm-note" id="admin-group-renames" role="status">

@@ -254,6 +254,17 @@ class PgFleetStore implements FleetStoreApi {
     return out;
   }
 
+  /** Every group of each owner that is not archived, in the order `mainGroupName` takes the first from (#1491). */
+  async allGroupsOfOwners(ownerIds: number[]): Promise<Map<number, { id: number; name: string }[]>> {
+    const ids = [...new Set(ownerIds)];
+    const out = new Map<number, { id: number; name: string }[]>(ids.map((o) => [o, []]));
+    for (const part of pieces(ids, IDS_PER_STATEMENT)) {
+      const rows = await this.db.all<{ pid: number | string; gid: number | string; gname: string }>(`SELECT pg.person_id AS pid, g.id AS gid, g.name AS gname FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE g.archived_at IS NULL AND pg.person_id IN (${marks(part.length)}) ORDER BY pg.person_id, pg.added_at, pg.group_id`, part);
+      for (const r of rows) out.get(Number(r.pid))!.push({ id: Number(r.gid), name: r.gname });
+    }
+    return out;
+  }
+
   async distinctReporterVersions(): Promise<string[]> {
     return (await this.db.all<{ v: string }>('SELECT DISTINCT reporter_version AS v FROM sessions WHERE reporter_version IS NOT NULL ORDER BY v')).map((r) => r.v);
   }

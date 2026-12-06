@@ -197,6 +197,7 @@ export function SpendTab(props: { fleetOptions?: UseFleetOptions; onCount: (n: n
           </ul>
         )}
         <Pager id="admin-spend" page={at} pageSize={prefs.pageSize} total={rows.length} onPage={setPage} onSize={(pageSize) => setPrefs({ pageSize })} />
+        {byGroup && <p className="hint">A person in several groups is counted once, in the group they have been in longest, so these rows add up to the total. The wall lists them under each of their groups.</p>}
       </Panel>
     </Section>
   );

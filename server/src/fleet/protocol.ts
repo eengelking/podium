@@ -168,6 +168,11 @@ export interface SessionView {
   ownerId: number | null;
   /** The group the owner is in, from Admin; null for Admin, no owner, or a person with no group. */
   ownerGroup: string | null;
+  /**
+   * Every group the owner is in that is not archived (#1491), each by id and with its name now, the one that `ownerGroup` names first. The wall lists the person under each of them, by id, so a rename moves nobody.
+   * Empty for Admin, no owner, or a person with no group. It is for the people and group view only: a total that needs one group per person uses `ownerGroup`, so no figure counts a person twice.
+   */
+  ownerGroups: { id: number; name: string }[];
   /** The machine the session runs on, as the reporter sent it; null when it sent none (no userName, or older than 0.9.0). */
   machine: MachineInfo | null;
   /**

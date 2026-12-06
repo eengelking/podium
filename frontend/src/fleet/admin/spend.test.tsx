@@ -126,11 +126,14 @@ describe("Admin > Spend", () => {
     render(<AdminView fleetOptions={{ open: () => new QuietSource() as unknown as FleetSource, fetchState: async () => f.body }} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Spend/ }));
     const people = await screen.findByRole("region", { name: "Spend today, by person" });
+    expect(within(people).queryByText(/counted once, in the group they have been in longest/)).toBeNull();
     fireEvent.click(within(people).getByRole("button", { name: "Groups" }));
     const panel = screen.getByRole("region", { name: "Spend today, by group" });
     expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
     expect(within(panel).getByRole("status")).toHaveTextContent("Showing 1 to 3 of 3");
     expect(within(panel).getByText(/spent today, all 3 groups/).previousElementSibling).toHaveTextContent(fmtUsd(f.total));
+    // A person in several groups is counted once (#1491), and the page says so where the total could be misread; the people grouping needs no such line.
+    expect(within(panel).getByText(/counted once, in the group they have been in longest/)).toBeInTheDocument();
   });
 
   it("remembers the page's own choices in this browser", async () => {

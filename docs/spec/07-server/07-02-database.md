@@ -646,10 +646,12 @@ CREATE TABLE group_changes (   -- every membership added or removed
 
 - **The upgrade** makes a membership for each person who had a group, with the person's `created_at` as `added_at` (no time of joining was
   kept, and this one is earlier than any added later). It records no change.
-- **The one group.** A figure that needs one group per person (the wall's band, spend, the reports and the daily rollups) uses the group the
+- **The one group.** A figure that needs one group per person (spend, the reports and the daily rollups) uses the group the
   person has been in longest: the earliest `added_at`, and the lower group id when two are the same, as for a person created in several.
   Each adapter defines it once (`mainGroup.ts`), as a subquery and never a join, so a person in several groups is counted once. The daily
-  rows already stored keep the group name they were written with.
+  rows already stored keep the group name they were written with. The wall's people and group view is the one place that lists a
+  person under every group that is not archived (#1491): `allGroupsOfOwners` returns each as `{ id, name }` in that same order, so its
+  first is the one group, and the wall's totals still come from the one group.
 - **The record** has no foreign key, so it outlives the person and the group. A change is recorded when one membership is added or removed,
   when a person is created in groups, and for each membership that ends because the group or the person is deleted. Nothing purges it.
 - A person is an Administrator when any of their groups is the built-in group and their token is not revoked.

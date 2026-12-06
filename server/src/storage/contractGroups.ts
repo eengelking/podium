@@ -86,6 +86,35 @@ export function groupCases(o: Openers): void {
     expect((await f.sessionSpendSince(0, priced)).length).toBe(2);
   });
 
+  onEachAdapter(o, 'lists every group of a person that is not archived, by the order they were added, so the first is the one group of every figure (#1491)', async (s) => {
+    const f = s.fleet;
+    const g = await threeGroups(s);
+    const { person: ann } = await s.people.createPerson('ann', null, T0);
+    await s.people.addToGroup(ann.id, g.zed.id, T0 + 10);
+    await s.people.addToGroup(ann.id, g.alpha.id, T0 + 20);
+    const { person: bob } = await s.people.createPerson('bob', [g.mid.id, g.alpha.id], T0);
+    const { person: dee } = await s.people.createPerson('dee', null, T0);
+    // A second person in Zed, so it has a channel and an unarchive has something to bring back.
+    await s.people.createPerson('cy', [g.zed.id], T0);
+    const zed = { id: g.zed.id, name: 'zed' };
+    const alpha = { id: g.alpha.id, name: 'alpha' };
+    const mid = { id: g.mid.id, name: 'mid' };
+    // Longest first, and added at one moment the lower group id first (Alpha, made before Mid); a person with none, an id nobody holds and no id have an empty list.
+    expect([...(await f.allGroupsOfOwners([ann.id, bob.id, dee.id, ann.id, dee.id + 1000]))]).toEqual([[ann.id, [zed, alpha]], [bob.id, [alpha, mid]], [dee.id, []], [dee.id + 1000, []]]);
+    expect([...(await f.allGroupsOfOwners([]))]).toEqual([]);
+    // The first is the one group every figure uses.
+    expect((await f.allGroupsOfOwners([ann.id, bob.id])).get(ann.id)![0]!.name).toBe(await f.groupOfOwner(ann.id));
+    expect((await f.allGroupsOfOwners([ann.id, bob.id])).get(bob.id)![0]!.name).toBe(await f.groupOfOwner(bob.id));
+    // A rename shows under the same id; an archive takes the group out of every list, and the person keeps the others.
+    await s.people.renameGroup(g.zed.id, 'zulu', T0 + 30);
+    expect((await f.allGroupsOfOwners([ann.id])).get(ann.id)).toEqual([{ id: g.zed.id, name: 'zulu' }, alpha]);
+    await s.people.deleteGroup(g.zed.id, T0 + 40, BY);
+    expect((await f.allGroupsOfOwners([ann.id])).get(ann.id)).toEqual([alpha]);
+    expect(await f.groupOfOwner(ann.id)).toBe('alpha');
+    await s.people.unarchiveGroup(g.zed.id, T0 + 50, BY);
+    expect((await f.allGroupsOfOwners([ann.id])).get(ann.id)).toEqual([{ id: g.zed.id, name: 'zulu' }, alpha]);
+  });
+
   onEachAdapter(o, 'sorts the whole People list by every column and searches it by name, group and machine, with each person once (#1390)', async (s) => {
     const w = await world(s);
     const sorted: [Parameters<Storage['people']['list']>[0]['sort'], string[], string[]][] = [

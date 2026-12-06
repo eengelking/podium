@@ -151,12 +151,12 @@ export function Board(props: {
       return next;
     });
 
-  const groups = useMemo(() => (peopleActive(props.sessions) ? [...new Set(props.sessions.map((s) => s.ownerGroup).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b)) : []), [props.sessions]);
+  const groups = useMemo(() => (peopleActive(props.sessions) ? [...new Set(props.sessions.flatMap((s) => s.ownerGroups.map((g) => g.name)))].sort((a, b) => a.localeCompare(b)) : []), [props.sessions]);
   const meOn = prefs.me && !!props.me;
   const visible = useMemo(() => {
     let list = props.sessions;
     if (meOn) list = filterByPeople(list, meFilter(props.me!));
-    if (group && groups.includes(group)) list = list.filter((s) => s.ownerGroup === group);
+    if (group && groups.includes(group)) list = list.filter((s) => s.ownerGroups.some((g) => g.name === group));
     return list;
   }, [props.sessions, props.me, meOn, group, groups]);
   const plansOnly = prefs.view === "plans";
