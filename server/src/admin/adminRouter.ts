@@ -7,7 +7,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { jsonBody } from '../jsonBody.js';
 import type { AdminActs } from '../fleet/adminActs.js';
 import type { CredentialReplacements } from '../fleet/credentialReplacements.js';
-import { PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
+import { MAX_PAGE_SIZE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
@@ -356,7 +356,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   const fail = (res: Response, err: unknown) => {
     if (err instanceof PeopleError) {
-      res.status(err.code === 'duplicate' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message });
+      res.status(err.code === 'duplicate' || err.code === 'archived' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message });
       return;
     }
     logger.error('request.failed', `podium: admin request failed: ${(err as Error).message}`, { route: '/api/admin', reason: (err as Error).message, status: 500 });
@@ -698,6 +698,44 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       await audit(req, 'group_created', `Created the group ${g.name}`, { group_id: g.id });
       res.status(201).json({ ok: true, ...g });
     } catch (err) {
+      fail(res, err);
+    }
+  }));
+
+  const RENAME_CODES: Record<PeopleError['code'], string> = { duplicate: 'name-taken', invalid: 'invalid', not_found: 'not-found', archived: 'archived' };
+
+  /** The people who are in a group now, a revoked person not among them, every page of them. */
+  async function currentMembers(groupId: number): Promise<{ id: number; name: string }[]> {
+    const out: { id: number; name: string }[] = [];
+    for (let page = 1; ; page++) {
+      const got = await people.membersOfGroup(groupId, { page, pageSize: MAX_PAGE_SIZE });
+      for (const m of got.rows) if (m.revokedAt === null) out.push({ id: m.id, name: m.name });
+      if (page * got.pageSize >= got.total) return out;
+    }
+  }
+
+  /** Renames a group and its channel, which share one id (#1487). The store refuses, changing nothing, with the reason a form shows. */
+  router.put('/groups/:id', asyncHandler(async (req, res) => {
+    const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
+    if (id === null) return void res.status(400).json({ ok: false, error: 'bad id', code: 'invalid' });
+    try {
+      const by = await adminRef(req);
+      // One step, so the name logged as the old one is the name the group had when it was renamed.
+      const done = await storage.tx(async () => {
+        const was = (await people.getGroup(id))?.name;
+        const group = await people.renameGroup(id, typeof req.body?.name === 'string' ? req.body.name : '', now(), by);
+        return { was: was ?? group.name, group, members: await currentMembers(id) };
+      });
+      // The name it already had: nothing changed, so nothing is logged and no one is told of a rename that did not happen.
+      if (done.was === done.group.name) return void res.json({ ok: true, id, name: done.group.name, was: done.was });
+      opts.onGroupsChanged?.();
+      await audit(req, 'group_renamed', `Renamed the group ${done.was} to ${done.group.name}`, { group_id: id });
+      // Everyone in the group is told, in words with who did it (#1078): a record on their Chat overview and a callout in their reporter sessions, never in a model's context.
+      for (const p of done.members) await acts?.onPerson(by, 'group_renamed', p, `your group ${done.was} to ${done.group.name}`);
+      res.json({ ok: true, id, name: done.group.name, was: done.was });
+    } catch (err) {
+      // A refusal of the rename carries a code as well as the reason (docs/PATTERNS.md), which a form can show as it stands.
+      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'archived' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] });
       fail(res, err);
     }
   }));

@@ -1,5 +1,5 @@
 // The dialogs of Admin > Groups (#1390): a group's people, who can be added and removed, and the question before a group is deleted.
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "../components/Modal";
 import { AdminError, type AdminApi, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
 import { deleteWords, groupsWord, peopleWord } from "./groupWords";
@@ -211,6 +211,86 @@ export function DeleteGroupDialog(props: { api: AdminApi; group: { id: number; n
           Delete group
         </button>
       </div>
+    </Modal>
+  );
+}
+
+/** The format a group name follows, as the Create group form states it. */
+const GROUP_NAME_FORMAT = "Lowercase letters, digits and hyphens, 1 to 40 characters, starting with a letter or digit. Capital letters change to lowercase as you type. general and group are reserved.";
+
+export function RenameGroupDialog(props: { api: AdminApi; group: { id: number; name: string }; onClose: () => void; onRenamed: () => void; onLocked: () => void }) {
+  const { api, group, onLocked } = props;
+  const [name, setName] = useState(group.name);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  // The name field takes the focus when the dialog opens, through the Modal and not autoFocus, which Sonar flags (S9379).
+  const field = useRef<HTMLInputElement>(null);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const next = name.trim();
+    if (!next) return setErr("Enter a group name.");
+    if (next === group.name.toLowerCase()) return props.onClose();
+    setErr("");
+    setBusy(true);
+    try {
+      await api("PUT", `/groups/${group.id}`, { name: next });
+      props.onRenamed();
+    } catch (e2) {
+      setBusy(false);
+      if (lockOn401(e2, onLocked)) return;
+      const status = e2 instanceof AdminError ? e2.status : 500;
+      // The server's reason says what to change; a failure of the server itself says nothing was changed.
+      setErr(status < 500 ? failText(e2) : `Could not rename ${group.name} (HTTP ${status}). Nothing was changed.`);
+    }
+  };
+  return (
+    <Modal
+      titleId="renameGroupTitle"
+      title={
+        <>
+          Rename the group <bdi>{group.name}</bdi>
+        </>
+      }
+      onClose={props.onClose}
+      initialFocus={field}
+      className="sm sg-adm"
+    >
+      <form onSubmit={(e) => void save(e)} autoComplete="off">
+        <div className="sbody">
+          <div className="f">
+            <label htmlFor="admin-rename-group">New name</label>
+            <input
+              className="field"
+              id="admin-rename-group"
+              maxLength={40}
+              spellCheck={false}
+              ref={field}
+              value={name}
+              aria-invalid={err ? true : undefined}
+              aria-describedby={err ? "admin-rename-group-err admin-rename-group-format" : "admin-rename-group-format"}
+              onChange={(e) => setName(e.target.value.toLowerCase())}
+            />
+          </div>
+          {err && (
+            <div className="err" role="alert" id="admin-rename-group-err">
+              {err}
+            </div>
+          )}
+          <p className="hint" id="admin-rename-group-format">
+            {GROUP_NAME_FORMAT}
+          </p>
+          <p>Its channel is renamed with it, and keeps its history, people and agents. A line in the channel says who renamed it and from what to what. The old name is free at once. Everyone in the group is told, and the rename is recorded in the Admin log.</p>
+        </div>
+        <div className="sfoot">
+          <span className="grow" />
+          <button type="button" className="btn" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri" disabled={busy}>
+            Rename group
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }

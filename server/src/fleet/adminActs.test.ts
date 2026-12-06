@@ -47,12 +47,16 @@ describe('AdminActs', () => {
     await acts.onSession(ROOT, 'session_deleted', 'x');
     await acts.onPerson(ROOT, 'access_revoked', ED);
     await acts.onPerson(ROOT, 'reporter_removed', ED, 'your reporter ed-mbp');
+    await acts.onPerson(ROOT, 'group_renamed', ED, 'your group web to site');
+    await acts.onPerson(ROOT, 'group_renamed', ED);
     expect(told.map((t) => t.text)).toEqual([
       'Root (an Admin) deleted the recording of your session Billing.',
       'Root (an Admin) deleted the stored activity of your session Billing.',
       'Root (an Admin) deleted your session Billing.',
       'Root (an Admin) revoked your Podium access.',
       'Root (an Admin) removed your reporter ed-mbp from the Reporters list.',
+      'Root (an Admin) renamed your group web to site.',
+      'Root (an Admin) renamed one of your groups.',
     ]);
   });
 

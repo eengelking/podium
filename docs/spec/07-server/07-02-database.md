@@ -492,7 +492,7 @@ CREATE TABLE chat_admin_reads (   -- one row per Admin and thread and reading se
   PRIMARY KEY (thread, admin_key, started_at)
 );
 CREATE INDEX chat_admin_reads_seen ON chat_admin_reads(last_seen_at);
-ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited' or 'channel_removed'
+ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed', (#1487) 'group_renamed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited' or 'channel_removed'
 ```
 
 Migration 35 (#1051; PostgreSQL and MariaDB main step 11) keeps a record until each person it names has seen it:
@@ -623,7 +623,7 @@ ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';        
 A group channel is a private channel for an Admin group of two or more people ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), and a fifth audience in Chat. It is not a row of `group_messages` (My group, one person's), not a key of `public_messages`, and not in the conversation tables of #1278 (they merge with Direct Messages, delete a conversation that has no person left and cap members at 50). It has its own tables, which do not use the `group_*` prefix, so a reader of the schema cannot mistake it for My group; #1486 gives their names and columns, in every adapter, with a `contract.ts` case.
 
 - **Its key** is the id of its group (#1486): `gchannels.id` is `groups.id`, with no foreign key, and `gchannel_messages` and `gchannel_agents` name it as `channel_id`. Deleting a group archives the group and its channel together (`groups.archived_at`, `gchannels.archived_at`), so deleting a group cannot delete its history, and `unarchiveGroup` restores both. Access is worked out from current membership (`person_groups`, not revoked) when the channel is read, and not stored as a copy of it.
-- **A membership change** is the permanent line in the channel and is read from `group_changes` below, written in the same transaction as the change and never swept.
+- **A membership change** is the permanent line in the channel and is read from `group_changes` below, written in the same transaction as the change and never swept. So are the archive, the unarchive and a rename (#1487): a rename writes one row with `action` `renamed`, no person (`person_id` 0), the Admin who made it, and both names in `group_name` as `<old> <new>` (a group name has no space), and the channel shows it as "<Admin> renamed this group from <old> to <new>". A rename to the name the group already has writes none. The rename and its line are one transaction.
 - **Names** follow the channel naming format and share one list with the public channels' names (7.7). An archived channel is renamed `<name>-<archiveEpoch>` and is never removed by retention. Data binds to ids (DECISIONS 77), and spend reports gain a group id (#1505).
 - **A group of fewer than two** has no channel, except Administrators, whose channel always exists. Only current members count (a revoked person does not): the channel is made when a second current member joins, or a revoked person is restored and the group then has two (#1486). The upgrade gives a channel to each group with two current members.
 
@@ -639,7 +639,7 @@ CREATE TABLE person_groups (
 CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
 CREATE TABLE group_changes (   -- every membership added or removed
   id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, group_id INTEGER NOT NULL, group_name TEXT NOT NULL,
-  action TEXT NOT NULL,        -- 'added' or 'removed'
+  action TEXT NOT NULL,        -- 'added' or 'removed'; with no person (`person_id` 0) 'archived', 'unarchived' (#1486) or 'renamed' (#1487, `group_name` is `<old> <new>`)
   by_id INTEGER, by_name TEXT NOT NULL   -- the Admin: their people.id (NULL for the admin secret) and the name the server gave them
 );
 ```

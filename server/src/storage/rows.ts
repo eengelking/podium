@@ -8,7 +8,7 @@ import { CLAUDE_REPORTER_NAME, canonicalReporterName } from '../fleet/reporterNa
 
 export { canonicalReporterName, storedReporterNames } from '../fleet/reporterNames.js';
 
-export type PeopleErrorCode = 'duplicate' | 'invalid' | 'not_found';
+export type PeopleErrorCode = 'duplicate' | 'invalid' | 'not_found' | 'archived';
 
 export class PeopleError extends Error {
   constructor(readonly code: PeopleErrorCode, message: string) {
@@ -88,6 +88,8 @@ export interface GroupListRow {
   memberCount: number;
   /** The people in it whose token is not revoked. */
   activeCount: number;
+  /** True when it has a group channel (#1487): made when a second current member joined, and kept however few it has after. The channel has its id and its name. */
+  hasChannel: boolean;
 }
 
 export interface GroupSummary extends GroupListRow {

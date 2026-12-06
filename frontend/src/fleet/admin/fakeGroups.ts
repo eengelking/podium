@@ -15,6 +15,8 @@ export interface FakeGroup {
   id: number;
   name: string;
   builtIn?: boolean;
+  /** Whether it has a channel; by default it has one when two people are in it, as the server makes one. */
+  channel?: boolean;
 }
 export interface FakeMemberships {
   people: FakePerson[];
@@ -58,6 +60,7 @@ const groupRow = (s: FakeMemberships, g: FakeGroup) => ({
   builtIn: g.builtIn === true,
   memberCount: membersOf(s, g.id).length,
   activeCount: membersOf(s, g.id).filter((p) => p.revokedAt === null).length,
+  hasChannel: g.channel ?? membersOf(s, g.id).length >= 2,
 });
 const summary = (s: FakeMemberships, g: FakeGroup) => ({ ...groupRow(s, g), onlyGroupCount: membersOf(s, g.id).filter((p) => p.groupIds.length === 1).length });
 
@@ -109,7 +112,7 @@ function underPerson(s: FakeMemberships, url: URL, method: string, m: RegExpExec
   return [200, { person, groupsTotal: s.groups.length, ...listed(url, mine, { count: (x) => x.memberCount }) }];
 }
 
-function underGroup(s: FakeMemberships, url: URL, method: string, m: RegExpExecArray): Reply {
+function underGroup(s: FakeMemberships, url: URL, method: string, m: RegExpExecArray, body: () => unknown): Reply {
   const g = s.groups.find((x) => x.id === Number(m[1]));
   if (!g) return [404, { ok: false, error: "unknown group" }];
   if (method === "DELETE") {
@@ -118,6 +121,16 @@ function underGroup(s: FakeMemberships, url: URL, method: string, m: RegExpExecA
     for (const p of s.people) p.groupIds = p.groupIds.filter((i) => i !== g.id);
     s.groups = s.groups.filter((x) => x !== g);
     return [200, { ok: true, removed }];
+  }
+  if (method === "PUT") {
+    if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
+    // As the server answers: the name is folded and checked as a new one is, and the built-in group is not for renaming.
+    const name = String((body() as { name: string }).name).toLowerCase();
+    if (g.builtIn === true) return [400, { ok: false, error: `${g.name} is built in and cannot be renamed` }];
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) return [400, { ok: false, error: FORMAT }];
+    if (s.groups.some((x) => x !== g && x.name.toLowerCase() === name)) return [409, { ok: false, error: "That group already exists" }];
+    g.name = name;
+    return [200, { ok: true, id: g.id, name }];
   }
   if (s.listsFail) return broken;
   if (!m[2]) return [200, summary(s, g)];
@@ -152,5 +165,5 @@ export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: 
   const person = /^\/people\/(\d+)\/(?:(machines)|groups(?:\/(\d+))?)$/.exec(path);
   if (person) return underPerson(s, url, method, person);
   const group = /^\/groups\/(\d+)(\/members)?$/.exec(path);
-  return group ? underGroup(s, url, method, group) : null;
+  return group ? underGroup(s, url, method, group, body) : null;
 }

@@ -233,7 +233,7 @@ export function groupChannelCases(o: Openers): void {
     // Nothing changes it while it is archived: no member is added or removed, it cannot be renamed, and it cannot be deleted twice.
     expect(await s.people.addToGroup(boss.id, g.id, T0 + 102)).toBeNull();
     expect(await s.people.removeFromGroup(ann.id, g.id, T0 + 102)).toBeNull();
-    await expect(s.people.renameGroup(g.id, 'crew-two', T0 + 103)).rejects.toThrow('That group does not exist');
+    await expect(s.people.renameGroup(g.id, 'crew-two', T0 + 103)).rejects.toMatchObject({ code: 'archived', message: 'That group is archived (deleted) and cannot be renamed. Unarchive it first.' });
     expect(await s.people.deleteGroup(g.id, T0 + 104, ROOT)).toBeNull();
     // The name is free, and a new group of it is a new group with its own, empty channel.
     const again = await s.people.createGroup('crew', T0 + 105);
@@ -439,6 +439,118 @@ export function groupChannelCases(o: Openers): void {
     // Archived and brought back, it has the name it had.
     await s.people.deleteGroup(g.id, T0 + 20, ROOT);
     expect(await s.people.unarchiveGroup(g.id, T0 + 21, ROOT)).toEqual({ id: g.id, name: 'crew-two' });
+  });
+
+  onEachAdapter(o, 'renames a group and its channel in one step: the id, members, history and thread key stay, the old name is free at once, and a rename back works (#1487)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    clock.at = T0 + 10;
+    await gc.post(g.id, said(ann, 'before the rename'));
+    const before = brief(await gc.page(g.id, bob.id, { limit: 50 }));
+    expect(await s.people.renameGroup(g.id, 'Squad', T0 + 11)).toEqual({ id: g.id, name: 'squad' });
+    // The same id and the same history; only the name changed, on the group and on its channel.
+    expect(await s.people.getGroup(g.id)).toEqual({ id: g.id, name: 'squad' });
+    expect(await gc.get(g.id)).toEqual({ id: g.id, name: 'squad', createdAt: T0 + 2, unarchivedAt: null });
+    expect(brief(await gc.page(g.id, bob.id, { limit: 50 }))).toEqual([...before!, 'l:renamed:-:Podium']);
+    expect(groupChannelThread(g.id)).toBe(`gch:${g.id}`);
+    expect((await s.people.membersOfGroup(g.id, {})).rows.map((m) => m.name)).toEqual(['ann', 'bob']);
+    expect(await gc.isMember(g.id, ann.id)).toBe(true);
+    // The old name is free at once: a new group takes it, and is a different group with a channel of its own.
+    const taken = await s.people.createGroup('crew', T0 + 12);
+    expect(taken.id).not.toBe(g.id);
+    // Renaming to a name the new group holds is refused, and renaming it back is allowed once that group has gone.
+    await expect(s.people.renameGroup(g.id, 'crew', T0 + 13)).rejects.toMatchObject({ code: 'duplicate' });
+    await s.people.renameGroup(taken.id, 'crew-old', T0 + 14);
+    expect(await s.people.renameGroup(g.id, 'crew', T0 + 15)).toEqual({ id: g.id, name: 'crew' });
+    expect(await gc.get(g.id)).toMatchObject({ id: g.id, name: 'crew' });
+  });
+
+  onEachAdapter(o, 'writes a permanent line in the channel for each rename, who made it and from what to what, in the same step as the rename (#1487)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    clock.at = T0 + 10;
+    await gc.post(g.id, said(ann, 'hello'));
+    await s.people.renameGroup(g.id, 'Squad', T0 + 11, ROOT);
+    const renames = async (reader: number | 'admin') => {
+      const page = await gc.page(g.id, reader, { limit: 50 });
+      return page!.items.flatMap((i) => (i.kind === 'line' && i.line.action === 'renamed' ? [[i.line.from, i.line.to, i.line.byName, i.line.byId, i.line.personId, i.line.personName, i.line.t]] : []));
+    };
+    expect(await renames(bob.id)).toEqual([['crew', 'squad', 'Root', 77, null, null, T0 + 11]]);
+    // The line sits in time order among the messages and the membership lines, and an Admin reading sees it as a member does.
+    expect(brief(await gc.page(g.id, 'admin', { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'm:hello', 'l:renamed:-:Root']);
+    // A second rename adds a second line, from the name the first gave; a rename back is a rename; a name it already has writes none, and a refusal writes none.
+    await s.people.renameGroup(g.id, 'squad', T0 + 12, ROOT);
+    await expect(s.people.renameGroup(g.id, 'administrators', T0 + 13, ROOT)).rejects.toMatchObject({ code: 'duplicate' });
+    await s.people.renameGroup(g.id, 'crew', T0 + 14, { name: 'Ed', id: null });
+    expect(await renames('admin')).toEqual([
+      ['crew', 'squad', 'Root', 77, null, null, T0 + 11],
+      ['squad', 'crew', 'Ed', null, null, null, T0 + 14],
+    ]);
+    // The lines are never swept: they stay through the archive and the unarchive, and a person who left still has them for the one who comes back.
+    await s.people.removeFromGroup(bob.id, g.id, T0 + 15);
+    await s.people.deleteGroup(g.id, T0 + 16, ROOT);
+    await s.people.unarchiveGroup(g.id, T0 + 17, ROOT);
+    await s.people.addToGroup(bob.id, g.id, T0 + 18);
+    expect((await renames(bob.id)).map((r) => r.slice(0, 3))).toEqual([['crew', 'squad', 'Root'], ['squad', 'crew', 'Ed']]);
+    // Without a name for who did it, the server is named.
+    await s.people.renameGroup(g.id, 'crew-two', T0 + 19);
+    expect((await renames('admin')).at(-1)!.slice(0, 3)).toEqual(['crew', 'crew-two', 'Podium']);
+  });
+
+  onEachAdapter(o, 'says in the group list and the group summary whether a group has a channel, kept down to one member or none, and Administrators with its own (#1487)', async (s) => {
+    const has = async () => Object.fromEntries((await s.people.listGroups({ pageSize: 100 })).rows.map((r) => [r.name, r.hasChannel]));
+    const g = await s.people.createGroup('crew', T0);
+    const solo = await s.people.createGroup('solo', T0);
+    await s.people.createGroup('empty', T0);
+    await person(s, 'ann', [g.id, solo.id], T0 + 1);
+    // No group has a channel before it has two people, and Administrators has none of its own while it has fewer.
+    expect(await has()).toEqual({ administrators: false, crew: false, solo: false, empty: false });
+    const bob = await person(s, 'bob', [g.id], T0 + 2);
+    expect(await has()).toEqual({ administrators: false, crew: true, solo: false, empty: false });
+    expect((await s.people.groupSummary(g.id))!.hasChannel).toBe(true);
+    expect((await s.people.groupSummary(solo.id))!.hasChannel).toBe(false);
+    // Kept down to one member and to none.
+    await s.people.removeFromGroup(bob.id, g.id, T0 + 3);
+    expect((await has()).crew).toBe(true);
+    await s.people.removeFromGroup((await s.people.findByName('ann'))!.id, g.id, T0 + 4);
+    expect((await has()).crew).toBe(true);
+    expect((await s.people.groupSummary(g.id))!).toMatchObject({ memberCount: 0, hasChannel: true });
+    // The Administrators group has its channel once it has two people, like any other, and the flag is the stored channel's.
+    const admins = (await s.people.administratorsGroupId())!;
+    await person(s, 'boss', [admins], T0 + 5);
+    await person(s, 'chief', [admins], T0 + 6);
+    expect((await has()).administrators).toBe(true);
+    expect((await s.people.groupSummary(admins))!.hasChannel).toBe(true);
+    // A rename does not move it.
+    await s.people.renameGroup(g.id, 'crew-two', T0 + 7);
+    expect((await has())['crew-two']).toBe(true);
+  });
+
+  onEachAdapter(o, 'refuses to rename a group to a name a public channel or another group has, and to the built-in name, and leaves the group and channel as they were (#1487)', async (s) => {
+    const gc = chatOf(s).chat.groupChannels;
+    const { g } = await crew(s);
+    await s.chat({ now: () => T0 }).channels.create({ name: 'release-notes', createdBy: 'Ed', createdById: null }, T0);
+    await s.people.createGroup('ops', T0);
+    await expect(s.people.renameGroup(g.id, 'release-notes', T0 + 5)).rejects.toMatchObject({ code: 'duplicate', message: 'There is already a channel named release-notes.' });
+    await expect(s.people.renameGroup(g.id, 'ops', T0 + 5)).rejects.toMatchObject({ code: 'duplicate', message: 'That group already exists' });
+    await expect(s.people.renameGroup(g.id, 'administrators', T0 + 5)).rejects.toMatchObject({ code: 'duplicate' });
+    const admins = (await s.people.administratorsGroupId())!;
+    await expect(s.people.renameGroup(admins, 'bosses', T0 + 5)).rejects.toMatchObject({ code: 'invalid', message: 'administrators is built in and cannot be renamed' });
+    expect(await s.people.getGroup(g.id)).toEqual({ id: g.id, name: 'crew' });
+    expect(await gc.get(g.id)).toMatchObject({ id: g.id, name: 'crew' });
+    expect((await s.people.getGroup(admins))!.name).toBe('administrators');
+  });
+
+  onEachAdapter(o, 'refuses to rename an archived group, and lets another take its original name, which then holds the unarchive back (#1487)', async (s) => {
+    const { g } = await crew(s);
+    await s.people.deleteGroup(g.id, T0 + 10, ROOT);
+    await expect(s.people.renameGroup(g.id, 'other', T0 + 11)).rejects.toMatchObject({ code: 'archived' });
+    // The archived name is `<name>-<archiveEpoch>`, so the original name is not held: renaming another group to it is allowed.
+    const other = await s.people.createGroup('other', T0 + 12);
+    expect(await s.people.renameGroup(other.id, 'crew', T0 + 13)).toEqual({ id: other.id, name: 'crew' });
+    await expect(s.people.unarchiveGroup(g.id, T0 + 14, ROOT)).rejects.toMatchObject({ code: 'duplicate' });
   });
 
   onEachAdapter(o, 'leaves an archived group out of the projects it is assigned to, so its people do not see them until it is unarchived (#1486)', async (s) => {

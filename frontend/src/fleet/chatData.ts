@@ -30,6 +30,7 @@ export type AdminReadKind =
   | "person_deleted"
   | "reporter_removed"
   | "respond_refused"
+  | "group_renamed"
   | "links_paused"
   | "links_resumed"
   | "link_removed"
@@ -1416,6 +1417,7 @@ const GONE_WHAT: Record<AdminReadKind, string> = {
   person_deleted: "deleted your Podium account",
   reporter_removed: "removed one of your reporters from the Reporters list",
   respond_refused: "tried to respond to one of your sessions and was refused",
+  group_renamed: "renamed one of your groups",
   links_paused: "paused the messaging links of one of your reporters",
   links_resumed: "resumed the messaging links of one of your reporters",
   link_removed: "removed a messaging link of one of your reporters",

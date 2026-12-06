@@ -291,6 +291,9 @@ describe('admin: people and groups', () => {
       cy.get('button[aria-label="Delete the group administrators"]').click();
       cy.get('[role=dialog]').should('not.exist');
       groupRow('platform').contains('button', /^1 person$/);
+      // A channel is kept once made, so a group down to one person still has its channel (#1487); the seed's platform had two.
+      groupRow('platform').should('contain.text', 'Private channel of the same name');
+      groupRow('administrators').should('contain.text', 'No channel yet, it starts at two people');
       cy.get('table[aria-label="Groups"]').should('not.contain.text', 'Alex');
       cy.contains('A person in several groups is counted in each.');
     });
@@ -361,6 +364,66 @@ describe('admin: people and groups', () => {
       cy.get('button[aria-label="Delete the group design-team"]').click();
       dialog().contains('button', 'Delete group').click();
       dialog().should('not.exist');
+    });
+
+    it('renames a group in a dialog, folds a capital, gives each refusal its reason, frees the old name and logs it (#1487)', () => {
+      // Its own group, so the others in this file keep platform as it was.
+      cy.get('#admin-new-group').type('crew');
+      cy.contains('button', 'Create group').click();
+      groupRow('crew').contains('button', /^No one$/);
+      // Two people make its channel, which the rename's line is read from.
+      putInGroup('Ed', 'crew');
+      putInGroup('Alex', 'crew');
+      cy.get('button[aria-label="Rename the group administrators, not allowed"]').should('have.attr', 'aria-disabled', 'true').and('not.be.disabled').click();
+      cy.get('[role=dialog]').should('not.exist');
+      cy.get('button[aria-label="Rename the group crew"]').click();
+      dialog().should('contain.text', 'Rename the group crew').and('contain.text', 'The old name is free at once.').and('contain.text', 'Everyone in the group is told');
+      cy.get('#admin-rename-group').should('have.value', 'crew').and('have.attr', 'maxlength', '40');
+      // Each refusal says why on the field, and the group is as it was.
+      cy.get('#admin-rename-group').clear().type('administrators');
+      dialog().contains('button', 'Rename group').click();
+      cy.contains('[role=dialog] [role=alert]', 'That group already exists');
+      cy.get('#admin-rename-group').should('have.attr', 'aria-invalid', 'true').clear().type('platform');
+      dialog().contains('button', 'Rename group').click();
+      cy.contains('[role=dialog] [role=alert]', 'That group already exists');
+      cy.get('#admin-rename-group').clear().type('Two Words');
+      dialog().contains('button', 'Rename group').click();
+      cy.contains('[role=dialog] [role=alert]', 'A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.');
+      cy.get('#admin-rename-group').clear().type('general');
+      dialog().contains('button', 'Rename group').click();
+      cy.contains('[role=dialog] [role=alert]', '"general" is reserved.');
+      cy.get('#admin-rename-group').clear().type('Site-Team');
+      cy.get('#admin-rename-group').should('have.value', 'site-team');
+      dialog().contains('button', 'Rename group').click();
+      dialog().should('not.exist');
+      groupRow('site-team').contains('button', /^2 people$/);
+      groupRow('site-team').should('contain.text', 'Private channel of the same name');
+      cy.get('button[aria-label="Delete the group crew"]').should('not.exist');
+      // The channel keeps one permanent line of it, who and from what to what, which a member reads from the same page the channel is read from.
+      groupId('site-team').then((id) => {
+        cy.request({ method: 'POST', url: '/api/fleet/respond/sign-in', headers: { 'X-Podium-Respond': '1' }, body: { name: 'Ed', token: seeded().people.Ed.token }, log: false }).its('status', { log: false }).should('eq', 200);
+        cy.request(`/api/fleet/respond/chat/group-channels/${id}/messages`).its('body.items').then((items) => {
+          const renamed = items.filter((i) => i.kind === 'line' && i.line.action === 'renamed').map((i) => i.line);
+          expect(renamed).to.have.length(1);
+          expect(renamed[0]).to.include({ by: 'Admin', from: 'crew', to: 'site-team' });
+        });
+      });
+      // The old name is free at once, and the rename is in the Admin log with who did it, never a message.
+      cy.get('#admin-new-group').type('crew');
+      cy.contains('button', 'Create group').click();
+      groupRow('crew').contains('button', /^No one$/);
+      cy.adminPage('Admin log');
+      cy.contains('tr', 'Renamed the group crew to site-team');
+      // An archived (deleted) group cannot be renamed, and the answer says so.
+      groupId('crew').then((id) => {
+        cy.request({ method: 'DELETE', url: `/api/admin/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200);
+        cy.request({ method: 'PUT', url: `/api/admin/groups/${id}`, headers: H_ADMIN, body: { name: 'other' }, failOnStatusCode: false }).then((res) => {
+          expect(res.status).to.eq(409);
+          expect(res.body.code).to.eq('archived');
+          expect(res.body.error).to.eq('That group is archived (deleted) and cannot be renamed. Unarchive it first.');
+        });
+      });
+      groupId('site-team').then((id) => cy.request({ method: 'DELETE', url: `/api/admin/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200));
     });
 
     it('says how many people leave a deleted group and are then in none', () => {

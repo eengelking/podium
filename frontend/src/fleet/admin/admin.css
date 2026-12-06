@@ -481,6 +481,10 @@
 .adminv table.sg-people .sg-c-acts { width: 9.27%; }
 .sg-c-acts { width: 104px; }
 .sg-c-gname { width: 45%; }
+/* The group cell: the name, then its channel on a second line (#1487). */
+.adminv .gc-g { display: grid; gap: 2px; min-width: 0; }
+.adminv .gc-ch2 { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.adminv .gc-ch2 svg { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .sg-c-num { width: 100px; }
 .sg-c-state { width: 100px; }
 .sg-c-rm { width: 112px; }

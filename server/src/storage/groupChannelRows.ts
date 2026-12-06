@@ -11,8 +11,8 @@ export const groupChannelThread = (groupId: number): string => `gch:${groupId}`;
 /** The columns of a channel message, in the one order every adapter selects them. */
 export const GCH_COLS = 'id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
 
-/** The `group_changes` actions that are lines of a channel: a membership added or removed, and the archive and unarchive of the group, which have no person. */
-export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'archived', 'unarchived'] as const;
+/** The `group_changes` actions that are lines of a channel: a membership added or removed, and the archive, the unarchive and the rename of the group, which have no person. */
+export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'archived', 'unarchived', 'renamed'] as const;
 
 /** The person a line of the archive or the unarchive names: nobody. */
 export const NO_PERSON = 0;
@@ -42,9 +42,18 @@ export interface DbLine {
   action: string;
   person_id: number;
   person_name: string | null;
+  group_name: string;
   by_id: number | null;
   by_name: string;
 }
+
+/** A rename line keeps both names in its `group_name`, `<old> <new>`: a group name has no space, so the two are never confused. Any other line has neither. */
+export const renameNames = (old: string, now: string): string => `${old} ${now}`;
+const renamedFrom = (r: DbLine): { from: string | null; to: string | null } => {
+  if (r.action !== 'renamed') return { from: null, to: null };
+  const [from, to] = r.group_name.split(' ');
+  return { from: from ?? null, to: to ?? null };
+};
 
 const toLine = (r: DbLine): GroupChannelLine => ({
   id: Number(r.id),
@@ -54,6 +63,7 @@ const toLine = (r: DbLine): GroupChannelLine => ({
   personName: r.person_name,
   byId: r.by_id == null ? null : Number(r.by_id),
   byName: r.by_name,
+  ...renamedFrom(r),
 });
 
 /**

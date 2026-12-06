@@ -111,7 +111,7 @@ export class GroupChannels {
     const messages = this.stmt(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`).all(groupId, ...mb.args, limit + 1) as unknown as DbChannelRow[];
     const actions = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
     const lines = this.stmt(
-      `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, by_id, by_name FROM group_changes
+      `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, group_name, by_id, by_name FROM group_changes
        WHERE group_id = ? AND action IN (${actions}) AND ${lb.sql} ORDER BY t DESC, id DESC LIMIT ?`,
     ).all(groupId, ...lb.args, limit + 1) as unknown as DbLine[];
     return mergePage(messages, lines, limit, (r) => ({ kind: 'message', message: toChannelMessage(r) }));

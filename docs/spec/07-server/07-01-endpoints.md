@@ -713,7 +713,8 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `GET people/:id/machines`: sort `name` or `seen`. `{ person, machineCount, total, page, pageSize,
       rows: [{ name, lastSeenAt }] }`.
     - `GET groups`: sort `name` or `count`. Rows: `id, name, createdAt, builtIn, memberCount, activeCount` (members
-      whose token is not revoked).
+      whose token is not revoked) and `hasChannel` (#1487: the group has a group channel, made when a second current member joined and kept however few it has after, so a group down to one person or none still has it).
+    - `PUT groups/:id` (#1487): `{ name }`. Renames the group and its channel, which share one id; answers `{ ok, id, name, was }`, or a refusal `{ ok: false, error, code }` (`name-taken` 409, `invalid` 400, `not-found` 404, `archived` 409). The channel keeps one permanent line of it.
     - `GET groups/renamed` (#1504): `{ renames: [{ seq, t, groupId, from, to }] }`, the groups the upgrade to the channel naming format renamed, oldest first.
     - `GET groups/:id`: one such row and `onlyGroupCount`, the members who are in no other group.
     - `GET groups/:id/members`: sort `name` or `token`; `q` matches a name. `{ group, total, page, pageSize, rows }`,

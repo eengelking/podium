@@ -16,7 +16,7 @@ import {
   type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
-import { NO_PERSON } from '../groupChannelRows.js';
+import { NO_PERSON, renameNames } from '../groupChannelRows.js';
 
 /** How long a machine stays in a person's list without reporting, and how many are kept (#379). */
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
@@ -112,16 +112,18 @@ const LIVE = 'g.archived_at IS NULL';
 /** The columns of `GroupListRow` for the group `g`. */
 const GROUP_COUNTS = `g.id AS id, g.name AS name, g.created_at AS created_at,
   (SELECT COUNT(*) FROM person_groups c WHERE c.group_id = g.id) AS member_count,
-  (SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = g.id AND p.revoked_at IS NULL) AS active_count`;
+  (SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = g.id AND p.revoked_at IS NULL) AS active_count,
+  (SELECT COUNT(*) FROM gchannels h WHERE h.id = g.id) AS channel_count`;
 interface DbGroupCounts {
   id: number;
   name: string;
   created_at: number;
   member_count: number;
   active_count: number;
+  channel_count: number;
 }
 const toGroupRow = (g: DbGroupCounts, adminsId: number): GroupListRow => ({
-  id: g.id, name: g.name, createdAt: g.created_at, builtIn: g.id === adminsId, memberCount: g.member_count, activeCount: g.active_count,
+  id: g.id, name: g.name, createdAt: g.created_at, builtIn: g.id === adminsId, memberCount: g.member_count, activeCount: g.active_count, hasChannel: Number(g.channel_count) > 0,
 });
 
 export class PeopleStore {
@@ -330,7 +332,7 @@ export class PeopleStore {
   // ---- memberships (#1390) --------------------------------------------------------------------
 
   /** One row of `group_changes`: a membership added or removed, or (with no person) the archive or unarchive of the group, which the group's channel shows as a permanent line. */
-  private recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed' | 'archived' | 'unarchived', now: number, by: ChangeBy): void {
+  private recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed', now: number, by: ChangeBy): void {
     this.stmt('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)').run(now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80));
   }
 
@@ -510,16 +512,21 @@ export class PeopleStore {
     if (this.stmt('SELECT 1 AS x FROM public_channels WHERE name = ?').get(name)) throw new PeopleError('duplicate', `There is already a channel named ${name}.`);
   }
 
-  renameGroup(id: number, rawName: string, now = Date.now()): { id: number; name: string } {
+  renameGroup(id: number, rawName: string, now = Date.now(), by: ChangeBy = SERVER_CHANGE): { id: number; name: string } {
     const name = groupNameOf(rawName);
     checkTime(now, 'A group time');
     return this.atomic(() => {
-      if (!this.getGroup(id)) throw new PeopleError('not_found', 'That group does not exist');
+      const row = this.stmt('SELECT name, archived_at FROM groups WHERE id = ?').get(id) as { name: string; archived_at: number | null } | undefined;
+      if (!row) throw new PeopleError('not_found', 'That group does not exist');
+      // An archived group keeps `<name>-<archiveEpoch>` until it is unarchived (#1486), so it is refused with a reason of its own (#1487).
+      if (row.archived_at !== null) throw new PeopleError('archived', 'That group is archived (deleted) and cannot be renamed. Unarchive it first.');
       if (id === this.administratorsGroupId()) throw new PeopleError('invalid', `${ADMINISTRATORS_GROUP} is built in and cannot be renamed`);
       this.assertNameFree(name, id);
       this.stmt('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?').run(name, name, id);
       // Its channel is named after it, under the same id (#1486).
       this.stmt('UPDATE gchannels SET name = ? WHERE id = ?').run(name, id);
+      // One permanent line in the channel, from `group_changes` and written in this step. The name it already has changes nothing, so it writes none.
+      if (row.name !== name) this.recordChange(NO_PERSON, { id, name: renameNames(row.name, name) }, 'renamed', now, by);
       return { id, name };
     });
   }
