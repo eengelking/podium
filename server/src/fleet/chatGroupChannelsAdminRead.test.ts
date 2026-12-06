@@ -193,6 +193,29 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
     expect((await w.b.root.post(url(w, '/reading')).set(H).send({})).body).toEqual({ ok: true });
   });
 
+  it('keeps a ping to a read the Admin already has live, and answers a ping with no live read 409 and records nothing, even from a member who was removed while the page was open', async () => {
+    const w = await world();
+    await w.people.addToGroup(w.root.person.id, w.id);
+    expect((await w.b.root.post(url(w, '/reading')).set(H).send({ confirm: true })).body).toEqual({ ok: true });
+    await w.people.removeFromGroup(w.root.person.id, w.id);
+    // The console sends confirm: true with every ping, but it never confirmed the warning for this channel.
+    const stale = await w.b.root.post(url(w, '/reading')).set(H).send({ confirm: true });
+    expect(stale.status).toBe(409);
+    expect(stale.body.reason).toBe('confirm');
+    expect((await logRows(w)).some((r) => r.kind === 'chat_admin_read')).toBe(false);
+    expect(await noticeTexts(w.sessions.ed())).toEqual([]);
+    expect((await w.b.root.get(url(w, '/reads'))).body.adminReads).toEqual([]);
+    // After the warning is confirmed the read is live, and a ping then refreshes it without a new record.
+    expect((await readAs(w.b.root, w)).status).toBe(200);
+    const before = (await w.b.root.get(url(w, '/reads'))).body.adminReads;
+    w.tick(10_000);
+    expect((await w.b.root.post(url(w, '/reading')).set(H).send({ confirm: true })).body).toEqual({ ok: true });
+    expect((await w.b.root.get(url(w, '/reads'))).body.adminReads).toEqual([expect.objectContaining({ startedAt: before[0].startedAt })]);
+    // A read that has run out is not refreshed by a ping either.
+    w.tick(60_000);
+    expect((await w.b.root.post(url(w, '/reading')).set(H).send({ confirm: true })).status).toBe(409);
+  });
+
   it('tells the other Admins when the channel has no members, and records that no one could be told when there is no other Admin', async () => {
     const w = await world();
     for (const p of [w.ed, w.alex, w.sam]) await w.people.removeFromGroup(p.person.id, w.id);

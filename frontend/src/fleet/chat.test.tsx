@@ -5805,6 +5805,46 @@ describe("an Admin reads a group channel they are not in, and its members are to
     expect(screen.queryByText("The draft is in.")).toBeNull();
   });
 
+  it("returns to the warning when a ping is answered 409, because the read is no longer open, and makes no read of its own", async () => {
+    const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+    jest.setSystemTime(T0);
+    const chat = asAdmin();
+    chat.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false, sole: false };
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(screen.getByTestId("chat-group-admin-reading")).toBeInTheDocument();
+    chat.api.readingGroupChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "This read is not open any more.", reason: "confirm" }));
+    const reads = chat.api.readGroupChannel.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    await flush();
+    expect(screen.getByTestId("chat-group-before-read")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-group-admin-reading")).toBeNull();
+    expect(screen.queryByTestId("chat-group-warning")).toBeNull();
+    expect(chat.api.readGroupChannel.mock.calls.length).toBe(reads);
+  });
+
+  it("returns an Admin who was a member to the page before the read when they are removed from the open channel", async () => {
+    const w = world();
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    w.groupChannels = [{ id: "gch:7", groupId: 7, name: "docs-team", thread: "gch:7", unread: 0, mentions: 0, paused: false, pausedByAdmin: null, pausedForEveryone: false, disconnected: false, disconnectedForEveryone: false, agents: [], people: [{ name: "Root", you: true }, { name: "Maya", you: false }], adminReading: [], can: { pause: true, disconnect: true, stopEveryone: false } }];
+    w.gcItems[7] = [text("g1", "The draft is in.")];
+    const p = page({ chat: fakeChat(w), me: ROOT });
+    await flush();
+    await open("g:7");
+    expect(screen.getByTestId("chat-group-channel")).toBeInTheDocument();
+    w.groupChannels = [];
+    w.gcOthers = [other()];
+    p.signal();
+    await flush();
+    expect(screen.getByTestId("chat-group-before-read")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-group-channel")).toBeNull();
+  });
+
   it("tells the Admin when no one is in the channel, and when they are the only Admin as well", async () => {
     const chat = asAdmin();
     chat.w.gcOthers = [other({ members: 0 })];

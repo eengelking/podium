@@ -292,7 +292,12 @@ export class GroupChannelChat {
     if (!viewer.admin) return noConversation();
     if (viewer.personId === null) return fail(403, 'The admin secret cannot read a group channel. Sign in with your name and token, as an Admin.', 'needs-named-admin');
     if (await this.gc.isMember(id, viewer.personId)) return ping ? { ok: true as const } : { ...(await this.pageFor(viewer, id, viewer.personId, body)), read: null };
-    if (body.confirm !== true) return fail(409, 'Reading a group channel asks first: it tells every member. Confirm the warning to read it.', 'confirm');
+    // A ping only keeps alive a read this Admin already has live on this channel, which they confirmed through the warning. One with no live read of theirs (an Admin who was a member and was removed
+    // while the page was open, or a read that ran out) is not a read to keep: it is answered as an unconfirmed one, and nothing is recorded or told.
+    if (ping) {
+      const live = (await this.reads.liveFor([groupChannelThreadOf(id)])).get(groupChannelThreadOf(id)) ?? [];
+      if (!live.some((r) => r.admin === viewer.actor)) return fail(409, 'This read is not open any more. Read it again and confirm the warning.', 'confirm');
+    } else if (body.confirm !== true) return fail(409, 'Reading a group channel asks first: it tells every member. Confirm the warning to read it.', 'confirm');
     const subject = await this.subjectOf(id, viewer);
     if (!subject) return noConversation();
     try {

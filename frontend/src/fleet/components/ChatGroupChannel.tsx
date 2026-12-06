@@ -4,6 +4,7 @@
 // moves, as every thread of Chat does. A message is drawn by the same row as a channel's, and its text is only ever drawn as text. An Admin's read is #1490, not this file.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Landing } from "../landing";
+import { RespondError } from "../respondApi";
 import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelRecordLine, groupChannelSub, liveReaders, onDay, sameDay, type AdminRead, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo, type GroupChannelLine } from "../chatData";
 import { useGroupChannel, type GroupChannelRow, type ThreadMessage } from "../useChat";
 import type { SessionView } from "../types";
@@ -178,11 +179,16 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   const o = p.overview;
   const reader = p.asAdmin;
   const t = useGroupChannel(p.api, c.groupId, p.rev, p.landing, !!reader);
-  // An Admin's open read pings every 15 seconds, and while the tab is hidden it does not. A ping that fails shows nothing: the next one tries again.
+  // An Admin's open read pings every 15 seconds, and while the tab is hidden it does not. A ping that fails shows nothing: the next one tries again. A ping the server answers 409
+  // says the read is not open any more (it ran out, or the Admin's place in the channel changed), so the page goes back to the warning and reads nothing until it is confirmed (#1490).
+  const stop = reader?.onStop;
   useEffect(() => {
     if (!reader || !t.loaded || t.error) return;
     const ping = () => {
-      if (document.visibilityState !== "hidden") p.api.readingGroupChannel(c.groupId).catch(() => {});
+      if (document.visibilityState === "hidden") return;
+      p.api.readingGroupChannel(c.groupId).catch((err: unknown) => {
+        if (err instanceof RespondError && err.status === 409) stop?.();
+      });
     };
     const timer = setInterval(ping, KEEP_ALIVE_MS);
     document.addEventListener("visibilitychange", ping);
@@ -190,7 +196,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
     };
-  }, [p.api, c.groupId, reader, t.loaded, t.error]);
+  }, [p.api, c.groupId, reader, stop, t.loaded, t.error]);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ed = useThreadEditing<ChannelMessage>({ wasText: (id) => byId.get(id)?.channel?.text ?? "", edit: async (id, text) => (await p.api.editGroupChannelMessage(c.groupId, id, text)).message, patch: (m) => t.patch(m), remove: async (id) => (await p.api.deleteGroupChannelMessage(c.groupId, id)).message });
