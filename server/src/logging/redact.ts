@@ -39,8 +39,8 @@ const AUTH_SCHEME = /\b(Bearer|Basic)(\s+)([A-Za-z0-9._~+/=-]{8,})/g;
  * start and 60,000 characters took seconds (#1051).
  */
 const SECRET_HEAD = String.raw`((?:["']?)[\w.-]{0,40}(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)(?:["']?)\s*)(=\s*|(?<=["'])\s*:\s*)`;
-// Match an already-redacted `[redacted]` token whole before the unquoted fallback, because `]` ends an unquoted value (#1455).
-const SECRET_ASSIGNMENT = new RegExp(`${SECRET_HEAD}("(?:[^"\\\\]|\\\\.)*"|'[^']*'|\\[redacted\\]|[^\\s&,;"'}\\])]+)`, 'gi');
+// Match `[redacted]` inside an unquoted value so `[redacted]` alone stays unchanged (#1455) while `[redacted]hunter2` is redacted as one value (#1532).
+const SECRET_ASSIGNMENT = new RegExp(`${SECRET_HEAD}("(?:[^"\\\\]|\\\\.)*"|'[^']*'|(?:\\[redacted\\]|[^\\s&,;"'}\\])])+)`, 'gi');
 
 /** The head of a quoted secret value, up to and including its opening quote, and the whole quoted value from that quote (#1064). */
 const SECRET_QUOTE_OPEN = new RegExp(`${SECRET_HEAD}(?=["'])`, 'gi');
