@@ -24,6 +24,7 @@ import type { StoredSessionRow } from '../fleet/activityHistoryTypes.js';
 import type { AgentRow, BlowoutRow, EventRow, GroupListRow, MembershipChangeRow, PersonGroupRow, PersonListRow, PersonMembership, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
 import { groupCases } from './contractGroups.js';
 import { groupChannelCases } from './contractGroupChannels.js';
+import { groupNoticeCases } from './contractGroupNotices.js';
 import { brainAccessCases } from './contractBrainAccess.js';
 import { credentialHistoryCases } from './contractCredentialHistory.js';
 import { projectCases } from './contractProjects.js';
@@ -128,6 +129,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     peopleCases(against);
     groupCases(against);
     groupChannelCases(against);
+    groupNoticeCases(against);
     projectCases(against);
     brainAccessCases(against);
     credentialHistoryCases(against);

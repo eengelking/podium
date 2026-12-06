@@ -1326,6 +1326,19 @@ ALTER TABLE person_sessions_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0
 ALTER TABLE person_places_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;`,
     after: fillDailyGroupIds,
   },
+  {
+    version: 72,
+    // Who is told of a change to a group's channel is stored with the change (#1488, DECISIONS 88 rule 9). `group_change_told` has one row for each person told of one `group_changes` line, by the line's id and
+    // the group's and the person's id (never a name), with why (`member`, `removed` for the person who was removed or revoked, `admin` for an Admin who is not a member told of an archive) and when they acknowledged it
+    // (null until they do). It is written in the step that writes the line, has no foreign key (as `group_changes` has none, so it outlives the group and the person's name), and is found by the person. A line already
+    // there is told to nobody: the table starts empty and nothing becomes owed. The same step is PostgreSQL step 47 and MariaDB step 47.
+    sql: `
+CREATE TABLE group_change_told (
+  change_id INTEGER NOT NULL, group_id INTEGER NOT NULL, person_id INTEGER NOT NULL, kind TEXT NOT NULL, acked_at INTEGER,
+  PRIMARY KEY (change_id, person_id)
+);
+CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

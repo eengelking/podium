@@ -13,10 +13,11 @@ import {
   SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
   lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
   type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
-  type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
+  type GroupPick, type PersonPick, type Picks, type GroupNotice, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
-import { NO_PERSON, renameNames } from '../groupChannelRows.js';
+import { NO_PERSON, renameNames, type NoticeAction } from '../groupChannelRows.js';
+import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
 
 /** How long a machine stays in a person's list without reporting, and how many are kept (#379). */
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
@@ -197,26 +198,45 @@ export class PeopleStore {
   }
 
   /** New token for a person; the old one stops working and a revoked person is restored. Null if no such person. */
-  rotate(id: number, now = Date.now()): { person: PersonRow; token: string } | null {
-    if (!this.getPerson(id)) return null;
-    const t = newPersonToken();
-    this.stmt(
-      'UPDATE people SET key_id = ?, token_hash = ?, rotated_at = ?, revoked_at = NULL WHERE id = ?',
-    ).run(t.keyId, t.hash, now, id);
-    // The person may be the second current member of a group, which then has its channel (#1486).
-    ensureChannelsOf(this.db, id, now);
-    return { person: this.getPerson(id)!, token: t.token };
+  rotate(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): { person: PersonRow; token: string } | null {
+    const before = this.getPerson(id);
+    if (!before) return null;
+    return this.atomic(() => {
+      const t = newPersonToken();
+      this.stmt(
+        'UPDATE people SET key_id = ?, token_hash = ?, rotated_at = ?, revoked_at = NULL WHERE id = ?',
+      ).run(t.keyId, t.hash, now, id);
+      // The person may be the second current member of a group, which then has its channel (#1486). A new token lifts a revocation, so it is a restore (#1488).
+      ensureChannelsOf(this.db, id, now);
+      if (before.revokedAt !== null) this.announceInGroups(id, 'restored', now, by);
+      return { person: this.getPerson(id)!, token: t.token };
+    });
   }
 
   /** Lifts a revocation without touching the token, as a certificate reissue does. True if the person was revoked. */
-  restore(id: number, now = Date.now()): boolean {
-    const restored = Number(this.stmt('UPDATE people SET revoked_at = NULL WHERE id = ? AND revoked_at IS NOT NULL').run(id).changes) > 0;
-    if (restored) ensureChannelsOf(this.db, id, now);
-    return restored;
+  restore(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): boolean {
+    return this.atomic(() => {
+      const restored = Number(this.stmt('UPDATE people SET revoked_at = NULL WHERE id = ? AND revoked_at IS NOT NULL').run(id).changes) > 0;
+      if (restored) {
+        ensureChannelsOf(this.db, id, now);
+        this.announceInGroups(id, 'restored', now, by);
+      }
+      return restored;
+    });
   }
 
-  revoke(id: number, now = Date.now()): boolean {
-    return Number(this.stmt('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now, id).changes) > 0;
+  revoke(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): boolean {
+    return this.atomic(() => {
+      const revoked = Number(this.stmt('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now, id).changes) > 0;
+      if (revoked) this.announceInGroups(id, 'revoked', now, by);
+      return revoked;
+    });
+  }
+
+  /** A line, and who is told of it, in every live group the person is in, even one with fewer than two members (#1488). A group that is archived is no one's, so it writes nothing. */
+  private announceInGroups(personId: number, action: 'revoked' | 'restored', now: number, by: ChangeBy): void {
+    const groups = this.stmt('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? AND g.archived_at IS NULL ORDER BY g.id').all(personId) as unknown as { id: number; name: string }[];
+    for (const g of groups) this.announce(personId, g, action, now, by);
   }
 
   private isMember(personId: number, groupId: number): boolean {
@@ -256,7 +276,7 @@ export class PeopleStore {
       for (const p of found) {
         const groups = this.stmt('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? AND g.archived_at IS NULL ORDER BY g.name_lower, g.id').all(p.id) as unknown as { id: number; name: string }[];
         // A group that is archived is no one's, so its change writes no line, no notice and no acknowledgement (#1486); the person's own memberships go with them all the same.
-        for (const g of groups) this.recordChange(p.id, g, 'removed', now, by);
+        for (const g of groups) this.announce(p.id, g, 'removed', now, by, true);
         this.stmt('DELETE FROM people WHERE id = ?').run(p.id);
         // Their sessions and reporters keep the name as text but are no one's now (#1284): a new person who takes the name owns none of them.
         this.stmt('UPDATE sessions SET owner_id = NULL WHERE owner_id = ?').run(p.id);
@@ -288,6 +308,8 @@ export class PeopleStore {
     // The channels they opened stay, public like General, but no longer name them as the opener, so a new person of the same name cannot edit them (#1035).
     this.db.prepare('UPDATE public_channels SET created_by_id = NULL WHERE created_by_id = ?').run(personId);
     this.db.prepare('DELETE FROM chat_read_state WHERE person_id = ?').run(personId);
+    // What they were told of a group's changes is theirs alone, so none of it is kept and none can be acknowledged (#1488).
+    forgetNotices(this.db, personId);
     // The agents they joined to a group channel go; their messages in it stay, with the author id kept (DECISIONS 77), and nobody matches that id now (#1486).
     this.db.prepare('DELETE FROM gchannel_agents WHERE owner_id = ?').run(personId);
     // Their own flags (a paused or disconnected group or channel) go too, so a new person of the same name does not start paused.
@@ -332,15 +354,22 @@ export class PeopleStore {
   // ---- memberships (#1390) --------------------------------------------------------------------
 
   /** One row of `group_changes`: a membership added or removed, or (with no person) the archive or unarchive of the group, which the group's channel shows as a permanent line. */
-  private recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed', now: number, by: ChangeBy): void {
-    this.stmt('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)').run(now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80));
+  private recordChange(personId: number, g: { id: number; name: string }, action: NoticeAction | 'renamed', now: number, by: ChangeBy): number {
+    return Number(this.stmt('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)').run(now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80)).lastInsertRowid);
+  }
+
+  /** One line, and in the same step who is told of it (#1488): the current members of the group's channel (not the one who acted), and the person removed or revoked. */
+  private announce(personId: number, g: { id: number; name: string }, action: NoticeAction, now: number, by: ChangeBy, gone = false): void {
+    const changeId = this.recordChange(personId, g, action, now, by);
+    recordTold(this.db, { changeId, groupId: g.id, action, subject: personId === NO_PERSON ? null : personId, by: by.id, gone });
   }
 
   private join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): void {
     this.stmt('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)').run(personId, g.id, now);
-    this.recordChange(personId, g, 'added', now, by);
-    // A group that now has two members has a channel, and keeps it however few it has after (#1486).
+    const changeId = this.recordChange(personId, g, 'added', now, by);
+    // A group that now has two members has a channel, and keeps it however few it has after (#1486); it is told once it has one.
     ensureChannel(this.db, g.id, g.name, now);
+    recordTold(this.db, { changeId, groupId: g.id, action: 'added', subject: personId, by: by.id });
   }
 
   /** The person and group of one change, after the checks both directions share. Null when either does not exist. */
@@ -369,7 +398,7 @@ export class PeopleStore {
       if (c.member) {
         if (groupId === this.administratorsGroupId()) this.assertNotLastAdministrator(personId);
         this.stmt('DELETE FROM person_groups WHERE person_id = ? AND group_id = ?').run(personId, groupId);
-        this.recordChange(personId, c.group, 'removed', now, by);
+        this.announce(personId, c.group, 'removed', now, by);
       }
       return { personName: c.person.name, groupName: c.group.name, changed: c.member };
     });
@@ -381,6 +410,15 @@ export class PeopleStore {
     const rows = this.stmt("SELECT id, t, person_id AS personId, group_id AS groupId, group_name AS groupName, action, by_id AS byId, by_name AS byName FROM group_changes WHERE action IN ('added', 'removed') ORDER BY id DESC LIMIT ? OFFSET ?")
       .all(pageSize, (page - 1) * pageSize) as unknown as MembershipChangeRow[];
     return { total, page, pageSize, rows: rows.map((r) => ({ ...r })) };
+  }
+
+  groupNoticesOwed(personId: number): GroupNotice[] {
+    return noticesOwed(this.db, personId);
+  }
+
+  acknowledgeGroupNotice(changeId: number, personId: number, now = Date.now()): boolean {
+    checkTime(now, 'An acknowledgement time');
+    return acknowledgeNotice(this.db, changeId, personId, now);
   }
 
   // ---- lists ----------------------------------------------------------------------------------
@@ -561,7 +599,7 @@ export class PeopleStore {
       this.stmt('UPDATE groups SET name = ?, name_lower = ?, archived_at = ? WHERE id = ?').run(archivedName, archivedName, now, id);
       // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it has no line and nothing to unarchive.
       const channel = this.stmt('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL').run(now, by.id, by.name.slice(0, 80), id);
-      if (Number(channel.changes) > 0) this.recordChange(NO_PERSON, group, 'archived', now, by);
+      if (Number(channel.changes) > 0) this.announce(NO_PERSON, group, 'archived', now, by);
       return members.map((p) => ({ id: p.id, name: p.name }));
     });
   }
@@ -574,7 +612,7 @@ export class PeopleStore {
       this.assertNameFree(c.name, id);
       this.stmt('UPDATE groups SET name = ?, name_lower = ?, archived_at = NULL WHERE id = ?').run(c.name, c.name, id);
       this.stmt('UPDATE gchannels SET archived_at = NULL, archived_by_id = NULL, archived_by_name = NULL, unarchived_at = ?, unarchived_by_id = ?, unarchived_by_name = ? WHERE id = ?').run(now, by.id, by.name.slice(0, 80), id);
-      this.recordChange(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
+      this.announce(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
       return { id, name: c.name };
     });
   }

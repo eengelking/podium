@@ -13,7 +13,7 @@ import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
 import type { ReportQueries } from './reportQueries.js';
 import type {
   AdminPeersView, ActivityHistoryOpts, AgentRow, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
-  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupRenameRow, GroupSummary, ListIn, MachineRow, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
+  PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupRenameRow, GroupSummary, ListIn, MachineRow, GroupNotice, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
   ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RefusedTokenReporter, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
@@ -140,10 +140,22 @@ export interface PeopleStoreApi {
   findByKeyId(keyId: string): Promise<PersonRow | undefined>;
   findByName(name: string): Promise<PersonRow | undefined>;
   /** New token for a person; the old one stops working and a revoked person is restored. Null if no such person. */
-  rotate(id: number, now?: number): Promise<{ person: PersonRow; token: string } | null>;
-  /** Lifts a revocation without touching the token, as a certificate reissue does. True if the person was revoked. */
-  restore(id: number, now?: number): Promise<boolean>;
-  revoke(id: number, now?: number): Promise<boolean>;
+  rotate(id: number, now?: number, by?: ChangeBy): Promise<{ person: PersonRow; token: string } | null>;
+  /**
+   * Lifts a revocation without touching the token, as a certificate reissue does. True if the person was revoked. A restore (and a rotate of a revoked person) writes a `restored` line in every live group of
+   * theirs, and a revoke a `revoked` line, even in a group with fewer than two members (#1488); a person who was not revoked, and a group that is archived, write nothing. Who is told is stored with each line.
+   */
+  restore(id: number, now?: number, by?: ChangeBy): Promise<boolean>;
+  revoke(id: number, now?: number, by?: ChangeBy): Promise<boolean>;
+  /**
+   * The notices a person is owed (#1488): one for each change to a group's channel they were told of and have not acknowledged, oldest first (by time, then by change). A person is told of the change when they
+   * are a current member of its channel at that moment (the person who acted is not), the person who was removed or revoked is told with kind `removed` (severity `critical`, and an acknowledgement is only
+   * their closing it), and every Admin and every current member is told of an archive and an unarchive (kind `admin` for an Admin who is not a member). Bound to the group's and the person's id, so a rename,
+   * an archive or a reused name moves nothing. A group with fewer than two members has no channel and tells nobody; a change to a group that is archived writes no line and tells nobody. A deleted person is owed none.
+   */
+  groupNoticesOwed(personId: number): Promise<GroupNotice[]>;
+  /** Acknowledges one notice, by the change and the person. True when it was owed and now is not; false when there is no such notice or it was acknowledged before. */
+  acknowledgeGroupNotice(changeId: number, personId: number, now?: number): Promise<boolean>;
   /**
    * Rejects, changing nothing, when `id` is the only active member of Administrators: revoking their token would leave nobody
    * who can sign in to Admin with a name and a token (#583). A person outside the group, or already revoked, is fine.
@@ -877,8 +889,8 @@ export interface GroupChannelLine {
   /** The `group_changes` id. */
   id: number;
   t: number;
-  action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed';
-  /** The person added or removed, by id; null for an archive and an unarchive. */
+  action: 'added' | 'removed' | 'revoked' | 'restored' | 'archived' | 'unarchived' | 'renamed';
+  /** The person added, removed, revoked or restored, by id; null for an archive, an unarchive and a rename. */
   personId: number | null;
   /** That person's name now; null when there is no person (an archive) or the person was deleted. */
   personName: string | null;

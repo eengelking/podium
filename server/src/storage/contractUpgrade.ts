@@ -962,9 +962,17 @@ export function upgradeCases(o: UpgradeOpeners): void {
       // The channels are empty, and the members read and write at once; the membership of an older database has no lines.
       expect(await gc.page(idOf('duo-team'), a1.id, { limit: 50 })).toEqual({ items: [], older: null });
       expect(await gc.post(idOf('duo-team'), { authorKind: 'person', authorRef: 'a1', authorName: 'a1', authorId: a1.id, text: 'first' })).toMatchObject({ text: 'first', authorId: a1.id });
-      // A group of one that gets a second member now has its channel from then on.
-      await s.people.addToGroup((await s.people.findByName('a2'))!.id, idOf('solo'), T0 + 5);
+      // The upgrade made the table of who is told empty (#1488): a membership an older database holds is owed to nobody, and no line it had is lost.
+      for (const name of ['a1', 'b1', 'c1', 'e3']) expect(await s.people.groupNoticesOwed((await s.people.findByName(name))!.id), name).toEqual([]);
+      expect((await s.people.membershipChanges({ pageSize: 100 })).total).toBe(0);
+      // A group of one that gets a second member now has its channel from then on, and its members are told of it.
+      const a2 = (await s.people.findByName('a2'))!;
+      await s.people.addToGroup(a2.id, idOf('solo'), T0 + 5);
       expect(await gc.get(idOf('solo'))).toMatchObject({ id: idOf('solo'), createdAt: T0 + 5 });
+      expect((await s.people.groupNoticesOwed(c1.id)).map((n) => [n.action, n.groupName, n.personName, n.kind, n.severity])).toEqual([['added', 'solo', 'a2', 'member', 'info']]);
+      expect((await s.people.groupNoticesOwed(a2.id)).map((n) => n.kind)).toEqual(['member']);
+      expect(await s.people.acknowledgeGroupNotice((await s.people.groupNoticesOwed(c1.id))[0]!.changeId, c1.id, T0 + 6)).toBe(true);
+      expect(await s.people.groupNoticesOwed(c1.id)).toEqual([]);
       // The upgraded group is archived and unarchived as any other.
       expect((await s.people.deleteGroup(idOf('trio'), T0 + 10))!.map((p) => p.name)).toEqual(['b1', 'b2', 'b3']);
       expect(await gc.get(idOf('trio'))).toBeNull();

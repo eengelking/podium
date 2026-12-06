@@ -156,6 +156,31 @@ export interface MembershipChangeRow {
   byName: string;
 }
 
+/** Why a person is told of a change to a group's channel: a current `member`, the person who was `removed` (or revoked), or an `admin` who is not a member told of an archive or unarchive (#1488). */
+export type NoticeKind = 'member' | 'removed' | 'admin';
+
+/** How loud a notice is: `info` for a person added or restored, `warning` for someone else removed or revoked and for an archive or unarchive, `critical` for the person removed. */
+export type NoticeSeverity = 'info' | 'warning' | 'critical';
+
+/** One notice a person is owed and has not acknowledged (#1488): a line of a group channel's `group_changes`, with the group's name as of the change and who is told, by id, never by name. */
+export interface GroupNotice {
+  /** The `group_changes` id; with the person's id it is the notice's key. */
+  changeId: number;
+  groupId: number;
+  /** The group's name when the change was made. */
+  groupName: string;
+  action: 'added' | 'removed' | 'revoked' | 'restored' | 'archived' | 'unarchived';
+  /** The person added, removed, revoked or restored, by id; null for an archive and an unarchive. */
+  personId: number | null;
+  /** That person's name now; null when there is none (an archive) or the person was deleted. */
+  personName: string | null;
+  byId: number | null;
+  byName: string;
+  t: number;
+  kind: NoticeKind;
+  severity: NoticeSeverity;
+}
+
 /** What adding or removing one membership did. `changed` is false when there was nothing to do. */
 export interface MembershipResult {
   personName: string;
