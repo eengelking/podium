@@ -51,16 +51,18 @@ export interface ReadSubject {
   empty?: boolean;
   /** For a group channel: nobody could be told but the reader (no members and no other Admin), which the Admin log says. */
   unreachable?: boolean;
+  /** For a group channel: the reader is the only Admin who can sign in, so no other Admin could be told (whether or not the channel has members), which the Admin log and the reader say. */
+  sole?: boolean;
 }
 
 /**
  * The subject of an Admin's read of a group channel (#1490): the people told are its current members when it was read (`people`, by id), or, when it has none, the other Admins.
  * `search` is the Admin's search of group channels rather than the opening of one, which tells the same people in other words.
  */
-export function groupChannelSubject(id: number, channel: string, who: { names: readonly string[]; ids: readonly number[] }, how: { search?: boolean; empty?: boolean; unreachable?: boolean } = {}): ReadSubject {
+export function groupChannelSubject(id: number, channel: string, who: { names: readonly string[]; ids: readonly number[] }, how: { search?: boolean; empty?: boolean; unreachable?: boolean; sole?: boolean } = {}): ReadSubject {
   const doing = how.search ? 'is searching' : 'is reading';
   const phrase = how.empty ? `${doing} the group channel ${channel}, which has no members` : `${doing} the group channel ${channel}, which you are in`;
-  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}) };
+  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}), ...(how.sole ? { sole: true } : {}) };
 }
 
 /** Whose recorded session an Admin is replaying: the person told, and what the callout says. */
@@ -174,7 +176,7 @@ export class AdminReads {
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
     if (got.started) {
       if (s.scope === 'list') this.core.onEvent({ kind: 'admin_browse', by: viewer.actor, person: s.person ?? s.owners[0] ?? '' });
-      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}) });
+      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}), ...(s.sole ? { sole: true } : {}) });
     }
     if (got.started || ping) this.core.signal(s.scope === 'dm' ? 'dm' : 'group');
   }
@@ -268,7 +270,14 @@ export class AdminReads {
     for (const r of recent) {
       if (r.thread.startsWith(REQUEST_PREFIX) || (!live && !isSessionRead(r.thread))) continue;
       const subject = await this.subjectOf(r.thread);
-      if (!subject || !subject.people.includes(person)) continue;
+      if (!subject) continue;
+      if (!subject.people.includes(person)) {
+        // A read of a channel that had no members is owed to the other Admins, who are not its members, and after a restart the subject is rebuilt from members only. The record itself still names them (#1490), so they are told from it.
+        if (groupChannelOfThread(r.thread) === null || subject.people.length > 0 || !(await this.owedTo(person)).some((o) => rowKey(o) === rowKey(r))) continue;
+        const empty = groupChannelSubject(0, subject.channel ?? '', { names: [], ids: [] }, { empty: true });
+        out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${empty.phrase}.` });
+        continue;
+      }
       out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${subject.phrase}.` });
     }
     const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];

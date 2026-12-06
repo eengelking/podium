@@ -275,9 +275,12 @@ export class GroupChannelChat {
     const ch = await this.gc.get(id);
     if (!ch) return null;
     const members = await this.members(id);
-    if (members.length > 0 || reader === null) return groupChannelSubject(id, ch.name, { names: members.map((p) => p.name), ids: members.map((p) => p.id) }, how);
+    if (reader === null) return groupChannelSubject(id, ch.name, { names: members.map((p) => p.name), ids: members.map((p) => p.id) }, how);
+    // Whether any other Admin can be told at all, which a sole Admin is shown and the Admin log says, with or without members.
     const others = await this.otherAdmins(reader.personId);
-    return groupChannelSubject(id, ch.name, { names: others.map((p) => p.name), ids: others.map((p) => p.id) }, { ...how, empty: true, unreachable: others.length === 0 });
+    const sole = others.length === 0;
+    if (members.length > 0) return groupChannelSubject(id, ch.name, { names: members.map((p) => p.name), ids: members.map((p) => p.id) }, { ...how, sole });
+    return groupChannelSubject(id, ch.name, { names: others.map((p) => p.name), ids: others.map((p) => p.id) }, { ...how, empty: true, unreachable: sole, sole });
   }
 
   /**
@@ -301,7 +304,7 @@ export class GroupChannelChat {
     if (ping) return { ok: true as const };
     const page = await this.pageFor(viewer, id, 'admin', body);
     if ('status' in page) return page;
-    return { ...page, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true } };
+    return { ...page, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true, sole: subject.sole === true } };
   }
 
   /**

@@ -492,12 +492,13 @@ export interface GroupChannelOther {
   adminReading: AdminReading[];
 }
 
-/** What the server says of an Admin's read it just made: who it told. `unreachable` is no member and no other Admin, so no one else could be told. */
+/** What the server says of an Admin's read it just made: who it told. `sole` is that the reader is the only Admin, so no other Admin could be told, with members or without. `unreachable` is that and no member, so no one else could be told at all. */
 export interface GroupChannelReadNote {
   channel: string;
   told: number;
   empty: boolean;
   unreachable: boolean;
+  sole: boolean;
 }
 
 /** A line in a group channel that is not a message: a person added or removed, or the channel archived or unarchived. It is permanent. */

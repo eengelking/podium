@@ -39,15 +39,15 @@ export function AdminReadBanners({ name, note, onStop }: { name: string; note: G
           Stop reading
         </button>
       </div>
-      {note?.unreachable && (
+      {note?.sole && (
         <div className="ch-nav ro gc-warn" role="status" data-testid="chat-group-sole-admin">
           <ChWarn />
           <span>
-            <b>You are the only Admin, so no one else could be told.</b> Podium recorded that you read it, and logged that no one else could be told.
+            <b>You are the only Admin, so no other Admin was told.</b> Podium recorded that you read it, and logged that no other Admin could be told.
           </span>
         </div>
       )}
-      {note?.empty && !note.unreachable && (
+      {note?.empty && !note.sole && (
         <div className="ch-nav ro gc-warn" role="status" data-testid="chat-group-empty-told">
           <ChWarn />
           <span>

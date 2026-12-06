@@ -115,6 +115,9 @@ The `code` of a refusal, with its status:
 | `indexing` | 503 | The index is building, with `Retry-After` |
 | `name-taken` | 409 | A project name or a repository name that another project has, with the `owner` project |
 | `archived` | 409 | A rename of a group that is archived (deleted), until it is unarchived (Admin renaming a group, #1487) |
+| `confirm` | 409 | An Admin's read of a group channel they are not in, without the confirmed warning (#1490) |
+| `needs-named-admin` | 403 | The admin secret reading or searching group channels, which names no one a member could be told about (#1490) |
+| `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490) |
 | `last-name` | 409 | Removing or moving the only repository name of a project |
 | `holds-memories` | 409 | Deleting a project that holds memories, counting Recently deleted |
 | `admin-maintainer` | 409 | Ending the appointment of an Admin who is a member, because they are a maintainer already |

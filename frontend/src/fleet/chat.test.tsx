@@ -5774,7 +5774,7 @@ describe("an Admin reads a group channel they are not in, and its members are to
     const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
     jest.setSystemTime(T0);
     const chat = asAdmin();
-    chat.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false };
+    chat.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false, sole: false };
     chat.w.gcReads = [{ admin: "Root", startedAt: T0 - 1000, lastSeenAt: T0, kind: "read" }];
     page({ chat, me: ROOT });
     await flush();
@@ -5808,7 +5808,7 @@ describe("an Admin reads a group channel they are not in, and its members are to
   it("tells the Admin when no one is in the channel, and when they are the only Admin as well", async () => {
     const chat = asAdmin();
     chat.w.gcOthers = [other({ members: 0 })];
-    chat.w.gcNote = { channel: "docs-team", told: 1, empty: true, unreachable: false };
+    chat.w.gcNote = { channel: "docs-team", told: 1, empty: true, unreachable: false, sole: false };
     page({ chat, me: ROOT });
     await flush();
     await readAs();
@@ -5820,14 +5820,25 @@ describe("an Admin reads a group channel they are not in, and its members are to
     cleanup();
     const alone = asAdmin();
     alone.w.gcOthers = [other({ members: 0 })];
-    alone.w.gcNote = { channel: "docs-team", told: 0, empty: true, unreachable: true };
+    alone.w.gcNote = { channel: "docs-team", told: 0, empty: true, unreachable: true, sole: true };
     page({ chat: alone, me: ROOT });
     await flush();
     await readAs();
     fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
     await flush();
-    expect(screen.getByTestId("chat-group-sole-admin")).toHaveTextContent("You are the only Admin, so no one else could be told.");
+    expect(screen.getByTestId("chat-group-sole-admin")).toHaveTextContent("You are the only Admin, so no other Admin was told.");
     expect(screen.queryByTestId("chat-group-empty-told")).toBeNull();
+    cleanup();
+    // A sole Admin sees it on a channel that has members too, and the members are still told.
+    const withMembers = asAdmin();
+    withMembers.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false, sole: true };
+    page({ chat: withMembers, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(screen.getByTestId("chat-group-sole-admin")).toHaveTextContent("You are the only Admin, so no other Admin was told.");
+    expect(screen.getByTestId("chat-group-admin-reading")).toHaveTextContent("All 3 members are told");
   });
 
   it("offers the admin secret no read, and says a named Admin is needed", async () => {

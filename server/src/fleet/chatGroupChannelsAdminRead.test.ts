@@ -122,7 +122,7 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
     const got = await readAs(w.b.root, w);
     expect(got.status).toBe(200);
     expect(got.body.items.filter((i: { kind: string }) => i.kind === 'message').map((i: { message: { text: string } }) => i.message.text)).toEqual([PRIVATE]);
-    expect(got.body.read).toEqual({ channel: 'crew', told: 3, empty: false, unreachable: false });
+    expect(got.body.read).toEqual({ channel: 'crew', told: 3, empty: false, unreachable: false, sole: false });
     // The record is there when the answer is: it names the Admin and the time, never the words.
     expect(got.body.adminReads).toEqual([expect.objectContaining({ admin: 'Root', kind: 'read' })]);
     expect(JSON.stringify(got.body.adminReads)).not.toContain(PRIVATE);
@@ -198,9 +198,13 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
     for (const p of [w.ed, w.alex, w.sam]) await w.people.removeFromGroup(p.person.id, w.id);
     const out = await readAs(w.b.root, w);
     expect(out.status).toBe(200);
-    expect(out.body.read).toEqual({ channel: 'crew', told: 1, empty: true, unreachable: false });
+    expect(out.body.read).toEqual({ channel: 'crew', told: 1, empty: true, unreachable: false, sole: false });
     // Boss is told in the reporter and finds the record; Root, who reads, is not, and neither is a person who is not an Admin.
     expect(await noticeTexts(w.sessions.boss())).toEqual(['Root (an Admin) is reading the group channel crew, which has no members.']);
+    // A restart loses the memory of the read, not the callout: the record still names Boss, so he is told again, and a person who is not an Admin still is not.
+    (w.fleet.chat as unknown as { adminReads: { known: Map<string, unknown> } }).adminReads.known.clear();
+    expect(await noticeTexts(w.sessions.boss())).toEqual(['Root (an Admin) is reading the group channel crew, which has no members.']);
+    expect(await noticeTexts(w.sessions.mia())).toEqual([]);
     expect(await noticeTexts(w.sessions.mia())).toEqual([]);
     const boss = await signedIn(w, 'Boss', w.boss.token);
     const records = await boss.get(url(w, '/reads'));
@@ -210,9 +214,18 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
     await w.people.revoke(w.boss.person.id);
     w.tick(31 * 60_000);
     const alone = await readAs(w.b.root, w);
-    expect(alone.body.read).toEqual({ channel: 'crew', told: 0, empty: true, unreachable: true });
+    expect(alone.body.read).toEqual({ channel: 'crew', told: 0, empty: true, unreachable: true, sole: true });
     expect((await logRows(w)).filter((r) => r.kind === 'chat_admin_read').map((r) => r.detail).join('\n')).toContain('no one else could be told');
     expect((await w.b.mia.get(url(w, '/reads'))).status).toBe(404);
+  });
+
+  it('says a sole Admin was not able to tell another Admin on any read, with members or without, and the members are still told', async () => {
+    const w = await world();
+    await w.people.revoke(w.boss.person.id);
+    const out = await readAs(w.b.root, w);
+    expect(out.body.read).toEqual({ channel: 'crew', told: 3, empty: false, unreachable: false, sole: true });
+    expect(await noticeTexts(w.sessions.ed())).toEqual(['Root (an Admin) is reading the group channel crew, which you are in.']);
+    expect((await logRows(w)).find((r) => r.kind === 'chat_admin_read')!.detail).toContain('Members told: alex, ed, sam. Root is the only Admin, so no other Admin could be told.');
   });
 
   it('lists the group channels an Admin is not in, with how many members a read would tell, and none for a person who is not an Admin', async () => {
