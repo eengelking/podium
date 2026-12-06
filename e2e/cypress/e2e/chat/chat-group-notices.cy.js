@@ -105,7 +105,7 @@ describe('chat: the notices of a group channel', () => {
     cy.tid('chat-group-channel').should('exist');
     cy.then(() => asSecret('POST', `/people/${ids.Kit}/revoke`));
     notice(`Kit was revoked by an Admin, so Kit is not a member of ${GROUP} while it is revoked.`).should('have.attr', 'data-severity', 'warn').and('contain.text', 'Warning').contains('button', 'Acknowledge').should('exist');
-    // The open thread reads its lines again for a chat signal, which a revoke does not send, so the channel is opened afresh to read the lines.
+    // A revoke refreshes the consoles like any membership change (a fresh snapshot, which is a chat signal), so the open thread reads its lines again; the channel is opened afresh here all the same, so the check does not wait on that read.
     reopenChannel();
     cy.tid('chat-group-line').last().should('contain.text', "An Admin revoked Kit's token. Kit is not a member while it is revoked, and has no access.");
     cy.tid('chat-members-toggle').click();

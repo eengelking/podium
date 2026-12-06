@@ -26,6 +26,7 @@ async function setup() {
   const storage = openSqliteStorage(':memory:', 0);
   opened.push(storage);
   const onGroupNoticesChanged = vi.fn();
+  const onGroupsChanged = vi.fn();
   const app = express();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-groupnotices-'));
   dirs.push(root);
@@ -34,7 +35,7 @@ async function setup() {
   const tls = new LiveTlsSettings(storage.tlsSettings, storage.tx);
   await tls.load();
   const certs = { settings: tls, renewer: () => ({}) as never, people: { store: storage.personCerts, issuer: () => ({ dir, port: 8443, caCerts: () => [material.caCert] }) } };
-  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, now: () => 5000, log: () => undefined, onGroupNoticesChanged, certificates: certs as never }));
+  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, now: () => 5000, log: () => undefined, onGroupNoticesChanged, onGroupsChanged, certificates: certs as never }));
   const people = storage.people;
   const secret = request.agent(app);
   await secret.post(`${A}/unlock`).set(H).send({ name: 'Admin', token: SECRET }).expect(200);
@@ -51,7 +52,7 @@ async function setup() {
   await named.post(`${A}/unlock`).set(H).send({ name: 'Dana', token }).expect(200);
   const logged = async () => (await people.listLog({ pageSize: 100 })).rows.filter((r) => r.kind !== 'unlock').map((r) => [r.kind, r.detail]).reverse();
   const owed = async (id: number) => (await people.groupNoticesOwed(id)).filter((n) => n.byName !== 'Podium' && n.groupName !== 'administrators').map((n) => `${n.action}:${n.groupName}:${n.personName ?? '-'}:${n.byName}:${n.kind}:${n.severity}`);
-  return { people, secret, named, crew, ops, dana, second, ann, bob, logged, owed, onGroupNoticesChanged };
+  return { people, secret, named, crew, ops, dana, second, ann, bob, logged, owed, onGroupNoticesChanged, onGroupsChanged };
 }
 
 describe('revoke and restore', () => {
@@ -99,6 +100,14 @@ describe('revoke and restore', () => {
       ['group_member_added', 'Ann added to ops (access restored)'],
     ]);
     expect(w.onGroupNoticesChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it('a revoke and a restore refresh the open consoles, so a channel that is open shows the new line and the wall reads the groups again', async () => {
+    const w = await setup();
+    await w.secret.post(`${A}/people/${w.ann.id}/revoke`).set(H).expect(200);
+    expect(w.onGroupsChanged).toHaveBeenCalledTimes(1);
+    await w.secret.post(`${A}/people/${w.ann.id}/rotate`).set(H).expect(200);
+    expect(w.onGroupsChanged).toHaveBeenCalledTimes(2);
   });
 
   it('rotating a person who was not revoked tells nobody', async () => {

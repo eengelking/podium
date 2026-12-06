@@ -77,13 +77,14 @@ function useOwed(api: GroupNoticesApi, on: boolean, rev: number) {
       } catch {
         // Not recorded, so it is not cleared: it comes back and the person can try again.
       }
+      // Read again first and only then show what is still owed, so a notice that was just acknowledged does not flash back in the corner while the read is on its way.
+      await load();
       if (live.current)
         setHidden((h) => {
           const next = new Set(h);
           next.delete(id);
           return next;
         });
-      await load();
     },
     [api, load],
   );

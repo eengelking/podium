@@ -414,9 +414,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   /**
    * A revoke takes a person out of every group they are in as far as its channel goes, and a restore puts them back (#1488): each writes a membership line there, and so one Admin log row for each group,
-   * in addition to the row of the revoke or the restore itself. The members are told, and the open consoles read their notices again, only once the change has committed.
+   * in addition to the row of the revoke or the restore itself. The members are told, and the open consoles read their notices again, only once the change has committed. The wall's groups and an open
+   * channel (its new line, its people) are read again too, as for any other membership change.
    */
   async function groupAccessRows(req: Request, person: { id: number; name: string }, kind: 'group_member_added' | 'group_member_removed', why: string): Promise<void> {
+    opts.onGroupsChanged?.();
     opts.onGroupNoticesChanged?.();
     for (let page = 1; ; page++) {
       const got = await people.groupsOfPerson(person.id, { page, pageSize: MAX_PAGE_SIZE });
