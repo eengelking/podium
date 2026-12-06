@@ -2,8 +2,8 @@
 // database. A group channel is its own audience with its own tables (`gchannels`, `gchannel_messages`, `gchannel_agents`), none of them named
 // `group_*` (My group's name) and none of them a row of `public_messages` or a conversation table.
 import { BAD_CURSOR } from './peerText.js';
-import type { DbChannelRow } from './chatRows.js';
-import type { ChannelChange, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage } from './types.js';
+import { toChannelMessage, type DbChannelRow } from './chatRows.js';
+import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
 
 /** The key of a group channel's read counts and flags: `gch:<group id>`. The id is the group's, which never changes, so a rename, an archive or an unarchive never moves it. */
 export const groupChannelThread = (groupId: number): string => `gch:${groupId}`;
@@ -110,6 +110,34 @@ export function authorOf(input: ChannelPostInput): GroupAuthor {
   if (input.authorKind === 'orchestrator' || input.authorKind === 'subagent') return { kind: 'agent', sessionId: input.authorRef };
   return { kind: 'none' };
 }
+
+/** A message row with the channel it is in, for the one read across channels (`findCopy`). */
+export type DbChannelRowIn = DbChannelRow & { channel_id: number };
+
+/**
+ * The `LIKE` pattern that cuts the rows down to the ones that can hold a mention with this copy id (#1525): a candidate filter, and `holdsCopy` decides. An id with a character other than a word character,
+ * `.`, `:`, `@` or `-` would change the pattern's meaning, so it widens to every row with a copy.
+ */
+export const copyLike = (copyId: string): string => (/^[\w.:@-]+$/.test(copyId) ? `%"copyId":"${copyId}"%` : '%"copyId":"%');
+
+/** Whether a message has a mention that keeps this copy id. */
+const holdsCopy = (m: ChannelMessage, copyId: string): boolean => m.mentions.some((x) => x.copyId === copyId);
+
+/** What `setMention` changes in one mention. */
+export type MentionPatch = { state: MentionState; why?: string | null; copyId?: string | null };
+
+/** The first of the candidate rows (already oldest first) that really holds the copy, with its channel; null when none does. */
+export function firstCopy(rows: readonly DbChannelRowIn[], copyId: string): { groupId: number; message: ChannelMessage } | null {
+  for (const r of rows) {
+    const message = toChannelMessage(r);
+    if (holdsCopy(message, copyId)) return { groupId: Number(r.channel_id), message };
+  }
+  return null;
+}
+
+/** Whether a message has a mention of `sessionId` in one of `states` that moved there at or after `since` (#1525). */
+export const mentionedSince = (m: ChannelMessage, f: { sessionId: string; states: readonly MentionState[]; since: number }): boolean =>
+  m.mentions.some((x) => x.sessionId === f.sessionId && f.states.includes(x.state) && x.stateAt >= f.since);
 
 /** What an edit or a delete finds when the author is not a current member, or the channel is not live: no such message. */
 export const NOT_FOUND: Extract<ChannelChange, { ok: false }> = { ok: false, reason: 'not-found' };

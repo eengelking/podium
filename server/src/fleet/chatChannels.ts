@@ -5,7 +5,7 @@ import { nameKey } from '../storage/rows.js';
 import type { LiveOrchestrator } from './peerTypes.js';
 import type { ChannelFlags, ChannelMention, ChannelMessage, ChannelPage, ChannelPostInput, ChatAuthorKind, GroupScope, MentionState } from '../storage/types.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
-import { ChatCore, changeRefusal, changeState, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatLimits } from './chatCore.js';
+import { ChatCore, approvalWords, changeRefusal, changeState, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatLimits } from './chatCore.js';
 import { groupSubject, type AdminReads, type Told } from './chatAdminReads.js';
 import { CHANNEL_NAME, lockedByDelivery } from '../storage/chatRows.js';
 import {
@@ -75,15 +75,6 @@ function lockedWords(m: Pick<ChannelMessage, 'mentions'>): string {
   return sentWords(sentTo(m as ChannelMessage));
 }
 
-/** The words for a message that waits for another person to approve it with no copy kept for it (stored before copies were kept): the copy cannot be reached from here (#1269). */
-function approvalWords(m: Pick<ChannelMessage, 'mentions'>): string | null {
-  // A mention that waits with a copy kept for it can be changed with it; one stored before copies were kept cannot (#1269).
-  const waiting = m.mentions.find((x) => x.state === 'approval' && !x.copyId);
-  if (!waiting) return null;
-  const who = /^Waiting for (.+) to approve$/.exec(waiting.why ?? '')?.[1] ?? 'another person';
-  return `This message is waiting for ${who} to approve, so it cannot be changed now.`;
-}
-
 /** Whether the viewer may change this message, and when not, why: by the author's id, never the name. The lock is the store's predicate. */
 function changeOf(m: ChannelMessage, viewer: ChatViewer | null): { canChange: boolean; changeWhy: string | null } {
   const mine = m.deletedAt === null && viewer !== null && viewer.personId !== null && m.authorKind === 'person' && m.authorId !== null && m.authorId === viewer.personId;
@@ -148,10 +139,6 @@ export interface ChannelState {
 
 /** The folded name the Admin log and the console's signals carry for a person (#1284). It is text for people to read and is never what a group, a count or a notice is found by. */
 const oname = (owner: PersonRef | null): string | null => (owner === null ? null : nameKey(owner.name));
-
-/** The held mentions in these messages, each with its place in its message; with `sessionId`, only that session's. */
-const heldIn = (messages: ChannelMessage[], sessionId?: string): { message: ChannelMessage; index: number }[] =>
-  messages.flatMap((message) => message.mentions.flatMap((m, index) => (m.state === 'held' && (sessionId === undefined || m.sessionId === sessionId) ? [{ message, index }] : [])));
 
 /** A mention worked out: what to store, the person it gives a mention badge (`people.id`, #1284), and the agent to hand it to. */
 type Planned = { input: NonNullable<ChannelPostInput['mentions']>[number]; bump: number | null; deliver: LiveOrchestrator | null };
@@ -548,7 +535,7 @@ export class ChannelChat {
   /** What becomes of a delivered mention moves its state: taken is working, refused is not delivered, a drop is dropped. */
   private follow(channel: ChannelId, owner: PersonRef | null, messageId: string, index: number, deliveryId: string, sessionId: string): void {
     this.core.watch(deliveryId, (o) => {
-      const patch = o.kind === 'took' ? { state: 'working' as const } : o.kind === 'queued' ? null : o.kind === 'dropped' ? { state: 'dropped' as const, why: o.why } : { state: 'not-delivered' as const, why: o.why };
+      const patch = outcomePatch(o);
       if (!patch) return;
       this.core.also(
         this.handle(channel, owner)
@@ -639,40 +626,6 @@ export class ChannelChat {
     this.core.signal(scopeOf(channel));
   }
 
-  /** The copies of a message that waits for another person's approval, with the id each kept; `null` when one has none (stored before copies were kept), which cannot be reached. */
-  private copiesOf(m: ChannelMessage): string[] | null {
-    const waiting = m.mentions.filter((x) => x.state === 'approval');
-    return waiting.every((x) => x.copyId) ? waiting.map((x) => x.copyId as string) : null;
-  }
-
-  /**
-   * Changes every copy the message has for another person's owner, in the order of its mentions, BEFORE the channel's own row. The channel row is changed last because the
-   * copies are what another person can still act on (approve), and they are the only part that can refuse for a reason the channel store cannot see: the owner approved, and the
-   * agent was handed the text. If a copy refuses, the copies already changed are put back as far as an edit can be (an edit is written again with the old text); a delete cannot be
-   * undone, so those copies stay withdrawn, and the mention of each moves to `dropped` through the answer the direct-message side already gives for a dropped copy. Nothing in the
-   * channel row is changed in either case. Returns the refusal, or the copies changed (for `undo`).
-   */
-  private async changeCopies(viewer: ChatViewer, copies: string[], op: { kind: 'edit'; text: string; old: string } | { kind: 'delete' }): Promise<{ ok: true; done: string[] } | Fail> {
-    const done: string[] = [];
-    for (const copyId of copies) {
-      const out = this.core.changeAcross ? await this.core.changeAcross(viewer, copyId, op.kind === 'edit' ? { kind: 'edit', text: op.text } : op) : fail(503, "Podium cannot reach the other person's copy of this message now.");
-      if (!out.ok) {
-        if (op.kind === 'edit') await this.restoreCopies(viewer, done, op.old);
-        return out;
-      }
-      done.push(copyId);
-    }
-    return { ok: true, done };
-  }
-
-  /** Writes the old text back to copies that were edited, when the channel row then refused. Best effort: a copy that cannot be put back is reported to the server log. */
-  private async restoreCopies(viewer: ChatViewer, copies: string[], text: string): Promise<void> {
-    for (const copyId of copies) {
-      const back = this.core.changeAcross ? await this.core.changeAcross(viewer, copyId, { kind: 'edit', text }) : null;
-      if (!back?.ok) this.core.host.warn('the copy of an edited channel message could not be put back', new Error(back ? back.error : 'no bridge'));
-    }
-  }
-
   /** The author edits their own message: the new text goes through the checks of a new message, and it never delivers anything, so it may not add or remove an @mention. */
   editMessage(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null, id: string, body: Record<string, unknown>): Promise<{ ok: true; message: ChannelMessage } | Fail> {
     return this.change(viewer, channel, owner, id, body);
@@ -685,7 +638,7 @@ export class ChannelChat {
 
   /**
    * An edit (`edit` is the request's body) or a delete (null) of the author's own message. The store decides who may and whether it is locked. A mention that waits for another
-   * person's approval has a copy of the text for them: it is changed first (`changeCopies`), under that person's own length limit, and put back if the row then refuses an edit.
+   * person's approval has a copy of the text for them: it is changed first (`ChatCore.changeCopies`), under that person's own length limit, and put back if the row then refuses an edit.
    */
   private async change(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null, id: string, edit: Record<string, unknown> | null): Promise<{ ok: true; message: ChannelMessage } | Fail> {
     const gate = this.mayChange(viewer, channel, owner);
@@ -704,18 +657,18 @@ export class ChannelChat {
     let copies: string[] = [];
     // Only the author's own live, unlocked message gets these checks; for any other the store gives its refusal below.
     if (found.authorKind === 'person' && found.authorId === viewer.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {
-      const reachable = this.copiesOf(found);
+      const reachable = copiesOf(found);
       if (reachable === null) return fail(409, approvalWords(found) as string, 'approval');
       if (edit !== null && !sameMentions(found.text, text)) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
       copies = reachable;
     }
-    const changed = await this.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });
+    const changed = await this.core.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });
     if (!changed.ok) return changed;
     const by = { author: viewer.personId as number, now: this.core.host.now() };
     const out = edit !== null ? await h.editMessage(id, { ...by, text }) : await h.deleteMessage(id, by);
     if (!out.ok) {
       // Only a race gets here (the checks above passed a moment ago). An edited copy is put back; a deleted one cannot be, so it stays withdrawn and its mention reads `dropped`, which is true of it.
-      if (edit !== null) await this.restoreCopies(viewer, changed.done, found.text);
+      if (edit !== null) await this.core.restoreCopies(viewer, changed.done, found.text);
       return this.refusal(out.reason, out.reason === 'locked' ? await h.getMessage(id) : null);
     }
     this.changed(edit !== null ? 'message_edited' : 'message_deleted', viewer, channel, owner, id);
@@ -749,39 +702,24 @@ export class ChannelChat {
 
   /** Delivers what was held for a channel, in order. `only` limits it to the agents of one person. Returns how many reached an agent. */
   private async release(channel: ChannelId, owner: PersonRef | null, only: number | null): Promise<number> {
-    let delivered = 0;
     const h = this.handle(channel, owner);
     const everyoneOn = (await this.core.limits()).everyone;
-    for (const { message, index } of await this.held(channel, owner)) {
-      const m = message.mentions[index]!;
-      const target = this.retarget(m);
-      if (!target) {
-        await h.setMention(message.id, index, { state: 'dropped', why: 'the agent ended while the message was held' });
-        continue;
-      }
-      if (only !== null && target.ownerId !== only) continue;
-      if ((m.typed === 'group' || m.typed === 'everyone') && !everyoneOn) {
-        await h.setMention(message.id, index, { state: 'not-delivered', why: `@${m.typed} was turned off by an Admin while the message was held` });
-        continue;
-      }
-      const flags = await this.bindingFlags(channel, owner, target.ownerId);
-      if (flags.paused) continue;
-      if (flags.disconnected) {
-        await h.setMention(message.id, index, { state: 'not-delivered', why: `${channelName(channel)} is disconnected for ${target.name}'s person` });
-        continue;
-      }
-      // The state change comes first, so a message its author deleted since it was read is never handed over: the store answers null for a tombstone (#1269). It answers the message
-      // as it is now, so the text handed over is the edited one. Once it is `waiting` the author can no longer change it.
-      const claimed = await h.setMention(message.id, index, { state: 'waiting' });
-      if (!claimed) continue;
-      // The message goes out as its author's, not as the one who resumed the channel (an Admin resuming for everyone sent nothing, #1051).
-      const sent = this.core.deliver(target.sessionId, claimed.authorName, target.name, `From Podium Chat, ${channelName(channel)}, ${claimed.authorName} wrote:\n${claimed.text}`, 'channel', false, target.peers === true ? channelName(channel) : null, claimed.authorId ?? null);
-      if (sent.ok) {
-        this.follow(channel, owner, message.id, index, sent.delivery.id, target.sessionId);
-        delivered++;
-      } else await h.setMention(message.id, index, { state: 'not-delivered', why: sent.error });
-    }
-    return delivered;
+    // The message goes out as its author's, not as the one who resumed the channel (an Admin resuming for everyone sent nothing, #1051); a tombstone is never handed over (#1269).
+    return this.core.releaseHeld({
+      held: await this.held(channel, owner),
+      only,
+      target: (m) => this.retarget(m),
+      blocked: async (m, target) => {
+        if ((m.typed === 'group' || m.typed === 'everyone') && !everyoneOn) return { state: 'not-delivered', why: `@${m.typed} was turned off by an Admin while the message was held` };
+        const flags = await this.bindingFlags(channel, owner, target.ownerId);
+        if (flags.paused) return 'wait';
+        return flags.disconnected ? { state: 'not-delivered', why: `${channelName(channel)} is disconnected for ${target.name}'s person` } : null;
+      },
+      setMention: (id, index, patch) => h.setMention(id, index, patch),
+      where: channelName(channel),
+      channel: channelName(channel),
+      follow: (messageId, index, deliveryId, target) => this.follow(channel, owner, messageId, index, deliveryId, target.sessionId),
+    });
   }
 
   /** A target left the live set: the mentions held for it are dropped, unless another live session can take its place. */

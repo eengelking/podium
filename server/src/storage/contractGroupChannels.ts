@@ -457,4 +457,106 @@ export function groupChannelCases(o: Openers): void {
     expect((await s.projects.groupsOf(project.id, {})).rows.map((r) => r.name)).toEqual(['crew']);
     expect((await s.projects.projectsOf(ann.id)).map((p) => p.name)).toEqual(['podium']);
   });
+
+  onEachAdapter(o, 'reads one message, moves one mention\'s state, and lists the held ones oldest first, in a live channel and in no other (#1525)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    const other = await s.people.createGroup('other', T0);
+    const eve = await person(s, 'eve', [other.id], T0 + 3);
+    await person(s, 'fay', [other.id], T0 + 4);
+    const held = (session: string) => ({ sessionId: session, peerKey: null, typed: `@${session}`, state: 'held' as const });
+    clock.at = T0 + 10;
+    const one = (await gc.post(g.id, said(ann, 'one', { mentions: [held('sess-a'), held('sess-b')] })))!;
+    // The same time as `one` and stored after it, then an earlier time stored last: time first, then the order of storing.
+    const two = (await gc.post(g.id, said(bob, 'two', { mentions: [held('sess-a')] })))!;
+    clock.at = T0 + 5;
+    const zero = (await gc.post(g.id, said(ann, 'zero', { mentions: [held('sess-b')] })))!;
+    await gc.post(g.id, said(ann, 'handed', { mentions: [{ sessionId: 'sess-a', peerKey: null, typed: '@sess-a', state: 'waiting' }] }));
+    await gc.post(other.id, said(eve, 'elsewhere', { mentions: [held('sess-a')] }));
+    const texts = (ms: { text: string }[]) => ms.map((m) => m.text);
+    expect(texts(await gc.heldMentions(g.id, {}))).toEqual(['zero', 'one', 'two']);
+    expect(texts(await gc.heldMentions(g.id, { sessionId: 'sess-a' }))).toEqual(['one', 'two']);
+    expect(texts(await gc.heldMentions(g.id, { sessionId: "it's" }))).toEqual([]);
+    expect(texts(await gc.heldMentions(other.id, {}))).toEqual(['elsewhere']);
+    // One message by id, in its own channel only.
+    expect(await gc.getMessage(g.id, one.id)).toEqual(one);
+    expect(await gc.getMessage(other.id, one.id)).toBeNull();
+    expect(await gc.getMessage(g.id, 'gch_00000000_000000000000000000000000')).toBeNull();
+    // A mention moves, with its time; the others stay as they were.
+    clock.at = T0 + 50;
+    const moved = (await gc.setMention(g.id, one.id, 0, { state: 'waiting' }))!;
+    expect(moved.mentions).toEqual([
+      { sessionId: 'sess-a', peerKey: null, typed: '@sess-a', state: 'waiting', why: null, stateAt: T0 + 50 },
+      { sessionId: 'sess-b', peerKey: null, typed: '@sess-b', state: 'held', why: null, stateAt: T0 + 10 },
+    ]);
+    expect(moved.updatedAt).toBe(T0 + 50);
+    expect(texts(await gc.heldMentions(g.id, { sessionId: 'sess-a' }))).toEqual(['two']);
+    // A copy id is kept across later changes, and a why is cleared when the patch has none.
+    clock.at = T0 + 60;
+    expect((await gc.setMention(g.id, two.id, 0, { state: 'approval', why: 'Waiting for fay to approve', copyId: 'pm_copy1' }))!.mentions[0]).toEqual({ sessionId: 'sess-a', peerKey: null, typed: '@sess-a', state: 'approval', why: 'Waiting for fay to approve', stateAt: T0 + 60, copyId: 'pm_copy1' });
+    expect((await gc.setMention(g.id, two.id, 0, { state: 'waiting' }))!.mentions[0]).toEqual({ sessionId: 'sess-a', peerKey: null, typed: '@sess-a', state: 'waiting', why: null, stateAt: T0 + 60, copyId: 'pm_copy1' });
+    // No such mention, another channel's message, no such message, and a state that is not one.
+    expect(await gc.setMention(g.id, one.id, 5, { state: 'done' })).toBeNull();
+    expect(await gc.setMention(other.id, one.id, 0, { state: 'done' })).toBeNull();
+    expect(await gc.setMention(g.id, 'gch_00000000_000000000000000000000000', 0, { state: 'done' })).toBeNull();
+    await expect(gc.setMention(g.id, one.id, 0, { state: 'lost' as never })).rejects.toThrow('The delivery state is not one of');
+    // A tombstone has no mention to move, and is still read.
+    await gc.deleteMessage(g.id, zero.id, { author: ann.id, now: T0 + 70 });
+    expect(await gc.setMention(g.id, zero.id, 0, { state: 'waiting' })).toBeNull();
+    expect(await gc.getMessage(g.id, zero.id)).toMatchObject({ id: zero.id, text: '', mentions: [], deletedAt: T0 + 70 });
+    expect(texts(await gc.heldMentions(g.id, {}))).toEqual(['one']);
+    // An archived channel answers nothing, and is back when unarchived.
+    await s.people.deleteGroup(g.id, T0 + 80, ROOT);
+    expect(await gc.getMessage(g.id, one.id)).toBeNull();
+    expect(await gc.setMention(g.id, one.id, 1, { state: 'waiting' })).toBeNull();
+    expect(await gc.heldMentions(g.id, {})).toEqual([]);
+    await s.people.unarchiveGroup(g.id, T0 + 81, ROOT);
+    expect(texts(await gc.heldMentions(g.id, { sessionId: 'sess-b' }))).toEqual(['one']);
+  });
+
+  onEachAdapter(o, 'finds the mentions of a session that moved since a time, and the message that keeps a copy, oldest first and only in live channels (#1525)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    const other = await s.people.createGroup('other', T0);
+    const eve = await person(s, 'eve', [other.id], T0 + 3);
+    await person(s, 'fay', [other.id], T0 + 4);
+    const at = (session: string, state: 'waiting' | 'working' | 'done' | 'not-delivered' | 'approval', copyId?: string) => ({ sessionId: session, peerKey: null, typed: `@${session}`, state, ...(copyId ? { copyId } : {}) });
+    const CALLED = ['waiting', 'working', 'done'] as const;
+    const texts = (ms: { text: string }[]) => ms.map((m) => m.text);
+    clock.at = T0 + 100;
+    await gc.post(g.id, said(ann, 'a', { mentions: [at('sess-a', 'waiting')] }));
+    await gc.post(g.id, said(bob, 'b', { mentions: [at('sess-a', 'done'), at('sess-b', 'waiting')] }));
+    await gc.post(other.id, said(eve, 'elsewhere', { mentions: [at('sess-a', 'waiting')] }));
+    clock.at = T0 + 90;
+    await gc.post(g.id, said(ann, 'c', { mentions: [at('sess-a', 'not-delivered')] }));
+    clock.at = T0 + 80;
+    const d = (await gc.post(g.id, said(ann, 'd', { mentions: [at('sess-a', 'working')] })))!;
+    await gc.post(g.id, said(ann, 'e', { mentions: [at('sess-ab', 'waiting')] }));
+    // Oldest first, by time and then the order of storing; a session whose id starts the same is another session.
+    expect(texts(await gc.mentionsSince(g.id, { sessionId: 'sess-a', states: [...CALLED], since: T0 + 80 }))).toEqual(['d', 'a', 'b']);
+    expect(texts(await gc.mentionsSince(g.id, { sessionId: 'sess-a', states: [...CALLED], since: T0 + 81 }))).toEqual(['a', 'b']);
+    expect(texts(await gc.mentionsSince(g.id, { sessionId: 'sess-a', states: ['not-delivered'], since: 0 }))).toEqual(['c']);
+    expect(texts(await gc.mentionsSince(g.id, { sessionId: 'sess-b', states: ['waiting'], since: 0 }))).toEqual(['b']);
+    expect(texts(await gc.mentionsSince(g.id, { sessionId: "sess'%", states: [...CALLED], since: 0 }))).toEqual([]);
+    expect(texts(await gc.mentionsSince(other.id, { sessionId: 'sess-a', states: [...CALLED], since: 0 }))).toEqual(['elsewhere']);
+    // The time is the mention's own: one that moves again counts from its move, whenever the message was written.
+    clock.at = T0 + 200;
+    await gc.setMention(g.id, d.id, 0, { state: 'working' });
+    expect(texts(await gc.mentionsSince(g.id, { sessionId: 'sess-a', states: [...CALLED], since: T0 + 150 }))).toEqual(['d']);
+    // A copy is found in whichever channel holds it, the oldest first; a prefix of an id is not the id.
+    clock.at = T0 + 300;
+    const copy = (await gc.post(g.id, said(ann, 'copy', { mentions: [at('sess-b', 'not-delivered'), at('sess-a', 'approval', 'pm_1')] })))!;
+    await gc.post(other.id, said(eve, 'copy elsewhere', { mentions: [at('sess-a', 'approval', 'pm_2')] }));
+    clock.at = T0 + 310;
+    await gc.post(g.id, said(bob, 'same copy, later', { mentions: [at('sess-a', 'approval', 'pm_1')] }));
+    expect(await gc.findCopy('pm_1')).toEqual({ groupId: g.id, message: copy });
+    expect(await gc.findCopy('pm_2')).toMatchObject({ groupId: other.id, message: { text: 'copy elsewhere' } });
+    for (const none of ['pm_', 'pm', 'pm_3', 'a"b', '']) expect(await gc.findCopy(none), none).toBeNull();
+    // An archived channel holds none.
+    await s.people.deleteGroup(other.id, T0 + 400, ROOT);
+    expect(await gc.findCopy('pm_2')).toBeNull();
+    expect(await gc.mentionsSince(other.id, { sessionId: 'sess-a', states: [...CALLED], since: 0 })).toEqual([]);
+  });
 }
