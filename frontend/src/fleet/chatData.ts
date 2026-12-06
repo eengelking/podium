@@ -442,6 +442,90 @@ export interface Address {
   why?: string;
 }
 
+// ---- Group channels (#1492, DECISIONS 88) ---------------------------------------------------------------------------------------
+
+/** An agent a person joined to a group channel, as the channel's list gives it. `active` is false while its person is out of the group. */
+interface GroupChannelAgent {
+  sessionId: string;
+  name: string;
+  /** Its person, as the session was last stored. */
+  owner: string | null;
+  mine: boolean;
+  active: boolean;
+  live: boolean;
+}
+
+/**
+ * The private channel of an Admin group of two or more people, as the viewer (a current member) lists it. It is named by `gch:<groupId>`, never by a name. The list holds only
+ * the channels the viewer is in: an archived channel, a channel the viewer left and one they never had are not in it.
+ */
+export interface GroupChannelInfo {
+  /** `gch:<groupId>`. */
+  id: string;
+  groupId: number;
+  name: string;
+  thread: string;
+  unread: number;
+  mentions: number;
+  paused: boolean;
+  pausedByAdmin: string | null;
+  pausedForEveryone: boolean;
+  disconnected: boolean;
+  disconnectedForEveryone: boolean;
+  agents: GroupChannelAgent[];
+  /** The current members of the group, with the viewer marked. */
+  people: { name: string; you: boolean }[];
+  can: { pause: boolean; disconnect: boolean; stopEveryone: boolean };
+}
+
+/** A line in a group channel that is not a message: a person added or removed, or the channel archived or unarchived. It is permanent. */
+export interface GroupChannelLine {
+  id: number;
+  t: number;
+  action: "added" | "removed" | "archived" | "unarchived";
+  /** The person added or removed; null for an archive and an unarchive, and for a person since deleted. */
+  person: string | null;
+  /** The Admin who did it. */
+  by: string;
+}
+
+export type GroupChannelItem = { kind: "message"; message: ChannelMessage } | { kind: "line"; line: GroupChannelLine };
+
+export interface GroupChannelPageRead {
+  ok: true;
+  channel: string;
+  /** Oldest first within the page: the messages and the lines merged by time. */
+  items: GroupChannelItem[];
+  older: string | null;
+}
+
+/** The sentence a membership or archive line says, as the thread draws it (the time is drawn beside it). */
+export function groupChannelLineWords(l: GroupChannelLine, channel: string): string {
+  // The admin secret is recorded as "Admin", which would read "Admin (an Admin)".
+  const by = l.by === "Admin" ? "an Admin" : adminWho(l.by);
+  const who = l.person ?? "A person since deleted";
+  if (l.action === "archived") return `Archived on ${onDay(l.t)} by ${by}.`;
+  if (l.action === "unarchived") return `Unarchived on ${onDay(l.t)} by ${by}.`;
+  const lead = by.charAt(0).toUpperCase() + by.slice(1);
+  if (l.action === "added") return `${lead} added ${who} to the group ${channel}, so ${who} is in this channel.`;
+  return `${lead} removed ${who} from the group ${channel}. ${who} lost access, and ${who}'s messages stay.`;
+}
+
+/** The line under a group channel's name in the list. */
+export function groupChannelSub(c: Pick<GroupChannelInfo, "people" | "agents">): string {
+  const n = c.people.length;
+  const a = c.agents.filter((x) => x.active).length;
+  return `${n} ${n === 1 ? "person" : "people"}${a ? `, ${a} ${a === 1 ? "agent" : "agents"}` : ""}`;
+}
+
+/** What `@` can mean in a group channel: its people and the agents joined to it that the viewer may reach, and nobody else. */
+export function groupChannelAddresses(c: Pick<GroupChannelInfo, "people" | "agents">): Address[] {
+  return [
+    ...c.people.filter((p) => !p.you).map((p): Address => ({ typed: `${p.name}@console`, label: "Person in this channel", role: "person", sessionId: null })),
+    ...c.agents.filter((a) => a.active).map((a): Address => (a.live ? { typed: a.name, label: "Orchestrator in this channel", role: "orchestrator", sessionId: a.sessionId } : { typed: a.name, label: "Orchestrator in this channel", role: "orchestrator", sessionId: a.sessionId, disabled: true, why: "Is not running, so it cannot take a message." })),
+  ];
+}
+
 export const PAGE_SIZE = 50;
 
 const BASE = "/api/fleet/respond/chat";
@@ -647,6 +731,20 @@ export const chatApi = {
     call<{ ok: true; conversation: ConversationInfo }>("POST", `${BASE}/conversations/${enc(id)}/members`, { members }),
   leaveConversation: (id: string) => call<{ ok: true; deleted: boolean }>("DELETE", `${BASE}/conversations/${enc(id)}/members/me`),
   readingConversation: (id: string) => call<{ ok: true }>("POST", `${BASE}/conversations/${enc(id)}/reading`),
+  /** The group channels the viewer is a current member of (#1492). An archived one, and one the viewer left, is not in it. */
+  groupChannels: () => call<{ ok: true; channels: GroupChannelInfo[] }>("GET", `${BASE}/group-channels`),
+  groupChannelMessages: (groupId: number, o: { before?: string | null; limit?: number } = {}) => call<GroupChannelPageRead>("GET", `${BASE}/group-channels/${groupId}/messages${qs(o)}`),
+  sendGroupChannel: (groupId: number, text: string) => call<{ ok: true; message: ChannelMessage; warnings: string[] }>("POST", `${BASE}/group-channels/${groupId}/messages`, { text }),
+  editGroupChannelMessage: (groupId: number, id: string, text: string) => call<{ ok: true; message: ChannelMessage }>("PATCH", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`, { text }),
+  deleteGroupChannelMessage: (groupId: number, id: string) => call<{ ok: true; message: ChannelMessage }>("DELETE", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`),
+  /** Joins one of the person's own agents to the channel (201, or 200 when it is already in). */
+  addGroupChannelAgent: (groupId: number, sessionId: string) => call<{ ok: true }>("POST", `${BASE}/group-channels/${groupId}/agents`, { sessionId }),
+  /** Takes one of the person's own agents out of the channel. */
+  removeGroupChannelAgent: (groupId: number, sessionId: string) => call<{ ok: true }>("DELETE", `${BASE}/group-channels/${groupId}/agents/${enc(sessionId)}`),
+  /** Pauses (or resumes) the person's own agents in the channel. */
+  pauseGroupChannel: (groupId: number, paused: boolean) => call<{ ok: true }>("PUT", `${BASE}/group-channels/${groupId}/pause`, { paused }),
+  /** Disconnects (or reconnects) the person's own agents from the channel. */
+  disconnectGroupChannel: (groupId: number, disconnected: boolean) => call<{ ok: true }>("PUT", `${BASE}/group-channels/${groupId}/disconnect`, { disconnected }),
   link: (a: string, b: string, op: LinkOp) =>
     call<{ ok: true; link: Cross["link"] }>(
       "PUT",

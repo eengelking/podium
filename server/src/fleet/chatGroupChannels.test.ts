@@ -136,6 +136,15 @@ describe('a group channel: two members and a third (#1489)', () => {
     expect((await read(w.b.sam, w, '?limit=0')).status).toBe(400);
   });
 
+  it('lists the current members of the group as people, the viewer marked, so the members panel is drawn from the list read (#1492)', async () => {
+    const w = await world();
+    const people = (b: B) => b.get(`${CH}/group-channels`).then((r) => r.body.channels[0].people);
+    expect(await people(w.b.sam)).toEqual([{ name: 'Alex', you: false }, { name: 'Ed', you: false }, { name: 'Sam', you: true }]);
+    // A revoked person is not a current member, so is not listed.
+    await w.people.revoke(w.alex.person.id);
+    expect(await people(w.b.sam)).toEqual([{ name: 'Ed', you: false }, { name: 'Sam', you: true }]);
+  });
+
   it('refuses an empty text, a text over the limit and a reply to a message that is not here, and takes a reply that is', async () => {
     const w = await world();
     expect((await say(w.b.ed, w, '   ')).status).toBe(400);

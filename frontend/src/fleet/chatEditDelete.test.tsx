@@ -135,6 +135,7 @@ function fakeChat(over: Partial<Fake> = {}) {
   const api = {
     concluded: vi.fn(async () => ({ ok: true as const, concluded: [] })),
     dismissConcluded: vi.fn(async () => ({ ok: true as const })),
+    groupChannels: vi.fn(async () => ({ ok: true as const, channels: [] })),
     overview: vi.fn(async () => structuredClone(overview)),
     markRead: vi.fn(async () => ({ ok: true as const, unread: 0, mentions: 0 })),
     addresses: vi.fn(async () => ({ ok: true as const, addresses: structuredClone(BOOK) })),

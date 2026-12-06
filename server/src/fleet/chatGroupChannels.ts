@@ -64,6 +64,8 @@ export interface GroupChannelInfo extends GroupChannelState {
   unread: number;
   mentions: number;
   agents: GroupChannelAgentView[];
+  /** The current members of the group, as people (a name, and whether it is the viewer): what the members panel lists beside the agents (#1492). */
+  people: { name: string; you: boolean }[];
   can: { pause: boolean; disconnect: boolean; stopEveryone: boolean };
 }
 
@@ -145,7 +147,7 @@ export class GroupChannelChat {
           return { sessionId: a.sessionId, name: s?.name ?? 'an agent', owner: s?.owner ?? null, mine: a.ownerId === pid, active: a.active, live: this.core.host.isLive(a.sessionId) };
         }),
       );
-      channels.push({ id: groupChannelAddress(c.id), groupId: c.id, name: c.name, thread, unread: n?.unread ?? 0, mentions: n?.mentions ?? 0, ...(await this.flagsOf(c.id, pid, known)), agents, can: { pause: true, disconnect: true, stopEveryone: viewer.admin } });
+      channels.push({ id: groupChannelAddress(c.id), groupId: c.id, name: c.name, thread, unread: n?.unread ?? 0, mentions: n?.mentions ?? 0, ...(await this.flagsOf(c.id, pid, known)), agents, people: (await this.members(c.id)).map((p) => ({ name: p.name, you: p.id === pid })), can: { pause: true, disconnect: true, stopEveryone: viewer.admin } });
     }
     return { ok: true, channels };
   }

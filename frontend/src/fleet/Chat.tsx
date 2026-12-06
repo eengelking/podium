@@ -11,13 +11,14 @@ import { ChatSidebar } from "./components/ChatSidebar";
 import { agentState } from "./components/ChatSidebar";
 import { ChatThread, DeleteMessageDialog } from "./components/ChatThread";
 import { ChatConversation } from "./components/ChatConversation";
+import { ChatGroupChannel } from "./components/ChatGroupChannel";
 import { ConcludedBanner } from "./components/ChatEnded";
 import type { ConcludedRead } from "./useConcluded";
 import { ChannelModal, DirectModal, type DirectDone } from "./components/ChatForms";
 import { GoneRecordLines, ListReadingBanner, ListRecordLines } from "./components/ChatAdmin";
 import type { MenuAct, MenuAt } from "./components/ChatMenu";
 import { adminPauseOf, adminWho, crossNote, crossOff, dmKey, dmName, hasLink, liveReaders, ownDmWith, plain, type Address, type ChatAgent, type ChatApi, type ChatChannel, type DirectInfo } from "./chatData";
-import { useAddresses, useChatOverview, useLanding, useThread, selKey, type Selection } from "./useChat";
+import { useAddresses, useChatOverview, useGroupChannels, useLanding, useThread, selKey, type Selection } from "./useChat";
 import { RespondError } from "./respondApi";
 import { failReason } from "./useMyPeers";
 import type { RespondMe, SessionView } from "./types";
@@ -31,6 +32,9 @@ const GENERAL: Selection = { kind: "channel", id: "general" };
 
 /** A conversation of people and agents is open (#1278). It has its own thread view, so it is not one of the old `Selection`s. */
 type ConvoSel = { kind: "convo"; id: string };
+
+/** A group channel is open (#1492). It is named by the id of its group, and has its own thread view like a conversation. */
+type GchSel = { kind: "gch"; id: number };
 
 /** What an error of a send says: the server's own words for 429, 409 and 422, and what to do for the rest. */
 function sendFailure(err: unknown): string {
@@ -79,6 +83,8 @@ function ChatBody(props: ChatPageProps) {
   const landing = useLanding();
   const overview = useChatOverview(api, true, rev, readAs, landing);
   const o = overview.data;
+  // The group channels the person is in (#1492): their own list, so none while an Admin reads as someone else. It reads again on the same signal as the overview.
+  const gchs = useGroupChannels(api, readAs === null, rev, landing);
   // The data on hand belongs to the person last read; until the chosen person's own list lands, none of it is drawn (#1051).
   const stale = !!o && overview.owner !== readAs;
   const ro = !!o && o.me.admin && readAs !== null && overview.owner === readAs;
@@ -87,7 +93,7 @@ function ChatBody(props: ChatPageProps) {
   const serverNow = overview.readAt || Date.now();
   // The records of a conversation that has since been deleted come once, and the server marks them seen; they stay while this page is open (#1051).
   const gone = overview.gone;
-  const [picked, setPicked] = useState<((Selection & { fresh?: boolean }) | ConvoSel) | null>(null);
+  const [picked, setPicked] = useState<((Selection & { fresh?: boolean }) | ConvoSel | GchSel) | null>(null);
   const [pane, setPane] = useState<"side" | "thread">("side");
   // `at` is where a sender's menu (a `t:` key, on an avatar in the thread) hangs; a row's own menu hangs under the row.
   const [menu, setMenu] = useState<{ key: string; at?: MenuAt } | null>(null);
@@ -119,7 +125,7 @@ function ChatBody(props: ChatPageProps) {
   const [focusMsg, setFocusMsg] = useState<{ id: string; n: number } | null>(null);
 
   // The selected row, or General. A conversation that left the list (deleted, or every agent ended) falls back to General.
-  let sel: Selection = picked && picked.kind !== "convo" ? picked : GENERAL;
+  let sel: Selection = picked && picked.kind !== "convo" && picked.kind !== "gch" ? picked : GENERAL;
   // A Direct Message that was concluded because an agent in it ended stays open with a banner that says so, until the person leaves it (#1283).
   const { concluded } = props;
   const endedHere = picked?.kind === "dm" && !picked.fresh ? (concluded.items.find((c) => c.thread === picked.key) ?? null) : null;
@@ -128,7 +134,9 @@ function ChatBody(props: ChatPageProps) {
   if (o && picked?.kind === "channel" && !o.channels.some((c) => c.id === picked.id)) sel = GENERAL;
   // A conversation of people and agents is open while the overview lists it; one left or deleted falls back to General (#1278).
   const cv: ConvoSel | null = picked?.kind === "convo" && o?.conversations?.some((c) => c.id === picked.id) ? picked : null;
-  const key = cv ? `v:${cv.id}` : selKey(sel)!;
+  // A group channel is open while the list has it; one the person left, or that was archived, is gone from the list and the page falls back to General (#1492).
+  const gcInfo = readAs === null && picked?.kind === "gch" ? (gchs.list.find((c) => c.groupId === picked.id) ?? null) : null;
+  const key = gcInfo ? `g:${gcInfo.groupId}` : cv ? `v:${cv.id}` : selKey(sel)!;
   useEffect(() => {
     setMembers(false);
     setEditing(null);
@@ -137,18 +145,18 @@ function ChatBody(props: ChatPageProps) {
   const channel: ChatChannel | null = o && sel.kind === "channel" ? (o.channels.find((c) => c.id === sel.id) ?? null) : null;
   // A message to an agent not yet talked to has the agent's id as its key; once the server lists the conversation it is that row.
   const direct: DirectInfo | null = o && sel.kind === "dm" ? (o.directs.find((d) => dmKey(d) === sel.key) ?? (picked?.kind === "dm" && picked.fresh ? (ownDmWith(o.directs, sel.b) ?? null) : null)) : null;
-  const rowKey = cv ? key : direct ? `d:${dmKey(direct)}` : key;
+  const rowKey = cv || gcInfo ? key : direct ? `d:${dmKey(direct)}` : key;
   // An Admin with no person of their own, who has not chosen anything, has no thread open: the area says what to do (#1238).
   const idle = !!o && o.me.admin && !o.me.person && readAs === null && picked === null;
   // A concluded Direct Message is deleted: nothing is read for it, and what was shown of it goes (#1340).
-  const thread = useThread(api, o && !stale && !idle && !cv && !endedHere ? sel : null, rev, ro ? readAs : null, landing);
+  const thread = useThread(api, o && !stale && !idle && !cv && !gcInfo && !endedHere ? sel : null, rev, ro ? readAs : null, landing);
   const addrs = useAddresses(api, sel.kind === "channel" && !idle ? sel.id : null);
 
   const refresh = useCallback(async () => {
-    await Promise.all([overview.reload(), thread.reload()]);
-  }, [overview, thread]);
+    await Promise.all([overview.reload(), thread.reload(), gchs.reload()]);
+  }, [overview, thread, gchs]);
 
-  const select = (next: (Selection & { fresh?: boolean }) | ConvoSel) => {
+  const select = (next: (Selection & { fresh?: boolean }) | ConvoSel | GchSel) => {
     setPicked(next);
     setPane("thread");
     setMenu(null);
@@ -445,6 +453,15 @@ function ChatBody(props: ChatPageProps) {
       if (a === "leave") leaveConvo(id);
       return;
     }
+    if (kind === "g") {
+      // A group channel's row menu stops the person's own agents in it (#1492); nobody clears a group channel.
+      const g = gchs.list.find((x) => String(x.groupId) === id);
+      if (!g) return;
+      const paused = g.paused && !g.pausedForEveryone;
+      if (a === "pause") void act(() => api.pauseGroupChannel(g.groupId, !paused), paused ? "Resumed." : "Paused.", (w) => `Could not ${paused ? "resume" : "pause"} ${g.name}: ${w}. Nothing changed. Try again.`);
+      else if (a === "disconnect") void act(() => api.disconnectGroupChannel(g.groupId, !g.disconnected), g.disconnected ? "Your agents are reconnected." : "Your agents are disconnected.", (w) => `Could not ${g.disconnected ? "reconnect" : "disconnect"} your agents: ${w}. Nothing changed. Try again.`);
+      return;
+    }
     const d = o.directs.find((x) => dmKey(x) === id);
     if (!d) return;
     if (ro) {
@@ -685,6 +702,11 @@ function ChatBody(props: ChatPageProps) {
           Could not read Chat again: {overview.loadError}. What is shown may be out of date. It reads again when something changes.
         </div>
       )}
+      {gchs.error && (
+        <div className="errbox" role="alert" data-testid="chat-group-error">
+          Could not read your group channels: {gchs.error}. What is listed may be out of date. It reads again when something changes.
+        </div>
+      )}
       {!ro && <ListReadingBanner readers={liveReaders(o.listReading, serverNow)} />}
       {!ro && <GoneRecordLines reads={gone} />}
       {!ro && endedHere && <ConcludedBanner agent={endedHere.agent} cleared={endedHere.cleared === true} undelivered={endedHere.undelivered} onBack={() => { setPicked(null); setPane("side"); }} />}
@@ -703,6 +725,8 @@ function ChatBody(props: ChatPageProps) {
           onPerson={(name) => openForm({ kind: "dm", person: name }, `p:${name}`)}
           onDm={openDm}
           onConvo={(id) => select({ kind: "convo", id })}
+          groupChannels={readAs === null ? gchs.list : []}
+          onGroupChannel={(id) => select({ kind: "gch", id })}
           onAgent={startAgent}
           readAs={ro ? readAs : null}
           mention={sel.kind === "channel"}
@@ -717,6 +741,32 @@ function ChatBody(props: ChatPageProps) {
               <p>To read a person&apos;s conversations, choose a person under Read as an Admin.</p>
             </div>
           </section>
+        ) : gcInfo ? (
+          <ChatGroupChannel
+            key={gcInfo.groupId}
+            api={api}
+            channel={gcInfo}
+            overview={o}
+            sessions={sessions}
+            rev={rev}
+            now={props.now}
+            landing={landing}
+            members={members}
+            onMembers={setMembers}
+            onBack={() => {
+              setMembers(false);
+              setPane("side");
+            }}
+            onGone={() => {
+              setPicked(null);
+              setPane("side");
+            }}
+            alert={alert}
+            draft={draft}
+            onDraft={(v) => setDrafts((cur) => ({ ...cur, [key]: v }))}
+            onChanged={refresh}
+            onSaid={setSaid}
+          />
         ) : cv ? (
           <ChatConversation
             key={cv.id}

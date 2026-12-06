@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RespondError } from "./respondApi";
 import { failReason } from "./useMyPeers";
-import { PAGE_SIZE, mergeGone, plain, type ConversationInfo, type ConversationMessage, type GoneRead, type AdminRead, type Address, type Cross, type CrossRole, type ChatApi, type ChatOverview, type ChannelMessage, type DirectMessage, type DirectPageRead, type Party } from "./chatData";
+import { PAGE_SIZE, mergeGone, plain, type GroupChannelInfo, type GroupChannelItem, type GroupChannelLine, type ConversationInfo, type ConversationMessage, type GoneRead, type AdminRead, type Address, type Cross, type CrossRole, type ChatApi, type ChatOverview, type ChannelMessage, type DirectMessage, type DirectPageRead, type Party } from "./chatData";
 import { ReadGate } from "./readGate";
 import { Landing, LANDING_WAIT_MS } from "./landing";
 
@@ -420,4 +420,90 @@ export function useConversation(api: ChatApi, id: string | null, rev: number, la
   );
   const { extra, ...t } = usePaged(id, readPage, rev, landing);
   return { ...t, info: extra?.info ?? null, reads: extra?.reads ?? [] };
+}
+
+export interface GroupChannelsRead {
+  /** The channels the viewer is a current member of, as the last read that landed has them; empty until one lands. */
+  list: GroupChannelInfo[];
+  loaded: boolean;
+  /** Why the last read failed, in the server's words; null after a good one. */
+  error: string | null;
+  reload: () => Promise<void>;
+}
+
+/**
+ * The group channels the viewer is in (#1492), read the way the overview is: when the page opens and again whenever the console's content-free `chat` signal moves `rev`.
+ * A person who left, or a channel that was archived, is gone from the next read, and so from the list. `on` is false where the list is not the viewer's own (an Admin reading as a person).
+ */
+export function useGroupChannels(api: ChatApi, on: boolean, rev: number, landing: Landing): GroupChannelsRead {
+  const [list, setList] = useState<GroupChannelInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [gate] = useState(() => new ReadGate());
+  const reload = useCallback(() => {
+    // Off while an Admin reads as someone else: a read of the Admin's own channels would be drawn as that person's.
+    if (!on) return Promise.resolve();
+    const at = gate.fresh();
+    return landing.run(
+      async () => {
+        const r = await api.groupChannels();
+        return () => {
+          if (!gate.land(at)) return;
+          setList(r.channels);
+          setError(null);
+        };
+      },
+      (err) => () => {
+        if (gate.land(at)) setError(plain(failReason(err)));
+      },
+    );
+  }, [api, gate, landing, on]);
+  useEffect(() => {
+    if (!on) {
+      setList(null);
+      setError(null);
+      return;
+    }
+    void reload();
+    return () => gate.drop();
+    // rev moving is the signal: read again.
+  }, [on, rev, reload, gate]);
+  return { list: list ?? NO_CHANNELS, loaded: list !== null, error, reload };
+}
+
+const NO_CHANNELS: GroupChannelInfo[] = [];
+
+/** One row of an open group channel: a message, or a line (a person added or removed, the channel archived or unarchived), under one id so the thread pages and patches them alike. */
+export type GroupChannelRow = { id: string; at: number } & ({ kind: "message"; message: ChannelMessage } | { kind: "line"; line: GroupChannelLine });
+
+const rowOfItem = (i: GroupChannelItem): GroupChannelRow => (i.kind === "message" ? { id: i.message.id, at: i.message.createdAt, kind: "message", message: i.message } : { id: `line:${i.line.id}`, at: i.line.t, kind: "line", line: i.line });
+
+export interface GroupChannelRead {
+  rows: GroupChannelRow[];
+  older: string | null;
+  loaded: boolean;
+  error: ReadError | null;
+  loadingEarlier: boolean;
+  loadEarlier: () => Promise<void>;
+  reload: () => Promise<void>;
+  /** Puts a message as the server answered an edit or a delete in place of the one with its id. */
+  patch: (m: ChannelMessage) => void;
+}
+
+/**
+ * The open group channel (#1492): its messages with the membership and archive lines merged by time, paged and read again on each signal as a thread is (see `usePaged`).
+ * A channel is never cleared, so the server sends no total and a read never takes fewer messages for a clear.
+ */
+export function useGroupChannel(api: ChatApi, groupId: number | null, rev: number, landing: Landing): GroupChannelRead {
+  const readPage = useCallback(
+    async (before: string | null): Promise<Page<GroupChannelRow, null>> => {
+      // Nothing is read while there is no channel (`usePaged` has no key then).
+      const r = await api.groupChannelMessages(groupId!, { before, limit: PAGE_SIZE });
+      return { messages: r.items.map(rowOfItem), older: r.older, total: Number.POSITIVE_INFINITY, extra: null };
+    },
+    [api, groupId],
+  );
+  const t = usePaged(groupId === null ? null : `gch:${groupId}`, readPage, rev, landing);
+  const patch = t.patch;
+  const patchMessage = useCallback((m: ChannelMessage) => patch(rowOfItem({ kind: "message", message: m })), [patch]);
+  return { rows: t.messages, older: t.older, loaded: t.loaded, error: t.error, loadingEarlier: t.loadingEarlier, loadEarlier: t.loadEarlier, reload: t.reload, patch: patchMessage };
 }

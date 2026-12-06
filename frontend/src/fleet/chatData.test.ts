@@ -5,6 +5,11 @@ import {
   type AdminReadKind,
   addressMatches,
   chatApi,
+  groupChannelAddresses,
+  groupChannelLineWords,
+  groupChannelSub,
+  type GroupChannelInfo,
+  type GroupChannelLine,
   adminPauseOf,
   adminWho,
   liveReaders,
@@ -521,6 +526,28 @@ describe("the calls for public channels and the direct message picker (#1035)", 
     expect(last(f).url).toBe("/api/fleet/respond/chat/channels/general/messages?limit=50");
   });
 
+  it("reads the group channels, a page of one by its group id, and writes to it by that id and never by a name (#1492)", async () => {
+    const f = stub();
+    await chatApi.groupChannels();
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels", method: "GET" });
+    await chatApi.groupChannelMessages(5, { before: "c1", limit: 20 });
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages?before=c1&limit=20", method: "GET" });
+    await chatApi.sendGroupChannel(5, "hello");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages", method: "POST", body: { text: "hello" }, headers: { "X-Podium-Respond": "1" } });
+    await chatApi.editGroupChannelMessage(5, "gch_a b", "new");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages/gch_a%20b", method: "PATCH", body: { text: "new" } });
+    await chatApi.deleteGroupChannelMessage(5, "gch_a");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages/gch_a", method: "DELETE" });
+    await chatApi.addGroupChannelAgent(5, "s 1");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/agents", method: "POST", body: { sessionId: "s 1" } });
+    await chatApi.removeGroupChannelAgent(5, "s 1");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/agents/s%201", method: "DELETE" });
+    await chatApi.pauseGroupChannel(5, true);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/pause", method: "PUT", body: { paused: true } });
+    await chatApi.disconnectGroupChannel(5, false);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/disconnect", method: "PUT", body: { disconnected: false } });
+  });
+
   it("asks for the people it may message, narrowed by what is typed", async () => {
     const f = stub();
     await chatApi.directTargets();
@@ -568,5 +595,36 @@ describe("the calls that edit and delete a message of one's own (#1269)", () => 
     expect(err).toMatchObject({ status: 409, message: "Podium has already sent this message to Tester, so it can no longer be changed.", body: { reason: "locked" } });
     stub(422, { ok: false, error: "To change who is mentioned, delete this message and send a new one." });
     await expect(chatApi.editDmMessage("a", "b", "m1", "x")).rejects.toMatchObject({ status: 422, message: "To change who is mentioned, delete this message and send a new one." });
+  });
+});
+
+describe("group channels (#1492)", () => {
+  const people: GroupChannelInfo["people"] = [{ name: "Ed", you: true }, { name: "Maya", you: false }];
+  const agent = (over: Partial<GroupChannelInfo["agents"][number]> = {}) => ({ sessionId: "s1", name: "dev", owner: "Maya", mine: false, active: true, live: true, ...over });
+  const at = new Date(2026, 11, 4, 8, 30).getTime();
+  const l = (action: GroupChannelLine["action"], person: string | null, by = "Dana"): GroupChannelLine => ({ id: 1, t: at, action, person, by });
+
+  it("counts people and active agents in a line under the name, with the right plural", () => {
+    expect(groupChannelSub({ people, agents: [] })).toBe("2 people");
+    expect(groupChannelSub({ people: [people[0]!], agents: [agent(), agent({ sessionId: "s2", active: false })] })).toBe("1 person, 1 agent");
+    expect(groupChannelSub({ people, agents: [agent(), agent({ sessionId: "s2" })] })).toBe("2 people, 2 agents");
+  });
+
+  it("says each line in words, with who did it as an Admin and, for an archive, when", () => {
+    expect(groupChannelLineWords(l("added", "Sam"), "crew")).toBe("Dana (an Admin) added Sam to the group crew, so Sam is in this channel.");
+    expect(groupChannelLineWords(l("removed", "Sam"), "crew")).toBe("Dana (an Admin) removed Sam from the group crew. Sam lost access, and Sam's messages stay.");
+    expect(groupChannelLineWords(l("archived", null), "crew")).toBe(`Archived on ${onDay(at)} by Dana (an Admin).`);
+    expect(groupChannelLineWords(l("unarchived", null), "crew")).toBe(`Unarchived on ${onDay(at)} by Dana (an Admin).`);
+    expect(groupChannelLineWords(l("added", "Sam", "Admin"), "crew")).toBe("An Admin added Sam to the group crew, so Sam is in this channel.");
+    expect(groupChannelLineWords(l("archived", null, "Admin"), "crew")).toBe(`Archived on ${onDay(at)} by an Admin.`);
+    expect(groupChannelLineWords(l("removed", null), "crew")).toContain("A person since deleted");
+  });
+
+  it("offers an @ for the other people and the agents with access, and cannot pick one that is not running", () => {
+    const list = groupChannelAddresses({ people, agents: [agent(), agent({ sessionId: "s2", name: "off", live: false }), agent({ sessionId: "s3", name: "out", active: false })] });
+    expect(list.map((a) => a.typed)).toEqual(["Maya@console", "dev", "off"]);
+    expect(list.find((a) => a.typed === "off")).toMatchObject({ disabled: true, why: "Is not running, so it cannot take a message." });
+    expect(list.find((a) => a.typed === "dev")).toMatchObject({ role: "orchestrator", sessionId: "s1" });
+    expect(list[0]).toMatchObject({ role: "person", sessionId: null });
   });
 });

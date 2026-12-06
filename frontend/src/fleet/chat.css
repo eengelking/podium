@@ -450,3 +450,23 @@
    message are in the right-click menu (#1345); the members panel has one action under its title; Leave is in the header and in the row's menu. Every color is a token. */
 .ch-head .sub svg { width: 12px; height: 12px; vertical-align: -1px; flex: none; }
 .ch-mem-act { padding: 10px 12px 2px; }
+
+/* A group channel (#1492, mockup/podium-group-channels.html, proposed 2 and 3): its row is the channel icon with a lock on its corner and the word Private in the tag line, and
+   a membership or archive line is the record line with a small shape for what happened, centred, with the time after it. */
+.ch-row .ic-wrap.gc-priv { position: relative; }
+.ch-row .gc-priv .gc-lock { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; padding: 1px; border-radius: 50%; background: var(--surface); color: var(--ink); box-sizing: border-box; display: inline-flex; }
+.ch-row .gc-priv .gc-lock svg { width: 100%; height: 100%; }
+.ch-item.on .gc-priv .gc-lock { background: var(--sel); }
+.ch-head h2 .gc-hlock { display: inline-flex; color: var(--ink2); flex: none; }
+.ch-head h2 .gc-hlock svg { width: 14px; height: 14px; }
+.ch-head .sub .tag.warn { color: var(--warn-text); }
+.ch-msgs li.ch-rec.gc-line { align-items: flex-start; justify-content: center; text-align: center; flex-wrap: wrap; padding: 6px 0; line-height: 1.5; }
+.ch-msgs li.ch-rec.gc-line > span { max-width: 60ch; }
+.ch-msgs li.ch-rec.gc-line .gc-kind { margin-top: 2px; }
+.ch-msgs li.ch-rec.gc-line .gc-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Add my agents (#1492): the viewer's own agents under the members panel's button, each with Add or Remove. */
+.gc-own { margin-top: 8px; }
+.gc-own ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gc-own li { display: flex; align-items: center; gap: 8px; }
+.gc-own-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

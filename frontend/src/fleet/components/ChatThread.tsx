@@ -99,33 +99,33 @@ const QUIET_MS = 150;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-type MeId = Pick<ChatOverview["me"], "id">;
+export type MeId = Pick<ChatOverview["me"], "id">;
 
 /** Whether the viewer wrote this message: a channel says so itself; a Direct Message is yours when its author's person id is yours. Never by name: a newcomer may take a deleted person's name. */
-function mineOf(m: ThreadMessage, me: MeId): boolean {
+export function mineOf(m: ThreadMessage, me: MeId): boolean {
   if (m.channel) return m.channel.mine;
   const d = m.direct!;
   return d.from.kind === "person" && typeof me.id === "number" && d.from.personId === me.id;
 }
 
 /** The fields of a message both kinds share (#1269). */
-const bodyOf = (m: ThreadMessage) => (m.channel ?? m.direct)!;
+export const bodyOf = (m: ThreadMessage) => (m.channel ?? m.direct)!;
 const deletedOf = (m: ThreadMessage): boolean => !!bodyOf(m).deletedAt;
 /** Whether one of your own messages has a menu: it stands, and the server either lets you change it or says why not. */
-const hasMenu = (m: ThreadMessage, me: MeId): boolean => mineOf(m, me) && !deletedOf(m) && (bodyOf(m).canChange === true || !!bodyOf(m).changeWhy);
+export const hasMenu = (m: ThreadMessage, me: MeId): boolean => mineOf(m, me) && !deletedOf(m) && (bodyOf(m).canChange === true || !!bodyOf(m).changeWhy);
 /** Why one of your own messages cannot be edited or deleted now, or "" when it can. */
-function whyNot(m: ThreadMessage): string {
+export function whyNot(m: ThreadMessage): string {
   const b = bodyOf(m);
   if (b.deletedAt) return "There is nothing left to change.";
   if (b.canChange === true) return "";
   return b.changeWhy ?? "This message cannot be changed.";
 }
 /** The note a deleted message leaves in its place. */
-const tombstone = (m: ThreadMessage, me: MeId): string => `This message was deleted by ${mineOf(m, me) ? "You" : m.channel ? m.channel.authorName : m.direct!.from.name} at ${hm(bodyOf(m).deletedAt ?? 0)}.`;
-const noPeriod = (s: string): string => { let n = s.length; while (n > 0 && ".!?".includes(s[n - 1]!)) n--; return s.slice(0, n); };
+export const tombstone = (m: ThreadMessage, me: MeId): string => `This message was deleted by ${mineOf(m, me) ? "You" : m.channel ? m.channel.authorName : m.direct!.from.name} at ${hm(bodyOf(m).deletedAt ?? 0)}.`;
+export const noPeriod = (s: string): string => { let n = s.length; while (n > 0 && ".!?".includes(s[n - 1]!)) n--; return s.slice(0, n); };
 
 /** Who sent a message, for the menu on its avatar: a person, or an agent with its session. You have none. The key is the one the members panel's row for the same sender has, behind `t:`. */
-interface Sender {
+export interface Sender {
   key: string;
   person: boolean;
   name: string;
@@ -352,7 +352,7 @@ export function DeleteMessageDialog({ text, who, error, busy, onCancel, onDelete
 }
 
 /** What every row does, as one object that keeps its identity and acts on the thread's latest props, so a row that is not drawn again is never stale (#1311). */
-interface MessageActs {
+export interface MessageActs {
   onSave: (id: string, text: string) => void;
   onCancel: (id: string) => void;
   onContext: (m: ThreadMessage, e: MouseEvent<HTMLElement>) => void;
@@ -360,7 +360,7 @@ interface MessageActs {
 }
 
 /** What a row replies to: "you", the author's name, or "an earlier message" when the original is not loaded. */
-function replyOf(m: ThreadMessage, byId: ReadonlyMap<string, ThreadMessage>): string | null {
+export function replyOf(m: ThreadMessage, byId: ReadonlyMap<string, ThreadMessage>): string | null {
   const to = m.channel?.replyTo;
   if (!to) return null;
   const target = byId.get(to)?.channel;
@@ -368,14 +368,14 @@ function replyOf(m: ThreadMessage, byId: ReadonlyMap<string, ThreadMessage>): st
 }
 
 /** The session of the agent that wrote a message, or null for a person and for you. */
-function agentRefOf(m: ThreadMessage, mine: boolean): string | null {
+export function agentRefOf(m: ThreadMessage, mine: boolean): string | null {
   if (mine) return null;
   if (m.channel) return m.channel.authorKind !== "person" ? m.channel.authorRef : null;
   return m.direct!.from.kind === "agent" ? (m.direct!.from.sessionId ?? "") : null;
 }
 
 /** One message. Its props are the message object and plain values, never an object new on each render, so `memo` skips it unless it or what it shows changed (#1311). */
-const Message = memo(function Message({
+export const Message = memo(function Message({
   m,
   re,
   meId,
