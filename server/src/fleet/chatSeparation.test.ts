@@ -17,6 +17,9 @@ const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'ch
   // A group channel (#1489, DECISIONS 88): its own audience, current members only, addressed by id. There is no route that clears one.
   { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels/:id/messages', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/read', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/reading', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels/:id/reads', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/messages', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'patch', path: '/chat/group-channels/:id/messages/:messageId', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'delete', path: '/chat/group-channels/:id/messages/:messageId', audience: 'gchannel' },

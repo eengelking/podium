@@ -87,10 +87,14 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatRoutes.test.ts',
     "refuses an ended agent, another person's agent and the admin secret",
   ]),
-  ownerOnly({ call: 'gc.page', files: ['fleet/chatGroupChannelRoutes.ts'], what: "a page of a group channel (DECISIONS 88), read by its current members only: an Admin who is not a member, the admin secret and any stranger are answered no such conversation. The Admin read, with its warning and its notice to every member, is #1490" }, [
+  ownerOnly({ call: 'gc.page', files: ['fleet/chatGroupChannelRoutes.ts'], what: "a page of a group channel (DECISIONS 88), read by its current members only: an Admin who is not a member, the admin secret and any stranger are answered no such conversation. An Admin reads through `gc.adminRead`" }, [
     'fleet/chatGroupChannels.test.ts',
     'answers an Admin who is not a member, the admin secret and a stranger with no such conversation, on a page and on a send',
   ]),
+  told({ call: 'gc.adminRead', files: ['fleet/chatGroupChannelRoutes.ts'], what: 'a page of a group channel read by an Admin who is not a member, only a named Admin and only after the warning; the admin secret is refused, and an archived channel cannot be read (#1490, DECISIONS 88 rule 8)' }, 'reads.note', [
+    'fleet/chatGroupChannelsAdminRead.test.ts',
+    'records the read before answering it and tells every member in the console and in every reporter session, with no text',
+  ], 'fleet/chatGroupChannels.ts'),
   ownerOnly({ call: 'groupChannels.agentRead', files: ['fleet/chatAgentRoutes.ts'], what: "the last hour of a group channel, read by an agent that its own person joined to it and that was called in, while its person is a member (DECISIONS 88 rule 10)" }, [
     'fleet/chatGroupChannels.test.ts',
     "refuses an agent that was not joined, one whose person left, and another person's agent, as no such conversation",

@@ -39,6 +39,38 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     res.json(out);
   }));
 
+  /**
+   * An Admin who is not a member reads the channel (#1490): a POST because it is an act, sent only after the warning (`{ confirm: true }`), paged as the member's read is. It is recorded before it is
+   * answered, its members are told, and the admin secret is refused. A member who is an Admin reads as a member.
+   */
+  browser.post('/chat/group-channels/:id/read', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    const out = await gc().adminRead(t.v, t.id, { ...page, confirm: ((req.body ?? {}) as Record<string, unknown>).confirm });
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /** The Admin's open read says it is still being read, every 15 seconds, so its members keep seeing it. Answers only `ok`. */
+  browser.post('/chat/group-channels/:id/reading', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().adminRead(t.v, t.id, { confirm: ((req.body ?? {}) as Record<string, unknown>).confirm, before: null, limit: 1 }, true);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json({ ok: true });
+  }));
+
+  /** Who read the channel and when, for an Admin who is not a member: records only, never any text. */
+  browser.get('/chat/group-channels/:id/reads', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const out = await gc().adminRecords(t.v, t.id);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
   browser.post('/chat/group-channels/:id/messages', chatHandler(async (req, res) => {
     const t = await target(req, res);
     if (!t) return;

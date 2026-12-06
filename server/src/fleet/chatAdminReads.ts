@@ -8,7 +8,7 @@ import { nameKey } from '../storage/rows.js';
 import { LOOP_ID, parseSessionThread, readNeedsLoop, sessionPhrase, sessionSubject, sessionThreadPrefix, type ParsedSessionThread, type SessionReadKind } from './sessionReads.js';
 import type { ChatCore } from './chatCore.js';
 import { REQUEST_PREFIX, codeOf, encodeSubject, requestNotices, requestPrefix, requestRecord, requestThread, type RequestReadRecord, type RequestSubject } from './requestReads.js';
-import { groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
+import { groupChannelOfThread, groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
 
 /** Reads of one thread by one Admin this close together are one reading session. */
 export const SESSION_GAP_MS = 30 * 60_000;
@@ -36,7 +36,7 @@ export interface Told {
  * to be read after the Admin's name: `is reading your Podium group`. It names the conversation, so a person with several open knows which.
  */
 export interface ReadSubject {
-  scope: 'group' | 'dm' | 'list' | 'session';
+  scope: 'group' | 'dm' | 'list' | 'session' | 'gch';
   thread: string;
   /** The people in the thread, folded names: the group's person, or the owner and the person of a conversation. For the Admin log and the console's signals only; it is never what decides who is told. */
   owners: string[];
@@ -45,6 +45,22 @@ export interface ReadSubject {
   phrase: string;
   /** For a look at a person's list: the person's name as typed, for the Admin log. */
   person?: string;
+  /** For a group channel (#1490): its name when it was read, for the Admin log. */
+  channel?: string;
+  /** For a group channel: it had no members, so the other Admins are the people told. */
+  empty?: boolean;
+  /** For a group channel: nobody could be told but the reader (no members and no other Admin), which the Admin log says. */
+  unreachable?: boolean;
+}
+
+/**
+ * The subject of an Admin's read of a group channel (#1490): the people told are its current members when it was read (`people`, by id), or, when it has none, the other Admins.
+ * `search` is the Admin's search of group channels rather than the opening of one, which tells the same people in other words.
+ */
+export function groupChannelSubject(id: number, channel: string, who: { names: readonly string[]; ids: readonly number[] }, how: { search?: boolean; empty?: boolean; unreachable?: boolean } = {}): ReadSubject {
+  const doing = how.search ? 'is searching' : 'is reading';
+  const phrase = how.empty ? `${doing} the group channel ${channel}, which has no members` : `${doing} the group channel ${channel}, which you are in`;
+  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}) };
 }
 
 /** Whose recorded session an Admin is replaying: the person told, and what the callout says. */
@@ -92,8 +108,8 @@ const later = (stops: AdminNotice[], held: AdminNotice[]): AdminNotice[] => [...
 /** A session shows at most this many owed stops at once (#1328), the newest. */
 const MAX_STOPS = 8;
 
-/** A thread that records a read of a session's content: a replay (#1075), an ask or stored Activity (#1073, #1074). A session peer messaging does not know is told of these. */
-const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || parseSessionThread(thread) !== null;
+/** A thread that records a read of a session's content: a replay (#1075), an ask or stored Activity (#1073, #1074), or a group channel its person is in (#1490). A session peer messaging does not know is told of these. */
+const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || parseSessionThread(thread) !== null || groupChannelOfThread(thread) !== null;
 
 export class AdminReads {
   /** What a thread's callout says, from the last time it was noted or looked up, so a report costs no scan of the conversations. */
@@ -106,6 +122,8 @@ export class AdminReads {
   private readonly owedCache = new Map<number, { at: number; rows: (AdminReadRow & { thread: string })[] }>();
   /** Replaced by the Chat service: what a direct-message thread's callout says, from the conversation. Null when there is none. */
   resolve: (thread: string) => Promise<ReadSubject | null> = async () => null;
+  /** Replaced by the Chat service: whom a group channel's read tells, from its members now. Used only for a reading no `note` has set in this process (after a restart); a `note` records the members at the time of the read (#1490). */
+  resolveChannel: (id: number) => Promise<ReadSubject | null> = async () => null;
 
   /** When a replay was last read or noted, and whether the records have been scanned for one since this server started. */
   private replayAt = 0;
@@ -156,7 +174,7 @@ export class AdminReads {
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
     if (got.started) {
       if (s.scope === 'list') this.core.onEvent({ kind: 'admin_browse', by: viewer.actor, person: s.person ?? s.owners[0] ?? '' });
-      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners });
+      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}) });
     }
     if (got.started || ping) this.core.signal(s.scope === 'dm' ? 'dm' : 'group');
   }
@@ -206,7 +224,9 @@ export class AdminReads {
     // A group's or a list's person is the id in the thread's name (#1284). A thread that still holds a name (an old record the upgrade could not tie to a person) has no one to tell.
     const group = personOfThread(thread, 'group:');
     const list = personOfThread(thread, 'list:');
-    if (group !== null) subject = groupSubject(group);
+    const channel = groupChannelOfThread(thread);
+    if (channel !== null) subject = await this.resolveChannel(channel);
+    else if (group !== null) subject = groupSubject(group);
     else if (list !== null) subject = listSubject(list);
     else if (thread.startsWith('dm:') || thread.startsWith('convo:')) subject = await this.resolve(thread);
     else if (thread.startsWith('replay:')) {

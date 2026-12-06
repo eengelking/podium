@@ -12,11 +12,11 @@ import { nameKey } from '../storage/rows.js';
 import { lockedByDelivery } from '../storage/chatRows.js';
 import type { ChannelFlags, ChannelMessage, ChannelPostInput, GroupChannelItem, GroupChannelPage, MentionState } from '../storage/types.js';
 import type { LiveOrchestrator } from './peerTypes.js';
-import type { AdminReads, Told } from './chatAdminReads.js';
+import { groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
-import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, noConversation, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
+import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, noConversation, type AdminReading, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 const HOUR_MS = 3_600_000;
 /** A read for an agent is cut at about this many characters; the cursor gets the rest. */
@@ -87,7 +87,19 @@ export interface GroupChannelInfo extends GroupChannelState {
   agents: GroupChannelAgentView[];
   /** The current members of the group, as people (a name, and whether it is the viewer): what the members panel lists beside the agents (#1492). */
   people: { name: string; you: boolean }[];
+  /** The Admins reading it now, whom its members see named in a red notice (#1490). Hidden once `until` has passed. */
+  adminReading: AdminReading[];
   can: { pause: boolean; disconnect: boolean; stopEveryone: boolean };
+}
+
+/** A group channel an Admin is not a member of (#1490): what the Admin's list shows of it, never any message. Reading it asks first and tells its members. */
+export interface GroupChannelOther {
+  id: string;
+  groupId: number;
+  name: string;
+  /** Its current members: the people the read would tell. Zero means the other Admins are told. */
+  members: number;
+  adminReading: AdminReading[];
 }
 
 type GroupChannelItemView =
@@ -164,13 +176,16 @@ export class GroupChannelChat {
   // ---- The list and a page -----------------------------------------------------------------------------------------------
 
   /** The channels the viewer is a current member of. The admin secret has no person, so no channel of its own. */
-  async list(viewer: ChatViewer): Promise<{ ok: true; channels: GroupChannelInfo[] }> {
+  async list(viewer: ChatViewer): Promise<{ ok: true; channels: GroupChannelInfo[]; others: GroupChannelOther[] }> {
     const pid = viewer.personId;
-    if (pid === null) return { ok: true, channels: [] };
+    const mine = pid === null ? [] : await this.gc.listFor(pid);
+    const others = await this.othersOf(viewer, new Set(mine.map((c) => c.id)));
+    if (pid === null) return { ok: true, channels: [], others };
     const counts = new Map((await this.core.store.readState.list(pid)).map((r) => [r.thread, r]));
     const known = await this.core.store.settings.allFlags();
     const channels: GroupChannelInfo[] = [];
-    for (const c of await this.gc.listFor(pid)) {
+    const live = await this.reads.liveFor(mine.map((c) => groupChannelThreadOf(c.id)));
+    for (const c of mine) {
       const thread = groupChannelThreadOf(c.id);
       const n = counts.get(thread);
       const agents = await Promise.all(
@@ -179,9 +194,27 @@ export class GroupChannelChat {
           return { sessionId: a.sessionId, name: s?.name ?? 'an agent', owner: s?.owner ?? null, mine: a.ownerId === pid, active: a.active, live: this.core.host.isLive(a.sessionId) };
         }),
       );
-      channels.push({ id: groupChannelAddress(c.id), groupId: c.id, name: c.name, thread, unread: n?.unread ?? 0, mentions: n?.mentions ?? 0, ...(await this.flagsOf(c.id, pid, known)), agents, people: (await this.members(c.id)).map((p) => ({ name: p.name, you: p.id === pid })), can: { pause: true, disconnect: true, stopEveryone: viewer.admin } });
+      channels.push({ id: groupChannelAddress(c.id), groupId: c.id, name: c.name, thread, unread: n?.unread ?? 0, mentions: n?.mentions ?? 0, ...(await this.flagsOf(c.id, pid, known)), agents, people: (await this.members(c.id)).map((p) => ({ name: p.name, you: p.id === pid })), adminReading: live.get(thread) ?? [], can: { pause: true, disconnect: true, stopEveryone: viewer.admin } });
     }
-    return { ok: true, channels };
+    return { ok: true, channels, others };
+  }
+
+  /**
+   * For an Admin, the group channels they are not a member of (#1490): name, how many current members it would tell and who reads it now, never a message. The list is what an Admin finds a channel to read
+   * from. An archived channel is not in it. The admin secret sees them too, to be told that reading needs a named Admin.
+   */
+  private async othersOf(viewer: ChatViewer, mine: Set<number>): Promise<GroupChannelOther[]> {
+    const people = this.core.people;
+    if (!viewer.admin || !people?.listGroups) return [];
+    const out: GroupChannelOther[] = [];
+    for (let page = 1; page <= 20; page++) {
+      const got = await people.listGroups({ page, pageSize: 100 });
+      for (const g of got.rows) if (g.hasChannel && !mine.has(g.id) && (await this.gc.get(g.id))) out.push({ id: groupChannelAddress(g.id), groupId: g.id, name: g.name, members: g.activeCount, adminReading: [] });
+      if (got.rows.length < 100) break;
+    }
+    const live = await this.reads.liveFor(out.map((c) => groupChannelThreadOf(c.groupId)));
+    for (const c of out) c.adminReading = live.get(groupChannelThreadOf(c.groupId)) ?? [];
+    return out;
   }
 
   /** The owners' names of the agents that wrote these messages, as their sessions were last stored: display text. */
@@ -192,14 +225,19 @@ export class GroupChannelChat {
 
   /**
    * A page of the channel for a current member, with its membership and archive lines merged by time. The viewer reading a thread is seeing what an Admin's stop owed
-   * them, so the records come with it and are marked seen. Nobody else gets a page here, an Admin included (#1490 adds that read).
+   * them, so the records come with it and are marked seen. Nobody else gets a page here, an Admin included: an Admin who is not a member reads through `adminRead`, after the warning (#1490).
    */
   async page(viewer: ChatViewer, id: number, opts: { before: string | null; limit: number }) {
     const who = await this.member(viewer, id);
     if ('status' in who) return who;
+    return this.pageFor(viewer, id, who.personId, opts);
+  }
+
+  /** The page as `page` returns it, for a reader the store accepts: a member's id, or `'admin'` for the Admin read that `adminRead` has recorded. `seeing` is the person whose owed records are marked seen. */
+  private async pageFor(viewer: ChatViewer, id: number, reader: number | 'admin', opts: { before: string | null; limit: number }) {
     let got: GroupChannelPage | null;
     try {
-      got = await this.gc.page(id, who.personId, opts);
+      got = await this.gc.page(id, reader, opts);
     } catch (err) {
       return fail(400, (err as Error).message);
     }
@@ -210,8 +248,90 @@ export class GroupChannelChat {
     );
     const thread = groupChannelThreadOf(id);
     const adminReads = await this.reads.list(thread);
-    await this.reads.seen(thread, who.personId);
+    if (viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
     return { ok: true as const, channel: groupChannelAddress(id), items, older: got.older, adminReads };
+  }
+
+  // ---- An Admin's read (#1490, DECISIONS 88 rule 8) ----------------------------------------------------------------------
+
+  /** The other people in the Administrators group who can sign in: the people told of a read of a channel that has no members. */
+  private async otherAdmins(except: number | null): Promise<(PersonRef & { key: string })[]> {
+    const out: (PersonRef & { key: string })[] = [];
+    const people = this.core.people;
+    if (!people) return out;
+    for (let page = 1; page <= 20; page++) {
+      const got = await people.list({ page, pageSize: 100 });
+      for (const p of got.rows) if (p.revokedAt === null && p.inAdministrators && p.id !== except) out.push({ id: p.id, name: p.name, key: nameKey(p.name) });
+      if (got.rows.length < 100) break;
+    }
+    return out;
+  }
+
+  /**
+   * Whom a read of the channel tells, by id, at this moment: its current members, or, when it has none, the other Admins. Null when there is no live channel (it does not exist, or it is archived). With no
+   * `reader` (a report that finds a reading nothing in memory knows, after a restart) the members only. `how.search` is the Admin's search of group channels (#1036) in place of the opening of one.
+   */
+  async subjectOf(id: number, reader: ChatViewer | null, how: { search?: boolean } = {}): Promise<ReadSubject | null> {
+    const ch = await this.gc.get(id);
+    if (!ch) return null;
+    const members = await this.members(id);
+    if (members.length > 0 || reader === null) return groupChannelSubject(id, ch.name, { names: members.map((p) => p.name), ids: members.map((p) => p.id) }, how);
+    const others = await this.otherAdmins(reader.personId);
+    return groupChannelSubject(id, ch.name, { names: others.map((p) => p.name), ids: others.map((p) => p.id) }, { ...how, empty: true, unreachable: others.length === 0 });
+  }
+
+  /**
+   * An Admin who is not a member reads the channel, after the warning (`confirm`, which only the console sends once the Admin said yes). Only a named Admin: the admin secret names no one a member could be told
+   * about, so it is refused for every group channel. The read is recorded before it is answered, and a read that cannot be recorded is not made. A member who is an Admin reads as a member, with no warning.
+   * `ping` keeps an open read live and answers no messages.
+   */
+  async adminRead(viewer: ChatViewer, id: number, body: { confirm: unknown; before: string | null; limit: number }, ping = false) {
+    if (!viewer.admin) return noConversation();
+    if (viewer.personId === null) return fail(403, 'The admin secret cannot read a group channel. Sign in with your name and token, as an Admin.', 'needs-named-admin');
+    if (await this.gc.isMember(id, viewer.personId)) return ping ? { ok: true as const } : { ...(await this.pageFor(viewer, id, viewer.personId, body)), read: null };
+    if (body.confirm !== true) return fail(409, 'Reading a group channel asks first: it tells every member. Confirm the warning to read it.', 'confirm');
+    const subject = await this.subjectOf(id, viewer);
+    if (!subject) return noConversation();
+    try {
+      await this.reads.note(viewer, subject, ping);
+    } catch (err) {
+      this.core.host.warn('an Admin read of a group channel could not be recorded', err);
+      return fail(503, 'This channel cannot be read here: the read cannot be recorded, so it was not made.', 'not-recorded');
+    }
+    if (ping) return { ok: true as const };
+    const page = await this.pageFor(viewer, id, 'admin', body);
+    if ('status' in page) return page;
+    return { ...page, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true } };
+  }
+
+  /**
+   * The Admin's search of group channels (#1036 builds the search; this is the warning's other half): one record and one notice for every live channel the Admin is not a member of, made when the search runs and
+   * never once per result opened. Returns the channels to search, by id. Only a named Admin; nothing is searched unless every record was made. An archived channel is not in the list, so it is not searched.
+   */
+  async noteSearch(viewer: ChatViewer): Promise<{ ok: true; channels: number[] } | Fail> {
+    if (!viewer.admin) return noConversation();
+    if (viewer.personId === null) return fail(403, 'The admin secret cannot search group channels. Sign in with your name and token, as an Admin.', 'needs-named-admin');
+    const subjects: ReadSubject[] = [];
+    for (const c of (await this.othersOf(viewer, new Set((await this.gc.listFor(viewer.personId)).map((x) => x.id))))) {
+      const s = await this.subjectOf(c.groupId, viewer, { search: true });
+      if (s) subjects.push(s);
+    }
+    try {
+      for (const s of subjects) await this.reads.note(viewer, s);
+    } catch (err) {
+      this.core.host.warn('an Admin search of group channels could not be recorded', err);
+      return fail(503, 'The group channels cannot be searched here: the search cannot be recorded, so it was not made.', 'not-recorded');
+    }
+    return { ok: true, channels: subjects.map((s) => Number(s.thread.slice('gch:'.length))) };
+  }
+
+  /** The records of reads of a channel, for an Admin who is not a member and has not read it: who read it and when, never any text (an Admin told of an empty channel finds the record here). Marks what they were owed as seen. */
+  async adminRecords(viewer: ChatViewer, id: number) {
+    if (!viewer.admin || viewer.personId === null || !(await this.gc.get(id))) return noConversation();
+    const thread = groupChannelThreadOf(id);
+    const adminReads = await this.reads.list(thread);
+    await this.reads.seen(thread, viewer.personId);
+    return { ok: true as const, adminReads };
   }
 
   /** Whether the viewer may mark this thread read: a member of the channel it names. */

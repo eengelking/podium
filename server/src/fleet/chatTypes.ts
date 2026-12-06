@@ -106,7 +106,8 @@ export type ChatEvent =
   | { kind: 'dm_deleted'; owner: string; by: string; a: string; b: string; count: number }
   // A Direct Message concluded because an agent in it ended (#1283); nobody did it, so there is no `by`.
   | { kind: 'dm_concluded'; owner: string; a: string; b: string; count: number }
-  | { kind: 'admin_read'; by: string; scope: 'group' | 'dm'; thread: string; owners: string[] }
+  // `gch` (#1490): `channel` is the group channel's name when it was read, `owners` the people told, `empty` that it had no members (so the other Admins are told) and `unreachable` that there was no one to tell at all.
+  | { kind: 'admin_read'; by: string; scope: 'group' | 'dm' | 'gch'; thread: string; owners: string[]; channel?: string; empty?: true; unreachable?: true }
   // `owners` are the names the Admin log shows; who is told is found by id (#1284).
   | { kind: 'admin_browse'; by: string; person: string }
   | { kind: 'conversation_opened'; by: string; conversation: string; members: number }
