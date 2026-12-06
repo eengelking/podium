@@ -545,7 +545,8 @@ export function groupChannelCases(o: Openers): void {
     clock.at = T0 + 200;
     await gc.setMention(g.id, d.id, 0, { state: 'working' });
     expect(texts(await gc.mentionsSince(g.id, { sessionId: 'sess-a', states: [...CALLED], since: T0 + 150 }))).toEqual(['d']);
-    // A copy is found in whichever channel holds it, the oldest first; a prefix of an id is not the id.
+    // A copy is found in whichever channel holds it, the oldest first; a prefix of an id is not the id. The `_` of an id is escaped in the pattern, so finding `pm_1` at all shows each adapter reads
+    // the escape; an id with a wildcard or a backslash of its own is no id that is stored.
     clock.at = T0 + 300;
     const copy = (await gc.post(g.id, said(ann, 'copy', { mentions: [at('sess-b', 'not-delivered'), at('sess-a', 'approval', 'pm_1')] })))!;
     await gc.post(other.id, said(eve, 'copy elsewhere', { mentions: [at('sess-a', 'approval', 'pm_2')] }));
@@ -553,7 +554,7 @@ export function groupChannelCases(o: Openers): void {
     await gc.post(g.id, said(bob, 'same copy, later', { mentions: [at('sess-a', 'approval', 'pm_1')] }));
     expect(await gc.findCopy('pm_1')).toEqual({ groupId: g.id, message: copy });
     expect(await gc.findCopy('pm_2')).toMatchObject({ groupId: other.id, message: { text: 'copy elsewhere' } });
-    for (const none of ['pm_', 'pm', 'pm_3', 'a"b', '']) expect(await gc.findCopy(none), none).toBeNull();
+    for (const none of ['pm_', 'pm', 'pm_3', 'pmX1', 'pm%', 'pm\\_1', 'a"b', '']) expect(await gc.findCopy(none), none).toBeNull();
     // An archived channel holds none.
     await s.people.deleteGroup(other.id, T0 + 400, ROOT);
     expect(await gc.findCopy('pm_2')).toBeNull();

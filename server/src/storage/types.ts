@@ -956,6 +956,8 @@ export interface GroupChannelsApi {
   /**
    * The messages of a live channel that hold a mention of `sessionId` in one of `states` whose `stateAt` is at or after `since`, oldest first (time, then insertion number), each with all its mentions (#1525). What
    * says an agent was called into the channel, so a restart does not lose it. Empty when the channel is not live. Who wrote each message is the caller's to judge.
+   * Each adapter reads every row of the channel that mentions the session and parses its mentions; the SQL has no bound on time, because the time that counts is the mention's `stateAt`, inside the JSON,
+   * and not the message's: a message allowed or released long after it was posted still calls the agent in for the hour after. Chat retention bounds how many rows that is.
    */
   mentionsSince(groupId: number, filter: { sessionId: string; states: MentionState[]; since: number }): Promise<ChannelMessage[]>;
   /**

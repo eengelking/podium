@@ -115,10 +115,11 @@ export function authorOf(input: ChannelPostInput): GroupAuthor {
 export type DbChannelRowIn = DbChannelRow & { channel_id: number };
 
 /**
- * The `LIKE` pattern that cuts the rows down to the ones that can hold a mention with this copy id (#1525): a candidate filter, and `holdsCopy` decides. An id with a character other than a word character,
- * `.`, `:`, `@` or `-` would change the pattern's meaning, so it widens to every row with a copy.
+ * The `LIKE` pattern that cuts the rows down to the ones that can hold a mention with this copy id (#1525): a candidate filter, and `holdsCopy` decides. Every adapter runs it with a backslash as the
+ * escape character, so the `_` of an id (a copy id is `pm_` and hex) is written `\_` and matches only itself. An id with any character other than a letter, a digit, `_`, `.`, `:`, `@` or `-` (a `%`,
+ * a quote, a backslash) is not put in the pattern at all: it widens to every row with a copy.
  */
-export const copyLike = (copyId: string): string => (/^[\w.:@-]+$/.test(copyId) ? `%"copyId":"${copyId}"%` : '%"copyId":"%');
+export const copyLike = (copyId: string): string => (/^[\w.:@-]+$/.test(copyId) ? `%"copyId":"${copyId.replaceAll('_', '\\_')}"%` : '%"copyId":"%');
 
 /** Whether a message has a mention that keeps this copy id. */
 const holdsCopy = (m: ChannelMessage, copyId: string): boolean => m.mentions.some((x) => x.copyId === copyId);
@@ -135,7 +136,11 @@ export function firstCopy(rows: readonly DbChannelRowIn[], copyId: string): { gr
   return null;
 }
 
-/** Whether a message has a mention of `sessionId` in one of `states` that moved there at or after `since` (#1525). */
+/**
+ * Whether a message has a mention of `sessionId` in one of `states` that moved there at or after `since` (#1525). The time is filtered here and not in SQL, because it is the mention's `stateAt` inside
+ * `mentions_json`, not the message's `created_at`: a message allowed or released long after it was posted still calls the agent in. So `mentionsSince` reads every row of the channel that mentions
+ * the session, which Chat retention bounds.
+ */
 export const mentionedSince = (m: ChannelMessage, f: { sessionId: string; states: readonly MentionState[]; since: number }): boolean =>
   m.mentions.some((x) => x.sessionId === f.sessionId && f.states.includes(x.state) && x.stateAt >= f.since);
 

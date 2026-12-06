@@ -188,7 +188,7 @@ class PgGroupChannels {
 
   async findCopy(copyId: string): Promise<{ groupId: number; message: ChannelMessage } | null> {
     const rows = await this.db.all<DbChannelRowIn>(
-      `SELECT ${GCH_COLS}, channel_id FROM gchannel_messages WHERE mentions_json LIKE ? AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL) ORDER BY created_at, seq`,
+      `SELECT ${GCH_COLS}, channel_id FROM gchannel_messages WHERE mentions_json LIKE ? ESCAPE '\\' AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL) ORDER BY created_at, seq`,
       [copyLike(copyId)],
     );
     return firstCopy(rows, copyId);

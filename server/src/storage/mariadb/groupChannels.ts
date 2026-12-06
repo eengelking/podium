@@ -8,7 +8,7 @@ import {
   type DbChannelRowIn, type DbGroupChannel, type DbGroupChannelAgent, type DbLine, type MentionPatch,
 } from '../groupChannelRows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState } from '../types.js';
-import type { MariaDbConn } from './conn.js';
+import { LIKE_ESCAPE, type MariaDbConn } from './conn.js';
 
 /** A current member of a live channel: a person of the group whose token is not revoked. */
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
@@ -188,7 +188,7 @@ class MariaGroupChannels {
 
   async findCopy(copyId: string): Promise<{ groupId: number; message: ChannelMessage } | null> {
     const rows = await this.db.all<DbChannelRowIn>(
-      `SELECT ${GCH_COLS}, channel_id FROM gchannel_messages WHERE mentions_json LIKE ? AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL) ORDER BY created_at, seq`,
+      `SELECT ${GCH_COLS}, channel_id FROM gchannel_messages WHERE mentions_json LIKE ? ${LIKE_ESCAPE} AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL) ORDER BY created_at, seq`,
       [copyLike(copyId)],
     );
     return firstCopy(rows, copyId);

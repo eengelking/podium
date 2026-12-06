@@ -921,6 +921,30 @@ describe('a mention\'s state is kept with the message (#1525)', () => {
     await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('a mention in a group channel could not be updated', expect.any(Error)));
   });
 
+  it('keeps an owner\'s answer that comes while the message is still being stored, and records it once the message is there', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    const store = w.fleet.chat.core.store.groupChannels;
+    const realPost = store.post.bind(store);
+    // The owner allows the copy after it was asked for and before the channel row exists.
+    vi.spyOn(store, 'post').mockImplementationOnce(async (...args) => {
+      const [q] = await requestsOf(w.b.alex);
+      expect((await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' })).status).toBe(200);
+      return realPost(...args);
+    });
+    expect((await say(w.b.ed, w, '@review@alex-box quick')).status).toBe(201);
+    await settles(w, '@review@alex-box quick', { state: 'waiting', why: null });
+    expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(200);
+    // A post that is not stored forgets what it was waiting for, so nothing is left behind.
+    vi.spyOn(store, 'post').mockImplementationOnce(async () => {
+      const [q] = await requestsOf(w.b.alex);
+      await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' });
+      return null;
+    });
+    expect((await say(w.b.sam, w, '@review@alex-box lost')).status).toBe(404);
+    expect((w.fleet.chat.groupChannels as unknown as { unstored: Map<string, unknown> }).unstored.size).toBe(0);
+  });
+
   it('lets the author delete a message that waits for another member\'s approval, which closes the request, and refuses one whose copy was never kept', async () => {
     const w = await world();
     await join(w.b.alex, w, 'sess-alex');
