@@ -343,7 +343,10 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `isSentToAgent` | A Direct Message is locked when queued, handed or delivered, or approved by its owner. In `server/src/storage/peerEdit.ts`. |
 | Server | `agentMessageView` | An agent's view of a message, with editedAt, or deleted and deletedAt and no text. In `server/src/fleet/chatChannels.ts`. |
 | Server | `class AdminActs` | Tells a person when an Admin stops or deletes their recording, stored activity, session, access or reporter, when an Admin renames the group they are in, or was refused a respond. In `server/src/fleet/adminActs.ts`. |
-| Server | `class AdminReads` | Records an Admin's reading of a person's group, Direct Message or session replay and tells its people. In `server/src/fleet/chatAdminReads.ts`. |
+| Server | `class AdminReads` | Records an Admin's reading of a person's group, group channel, Direct Message or session replay and tells its people. In `server/src/fleet/chatAdminReads.ts`. |
+| Server | `groupChannelSubject` | Whom an Admin's read of a group channel tells, its members or, when it has none, the other Admins, and the words of the notice. In `server/src/fleet/chatAdminReads.ts`. |
+| Server | `adminRead` | An Admin's read of a group channel they are not in, only a named Admin and only after the warning, recorded before it is answered. In `server/src/fleet/chatGroupChannels.ts`. |
+| Server | `noteSearch` | Records an Admin's search of group channels, one record and notice for each channel not theirs, made before anything is searched. In `server/src/fleet/chatGroupChannels.ts`. |
 | Server | `noteReplay` | Records an Admin's replay of someone else's recorded session under the thread replay:<sessionId>, and says whether a person was told. In `server/src/fleet/chatAdminReads.ts`. |
 | Server | `replayersOf` | The Admins replaying a person's own sessions now, by session id, never any text. In `server/src/fleet/chatAdminReads.ts`. |
 | Server | `noteSession` | Records an Admin's read of a session that is someone else's (an ask, one loop's stored Activity, an agent's whole text, its live Activity) before it is answered, and tells the owner. In `server/src/fleet/chatAdminReads.ts`. |
@@ -487,6 +490,9 @@ code. A function's line number is on the page, not here, because it moves.
 | Console | `DirectModal` | The New direct message form, which picks people and agents. In `frontend/src/fleet/components/ChatForms.tsx`. |
 | Console | `ChatConversation` | A conversation of people and agents, its thread, members and composer. In `frontend/src/fleet/components/ChatConversation.tsx`. |
 | Console | `ChatGroupChannel` | A group's private channel, its messages and membership lines merged by time, its members and composer. In `frontend/src/fleet/components/ChatGroupChannel.tsx`. |
+| Console | `ChatGroupChannelOther` | A group channel an Admin is not in, which asks first and then reads it. In `frontend/src/fleet/components/ChatGroupChannelOther.tsx`. |
+| Console | `ReadWarning` | The warning an Admin confirms before reading a group channel, which says how many members it tells. In `frontend/src/fleet/components/GroupChannelReads.tsx`. |
+| Console | `MemberReadBanner` | The red notice a member sees while an Admin reads their group channel. In `frontend/src/fleet/components/GroupChannelReads.tsx`. |
 | Console | `useGroupChannels` | The group channels the person can reach, read again on the chat event; off while an Admin reads as someone else. In `frontend/src/fleet/useChat.ts`. |
 | Console | `useGroupChannel` | The open group channel's pages, read through usePaged so it lands with the overview. In `frontend/src/fleet/useChat.ts`. |
 | Console | `conversationAddresses` | The @ list of a conversation, one address for each member. In `frontend/src/fleet/chatData.ts`. |
