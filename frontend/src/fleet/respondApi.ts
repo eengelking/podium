@@ -272,3 +272,36 @@ export const credentialsApi = {
 };
 
 export type CredentialsApi = typeof credentialsApi;
+
+/** One change to a group's channel the signed-in person is owed a notice of (#1488). Names and a time only, never a message. `closeOnly` is the person who was removed: closing it is all they can do. */
+export interface GroupNoticeView {
+  id: number;
+  groupId: number;
+  group: string;
+  action: "added" | "removed" | "revoked" | "restored" | "archived" | "unarchived";
+  /** Who was added, removed, revoked or restored; null for an archive and for a person since deleted. */
+  personName: string | null;
+  byName: string;
+  byAdmin: boolean;
+  at: number;
+  /** For a current member, for the person removed, or for an Admin told of an archive. */
+  kind: "member" | "removed" | "admin";
+  severity: "info" | "warning" | "critical";
+  closeOnly: boolean;
+}
+
+export interface GroupNoticesRead {
+  ok: true;
+  serverTime: number;
+  total: number;
+  /** Oldest first, the newest 100. */
+  notices: GroupNoticeView[];
+}
+
+export const groupNoticesApi = {
+  read: () => callRespond<GroupNoticesRead>("GET", "/group-notices"),
+  /** Acknowledges a notice; for the person removed the same call closes it. */
+  acknowledge: (id: number) => callRespond<{ ok: true }>("POST", `/group-notices/${id}/acknowledge`),
+};
+
+export type GroupNoticesApi = typeof groupNoticesApi;

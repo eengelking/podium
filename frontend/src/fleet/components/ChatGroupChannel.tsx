@@ -4,7 +4,7 @@
 // moves, as every thread of Chat does. A message is drawn by the same row as a channel's, and its text is only ever drawn as text. An Admin's read is #1490, not this file.
 import { useMemo, useState, type ReactNode } from "react";
 import type { Landing } from "../landing";
-import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelSub, onDay, sameDay, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo } from "../chatData";
+import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelSub, onDay, sameDay, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo, type GroupChannelLine } from "../chatData";
 import { useGroupChannel, type GroupChannelRow, type ThreadMessage } from "../useChat";
 import type { SessionView } from "../types";
 import { ChatAvatar } from "./ChatAvatar";
@@ -19,12 +19,24 @@ import { useOwnMessageNav } from "./useOwnMessageNav";
 import { ThreadBody, fail, useRowActs, useThreadEditing, useThreadSettled } from "./useThreadEditing";
 import { hm } from "../trafficData";
 
-/** A line's small shape: a plus for someone added, a minus for someone removed, a lock for the archive and its undoing. The words carry the meaning, so the shape is decoration. */
-function LineGlyph({ action }: { action: "added" | "removed" | "archived" | "unarchived" }) {
+/** The shapes inside a line's circle (the mockup's): a plus, a minus, a slash for a revoked person, a turn back for a restored one, an arrow for a rename. */
+const GLYPH: Record<GroupChannelLine["action"], { kind: string; d: string }> = {
+  added: { kind: "add", d: "M8 5.2v5.6M5.2 8h5.6" },
+  unarchived: { kind: "add", d: "M8 5.2v5.6M5.2 8h5.6" },
+  removed: { kind: "remove", d: "M5.2 8h5.6" },
+  archived: { kind: "remove", d: "M5.2 8h5.6" },
+  revoked: { kind: "revoke", d: "M3.8 3.8l8.4 8.4" },
+  restored: { kind: "restore", d: "M5.4 7.6h4.2a1.8 1.8 0 010 3.6H8M5.4 7.6L7 6M5.4 7.6L7 9.2" },
+  renamed: { kind: "rename", d: "M5 8h6M9 6l2 2-2 2" },
+};
+
+/** A line's small shape. The words carry the meaning, so the shape is decoration. */
+function LineGlyph({ action }: { action: GroupChannelLine["action"] }) {
+  const g = GLYPH[action];
   return (
-    <svg className="gc-kind" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg className="gc-kind" data-kind={g.kind} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <circle cx="8" cy="8" r="6" />
-      {action === "added" || action === "unarchived" ? <path d="M8 5.2v5.6M5.2 8h5.6" /> : <path d="M5.2 8h5.6" />}
+      <path d={g.d} />
     </svg>
   );
 }
@@ -226,7 +238,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           <LineGlyph action={r.line.action} />
           <span>
             {groupChannelLineWords(r.line, c.name)}
-            {r.line.action === "added" || r.line.action === "removed" ? <> <span className="gc-when">{onDay(r.at)}</span></> : null}
+            {r.line.action === "archived" || r.line.action === "unarchived" ? null : <> <span className="gc-when">{onDay(r.at)}</span></>}
           </span>
         </li>,
       );

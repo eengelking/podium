@@ -483,11 +483,14 @@ export interface GroupChannelInfo {
 export interface GroupChannelLine {
   id: number;
   t: number;
-  action: "added" | "removed" | "archived" | "unarchived";
+  action: "added" | "removed" | "revoked" | "restored" | "archived" | "unarchived" | "renamed";
   /** The person added or removed; null for an archive and an unarchive, and for a person since deleted. */
   person: string | null;
   /** The Admin who did it. */
   by: string;
+  /** A rename: the group's name before and after. */
+  from?: string;
+  to?: string;
 }
 
 export type GroupChannelItem = { kind: "message"; message: ChannelMessage } | { kind: "line"; line: GroupChannelLine };
@@ -508,6 +511,9 @@ export function groupChannelLineWords(l: GroupChannelLine, channel: string): str
   if (l.action === "archived") return `Archived on ${onDay(l.t)} by ${by}.`;
   if (l.action === "unarchived") return `Unarchived on ${onDay(l.t)} by ${by}.`;
   const lead = by.charAt(0).toUpperCase() + by.slice(1);
+  if (l.action === "renamed") return l.from !== undefined && l.to !== undefined ? `${lead} renamed the group from ${l.from} to ${l.to}, and this channel with it.` : `${lead} renamed the group to ${channel}, and this channel with it.`;
+  if (l.action === "revoked") return `${lead} revoked ${who}'s token. ${who} is not a member while it is revoked, and has no access.`;
+  if (l.action === "restored") return `${lead} restored ${who}. ${who} is a member again and can read everything in this channel.`;
   if (l.action === "added") return `${lead} added ${who} to the group ${channel}, so ${who} is in this channel.`;
   return `${lead} removed ${who} from the group ${channel}. ${who} lost access, and ${who}'s messages stay.`;
 }

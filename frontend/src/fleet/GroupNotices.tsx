@@ -1,0 +1,110 @@
+// The notices of a change to a group's channel (#1488, DECISIONS 88 rule 9, mockup/podium-group-channels.html "Lower-right notice"). The server decides who is owed one and holds each person's
+// acknowledgement by id; this reads what the signed-in person is owed and hands each to the one corner (#1506), so it shows on any page. A notice stays until it is dismissed: nothing here times
+// out, and a read that fails draws nothing, because an error is never a notice. A member's notice has Acknowledge. The person who was removed can only close theirs, by the same route. Every name is a
+// text node, so a name is never trusted as markup.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { adminWho } from "./chatData";
+import { useCornerNotices, type CornerNotice } from "./components/NoticeCorner";
+import type { GroupNoticesApi, GroupNoticeView } from "./respondApi";
+
+const SEVERITY = { info: "info", warning: "warn", critical: "crit" } as const;
+
+/** Who did it, as the notice says it: an Admin by name, the admin secret as "an Admin", and a change the server made as itself. */
+function byOf(n: GroupNoticeView): string {
+  if (n.byName === "Admin") return "an Admin";
+  return n.byAdmin ? adminWho(n.byName) : n.byName;
+}
+
+/** A piece of a notice: plain text, or a name in bold. */
+type Part = string | { b: string };
+
+/** What a notice says, in pieces, so the same words draw as text and name the X. */
+function partsOf(n: GroupNoticeView): Part[] {
+  const by = byOf(n);
+  const g = { b: n.group };
+  if (n.kind === "removed") {
+    if (n.action === "revoked") return [by.charAt(0).toUpperCase() + by.slice(1), " revoked your token, which removed you from ", g, ". You can no longer read its channel. What you wrote stays in it."];
+    return ["You were removed from ", g, " by ", by, ". You can no longer read its channel. What you wrote stays in it."];
+  }
+  if (n.action === "archived") return ["The group ", g, " was archived by ", by, ". Its channel is archived with it."];
+  if (n.action === "unarchived") return ["The group ", g, " was unarchived by ", by, ". Its channel is back, with its messages and membership lines."];
+  const p = n.personName ?? "A person since deleted";
+  if (n.action === "added") return [{ b: p }, " was added to ", g, " by ", by, `. ${p} can read everything in the channel.`];
+  if (n.action === "removed") return [{ b: p }, " was removed from ", g, " by ", by, `. What ${p} wrote stays.`];
+  if (n.action === "revoked") return [{ b: p }, " was revoked by ", by, `, so ${p} is not a member of `, g, ` while it is revoked. What ${p} wrote stays.`];
+  return [{ b: p }, " was restored by ", by, `, so ${p} is a member of `, g, " again and can read everything in it."];
+}
+
+/** What a notice says. Names are in bold and drawn as text. */
+export function groupNoticeWords(n: GroupNoticeView): ReactNode {
+  return partsOf(n).map((p, i) => (typeof p === "string" ? p : <b key={i}>{p.b}</b>));
+}
+
+/** The plain sentence, for the X's name ("Close notice: ..."). */
+const plain = (n: GroupNoticeView): string => partsOf(n).map((p) => (typeof p === "string" ? p : p.b)).join("");
+
+/** What the person is owed, read again each time the stream's `group-notices` counter moves (never on a timer), and a way to acknowledge one. A refused acknowledgement leaves the notice up. */
+function useOwed(api: GroupNoticesApi, on: boolean, rev: number) {
+  const [rows, setRows] = useState<GroupNoticeView[]>([]);
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const load = useCallback(async () => {
+    try {
+      const r = await api.read();
+      if (live.current) setRows(r.notices ?? []);
+    } catch {
+      // A failed read is not a notice; the next signal reads again.
+    }
+  }, [api]);
+  useEffect(() => {
+    if (!on) {
+      setRows([]);
+      return;
+    }
+    void load();
+  }, [on, rev, load]);
+  const acknowledge = useCallback(
+    async (id: number) => {
+      setHidden((h) => new Set(h).add(id));
+      try {
+        await api.acknowledge(id);
+      } catch {
+        // Not recorded, so it is not cleared: it comes back and the person can try again.
+      }
+      if (live.current)
+        setHidden((h) => {
+          const next = new Set(h);
+          next.delete(id);
+          return next;
+        });
+      await load();
+    },
+    [api, load],
+  );
+  return { rows: rows.filter((r) => !hidden.has(r.id)), acknowledge };
+}
+
+/** Renders nothing itself: it raises the notices to the corner. Mount it once, on every page. */
+export function GroupNotices({ api, on, rev }: { api: GroupNoticesApi; on: boolean; rev: number }) {
+  const { rows, acknowledge } = useOwed(api, on, rev);
+  const items = useMemo(
+    (): CornerNotice[] =>
+      rows.map((n) => ({
+        id: `group-notice|${n.id}`,
+        severity: SEVERITY[n.severity],
+        name: plain(n),
+        testId: "group-notice",
+        body: groupNoticeWords(n),
+        ...(n.closeOnly ? { onClose: () => void acknowledge(n.id) } : { onAck: () => void acknowledge(n.id) }),
+      })),
+    [rows, acknowledge],
+  );
+  useCornerNotices(items);
+  return null;
+}

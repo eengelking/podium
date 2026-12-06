@@ -9,6 +9,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
 import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
+import { GroupNotices } from "./GroupNotices";
 import { HistoryView } from "./HistoryView";
 import { AdminView } from "./admin/AdminView";
 import { fakeServer } from "./admin/fakeAdmin";
@@ -85,6 +86,23 @@ describe("axe on the console's pages (#636)", () => {
       </div>,
     );
     expect(container.querySelectorAll(".cnote")).toHaveLength(3);
+    expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("the notices of a group channel change: a member's with Acknowledge and the removed person's with only an X (#1488)", async () => {
+    const at = Date.now();
+    const base = { groupId: 1, group: "platform-team", personName: "Ines", byName: "Dana", byAdmin: true, at };
+    const a = {
+      read: async () => ({ ok: true as const, serverTime: at, total: 2, notices: [{ ...base, id: 1, action: "added" as const, kind: "member" as const, severity: "info" as const, closeOnly: false }, { ...base, id: 2, action: "removed" as const, kind: "removed" as const, severity: "critical" as const, closeOnly: true }] }),
+      acknowledge: async () => ({ ok: true as const }),
+    };
+    const { container, findAllByTestId } = render(
+      <div className="podium">
+        <GroupNotices api={a} on rev={0} />
+        <NoticeCorner />
+      </div>,
+    );
+    expect(await findAllByTestId("group-notice")).toHaveLength(2);
     expect(await violations(container, [])).toEqual([]);
   });
 
