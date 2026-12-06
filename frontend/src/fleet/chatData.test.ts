@@ -620,6 +620,14 @@ describe("group channels (#1492)", () => {
     expect(groupChannelLineWords(l("removed", null), "crew")).toContain("A person since deleted");
   });
 
+  it("says a revoked and a restored person, and a rename with both names (#1488)", () => {
+    expect(groupChannelLineWords(l("revoked", "Boris"), "crew")).toBe("Dana (an Admin) revoked Boris's token. Boris is not a member while it is revoked, and has no access.");
+    expect(groupChannelLineWords(l("restored", "Boris"), "crew")).toBe("Dana (an Admin) restored Boris. Boris is a member again and can read everything in this channel.");
+    expect(groupChannelLineWords({ ...l("renamed", null), from: "old", to: "crew" }, "crew")).toBe("Dana (an Admin) renamed the group from old to crew, and this channel with it.");
+    expect(groupChannelLineWords(l("renamed", null, "Admin"), "crew")).toBe("An Admin renamed the group to crew, and this channel with it.");
+    expect(groupChannelLineWords(l("restored", null), "crew")).toContain("A person since deleted");
+  });
+
   it("offers an @ for the other people and the agents with access, and cannot pick one that is not running", () => {
     const list = groupChannelAddresses({ people, agents: [agent(), agent({ sessionId: "s2", name: "off", live: false }), agent({ sessionId: "s3", name: "out", active: false })] });
     expect(list.map((a) => a.typed)).toEqual(["Maya@console", "dev", "off"]);

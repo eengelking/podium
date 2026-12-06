@@ -986,6 +986,17 @@ ALTER TABLE person_places_daily ADD COLUMN group_id INT NOT NULL DEFAULT 0;
 `),
     after: fillDailyGroupIds,
   },
+  {
+    version: 47,
+    // Who is told of a change to a group's channel, stored with the change (#1488). See SQLite migration 72. The table starts empty: a line already there is told to nobody.
+    sql: typed(`
+CREATE TABLE group_change_told (
+  change_id INT NOT NULL, group_id INT NOT NULL, person_id INT NOT NULL, kind TXT NOT NULL, acked_at INT,
+  PRIMARY KEY (change_id, person_id)
+);
+CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

@@ -23,6 +23,7 @@ import { Legend } from "./components/Legend";
 import { Wall } from "./components/Wall";
 import { Board } from "./components/Board";
 import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
+import { GroupNotices } from "./GroupNotices";
 import { CONCLUDED_PREFIX, closedNotice, UPDATE_NOTICE_ID, type NoticeItem } from "./components/wallNotices";
 import { useConcluded } from "./useConcluded";
 import { closeNotice, closeUpdateNotice, removeSession, setShowBackgroundSessions, useFleet, type UseFleetOptions } from "./useFleet";
@@ -46,7 +47,7 @@ import { APP_NAME, type ActivityView } from "./types";
 import { reportersLive, type FleetState } from "./store";
 import { RespondProvider, useRespond } from "./useRespond";
 import { ReplayReadsProvider } from "./replayReads";
-import { brainApi, brainSwitchesApi, credentialsApi, peersApi, type BrainApi, type BrainSwitchesApi, type CredentialsApi, type PeersApi, type RespondApi } from "./respondApi";
+import { brainApi, brainSwitchesApi, credentialsApi, groupNoticesApi, peersApi, type BrainApi, type BrainSwitchesApi, type CredentialsApi, type GroupNoticesApi, type PeersApi, type RespondApi } from "./respondApi";
 import { useRefusedReporters } from "./useRefusedReporters";
 import { useMyPeers } from "./useMyPeers";
 import { MyReportersPage } from "./MyReporters";
@@ -145,6 +146,8 @@ interface FleetViewProps {
   brainSwitchesApi?: BrainSwitchesApi;
   /** The notices and the history of replaced credentials on My reporters (#1434). A test that gives the page its own peers API gets none unless it passes this. */
   credentialsApi?: CredentialsApi;
+  /** The notices of changes to a group's channel, in the lower-right corner on any page (#1488). */
+  groupNoticesApi?: GroupNoticesApi;
   /** For tests: My usage's reports. */
   usageClient?: ReportsClient;
   /** Show Traffic (#417) under the top bar instead of the rail, the middle and the Activity panel. */
@@ -178,6 +181,7 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
             usageClient={props.usageClient}
             peersApi={props.peersApi}
             credentialsApi={props.credentialsApi}
+            groupNoticesApi={props.groupNoticesApi}
             traffic={props.traffic}
             trafficApi={props.trafficApi}
             chat={props.chat}
@@ -192,7 +196,7 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
   );
 });
 
-function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, credentialsApi: credentialsProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
+function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, credentialsApi: credentialsProp, groupNoticesApi: groupNoticesProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
   // My reporters and Traffic draw no wall. Traffic is one page under the top bar; My reporters keeps the rail and the Activity panel (#446).
   const consolePage = myReporters || myUsage || traffic || chat;
   const now = useNow(updateEvery * 1000);
@@ -420,6 +424,8 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   };
   // The confirmation is a notice in the lower-right corner like the rest; it clears itself after about 9 seconds and waits while the pointer or focus is on it (WCAG 2.2.1).
   useCornerNotices(closed ? [closedNotice(closed, () => setClosed(null))] : []);
+  // A change to a group channel the person is owed a notice of (#1488), on any page, until they dismiss it.
+  const groupNotices = <GroupNotices api={groupNoticesProp ?? groupNoticesApi} on={me !== null} rev={state.groupNoticesRev} />;
 
   const onRemove = (id: string) => {
     removeSession(id).catch((err: Error) => setNotice(`Could not remove the session: ${err.message}. Try again.`));
@@ -686,6 +692,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
         )}
       </div>
       <RespondHost sessions={state.sessions} now={now} adminFeedOn={state.features["activity-feed"] !== false} />
+      {groupNotices}
       <NoticeCorner />
     </div>
   );

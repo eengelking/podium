@@ -104,6 +104,7 @@ export function useFleet(opts: UseFleetOptions = {}): FleetState {
       on<unknown>("replay", () => dispatch({ type: "replay" }));
       on<unknown>("brain-access", () => dispatch({ type: "brainAccess" }));
       on<unknown>("credentials", () => dispatch({ type: "credentials" }));
+      on<unknown>("group-notices", () => dispatch({ type: "groupNotices" }));
       on<{ serverTime: number; kpis: Kpis }>("tick", (d) => dispatch({ type: "tick", serverTime: d.serverTime, kpis: d.kpis }));
       s.onerror = () => {
         if (stopped || source !== s) return;

@@ -12,10 +12,11 @@ import {
   SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
   lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
   type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
-  type GroupPick, type PersonPick, type Picks, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
+  type GroupPick, type PersonPick, type Picks, type GroupNotice, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
-import { NO_PERSON, renameNames } from '../groupChannelRows.js';
+import { NO_PERSON, renameNames, type NoticeAction } from '../groupChannelRows.js';
+import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
 import type { PeopleStoreApi } from '../types.js';
 import { asciiLower, LIKE_ESCAPE, type MariaDbConn, type Param } from './conn.js';
 
@@ -176,27 +177,42 @@ class MariaPeopleStore implements PeopleStoreApi {
   }
 
   /** New token for a person; the old one stops working and a revoked person is restored. Null if no such person. */
-  rotate(id: number, now = Date.now()): Promise<{ person: PersonRow; token: string } | null> {
+  rotate(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<{ person: PersonRow; token: string } | null> {
     return this.db.tx(async () => {
-      if (!(await this.getPerson(id))) return null;
+      const before = await this.getPerson(id);
+      if (!before) return null;
       const t = newPersonToken();
       await this.db.run('UPDATE people SET key_id = ?, token_hash = ?, rotated_at = ?, revoked_at = NULL WHERE id = ?', [t.keyId, t.hash, now, id]);
-      // The person may be the second current member of a group, which then has its channel (#1486).
+      // The person may be the second current member of a group, which then has its channel (#1486). A new token lifts a revocation, so it is a restore (#1488).
       await ensureChannelsOf(this.db, id, now);
+      if (before.revokedAt !== null) await this.announceInGroups(id, 'restored', now, by);
       return { person: (await this.getPerson(id))!, token: t.token };
     });
   }
 
-  restore(id: number, now = Date.now()): Promise<boolean> {
+  restore(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<boolean> {
     return this.db.tx(async () => {
       const restored = (await this.db.run('UPDATE people SET revoked_at = NULL WHERE id = ? AND revoked_at IS NOT NULL', [id])) > 0;
-      if (restored) await ensureChannelsOf(this.db, id, now);
+      if (restored) {
+        await ensureChannelsOf(this.db, id, now);
+        await this.announceInGroups(id, 'restored', now, by);
+      }
       return restored;
     });
   }
 
-  async revoke(id: number, now = Date.now()): Promise<boolean> {
-    return (await this.db.run('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [now, id])) > 0;
+  revoke(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<boolean> {
+    return this.db.tx(async () => {
+      const revoked = (await this.db.run('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [now, id])) > 0;
+      if (revoked) await this.announceInGroups(id, 'revoked', now, by);
+      return revoked;
+    });
+  }
+
+  /** A line, and who is told of it, in every live group the person is in, even one with fewer than two members (#1488). A group that is archived is no one's, so it writes nothing. */
+  private async announceInGroups(personId: number, action: 'revoked' | 'restored', now: number, by: ChangeBy): Promise<void> {
+    const groups = await this.db.all<{ id: number; name: string }>('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN "groups" g ON g.id = pg.group_id WHERE pg.person_id = ? AND g.archived_at IS NULL ORDER BY g.id', [personId]);
+    for (const g of groups) await this.announce(personId, g, action, now, by);
   }
 
   private async isMember(personId: number, groupId: number): Promise<boolean> {
@@ -232,7 +248,7 @@ class MariaPeopleStore implements PeopleStoreApi {
       for (const p of found) {
         const groups = await this.db.all<{ id: number; name: string }>('SELECT g.id AS id, g.name AS name FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE pg.person_id = ? AND g.archived_at IS NULL ORDER BY g.name_lower, g.id', [p.id]);
         // A group that is archived is no one's, so its change writes no line, no notice and no acknowledgement (#1486); the person's own memberships go with them all the same.
-        for (const g of groups) await this.recordChange(p.id, g, 'removed', now, by);
+        for (const g of groups) await this.announce(p.id, g, 'removed', now, by, true);
         await this.db.run('DELETE FROM people WHERE id = ?', [p.id]);
         // Their sessions and reporters keep the name as text but are no one's now (#1284): a new person who takes the name owns none of them.
         await this.db.run('UPDATE sessions SET owner_id = NULL WHERE owner_id = ?', [p.id]);
@@ -259,6 +275,8 @@ class MariaPeopleStore implements PeopleStoreApi {
     // The channels they opened stay, public like General, but no longer name them as the opener, so a new person of the same name cannot edit them (#1035).
     await this.db.run('UPDATE public_channels SET created_by_id = NULL WHERE created_by_id = ?', [personId]);
     await this.db.run('DELETE FROM chat_read_state WHERE person_id = ?', [personId]);
+    // What they were told of a group's changes is theirs alone, so none of it is kept and none can be acknowledged (#1488).
+    await forgetNotices(this.db, personId);
     // The agents they joined to a group channel go; their messages in it stay, with the author id kept (DECISIONS 77), and nobody matches that id now (#1486).
     await this.db.run('DELETE FROM gchannel_agents WHERE owner_id = ?', [personId]);
     // Their own flags (a paused or disconnected group or channel) go too, so a new person of the same name does not start paused.
@@ -304,15 +322,23 @@ class MariaPeopleStore implements PeopleStoreApi {
   // ---- memberships (#1390) --------------------------------------------------------------------
 
   /** One row of `group_changes`: a membership added or removed, or (with no person) the archive or unarchive of the group, which the group's channel shows as a permanent line. */
-  private async recordChange(personId: number, g: { id: number; name: string }, action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed', now: number, by: ChangeBy): Promise<void> {
-    await this.db.run('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?)', [now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80)]);
+  private async recordChange(personId: number, g: { id: number; name: string }, action: NoticeAction | 'renamed', now: number, by: ChangeBy): Promise<number> {
+    const r = await this.db.get<{ id: number }>('INSERT INTO group_changes (t, person_id, group_id, group_name, action, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id', [now, personId, g.id, g.name, action, by.id, by.name.slice(0, 80)]);
+    return Number(r!.id);
+  }
+
+  /** One line, and in the same transaction who is told of it (#1488): the current members of the group's channel (not the one who acted), and the person removed or revoked. */
+  private async announce(personId: number, g: { id: number; name: string }, action: NoticeAction, now: number, by: ChangeBy, gone = false): Promise<void> {
+    const changeId = await this.recordChange(personId, g, action, now, by);
+    await recordTold(this.db, { changeId, groupId: g.id, action, subject: personId === NO_PERSON ? null : personId, by: by.id, gone });
   }
 
   private async join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): Promise<void> {
     await this.db.run('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)', [personId, g.id, now]);
-    await this.recordChange(personId, g, 'added', now, by);
-    // A group that now has two members has a channel, and keeps it however few it has after (#1486).
+    const changeId = await this.recordChange(personId, g, 'added', now, by);
+    // A group that now has two members has a channel, and keeps it however few it has after (#1486); it is told once it has one.
     await ensureChannel(this.db, g.id, g.name, now);
+    await recordTold(this.db, { changeId, groupId: g.id, action: 'added', subject: personId, by: by.id });
   }
 
   /** The person and group of one change, after the checks both directions share. Null when either does not exist. */
@@ -341,7 +367,7 @@ class MariaPeopleStore implements PeopleStoreApi {
       if (c.member) {
         if (groupId === (await this.administratorsGroupId())) await this.assertNotLastAdministrator(personId);
         await this.db.run('DELETE FROM person_groups WHERE person_id = ? AND group_id = ?', [personId, groupId]);
-        await this.recordChange(personId, c.group, 'removed', now, by);
+        await this.announce(personId, c.group, 'removed', now, by);
       }
       return { personName: c.person.name, groupName: c.group.name, changed: c.member };
     });
@@ -355,6 +381,15 @@ class MariaPeopleStore implements PeopleStoreApi {
       [pageSize, (page - 1) * pageSize],
     );
     return { total, page, pageSize, rows: rows.map((r) => ({ id: r.id, t: r.t, personId: r.person_id, groupId: r.group_id, groupName: r.group_name, action: r.action, byId: r.by_id, byName: r.by_name })) };
+  }
+
+  groupNoticesOwed(personId: number): Promise<GroupNotice[]> {
+    return noticesOwed(this.db, personId);
+  }
+
+  async acknowledgeGroupNotice(changeId: number, personId: number, now = Date.now()): Promise<boolean> {
+    checkTime(now, 'An acknowledgement time');
+    return await acknowledgeNotice(this.db, changeId, personId, now);
   }
 
   // ---- lists ----------------------------------------------------------------------------------
@@ -546,7 +581,7 @@ class MariaPeopleStore implements PeopleStoreApi {
       await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = ? WHERE id = ?', [archivedName, archivedName, now, id]);
       // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it has no line and nothing to unarchive.
       const channel = await this.db.run('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL', [now, by.id, by.name.slice(0, 80), id]);
-      if (channel > 0) await this.recordChange(NO_PERSON, group, 'archived', now, by);
+      if (channel > 0) await this.announce(NO_PERSON, group, 'archived', now, by);
       return members.map((p) => ({ id: p.id, name: p.name }));
     });
   }
@@ -559,7 +594,7 @@ class MariaPeopleStore implements PeopleStoreApi {
       await this.assertNameFree(c.name, id);
       await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = NULL WHERE id = ?', [c.name, c.name, id]);
       await this.db.run('UPDATE gchannels SET archived_at = NULL, archived_by_id = NULL, archived_by_name = NULL, unarchived_at = ?, unarchived_by_id = ?, unarchived_by_name = ? WHERE id = ?', [now, by.id, by.name.slice(0, 80), id]);
-      await this.recordChange(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
+      await this.announce(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
       return { id, name: c.name };
     });
   }

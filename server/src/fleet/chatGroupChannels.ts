@@ -92,7 +92,7 @@ export interface GroupChannelInfo extends GroupChannelState {
 
 type GroupChannelItemView =
   | { kind: 'message'; message: ChannelMessageView }
-  | { kind: 'line'; line: { id: number; t: number; action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed'; person: string | null; by: string; from?: string; to?: string } };
+  | { kind: 'line'; line: { id: number; t: number; action: 'added' | 'removed' | 'revoked' | 'restored' | 'archived' | 'unarchived' | 'renamed'; person: string | null; by: string; from?: string; to?: string } };
 
 /** What a message that is not the viewer's, or that an agent has, says when it cannot be changed. */
 const lockedWords = (m: ChannelMessage): string => sentWords([...new Set(m.mentions.filter((x) => lockedByDelivery([x])).map((x) => x.typed.split('@')[0] || 'the agent'))]);

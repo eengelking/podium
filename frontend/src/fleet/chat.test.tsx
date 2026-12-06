@@ -11,7 +11,7 @@ import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
 import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
 import { messageParts, onDay } from "./chatData";
-import type { GroupChannelInfo, GroupChannelItem, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party } from "./chatData";
+import type { GroupChannelInfo, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party } from "./chatData";
 import type { RespondMe } from "./types";
 
 // A pass-through, so a test can count how many messages the thread parsed (#1311).
@@ -5077,7 +5077,7 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
     can: { pause: true, disconnect: true, stopEveryone: false },
     ...over,
   });
-  const line = (id: number, t: number, action: "added" | "removed" | "archived" | "unarchived", person: string | null, by = "Dana"): GroupChannelItem => ({ kind: "line", line: { id, t, action, person, by } });
+  const line = (id: number, t: number, action: GroupChannelLine["action"], person: string | null, by = "Dana", extra: Partial<GroupChannelLine> = {}): GroupChannelItem => ({ kind: "line", line: { id, t, action, person, by, ...extra } });
   const said = (id: string, text: string, t: number, over: Partial<ChannelMessage> = {}): GroupChannelItem => ({ kind: "message", message: cmsg(id, text, { createdAt: t, updatedAt: t, mine: false, authorName: "Maya", authorRef: "Maya", ...over }) });
   const items = (): GroupChannelItem[] => [
     line(1, T0 - 3 * 86_400_000, "added", "Sam"),
@@ -5161,6 +5161,22 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
     expect(lines[0]).toContain(onDay(T0 - 3 * 86_400_000));
     expect(within(log).getByText("The release branch is cut.")).toBeInTheDocument();
     expect(within(log).getAllByText("Today").length).toBeGreaterThan(0);
+  });
+
+  it("draws a revoked and a restored person and a rename, each with its own shape, its words and when (#1488)", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = [line(1, T0 - 3000, "revoked", "Boris"), line(2, T0 - 2000, "restored", "Boris"), line(3, T0 - 1000, "renamed", null, "Dana", { from: "old-team", to: "platform-team" })];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open(rowKey);
+    const lines = within(thread()).getAllByTestId("chat-group-line");
+    expect(lines.map((li) => li.querySelector(".gc-kind")?.getAttribute("data-kind"))).toEqual(["revoke", "restore", "rename"]);
+    expect(lines[0]).toHaveTextContent("Dana (an Admin) revoked Boris's token. Boris is not a member while it is revoked, and has no access.");
+    expect(lines[1]).toHaveTextContent("Dana (an Admin) restored Boris. Boris is a member again and can read everything in this channel.");
+    expect(lines[2]).toHaveTextContent("Dana (an Admin) renamed the group from old-team to platform-team, and this channel with it.");
+    expect(lines[2]).not.toHaveTextContent("lost access");
+    for (const li of lines) expect(li.querySelector(".gc-when")).not.toBeNull();
   });
 
   it("says a person since deleted without a name", async () => {

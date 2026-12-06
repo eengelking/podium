@@ -757,6 +757,26 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     });
   }
 
+  for (const [name, env] of [['off', {}], ['on', { PODIUM_PEERS: 'true' }]] as const) {
+    it(`shows a change to a group (#1488) to the person once by id, with the peers option ${name}, and submits nothing to the model`, async () => {
+      const GN: AdminNotice[] = [
+        { id: 'gn-41', at: 1, text: 'Dana (an Admin) removed Priya from the group Backend.' },
+        { id: 'gn-42', at: 1, text: 'Dana (an Admin) removed you from the group Backend.' },
+      ];
+      const x = rig(env);
+      x.server.adminNotices = GN;
+      await reported(x);
+      await x.r.tick();
+      await flushed();
+      const mine = () => x.toasts.filter((t) => t.includes('from the group Backend'));
+      expect(mine()).toEqual(GN.map((g) => `Podium: ${g.text}`));
+      await reported(x);
+      await x.r.tick();
+      expect(mine()).toHaveLength(2);
+      expect(x.prompts).toEqual([]);
+    });
+  }
+
   it('tells a time in this machine\'s own time when the server says where it is, and shows an older server\'s sentence whole (#1434)', async () => {
     const at = new Date(2026, 10, 26, 14, 2).getTime();
     const utc = 'Nov 26 at 10:02 PM UTC';

@@ -792,6 +792,30 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
   test('is a toast and a transcript line for the person, once, with the peers option off, and nothing reaches the model', async ($, on) => shownOnce($, on))
   test('is the same with the peers option on', { options: ON }, async ($, on) => shownOnce($, on))
 
+  async function groupNoticeShownOnce($: Engine, on: On) {
+    const GN = [
+      { id: 'gn-41', at: NOW, text: 'Dana (an Admin) removed Priya from the group Backend.' },
+      { id: 'gn-42', at: NOW, text: 'Dana (an Admin) removed you from the group Backend.' },
+    ]
+    const w = world(on)
+    w.server.adminNotices = GN
+    await started($, w)
+    await nextReply(w)
+    const mine = (list: string[]) => list.filter((t) => t.includes('from the group Backend'))
+    expect(mine(w.toasts)).toEqual(GN.map((g) => `Podium: ${g.text}`))
+    expect(mine(w.logs)).toEqual(GN.map((g) => g.text))
+    await nextReply(w)
+    expect(mine(w.toasts)).toHaveLength(2)
+    // Never a prompt, a turn, a command or a tool's answer: the model reads none of it.
+    expect(w.submitted).toEqual([])
+    expect(w.commands).toEqual([])
+    const answers = [(await $.command.run(podium(''))).text ?? '']
+    if (w.registered.tools.includes('podium_peers')) answers.push(await callTool($, w, 'podium_peers', {}))
+    for (const text of [...answers, ...w.submitted.map((s) => s.text)]) expect(text).not.toContain('the group Backend')
+  }
+  test('a change to a group (#1488) is a toast and a transcript line for the person, once each by id, and nothing reaches the model', async ($, on) => groupNoticeShownOnce($, on))
+  test('a change to a group is the same with the peers option on', { options: ON }, async ($, on) => groupNoticeShownOnce($, on))
+
   test('a notice without the peers option still never registers a tool or answers one with it', async ($, on) => {
     const w = world(on)
     w.server.adminNotices = [CALL]

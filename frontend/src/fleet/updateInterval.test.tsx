@@ -50,6 +50,11 @@ describe("isUrgentChange", () => {
     expect(isUrgentChange(held, fleetReducer(held, { type: "credentials" }))).toBe(true);
   });
 
+  it("is true when a group channel notice is owed or cleared, so the corner reads it at once (#1488)", () => {
+    const held = base();
+    expect(isUrgentChange(held, fleetReducer(held, { type: "groupNotices" }))).toBe(true);
+  });
+
   it("is true when Chat is told something changed, so it reads at once and not at the next redraw (#1034)", () => {
     const held = base();
     expect(isUrgentChange(held, fleetReducer(held, { type: "chat" }))).toBe(true);

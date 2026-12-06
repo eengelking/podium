@@ -20,6 +20,7 @@ import { mountSessionReadRoutes } from './sessionReadRoutes.js';
 import { mountProjectBrowserRoutes } from './projectRoutes.js';
 import { mountBrainBrowserRoutes, mountBrainRoutes } from './brainRoutes.js';
 import { mountCredentialBrowserRoutes } from './credentialRoutes.js';
+import { mountGroupNoticeBrowserRoutes } from './groupNoticeRoutes.js';
 import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
 import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
@@ -153,7 +154,10 @@ async function adminNoticesOf(fleet: Fleet, sessionId: string, id: Identity): Pr
   const others = await fleet.chat.adminNoticesFor(sessionId);
   // A replaced credential of the person's, or of a person in a project they maintain (#1434). It goes ahead of the others, which a reporter's board drops last, and the others keep what room is left of the reporter's eight.
   const replaced = id.kind === 'person' ? await fleet.credentials.noticesFor(id.person.id) : [];
-  const adminNotices = [...replaced, ...others.slice(0, Math.max(0, MAX_NOTICES - replaced.length))];
+  // A change to a group's channel the person is told of (#1488), behind the credentials and ahead of the others.
+  const grouped = id.kind === 'person' ? await fleet.groupNotices.noticesFor(id.person.id) : [];
+  const first = [...replaced, ...grouped.slice(0, Math.max(0, MAX_NOTICES - replaced.length))];
+  const adminNotices = [...first, ...others.slice(0, Math.max(0, MAX_NOTICES - first.length))];
   return adminNotices.length ? { adminNotices } : {};
 }
 
@@ -633,6 +637,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
       mountProjectBrowserRoutes(browser, peerDeps, h);
       mountBrainBrowserRoutes(browser, peerDeps, h);
       mountCredentialBrowserRoutes(browser, peerDeps, h);
+      mountGroupNoticeBrowserRoutes(browser, peerDeps, h);
     },
   });
 

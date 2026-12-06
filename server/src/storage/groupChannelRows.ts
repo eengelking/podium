@@ -3,6 +3,7 @@
 // `group_*` (My group's name) and none of them a row of `public_messages` or a conversation table.
 import { BAD_CURSOR } from './peerText.js';
 import { toChannelMessage, type DbChannelRow } from './chatRows.js';
+import type { GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
 
 /** The key of a group channel's read counts and flags: `gch:<group id>`. The id is the group's, which never changes, so a rename, an archive or an unarchive never moves it. */
@@ -12,7 +13,57 @@ export const groupChannelThread = (groupId: number): string => `gch:${groupId}`;
 export const GCH_COLS = 'id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
 
 /** The `group_changes` actions that are lines of a channel: a membership added or removed, and the archive, the unarchive and the rename of the group, which have no person. */
-export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'archived', 'unarchived', 'renamed'] as const;
+export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'revoked', 'restored', 'archived', 'unarchived', 'renamed'] as const;
+
+/** The actions a person is told of (#1488): every line of a channel but the rename. */
+export type NoticeAction = GroupNotice['action'];
+
+/** The severity of a notice: the person who was removed is told at `critical`, a person added or restored at `info`, and anything else (someone removed or revoked, an archive, an unarchive) at `warning`. */
+export const noticeSeverity = (action: NoticeAction, kind: NoticeKind): NoticeSeverity => (kind === 'removed' ? 'critical' : action === 'added' || action === 'restored' ? 'info' : 'warning');
+
+/** One person told of one change, and why. */
+export interface Told {
+  personId: number;
+  kind: NoticeKind;
+}
+
+/**
+ * Who is told of one change (#1488), from what the adapter read: the ids of the current members of the group (not revoked, and never a person who is not in the group), and of the active Admins. The person who
+ * acted is never told. The person removed or revoked is told as `removed` when they are not the one acting; a person who is `gone` (deleted) is told nothing and is not counted among the members. An archive and
+ * an unarchive tell every member and, as `admin`, every Admin who is not a member. A member is listed once. The result is in person id order, so every adapter writes the same rows in the same order.
+ */
+export function toldFor(x: { action: NoticeAction; subject: number | null; by: number | null; gone: boolean; members: readonly number[]; admins: readonly number[] }): Told[] {
+  const skip = (id: number): boolean => id === x.by || (x.gone && id === x.subject);
+  const told = new Map<number, NoticeKind>();
+  for (const id of x.members) if (!skip(id)) told.set(id, 'member');
+  if ((x.action === 'removed' || x.action === 'revoked') && x.subject !== null && !skip(x.subject)) told.set(x.subject, 'removed');
+  if (x.action === 'archived' || x.action === 'unarchived') for (const id of x.admins) if (!skip(id) && !told.has(id)) told.set(id, 'admin');
+  return [...told].map(([personId, kind]) => ({ personId, kind })).sort((a, b) => a.personId - b.personId);
+}
+
+/** A row of `group_change_told` joined to its `group_changes` line, with the name of the person of the change now (null for none). */
+export interface DbNotice {
+  change_id: number;
+  group_id: number;
+  group_name: string;
+  action: string;
+  person_id: number;
+  person_name: string | null;
+  by_id: number | null;
+  by_name: string;
+  t: number;
+  kind: string;
+}
+
+export const toGroupNotice = (r: DbNotice): GroupNotice => {
+  const kind = r.kind as NoticeKind;
+  const action = r.action as NoticeAction;
+  return {
+    changeId: Number(r.change_id), groupId: Number(r.group_id), groupName: r.group_name, action,
+    personId: Number(r.person_id) === NO_PERSON ? null : Number(r.person_id), personName: r.person_name,
+    byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name, t: Number(r.t), kind, severity: noticeSeverity(action, kind),
+  };
+};
 
 /** The person a line of the archive or the unarchive names: nobody. */
 export const NO_PERSON = 0;

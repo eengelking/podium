@@ -71,6 +71,9 @@ const TARGETS: readonly Target[] = [
   { name: 'people.addToGroup', args: (r) => [few(r), few(r), num(r)], run: (s, a) => s.people.addToGroup(a[0] as number, a[1] as number, a[2] as number) },
   { name: 'people.removeFromGroup', args: (r) => [few(r), few(r), num(r)], run: (s, a) => s.people.removeFromGroup(a[0] as number, a[1] as number, a[2] as number) },
   { name: 'people.revoke', args: (r) => [few(r), int(r)], run: (s, a) => s.people.revoke(a[0] as number, a[1] as number) },
+  { name: 'people.restore', args: (r) => [few(r), num(r), { name: str(r), id: r() < 0.5 ? null : few(r) }], run: (s, a) => s.people.restore(a[0] as number, a[1] as number, a[2] as { name: string; id: number | null }) },
+  { name: 'people.groupNoticesOwed', args: (r) => [few(r)], run: (s, a) => s.people.groupNoticesOwed(a[0] as number) },
+  { name: 'people.acknowledgeGroupNotice', args: (r) => [few(r), few(r), num(r)], run: (s, a) => s.people.acknowledgeGroupNotice(a[0] as number, a[1] as number, a[2] as number) },
   { name: 'people.deleteGroup', args: (r) => [few(r), num(r)], run: (s, a) => s.people.deleteGroup(a[0] as number, a[1] as number) },
   // `credential` here is a person's random key id; a reporter's `credential` is what the caller sent, so only this one is set aside.
   { name: 'people.list', args: (r) => [listArgs(r, PEOPLE_SORTS)], run: async (s, a) => { const page = await s.people.list(a[0] as never); return { ...page, rows: page.rows.map((p) => ({ ...p, credential: '<random>' })) }; } },

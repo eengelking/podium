@@ -337,7 +337,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 - A group's name and a machine's name are not a person's content, so these routes tell nobody and
   are not in the Admin read registry. A membership is told: every current member of the group's channel sees the
   change as a line in it and as a notice, and in `podium-reporter` when an Admin made it ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md), #1391; the rules are
-  under "Group channels" below). This replaces the earlier rule that a membership tells nobody. A person who left is not told.
+  under "Group channels" below). This replaces the earlier rule that a membership tells nobody. A person who left is not told of an Admin's read, but a person removed from a group is told of the removal itself, in the lower-right notice and in `podium-reporter` (decided 2026-12-04, #1488).
 - The admin log records an `actor` for each entry: the person's name, or `Admin secret`. Entries from before it
   was recorded have none.
 - A person's token still reports as that person, and the owner `Admin` is unchanged.
@@ -377,11 +377,11 @@ recording) answers `404`.
 | `POST /lock` | End the session and hold this browser's sign-in to respond shut. | none |
 | `GET /people` | List people, paged, searched by name, group or machine, and sorted. | none |
 | `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once. | `person_created`; `group_member_added` for each group; `certificate_issued` |
-| `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated` |
-| `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked` |
-| `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` when it restored one |
+| `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated`; `group_member_added` for each group when it restored a revoked person |
+| `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked`; `group_member_removed` for each group the person is in |
+| `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` and `group_member_added` for each group when it restored one |
 | `POST /people/:id/certificate/revoke` | Revoke only the person's certificate. | `certificate_revoked` |
-| `POST /people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last Administrator. | `revoked_all` |
+| `POST /people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last Administrator. | `revoked_all`; `group_member_removed` for each group the person is in |
 | `GET /people/:id/certificate.pem` | The person's certificate and the CA, public halves only. | none |
 | `POST /people/delete` | Delete 1 to 500 people, all or none (`{ ids }`). Refused for the person who is signed in to Admin. | `person_deleted`, one per person |
 | `GET /people/pick` | People to add to one group, found by name. | none |

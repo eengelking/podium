@@ -99,3 +99,34 @@ describe('a time in a notice is told in the machine\'s own time when the server 
     }
   });
 });
+
+describe('the callouts of a change to a group (#1488)', () => {
+  const GROUP = [
+    n('gn-41', 'Dana (an Admin) removed Priya from the group Backend.'),
+    n('gn-42', 'Dana (an Admin) removed you from the group Backend.'),
+  ];
+
+  test('are accepted as they are, shown on one line from Podium, and carry nothing but the sentence', () => {
+    for (const g of GROUP) {
+      expect(isAdminNotice(g)).toBe(true);
+      expect(adminNoticeLine(g)).toBe(g.text);
+      expect(adminNoticeToast(g)).toBe(`Podium: ${g.text}`);
+    }
+  });
+
+  test('are shown once by id, however long the server hands them over, and a new id is shown', () => {
+    const seen = new AdminNoticeSeen();
+    expect(seen.fresh(GROUP).map((x) => x.id)).toEqual(['gn-41', 'gn-42']);
+    expect(seen.fresh(GROUP)).toEqual([]);
+    expect(seen.fresh([...GROUP, n('gn-43', 'Dana (an Admin) added Priya to the group Backend.')]).map((x) => x.id)).toEqual(['gn-43']);
+  });
+
+  test('come through the transport with the messaging option off, next to the rest of the reply, and no other field of the reply carries them', async () => {
+    const t = new Transport(async () => ({ status: 200, ok: true, text: JSON.stringify({ ok: true, ackedEvents: 0, adminNotices: GROUP }) }), { serverUrl: 'http://h:1', heartbeatMs: 5000, version: '0.11.0' });
+    await t.send(() => ({ v: 1, events: [] }) as unknown as Report, 0);
+    expect(t.peers).toBe(false);
+    expect(t.adminNotices.map((x) => x.id)).toEqual(['gn-41', 'gn-42']);
+    expect(t.peerDeliveries).toEqual([]);
+    expect(t.peerRequests).toEqual([]);
+  });
+});

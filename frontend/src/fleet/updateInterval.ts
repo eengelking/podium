@@ -45,6 +45,8 @@ export function isUrgentChange(held: FleetState, next: FleetState): boolean {
   if (held.brainAccessRev !== next.brainAccessRev) return true;
   // A credential was replaced or first used (#1434): My reporters reads its notices at once.
   if (held.credentialsRev !== next.credentialsRev) return true;
+  // A change to a group's channel was told or acknowledged (#1488): the corner reads its notices at once.
+  if (held.groupNoticesRev !== next.groupNoticesRev) return true;
   // The viewer's own clicks (close a notice, remove a session, show or hide background sessions) come back as these.
   if (held.wall !== next.wall || held.features !== next.features || Object.keys(held.gone).length !== Object.keys(next.gone).length) return true;
   for (const s of Object.values(next.sessions)) {

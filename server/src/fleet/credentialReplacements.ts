@@ -43,7 +43,7 @@ const cut = (name: string): string => (name.length > NAME_CUT ? `${name.slice(0,
 
 /** Who did it: the admin secret is "Admin" alone, as the console words it, and a person who is an Admin is "Dana (an Admin)". The console (`CredentialHistory.tsx`) and the reporter's refusal (`plugin/core/tls/problems.ts`) keep the same rule. */
 const isSecret = (name: string): boolean => name.trim().toLowerCase() === 'admin';
-const adminWho = (name: string): string => (isSecret(name) ? 'Admin' : `${cut(name)} (an Admin)`);
+export const adminWho = (name: string): string => (isSecret(name) ? 'Admin' : `${cut(name)} (an Admin)`);
 const adminCalled = (name: string): string => (isSecret(name) ? 'Admin' : cut(name));
 
 /** What the Admin did, after "Dana (an Admin) ", for the person ("you") or for another's name. */

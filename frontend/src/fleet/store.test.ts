@@ -25,6 +25,15 @@ describe("fleetReducer", () => {
     expect(fleetReducer(one, { type: "brainAccess" }).credentialsRev).toBe(1);
   });
 
+  it("counts a group-notices signal, and every snapshot, so the corner reads the notices a person is owed again (#1488)", () => {
+    const one = fleetReducer(initialState, { type: "groupNotices" });
+    expect(one.groupNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "groupNotices" }).groupNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).groupNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).groupNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "credentials" }).groupNoticesRev).toBe(1);
+  });
+
   it("counts a replay signal, and every snapshot, so the owner reads again who is replaying their recordings (#1075)", () => {
     const one = fleetReducer(initialState, { type: "replay" });
     expect(one.replayRev).toBe(1);

@@ -230,7 +230,9 @@ takes its first from, never joined into a total.
 
 `PeopleStoreApi` adds and removes one membership at a time (`addToGroup`, `removeFromGroup`). The check for the last
 Administrator, the change and its row in `group_changes` are one step, and so are a group's delete and a person's delete
-with theirs. The Admin's lists sort over the whole list in the database. A value that can be missing is made `-1` before
+with theirs. Who is told of a line of `group_changes` is written with it, in the same step (`recordTold` in each adapter's `groupNotices.ts`,
+over `toldFor` in `groupChannelRows.ts`, which every adapter shares, so the rows and their order are the same), into `group_change_told` by group id and person id (#1488, [SPEC 7.2](../../spec/07-server/07-02-database.md#group-channels-1391)).
+`revoke`, `restore` and `rotate` take the Admin who acted, as `addToGroup` does, because each writes a line in every live group of the person. The Admin's lists sort over the whole list in the database. A value that can be missing is made `-1` before
 it is sorted, so no adapter's place for a NULL matters.
 
 ## The PostgreSQL adapter

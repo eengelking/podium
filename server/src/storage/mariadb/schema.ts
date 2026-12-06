@@ -1028,6 +1028,17 @@ ALTER TABLE person_places_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL D
 `),
     after: fillDailyGroupIds,
   },
+  {
+    version: 47,
+    // Who is told of a change to a group's channel, stored with the change (#1488). See SQLite migration 72. The table starts empty: a line already there is told to nobody. A step that stopped half way runs again: the table and the index are made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS group_change_told (
+  change_id INT NOT NULL, group_id INT NOT NULL, person_id INT NOT NULL, kind K(16) NOT NULL, acked_at INT,
+  PRIMARY KEY (change_id, person_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS group_change_told_person ON group_change_told(person_id, change_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

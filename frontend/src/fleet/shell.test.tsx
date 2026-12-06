@@ -538,6 +538,19 @@ describe("useFleet", () => {
     expect(result.current.brainAccessRev).toBe(before);
   });
 
+  it("counts the stream's content-free group-notices event, for the corner to read what a person is owed again (#1488)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.groupNoticesRev;
+    act(() => FakeSource.last!.emit("group-notices", { rev: 1 }));
+    expect(result.current.groupNoticesRev).toBe(before + 1);
+    expect(result.current.credentialsRev).toBe(before);
+  });
+
   it("counts the stream's content-free brain-access event, for My reporters to read the brain's switches again (#1395)", async () => {
     vi.useFakeTimers();
     const fetchState = vi.fn().mockResolvedValue(makeState());

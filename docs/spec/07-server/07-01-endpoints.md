@@ -196,6 +196,18 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 - `429 { ok: false, error: "too many wrong tries", retryAfterSec }`.
 - `403` while responding is off.
 
+**`GET /api/fleet/respond/group-notices`** (#1488)
+- The notices of changes to a group's channel that the signed-in person is owed and has not acknowledged: a person added to or removed from a group they are in, a person revoked or restored, a group archived or unarchived, and, for the person removed or revoked, the removal itself ([7.7](07-07-hardening.md), DECISIONS 88 rule 9). The Admin who made the change is not told.
+- `200 { ok: true, serverTime, total, notices: [{ id, groupId, group, action, personName, byName, byAdmin, at, kind, severity, closeOnly }] }`, oldest first, the newest 100 at most; `total` is how many are owed.
+- `action` is `added`, `removed`, `revoked`, `restored`, `archived` or `unarchived`. `personName` is the person added, removed, revoked or restored (null for an archive and an unarchive). `group` is the group's name when the change was made. `byAdmin` is true when an Admin made the change (the admin secret or a named Admin) and false for a change the server made.
+- `kind` is `member` (a current member), `removed` (the person removed or revoked) or `admin` (an Admin who is not a member, told of an archive or unarchive). `severity` is `info` (added, restored), `warning` (someone else removed or revoked, archive, unarchive) or `critical` (you were removed). `closeOnly` is true for `removed`: the person only closes it, with no Acknowledge, and no acknowledgement is counted for them.
+- A notice names a group, a person and who did it, never a message. The same notices go to the person's reporter sessions as callouts (`adminNotices` of a report's reply, to the person only and never to the model), for the person removed always, for an archive and an unarchive always, and for the other changes when an Admin made them. The stream's `group-notices` event ([7.6](07-06-sse-stream.md)) tells a console to read again.
+- `401 { ok: false, error, code: "sign-in-required" }`; `403 { ok: false, error, code: "admin-secret-has-no-person" }` for the admin secret, which has no person.
+
+**`POST /api/fleet/respond/group-notices/:id/acknowledge`** (#1488)
+- Acknowledges one notice by its `id`, or closes it for the person removed. `200 { ok: true }`. The Admin log records `group_notice_acknowledged` with the person and no text.
+- `404 { ok: false, error, code: "not-found" }` for a notice that is not owed to the signed-in person or was acknowledged before; `400 { ok: false, error, code: "bad-id" }`; `401` and `403` as above.
+
 **`POST /api/fleet/respond/sign-out`**
 - Ends this browser's respond session. `200 { ok: true }`.
 
