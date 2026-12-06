@@ -32,7 +32,7 @@ Cost is an estimate from token counts and a price table you can edit in Admin > 
 
 You need Node 26 and npm, and Claude Code or OpenCode 2.x for the sessions you want to watch. Podman or Docker is recommended for the server. See [What you need](docs/user-guide/01-what-you-need.md).
 
-1. Run the server, and make yourself a person. The second command saves your reporter config in `~/.podium/`.
+1. Run the server, and make yourself a person. The `podiumctl person add` command saves your reporter config in `~/.podium/`.
 
    ```sh
    git clone https://github.com/eengelking/podium.git && cd podium && npm link
