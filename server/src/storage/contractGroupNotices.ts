@@ -87,7 +87,7 @@ export function groupNoticeCases(o: Openers): void {
     expect((await owedOf(s, cy)).slice(1)).toEqual(['revoked:bob:crew:member:warning']);
     expect(await owedOf(s, root)).toEqual([]);
     // The Admin's history is the memberships added and removed, and no more.
-    expect([...new Set((await s.people.membershipChanges({ pageSize: 100 })).rows.map((c) => c.action))].sort()).toEqual(['added']);
+    expect([...new Set((await s.people.membershipChanges({ pageSize: 100 })).rows.map((c) => c.action))].sort((a, b) => a.localeCompare(b))).toEqual(['added']);
     // A revoked person is not a member: not told of what others do, and not counted.
     const dee = await person(s, 'dee', [], T0 + 12);
     await s.people.addToGroup(dee.id, crew.id, T0 + 13, { name: 'ann', id: ann.id });
