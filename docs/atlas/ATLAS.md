@@ -339,7 +339,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `decideChange` | The one decision every adapter makes on an edit or delete of a Direct Message. In `server/src/storage/peerEdit.ts`. |
 | Server | `isSentToAgent` | A Direct Message is locked when queued, handed or delivered, or approved by its owner. In `server/src/storage/peerEdit.ts`. |
 | Server | `agentMessageView` | An agent's view of a message, with editedAt, or deleted and deletedAt and no text. In `server/src/fleet/chatChannels.ts`. |
-| Server | `class AdminActs` | Tells a person when an Admin stops or deletes their recording, stored activity, session, access or reporter, or was refused a respond. In `server/src/fleet/adminActs.ts`. |
+| Server | `class AdminActs` | Tells a person when an Admin stops or deletes their recording, stored activity, session, access or reporter, when an Admin renames the group they are in, or was refused a respond. In `server/src/fleet/adminActs.ts`. |
 | Server | `class AdminReads` | Records an Admin's reading of a person's group, Direct Message or session replay and tells its people. In `server/src/fleet/chatAdminReads.ts`. |
 | Server | `noteReplay` | Records an Admin's replay of someone else's recorded session under the thread replay:<sessionId>, and says whether a person was told. In `server/src/fleet/chatAdminReads.ts`. |
 | Server | `replayersOf` | The Admins replaying a person's own sessions now, by session id, never any text. In `server/src/fleet/chatAdminReads.ts`. |

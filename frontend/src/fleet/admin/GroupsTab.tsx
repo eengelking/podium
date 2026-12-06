@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Tip } from "../components/Tip";
 import { AdminError, query, type AdminApi, type GroupRename, type GroupRow, type Paged, type Sorting } from "./adminApi";
-import { DeleteGroupDialog, GroupPeopleDialog } from "./GroupDialogs";
-import { peopleWord, plural } from "./groupWords";
+import { DeleteGroupDialog, GroupPeopleDialog, RenameGroupDialog } from "./GroupDialogs";
+import { channelWords, peopleWord, plural } from "./groupWords";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
 import { SortTh } from "./SortTh";
@@ -18,6 +18,21 @@ export interface GroupPaging {
   dir: Sorting["dir"];
 }
 
+/** The second line under a group's name: its channel, with a lock when there is one (the same shape as the mockup). */
+function ChannelLine({ group }: { group: GroupRow }) {
+  return (
+    <span className="hint gc-ch2" title={channelWords(group)}>
+      {group.hasChannel && (
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+          <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+          <path d="M5.5 7V5a2.5 2.5 0 015 0v2" />
+        </svg>
+      )}
+      {channelWords(group)}
+    </span>
+  );
+}
+
 export function GroupsTab(
   props: GroupPaging & {
     api: AdminApi;
@@ -30,7 +45,7 @@ export function GroupsTab(
   const { api, page, pageSize, sort, dir, onCount } = props;
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
-  const [open, setOpen] = useState<{ kind: "people" | "delete"; group: GroupRow } | null>(null);
+  const [open, setOpen] = useState<{ kind: "people" | "delete" | "rename"; group: GroupRow } | null>(null);
   const opener = useRef<Element | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const list = useList<Paged<GroupRow>>(api, `/groups${query({ page, pageSize, sort, dir })}`, props.onLocked);
@@ -54,7 +69,7 @@ export function GroupsTab(
       else setErr(failText(e2));
     }
   };
-  const show = (kind: "people" | "delete", group: GroupRow) => {
+  const show = (kind: "people" | "delete" | "rename", group: GroupRow) => {
     opener.current = document.activeElement;
     setOpen({ kind, group });
   };
@@ -93,7 +108,7 @@ export function GroupsTab(
           )}
         </Panel>
       </Section>
-      <Section id="admin-groups-h" title="Manage groups" help="Deleting a group takes its people out of it. They stay in their other groups.">
+      <Section id="admin-groups-h" title="Manage groups" help="Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups.">
         <Panel>
           {list.error && (
             <div className="err" role="alert">
@@ -127,14 +142,19 @@ export function GroupsTab(
                         return (
                           <tr key={g.id}>
                             <td>
-                              <span className="who" title={g.name}>
-                                {g.name}
-                              </span>
-                              {g.builtIn && (
-                                <Tip text="A person in this group can open Admin with their own token. The admin secret also opens it.">
-                                  <span className="atag">built in</span>
-                                </Tip>
-                              )}
+                              <div className="gc-g">
+                                <span>
+                                  <span className="who" title={g.name}>
+                                    {g.name}
+                                  </span>
+                                  {g.builtIn && (
+                                    <Tip text="A person in this group can open Admin with their own token. The admin secret also opens it.">
+                                      <span className="atag">built in</span>
+                                    </Tip>
+                                  )}
+                                </span>
+                                <ChannelLine group={g} />
+                              </div>
                             </td>
                             <td>
                               <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`${count} in ${g.name}`} onClick={() => show("people", g)}>
@@ -145,17 +165,31 @@ export function GroupsTab(
                               <div className="acts">
                                 {g.builtIn ? (
                                   // Not `disabled`: it keeps hover and focus, so it can say why.
-                                  <Tip bare text={`${g.name} is built in. It cannot be renamed or deleted.`}>
-                                    {(tip) => (
-                                      <button type="button" className="btn sm" aria-disabled="true" aria-describedby={tip} aria-label={`Delete the group ${g.name}`}>
-                                        Delete
-                                      </button>
-                                    )}
-                                  </Tip>
+                                  <>
+                                    <Tip bare text={`${g.name} is built in. It cannot be renamed.`}>
+                                      {(tip) => (
+                                        <button type="button" className="btn sm" aria-disabled="true" aria-describedby={tip} aria-label={`Rename the group ${g.name}, not allowed`}>
+                                          Rename
+                                        </button>
+                                      )}
+                                    </Tip>
+                                    <Tip bare text={`${g.name} is built in. It cannot be renamed or deleted.`}>
+                                      {(tip) => (
+                                        <button type="button" className="btn sm" aria-disabled="true" aria-describedby={tip} aria-label={`Delete the group ${g.name}`}>
+                                          Delete
+                                        </button>
+                                      )}
+                                    </Tip>
+                                  </>
                                 ) : (
-                                  <button type="button" className="btn sm dng" aria-haspopup="dialog" aria-label={`Delete the group ${g.name}`} onClick={() => show("delete", g)}>
-                                    Delete
-                                  </button>
+                                  <>
+                                    <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`Rename the group ${g.name}`} onClick={() => show("rename", g)}>
+                                      Rename
+                                    </button>
+                                    <button type="button" className="btn sm dng" aria-haspopup="dialog" aria-label={`Delete the group ${g.name}`} onClick={() => show("delete", g)}>
+                                      Delete
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </td>
@@ -188,6 +222,18 @@ export function GroupsTab(
         </Panel>
       </Section>
       {open?.kind === "people" && <GroupPeopleDialog api={api} group={open.group} onClose={close} onLocked={props.onLocked} onRemovedSelf={props.onRemovedSelf} onChanged={list.reload} />}
+      {open?.kind === "rename" && (
+        <RenameGroupDialog
+          api={api}
+          group={open.group}
+          onClose={close}
+          onLocked={props.onLocked}
+          onRenamed={() => {
+            close();
+            list.reload();
+          }}
+        />
+      )}
       {open?.kind === "delete" && (
         <DeleteGroupDialog
           api={api}

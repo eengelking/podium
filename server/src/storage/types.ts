@@ -193,9 +193,9 @@ export interface PeopleStoreApi {
   createGroup(rawName: string, now?: number): Promise<{ id: number; name: string }>;
   /**
    * Changes a group's name, checked as `createGroup` checks one. Rejects, changing nothing, for the built-in group (`invalid`), for a name outside the format (`invalid`), for a name another group or a public channel has,
-   * or the built-in group has (`duplicate`) and for an unknown group (`not_found`). Resolves with the group as it is named now. It is the store's rule only: renaming a group in the console is #1487.
+   * or the built-in group has (`duplicate`), for an archived group (`archived`: its name is `<name>-<archiveEpoch>` until it is unarchived) and for an unknown group (`not_found`). Resolves with the group as it is named now. The group and its channel share one id, so one transaction changes both names and nothing else: the id, the memberships, the messages and the `gch:<id>` thread are as they were, and the old name is free at once. One permanent line, "<by> renamed this group from <old> to <new>", is written in the channel in the same transaction, from `group_changes` like the membership lines and never swept; a rename to the name it already has changes and writes nothing. A name an archived group had before it was archived is not held, so another group may take it (#1487).
    */
-  renameGroup(id: number, rawName: string, now?: number): Promise<{ id: number; name: string }>;
+  renameGroup(id: number, rawName: string, now?: number, by?: ChangeBy): Promise<{ id: number; name: string }>;
   /** The groups the upgrade to the channel format renamed, oldest first, so every Admin can be told which. Empty on a server that never had a name to convert. */
   groupRenames(): Promise<GroupRenameRow[]>;
   getGroup(id: number): Promise<{ id: number; name: string } | undefined>;
@@ -624,7 +624,7 @@ export interface ChatSettingsApi {
  */
 export type AdminReadKind = 'read' | 'cleared' | 'paused' | 'resumed' | 'disconnected' | 'reconnected' | AdminActKindName | AdminStopKindName;
 /** An Admin's stop or delete of something of a person's, kept on the person's `act:` thread (#1078). */
-type AdminActKindName = 'recording_stopped' | 'recording_deleted' | 'activity_deleted' | 'session_deleted' | 'access_revoked' | 'person_deleted' | 'reporter_removed' | 'respond_refused';
+type AdminActKindName = 'recording_stopped' | 'recording_deleted' | 'activity_deleted' | 'session_deleted' | 'access_revoked' | 'person_deleted' | 'reporter_removed' | 'respond_refused' | 'group_renamed';
 /** An Admin's stop on a person's messaging links or on a public channel they opened (#1328): kept with its words in `detail`, owed to the person until they have seen it, and shown in their reporter sessions from the record. */
 export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed';
 
@@ -877,13 +877,16 @@ export interface GroupChannelLine {
   /** The `group_changes` id. */
   id: number;
   t: number;
-  action: 'added' | 'removed' | 'archived' | 'unarchived';
+  action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed';
   /** The person added or removed, by id; null for an archive and an unarchive. */
   personId: number | null;
   /** That person's name now; null when there is no person (an archive) or the person was deleted. */
   personName: string | null;
   byId: number | null;
   byName: string;
+  /** For a rename, the name before and the name after; null for every other line. */
+  from: string | null;
+  to: string | null;
 }
 
 export type GroupChannelItem = { kind: 'message'; message: ChannelMessage } | { kind: 'line'; line: GroupChannelLine };

@@ -220,6 +220,13 @@ describe('access follows membership at every call (#1489)', () => {
     const back = await read(w.b.ed, w);
     expect(texts(back)).toEqual(['before', 'after sam left']);
     expect(back.body.items.filter((i: { kind: string }) => i.kind === 'line').map((i: { line: { action: string } }) => i.line.action).slice(-2)).toEqual(['archived', 'unarchived']);
+    // A rename is one more permanent line, with who made it and the two names (#1487); the other lines carry none.
+    w.tick(1000);
+    await w.people.renameGroup(w.id, 'renamed-crew', w.now(), { name: 'Root', id: null });
+    const renamed = (await read(w.b.ed, w)).body.items.filter((i: { kind: string }) => i.kind === 'line').map((i: { line: Record<string, unknown> }) => i.line);
+    expect(renamed.at(-1)).toMatchObject({ action: 'renamed', by: 'Root', person: null, to: 'renamed-crew' });
+    expect(typeof renamed.at(-1)!.from).toBe('string');
+    expect(renamed[0]).not.toHaveProperty('from');
   });
 });
 

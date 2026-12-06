@@ -90,7 +90,7 @@ export interface GroupChannelInfo extends GroupChannelState {
 
 type GroupChannelItemView =
   | { kind: 'message'; message: ChannelMessageView }
-  | { kind: 'line'; line: { id: number; t: number; action: 'added' | 'removed' | 'archived' | 'unarchived'; person: string | null; by: string } };
+  | { kind: 'line'; line: { id: number; t: number; action: 'added' | 'removed' | 'archived' | 'unarchived' | 'renamed'; person: string | null; by: string; from?: string; to?: string } };
 
 /** What a message that is not the viewer's, or that an agent has, says when it cannot be changed. */
 const lockedWords = (m: ChannelMessage): string => sentWords([...new Set(m.mentions.filter((x) => lockedByDelivery([x])).map((x) => x.typed.split('@')[0] || 'the agent'))]);
@@ -204,7 +204,7 @@ export class GroupChannelChat {
     if (!got) return noConversation();
     const owners = await this.ownersOf(got.items.flatMap((i) => (i.kind === 'message' ? [i.message] : [])));
     const items: GroupChannelItemView[] = got.items.map((i) =>
-      i.kind === 'message' ? { kind: 'message', message: messageView(i.message, viewer, owners) } : { kind: 'line', line: { id: i.line.id, t: i.line.t, action: i.line.action, person: i.line.personName, by: i.line.byName } },
+      i.kind === 'message' ? { kind: 'message', message: messageView(i.message, viewer, owners) } : { kind: 'line', line: { id: i.line.id, t: i.line.t, action: i.line.action, person: i.line.personName, by: i.line.byName, ...(i.line.from !== null && i.line.to !== null ? { from: i.line.from, to: i.line.to } : {}) } },
     );
     const thread = groupChannelThreadOf(id);
     const adminReads = await this.reads.list(thread);

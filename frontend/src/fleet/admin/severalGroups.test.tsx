@@ -610,7 +610,7 @@ describe("Admin > Groups", () => {
     expect(screen.queryByText("Built in. It cannot be renamed or deleted.", { selector: ".hint" })).toBeNull();
     expect(screen.getByText("A person in several groups is counted in each. The wall lists them under each group, and the reports count them once, in the group they have been in longest.")).toBeInTheDocument();
     expect(screen.getByText("A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.")).toBeInTheDocument();
-    expect(screen.getByText("Deleting a group takes its people out of it. They stay in their other groups.")).toBeInTheDocument();
+    expect(screen.getByText("Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups.")).toBeInTheDocument();
     click("People", within(screen.getByRole("table", { name: "Groups" })));
     await waitFor(() => expect(lastCall(s)).toContain("sort=count&dir=asc"));
     await waitFor(() => expect(rowNames(screen.getByRole("table", { name: "Groups" }))).toEqual(["Administrators", "Backend", "Frontend"]));
@@ -716,6 +716,84 @@ describe("Admin > Groups", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByLabelText("Name")).toHaveFocus();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Delete the group Frontend" })).toBeNull());
+  });
+
+  it("renames a group in a dialog, lowercases what is typed, shows each refusal's reason and returns focus", async () => {
+    const s = await open();
+    await openGroups();
+    const rename = screen.getByRole("button", { name: "Rename the group Frontend" });
+    rename.focus();
+    fireEvent.click(rename);
+    expect(screen.getByRole("dialog", { name: "Rename the group Frontend" })).toBeInTheDocument();
+    const field = dialog().getByLabelText("New name");
+    expect(field).toHaveValue("Frontend");
+    expect(dialog().getByText(/The old name is free at once\. Everyone in the group is told/)).toBeInTheDocument();
+    // Unchanged or empty: nothing is sent.
+    fireEvent.change(field, { target: { value: "" } });
+    click("Rename group", dialog());
+    expect(await dialog().findByRole("alert")).toHaveTextContent("Enter a group name.");
+    fireEvent.change(field, { target: { value: "Frontend" } });
+    click("Rename group", dialog());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rename).toHaveFocus();
+    // Refusals say why, on the field.
+    fireEvent.click(rename);
+    fireEvent.change(dialog().getByLabelText("New name"), { target: { value: "Backend" } });
+    click("Rename group", dialog());
+    expect(await dialog().findByRole("alert")).toHaveTextContent("That group already exists");
+    expect(dialog().getByLabelText("New name")).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(dialog().getByLabelText("New name"), { target: { value: "front end" } });
+    click("Rename group", dialog());
+    expect(await dialog().findByRole("alert")).toHaveTextContent("A group name is 1 to 40 lowercase letters");
+    s.groupError = { status: 500, error: "failed" };
+    click("Rename group", dialog());
+    expect(await dialog().findByRole("alert")).toHaveTextContent("Could not rename Frontend (HTTP 500). Nothing was changed.");
+    s.groupError = null;
+    fireEvent.change(dialog().getByLabelText("New name"), { target: { value: "Web-Team" } });
+    expect(dialog().getByLabelText("New name")).toHaveValue("web-team");
+    click("Rename group", dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("button", { name: "Rename the group web-team" })).toBeInTheDocument();
+    expect(s.groups.map((g) => g.name)).toContain("web-team");
+  });
+
+  it("greys Rename for Administrators and says why, and locks on a 401 while renaming", async () => {
+    const s = await open();
+    await openGroups();
+    const rename = screen.getByRole("button", { name: "Rename the group Administrators, not allowed" });
+    expect(rename).toHaveAttribute("aria-disabled", "true");
+    expect(rename).toHaveAccessibleDescription("Administrators is built in. It cannot be renamed.");
+    fireEvent.click(rename);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("Rename the group Backend");
+    fireEvent.change(dialog().getByLabelText("New name"), { target: { value: "ops" } });
+    s.expire = true;
+    click("Rename group", dialog());
+    expect(await screen.findByLabelText("Token")).toBeInTheDocument();
+  });
+
+  it("says under each group's name what its channel is, and keeps a channel that is down to one person or none (#1487)", async () => {
+    await open((s) => {
+      s.groups.push({ id: 4, name: "Quiet", channel: true });
+    });
+    await openGroups();
+    const line = (name: string) => within(screen.getByRole("table", { name: "Groups" })).getByText(name, { selector: ".who" }).closest(".gc-g")!.querySelector(".gc-ch2")!;
+    // Two or more people: a channel of the same name, with a lock. One person and no channel yet: it starts at two.
+    expect(line("Frontend")).toHaveTextContent("Private channel of the same name");
+    expect(line("Frontend").querySelector("svg")).not.toBeNull();
+    expect(line("Backend")).toHaveTextContent("No channel yet, it starts at two people");
+    expect(line("Backend").querySelector("svg")).toBeNull();
+    expect(line("Administrators")).toHaveTextContent("No channel yet, it starts at two people");
+    // Kept once made, with no one in it.
+    expect(line("Quiet")).toHaveTextContent("Private channel, no one in it");
+  });
+
+  it("says the built-in group's channel is always on once it has one", async () => {
+    await open((s) => {
+      s.groups[0]!.channel = true;
+    });
+    await openGroups();
+    expect(screen.getByText("Channel always on, cannot be archived or renamed")).toBeInTheDocument();
   });
 
   it("says when the group to delete cannot be read, and locks on a 401", async () => {

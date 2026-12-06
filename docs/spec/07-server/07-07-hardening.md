@@ -394,6 +394,7 @@ recording) answers `404`.
 | `GET /groups/:id` | One group's counts, for the delete question. | none |
 | `GET /groups/:id/members` | A group's members, paged, searched and sorted. | none |
 | `POST /groups` | Create a group. | `group_created` |
+| `PUT /groups/:id` | Rename a group and its channel (`{ name }`), which share one id; the name is checked as a new group's is. Refused with a reason for a name another group or a public channel has, the built-in group and its name, an archived group and an unknown one. Each current member is told. | `group_renamed` |
 | `DELETE /groups/:id` | Delete a group. A built-in group is refused. | `group_deleted`; `group_member_removed` for each member |
 | `GET /about` | What the server and its reporters are running. Read-only, with no token, address or machine name. | none |
 | `GET /reporters` | List reporters, paged, filtered and sorted. | none |
@@ -899,7 +900,7 @@ an owner reading their own tells no one, and the admin secret, which is no perso
 **An Admin's stop or delete of a person's things (#1078).** An Admin who stops a recording, deletes a recording or stored activity, deletes a session
 with the admin secret, revokes a person's token or certificate, deletes a person, or removes one of a person's reporters tells that person, as a read does.
 Each act writes a record on the person's `act:<id>` thread (the person's `people.id`, #1284) (`recording_stopped`, `recording_deleted`, `activity_deleted`, `session_deleted`,
-`access_revoked`, `reporter_removed`, and (#1251) `respond_refused`; never any text), which the person's Chat overview shows as a quiet line, once, with the Admin's name. Each also sends a
+`access_revoked`, `reporter_removed`, (#1487) `group_renamed`, and (#1251) `respond_refused`; never any text), which the person's Chat overview shows as a quiet line, once, with the Admin's name. Each also sends a
 callout to every live reporter session of that person ("<Admin> (an Admin) stopped the recording of your session <name>."), through `adminNotices` as above. A
 server with no sign-in has no Admin to name and tells no one; a session or reporter with no owner, or on the admin secret, has no person to tell; an Admin
 acting on their own things tells no one. Revoking or deleting a person is told after it succeeds, because a refusal (the last Administrator) must not leave a

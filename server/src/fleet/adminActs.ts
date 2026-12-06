@@ -6,7 +6,7 @@ import type { AdminReadKind } from '../storage/types.js';
 
 
 /** The kinds of an Admin's act on a person's things. */
-export type AdminActKind = Extract<AdminReadKind, 'recording_stopped' | 'recording_deleted' | 'activity_deleted' | 'session_deleted' | 'access_revoked' | 'person_deleted' | 'reporter_removed' | 'respond_refused'>;
+export type AdminActKind = Extract<AdminReadKind, 'recording_stopped' | 'recording_deleted' | 'activity_deleted' | 'session_deleted' | 'access_revoked' | 'person_deleted' | 'reporter_removed' | 'respond_refused' | 'group_renamed'>;
 
 /** Every thread of these records starts with this. */
 export const ACT_PREFIX = 'act:';
@@ -35,6 +35,7 @@ const WORDS: Record<AdminActKind, (what: string, machine?: string) => string> = 
   access_revoked: () => 'revoked your Podium access',
   person_deleted: () => 'deleted your Podium account',
   respond_refused: (n, machine) => `tried to respond to your session ${n} and was refused. You can allow it${machine ? ` for ${machine}` : ''} in My reporters`,
+  group_renamed: (what) => `renamed ${what || 'one of your groups'}`,
   reporter_removed: (what) => `removed ${what || 'your reporter'} from the Reporters list`,
 };
 

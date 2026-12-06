@@ -50,6 +50,8 @@ export interface GroupRow {
   memberCount: number;
   /** The people in it whose token is not revoked. */
   activeCount: number;
+  /** It has a group channel (#1487): made at two people and kept after. */
+  hasChannel: boolean;
 }
 /** A group the upgrade to the channel naming format renamed (#1504). */
 export interface GroupRename {

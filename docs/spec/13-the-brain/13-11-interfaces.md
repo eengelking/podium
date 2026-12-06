@@ -114,6 +114,7 @@ The `code` of a refusal, with its status:
 | `rate-limited` | 429 | With `Retry-After` |
 | `indexing` | 503 | The index is building, with `Retry-After` |
 | `name-taken` | 409 | A project name or a repository name that another project has, with the `owner` project |
+| `archived` | 409 | A rename of a group that is archived (deleted), until it is unarchived (Admin renaming a group, #1487) |
 | `last-name` | 409 | Removing or moving the only repository name of a project |
 | `holds-memories` | 409 | Deleting a project that holds memories, counting Recently deleted |
 | `admin-maintainer` | 409 | Ending the appointment of an Admin who is a member, because they are a maintainer already |

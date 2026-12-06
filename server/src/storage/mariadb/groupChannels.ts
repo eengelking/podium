@@ -107,7 +107,7 @@ class MariaGroupChannels {
     const messages = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`, [groupId, ...mb.args, limit + 1]);
     const actions = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
     const lines = await this.db.all<DbLine>(
-      `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, by_id, by_name FROM group_changes
+      `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, group_name, by_id, by_name FROM group_changes
        WHERE group_id = ? AND action IN (${actions}) AND ${lb.sql} ORDER BY t DESC, id DESC LIMIT ?`,
       [groupId, ...lb.args, limit + 1],
     );

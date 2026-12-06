@@ -32,3 +32,10 @@ export function fitRow(widths: number[], room: number, moreWidth: number, gap = 
   if (widths[0]! > room) return { chips: 1, more: `+${n - 1} more` };
   return { chips: 0, more: `${n} groups` };
 }
+
+/** The second line of a group's cell: what its channel is (#1487). A channel is kept once it exists, even down to one person or none; a group has none before it has two. */
+export function channelWords(g: { builtIn: boolean; hasChannel: boolean; memberCount: number }): string {
+  if (!g.hasChannel) return "No channel yet, it starts at two people";
+  if (g.builtIn) return "Channel always on, cannot be archived or renamed";
+  return g.memberCount === 0 ? "Private channel, no one in it" : "Private channel of the same name";
+}
