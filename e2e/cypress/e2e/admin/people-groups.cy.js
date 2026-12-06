@@ -293,7 +293,8 @@ describe('admin: people and groups', () => {
       groupRow('platform').contains('button', /^1 person$/);
       // A channel is kept once made, so a group down to one person still has its channel (#1487); the seed's platform had two.
       groupRow('platform').should('contain.text', 'Private channel of the same name');
-      groupRow('administrators').should('contain.text', 'No channel yet, it starts at two people');
+      // Administrators always has its channel, whatever the number of Admins (#1493).
+      groupRow('administrators').should('contain.text', 'Channel always on, cannot be archived or renamed').and('not.contain.text', 'No channel yet');
       cy.get('table[aria-label="Groups"]').should('not.contain.text', 'Alex');
       cy.contains('A person in several groups is counted in each.');
     });

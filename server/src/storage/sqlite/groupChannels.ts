@@ -14,9 +14,16 @@ import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, Gro
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
   WHERE c.id = ? AND c.archived_at IS NULL AND pg.person_id = ? AND p.revoked_at IS NULL`;
 
-/** Makes the channel of a group when the group has two current members or more (a revoked person does not count) and has none yet. The channel's id is the group's; its name is the group's now. */
+/**
+ * Makes the channel of a group when the group has two current members or more (a revoked person does not count) and has none yet, or when it is the built-in Administrators group, whose channel always
+ * exists (#1493). The channel's id is the group's; its name is the group's now.
+ */
 export function ensureChannel(db: DatabaseSync, groupId: number, name: string, at: number): void {
-  db.prepare('INSERT OR IGNORE INTO gchannels (id, name, created_at) SELECT ?, ?, ? WHERE (SELECT COUNT(*) AS n FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = ? AND cp.revoked_at IS NULL) >= 2').run(groupId, name, at, groupId);
+  db.prepare(
+    `INSERT OR IGNORE INTO gchannels (id, name, created_at) SELECT ?, ?, ?
+     WHERE (SELECT COUNT(*) AS n FROM groups b WHERE b.id = ? AND b.built_in = 1) > 0
+        OR (SELECT COUNT(*) AS n FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = ? AND cp.revoked_at IS NULL) >= 2`,
+  ).run(groupId, name, at, groupId, groupId);
 }
 
 /** A person restored (a new token, a reissued certificate) may be the second current member of a group: makes the channel of each live group of theirs that now has two and none. */

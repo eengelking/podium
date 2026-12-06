@@ -1339,6 +1339,14 @@ CREATE TABLE group_change_told (
 );
 CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id);`,
   },
+  {
+    version: 73,
+    // The built-in Administrators group's channel always exists (#1493, DECISIONS 88 rules 6, 7 and 11), whatever the number of Admins: the two-member rule of step 70 left it out while the group held fewer than two.
+    // It is made here, with the id of the group (found by `built_in`, never by name) and its name, and dated as the group is; one made by step 70 is kept as it is. From now on `ensureChannel` makes it too, so a
+    // group the flag marks never lacks one. The same step is PostgreSQL step 48 and MariaDB step 48.
+    sql: `
+INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM groups g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

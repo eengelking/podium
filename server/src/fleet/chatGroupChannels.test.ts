@@ -168,13 +168,44 @@ describe('a group channel: two members and a third (#1489)', () => {
       // A channel that has no agents cannot be stopped by an Admin who is not in it either, and not at all by anyone else.
       expect((await b.put(path(w, '/pause')).set(H).send({ paused: true, everyone: true })).status).toBe(404);
       expect((await b.put(path(w, '/disconnect')).set(H).send({ disconnected: true })).status).toBe(404);
-      expect((await b.get(`${CH}/group-channels`)).body.channels).toEqual([]);
+      // Root is in Administrators, so its channel is listed for Root (#1493), and the crew's is not.
+      expect((await b.get(`${CH}/group-channels`)).body.channels.map((c: { name: string }) => c.name)).toEqual(b === w.b.root ? ['administrators'] : []);
       expect((await b.post(`${CH}/read`).set(H).send({ thread: w.gch, upTo: null })).status).toBe(403);
     }
     // An address that is not an id, an id that is not there, and a request with no sign-in are the same answer or a sign-in.
     for (const where of ['crew', 'gch', '0', '99999', 'gch:abc']) expect((await w.b.ed.get(`${CH}/group-channels/${where}/messages`)).status, where).toBe(404);
     expect((await request(w.app).get(`${CH}/group-channels`)).status).toBe(403);
     expect(JSON.stringify((await logRows(w)))).not.toContain('private to the crew');
+  });
+
+  it('gives every Admin the Administrators channel as a member, with no warning, and refuses the admin secret, a person who is not an Admin and every way to stop it being there (#1493)', async () => {
+    const w = await world();
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
+    const adminPath = `${CH}/group-channels/${admins.id}`;
+    // Root is an Admin, so a member: it is listed, read and written to as any member does, and nothing in the page is an Admin read.
+    const listed = (await w.b.root.get(`${CH}/group-channels`)).body.channels;
+    expect(listed).toEqual([expect.objectContaining({ id: `gch:${admins.id}`, groupId: admins.id, name: 'administrators', people: [{ name: 'Root', you: true }] })]);
+    expect((await w.b.root.post(`${adminPath}/messages`).set(H).send({ text: 'admins only' })).status).toBe(201);
+    const page = await w.b.root.get(`${adminPath}/messages`);
+    expect(page.status).toBe(200);
+    expect(texts(page)).toEqual(['admins only']);
+    expect(page.body.adminReads ?? []).toEqual([]);
+    // A second Admin sees the same channel and its messages.
+    const second = await w.people.createPerson('Dana', admins.id);
+    const dana = await signedIn(w, 'Dana', second.token);
+    expect(texts(await dana.get(`${adminPath}/messages`))).toEqual(['admins only']);
+    // The admin secret has no person, so it is no member of any channel, this one too; a person who is not an Admin and a crew member are refused as well.
+    for (const b of [w.b.secret, w.b.mia, w.b.ed]) {
+      for (const res of [await b.get(`${adminPath}/messages`), await b.post(`${adminPath}/messages`).set(H).send({ text: 'let me in' })]) {
+        expect(res.status).toBe(404);
+        expect(res.body.error).toBe(NO_SUCH);
+      }
+      expect((await b.get(`${CH}/group-channels`)).body.channels.map((c: { name: string }) => c.name)).not.toContain('administrators');
+    }
+    // The store refuses to archive, delete or rename it (the group routes say so: administrators.test.ts and groupRename.test.ts), and the channel is still there.
+    await expect(w.people.deleteGroup(admins.id)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(w.people.renameGroup(admins.id, 'bosses')).rejects.toMatchObject({ code: 'invalid' });
+    expect(texts(await w.b.root.get(`${adminPath}/messages`))).toEqual(['admins only']);
   });
 
   it('holds the author to their own message: edit and delete, another member refused, a tombstone left, and the admin secret has none', async () => {
