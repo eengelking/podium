@@ -76,8 +76,28 @@ export const channelPersonScope = (c: ChannelId, personId: number): string => (c
 /** The prefix every flag scope of one public channel starts with, to forget them when it is removed. */
 export const channelScopePrefix = (c: ChannelId): string => `channel:${c}:`;
 
+/**
+ * A group channel (#1489, DECISIONS 88) is its own audience, not a `ChannelId`: it is named by the id it shares with its group, `gch:<id>`, and never by a name, so a name
+ * can never resolve to General, a public channel, My group or another group's channel. This is the whole of its address; `isPublicChannel` knows nothing of it.
+ */
+export const groupChannelAddress = (id: number): string => `gch:${id}`;
+/** The group channel an address (`gch:5`) or a bare id (`5`) names, or null for anything else: a name, a zero, a longer number, a different prefix. */
+export function groupChannelIdOf(raw: unknown): number | null {
+  const m = typeof raw === 'string' ? /^(?:gch:)?([1-9]\d{0,9})$/.exec(raw) : null;
+  return m ? Number(m[1]) : null;
+}
+/** A group channel's thread, the key of its read counts: the same string as its address. */
+export const groupChannelThreadOf = (id: number): string => groupChannelAddress(id);
+/** The group channel a thread names, or null for any other thread. */
+export const groupChannelOfThread = (thread: string): number | null => (thread.startsWith('gch:') ? groupChannelIdOf(thread) : null);
+/** The scope keys of a group channel's flags in `settings`: the Admin's for everyone in it, and one person's for their own agents. */
+export const gchGlobalScope = (id: number): string => `gch:${id}:global`;
+export const gchPersonScope = (id: number, personId: number): string => `gch:${id}:person:${personId}`;
+
 /** Something that happened in Chat that the Admin log records: ids and who, never text. */
 export type ChatEvent =
+  // A group channel (#1489): ids and who, never text. `what` is the action; `everyone` is an Admin's stop for the whole channel.
+  | { kind: 'gch'; what: 'sent' | 'edited' | 'deleted' | 'agent_joined' | 'agent_left' | 'paused' | 'resumed' | 'disconnected' | 'reconnected'; id: number; by: string; messageId?: string; sessionId?: string; everyone?: boolean }
   | { kind: 'sent' | 'delivered' | 'dropped'; channel: ChannelId; owner: string | null; by: string; messageId: string; sessionId: string | null; why?: string }
   | { kind: 'paused' | 'resumed' | 'disconnected' | 'reconnected' | 'cleared'; channel: ChannelId; owner: string | null; by: string; everyone: boolean; count: number }
   | { kind: 'dm_sent'; owner: string; by: string; messageId: string; sessionId: string }

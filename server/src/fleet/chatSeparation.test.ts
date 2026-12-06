@@ -13,7 +13,17 @@ const read = (f: string): string => readFileSync(join(here, f), 'utf8');
 const code = (f: string): string => read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 /** Every Chat route, by the file that registers it and who reads its answer. `dm` may return a conversation's text; nothing else may. */
-const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'channel' | 'agent' | 'counts' }[] = [
+const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'channel' | 'agent' | 'counts' | 'gchannel' }[] = [
+  // A group channel (#1489, DECISIONS 88): its own audience, current members only, addressed by id. There is no route that clears one.
+  { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels/:id/messages', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/messages', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'patch', path: '/chat/group-channels/:id/messages/:messageId', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'delete', path: '/chat/group-channels/:id/messages/:messageId', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/agents', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'delete', path: '/chat/group-channels/:id/agents/:sessionId', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'put', path: '/chat/group-channels/:id/pause', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'put', path: '/chat/group-channels/:id/disconnect', audience: 'gchannel' },
   { file: 'chatRoutes.ts', method: 'get', path: '/chat', audience: 'counts' },
   { file: 'chatRoutes.ts', method: 'post', path: '/chat/read', audience: 'counts' },
   { file: 'chatChannelRoutes.ts', method: 'post', path: '/chat/channels', audience: 'channel' },
@@ -51,7 +61,7 @@ const registered = (f: string): { method: string; path: string }[] => [...code(f
 
 describe('Chat keeps a direct message\'s text apart from a channel\'s (#1034)', () => {
   it('has every route in the table, and nothing in the table that is not registered', () => {
-    for (const file of ['chatRoutes.ts', 'chatChannelRoutes.ts', 'chatDmRoutes.ts', 'chatAgentRoutes.ts']) {
+    for (const file of ['chatRoutes.ts', 'chatChannelRoutes.ts', 'chatDmRoutes.ts', 'chatAgentRoutes.ts', 'chatGroupChannelRoutes.ts']) {
       const want = ROUTES.filter((r) => r.file === file).map((r) => `${r.method} ${r.path}`).sort();
       expect(registered(file).map((r) => `${r.method} ${r.path}`).sort(), file).toEqual(want);
     }
@@ -81,6 +91,20 @@ describe('Chat keeps a direct message\'s text apart from a channel\'s (#1034)', 
     for (const file of ['chatPublic.ts', 'chatAgentRoutes.ts']) expect(code(file), file).not.toMatch(group);
     for (const file of ['chatChannelRoutes.ts', 'chatAgentRoutes.ts']) expect(code(file), file).toMatch(/\.resolve\(/);
     expect(code('chatChannelRoutes.ts') + code('chatAgentRoutes.ts')).not.toMatch(/\bchannelOf\(/);
+  });
+
+  it('keeps a group channel to its own path: its files name no other audience\'s store, no other audience\'s files name its store, and nothing clears it (#1489)', () => {
+    // The group channel files read `groupChannels` and nothing else of the store's audiences.
+    const others = /\.public\.|\.group\.|\.channels\.|\.conversations?\b|group_messages|public_messages|peer_messages|peers\.messages(?!\.live\b)|sendFromPerson|ownerConversations|\bisPublicChannel\b/;
+    for (const file of ['chatGroupChannels.ts', 'chatGroupChannelRoutes.ts']) expect(code(file), file).not.toMatch(others);
+    // And the files that serve every other audience do not name the group channels' store, tables or address.
+    const theirs = /groupChannels|gchannel|\bgch:/;
+    for (const file of ['chatChannels.ts', 'chatPublic.ts', 'chatDirect.ts', 'chatConversations.ts', 'chatChannelRoutes.ts', 'chatDmRoutes.ts', 'chatConversationRoutes.ts', 'chatCore.ts', 'chatMentions.ts']) expect(code(file), file).not.toMatch(theirs);
+    // Only the agent routes name it, to dispatch a `gch:` address before any name is looked up; and the overview and the read marker are the only other places.
+    expect(code('chatAgentRoutes.ts')).toMatch(/startsWith\('gch:'\)/);
+    // No route clears a group channel: the only delete that ends in `/messages` is the one of a single message, by id.
+    expect(ROUTES.filter((r) => r.audience === 'gchannel' && r.method === 'delete').map((r) => r.path)).toEqual(['/chat/group-channels/:id/messages/:messageId', '/chat/group-channels/:id/agents/:sessionId']);
+    expect(code('chatGroupChannels.ts')).not.toMatch(/\bclear\(|\bpurge\(/);
   });
 
   it('answers a conversation\'s text from no route but the direct-message ones', () => {

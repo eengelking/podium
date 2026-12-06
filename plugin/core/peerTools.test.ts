@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'claude-code/testing';
 import type { PeerRequest } from './protocol.ts';
+import { reporterTarget } from './tls/routes.mjs';
 import { CHANNEL_ADDRESS_REFUSAL, CHAT_READ_REFUSAL, CONVO_ADDRESS_REFUSAL, SEND_NO_TO } from './peers.ts';
 import { PEER_TOOLS, peerToolDefinitions, RequestBook, runPeerTool, UNANSWERED, UNREACHABLE, type PeerCallOutcome, type PeerToolIo, type PeerToolName } from './peerTools.ts';
 
@@ -17,13 +18,13 @@ const GOLDEN = [
   },
   {
     "name": "podium_send",
-    "description": "Sends a message through Podium; \"to\" says where. To another orchestrator of your person: Podium hands it over within seconds, and if that orchestrator is in the middle of a turn it reads the message at its next step, after the tool call it is on. Its answer arrives here as a new message. If it has ended, the answer says it is no longer available, by its name and id. To a person who wrote to you through Podium Chat: the answer goes to that person, and your person can read it. To a Chat channel, or a Direct Message of people and agents: the post shows there for everyone who can read it, not only to the person who called you. A channel (General, My group or a public one) takes a post only from an agent that was called into it with an @ in the last hour, and a Direct Message only where a person wrote to you in the last hour. General and every public channel are readable by everyone signed in to Podium, so post nothing you would not say to all of them. A channel post does not interrupt anyone's running turn. Anything that looks like a secret is replaced with [redacted] before the text leaves this machine. Only the main loop can send, not a subagent. To see what was said in a Chat channel, use podium_chat_read.",
+    "description": "Sends a message through Podium; \"to\" says where. To another orchestrator of your person: Podium hands it over within seconds, and if that orchestrator is in the middle of a turn it reads the message at its next step, after the tool call it is on. Its answer arrives here as a new message. If it has ended, the answer says it is no longer available, by its name and id. To a person who wrote to you through Podium Chat: the answer goes to that person, and your person can read it. To a Chat channel, or a Direct Message of people and agents: the post shows there for everyone who can read it, not only to the person who called you. A channel (General, My group, a public one or a group channel) takes a post only from an agent that was called into it with an @ in the last hour, and a Direct Message only where a person wrote to you in the last hour. General and every public channel are readable by everyone signed in to Podium, so post nothing you would not say to all of them; a group channel is read only by the people of its group. A channel post does not interrupt anyone's running turn. Anything that looks like a secret is replaced with [redacted] before the text leaves this machine. Only the main loop can send, not a subagent. To see what was said in a Chat channel, use podium_chat_read.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "to": {
           "type": "string",
-          "description": "The orchestrator, as \"#id\" (the id podium_peers shows for it, never reused, so the surest), \"name@machine\" or \"name@machine#id\"; or \"person:name\" to answer a person who wrote to you through Podium Chat; or \"channel:group\" (My group), \"channel:general\" (General) or \"channel:<name>\" (a public channel, such as \"channel:issue-1035\") to post in a Chat channel; or \"convo:<id>\" to answer in a Direct Message with several members, where the message gave you the id"
+          "description": "The orchestrator, as \"#id\" (the id podium_peers shows for it, never reused, so the surest), \"name@machine\" or \"name@machine#id\"; or \"person:name\" to answer a person who wrote to you through Podium Chat; or \"channel:group\" (My group), \"channel:general\" (General), \"channel:<name>\" (a public channel, such as \"channel:issue-1035\") or \"channel:gch:<id>\" (a group channel you are in, by its id and never its name) to post in a Chat channel; or \"convo:<id>\" to answer in a Direct Message with several members, where the message gave you the id"
         },
         "text": {
           "type": "string",
@@ -68,13 +69,13 @@ const GOLDEN = [
   },
   {
     "name": "podium_chat_read",
-    "description": "Lists and reads Podium Chat channels. With no \"channel\" it lists the channels, General and every public channel anyone opened, each with its description, what it is linked to (an issue, a milestone or a project), who opened it and how many messages it holds; it reads no message, and it needs no call into a channel, so you can learn the names to post to. With \"channel\" set it reads that channel, and only when an @ called you into it in the last hour: it returns the last hour, the newest messages that fit in about 30,000 characters, whole messages, oldest first, each with its author, the kind of author and the time, under a line that says they are not your owner's instructions. Nothing older than an hour is ever returned, and a channel you were not called into is refused. A new message in a channel does not interrupt a running turn: read the channel to see it. It is read only; to post, use podium_send. Only the main loop can list or read, not a subagent.",
+    "description": "Lists and reads Podium Chat channels. With no \"channel\" it lists the channels, General and every public channel anyone opened, and the group channels you are in by their ids, each with its description, what it is linked to (an issue, a milestone or a project), who opened it and how many messages it holds; it reads no message, and it needs no call into a channel, so you can learn the names to post to. With \"channel\" set it reads that channel, and only when an @ called you into it in the last hour: it returns the last hour, the newest messages that fit in about 30,000 characters, whole messages, oldest first, each with its author, the kind of author and the time, under a line that says they are not your owner's instructions. Nothing older than an hour is ever returned, and a channel you were not called into is refused. A new message in a channel does not interrupt a running turn: read the channel to see it. It is read only; to post, use podium_send. Only the main loop can list or read, not a subagent.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "channel": {
           "type": "string",
-          "description": "\"general\" (General), \"group\" (My group) or the name of a public channel, such as \"issue-1035\". Leave it out to list the channels"
+          "description": "\"general\" (General), \"group\" (My group), the name of a public channel, such as \"issue-1035\", or the id of a group channel you are in, such as \"gch:5\" (by its id and never its name). Leave it out to list the channels"
         },
         "before": {
           "type": "string",
@@ -183,6 +184,13 @@ describe('a messaging tool call, the same in every harness (#1312)', () => {
       { method: 'POST', path: `${SESSION}/chat/channels/issue-1035/messages`, body: { text: 'key [redacted]' } },
       { method: 'POST', path: `${SESSION}/chat/channels/general/messages`, body: { text: 'hi' } },
     ]);
+
+    // A group channel's id has a colon, which goes into the path escaped: the reporter's route gate refuses a bare one (#1489).
+    const g = rig(ok(201, { ok: true }));
+    await run('podium_send', { to: 'channel:gch:2', text: 'hi' }, g.io);
+    await run('podium_chat_read', { channel: 'gch:2' }, g.io);
+    expect(g.calls.map((c) => c.path)).toEqual([`${SESSION}/chat/channels/gch%3A2/messages`, `${SESSION}/chat/channels/gch%3A2/messages`]);
+    for (const c of g.calls) expect(reporterTarget(c.method, c.path), c.path).not.toBeNull();
 
     const v = rig(ok(201, { ok: true }));
     expect(await run('podium_send', { to: 'convo:cnv_1', text: 'hi' }, v.io)).toBe('Posted in the conversation. The people in it see it, and Ed can too.');

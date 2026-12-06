@@ -758,6 +758,8 @@ export async function replyFor(fleet: Fleet, token: string | null, sessionId: st
   const owner = (await fleet.db.getSession(sessionId))?.owner ?? null;
   const respond = token !== null && fleet.respondFlagsOn() && owner !== null;
   const diffs = token !== null && fleet.features.featureOn(FILE_DIFF) && owner !== null ? fleet.diffs.listFor(sessionId) : [];
+  // A message handed to this session for a group channel is checked once more before it goes (#1489): access that was lost since, to its owner leaving or to a stop, drops it.
+  if (respond) await fleet.chat.groupChannels.recheck(sessionId);
   return { respond, deliveries: respond ? fleet.respond.deliveriesFor(sessionId) : [], diffs };
 }
 

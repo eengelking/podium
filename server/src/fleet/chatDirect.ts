@@ -787,7 +787,7 @@ export class DirectChat {
     // The person who wrote it is found by the id the message kept (#1284); a message whose writer is not known (stored before ids, and matched no one) moves no mention.
     const writerId = m.authorId ?? null;
     const update = (from: ('approval' | 'waiting')[], state: 'waiting' | 'working' | 'dropped', why: string | null) => {
-      if (writerId !== null) this.core.tellAcross({ personId: writerId, sessionId: m.toSession, from, state, why });
+      if (writerId !== null) this.core.tellAcross({ personId: writerId, sessionId: m.toSession, from, state, why, messageId: m.id });
     };
     if (t.kind === 'approved') update(['approval'], 'waiting', null);
     else if (t.kind === 'declined') update(['approval'], 'dropped', `${m.owner} declined it`);

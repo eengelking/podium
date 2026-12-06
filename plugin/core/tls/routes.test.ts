@@ -17,6 +17,12 @@ describe("routes.mjs: the reporter routes and nothing else", () => {
     expect(reporterTarget("PUT", "/api/fleet/sessions/s1/diffs/d.1")).toEqual({ method: "PUT", path: "/api/fleet/sessions/s1/diffs/d.1" });
   });
 
+  test("a group channel id is one segment only when its colon is escaped (#1489)", () => {
+    expect(reporterTarget("GET", "/api/fleet/sessions/s1/chat/channels/gch%3A2/messages")).toEqual({ method: "GET", path: "/api/fleet/sessions/s1/chat/channels/gch%3A2/messages" });
+    expect(reporterTarget("POST", "/api/fleet/sessions/s1/chat/channels/gch%3A2/messages")).toEqual({ method: "POST", path: "/api/fleet/sessions/s1/chat/channels/gch%3A2/messages" });
+    expect(reporterTarget("GET", "/api/fleet/sessions/s1/chat/channels/gch:2/messages")).toBeNull();
+  });
+
   test("lets a reporter read a channel it was called into (#1034) and answer in it (#1065), by GET and POST only", () => {
     expect(reporterTarget("GET", "/api/fleet/sessions/s1/chat/channels/group/messages?before=cur_9%3D")).toEqual({ method: "GET", path: "/api/fleet/sessions/s1/chat/channels/group/messages?before=cur_9%3D" });
     expect(reporterTarget("POST", "/api/fleet/sessions/s1/chat/channels/group/messages")).toEqual({ method: "POST", path: "/api/fleet/sessions/s1/chat/channels/group/messages" });

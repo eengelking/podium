@@ -105,9 +105,16 @@ export function convoSendAnswer(ctx: { owner: string; redactions: number }): str
 /** What a public channel's name is, the rule the server holds it to (#1035). `general` and `group` are the two built-in channels. */
 const CHANNEL_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-/** The channel a tool names: `general` or `group` (or `My group`), or the name of a public channel (any case, folded to lowercase); null for anything else. */
+/**
+ * A group channel (an Admin group's private channel) is addressed by the id it shares with its group, `gch:<id>`, and never by a name, so a name can never reach it and it can never
+ * be mistaken for General, My group or a public channel. A name has no colon, so the two forms cannot clash. Server and reporters (every harness) read it the same way.
+ */
+const GROUP_CHANNEL = /^gch:[1-9]\d{0,9}$/;
+
+/** The channel a tool names: `general` or `group` (or `My group`), a group channel by its id (`gch:5`), or the name of a public channel (any case, folded to lowercase); null for anything else. */
 export function channelArgument(v: unknown): string | null {
   const s = oneLine(v).toLowerCase();
+  if (GROUP_CHANNEL.test(s)) return s;
   if (s === 'general') return 'general';
   if (s === 'group' || s === 'my group') return 'group';
   return CHANNEL_NAME.test(s) ? s : null;
@@ -118,13 +125,14 @@ export function channelAddress(channel: string): string {
   return `channel:${channel}`;
 }
 
-/** The channel an address names (`channel:group`, `channel:general`, `channel:<public name>`, any case); null for anything else, so every other address goes the way it did. */
+/** The channel an address names (`channel:group`, `channel:general`, `channel:<public name>`, `channel:gch:<id>` or `gch:<id>` on its own, any case); null for anything else, so every other address goes the way it did. */
 export function channelOfAddress(v: unknown): string | null {
   const s = oneLine(v);
-  return s.toLowerCase().startsWith('channel:') ? channelArgument(s.slice('channel:'.length)) : null;
+  if (s.toLowerCase().startsWith('channel:')) return channelArgument(s.slice('channel:'.length));
+  return GROUP_CHANNEL.test(s.toLowerCase()) ? s.toLowerCase() : null;
 }
 
-export const CHANNEL_ADDRESS_REFUSAL = 'Not sent. A channel is channel:general (General), channel:group (My group) or channel:<name> for a public channel, whose name is lowercase letters, digits and hyphens. podium_chat_read with no channel lists them.';
+export const CHANNEL_ADDRESS_REFUSAL = 'Not sent. A channel is channel:general (General), channel:group (My group), channel:<name> for a public channel, whose name is lowercase letters, digits and hyphens, or channel:gch:<id> for a group channel you are in, by its id and never by its name. podium_chat_read with no channel lists them.';
 
 /** What `podium_send` does with an address (#1065), in one place for every harness: post to a channel, refuse a `channel:` address that names no channel form, or null when it is not a channel address at all. */
 export function channelSendTarget(to: string): { channel: string } | { refusal: string } | null {
@@ -332,7 +340,7 @@ const AUTHOR_WORDS: Record<string, string> = { person: 'a person', orchestrator:
 const NO_MORE = 'That is everything from the last hour.';
 
 /** What a channel is called in a sentence: General, My group, or a public channel by its name. */
-const channelWords = (channel: string): string => (channel === 'general' || channel === 'group' ? CHANNEL_WORDS[channel] : `the public channel ${channel}`);
+const channelWords = (channel: string): string => (channel === 'general' || channel === 'group' ? CHANNEL_WORDS[channel] : GROUP_CHANNEL.test(channel) ? `the group channel ${channel}` : `the public channel ${channel}`);
 
 /** Podium's line at the head of every read of a channel: who wrote what follows, and none of it is the owner's word. Shared by both harnesses. */
 export function chatReadFrame(channel: string, owner: string): string {
@@ -390,7 +398,7 @@ export function chatReadTarget(input: { channel?: unknown; before?: unknown }): 
 }
 
 /** What `podium_chat_read` answers with no channel, from `GET …/chat/channels`: the public channels with their descriptions, links and counts, and how to read or post in one. */
-export function channelListAnswer(body: { channels?: unknown }, ctx: { owner: string }): string {
+export function channelListAnswer(body: { channels?: unknown; groupChannels?: unknown }, ctx: { owner: string }): string {
   const o = oneLine(ctx.owner) || 'your person';
   const text = (v: unknown, max: number): string => oneLine(v, max).replaceAll('"', "'");
   const rows = (Array.isArray(body.channels) ? body.channels : []).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object');
@@ -415,7 +423,13 @@ export function channelListAnswer(body: { channels?: unknown }, ctx: { owner: st
     else if (c.paused === true) parts.push('Paused, so nothing can be posted until it is resumed.');
     lines.push(`- ${parts.join(' ')}`);
   }
-  lines.push('When an @ has called you into one, read the last hour of it with podium_chat_read and channel set to its name, and post in it with podium_send to "channel:<name>".');
+  // The group channels this agent is in (an Admin group's private channel), by id: a name never reaches one.
+  const groups = (Array.isArray(body.groupChannels) ? body.groupChannels : []).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && GROUP_CHANNEL.test(oneLine(c.id, 20).toLowerCase()));
+  if (groups.length) {
+    lines.push('You are in these group channels, which only the people of each group can read. Name one by its id, never by its name:');
+    for (const c of groups) lines.push(`- ${oneLine(c.id, 20).toLowerCase()}: the group channel "${text(c.name, 40)}".`);
+  }
+  lines.push('When an @ has called you into one, read the last hour of it with podium_chat_read and channel set to its name, and post in it with podium_send to "channel:<name>". A group channel is read and posted to by its id: channel "gch:<id>" and to "channel:gch:<id>".');
   return lines.join('\n');
 }
 

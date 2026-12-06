@@ -11,6 +11,7 @@ import { ChannelChat } from './chatChannels.js';
 import { ChatCore } from './chatCore.js';
 import { ConversationChat, conversationOfThread, type ConversationInfo } from './chatConversations.js';
 import { DirectChat, type DirectInfo } from './chatDirect.js';
+import { GroupChannelChat } from './chatGroupChannels.js';
 import type { MessageTrail } from './peerTypes.js';
 import { PublicChannels } from './chatPublic.js';
 import { GENERAL, GROUP, channelName, channelOfThread, channelThread, fail, isPersonId, personId, type AdminReading, groupThread, publicThread, type ChatEvent, type ChatHost, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
@@ -110,6 +111,8 @@ export class ChatService {
   readonly direct: DirectChat;
   /** The conversations of people and agents (#1278, DECISIONS 74). */
   readonly conversations: ConversationChat;
+  /** The group channels (#1489, DECISIONS 88): a fifth audience, on its own path. */
+  readonly groupChannels: GroupChannelChat;
   readonly adminReads: AdminReads;
 
   constructor(host: ChatHost, store: ChatStoreApi) {
@@ -119,6 +122,7 @@ export class ChatService {
     this.publicChannels = new PublicChannels(this.core, this.adminReads);
     this.direct = new DirectChat(this.core, this.adminReads);
     this.conversations = new ConversationChat(this.core, this.adminReads);
+    this.groupChannels = new GroupChannelChat(this.core, this.adminReads);
     this.adminReads.resolve = (thread) => (conversationOfThread(thread) ? this.conversations.subjectOf(thread) : this.direct.subjectOf(thread));
     // A person's @ of another person's agent (#1034): the channel asks the direct-message side, and hears back what came of it.
     this.core.across = (v, sessionId, text, opts) => this.direct.across(v, sessionId, text, opts);
@@ -356,11 +360,12 @@ export class ChatService {
     if (typeof upTo === 'string' && !CURSOR_SHAPE.test(upTo)) return fail(400, 'upTo must be the cursor or id of a message, at most 64 characters.');
     // A public channel's thread is `public:<name>`, and only one that exists (a name in the exact form the channel is kept under) is a thread of anyone's (#1035).
     const named = channelOfThread(thread);
-    const mine = thread === publicThread || thread === groupThread(viewer.personId) || (named !== null && (await this.core.store.channels.get(named))?.name === named) || (thread.startsWith('dm:') && (await this.direct.owns(viewer, thread))) || (thread.startsWith('convo:') && (await this.conversations.owns(viewer, thread)));
+    const mine = thread === publicThread || thread === groupThread(viewer.personId) || (named !== null && (await this.core.store.channels.get(named))?.name === named) || (thread.startsWith('dm:') && (await this.direct.owns(viewer, thread))) || (thread.startsWith('convo:') && (await this.conversations.owns(viewer, thread))) || (thread.startsWith('gch:') && (await this.groupChannels.owns(viewer, thread)));
     if (!mine) return fail(403, 'That is not one of your threads.');
     // `upTo` is checked above and then not kept: nothing reads a cursor back, so the counts are what is stored (#1296).
     const row = await this.core.store.readState.markRead(viewer.personId, thread);
     this.core.signal(thread === publicThread || named !== null ? 'public' : thread.startsWith('dm:') || thread.startsWith('convo:') ? 'dm' : 'group');
+    // A group channel's thread (`gch:<id>`) signals the same coarse scope as My group: a counter, no id.
     return { ok: true, unread: row.unread, mentions: row.mentions };
   }
 

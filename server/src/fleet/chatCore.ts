@@ -35,6 +35,8 @@ export interface AcrossUpdate {
   from: MentionState[];
   state: MentionState;
   why: string | null;
+  /** The message the answer is about, so a hearer that asked about one message is not moved by an answer about another. */
+  messageId?: string;
 }
 
 export interface ChatLimits extends ChatSettings {
@@ -133,7 +135,7 @@ export class ChatCore {
   /** Which agent was told which agent ended, per conversation that stayed (#1283), so a second end of the same session does not tell it again. Memory only. */
   readonly noticed = new Set<string>();
   /** Replaced by the routes: the names of everyone who can sign in, for the counts a post changes for all of them. */
-  people: (Pick<PeopleStoreApi, 'list'> & Partial<Pick<PeopleStoreApi, 'findByName'>>) | null = null;
+  people: (Pick<PeopleStoreApi, 'list'> & Partial<Pick<PeopleStoreApi, 'findByName' | 'membersOfGroup'>>) | null = null;
   /** Replaced by the Chat service: hands a person's @ of another person's agent to the direct-message side. */
   across: AcrossAsk | null = null;
   /** Replaced by the Chat service: edits or deletes the copy of a channel message that waits for another person's approval (#1269). */
