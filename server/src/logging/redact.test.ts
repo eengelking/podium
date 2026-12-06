@@ -175,6 +175,15 @@ describe('scrub of common secret shapes (#155)', () => {
     expect(scrubStored(once, [], true)).toBe('DB_PASSWORD=[redacted]');
   });
 
+  it('redacts a value that starts with [redacted] and continues (#1532)', () => {
+    expect(scrubStored('password=[redacted]hunter2', [], true)).toBe('password=[redacted]');
+    expect(scrubStored('token=[redacted]abc', [], true)).toBe('token=[redacted]');
+    expect(scrub('password=[redacted]hunter2', [])).toBe('password=[redacted]');
+    expect(scrub('token=[redacted]abc', [])).toBe('token=[redacted]');
+    expect(scrubStored('GET /x?token=[redacted]abc&b=2', [], true)).toBe('GET /x?token=[redacted]&b=2');
+    expect(scrubStored('it is password=[redacted]hunter2.', [], true)).toBe('it is password=[redacted].');
+  });
+
   it('finds a secret assignment that straddles a window cut, at every offset (#1051)', () => {
     const cases = ['password= hunter2', 'password=hunter2', 'password = hunter2', '"token": "hunter2 and more"', 'api_key=hunter2hunter2'];
     for (const secret of cases) {
