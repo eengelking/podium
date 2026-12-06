@@ -96,8 +96,8 @@ export const gchPersonScope = (id: number, personId: number): string => `gch:${i
 
 /** Something that happened in Chat that the Admin log records: ids and who, never text. */
 export type ChatEvent =
-  // A group channel (#1489): ids and who, never text. `what` is the action; `everyone` is an Admin's stop for the whole channel.
-  | { kind: 'gch'; what: 'sent' | 'edited' | 'deleted' | 'agent_joined' | 'agent_left' | 'paused' | 'resumed' | 'disconnected' | 'reconnected'; id: number; by: string; messageId?: string; sessionId?: string; everyone?: boolean }
+  // A group channel (#1489): ids and who, never text. `what` is the action; `everyone` is an Admin's stop for the whole channel. `delivered` and `dropped` are what became of a message handed to an agent (#1525).
+  | { kind: 'gch'; what: 'sent' | 'edited' | 'deleted' | 'agent_joined' | 'agent_left' | 'paused' | 'resumed' | 'disconnected' | 'reconnected' | 'delivered' | 'dropped'; id: number; by: string; messageId?: string; sessionId?: string; everyone?: boolean }
   | { kind: 'sent' | 'delivered' | 'dropped'; channel: ChannelId; owner: string | null; by: string; messageId: string; sessionId: string | null; why?: string }
   | { kind: 'paused' | 'resumed' | 'disconnected' | 'reconnected' | 'cleared'; channel: ChannelId; owner: string | null; by: string; everyone: boolean; count: number }
   | { kind: 'dm_sent'; owner: string; by: string; messageId: string; sessionId: string }

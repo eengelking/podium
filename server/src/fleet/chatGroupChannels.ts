@@ -5,26 +5,30 @@
 // Who may use it: a current member of the group (a person whose token is not revoked), by the store's own check each time. A stranger, a revoked person, a person who
 // left, an archived channel and a channel that does not exist are all answered "no such conversation", so nothing says which. An Admin who is not a member gets
 // the same answer here: reading as an Admin is #1490. An Admin may stop a channel that has agents in it, and the members are told; there is no clear.
+//
+// What happens to a mention is kept in the store with the message (#1525), never in memory: its state follows the delivery, a message held by a pause is released on resume, and the call-in of an
+// agent is read back from the stored mention, so a restart loses none of it. Only a delivery that is queued and not yet taken is followed in memory, as the delivery itself is.
 import { nameKey } from '../storage/rows.js';
 import { lockedByDelivery } from '../storage/chatRows.js';
 import type { ChannelFlags, ChannelMessage, ChannelPostInput, GroupChannelItem, GroupChannelPage, MentionState } from '../storage/types.js';
 import type { LiveOrchestrator } from './peerTypes.js';
 import type { AdminReads, Told } from './chatAdminReads.js';
 import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
-import { changeRefusal, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
+import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
 import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, noConversation, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 const HOUR_MS = 3_600_000;
 /** A read for an agent is cut at about this many characters; the cursor gets the rest. */
 const AGENT_READ_CHARS = 30_000;
-/** How many pages of 100 are searched for the call into a channel, or for a message by id. */
-const SEARCH_PAGES = 30;
-const SEARCH_PAGE = 100;
 /** The longest id a reply or an edit may name. */
 const MAX_ID = 64;
-/** The mention states in which the agent was in fact called: it has the message, is working on it or answered it. */
-const CALLED: ReadonlySet<MentionState> = new Set<MentionState>(['waiting', 'working', 'done']);
+/**
+ * The mention states in which the agent was in fact called: it has the message or is working on it. `done` is the public channels' state for an agent that answered; nothing in a group channel
+ * moves an agent's mention to it (an agent's reply leaves its mention as it is, because that move would set the mention's time again and keep the call-in past the hour, DECISIONS 69), and it is
+ * listed so that the rule reads the same as the public one.
+ */
+const CALLED: MentionState[] = ['waiting', 'working', 'done'];
 const NOT_CALLED = 'You were not called into this channel in the last hour.';
 const NO_SUCH_AGENT = 'There is no such agent of yours running.';
 
@@ -33,6 +37,23 @@ const WORDS: ChangeWords = { notFound: 'There is no such message in this channel
 
 /** A person or an agent a message may name, worked out: what to store, the person it gives a mention badge, and the agent to hand it to. */
 type Planned = { input: NonNullable<ChannelPostInput['mentions']>[number]; bump: number | null; deliver: LiveOrchestrator | null };
+
+/** What a mention's state is set to. */
+type Patch = { state: MentionState; why?: string | null };
+
+/**
+ * A delivery handed to an agent for a channel and not yet taken (#1525): where its mention is, so the mention follows it, and whose it is, so access is checked again before the agent takes it.
+ * `messageId` is null until the message is stored, and an outcome that comes first waits in `early`. `after` is what `recheck` decided when it discarded the delivery.
+ */
+interface Pending {
+  id: number;
+  sessionId: string;
+  ownerId: number;
+  index: number;
+  messageId: string | null;
+  early: Patch | null;
+  after: Patch | null;
+}
 
 /** The flags that bind an agent of one person in a channel: the Admin's for everyone, and the person's own for their agents. */
 export interface GroupChannelState {
@@ -75,22 +96,33 @@ type GroupChannelItemView =
 const lockedWords = (m: ChannelMessage): string => sentWords([...new Set(m.mentions.filter((x) => lockedByDelivery([x])).map((x) => x.typed.split('@')[0] || 'the agent'))]);
 
 export class GroupChannelChat {
-  /** When an agent was last called into a channel by a message of another member's that its owner allowed: `<id>|<session>`. Memory only; the stored mention carries the rest. */
-  private readonly called = new Map<string, number>();
-  /** The asks made to an agent's owner for a message in a channel, until the owner answers: by the id of the copy held with the owner, so only an answer about that message counts. */
-  private readonly asked = new Map<string, { id: number; at: number }>();
-  /** Deliveries handed to an agent for a channel and not yet taken, so access is checked again when the agent's next report would take them. */
-  private readonly pending = new Map<string, { id: number; sessionId: string; ownerId: number }>();
+  /** Deliveries handed to an agent for a channel and not yet taken, by delivery id. Memory only, as the queued delivery itself is. */
+  private readonly pending = new Map<string, Pending>();
+  /**
+   * Copies another member's owner was asked about whose channel message is not stored yet, by copy id, with any answer that came in that time (#1525). The answers are recorded once the message is
+   * stored, as `Pending.early` is for a delivery. Memory only, and only for the moment between the ask and the store.
+   */
+  private readonly unstored = new Map<string, AcrossUpdate[]>();
 
   constructor(
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
   ) {
-    core.hearAcross((u) => this.acrossUpdate(u));
+    core.hearAcross((u) => this.core.also(this.heard(u)));
+  }
+
+  /** Records an owner's answer on its mention; a store that fails is told to the server log, never thrown at whoever answered or posted. */
+  private heard(u: AcrossUpdate): Promise<void> {
+    return this.acrossUpdate(u).catch((err: unknown) => this.core.host.warn('a mention in a group channel could not be updated', err));
   }
 
   private get gc() {
     return this.core.store.groupChannels;
+  }
+
+  /** The live orchestrator of a session, or null. */
+  private liveAgent(sessionId: string): LiveOrchestrator | null {
+    return this.core.host.isLive(sessionId) ? this.core.host.peers.messages.live(sessionId) : null;
   }
 
   // ---- Who is in a channel ---------------------------------------------------------------------------------------------
@@ -186,18 +218,9 @@ export class GroupChannelChat {
     return id !== null && viewer.personId !== null && (await this.gc.isMember(id, viewer.personId));
   }
 
-  /** One message of a channel by id, looking back through the newest pages as `personId`; null when it is not there. */
-  private async find(id: number, personId: number, messageId: string): Promise<ChannelMessage | null> {
-    let before: string | null = null;
-    for (let i = 0; i < SEARCH_PAGES; i++) {
-      const page = await this.gc.page(id, personId, { before, limit: SEARCH_PAGE });
-      if (!page) return null;
-      const hit = page.items.flatMap((x) => (x.kind === 'message' ? [x.message] : [])).find((m) => m.id === messageId);
-      if (hit) return hit;
-      if (!page.older) return null;
-      before = page.older;
-    }
-    return null;
+  /** One message of the channel by id, for a caller that has already passed the member or agent gate; null for an id too long to be one, or none in this channel. */
+  private async find(id: number, messageId: string): Promise<ChannelMessage | null> {
+    return messageId.length <= MAX_ID ? this.gc.getMessage(id, messageId) : null;
   }
 
   // ---- Writing -----------------------------------------------------------------------------------------------------------
@@ -210,7 +233,7 @@ export class GroupChannelChat {
     const members = await this.members(id);
     const joined = (await this.gc.agents(id)).filter((a) => a.active);
     const agents = joined.flatMap((a) => {
-      const o = this.core.host.isLive(a.sessionId) ? this.core.host.peers.messages.live(a.sessionId) : null;
+      const o = this.liveAgent(a.sessionId);
       return o ? [o] : [];
     });
     const out: Planned[] = [];
@@ -237,42 +260,116 @@ export class GroupChannelChat {
     return out;
   }
 
-  /** Remembers that an agent's owner was asked about a message in a channel, until the owner answers. Entries older than the one-hour window are forgotten. */
-  private noteAsk(copyId: string, id: number): void {
-    const now = this.core.host.now();
-    // The called map is only ever read for the last hour, so older entries are dropped here and it does not grow for the life of the server.
-    for (const [key, at] of this.called) if (now - at >= HOUR_MS) this.called.delete(key);
-    for (const [key, e] of this.asked) if (now - e.at >= HOUR_MS) this.asked.delete(key);
-    this.asked.set(copyId, { id, at: now });
-  }
-
-  /** What became of a person's message to another person's agent: once the owner allowed that message, the agent is called into the channel it was asked about. An answer about any other message does nothing here. */
-  private acrossUpdate(u: AcrossUpdate): void {
-    const e = u.messageId ? this.asked.get(u.messageId) : undefined;
-    if (!e) return;
-    if (CALLED.has(u.state)) this.called.set(`${e.id}|${u.sessionId}`, this.core.host.now());
-    if (CALLED.has(u.state) || u.state === 'not-delivered' || u.state === 'dropped') this.asked.delete(u.messageId as string);
-  }
-
-  /** Follows a delivery until the agent takes it or it ends, so a queued one is known to this channel and access can be checked again before it is handed over. */
-  private track(deliveryId: string, id: number, sessionId: string, ownerId: number): void {
-    this.pending.set(deliveryId, { id, sessionId, ownerId });
-    this.core.watch(deliveryId, (o) => {
-      if (o.kind !== 'queued') this.pending.delete(deliveryId);
-    });
+  /**
+   * What became of a person's message to another member's agent, told by the direct-message side about the copy its owner was asked about (#1525). The stored mention that keeps that copy's id moves,
+   * in whichever channel it is: allowed is `waiting`, handed over is `working`, declined or dropped is `dropped`. That move is what calls the agent in (`calledInto`). An answer about any other message
+   * finds no mention and does nothing. An answer about a copy whose message is still being stored waits for it (`unstored`).
+   */
+  private async acrossUpdate(u: AcrossUpdate): Promise<void> {
+    if (!u.messageId) return;
+    const waiting = this.unstored.get(u.messageId);
+    if (waiting) {
+      waiting.push(u);
+      return;
+    }
+    const hit = await this.gc.findCopy(u.messageId);
+    if (hit?.message.authorId !== u.personId) return;
+    const index = hit.message.mentions.findIndex((x) => x.copyId === u.messageId && x.sessionId === u.sessionId && u.from.includes(x.state));
+    if (index < 0) return;
+    if (await this.gc.setMention(hit.groupId, hit.message.id, index, { state: u.state, why: u.why })) this.core.signal('group');
   }
 
   /**
-   * Access is checked again at delivery (DECISIONS 88 rule 10): before a session's report is answered with what waits for it, a message handed to it for a channel it has since lost,
-   * because its owner left or an Admin or its person stopped the channel, is discarded and never reaches it.
+   * Follows a delivery from the moment it is handed over until the agent takes it or it ends: the mention at `index` of the message moves with it, and while it is queued it is known to this channel, so
+   * access is checked again before it is handed over (`recheck`). `messageId` is null when the message is not stored yet; `bind` sets it, and an outcome that came first is recorded then.
+   */
+  private follow(deliveryId: string, id: number, sessionId: string, ownerId: number, index: number, messageId: string | null): Pending {
+    const p: Pending = { id, sessionId, ownerId, index, messageId, early: null, after: null };
+    this.pending.set(deliveryId, p);
+    this.core.watch(deliveryId, (o) => {
+      if (o.kind === 'queued') return;
+      this.pending.delete(deliveryId);
+      // A delivery `recheck` discarded ends as it decided: held again, or not delivered with the reason.
+      const patch = o.kind === 'dropped' && p.after ? p.after : outcomePatch(o);
+      if (p.messageId === null) p.early = patch;
+      else this.move(p, patch);
+    });
+    return p;
+  }
+
+  /** The message a delivery was followed for is stored: what became of the delivery before that is recorded now. */
+  private bind(p: Pending, messageId: string): void {
+    p.messageId = messageId;
+    if (p.early) this.move(p, p.early);
+  }
+
+  /** Records what became of a followed delivery on its mention, then tells the consoles and the Admin log (ids, never text). */
+  private move(p: Pending, patch: Patch | null): void {
+    const messageId = p.messageId;
+    if (!patch || messageId === null) return;
+    this.core.also(
+      this.gc
+        .setMention(p.id, messageId, p.index, patch)
+        .then((m) => {
+          if (!m) return;
+          if (patch.state !== 'held') this.core.onEvent({ kind: 'gch', what: patch.state === 'working' ? 'delivered' : 'dropped', id: p.id, by: 'server', messageId, sessionId: p.sessionId });
+          this.core.signal('group');
+        })
+        .catch((err: unknown) => this.core.host.warn('a mention in a group channel could not be updated', err)),
+    );
+  }
+
+  /**
+   * Access is checked again at delivery (DECISIONS 88 rule 10): before a session's report is answered with what waits for it, a message handed to it for a channel it has since lost, because its owner
+   * left or an Admin or its person stopped the channel, is discarded and never reaches it. Its mention says why: not delivered when access was lost or the channel was disconnected, and held again when
+   * it was paused, so a resume hands it over.
    */
   async recheck(sessionId: string): Promise<void> {
     for (const [deliveryId, p] of [...this.pending]) {
       if (p.sessionId !== sessionId) continue;
       const flags = await this.flagsOf(p.id, p.ownerId);
-      if ((await this.gc.agentHasAccess(p.id, sessionId)) && !flags.paused && !flags.disconnected) continue;
+      const access = await this.gc.agentHasAccess(p.id, sessionId);
+      if (access && !flags.paused && !flags.disconnected) continue;
+      const name = await this.nameOf(p.id);
+      const agent = this.liveAgent(sessionId)?.name ?? 'the agent';
+      if (!access) p.after = { state: 'not-delivered', why: `${agent} no longer has access to ${name}` };
+      else if (flags.disconnected) p.after = { state: 'not-delivered', why: `${name} is disconnected for ${agent}'s person` };
+      else p.after = { state: 'held', why: `${name} is paused` };
       this.pending.delete(deliveryId);
       this.core.host.respond.discard(deliveryId, 'Podium', true);
+    }
+  }
+
+  /** Hands over what a pause held, in order, as its authors' messages; `only` is the person whose agents were resumed, or null for everyone's. Returns how many reached an agent. */
+  private async release(id: number, only: number | null): Promise<number> {
+    const name = await this.nameOf(id);
+    return this.core.releaseHeld({
+      held: heldIn(await this.gc.heldMentions(id, {})),
+      only,
+      target: (m) => (m.sessionId ? this.liveAgent(m.sessionId) : null),
+      blocked: async (_m, target) => {
+        // Access is checked again here too: an agent taken out, or whose person left, is not handed what was held for it.
+        if (!(await this.gc.agentHasAccess(id, target.sessionId))) return { state: 'not-delivered', why: `${target.name} no longer has access to ${name}` };
+        const flags = await this.flagsOf(id, target.ownerId);
+        if (flags.paused) return 'wait';
+        return flags.disconnected ? { state: 'not-delivered', why: `${name} is disconnected for ${target.name}'s person` } : null;
+      },
+      setMention: (messageId, index, patch) => this.gc.setMention(id, messageId, index, patch),
+      where: `the group channel ${name}`,
+      channel: groupChannelAddress(id),
+      follow: (messageId, index, deliveryId, target) => void this.follow(deliveryId, id, target.sessionId, target.ownerId as number, index, messageId),
+    });
+  }
+
+  /**
+   * A session left the live set: what was held for it in its person's channels is dropped, since nothing can take it now. Only the live channels its person is a member of now are read, so a message
+   * held for it in a channel its person has left, or one that is archived, stays `held` until a resume of that channel drops it (`release`).
+   */
+  async sessionLeft(sessionId: string, ownerId: number): Promise<void> {
+    for (const c of await this.gc.listFor(ownerId)) {
+      for (const { message, index } of heldIn(await this.gc.heldMentions(c.id, { sessionId }), sessionId)) {
+        if (await this.gc.setMention(c.id, message.id, index, { state: 'dropped', why: 'the agent ended while the message was held' })) this.core.signal('group');
+      }
     }
   }
 
@@ -286,7 +383,7 @@ export class GroupChannelChat {
     if ('ok' in checked) return checked;
     // A reply to a message that is not in this channel is refused, as an agent's is, so a post never points at an id nothing holds.
     const replyTo = typeof body.replyTo === 'string' && body.replyTo ? body.replyTo : null;
-    if (replyTo && (replyTo.length > MAX_ID || !(await this.find(id, pid, replyTo)))) return fail(404, 'There is no such message to reply to in this channel.');
+    if (replyTo && !(await this.find(id, replyTo))) return fail(404, 'There is no such message to reply to in this channel.');
     const text = this.core.redact(checked.raw);
     const planned = await this.plan(id, parseMentions(text));
     if ('ok' in planned) return planned;
@@ -294,8 +391,9 @@ export class GroupChannelChat {
     const framed = `From Podium Chat, the group channel ${name}, ${viewer.name} wrote:\n${text}`;
     const warnings: string[] = [];
     const inputs: NonNullable<ChannelPostInput['mentions']> = [];
-    const sent: { deliveryId: string; sessionId: string; ownerId: number }[] = [];
+    const sent: { deliveryId: string; follow: Pending }[] = [];
     const copies: string[] = [];
+    const asks: string[] = [];
     for (const p of planned) {
       let input = p.input;
       const o = p.deliver;
@@ -303,30 +401,32 @@ export class GroupChannelChat {
         const ownerId = o.ownerId as number;
         const flags = await this.flagsOf(id, ownerId);
         if (flags.disconnected) input = { ...input, state: 'not-delivered', why: `${name} is disconnected for ${o.name}'s person` };
-        else if (flags.paused) input = { ...input, state: 'not-delivered', why: `${name} is paused for ${o.name}'s person, so ${o.name} was not sent it` };
         else if (ownerId !== pid) {
-          // Another member's agent needs its owner's allow: the message is held with the owner, who is told (the direct-message side asks), and the agent gets it once they allow.
-          const asked = this.core.across ? await this.core.across(viewer, o.sessionId, text, { rate: false }) : null;
-          if (asked?.ok) {
-            if (asked.state === 'approval') {
-              this.noteAsk(asked.messageId, id);
-              copies.push(asked.messageId);
-              input = { ...input, state: 'approval', why: `Waiting for ${asked.owner} to approve`, copyId: asked.messageId };
+          // Another member's agent needs its owner's allow: the message is held with the owner, who is told (the direct-message side asks), and the agent gets it once they allow. Its owner is not
+          // asked while the channel is paused for them, as in a public channel. The mention keeps the id of the copy, so the owner's answer moves it and an edit or a delete reaches the copy.
+          if (flags.paused) input = { ...input, state: 'not-delivered', why: `${name} is paused for ${o.name}'s person, so ${o.name} was not sent it` };
+          else {
+            const asked = this.core.across ? await this.core.across(viewer, o.sessionId, text, { rate: false }) : null;
+            if (asked?.ok) {
+              // The owner may answer before the message below is stored; that answer waits for it.
+              this.unstored.set(asked.messageId, []);
+              asks.push(asked.messageId);
+              if (asked.state === 'approval') copies.push(asked.messageId);
+              input = asked.state === 'approval' ? { ...input, state: 'approval', why: `Waiting for ${asked.owner} to approve`, copyId: asked.messageId } : { ...input, state: 'waiting', copyId: asked.messageId };
             } else {
-              this.called.set(`${id}|${o.sessionId}`, this.core.host.now());
-              input = { ...input, state: 'waiting' };
+              const why = asked ? asked.error : 'Podium cannot hand this agent a message from another person';
+              input = { ...input, state: 'not-delivered', why };
+              warnings.push(`${o.name}: ${why}`);
             }
-          } else {
-            const why = asked ? asked.error : "Podium cannot hand this agent a message from another person";
-            input = { ...input, state: 'not-delivered', why };
-            warnings.push(`${o.name}: ${why}`);
           }
+        } else if (flags.paused) {
+          // The sender's own agent while the channel is paused for its person: held, and handed over in order when it is resumed.
+          input = { ...input, state: 'held', why: `${name} is paused` };
         } else {
           const out = this.core.deliver(o.sessionId, viewer.name, o.name, framed, 'channel', false, o.peers === true ? groupChannelAddress(id) : null, pid);
           if (out.ok) {
-            sent.push({ deliveryId: out.delivery.id, sessionId: o.sessionId, ownerId });
             // Followed from the moment it is handed over: the agent may take it while the message is still being stored.
-            this.track(out.delivery.id, id, o.sessionId, ownerId);
+            sent.push({ deliveryId: out.delivery.id, follow: this.follow(out.delivery.id, id, o.sessionId, ownerId, inputs.length, null) });
             input = { ...input, state: 'waiting' };
           } else {
             input = { ...input, state: 'not-delivered', why: out.error };
@@ -342,6 +442,7 @@ export class GroupChannelChat {
         this.core.host.respond.discard(s.deliveryId, viewer.name, true);
       }
       for (const copy of copies) void this.core.changeAcross?.(viewer, copy, { kind: 'delete' });
+      for (const copy of asks) this.unstored.delete(copy);
     };
     let message: ChannelMessage | null;
     try {
@@ -355,6 +456,13 @@ export class GroupChannelChat {
       undo();
       return noConversation();
     }
+    for (const s of sent) this.bind(s.follow, message.id);
+    for (const copy of asks) {
+      const early = this.unstored.get(copy) ?? [];
+      this.unstored.delete(copy);
+      // In the order they came: an allow, then the hand-over.
+      for (const u of early) await this.heard(u);
+    }
     await this.afterPost(id, pid, new Set(planned.flatMap((p) => (p.bump === null ? [] : [p.bump]))));
     this.core.onEvent({ kind: 'gch', what: 'sent', id, by: viewer.actor, messageId: message.id });
     return { ok: true as const, message: messageView(message, viewer, await this.ownersOf([message])), warnings };
@@ -367,7 +475,10 @@ export class GroupChannelChat {
     this.core.signal('group');
   }
 
-  /** The author edits (`edit` is the request body) or deletes (null) their own message. The store decides who may and whether it is locked. */
+  /**
+   * The author edits (`edit` is the request body) or deletes (null) their own message. The store decides who may and whether it is locked. A mention that waits for another member's approval has a copy
+   * of the text with that member, changed first and put back if the row then refuses an edit, as in a public channel (`ChatCore.changeCopies`); a delete closes the request.
+   */
   async change(viewer: ChatViewer, id: number, messageId: string, edit: Record<string, unknown> | null) {
     const who = await this.member(viewer, id);
     if ('status' in who) return who;
@@ -380,17 +491,25 @@ export class GroupChannelChat {
       if (typeof cleaned !== 'string') return cleaned;
       text = cleaned;
     }
-    const found = messageId.length <= MAX_ID ? await this.find(id, who.personId, messageId) : null;
+    const found = await this.find(id, messageId);
     if (!found) return refusal('not-found', null);
+    let copies: string[] = [];
+    // Only the author's own live, unlocked message gets these checks; for any other the store gives its refusal below.
     if (found.authorKind === 'person' && found.authorId === who.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {
-      // A message that waits for another person's approval has a copy with them, which this channel does not change: it cannot be changed until they answer.
-      const waiting = found.mentions.find((x) => x.state === 'approval');
-      if (waiting) return fail(409, `This message is waiting for ${/^Waiting for (.+) to approve$/.exec(waiting.why ?? '')?.[1] ?? 'another person'} to approve, so it cannot be changed now.`, 'approval');
+      const reachable = copiesOf(found);
+      if (reachable === null) return fail(409, approvalWords(found) as string, 'approval');
       if (edit !== null && !sameMentions(found.text, text)) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
+      copies = reachable;
     }
+    const changed = await this.core.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });
+    if (!changed.ok) return changed;
     const by = { author: who.personId, now: this.core.host.now() };
     const out = edit !== null ? await this.gc.editMessage(id, messageId, { ...by, text }) : await this.gc.deleteMessage(id, messageId, by);
-    if (!out.ok) return refusal(out.reason, out.reason === 'locked' ? found : null);
+    if (!out.ok) {
+      // Only a race gets here. An edited copy is put back; a deleted one cannot be, so it stays withdrawn and its mention reads `dropped`, which is true of it.
+      if (edit !== null) await this.core.restoreCopies(viewer, changed.done, found.text);
+      return refusal(out.reason, out.reason === 'locked' ? await this.gc.getMessage(id, messageId) : null);
+    }
     this.core.onEvent({ kind: 'gch', what: edit !== null ? 'edited' : 'deleted', id, by: viewer.actor, messageId });
     this.core.signal('group');
     return { ok: true as const, message: messageView(out.message, viewer, await this.ownersOf([out.message])) };
@@ -444,22 +563,14 @@ export class GroupChannelChat {
     return null;
   }
 
-  /** Whether a delivered mention of this agent is in the channel's messages since `since`, or its owner allowed a message in it that long ago. */
-  private async calledInto(id: number, o: LiveOrchestrator, personId: number, since: number): Promise<boolean> {
-    if ((this.called.get(`${id}|${o.sessionId}`) ?? 0) >= since) return true;
-    let cursor: string | null = null;
-    for (let i = 0; i < SEARCH_PAGES; i++) {
-      const page: GroupChannelPage | null = await this.gc.page(id, personId, { before: cursor, limit: SEARCH_PAGE });
-      if (!page) return false;
-      const messages = page.items.flatMap((x) => (x.kind === 'message' ? [x.message] : []));
-      // A mention in the agent's own message is its own word and calls no one in.
-      const own = (m: ChannelMessage): boolean => m.authorKind === 'orchestrator' && m.authorRef === o.sessionId;
-      if (messages.some((m) => m.deletedAt === null && !own(m) && m.createdAt >= since && m.mentions.some((x) => CALLED.has(x.state) && x.sessionId === o.sessionId))) return true;
-      const oldest = page.items[0];
-      if (!page.older || !oldest || stamp(oldest) < since) return false;
-      cursor = page.older;
-    }
-    return false;
+  /**
+   * Whether the agent was called into the channel since `since`: a stored mention of it that was handed over (`waiting` or `working`; see `CALLED` for `done`) and moved to that state in that time (#1525). The time is the
+   * mention's own, so a message of another member's that its owner allowed calls the agent in from the allow, and one held by a pause from its release. It is read from the store, so a restart loses
+   * no call-in, and it is checked again at every read and post. A mention in the agent's own message is its own word and calls no one in; a deleted message has no mentions.
+   */
+  private async calledInto(id: number, o: LiveOrchestrator, since: number): Promise<boolean> {
+    const found = await this.gc.mentionsSince(id, { sessionId: o.sessionId, states: CALLED, since });
+    return found.some((m) => !(m.authorKind === 'orchestrator' && m.authorRef === o.sessionId));
   }
 
   /**
@@ -473,7 +584,7 @@ export class GroupChannelChat {
     if (stopped) return stopped;
     const since = this.core.host.now() - HOUR_MS;
     try {
-      if (!(await this.calledInto(id, o, who.personId, since))) return fail(403, NOT_CALLED);
+      if (!(await this.calledInto(id, o, since))) return fail(403, NOT_CALLED);
       const inHour = async (cursor: string | null, limit: number): Promise<{ items: GroupChannelItem[]; older: string | null } | null> => {
         const page = await this.gc.page(id, who.personId, { before: cursor, limit });
         if (!page) return null;
@@ -502,7 +613,10 @@ export class GroupChannelChat {
     }
   }
 
-  /** An agent posts (its main loop, with its person's token): only into a channel it is in and was called into in the last hour, and the flags bind it. It does not call another agent in. */
+  /**
+   * An agent posts (its main loop, with its person's token): only into a channel it is in and was called into in the last hour, and the flags bind it. It does not call another agent in. Unlike a public
+   * channel, its reply does not move the mention that called it in to `done`: that would set the mention's time again, and an agent that kept answering would keep itself called in past the hour.
+   */
   async agentPost(o: LiveOrchestrator, id: number, body: Record<string, unknown>): Promise<{ ok: true; message: ChannelMessage } | Fail> {
     const who = await this.agentGate(o, id);
     if ('status' in who) return who;
@@ -512,9 +626,9 @@ export class GroupChannelChat {
     // The rate limit comes before the lookup below, so an agent that was not called in cannot make it as often as it likes.
     const checked = await this.core.screen(body.text, `agent:${o.sessionId}`, limits);
     if ('ok' in checked) return checked;
-    if (!(await this.calledInto(id, o, who.personId, this.core.host.now() - HOUR_MS))) return fail(403, NOT_CALLED);
+    if (!(await this.calledInto(id, o, this.core.host.now() - HOUR_MS))) return fail(403, NOT_CALLED);
     const replyTo = typeof body.replyTo === 'string' && body.replyTo ? body.replyTo : null;
-    if (replyTo && (replyTo.length > MAX_ID || !(await this.find(id, who.personId, replyTo)))) return fail(404, 'There is no such message to reply to in this channel.');
+    if (replyTo && !(await this.find(id, replyTo))) return fail(404, 'There is no such message to reply to in this channel.');
     const message = await this.gc.post(id, { authorKind: 'orchestrator', authorRef: o.sessionId, authorName: o.name, text: this.core.redact(checked.raw), replyTo });
     // Its person left between the checks and the store.
     if (!message) return noConversation();
@@ -533,7 +647,8 @@ export class GroupChannelChat {
 
   /**
    * Pause (or resume) or disconnect (or reconnect) a channel. A member does it for their own agents. An Admin does it for everyone in it, and only for a channel that has agents or that
-   * they are in; the members are told in the console and in `podium-reporter`, and the Admin log is written, before it is done. There is no clear.
+   * they are in; the members are told in the console and in `podium-reporter`, and the Admin log is written, before it is done. There is no clear. A resume hands over what the pause held, in order
+   * (`delivered` says how many), to the agents it resumed: everyone's for an Admin's, the member's own for a member's.
    */
   private async stop(viewer: ChatViewer, id: number, flag: 'paused' | 'disconnected', on: boolean, everyone: boolean) {
     const ch = await this.gc.get(id);
@@ -553,8 +668,9 @@ export class GroupChannelChat {
     }
     this.core.onEvent({ kind: 'gch', what: kind, id, by: viewer.actor, everyone });
     await this.core.store.settings.setFlags(key, flag === 'paused' ? { paused: on, ...(on && viewer.admin && everyone ? { pausedByAdmin: viewer.actor } : {}) } : { disconnected: on });
+    const delivered = flag === 'paused' && !on && before.paused ? await this.release(id, everyone ? null : viewer.personId) : 0;
     this.core.signal('group');
-    return { ok: true as const, ...(await this.flagsOf(id, viewer.personId)) };
+    return { ok: true as const, ...(flag === 'paused' ? { delivered } : {}), ...(await this.flagsOf(id, viewer.personId)) };
   }
 
   setPaused(viewer: ChatViewer, id: number, paused: boolean, everyone: boolean) {

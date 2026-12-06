@@ -14,6 +14,7 @@ import { createRespondBridge } from './respondBridge.js';
 import type { Report } from './protocol.js';
 import { fixtureReport } from './testing.js';
 import { ACTIVITY_FEED, PEER_MESSAGING, RESPOND } from '../storage/features.js';
+import { GroupChannelChat } from './chatGroupChannels.js';
 
 const SECRET = 'admin-secret-for-the-group-channel-tests';
 const H = { 'X-Podium-Respond': '1' };
@@ -276,21 +277,23 @@ describe('@ in a group channel (#1489)', () => {
     expect(reqs).toHaveLength(1);
     expect(await deliveriesOf(w.reports.alex())).toEqual([]);
     expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(403);
-    // The author cannot change a message that waits for the owner.
-    const waiting = await w.b.ed.delete(path(w, `/messages/${sent.body.message.id}`)).set(H);
-    expect(waiting.status).toBe(409);
-    expect(waiting.body.error).toBe('This message is waiting for Alex to approve, so it cannot be changed now.');
+    // The author can still change a message that waits for the owner, and the copy with the owner changes with it (#1525), as in a public channel.
+    const edited = await w.b.ed.patch(path(w, `/messages/${sent.body.message.id}`)).set(H).send({ text: '@review@alex-box please read the channel, then answer' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.message).toMatchObject({ canChange: true, mentions: [expect.objectContaining({ state: 'approval' })] });
     expect((await w.b.alex.post(`/api/fleet/respond/peers/requests/${reqs[0]!.id}`).set(H).send({ answer: 'deliver' })).status).toBe(200);
-    // Allowed: the text goes to the agent over the link, as a person's message, and the agent is called into the channel.
-    const handed = ((await w.reports.alex()).body.peerDeliveries ?? []) as unknown[];
+    // Allowed: the edited text goes to the agent over the link, as a person's message, the mention moves on, and the agent is called into the channel.
+    const handed = ((await w.reports.alex()).body.peerDeliveries ?? []) as { text: string }[];
     expect(handed).toHaveLength(1);
+    expect(handed[0]!.text).toContain('then answer');
+    expect((await read(w.b.ed, w)).body.items.at(-1).message.mentions[0]).toMatchObject({ state: 'waiting', why: null });
     const read1 = await agentRead(w, 'sess-alex', w.alex.token);
     expect(read1.status).toBe(200);
     expect(read1.body).toMatchObject({ ok: true, channel: w.gch, older: null });
-    expect(read1.body.messages.map((m: { text: string }) => m.text)).toEqual(['@review@alex-box please read the channel']);
+    expect(read1.body.messages.map((m: { text: string }) => m.text)).toEqual(['@review@alex-box please read the channel, then answer']);
     const answered = await agentSay(w, 'sess-alex', w.alex.token, 'Read it. Password=hunter2 is fine.');
     expect(answered.status).toBe(201);
-    expect(texts(await read(w.b.ed, w))).toEqual(['@review@alex-box please read the channel', 'Read it. Password=[redacted] is fine.']);
+    expect(texts(await read(w.b.ed, w))).toEqual(['@review@alex-box please read the channel, then answer', 'Read it. Password=[redacted] is fine.']);
     // The call-in lasts an hour.
     w.tick(61 * 60_000);
     expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(403);
@@ -418,8 +421,9 @@ describe('stopping a group channel (#1489)', () => {
     expect(paused.body).toMatchObject({ ok: true, paused: true, pausedByAdmin: null, pausedForEveryone: false });
     expect((await agentSay(w, 'sess-dev', w.ed.token, 'hi')).status).toBe(409);
     expect((await w.b.ed.get(`${CH}/group-channels`)).body.channels[0]).toMatchObject({ paused: true });
-    expect((await say(w.b.ed, w, '@dev@dev-box again')).body.message.mentions[0]).toMatchObject({ state: 'not-delivered' });
-    expect((await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: false })).body.paused).toBe(false);
+    // Held while paused, and handed over on the resume (#1525).
+    expect((await say(w.b.ed, w, '@dev@dev-box again')).body.message.mentions[0]).toMatchObject({ state: 'held', why: 'crew is paused' });
+    expect((await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: false })).body).toMatchObject({ paused: false, delivered: 1 });
     const gone = await w.b.ed.put(path(w, '/disconnect')).set(H).send({ disconnected: true });
     expect(gone.body).toMatchObject({ disconnected: true, disconnectedForEveryone: false });
     expect((await agentRead(w, 'sess-dev', w.ed.token)).body.error).toMatch(/disconnected for your agents. Your person reconnects it/);
@@ -573,21 +577,11 @@ describe('the edges of a group channel (#1489)', () => {
     const post = vi.spyOn(store, 'post').mockResolvedValueOnce(null);
     expect((await agentSay(w, 'sess-dev', w.ed.token, 'hi')).status).toBe(404);
     post.mockRestore();
-    // A page that is not there stops a search for a call-in, and a search that never ends is cut at 30 pages.
-    const real = store.page.bind(store);
-    const page = vi.spyOn(store, 'page');
-    page.mockResolvedValueOnce(null);
+    // A call-in the store does not find is no call-in; one it finds, with the page of the read itself gone, is no such conversation.
+    const since = vi.spyOn(store, 'mentionsSince').mockResolvedValueOnce([]);
     expect((await agentRead(w, 'sess-dev', w.ed.token)).status).toBe(403);
-    const fresh = { kind: 'message', message: { id: 'gch_x', authorKind: 'person', authorRef: 'Ed', authorName: 'Ed', text: 'x', createdAt: w.now(), deletedAt: null, mentions: [], authorId: 1 } };
-    page.mockImplementation(async () => ({ items: [fresh], older: '1.1.1' }) as never);
-    expect((await agentRead(w, 'sess-dev', w.ed.token)).status).toBe(403);
-    expect((await say(w.b.ed, w, 'reply', { replyTo: 'gch_never' })).status).toBe(404);
-    page.mockReset();
-    page.mockResolvedValueOnce(null);
-    expect((await say(w.b.ed, w, 'reply', { replyTo: 'gch_never' })).status).toBe(404);
-    // The call-in is found, and then the page of the read itself is gone: no such conversation.
-    page.mockReset();
-    page.mockImplementationOnce(real).mockResolvedValueOnce(null);
+    since.mockRestore();
+    const page = vi.spyOn(store, 'page').mockResolvedValueOnce(null);
     expect((await agentRead(w, 'sess-dev', w.ed.token)).status).toBe(404);
     page.mockRestore();
   });
@@ -697,7 +691,7 @@ describe('a group channel route called with no body (#1489)', () => {
 });
 
 describe('the review findings of a group channel (#1489)', () => {
-  const internals = (w: W) => w.fleet.chat.groupChannels as unknown as { called: Map<string, number>; pending: Map<string, unknown> };
+  const internals = (w: W) => w.fleet.chat.groupChannels as unknown as { pending: Map<string, unknown> };
 
   it('does not call an agent into a channel because of an answer about another message from the same person', async () => {
     const w = await world();
@@ -718,16 +712,25 @@ describe('the review findings of a group channel (#1489)', () => {
     expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(200);
   });
 
-  it('forgets a call-in older than the hour when the next ask is noted', async () => {
+  it('keeps a call-in through a restart, from the stored mention, for the hour after the owner allowed it and not after (#1525)', async () => {
     const w = await world();
     await join(w.b.alex, w, 'sess-alex');
     await say(w.b.ed, w, '@review@alex-box one');
+    // The owner allows it 20 minutes later: the hour runs from the allow, not from the post.
+    w.tick(20 * 60_000);
     const [q] = await requestsOf(w.b.alex);
     await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' });
-    expect(internals(w).called.size).toBe(1);
-    w.tick(2 * 60 * 60_000);
-    await say(w.b.sam, w, '@review@alex-box two');
-    expect(internals(w).called.size).toBe(0);
+    // A new service over the same store has nothing in memory, and still finds the call-in, 65 minutes after the post.
+    const fresh = new GroupChannelChat(w.fleet.chat.core, w.fleet.chat.adminReads);
+    const agent = w.fleet.peers.messages.live('sess-alex')!;
+    w.tick(45 * 60_000);
+    expect(await fresh.agentPost(agent, w.id, { text: 'on it' })).toMatchObject({ ok: true });
+    // It reads the last hour only, which no longer holds the post that called it in.
+    expect(await fresh.agentRead(agent, w.id, null)).toEqual({ messages: [expect.objectContaining({ text: 'on it' })], older: null });
+    w.tick(16 * 60_000);
+    expect(await fresh.agentRead(agent, w.id, null)).toMatchObject({ ok: false, status: 403 });
+    expect(await fresh.agentPost(agent, w.id, { text: 'late' })).toMatchObject({ ok: false, status: 403 });
+    expect(internals(w)).not.toHaveProperty('called');
   });
 
   it('is not left tracking a delivery that ended before the store answered', async () => {
@@ -766,5 +769,217 @@ describe('the review findings of a group channel (#1489)', () => {
     expect((await agentSay(w, 'sess-dev', w.ed.token, 'hello', `Gch:${w.id}`)).status).toBe(201);
     expect((await agentRead(w, 'sess-dev', w.ed.token, 'GCH:99')).status).toBe(404);
     expect((await agentRead(w, 'sess-dev', w.ed.token, 'crew')).status).toBe(404);
+  });
+});
+
+describe('a mention\'s state is kept with the message (#1525)', () => {
+  type Mention = { state: string; why: string | null };
+  /** The mentions of the message with this text, as a member reads them. */
+  const mentionsOf = async (w: W, text: string): Promise<Mention[]> =>
+    ((await read(w.b.ed, w)).body.items as { kind: string; message?: { text: string; mentions: Mention[] } }[]).find((i) => i.kind === 'message' && i.message!.text === text)!.message!.mentions;
+  /** Waits for the first mention of the message with this text to read `want`: a delivery's outcome is recorded after the request that caused it has answered. */
+  const settles = (w: W, text: string, want: Partial<Mention>) => vi.waitFor(async () => expect((await mentionsOf(w, text))[0]).toMatchObject(want));
+  const result = (w: W, sid: string, token: string, id: string, outcome: 'took' | 'refused') => request(w.app).post(`/api/fleet/sessions/${sid}/deliveries/${id}/result`).set('X-Podium-Token', token).send({ result: outcome });
+  const copyOf = async (w: W, messageId: string) => (await w.fleet.chat.core.store.groupChannels.getMessage(w.id, messageId))!.mentions[0]!.copyId as string;
+
+  it('follows a delivery: taken is working, refused is not delivered with the reason, and the Admin log has both without the text', async () => {
+    const w = await world();
+    await join(w.b.ed, w, 'sess-dev');
+    await say(w.b.ed, w, '@dev@dev-box take this');
+    const [d] = await deliveriesOf(w.reports.dev());
+    await result(w, 'sess-dev', w.ed.token, d!.id, 'took');
+    await settles(w, '@dev@dev-box take this', { state: 'working', why: null });
+    await say(w.b.ed, w, '@dev@dev-box refuse this');
+    const [e] = await deliveriesOf(w.reports.dev());
+    await result(w, 'sess-dev', w.ed.token, e!.id, 'refused');
+    await settles(w, '@dev@dev-box refuse this', { state: 'not-delivered', why: 'the agent refused it' });
+    // The agent takes it while the message is still being stored: the outcome is kept and recorded once the message is there.
+    const store = w.fleet.chat.core.store.groupChannels;
+    const realPost = store.post.bind(store);
+    vi.spyOn(store, 'post').mockImplementationOnce(async (...args) => {
+      const [early] = await deliveriesOf(w.reports.dev());
+      await result(w, 'sess-dev', w.ed.token, early!.id, 'took');
+      return realPost(...args);
+    });
+    await say(w.b.ed, w, '@dev@dev-box early');
+    await settles(w, '@dev@dev-box early', { state: 'working' });
+    const rows = await logRows(w);
+    expect(rows.filter((r) => r.kind === 'gch_delivered' || r.kind === 'gch_dropped').map((r) => r.kind).sort()).toEqual(['gch_delivered', 'gch_delivered', 'gch_dropped']);
+    expect(JSON.stringify(rows)).not.toContain('take this');
+    // An outcome for a message the store no longer finds (the channel was archived) changes nothing and logs nothing; one the store fails to record is told to the server log.
+    await say(w.b.ed, w, '@dev@dev-box archived');
+    const [f] = await deliveriesOf(w.reports.dev());
+    await w.people.deleteGroup(w.id, w.now());
+    await result(w, 'sess-dev', w.ed.token, f!.id, 'took');
+    await w.people.unarchiveGroup(w.id, w.now());
+    await vi.waitFor(async () => expect((await mentionsOf(w, '@dev@dev-box archived'))[0]).toMatchObject({ state: 'waiting' }));
+    const warn = vi.spyOn(w.fleet.chat.core.host, 'warn');
+    await say(w.b.ed, w, '@dev@dev-box unrecorded');
+    const [g] = await deliveriesOf(w.reports.dev());
+    vi.spyOn(w.fleet.chat.core.store.groupChannels, 'setMention').mockRejectedValueOnce(new Error('the store said no'));
+    await result(w, 'sess-dev', w.ed.token, g!.id, 'took');
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('a mention in a group channel could not be updated', expect.any(Error)));
+    expect((await logRows(w)).filter((r) => r.kind === 'gch_delivered')).toHaveLength(2);
+  });
+
+  it('records why a queued delivery was discarded: disconnected or no longer in the channel is not delivered, paused is held and handed over on the resume', async () => {
+    const w = await world();
+    await join(w.b.ed, w, 'sess-dev');
+    await say(w.b.ed, w, '@dev@dev-box one');
+    await w.b.ed.put(path(w, '/disconnect')).set(H).send({ disconnected: true });
+    expect(await deliveriesOf(w.reports.dev())).toEqual([]);
+    await settles(w, '@dev@dev-box one', { state: 'not-delivered', why: "crew is disconnected for dev's person" });
+    await w.b.ed.put(path(w, '/disconnect')).set(H).send({ disconnected: false });
+    await say(w.b.ed, w, '@dev@dev-box two');
+    await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: true });
+    expect(await deliveriesOf(w.reports.dev())).toEqual([]);
+    await settles(w, '@dev@dev-box two', { state: 'held', why: 'crew is paused' });
+    expect((await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: false })).body.delivered).toBe(1);
+    const released = await deliveriesOf(w.reports.dev());
+    expect(released.map((x) => x.text)).toEqual([expect.stringContaining('Ed wrote:\n@dev@dev-box two')]);
+    await settles(w, '@dev@dev-box two', { state: 'waiting' });
+    await result(w, 'sess-dev', w.ed.token, released[0]!.id, 'took');
+    await settles(w, '@dev@dev-box two', { state: 'working' });
+    await say(w.b.ed, w, '@dev@dev-box three');
+    await w.people.removeFromGroup(w.ed.person.id, w.id);
+    expect(await deliveriesOf(w.reports.dev())).toEqual([]);
+    await w.people.addToGroup(w.ed.person.id, w.id);
+    await settles(w, '@dev@dev-box three', { state: 'not-delivered', why: 'dev no longer has access to crew' });
+  });
+
+  it('holds a message while an Admin\'s pause is on, keeps it held when a member resumes only their own, and hands it over as its author\'s when the Admin resumes', async () => {
+    const w = await world();
+    await join(w.b.ed, w, 'sess-dev');
+    await w.b.root.put(path(w, '/pause')).set(H).send({ paused: true, everyone: true });
+    expect((await say(w.b.ed, w, '@dev@dev-box held')).body.message.mentions[0]).toMatchObject({ state: 'held', why: 'crew is paused' });
+    expect(await deliveriesOf(w.reports.dev())).toEqual([]);
+    // The agent is not called in while its message is held.
+    expect((await agentRead(w, 'sess-dev', w.ed.token)).status).toBe(403);
+    await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: true });
+    expect((await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: false })).body).toMatchObject({ delivered: 0, paused: true });
+    // A resume of a disconnect hands nothing over.
+    expect((await w.b.ed.put(path(w, '/disconnect')).set(H).send({ disconnected: false })).body).not.toHaveProperty('delivered');
+    w.tick(2 * 60 * 60_000);
+    expect((await w.b.root.put(path(w, '/pause')).set(H).send({ paused: false, everyone: true })).body).toMatchObject({ delivered: 1, paused: false });
+    const [d] = await deliveriesOf(w.reports.dev());
+    expect(d!.text).toBe('From Podium Chat, the group channel crew, Ed wrote:\n@dev@dev-box held');
+    // The release is the call-in, so the hour runs from it, however old the message.
+    expect((await agentRead(w, 'sess-dev', w.ed.token)).status).toBe(200);
+  });
+
+  it('drops a held message when its agent ends, and does not hand one over to an agent taken out of the channel', async () => {
+    const w = await world();
+    for (const sid of ['sess-dev', 'sess-tester']) await join(w.b.ed, w, sid);
+    await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: true });
+    await say(w.b.ed, w, '@dev@dev-box for dev');
+    await say(w.b.ed, w, '@Tester@ci-runner-01 for tester');
+    await post(w, w.ed.token, report('Ed', 'sess-tester', 'Tester', LINUX, { status: 'done', waitReason: null }));
+    w.tick(10_000);
+    await w.reports.dev();
+    await w.fleet.sweep();
+    expect((await mentionsOf(w, '@Tester@ci-runner-01 for tester'))[0]).toMatchObject({ state: 'dropped', why: 'the agent ended while the message was held' });
+    expect((await mentionsOf(w, '@dev@dev-box for dev'))[0]).toMatchObject({ state: 'held' });
+    await w.b.ed.delete(path(w, '/agents/sess-dev')).set(H);
+    expect((await w.b.ed.put(path(w, '/pause')).set(H).send({ paused: false })).body.delivered).toBe(0);
+    expect((await mentionsOf(w, '@dev@dev-box for dev'))[0]).toMatchObject({ state: 'not-delivered', why: 'dev no longer has access to crew' });
+    expect(await deliveriesOf(w.reports.dev())).toEqual([]);
+  });
+
+  it('moves the mention of another member\'s agent with its owner\'s answer, and only an answer about that copy from its author moves it', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    const first = (await say(w.b.ed, w, '@review@alex-box first')).body.message.id as string;
+    const copy = await copyOf(w, first);
+    expect(copy).toEqual(expect.any(String));
+    // Another person's answer, a state it cannot move from, and another agent's move nothing.
+    const tell = (over: Partial<Parameters<typeof w.fleet.chat.core.tellAcross>[0]>) => w.fleet.chat.core.tellAcross({ personId: w.ed.person.id, sessionId: 'sess-alex', from: ['approval'], state: 'waiting', why: null, messageId: copy, ...over });
+    tell({ personId: w.sam.person.id });
+    tell({ from: ['waiting'] });
+    tell({ sessionId: 'sess-dev' });
+    await settles(w, '@review@alex-box first', { state: 'approval' });
+    expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(403);
+    // Allowed: waiting; handed over: working.
+    const [q] = await requestsOf(w.b.alex);
+    await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' });
+    await settles(w, '@review@alex-box first', { state: 'waiting', why: null });
+    const [handed] = ((await w.reports.alex()).body.peerDeliveries ?? []) as { id: string }[];
+    await request(w.app).post(`/api/fleet/sessions/sess-alex/peers/deliveries/${handed!.id}/result`).set('X-Podium-Token', w.alex.token).send({ result: 'took' });
+    await settles(w, '@review@alex-box first', { state: 'working' });
+    // With the link open the next is handed over at once, keeps its copy, and moves when it is taken.
+    const second = (await say(w.b.ed, w, '@review@alex-box second')).body.message.id as string;
+    expect(await copyOf(w, second)).toEqual(expect.any(String));
+    await settles(w, '@review@alex-box second', { state: 'waiting' });
+    // Declined: dropped, with who declined it.
+    await say(w.b.sam, w, '@review@alex-box third');
+    const [r] = await requestsOf(w.b.alex);
+    await w.b.alex.post(`/api/fleet/respond/peers/requests/${r!.id}`).set(H).send({ answer: 'decline' });
+    await settles(w, '@review@alex-box third', { state: 'dropped', why: 'Alex declined it' });
+    // A failure to find the copy is told to the server log, not thrown at the one who answered.
+    const warn = vi.spyOn(w.fleet.chat.core.host, 'warn');
+    vi.spyOn(w.fleet.chat.core.store.groupChannels, 'findCopy').mockRejectedValueOnce(new Error('the store said no'));
+    tell({});
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('a mention in a group channel could not be updated', expect.any(Error)));
+  });
+
+  it('keeps an owner\'s answer that comes while the message is still being stored, and records it once the message is there', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    const store = w.fleet.chat.core.store.groupChannels;
+    const realPost = store.post.bind(store);
+    // The owner allows the copy after it was asked for and before the channel row exists.
+    vi.spyOn(store, 'post').mockImplementationOnce(async (...args) => {
+      const [q] = await requestsOf(w.b.alex);
+      expect((await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' })).status).toBe(200);
+      return realPost(...args);
+    });
+    expect((await say(w.b.ed, w, '@review@alex-box quick')).status).toBe(201);
+    await settles(w, '@review@alex-box quick', { state: 'waiting', why: null });
+    expect((await agentRead(w, 'sess-alex', w.alex.token)).status).toBe(200);
+    // A post that is not stored forgets what it was waiting for, so nothing is left behind.
+    vi.spyOn(store, 'post').mockImplementationOnce(async () => {
+      const [q] = await requestsOf(w.b.alex);
+      await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' });
+      return null;
+    });
+    expect((await say(w.b.sam, w, '@review@alex-box lost')).status).toBe(404);
+    expect((w.fleet.chat.groupChannels as unknown as { unstored: Map<string, unknown> }).unstored.size).toBe(0);
+  });
+
+  it('lets the author delete a message that waits for another member\'s approval, which closes the request, and refuses one whose copy was never kept', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    const id = (await say(w.b.ed, w, '@review@alex-box first')).body.message.id as string;
+    expect(await requestsOf(w.b.alex)).toHaveLength(1);
+    const gone = await w.b.ed.delete(path(w, `/messages/${id}`)).set(H);
+    expect(gone.status).toBe(200);
+    expect(gone.body.message).toMatchObject({ text: '', deletedAt: expect.any(Number) });
+    expect(await requestsOf(w.b.alex)).toEqual([]);
+    // A message stored waiting for approval with no copy kept cannot be reached, so it cannot be changed.
+    const old = await w.fleet.chat.core.store.groupChannels.post(w.id, { authorKind: 'person', authorRef: 'Ed', authorName: 'Ed', authorId: w.ed.person.id, text: '@review@alex-box old', mentions: [{ sessionId: 'sess-alex', peerKey: null, typed: 'review@alex-box', state: 'approval', why: 'Waiting for Alex to approve' }] });
+    const refused = await w.b.ed.patch(path(w, `/messages/${old!.id}`)).set(H).send({ text: '@review@alex-box newer' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: 'This message is waiting for Alex to approve, so it cannot be changed now.', reason: 'approval' });
+  });
+
+  it('changes nothing when the copy refuses an edit, and puts the copy back when the channel row refuses after it', async () => {
+    const w = await world();
+    await join(w.b.alex, w, 'sess-alex');
+    const id = (await say(w.b.ed, w, '@review@alex-box first')).body.message.id as string;
+    const core = w.fleet.chat.core;
+    const real = core.changeAcross!;
+    const calls: string[] = [];
+    core.changeAcross = async (viewer, copyId, op) => {
+      calls.push(op.kind === 'edit' ? op.text : 'delete');
+      return calls.length === 1 ? { ok: false, status: 409, error: 'Alex already approved it.' } : real(viewer, copyId, op);
+    };
+    const first = await w.b.ed.patch(path(w, `/messages/${id}`)).set(H).send({ text: '@review@alex-box changed' });
+    expect(first.status).toBe(409);
+    expect(first.body.error).toBe('Alex already approved it.');
+    expect(texts(await read(w.b.ed, w))).toEqual(['@review@alex-box first']);
+    vi.spyOn(core.store.groupChannels, 'editMessage').mockResolvedValueOnce({ ok: false, reason: 'locked' });
+    const second = await w.b.ed.patch(path(w, `/messages/${id}`)).set(H).send({ text: '@review@alex-box changed' });
+    expect(second.status).toBe(409);
+    expect(calls).toEqual(['@review@alex-box changed', '@review@alex-box changed', '@review@alex-box first']);
+    core.changeAcross = real;
   });
 });

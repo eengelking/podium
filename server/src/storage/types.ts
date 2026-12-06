@@ -941,6 +941,30 @@ export interface GroupChannelsApi {
   editMessage(groupId: number, messageId: string, x: { author: number; text: string; now: number }): Promise<ChannelChange>;
   /** The author deletes their own message under the same checks; the row stays as a tombstone. */
   deleteMessage(groupId: number, messageId: string, x: { author: number; now: number }): Promise<ChannelChange>;
+  /**
+   * One message of a live channel by id, a tombstone too (#1525). Null when the channel is not live or the message is another channel's or none. No reader is checked: the service calls it for a message it
+   * already holds (a delivery it follows, a copy it was told about), never to answer a person.
+   */
+  getMessage(groupId: number, messageId: string): Promise<ChannelMessage | null>;
+  /**
+   * Sets the state of one mention (by its place in `mentions`) of a message of a live channel, as `ChannelStoreApi.setMention` does (#1525): the state, its `why`, the time, and a `copyId` when the patch names one,
+   * which then stays. Null when the channel is not live, the message is another channel's or none, or it has no mention at that place (a tombstone has none). No reader is checked, as for `getMessage`.
+   */
+  setMention(groupId: number, messageId: string, index: number, patch: { state: MentionState; why?: string | null; copyId?: string | null }): Promise<ChannelMessage | null>;
+  /** The messages of a live channel that hold a mention in the `held` state (of `sessionId`, when given), oldest first (time, then insertion number), each with all its mentions (#1525). Empty when the channel is not live. */
+  heldMentions(groupId: number, filter: { sessionId?: string }): Promise<ChannelMessage[]>;
+  /**
+   * The messages of a live channel that hold a mention of `sessionId` in one of `states` whose `stateAt` is at or after `since`, oldest first (time, then insertion number), each with all its mentions (#1525). What
+   * says an agent was called into the channel, so a restart does not lose it. Empty when the channel is not live. Who wrote each message is the caller's to judge.
+   * Each adapter reads every row of the channel that mentions the session and parses its mentions; the SQL has no bound on time, because the time that counts is the mention's `stateAt`, inside the JSON,
+   * and not the message's: a message allowed or released long after it was posted still calls the agent in for the hour after. Chat retention bounds how many rows that is.
+   */
+  mentionsSince(groupId: number, filter: { sessionId: string; states: MentionState[]; since: number }): Promise<ChannelMessage[]>;
+  /**
+   * The message of a live channel whose mention keeps `copyId`, the id of the copy of its text held with an agent's owner (#1525), with that channel's id; null when there is none. The oldest when more than one
+   * would match (time, then insertion number). It is how the answer about a copy finds the mention it moves, in any channel, without a list kept in memory.
+   */
+  findCopy(copyId: string): Promise<{ groupId: number; message: ChannelMessage } | null>;
 }
 
 /** The Admin's feature flags, one `settings` row each. */

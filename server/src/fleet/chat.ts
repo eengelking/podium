@@ -394,6 +394,7 @@ export class ChatService {
     }
     if (!owner) return;
     await this.channels.sessionLeft(sessionId, ownerId === null ? null : { id: ownerId, name: owner });
+    if (ownerId !== null) await this.groupChannels.sessionLeft(sessionId, ownerId);
     await this.direct.sessionChanged(sessionId, owner);
     // An agent that left without ever being on the wall sent no stream message either, so an open page is told its list changed (#1112).
     this.core.signal('group');

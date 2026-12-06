@@ -103,7 +103,7 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
         // A group channel (#1489) is named by its id, which never changes, so a rename never splits its record. Ids and who, never text.
         const words: Record<typeof e.what, string> = {
           sent: 'Posted a message in', edited: 'Edited own message in', deleted: 'Deleted own message in', agent_joined: 'Joined an agent to', agent_left: 'Took an agent out of',
-          paused: 'Paused', resumed: 'Resumed', disconnected: 'Disconnected', reconnected: 'Reconnected',
+          paused: 'Paused', resumed: 'Resumed', disconnected: 'Disconnected', reconnected: 'Reconnected', delivered: 'Delivered a message to an agent in', dropped: 'Did not deliver a message to an agent in',
         };
         const everyone = e.everyone ? ' for everyone' : '';
         row(`gch_${e.what}`, `${words[e.what]} group channel gch:${e.id}${everyone}${e.messageId ? ` [${short(e.messageId)}]` : ''}${e.sessionId ? ` (${short(e.sessionId)})` : ''}`, actorName(e.by), { channel: `gch:${e.id}`, by: e.by, ...(e.messageId ? { message_id: short(e.messageId) } : {}) });

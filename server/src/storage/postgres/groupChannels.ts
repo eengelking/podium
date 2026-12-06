@@ -2,11 +2,12 @@
 // membership lines of a channel are not stored here: they are read from `group_changes` and merged with the messages by time. Access is worked out from `person_groups` and `people.revoked_at` each time
 // a channel is read or written, and an archived channel is not found by anyone. Every call that reads then writes is one transaction, and the gate in `PgDb.tx` takes them one at a time.
 import { pageSize } from '../peerText.js';
-import { checkAuthorKind, mentionsOf, newChannelId, refuseChange, toChannelMessage, type DbChannelRow } from '../chatRows.js';
+import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, withMentionState, type DbChannelRow } from '../chatRows.js';
 import {
-  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, decodePlace, linesBefore, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent, type DbGroupChannel, type DbGroupChannelAgent, type DbLine,
+  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent,
+  type DbChannelRowIn, type DbGroupChannel, type DbGroupChannelAgent, type DbLine, type MentionPatch,
 } from '../groupChannelRows.js';
-import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi } from '../types.js';
+import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState } from '../types.js';
 import type { PgDb } from './conn.js';
 
 /** A current member of a live channel: a person of the group whose token is not revoked. */
@@ -155,6 +156,43 @@ class PgGroupChannels {
       return { ok: true as const, message: toChannelMessage((await this.byId(groupId, id)) as DbChannelRow) };
     });
   }
+
+  async getMessage(groupId: number, id: string): Promise<ChannelMessage | null> {
+    const row = (await this.live(groupId)) ? await this.byId(groupId, id) : undefined;
+    return row ? toChannelMessage(row) : null;
+  }
+
+  /** The row is read and written in one transaction, so an edit or a delete cannot change it in between. */
+  setMention(groupId: number, id: string, index: number, patch: MentionPatch): Promise<ChannelMessage | null> {
+    return this.db.tx(async () => {
+      const row = (await this.live(groupId)) ? await this.byId(groupId, id) : undefined;
+      const next = row ? withMentionState(toChannelMessage(row).mentions, index, patch, this.now()) : null;
+      if (!next) return null;
+      await this.db.run('UPDATE gchannel_messages SET mentions_json = ? WHERE id = ?', [JSON.stringify(next), id]);
+      return toChannelMessage((await this.byId(groupId, id)) as DbChannelRow);
+    });
+  }
+
+  async heldMentions(groupId: number, filter: { sessionId?: string }): Promise<ChannelMessage[]> {
+    if (!(await this.live(groupId))) return [];
+    const likes = heldLikes(filter.sessionId);
+    const rows = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND ${likes.map(() => 'mentions_json LIKE ?').join(' AND ')} ORDER BY created_at, seq`, [groupId, ...likes]);
+    return rows.map(toChannelMessage).filter((m) => holdsHeld(m, filter.sessionId));
+  }
+
+  async mentionsSince(groupId: number, f: { sessionId: string; states: MentionState[]; since: number }): Promise<ChannelMessage[]> {
+    if (!(await this.live(groupId))) return [];
+    const rows = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND mentions_json LIKE ? ORDER BY created_at, seq`, [groupId, mentionLike(f.sessionId)]);
+    return rows.map(toChannelMessage).filter((m) => mentionedSince(m, f));
+  }
+
+  async findCopy(copyId: string): Promise<{ groupId: number; message: ChannelMessage } | null> {
+    const rows = await this.db.all<DbChannelRowIn>(
+      `SELECT ${GCH_COLS}, channel_id FROM gchannel_messages WHERE mentions_json LIKE ? ESCAPE '\\' AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL) ORDER BY created_at, seq`,
+      [copyLike(copyId)],
+    );
+    return firstCopy(rows, copyId);
+  }
 }
 
 /** The `GroupChannelsApi` over the pool. */
@@ -172,5 +210,10 @@ export function pgGroupChannels(db: PgDb, scope: () => Promise<string>, now: () 
     post: (g, input) => c.post(g, input),
     editMessage: (g, id, x) => c.editMessage(g, id, x),
     deleteMessage: (g, id, x) => c.deleteMessage(g, id, x),
+    getMessage: (g, id) => c.getMessage(g, id),
+    setMention: (g, id, index, patch) => c.setMention(g, id, index, patch),
+    heldMentions: (g, filter) => c.heldMentions(g, filter),
+    mentionsSince: (g, filter) => c.mentionsSince(g, filter),
+    findCopy: (copyId) => c.findCopy(copyId),
   };
 }

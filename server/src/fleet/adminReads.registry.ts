@@ -128,6 +128,8 @@ export const NOT_A_READ: Record<string, string> = {
   heldMentions: 'the server reads the held mentions of a channel to deliver or drop them; no route returns the rows, so no person reads another\'s text through it (#1046)',
   heldMentionsAcross: 'the server reads the held mentions of every public channel at once to drop those held for an agent that left; no route returns the rows, so no person reads another\'s text through it (#1309)',
   mentionsAcross: 'the server reads the mentions of one agent in every channel at once to move them when its owner answers; no route returns the rows, so no person reads another\'s text through it (#1213)',
+  mentionsSince: 'the server reads the mentions of one agent in a group channel to decide whether it was called in during the last hour; it answers yes or no, and no route returns the rows, so no person reads another\'s text through it (#1525)',
+  findCopy: 'the server finds the group channel message whose mention keeps the copy another member\'s owner just answered, to move that mention; no route returns the row, so no person reads another\'s text through it (#1525)',
   agentPost: 'a write: an agent posts into a channel and is answered the message it posted',
   adminNoticesFor: "the notice told to the person: it names the Admin and holds none of the person's text",
   noticesFor: "the notice told to the person: it names the Admin and holds none of the person's text",
