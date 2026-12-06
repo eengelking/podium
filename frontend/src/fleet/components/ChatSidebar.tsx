@@ -3,13 +3,13 @@
 // menu. A People and agents row takes the color of the agent's state when pointed at or focused, the same colors as its avatar's mark.
 // People and agents is paged ten at a time (#1272, mockup/podium-chat-people-cap.html), and its "+" opens New direct message.
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { adminPauseOf, channelTag, conversationName, conversationSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type Tag } from "../chatData";
+import { adminPauseOf, channelTag, conversationName, conversationSub, groupChannelSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type GroupChannelInfo, type Tag } from "../chatData";
 import type { SessionView } from "../types";
 import { AdminTags, ReadPicker } from "./ChatAdmin";
 import { useRequestReads } from "../requestReads";
 import { ChatAvatar, ChatAvatarPair, type AvatarProps } from "./ChatAvatar";
-import { ChChev, ChDm, ChDots, ChGroup, ChHash, ChPlus, TagGlyph } from "./ChatIcons";
-import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
+import { ChChev, ChDm, ChDots, ChGroup, ChHash, ChLock, ChPause, ChPlus, TagGlyph } from "./ChatIcons";
+import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, groupChannelMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
 import { stateKind, type StateKind } from "./Chips";
 import { PageNav } from "./PageNav";
 import { Tip } from "./Tip";
@@ -105,6 +105,9 @@ export interface SidebarProps {
   onDm: (d: DirectInfo) => void;
   /** Opens a conversation of people and agents (#1278). */
   onConvo: (id: string) => void;
+  /** The group channels the viewer is in (#1492), listed beside the channels, and the way to open one by its group id. */
+  groupChannels: GroupChannelInfo[];
+  onGroupChannel: (groupId: number) => void;
   onAgent: (a: ChatAgent) => void;
   /** A person's row: opens New direct message with their name searched. */
   onPerson: (name: string) => void;
@@ -225,6 +228,30 @@ export function ChatSidebar(p: SidebarProps) {
     ), { open: () => p.onConvo(c.id), aria: `Actions for ${name}`, unread: !ro && c.unread + c.mentions > 0 });
   };
 
+  /** A group channel (#1492): the channel icon with a lock on its corner and the word Private in its tag line, so it is never taken for a public one. */
+  const groupChannelRow = (c: GroupChannelInfo) => {
+    const ro = p.readAs !== null;
+    const badge = ro ? null : c.mentions > 0 ? <span className="unread" aria-label={`${c.mentions} mention${c.mentions === 1 ? "" : "s"} of you`}>@ {c.mentions}</span> : c.unread > 0 ? <span className="unread" aria-label={`${c.unread} new`}>{c.unread}</span> : null;
+    const held = c.disconnected ? "Your agents are disconnected" : c.paused ? "Agents paused" : null;
+    return row(`g:${c.groupId}`, groupChannelMenu(c), (
+      <>
+        <span className="ic-wrap gc-priv">
+          <ChHash />
+          <span className="gc-lock"><ChLock /></span>
+        </span>
+        <span className="stack">
+          <span className="nm" title={`${c.name}, private`}><bdi>{c.name}</bdi></span>
+          <span className="sub">{groupChannelSub(c)}</span>
+          <span className="tags">
+            <span className="tag"><ChLock /><span>Private</span></span>
+            {held && <span className="tag warn"><ChPause /><span>{held}</span></span>}
+          </span>
+        </span>
+        {badge}
+      </>
+    ), { open: () => p.onGroupChannel(c.groupId), aria: `Actions for ${c.name}`, unread: c.unread + c.mentions > 0 });
+  };
+
   const agentRow = ({ item: a, leaving }: { item: ChatAgent; leaving: boolean }) => {
     const kind = agentState(p.sessions, a.sessionId, a.status);
     return row(`a:${a.sessionId}`, agentMenu(a.name, a.sessionId, kind, true, { mention: p.mention }), (
@@ -274,13 +301,13 @@ export function ChatSidebar(p: SidebarProps) {
   return (
     <nav className="ch-side" aria-label="Chat">
       {o.me.admin && <ReadPicker people={o.people.filter((x) => !x.you).map((x) => x.name)} value={p.picked} onChange={p.onReadAs} />}
-      <Sec id="ch" title="Channels" count={o.channels.length} shut={!!shut.ch} onToggle={fold("ch")} add={{ label: "New channel", tip: "Create a channel", onClick: p.onNewChannel, disabled: capped, describedBy: capped ? "cap-why" : undefined }}>
+      <Sec id="ch" title="Channels" count={o.channels.length + p.groupChannels.length} shut={!!shut.ch} onToggle={fold("ch")} add={{ label: "New channel", tip: "Create a channel", onClick: p.onNewChannel, disabled: capped, describedBy: capped ? "cap-why" : undefined }}>
         {capped && (
           <p className="hint ch-pad" id="cap-why">
             This server has {MAX_PUBLIC_CHANNELS} channels besides General, the most it keeps. An Admin can remove one that is no longer used.
           </p>
         )}
-        <ul className="ch-list" id="list-ch">{o.channels.map(channelRow)}</ul>
+        <ul className="ch-list" id="list-ch">{o.channels.map(channelRow)}{p.groupChannels.map(groupChannelRow)}</ul>
       </Sec>
       {reading ? (
         <Sec id="dm" title="Direct Messages" count={o.directs.length + convos.length} shut={!!shut.dm} onToggle={fold("dm")}>

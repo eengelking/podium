@@ -482,6 +482,9 @@ code. A function's line number is on the page, not here, because it moves.
 | Console | `ChannelModal` | The New channel form, and a channel's description. In `frontend/src/fleet/components/ChatForms.tsx`. |
 | Console | `DirectModal` | The New direct message form, which picks people and agents. In `frontend/src/fleet/components/ChatForms.tsx`. |
 | Console | `ChatConversation` | A conversation of people and agents, its thread, members and composer. In `frontend/src/fleet/components/ChatConversation.tsx`. |
+| Console | `ChatGroupChannel` | A group's private channel, its messages and membership lines merged by time, its members and composer. In `frontend/src/fleet/components/ChatGroupChannel.tsx`. |
+| Console | `useGroupChannels` | The group channels the person can reach, read again on the chat event; off while an Admin reads as someone else. In `frontend/src/fleet/useChat.ts`. |
+| Console | `useGroupChannel` | The open group channel's pages, read through usePaged so it lands with the overview. In `frontend/src/fleet/useChat.ts`. |
 | Console | `conversationAddresses` | The @ list of a conversation, one address for each member. In `frontend/src/fleet/chatData.ts`. |
 | Console | `conversationFor` | The For line under a message, who an @ addressed or everyone. In `frontend/src/fleet/chatData.ts`. |
 | Console | `conversationDelivery` | The delivery line under a message, from its agents' states. In `frontend/src/fleet/chatData.ts`. |

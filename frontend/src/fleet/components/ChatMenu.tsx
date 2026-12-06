@@ -2,7 +2,7 @@
 // buttons, and an agent's. They open on right-click and on the "..." button, move with the arrow keys, close on Escape (the
 // caller puts the focus back) and offer only what the viewer may do, as the overview's `can` flags say.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { adminPauseOf, adminWho, hasLink, dmName, whoWord, type ChatChannel, type Cross, type DirectInfo } from "../chatData";
+import { adminPauseOf, adminWho, hasLink, dmName, whoWord, type ChatChannel, type Cross, type DirectInfo, type GroupChannelInfo } from "../chatData";
 import { ChAt, ChMsg, ChNo, ChPause, ChPlay, ChTrash } from "./ChatIcons";
 import { StateIcon, type StateKind } from "./Chips";
 
@@ -97,6 +97,18 @@ export function channelMenu(c: ChatChannel, reading?: { owner: string }): MenuSp
   if (c.can.removeAll) items.push({ act: "clear", label: "Remove all messages…", icon: <ChTrash />, danger: true });
   const why = general && !c.can.removeAll ? "Only an Admin can pause General for everyone or remove its messages." : pub && !general && !c.can.removeAll ? `Only an Admin can pause ${c.name} for everyone or remove its messages or the channel.` : null;
   return { label: `Actions for ${c.name}`, items, ...(why ? { why } : {}) };
+}
+
+/**
+ * A group channel's stop buttons (#1492): a member pauses or disconnects their own agents in it. Nobody clears a group channel, and the menu says so; it is archived and renamed with its
+ * group, in Admin, never from Chat. An Admin's pause for everyone holds until an Admin lifts it, so its person sees the item and the reason.
+ */
+export function groupChannelMenu(c: GroupChannelInfo): MenuSpec {
+  const heldByMe = c.paused && !c.pausedForEveryone;
+  const items: MenuItem[] = [];
+  if (c.can.pause) items.push({ act: "pause", label: c.pausedForEveryone ? `Resume agents in ${c.name}` : `${heldByMe ? "Resume" : "Pause"} my agents in ${c.name}`, icon: heldByMe || c.pausedForEveryone ? <ChPlay /> : <ChPause />, ...(c.pausedForEveryone ? { disabled: `Paused for everyone by ${adminWho(c.pausedByAdmin)}. Only an Admin can resume it.` } : {}) });
+  if (c.can.disconnect) items.push({ act: "disconnect", label: `${c.disconnected ? "Reconnect" : "Disconnect"} my agents`, icon: <ChPause />, ...(c.disconnectedForEveryone ? { disabled: "Disconnected for everyone by an Admin. Only an Admin can reconnect them." } : {}) });
+  return { label: `Actions for ${c.name}`, items, why: "No one can remove the messages of a group channel. An Admin can pause or disconnect the agents in it." };
 }
 
 /** What a sender's menu may offer: Mention only where a channel is open, and nothing that sends while an Admin reads (#1235). */

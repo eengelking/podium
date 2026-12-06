@@ -32,7 +32,7 @@ export interface Member {
 
 export type MemberFilter = "all" | "waiting" | "running";
 
-const STATE_WORD: Record<StateKind, string> = { running: "Running", waiting: "Waiting", deleg: "Delegating", bg: "Idle", stale: "Lost", done: "Done" };
+export const STATE_WORD: Record<StateKind, string> = { running: "Running", waiting: "Waiting", deleg: "Delegating", bg: "Idle", stale: "Lost", done: "Done" };
 const famWord = (f: ModelFamily, model: string | null) => (f === "other" ? (model ?? "Model") : f[0]!.toUpperCase() + f.slice(1));
 
 /**
