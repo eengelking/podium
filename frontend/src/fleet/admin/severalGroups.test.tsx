@@ -726,6 +726,8 @@ describe("Admin > Groups", () => {
     fireEvent.click(rename);
     expect(screen.getByRole("dialog", { name: "Rename the group Frontend" })).toBeInTheDocument();
     const field = dialog().getByLabelText("New name");
+    // The name field has the focus when the dialog opens, so a person can type at once (#1487).
+    expect(field).toHaveFocus();
     expect(field).toHaveValue("Frontend");
     expect(dialog().getByText(/The old name is free at once\. Everyone in the group is told/)).toBeInTheDocument();
     // Unchanged or empty: nothing is sent.

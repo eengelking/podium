@@ -223,6 +223,8 @@ export function RenameGroupDialog(props: { api: AdminApi; group: { id: number; n
   const [name, setName] = useState(group.name);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // The name field takes the focus when the dialog opens, through the Modal and not autoFocus, which Sonar flags (S9379).
+  const field = useRef<HTMLInputElement>(null);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     const next = name.trim();
@@ -250,6 +252,7 @@ export function RenameGroupDialog(props: { api: AdminApi; group: { id: number; n
         </>
       }
       onClose={props.onClose}
+      initialFocus={field}
       className="sm sg-adm"
     >
       <form onSubmit={(e) => void save(e)} autoComplete="off">
@@ -261,7 +264,7 @@ export function RenameGroupDialog(props: { api: AdminApi; group: { id: number; n
               id="admin-rename-group"
               maxLength={40}
               spellCheck={false}
-              autoFocus
+              ref={field}
               value={name}
               aria-invalid={err ? true : undefined}
               aria-describedby={err ? "admin-rename-group-err admin-rename-group-format" : "admin-rename-group-format"}
