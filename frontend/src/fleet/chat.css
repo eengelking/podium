@@ -465,6 +465,28 @@
 .ch-msgs li.ch-rec.gc-line .gc-kind { margin-top: 2px; }
 .ch-msgs li.ch-rec.gc-line .gc-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* An Admin's read of a group channel (#1490, mockup/podium-group-channels.html): the warning note, the list of channels the Admin is not in, the warning dialog and the page before a read. */
+.ch-nav.gc-warn { color: var(--ink); background: color-mix(in srgb, var(--warn) 14%, var(--raised)); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.ch-nav.gc-warn svg { color: color-mix(in srgb, var(--warn) 60%, var(--ink)); }
+.ch-nav.gc-warn b { font-weight: 650; }
+.ch-alert .ch-nav.ro { margin: 0 0 8px; }
+.ch-nav.ro > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.ch-nav.ro > .btn { flex: none; margin-left: auto; }
+.ch-sec .gc-secnote { margin: 0; padding: 0 20px 6px; }
+.ch-row .tag.gc-read { color: var(--ink2); }
+.ch-row .tag.gc-off { color: var(--muted); }
+.ch-item.gc-dim .ch-row .nm { color: var(--ink2); }
+.ch-blank { padding: 24px 20px; display: grid; gap: 8px; justify-items: start; align-content: start; }
+.ch-blank p { margin: 0; max-width: 62ch; }
+.gc-actrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.podium .modal.gc-warn-modal { width: min(520px, 100%); }
+.podium .modal.gc-warn-modal .mb { display: grid; gap: 10px; }
+.podium .modal.gc-warn-modal p { margin: 0; }
+.podium .modal.gc-warn-modal code { font-family: var(--font-mono); font-size: .92em; }
+.gc-see { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 12px; display: grid; gap: 6px; }
+.gc-see .ch-nav.ro { margin: 0; }
+.gc-see h3 { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
+
 /* Add my agents (#1492): the viewer's own agents under the members panel's button, each with Add or Remove. */
 .gc-own { margin-top: 8px; }
 .gc-own ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

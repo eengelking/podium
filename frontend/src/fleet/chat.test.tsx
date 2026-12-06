@@ -11,7 +11,7 @@ import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
 import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
 import { messageParts, onDay } from "./chatData";
-import type { GroupChannelInfo, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party } from "./chatData";
+import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party } from "./chatData";
 import type { RespondMe } from "./types";
 
 // A pass-through, so a test can count how many messages the thread parsed (#1311).
@@ -126,6 +126,10 @@ interface Fake {
   /** The group channels the viewer is in (#1492), and the items (messages and lines) of each, by its group id. */
   groupChannels: GroupChannelInfo[];
   gcItems: Record<number, GroupChannelItem[]>;
+  /** The group channels an Admin is not in (#1490), the records of reads a member's page carries, and what an Admin's read answers of who was told. */
+  gcOthers?: GroupChannelOther[];
+  gcReads?: AdminRead[];
+  gcNote?: GroupChannelReadNote | null;
 }
 
 function world(over: Partial<Fake> = {}): Fake {
@@ -325,11 +329,14 @@ function fakeChat(w: Fake = world()) {
     leaveConversation: vi.fn(async () => ({ ok: true as const, deleted: false })),
     readingConversation: vi.fn(async () => ({ ok: true as const })),
     // Group channels (#1492) are tested at the end of this file.
-    groupChannels: vi.fn(async () => ({ ok: true as const, channels: structuredClone(w.groupChannels) })),
+    groupChannels: vi.fn(async () => ({ ok: true as const, channels: structuredClone(w.groupChannels), others: structuredClone(w.gcOthers ?? []) })),
+    readGroupChannel: vi.fn(async (groupId: number) => ({ ok: true as const, channel: `gch:${groupId}`, items: structuredClone(w.gcItems[groupId] ?? []), older: null as string | null, adminReads: structuredClone(w.gcReads ?? []), read: w.gcNote ?? null })),
+    readingGroupChannel: vi.fn(async () => ({ ok: true as const })),
+    groupChannelReads: vi.fn(async () => ({ ok: true as const, adminReads: structuredClone(w.gcReads ?? []) })),
     groupChannelMessages: vi.fn(async (groupId: number) => {
       const items = w.gcItems[groupId];
       if (!items || !w.groupChannels.some((c) => c.groupId === groupId)) throw new RespondError(404, { ok: false, error: "There is no such conversation." });
-      return { ok: true as const, channel: `gch:${groupId}`, items: structuredClone(items), older: null as string | null };
+      return { ok: true as const, channel: `gch:${groupId}`, items: structuredClone(items), older: null as string | null, ...(w.gcReads ? { adminReads: structuredClone(w.gcReads) } : {}) };
     }),
     sendGroupChannel: vi.fn(async (groupId: number, text: string) => {
       const m = cmsg(`gm-${(w.gcItems[groupId] ?? []).length}`, text);
@@ -5710,5 +5717,162 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
     fireEvent.change(screen.getByTestId("chat-read-as"), { target: { value: "Maya" } });
     await flush();
     expect(screen.queryByTestId(`chat-row-${rowKey}`)).toBeNull();
+  });
+});
+
+describe("an Admin reads a group channel they are not in, and its members are told (#1490, DECISIONS 88 rule 8)", () => {
+  const GID = 7;
+  const other = (over: Partial<GroupChannelOther> = {}): GroupChannelOther => ({ id: `gch:${GID}`, groupId: GID, name: "docs-team", members: 3, adminReading: [], ...over });
+  const text = (id: string, body: string): GroupChannelItem => ({ kind: "message", message: cmsg(id, body, { createdAt: T0 - 60_000, updatedAt: T0 - 60_000, mine: false, authorName: "Ines", authorRef: "Ines" }) });
+  const rowOf = `g:${GID}`;
+  /** An Admin with a name of their own, who is in no group channel and sees `docs-team` under Group channels. */
+  const asAdmin = (over: Partial<Fake> = {}, namedAdmin = true) => {
+    const w = world(over);
+    w.overview.me = { id: 9, name: "Root", admin: true, person: namedAdmin };
+    w.gcOthers = [other()];
+    w.gcItems[GID] = [text("g1", "The draft is in.")];
+    return fakeChat(w);
+  };
+  const readAs = async () => {
+    await open(rowOf);
+    fireEvent.click(screen.getByTestId("chat-group-read-as-admin"));
+    await flush();
+  };
+
+  it("lists the channels the Admin is not in under Group channels, marked as telling its members, and reads nothing yet", async () => {
+    const chat = asAdmin();
+    page({ chat, me: ROOT });
+    await flush();
+    const r = row(rowOf);
+    expect(document.querySelector("#sec-gr")).toHaveTextContent("Group channels");
+    expect(within(r).getByText("docs-team")).toBeInTheDocument();
+    expect(within(r).getByText("3 members")).toBeInTheDocument();
+    expect(within(r).getByText("Reading tells members")).toBeInTheDocument();
+    await open(rowOf);
+    expect(screen.getByTestId("chat-group-before-read")).toHaveTextContent("You are not a member. You can read it as an Admin, after a warning, and every member is told.");
+    expect(chat.api.readGroupChannel).not.toHaveBeenCalled();
+    expect(chat.api.groupChannelMessages).not.toHaveBeenCalled();
+  });
+
+  it("asks first, says who is told and what is logged, and cancelling reads nothing", async () => {
+    const chat = asAdmin();
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    const warning = screen.getByTestId("chat-group-warning");
+    expect(warning).toHaveTextContent("docs-team is a private channel. Reading it tells all 3 members, in the console and in podium-reporter, for as long as you read. Podium logs who read it, whose it is and when, never the text.");
+    expect(warning).toHaveTextContent("Root (an Admin) is reading this channel.");
+    expect(within(warning).getByRole("button", { name: "Read and tell 3 members" })).toBeInTheDocument();
+    fireEvent.click(within(warning).getByRole("button", { name: "Cancel" }));
+    await flush();
+    expect(screen.queryByTestId("chat-group-warning")).toBeNull();
+    expect(chat.api.readGroupChannel).not.toHaveBeenCalled();
+    expect(screen.queryByText("The draft is in.")).toBeNull();
+  });
+
+  it("reads after the warning, says nothing can be sent, pings to keep the read live and stops when the Admin does", async () => {
+    const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+    jest.setSystemTime(T0);
+    const chat = asAdmin();
+    chat.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false };
+    chat.w.gcReads = [{ admin: "Root", startedAt: T0 - 1000, lastSeenAt: T0, kind: "read" }];
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(chat.api.readGroupChannel).toHaveBeenCalledWith(GID, expect.objectContaining({ limit: 50 }));
+    expect(screen.getByText("The draft is in.")).toBeInTheDocument();
+    expect(screen.getByTestId("chat-group-admin-reading")).toHaveTextContent("You are reading docs-team as an Admin. You cannot send here. All 3 members are told, in the console and in the reporter, while you read. Podium logs that you read it, never the text.");
+    expect(screen.getByTestId("chat-group-read-record")).toHaveTextContent("Root (an Admin) read this channel on");
+    expect(screen.getByTestId("chat-box")).toBeDisabled();
+    expect(screen.queryByTestId("chat-members-toggle")).toBeNull();
+    expect(screen.queryByTestId("chat-group-sole-admin")).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(chat.api.readingGroupChannel).toHaveBeenCalledWith(GID);
+    chat.api.readingGroupChannel.mockClear();
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(chat.api.readingGroupChannel).not.toHaveBeenCalled();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    fireEvent.click(screen.getByTestId("chat-group-stop-reading"));
+    await flush();
+    expect(screen.getByTestId("chat-group-before-read")).toBeInTheDocument();
+    expect(screen.queryByText("The draft is in.")).toBeNull();
+  });
+
+  it("tells the Admin when no one is in the channel, and when they are the only Admin as well", async () => {
+    const chat = asAdmin();
+    chat.w.gcOthers = [other({ members: 0 })];
+    chat.w.gcNote = { channel: "docs-team", told: 1, empty: true, unreachable: false };
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    expect(screen.getByTestId("chat-group-warning")).toHaveTextContent("No one is in it now, so the other Admins are told that you read it.");
+    fireEvent.click(screen.getByRole("button", { name: "Read and tell the other Admins" }));
+    await flush();
+    expect(screen.getByTestId("chat-group-empty-told")).toHaveTextContent("No one is in this channel, so the other Admins were told.");
+    expect(screen.getByTestId("chat-group-admin-reading")).toHaveTextContent("No one is in it to be told.");
+    cleanup();
+    const alone = asAdmin();
+    alone.w.gcOthers = [other({ members: 0 })];
+    alone.w.gcNote = { channel: "docs-team", told: 0, empty: true, unreachable: true };
+    page({ chat: alone, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(screen.getByTestId("chat-group-sole-admin")).toHaveTextContent("You are the only Admin, so no one else could be told.");
+    expect(screen.queryByTestId("chat-group-empty-told")).toBeNull();
+  });
+
+  it("offers the admin secret no read, and says a named Admin is needed", async () => {
+    const chat = asAdmin({}, false);
+    page({ chat, me: ROOT });
+    await flush();
+    expect(within(row(rowOf)).getByText("Needs a named Admin")).toBeInTheDocument();
+    await open(rowOf);
+    expect(screen.getByTestId("chat-group-before-read")).toHaveTextContent("The admin secret cannot read a group channel.");
+    expect(screen.queryByTestId("chat-group-read-as-admin")).toBeNull();
+    expect(chat.api.groupChannelReads).not.toHaveBeenCalled();
+    expect(chat.api.readGroupChannel).not.toHaveBeenCalled();
+  });
+
+  it("shows another Admin who reads a channel, and the records of earlier reads, before the Admin reads it themselves", async () => {
+    const chat = asAdmin();
+    chat.w.gcOthers = [other({ members: 0, adminReading: [live("Priya")] })];
+    chat.w.gcReads = [{ admin: "Priya", startedAt: T0 - 86_400_000, lastSeenAt: T0 - 86_400_000, kind: "read" }];
+    page({ chat, me: ROOT });
+    await flush();
+    expect(within(row(rowOf)).getByText("Admin reading")).toBeInTheDocument();
+    await open(rowOf);
+    expect(screen.getByTestId("chat-group-reading-banner")).toHaveTextContent("Priya (an Admin) is reading this channel.");
+    expect(screen.getByTestId("chat-group-records")).toHaveTextContent("Priya (an Admin) read this channel on");
+  });
+
+  it("names every Admin who reads a channel to its members in a red notice, with a record line that stays", async () => {
+    const w = world();
+    w.groupChannels = [{ id: `gch:5`, groupId: 5, name: "platform-team", thread: "gch:5", unread: 0, mentions: 0, paused: false, pausedByAdmin: null, pausedForEveryone: false, disconnected: false, disconnectedForEveryone: false, agents: [], people: [{ name: "Ed", you: true }, { name: "Maya", you: false }], adminReading: [live("Dana"), live("Priya")], can: { pause: true, disconnect: true, stopEveryone: false } }];
+    w.gcItems[5] = [];
+    w.gcReads = [{ admin: "Dana", startedAt: T0 - 120_000, lastSeenAt: T0 - 1000, kind: "read" }];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open("g:5");
+    expect(screen.getByTestId("chat-group-reading-banner")).toHaveTextContent("Dana (an Admin) and Priya (an Admin) are reading this channel. Everyone in it is told while an Admin reads.");
+    expect(screen.getByTestId("chat-group-read-record")).toHaveTextContent("Dana (an Admin) read this channel on");
+  });
+
+  it("words the warning for a search of group channels (#1036), which tells the members of every channel it searches", async () => {
+    const { ReadWarning } = await import("./components/GroupChannelReads");
+    const onRead = vi.fn();
+    render(<ReadWarning name="" members={0} as="Root" search onCancel={() => {}} onRead={onRead} />);
+    expect(screen.getByTestId("chat-group-warning")).toHaveTextContent("Searching tells every member of the channels it searches, in the console and in podium-reporter, when it runs.");
+    expect(screen.getByText("Search group channels as an Admin?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Search and tell the members" }));
+    expect(onRead).toHaveBeenCalled();
   });
 });

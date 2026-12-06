@@ -12,6 +12,7 @@ import { agentState } from "./components/ChatSidebar";
 import { ChatThread, DeleteMessageDialog } from "./components/ChatThread";
 import { ChatConversation } from "./components/ChatConversation";
 import { ChatGroupChannel } from "./components/ChatGroupChannel";
+import { ChatGroupChannelOther } from "./components/ChatGroupChannelOther";
 import { ConcludedBanner } from "./components/ChatEnded";
 import type { ConcludedRead } from "./useConcluded";
 import { ChannelModal, DirectModal, type DirectDone } from "./components/ChatForms";
@@ -136,7 +137,9 @@ function ChatBody(props: ChatPageProps) {
   const cv: ConvoSel | null = picked?.kind === "convo" && o?.conversations?.some((c) => c.id === picked.id) ? picked : null;
   // A group channel is open while the list has it; one the person left, or that was archived, is gone from the list and the page falls back to General (#1492).
   const gcInfo = readAs === null && picked?.kind === "gch" ? (gchs.list.find((c) => c.groupId === picked.id) ?? null) : null;
-  const key = gcInfo ? `g:${gcInfo.groupId}` : cv ? `v:${cv.id}` : selKey(sel)!;
+  // A group channel the Admin is not a member of opens as the page that offers the read, after a warning (#1490).
+  const gcOther = readAs === null && !gcInfo && picked?.kind === "gch" ? (gchs.others.find((c) => c.groupId === picked.id) ?? null) : null;
+  const key = gcInfo ? `g:${gcInfo.groupId}` : gcOther ? `g:${gcOther.groupId}` : cv ? `v:${cv.id}` : selKey(sel)!;
   useEffect(() => {
     setMembers(false);
     setEditing(null);
@@ -145,11 +148,11 @@ function ChatBody(props: ChatPageProps) {
   const channel: ChatChannel | null = o && sel.kind === "channel" ? (o.channels.find((c) => c.id === sel.id) ?? null) : null;
   // A message to an agent not yet talked to has the agent's id as its key; once the server lists the conversation it is that row.
   const direct: DirectInfo | null = o && sel.kind === "dm" ? (o.directs.find((d) => dmKey(d) === sel.key) ?? (picked?.kind === "dm" && picked.fresh ? (ownDmWith(o.directs, sel.b) ?? null) : null)) : null;
-  const rowKey = cv || gcInfo ? key : direct ? `d:${dmKey(direct)}` : key;
+  const rowKey = cv || gcInfo || gcOther ? key : direct ? `d:${dmKey(direct)}` : key;
   // An Admin with no person of their own, who has not chosen anything, has no thread open: the area says what to do (#1238).
   const idle = !!o && o.me.admin && !o.me.person && readAs === null && picked === null;
   // A concluded Direct Message is deleted: nothing is read for it, and what was shown of it goes (#1340).
-  const thread = useThread(api, o && !stale && !idle && !cv && !gcInfo && !endedHere ? sel : null, rev, ro ? readAs : null, landing);
+  const thread = useThread(api, o && !stale && !idle && !cv && !gcInfo && !gcOther && !endedHere ? sel : null, rev, ro ? readAs : null, landing);
   const addrs = useAddresses(api, sel.kind === "channel" && !idle ? sel.id : null);
 
   const refresh = useCallback(async () => {
@@ -726,6 +729,7 @@ function ChatBody(props: ChatPageProps) {
           onDm={openDm}
           onConvo={(id) => select({ kind: "convo", id })}
           groupChannels={readAs === null ? gchs.list : []}
+          otherGroupChannels={readAs === null ? gchs.others : []}
           onGroupChannel={(id) => select({ kind: "gch", id })}
           onAgent={startAgent}
           readAs={ro ? readAs : null}
@@ -766,6 +770,35 @@ function ChatBody(props: ChatPageProps) {
             onDraft={(v) => setDrafts((cur) => ({ ...cur, [key]: v }))}
             onChanged={refresh}
             onSaid={setSaid}
+            serverNow={serverNow}
+          />
+        ) : gcOther ? (
+          <ChatGroupChannelOther
+            key={gcOther.groupId}
+            api={api}
+            other={gcOther}
+            secret={!o.me.person}
+            as={o.me.name}
+            overview={o}
+            sessions={sessions}
+            rev={rev}
+            now={props.now}
+            landing={landing}
+            members={false}
+            onMembers={setMembers}
+            onBack={() => {
+              setPane("side");
+            }}
+            onGone={() => {
+              setPicked(null);
+              setPane("side");
+            }}
+            alert={alert}
+            draft=""
+            onDraft={() => {}}
+            onChanged={refresh}
+            onSaid={setSaid}
+            serverNow={serverNow}
           />
         ) : cv ? (
           <ChatConversation
