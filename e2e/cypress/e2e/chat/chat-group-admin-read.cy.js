@@ -71,7 +71,9 @@ describe('chat: an Admin reads a group channel', () => {
     openAs(dana);
     cy.get('#sec-gr').should('exist');
     cy.get('#list-gr > li').should('have.length', 3);
-    cy.get('#list-ch > li').should('have.length', 2);
+    // Dana's own channels: General, My group and the Administrators channel (#1493), which always exists and has Dana as a member.
+    cy.get('#list-ch > li').should('have.length', 3);
+    cy.chatRow(`g:${ids.admins}`).closest('#list-ch').should('exist');
     cy.chatRow(`g:${gid}`).closest('#list-gr').should('exist');
     cy.chatRow(`g:${gid}`).should('contain.text', CREW).and('contain.text', '2 members').and('contain.text', 'Private').and('contain.text', 'Reading tells members');
     openOther(gid);
