@@ -2,22 +2,21 @@
 // the group and the agents their owners joined), its messages and, merged among them by time, the lines that say who was added or removed and when it was archived or unarchived.
 // Only a current member reads or writes it; the page lists no channel that is archived or that the viewer left. It reads again whenever the console's content-free `chat` signal
 // moves, as every thread of Chat does. A message is drawn by the same row as a channel's, and its text is only ever drawn as text. An Admin's read is #1490, not this file.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { RespondError } from "../respondApi";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Landing } from "../landing";
-import { failReason } from "../useMyPeers";
-import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelSub, onDay, plain, sameDay, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo } from "../chatData";
+import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelSub, onDay, sameDay, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo } from "../chatData";
 import { useGroupChannel, type GroupChannelRow, type ThreadMessage } from "../useChat";
 import type { SessionView } from "../types";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatComposer } from "./ChatComposer";
 import { ChatIntro } from "./ChatIntro";
 import { ChatMembersPanel, ChatMembersStack, STATE_WORD, type Member } from "./ChatMembers";
-import { ChatMenu, messageMenu, type MenuAt } from "./ChatMenu";
+import { ChatMenu, messageMenu } from "./ChatMenu";
 import { agentState } from "./ChatSidebar";
 import { ChLock, ChPause, ChNo } from "./ChatIcons";
-import { DeleteMessageDialog, Message, agentRefOf, bodyOf, hasMenu, mineOf, noPeriod, replyOf, tombstone, whyNot, type MessageActs } from "./ChatThread";
+import { DeleteMessageDialog, Message, agentRefOf, bodyOf, hasMenu, mineOf, noPeriod, replyOf, tombstone, whyNot } from "./ChatThread";
 import { useOwnMessageNav } from "./useOwnMessageNav";
+import { ThreadBody, fail, useRowActs, useThreadEditing, useThreadSettled } from "./useThreadEditing";
 import { hm } from "../trafficData";
 
 /** A line's small shape: a plus for someone added, a minus for someone removed, a lock for the archive and its undoing. The words carry the meaning, so the shape is decoration. */
@@ -52,7 +51,6 @@ function channelMembers(c: GroupChannelInfo, sessions: Record<string, SessionVie
   return [...people, ...agents];
 }
 
-const fail = (e: unknown, what: string, stays: string): string => (e instanceof RespondError && e.status < 500 ? e.message : `Could not ${what}: ${plain(failReason(e))}. ${stays} Try again.`);
 
 /** One of the viewer's own agents in the join list: running, or already in the channel. */
 interface OwnAgent {
@@ -155,17 +153,8 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   const t = useGroupChannel(p.api, c.groupId, p.rev, p.landing);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; error: string | null; busy: boolean } | null>(null);
-  const [deleting, setDeleting] = useState<{ id: string; error: string | null; busy: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ key: string; at: MenuAt } | null>(null);
-  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
-  const section = useRef<HTMLElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const near = useRef(true);
-  const grew = useRef<number | null>(null);
-  const lastNewest = useRef<string | null>(null);
-  const lastOldest = useRef<string | null>(null);
-  const refocus = (id: string) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+  const ed = useThreadEditing<ChannelMessage>({ wasText: (id) => byId.get(id)?.channel?.text ?? "", edit: async (id, text) => (await p.api.editGroupChannelMessage(c.groupId, id, text)).message, patch: (m) => t.patch(m), remove: async (id) => (await p.api.deleteGroupChannelMessage(c.groupId, id)).message });
+  const { editing, deleting, setDeleting, menu, setMenu, focus, refocus, section, body, near, grew, startEdit, askDelete, closeMenu, doDelete } = ed;
 
   const messages = useMemo(() => t.rows.flatMap((r) => (r.kind === "message" ? [asThread(r.message)] : [])), [t.rows]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
@@ -175,50 +164,6 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `names` is read as its own text
   const people = useMemo(() => names, [namesKey]);
 
-  const save = async (id: string, text: string) => {
-    const was = byId.get(id)?.channel?.text ?? "";
-    if (text.trim() === was.trim()) {
-      setEditing(null);
-      return refocus(id);
-    }
-    setEditing({ id, error: null, busy: true });
-    try {
-      const r = await p.api.editGroupChannelMessage(c.groupId, id, text.trim());
-      t.patch(r.message);
-      setEditing(null);
-      refocus(id);
-    } catch (e) {
-      setEditing({ id, error: fail(e, "save", "Your message is unchanged."), busy: false });
-    }
-  };
-  const live = useRef(save);
-  useLayoutEffect(() => {
-    live.current = save;
-  });
-  const startEdit = (id: string) => {
-    setMenu(null);
-    setDeleting(null);
-    setEditing({ id, error: null, busy: false });
-  };
-  const askDelete = (id: string) => {
-    setMenu(null);
-    setEditing(null);
-    setDeleting({ id, error: null, busy: false });
-  };
-  const closeMenu = (restore: boolean) => {
-    const from = menu?.at.from;
-    setMenu(null);
-    if (restore && from) setTimeout(() => from.focus(), 0);
-  };
-  // A click away from an open menu closes it.
-  useEffect(() => {
-    if (!menu) return;
-    const away = (e: Event) => {
-      if (!(e.target as Element | null)?.closest?.(".ch-menu")) setMenu(null);
-    };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [menu]);
 
   const nav = useOwnMessageNav<ThreadMessage>({
     messages,
@@ -240,49 +185,13 @@ export function ChatGroupChannel(p: GroupChannelProps) {
     list: body,
     section,
   });
-  const acts = useMemo<MessageActs>(
-    () => ({
-      onSave: (id, text) => void live.current(id, text),
-      onCancel: (id) => {
-        setEditing(null);
-        refocus(id);
-      },
-      onContext: nav.acts.onContext,
-      onSender: nav.acts.onSender,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- nav.acts never changes
-    [],
-  );
+  const acts = useRowActs(ed, nav);
 
-  // The channel is gone for this viewer (they left it, it was archived, or it never was theirs): back to the list.
-  useEffect(() => {
-    if (t.loaded && t.error?.status === 404) p.onGone();
-  }, [t.loaded, t.error, p]);
-
-  // Read up to the newest message when something new is open.
   const newest = messages[messages.length - 1]?.id ?? null;
   const oldest = t.rows[0]?.id ?? null;
   const newestRow = t.rows[t.rows.length - 1]?.id ?? null;
-  const unread = c.unread + c.mentions;
-  const marked = useRef<string | null>(null);
-  useEffect(() => {
-    if (!o.me.person || !t.loaded || !newest || unread === 0) return;
-    const mark = `${newest}|${unread}`;
-    if (marked.current === mark) return;
-    marked.current = mark;
-    void p.api.markRead(c.thread, newest).catch(() => {});
-  }, [p.api, c.thread, o.me.person, t.loaded, newest, unread]);
-
-  // The newest row is in view when something new arrives, unless the person has scrolled up; earlier rows that come in above keep the place being read.
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    if (grew.current !== null && oldest !== lastOldest.current) el.scrollTop += el.scrollHeight - grew.current;
-    else if (newestRow !== lastNewest.current && near.current) el.scrollTop = el.scrollHeight;
-    grew.current = null;
-    lastNewest.current = newestRow;
-    lastOldest.current = oldest;
-  });
+  // Gone for this viewer (they left it, it was archived, or it never was theirs): back to the list; read up to the newest message when something new is open; the newest in view.
+  useThreadSettled(ed, { api: p.api, thread: c.thread, marks: o.me.person, loaded: t.loaded, status: t.error?.status, onGone: p.onGone, newest, oldest, newestRow, unread: c.unread + c.mentions });
 
   const send = async () => {
     const text = p.draft.trim();
@@ -301,20 +210,6 @@ export function ChatGroupChannel(p: GroupChannelProps) {
       setErr(fail(e, "send", "Nothing was sent."));
     }
     setSending(false);
-  };
-
-  const doDelete = async () => {
-    if (!deleting) return;
-    const { id } = deleting;
-    setDeleting({ id, error: null, busy: true });
-    try {
-      const r = await p.api.deleteGroupChannelMessage(c.groupId, id);
-      t.patch(r.message);
-      setDeleting(null);
-      refocus(id);
-    } catch (e) {
-      setDeleting({ id, error: fail(e, "delete", "Your message is still there."), busy: false });
-    }
   };
 
   // The rows: a day divider before the first row of each day, a line where one happened, and the messages with the run they continue.
@@ -403,21 +298,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           </div>
         </div>
         <div className="ch-alert">{p.alert}</div>
-        <div
-          className="ch-body"
-          ref={body}
-          role="region"
-          tabIndex={0} /* NOSONAR S6845: a focusable scroll region, by design (the same as the thread of a channel) */
-          aria-label="Messages, oldest first"
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-          }}
-        >
-          {t.error && t.error.status !== 404 && <div className="errbox" role="alert">Could not load the messages: {t.error.text}. It reads again when something changes.</div>}
-          {!t.loaded ? (
-            <div className="hint">Loading…</div>
-          ) : (
+        <ThreadBody bodyRef={body} near={near} error={t.error} loaded={t.loaded}>
             <div className="ch-flow">
               {t.older && (
                 <div className="ch-earlier">
@@ -443,8 +324,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
                 </ChatIntro>
               )}
             </div>
-          )}
-        </div>
+        </ThreadBody>
         <ChatComposer
           label={`Message ${c.name}`}
           draft={p.draft}

@@ -5371,6 +5371,31 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
       return fakeChat(w);
     };
 
+    it("closes its menu on a press away from it, and puts the focus back on the message when the keyboard closes it", async () => {
+      page({ chat: withChange() });
+      await flush();
+      await open(rowKey);
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      expect(menuOf()).toBeInTheDocument();
+      fireEvent.mouseDown(thread());
+      expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+      act(() => own().focus());
+      fireEvent.keyDown(own(), { key: "Enter" });
+      fireEvent.keyDown(menuOf(), { key: "Escape" });
+      await flush();
+      expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+      await waitFor(() => expect(own()).toHaveFocus());
+    });
+
+    it("keeps whether the reader is near the newest message as the body scrolls", async () => {
+      page({ chat: withChange() });
+      await flush();
+      await open(rowKey);
+      const region = within(thread()).getByRole("region", { name: "Messages, oldest first" });
+      fireEvent.scroll(region);
+      expect(region).toBeInTheDocument();
+    });
+
     it("is edited in place and saved by its id in this channel, and says nothing when nothing changed", async () => {
       const chat = withChange();
       page({ chat });

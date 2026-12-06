@@ -1,10 +1,8 @@
 // A conversation of people and agents (#1278, DECISIONS 74, mockup/podium-chat-person-dm.html): the thread of a Direct Message that is between people, with no agent
 // in it unless a person added one. It is read only by its members; an Admin reads one only when an agent is in it, and then everyone in it is told. Message text is
 // only ever drawn as text. The page reads it again whenever the console's content-free `chat` signal moves.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { RespondError } from "../respondApi";
+import { memo, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { Landing } from "../landing";
-import { failReason } from "../useMyPeers";
 import { conversationAddresses, conversationDelivery, conversationFor, conversationName, conversationSummary, dayLabel, liveReaders, plain, sameDay, stamp, type Address, type ChatApi, type ChatOverview, type ConversationInfo, type ConversationMessage } from "../chatData";
 import { useConversation } from "../useChat";
 import type { SessionView } from "../types";
@@ -16,6 +14,7 @@ import { agentState, ConversationAvatar } from "./ChatSidebar";
 import { ChatIntro } from "./ChatIntro";
 import { ChatMenu, agentMenu, messageMenu, personMenu, type MenuAct, type MenuAt } from "./ChatMenu";
 import { useOwnMessageNav } from "./useOwnMessageNav";
+import { ThreadBody, fail, useRowActs, useThreadEditing, useThreadSettled } from "./useThreadEditing";
 import { StateIcon } from "./Chips";
 import { Editor, Text, DeleteMessageDialog } from "./ChatThread";
 import { ChAt, ChClock, ChGroup, ChInfo, ChLock, ChNo, ChTrash } from "./ChatIcons";
@@ -36,7 +35,6 @@ function conversationMembers(c: ConversationInfo, sessions: Record<string, Sessi
   }));
 }
 
-const fail = (e: unknown, what: string, stays: string): string => (e instanceof RespondError && e.status < 500 ? e.message : `Could not ${what}: ${plain(failReason(e))}. ${stays} Try again.`);
 
 /** What every row does, as one object that keeps its identity and acts on the page's latest props, so a row that is not drawn again is never stale (#1296). */
 interface RowActs {
@@ -175,62 +173,9 @@ export function ChatConversation(p: ConversationProps) {
   const ro = p.readAs !== null;
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; error: string | null; busy: boolean } | null>(null);
-  const [deleting, setDeleting] = useState<{ id: string; error: string | null; busy: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ key: string; at: MenuAt } | null>(null);
-  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
-  const section = useRef<HTMLElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const near = useRef(true);
-  const grew = useRef<number | null>(null);
-  const lastNewest = useRef<string | null>(null);
-  const lastOldest = useRef<string | null>(null);
-  const refocus = (id: string) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+  const ed = useThreadEditing<ConversationMessage>({ wasText: (id) => t.messages.find((m) => m.id === id)?.text ?? "", edit: async (id, text) => (await p.api.editConversationMessage(p.id, id, text)).message, patch: (m) => t.patch(m), remove: async (id) => (await p.api.deleteConversationMessage(p.id, id)).message });
+  const { editing, deleting, setDeleting, menu, setMenu, focus, refocus, section, body, near, grew, startEdit, askDelete, closeMenu, doDelete } = ed;
 
-  const save = async (id: string, text: string) => {
-    const was = t.messages.find((m) => m.id === id)?.text ?? "";
-    if (text.trim() === was.trim()) {
-      setEditing(null);
-      return refocus(id);
-    }
-    setEditing({ id, error: null, busy: true });
-    try {
-      const r = await p.api.editConversationMessage(p.id, id, text.trim());
-      t.patch(r.message);
-      setEditing(null);
-      refocus(id);
-    } catch (e) {
-      setEditing({ id, error: fail(e, "save", "Your message is unchanged."), busy: false });
-    }
-  };
-  const live = useRef(save);
-  useLayoutEffect(() => {
-    live.current = save;
-  });
-  const startEdit = (id: string) => {
-    setMenu(null);
-    setDeleting(null);
-    setEditing({ id, error: null, busy: false });
-  };
-  const askDelete = (id: string) => {
-    setMenu(null);
-    setEditing(null);
-    setDeleting({ id, error: null, busy: false });
-  };
-  const closeMenu = (restore: boolean) => {
-    const from = menu?.at.from;
-    setMenu(null);
-    if (restore && from) setTimeout(() => from.focus(), 0);
-  };
-  // A click away from an open menu closes it.
-  useEffect(() => {
-    if (!menu) return;
-    const away = (e: Event) => {
-      if (!(e.target as Element | null)?.closest?.(".ch-menu")) setMenu(null);
-    };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [menu]);
 
   const members = useMemo(() => (info ? conversationMembers(info, p.sessions) : []), [info, p.sessions]);
   const senderRef = (m: ConversationMessage): { person: boolean; ref: string } | null => {
@@ -258,37 +203,13 @@ export function ChatConversation(p: ConversationProps) {
     list: body,
     section,
   });
-  const acts = useMemo<RowActs>(
-    () => ({
-      onSave: (id, text) => void live.current(id, text),
-      onCancel: (id) => {
-        setEditing(null);
-        refocus(id);
-      },
-      onContext: nav.acts.onContext,
-      onSender: nav.acts.onSender,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- nav.acts never changes
-    [],
-  );
+  const acts = useRowActs(ed, nav);
 
-  // The conversation is gone for this viewer (left, deleted, or never theirs): back to the list.
-  useEffect(() => {
-    if (t.loaded && t.error?.status === 404) p.onGone();
-  }, [t.loaded, t.error, p]);
-
-  // Read up to the newest message when something new is open.
   const newest = t.messages[t.messages.length - 1]?.id ?? null;
   const oldest = t.messages[0]?.id ?? null;
   const unread = (listed?.unread ?? 0) + (listed?.mentions ?? 0);
-  const marked = useRef<string | null>(null);
-  useEffect(() => {
-    if (ro || !o.me.person || !t.loaded || !newest || unread === 0) return;
-    const mark = `${newest}|${unread}`;
-    if (marked.current === mark) return;
-    marked.current = mark;
-    void p.api.markRead(`convo:${p.id}`, newest).catch(() => {});
-  }, [p.api, p.id, ro, o.me.person, t.loaded, newest, unread]);
+  // Gone for this viewer (left, deleted, or never theirs): back to the list; read up to the newest message when something new is open; the newest in view.
+  useThreadSettled(ed, { api: p.api, thread: `convo:${p.id}`, marks: !ro && o.me.person, loaded: t.loaded, status: t.error?.status, onGone: p.onGone, newest, oldest, newestRow: newest, unread });
 
   // An Admin's open conversation says every 15 seconds that it is still being read.
   useEffect(() => {
@@ -304,17 +225,6 @@ export function ChatConversation(p: ConversationProps) {
       document.removeEventListener("visibilitychange", ping);
     };
   }, [p.api, p.id, ro, t.loaded, t.error]);
-
-  // The newest message is in view when something new arrives, unless the person has scrolled up; earlier messages that come in above keep the place being read.
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    if (grew.current !== null && oldest !== lastOldest.current) el.scrollTop += el.scrollHeight - grew.current;
-    else if (newest !== lastNewest.current && near.current) el.scrollTop = el.scrollHeight;
-    grew.current = null;
-    lastNewest.current = newest;
-    lastOldest.current = oldest;
-  });
 
   if (!info) return <section className="ch-thread" aria-label="Conversation"><div className="hint">{t.error ? `Could not load the conversation: ${t.error.text}.` : "Loading…"}</div></section>;
 
@@ -338,20 +248,6 @@ export function ChatConversation(p: ConversationProps) {
       setErr(fail(e, "send", "Nothing was sent."));
     }
     setSending(false);
-  };
-
-  const doDelete = async () => {
-    if (!deleting) return;
-    const { id } = deleting;
-    setDeleting({ id, error: null, busy: true });
-    try {
-      const r = await p.api.deleteConversationMessage(p.id, id);
-      t.patch(r.message);
-      setDeleting(null);
-      refocus(id);
-    } catch (e) {
-      setDeleting({ id, error: fail(e, "delete", "Your message is still there."), busy: false });
-    }
   };
 
   const stopped = ro ? "You are reading as an Admin, so nothing can be sent here." : !o.me.person ? "Only a person in a conversation can write in it." : null;
@@ -438,21 +334,7 @@ export function ChatConversation(p: ConversationProps) {
           </div>
         )}
         <div className="ch-alert">{p.alert}</div>
-        <div
-          className="ch-body"
-          ref={body}
-          role="region"
-          tabIndex={0} /* NOSONAR S6845: a focusable scroll region, by design (the same as the thread of a channel) */
-          aria-label="Messages, oldest first"
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-          }}
-        >
-          {t.error && t.error.status !== 404 && <div className="errbox" role="alert">Could not load the messages: {t.error.text}. It reads again when something changes.</div>}
-          {!t.loaded ? (
-            <div className="hint">Loading…</div>
-          ) : (
+        <ThreadBody bodyRef={body} near={near} error={t.error} loaded={t.loaded}>
             <div className="ch-flow">
               <div className="ch-earlier">
                 <span role="status">Showing {t.messages.length} of {t.total}</span>
@@ -491,8 +373,7 @@ export function ChatConversation(p: ConversationProps) {
                 </ChatIntro>
               )}
             </div>
-          )}
-        </div>
+        </ThreadBody>
         <ChatComposer
           label={`Message ${title}`}
           draft={p.draft}
