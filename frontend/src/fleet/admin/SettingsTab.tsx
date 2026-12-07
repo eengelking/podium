@@ -4,7 +4,7 @@ import { Panel, Section, SwitchRow } from "./Page";
 import { failText, useList } from "./useList";
 import { plainHttpCaution } from "./plainHttpCaution";
 import { PEER_FLAG, WarnIcon } from "./ReporterMessaging";
-import { ADMIN_LIMIT_FIELDS, PeerLimits, type PeerLimitKey } from "../components/PeerLimits";
+import { ADMIN_LIMIT_FIELDS, PEER_LIMIT_RANGES, PeerLimits, stillApplies, type PeerLimitField, type PeerLimitKey } from "../components/PeerLimits";
 import { RecordingLimits, RecordingsTable, RecordingWarning, type RecordingState } from "./RecordingAdmin";
 
 /** The id of the session recording feature flag (#353). */
@@ -24,6 +24,18 @@ function OutputWarning() {
   );
 }
 
+/** The one Chat limit this page sets (#1495): how long a channel keeps its messages. The server's range is the same whole numbers as a conversation's. */
+const CHAT_RETAIN: PeerLimitField = {
+  key: "retainDays",
+  label: "Keep chat messages, in days",
+  hint: "A message in General, a public channel, My group or a group channel is deleted this long after it was sent. The default is 90 days. A group channel's lines about its members are never removed, and an archived channel is never removed by this.",
+};
+const chatRetainCheck = (_key: PeerLimitKey, text: string, _max: number, saved: number | undefined): string | null => {
+  const { min, max } = PEER_LIMIT_RANGES.retainDays;
+  const n = text.trim() === "" ? Number.NaN : Number(text.trim());
+  return Number.isInteger(n) && n >= min && n <= max ? null : `Keep chat messages must be a whole number from ${min} to ${max}. ${stillApplies(saved)}`;
+};
+
 interface NoticeRow {
   id: string;
   name: string;
@@ -40,6 +52,8 @@ interface Settings {
   forgetReporters?: { enabled: boolean; days: number };
   /** Orchestrator messaging's limits (#347, #416). */
   peerMessaging?: Record<PeerLimitKey, number>;
+  /** Chat's limits (#1034, #1495); absent from a server that predates them. Only `retainDays` has a box here. */
+  chat?: { retainDays: number };
   /** Session recording's limits and totals (#353); absent from a server that predates it. */
   recording?: RecordingState;
 }
@@ -78,6 +92,19 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
       return failText(e);
     }
   };
+  const saveChatRetain = async (_key: PeerLimitKey, value: number | null): Promise<string | null> => {
+    try {
+      await api("PUT", "/settings", { chat: { retainDays: value } });
+      list.reload();
+      return null;
+    } catch (e) {
+      if (e instanceof AdminError && e.status === 401) {
+        onLocked();
+        return null;
+      }
+      return failText(e);
+    }
+  };
   const row = (id: string, name: string, description: string, on: boolean | undefined, flip: () => void, tag?: string) => (
     <SwitchRow key={id} id={`set-${id}`} name={name} tag={tag} description={description} on={on} onFlip={flip} />
   );
@@ -104,6 +131,13 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
         <Section id="admin-peer-h" title="Orchestrator messaging" help="Limits for every link on this server. A person can be stricter on their own links in My reporters, not looser.">
           <Panel>
             <PeerLimits idPrefix="lim" fields={ADMIN_LIMIT_FIELDS} values={data.peerMessaging} onSave={saveLimit} />
+          </Panel>
+        </Section>
+      )}
+      {peersOn && data?.chat && (
+        <Section id="admin-chat-h" title="Chat" help="How long Chat keeps what people and agents write. Chat shows this number to everyone, and it changes there as soon as it is saved here.">
+          <Panel>
+            <PeerLimits idPrefix="chat" fields={[CHAT_RETAIN]} values={{ retainDays: data.chat.retainDays }} check={chatRetainCheck} onSave={saveChatRetain} />
           </Panel>
         </Section>
       )}

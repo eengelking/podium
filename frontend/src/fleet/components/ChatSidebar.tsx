@@ -8,7 +8,7 @@ import type { SessionView } from "../types";
 import { AdminTags, ReadPicker } from "./ChatAdmin";
 import { useRequestReads } from "../requestReads";
 import { ChatAvatar, ChatAvatarPair, type AvatarProps } from "./ChatAvatar";
-import { ChChev, ChDm, ChDots, ChEye, ChGroup, ChHash, ChLock, ChPause, ChPlus, TagGlyph } from "./ChatIcons";
+import { ChChev, ChClock, ChDm, ChDots, ChEye, ChGroup, ChHash, ChLock, ChPause, ChPlus, TagGlyph } from "./ChatIcons";
 import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, groupChannelMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
 import { stateKind, type StateKind } from "./Chips";
 import { PageNav } from "./PageNav";
@@ -383,6 +383,25 @@ export function ChatSidebar(p: SidebarProps) {
           <p className="hint ch-pad">Direct Messages and People and agents belong to a person. Sign in with a person's name to message your own agents.</p>
         </section>
       )}
+      <RetentionNote days={o.settings.retainDays} admin={o.me.admin} />
     </nav>
+  );
+}
+
+/**
+ * What Chat keeps and for how long (#1495, mockup/podium-group-channels.html): the Admin's chat retention, read from the overview, so it is the live value and
+ * moves when an Admin changes it. An Admin is told where it is set and that an archived channel is exempt.
+ */
+function RetentionNote({ days, admin }: { days: number; admin: boolean }) {
+  return (
+    <p className="gc-keep" id="keep">
+      <ChClock />
+      <span>
+        <b>Chat keeps messages for {days === 1 ? "1 day" : `${days} days`}.</b>{" "}
+        {admin
+          ? "An Admin sets it in Admin > Settings. A group channel's membership lines are never removed, and retention never removes an archived channel."
+          : "A group channel's membership lines are never removed."}
+      </span>
+    </p>
   );
 }

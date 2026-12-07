@@ -489,6 +489,9 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     /** Orchestrator messaging (#416): off unless a test sets it. */
     peers: null as FakePeers | null,
     peerLimits: null as Record<string, number> | null,
+    chatRetainDays: null as number | null,
+    chatError: "",
+    featureError: "",
     peerLimitError: "",
     proposeError: "",
     proposeBodies: [] as unknown[],
@@ -764,6 +767,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     if (path === "/settings" && method === "PUT") {
       const b = JSON.parse(String(init?.body));
       state.bodies.push(b);
+      if (b.features && state.featureError) return json(400, { ok: false, error: state.featureError });
       if (b.features) for (const [id, on] of Object.entries(b.features)) state.features[id] = on as boolean;
       if (b.notices) for (const [id, on] of Object.entries(b.notices)) state.notices[id] = on as boolean;
       if ("showBackgroundSessions" in b) state.showBackground = b.showBackgroundSessions;
@@ -772,6 +776,10 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       if (b.peerMessaging) {
         if (state.peerLimitError) return json(400, { ok: false, error: state.peerLimitError });
         state.peerLimits = { ...state.peerLimits, ...b.peerMessaging };
+      }
+      if (b.chat) {
+        if (state.chatError) return json(400, { ok: false, error: state.chatError });
+        state.chatRetainDays = b.chat.retainDays;
       }
       if (b.activityHistory) {
         if (state.activityError) return json(400, { ok: false, error: state.activityError });
@@ -868,7 +876,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
             ? { id, name: "Session recording", description: "Lets a session's owner, or an Admin, record everything an orchestrator and its agents do, so a run can be replayed to see what happened and why.", on }
             : { id, name: "Agent activity feed", description: "Shows an agent's recent tool calls and text in its panel while someone watches.", on },
       );
-      return json(200, { features, notices, showBackgroundSessions: state.showBackground, cardTitleMachine: state.cardTitleMachine, forgetReporters: state.forget, modelPrices: { asOf: "2026-10-13", models }, activityHistory: state.activity, ...(state.peerLimits ? { peerMessaging: state.peerLimits } : {}), ...(state.recording ? { recording: state.recording } : {}) });
+      return json(200, { features, notices, showBackgroundSessions: state.showBackground, cardTitleMachine: state.cardTitleMachine, forgetReporters: state.forget, modelPrices: { asOf: "2026-10-13", models }, activityHistory: state.activity, ...(state.peerLimits ? { peerMessaging: state.peerLimits } : {}), ...(state.chatRetainDays !== null ? { chat: { retainDays: state.chatRetainDays } } : {}), ...(state.recording ? { recording: state.recording } : {}) });
     }
     return json(404, { ok: false, error: "nope" });
   });

@@ -139,7 +139,7 @@ describe('the gate and the overview', () => {
   it('lists General and My group, the agents and the settings, with zero counts', async () => {
     const s = await world();
     const res = await s.edB.get(CH);
-    expect(res.body).toMatchObject({ enabled: true, me: { id: 1, name: 'Ed', admin: false }, settings: { maxChars: 4000, perMinute: 6, retainDays: 30, graceHours: 24, everyone: false } });
+    expect(res.body).toMatchObject({ enabled: true, me: { id: 1, name: 'Ed', admin: false }, settings: { maxChars: 4000, perMinute: 6, retainDays: 90, graceHours: 24, everyone: false } });
     expect(res.body.channels.map((c: { id: string }) => c.id)).toEqual(['general', 'group']);
     expect(res.body.channels[0]).toMatchObject({ name: 'General', thread: 'public', unread: 0, mentions: 0, paused: false, disconnected: false, can: { pause: true, pauseEveryone: false, disconnect: true, removeAll: false } });
     expect(res.body.channels[1]).toMatchObject({ name: 'My group', thread: `group:${s.ed.person.id}`, can: { pause: true, disconnect: true, removeAll: true } });
@@ -400,10 +400,43 @@ describe('addressing with @', () => {
     const a = await adminAgent(s);
     const got = (await a.get('/api/admin/settings')).body;
     expect(got.features.find((f: { id: string }) => f.id === 'chat-everyone')).toMatchObject({ on: false });
-    expect(got.chat).toEqual({ retainDays: 30, graceHours: 24, maxChars: 4000, perMinute: 6 });
+    expect(got.chat).toEqual({ retainDays: 90, graceHours: 24, maxChars: 4000, perMinute: 6 });
     expect((await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 0 } })).status).toBe(400);
     expect((await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 7, graceHours: 2 } })).body.chat).toMatchObject({ retainDays: 7, graceHours: 2 });
     expect(await logKinds(s)).toContain('chat_settings_changed');
+  });
+
+  it('tells open consoles when the Admin changes the Chat settings, so the retention Chat shows is live (#1495)', async () => {
+    const s = await world();
+    const a = await adminAgent(s);
+    const sse: string[] = [];
+    s.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    const events = () => sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+    const before = events();
+    expect((await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 0 } })).status).toBe(400);
+    await s.fleet.flush();
+    expect(events()).toBe(before);
+    expect((await s.edB.get(CH)).body.settings.retainDays).toBe(90);
+    await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 14 } });
+    await s.fleet.flush();
+    expect(events()).toBe(before + 1);
+    expect((await s.edB.get(CH)).body.settings.retainDays).toBe(14);
+  });
+
+  it('forwards the flags and a refused change through the settings it signals from, with no signal for the refusal (#1495)', async () => {
+    const s = await world();
+    const settings = s.fleet.chat.settings;
+    expect(await settings.flags('public:global')).toEqual({ paused: false, disconnected: false });
+    expect(await settings.setFlags('public:global', { paused: true })).toMatchObject({ paused: true });
+    expect(await settings.allFlags()).toMatchObject({ 'public:global': { paused: true } });
+    const sse: string[] = [];
+    s.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    const before = sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+    expect(await settings.set({ retainDays: 0 })).toMatchObject({ ok: false });
+    expect(await settings.set({ nope: 1 })).toMatchObject({ ok: false });
+    await s.fleet.flush();
+    expect(sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length).toBe(before);
+    expect(await settings.get()).toMatchObject({ retainDays: 90 });
   });
 
   it('holds a mention of another person\'s agent for that person to approve; the agent hears nothing yet (#1034)', async () => {
@@ -1198,7 +1231,7 @@ describe('retention', () => {
     const s = await world();
     await say(s.edB, 'group', 'old group');
     await say(s.edB, 'general', 'old public');
-    s.tick(29 * 86_400_000);
+    s.tick(89 * 86_400_000);
     const ed = await signedIn(s, 'Ed', s.ed.token);
     await say(ed, 'group', 'newer group');
     await s.fleet.retain();
@@ -2333,6 +2366,8 @@ describe('an Admin reading a conversation (#1034)', () => {
     expect((await w.edB.delete(`${CH}/channels/group/messages`).set(H).send({})).status).toBe(200);
     expect(await reads(w.edB, '')).toMatchObject([{ admin: 'Admin secret', kind: 'read' }]);
     // Retention: a record older than the Admin's days goes with the hourly job, once its person has seen it (Ed loaded the group's above); the others stay.
+    // The Admin sets 30 days: a record nobody has seen is kept to the owed cap of 90 days, which is also the default retention.
+    await w.fleet.chat.settings.set({ retainDays: 30 });
     w.tick(29 * 86_400_000);
     await w.fleet.retain();
     expect(await store(w).threads('')).toHaveLength(3);
@@ -2953,6 +2988,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
     const admin = await signedIn(w, 'Admin', SECRET);
     await admin.get(`${BROWSE}Ed`);
     const store = w.fleet.chat.core.store.adminReads;
+    await w.fleet.chat.settings.set({ retainDays: 30 });
     w.tick(40 * 86_400_000);
     await w.fleet.retain();
     expect(await store.threads('list:')).toEqual([`list:${w.ed.person.id}`]);

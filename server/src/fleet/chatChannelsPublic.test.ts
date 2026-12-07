@@ -510,7 +510,7 @@ describe('posting and reading in a public channel', () => {
     const w = await world();
     await open(w.edB, { name: 'old' });
     await say(w.edB, 'old', 'ancient');
-    s_tick(w, 31 * 86_400_000);
+    s_tick(w, 91 * 86_400_000);
     const ed = await signedIn(w, 'Ed', w.ed.token);
     await say(ed, 'old', 'recent');
     await w.fleet.retain();

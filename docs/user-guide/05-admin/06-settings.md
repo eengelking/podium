@@ -60,7 +60,7 @@ These settings apply to every browser and stay after a restart.
 - **Address @group and @everyone in Chat** (`chat-everyone`) is off by default and needs Orchestrator messaging on. Turned on, a
   message in [Chat](../04-reading-the-console/16-chat.md) can address `@group` (every agent in the sender's group) or `@everyone`.
   Turned off, a message that uses either is refused and nothing is sent. Addressing one agent as `name@location` is always allowed.
-  Chat's limits (how many days a channel keeps its messages, how long a Direct Message with no agents left is kept when its harness gave no resume window, the longest
+  Chat's days are set in the **Chat** section below, while Orchestrator messaging is on. Its other limits (how long a Direct Message with no agents left is kept when its harness gave no resume window, the longest
   message and the posts a minute) are settings in the Admin API (`chat`, [SPEC 7.1](../../spec/07-server/07-01-endpoints.md)); this page has no
   boxes for them yet.
 
@@ -92,6 +92,16 @@ on their own links in My reporters, never looser. [MESSAGING.md](../../MESSAGING
 
 A value is saved when you leave its box or press Enter. One out of range is refused in its row: the error says nothing
 was saved and which value still applies.
+
+**Chat**, shown while Orchestrator messaging is on, sets how long Chat keeps what is written in it.
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| Keep chat messages, in days | 90 | 1 to 365 | A message in General, a public channel, My group or a group channel is deleted this long after it was sent |
+
+A group channel's lines about its members are never removed, and neither is an archived channel by this setting. Chat shows the
+number at the foot of its list, to everyone, and it changes there as soon as you save it. A server that never had the setting
+set kept messages for 30 days before 1.8 and keeps them for 90 days now; a number you set yourself is unchanged.
 
 **Wall notices.** The notes Podium shows in the lower-right corner each have a switch here, and the X on a note turns its
 switch off for everyone. After you close one, Podium says so and links to this page. The update notice is the exception:
