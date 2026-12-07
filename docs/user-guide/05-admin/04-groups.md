@@ -15,7 +15,7 @@ Under **Create group**, make groups such as frontend or devops. A person can be 
   anything.
 - The **People** button counts a group's people and opens the list of them, where you add and remove people. The
   [People page](03-people-page.md) does the same from the person's side. A heading sorts the table by name or by count.
-- The wall and the reports count a person once, in the group they have been in longest.
+- The wall lists a person under each of their groups. On the wall, the Spend page and the reports their spend is counted once, in the group they have been in longest.
 - **Rename** opens a dialog for the new name, which follows the same format. The group's channel is renamed with it and keeps its history, people and agents, and the old name is free at once. A line in the channel says who renamed it and from what to what, and stays. A name another group or a public channel has, and an archived group, are refused with the reason. Everyone in the group is told who renamed it, and the rename is in the Admin log.
 - **Delete** asks in a dialog that says how many people leave the group. They stay in their other groups. A group with a channel has the channel archived with it: it leaves Chat and every list, keeps its messages, and an Admin can unarchive it from **Archived channels** (below). A new group of the same name is a new group with an empty channel.
 - **administrators** is built in and cannot be renamed or deleted. Put a person in it and they can open Admin with their

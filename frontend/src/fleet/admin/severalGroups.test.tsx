@@ -608,7 +608,7 @@ describe("Admin > Groups", () => {
     expect(screen.getByRole("button", { name: "1 person in Administrators" })).toBeInTheDocument();
     expect(screen.queryByText("Admin (secret)")).toBeNull();
     expect(screen.queryByText("Built in. It cannot be renamed or deleted.", { selector: ".hint" })).toBeNull();
-    expect(screen.getByText("A person in several groups is counted in each. The wall lists them under each group, and the reports count them once, in the group they have been in longest.")).toBeInTheDocument();
+    expect(screen.getByText("A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest.")).toBeInTheDocument();
     expect(screen.getByText("A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.")).toBeInTheDocument();
     expect(screen.getByText("Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups.")).toBeInTheDocument();
     click("People", within(screen.getByRole("table", { name: "Groups" })));

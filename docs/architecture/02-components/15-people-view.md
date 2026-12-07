@@ -20,7 +20,8 @@ The server stores nothing new about people. It adds three things:
   `SessionView.ownerGroups` (#1491), every group of theirs that is not archived as `{ id, name }`, the one group first,
   read by `allGroupsOfOwners` by the owner's id when the view is built. Grouped by group, `buildUnits` puts a session in
   the band of each of its groups (band key `g:<group id>`), so a rename moves nobody. Spend still comes from the
-  server's split, which counts a person once in the one group, so a band that lists a person counted elsewhere says so
+  server's split, where a person's spend is counted once, in the group
+  they have been in longest, so a band that lists a person counted elsewhere says so
   (`Unit.elsewhere`) and the totals add up. `Fleet.groupsChanged()` sends a snapshot after a membership change or a group's
   delete (and is what a rename or unarchive route calls), so an open console shows it with no refresh.
 - `SessionView.ownerId` (#1284), the owner's `people.id`, and `me.id` from `GET /respond/me`. Whose a session is

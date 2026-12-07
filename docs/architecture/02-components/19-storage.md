@@ -221,8 +221,9 @@ report of each session said (its reporter, its person and the machine's option) 
 ## Several groups per person (#1390)
 
 A membership is a row of `person_groups` and nowhere else ([SPEC 7.2](../../spec/07-server/07-02-database.md#several-groups-per-person-1390)).
-A figure that needs one group per person takes it from `mainGroupName` in the adapter's `mainGroup.ts`: the group the
-person has been in longest. It is a subquery that gives one name, so a query that uses it has one row per person or
+A person in several groups has their spend counted once, in the group they have been in longest (DECISIONS 89). A figure
+that needs one group per person takes it from `mainGroupName` in the adapter's `mainGroup.ts`. It is a subquery that gives one name, so a query that
+uses it has one row per person or
 session however many groups there are. Do not join `person_groups` into a query that adds anything up. The one place that lists every
 group of a person is `allGroupsOfOwners` (#1491), for the wall's people and group view: it returns them in the order `mainGroupName`
 takes its first from, never joined into a total.
