@@ -1030,3 +1030,34 @@ describe('a mention\'s state is kept with the message (#1525)', () => {
     core.changeAcross = real;
   });
 });
+
+describe('retention in a group channel (#1494)', () => {
+  const DAY = 86_400_000;
+  const stored = async (w: W) => ((await w.storage.chat({ now: w.now }).groupChannels.page(w.id, 'admin', { limit: 50 }))?.items ?? []).flatMap((i) => (i.kind === 'message' ? [i.message.text] : [i.line.action]));
+  const purges = async (w: W) => (await logRows(w)).filter((r) => r.kind === 'chat_purged').map((r) => r.detail);
+
+  it('removes an old message on the hourly run, counts it in the Admin log and keeps the lines', async () => {
+    const w = await world();
+    await say(w.b.ed, w, 'old');
+    w.tick(31 * DAY);
+    await w.fleet.retain();
+    expect(await stored(w)).toEqual(['added', 'added', 'added']);
+    await vi.waitFor(async () => expect(await purges(w)).toEqual(['Chat retention removed 0 channel messages, 1 group channel messages and 0 messages of hidden conversations']));
+  });
+
+  it('keeps an archived channel\'s messages, and after an unarchive keeps them until the days kept have passed again', async () => {
+    const w = await world();
+    await say(w.b.ed, w, 'kept');
+    await w.people.deleteGroup(w.id, w.now());
+    w.tick(60 * DAY);
+    await w.fleet.retain();
+    await w.people.unarchiveGroup(w.id, w.now());
+    w.tick(DAY);
+    await w.fleet.retain();
+    expect(await stored(w)).toContain('kept');
+    expect(await purges(w)).toEqual([]);
+    w.tick(29 * DAY);
+    await w.fleet.retain();
+    expect(await stored(w)).not.toContain('kept');
+  });
+});

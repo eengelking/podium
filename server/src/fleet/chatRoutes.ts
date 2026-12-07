@@ -112,7 +112,7 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
         break;
       }
       case 'purged':
-        row('chat_purged', `Chat retention removed ${e.channelMessages} channel messages and ${e.directMessages} messages of hidden conversations`, 'sweeper', { channel_messages: e.channelMessages, direct_messages: e.directMessages });
+        row('chat_purged', `Chat retention removed ${e.channelMessages} channel messages, ${e.groupChannelMessages} group channel messages and ${e.directMessages} messages of hidden conversations`, 'sweeper', { channel_messages: e.channelMessages, group_channel_messages: e.groupChannelMessages, direct_messages: e.directMessages });
         break;
     }
   };

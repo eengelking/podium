@@ -48,7 +48,8 @@ Admin > Settings > Chat ([7.2](07-02-database.md#what-chat-keeps-and-where-1034)
 | A hidden conversation for the longest resume window of its agents (#1113) | Its messages are purged by the hourly run, and the conversation is gone. The window is what each reporter sent as `resumeWindowDays`: Claude Code's `cleanupPeriodDays`, else 30 days, and 30 days for OpenCode | the reporter's window (1 to 3650 days) |
 | A hidden conversation for `graceHours`, when neither agent has a window (a session stored before the window was reported) | The same purge | 24 hours (1 to 720) |
 | One of the same peers reports again within that time | The conversation is shown again, with its history | n/a |
-| A channel message older than `retainDays` | Deleted by the hourly run, in General and in every group | 30 days (1 to 365) |
+| A channel message older than `retainDays` | Deleted by the hourly run, in General, every public channel, every person's My group and every group channel that is not archived (#1494) | 30 days (1 to 365) |
+| A group channel that is archived, or was unarchived less than `retainDays` ago (#1494) | The hourly run deletes none of its messages. Its membership, archive, unarchive and rename lines are never deleted | n/a |
 | The server starts, and every hour | Every owner's conversations are checked against the live set, so what changed while the server was down is hidden or shown | hourly |
 
 - This replaces "kept until 30 days after the last message" for a conversation whose agents have all left. Before this, such a

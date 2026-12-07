@@ -701,4 +701,59 @@ export function groupChannelCases(o: Openers): void {
     expect(await gc.findCopy('pm_2')).toBeNull();
     expect(await gc.mentionsSince(other.id, { sessionId: 'sess-a', states: [...CALLED], since: 0 })).toEqual([]);
   });
+
+  onEachAdapter(o, 'sweeps the messages created before the cutoff in every live channel, one with no members too, and never a membership line or an agent (#1494)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    expect(await gc.purge(T0 + 10_000)).toBe(0);
+    await gc.joinAgent(g.id, 'sess-a', ann.id, T0 + 3);
+    clock.at = T0 + 10;
+    await gc.post(g.id, said(ann, 'old', { mentions: [{ sessionId: 'sess-a', peerKey: null, typed: 'a', state: 'held' }] }));
+    await gc.deleteMessage(g.id, (await gc.post(g.id, said(bob, 'gone')))!.id, { author: bob.id, now: T0 + 11 });
+    clock.at = T0 + 20;
+    await gc.post(g.id, said(bob, 'new'));
+    // A message made at the cutoff is not older than it. A tombstone and a held mention go with their message.
+    expect(await gc.purge(T0 + 20)).toBe(2);
+    expect(brief(await gc.page(g.id, ann.id, { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'm:new']);
+    expect(await gc.heldMentions(g.id, {})).toEqual([]);
+    expect((await gc.agents(g.id)).map((a) => a.sessionId)).toEqual(['sess-a']);
+    await s.people.removeFromGroup(ann.id, g.id, T0 + 30);
+    await s.people.removeFromGroup(bob.id, g.id, T0 + 31);
+    expect(await gc.purge(T0 + 10_000)).toBe(1);
+    expect(brief(await gc.page(g.id, 'admin', { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'l:removed:ann:Podium', 'l:removed:bob:Podium']);
+  });
+
+  onEachAdapter(o, 'never sweeps an archived channel, and after an unarchive sweeps it only once it has been unarchived for as long as the retention keeps a message (#1494)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const DAY = 86_400_000;
+    const KEEP = 30 * DAY;
+    const { g, ann } = await crew(s);
+    const other = await s.people.createGroup('other', T0 + 3);
+    const cy = await person(s, 'cy', [other.id], T0 + 4);
+    await person(s, 'di', [other.id], T0 + 5);
+    clock.at = T0 + 10;
+    await gc.post(g.id, said(ann, 'kept'));
+    await gc.post(other.id, said(cy, 'swept'));
+    await s.people.deleteGroup(g.id, T0 + 20, ROOT);
+    // Only the live channel's message goes, however far past the cutoff the archived one's is.
+    expect(await gc.purge(T0 + 100 * DAY)).toBe(1);
+    const unarchived = T0 + 100 * DAY;
+    await s.people.unarchiveGroup(g.id, unarchived, ROOT);
+    // One day after the unarchive the message is far older than the days kept, and stays; a millisecond short of them it stays too.
+    expect(await gc.purge(unarchived + DAY - KEEP)).toBe(0);
+    expect(await gc.purge(unarchived - 1)).toBe(0);
+    expect(brief(await gc.page(g.id, ann.id, { limit: 50 }))).toContain('m:kept');
+    // Once the days kept have passed since the unarchive it goes, and the lines stay.
+    expect(await gc.purge(unarchived)).toBe(1);
+    expect(brief(await gc.page(g.id, ann.id, { limit: 50 }))).toEqual(['l:added:ann:Podium', 'l:added:bob:Podium', 'l:archived:-:Root', 'l:unarchived:-:Root']);
+    // A second archive and unarchive starts the days again.
+    clock.at = unarchived + 10;
+    await gc.post(g.id, said(ann, 'again'));
+    await s.people.deleteGroup(g.id, unarchived + 20, ROOT);
+    await s.people.unarchiveGroup(g.id, unarchived + KEEP, ROOT);
+    expect(await gc.purge(unarchived + 11)).toBe(0);
+    expect(await gc.purge(unarchived + KEEP)).toBe(1);
+  });
 }
