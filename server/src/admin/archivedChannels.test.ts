@@ -40,7 +40,7 @@ describe('GET /archived-channels', () => {
     await people.deleteGroup(g.id, 4000, { name: 'Admin', id: null });
     const res = await agent.get(`${A}/archived-channels`).query({ sort: 'at', dir: 'desc' });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ total: 1, page: 1, pageSize: expect.any(Number), rows: [{ id: g.id, name: 'crew-4000', group: 'crew', archivedAt: 4000, archivedById: null, archivedByName: 'Admin', people: 2, messages: 1 }] });
+    expect(res.body).toEqual({ total: 1, page: 1, pageSize: expect.any(Number), rows: [{ id: g.id, name: 'crew-4000', group: 'crew', archivedAt: 4000, archivedById: null, archivedByName: 'Admin', people: 2, messages: 1, request: null }] });
     expect(JSON.stringify(res.body)).not.toContain('private words');
     expect((await agent.get(`${A}/archived-channels`).query({ q: 'CRE' })).body.total).toBe(1);
     expect((await agent.get(`${A}/archived-channels`).query({ q: 'zzz' })).body).toMatchObject({ total: 0, rows: [] });

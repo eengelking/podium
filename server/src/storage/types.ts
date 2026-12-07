@@ -12,7 +12,7 @@ import type { ReporterSettings } from '../tlsReporterRenew.js';
 import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
 import type { ReportQueries } from './reportQueries.js';
 import type {
-  AdminPeersView, ActivityHistoryOpts, AgentRow, ArchivedChannelRow, ARCHIVED_CHANNEL_SORTS, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
+  AdminPeersView, ActivityHistoryOpts, AgentRow, ArchivedChannelRow, ARCHIVED_CHANNEL_SORTS, ChannelDeleteRequest, ChannelDeleteResult, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
   PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupRenameRow, GroupSummary, ListIn, MachineRow, GroupNotice, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
   ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RefusedTokenReporter, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
@@ -222,15 +222,35 @@ export interface PeopleStoreApi {
   /**
    * Undoes the archive of a group that has a channel, under the same id: the original name comes back, the memberships and the channel with its messages were never gone, and one permanent line, "Unarchived on <date>" by `by`,
    * is written. Resolves with the group, or null for a group that is unknown, is not archived or never had a channel (nothing to unarchive). Rejects with `duplicate`, changing nothing, while another group or a public channel has
-   * the original name. It is the one call that restores an archived group; the page that calls it is #1511.
+   * the original name, and with `delete_pending` while a request to delete the group for good is open (#1496; a lapsed one is ended first, and an ended one is cleared). It is the one call that restores an archived group; the page that calls it is #1511.
    */
   unarchiveGroup(id: number, now?: number, by?: ChangeBy): Promise<{ id: number; name: string } | null>;
   /**
    * The archived group channels, for Admin > Archived channels (#1511): one row for each archived channel, which is a group that had two members or more (a group with fewer has no channel and is never listed). A row has the id
-   * the group and its channel share, the name it was archived under, its own name, when and by whom it was archived, the people in it whose token is not revoked and the messages not deleted by their author, and never any text.
+   * the group and its channel share, the name it was archived under, its own name, when and by whom it was archived, the people in it whose token is not revoked and the messages not deleted by their author, its request to be deleted for good (`request`, null when none; #1496), and never any text.
    * `q` matches part of either name, in any case, and a wildcard is a letter. Sorted by `ARCHIVED_CHANNEL_SORTS` (the first, when it was archived, is the default), then by the archived name and the id, and paged.
    */
   listArchivedChannels(opts: ListIn<(typeof ARCHIVED_CHANNEL_SORTS)[number]>): Promise<Paged<ArchivedChannelRow>>;
+  /**
+   * Asks for an ARCHIVED group to be deleted for good (#1496, DECISIONS 88), with its channel, which share one id. Only a named Admin (a person whose token is not revoked and who is in Administrators) can ask, never the admin
+   * secret, and asking is that Admin's own approval. Every Admin named at that moment is asked, as a snapshot: one made an Admin later need not approve, one deleted, revoked or taken out of Administrators later no longer counts.
+   * When the asker is the only Admin, their approval is enough and the delete runs at once (`deleted`); otherwise the request is `open` for seven days and each Admin but the asker is told. A new request replaces an ended one
+   * (`refused`, `expired`) and its answers. Rejects, changing nothing, with `not_found` (unknown group), `deleted` (already deleted), `not_archived` (a live group), `no_named_admin` and `already_open`. A request past its seven days is
+   * ended as `expired` first. The delete removes, in one transaction and by the group's id: the channel's messages, agents, read counts, Admin-read records and flags; its membership lines and their acknowledgements; the memberships; the project assignments; the channel row; the group's renames; and the group's name wherever it is kept (the spend rows, the project history), which becomes `(deleted group <id>)`. The group row stays under that name with `deleted_at` set, so the id is never given out again and the spend history under it stays. Nothing of the delete is a line of any channel; every Admin has the events (a request, an approval, a refusal, a lapse, the delete) as notices that hold counts and never a name or text.
+   */
+  requestChannelDelete(groupId: number, personId: number, now?: number): Promise<ChannelDeleteResult>;
+  /**
+   * An Admin's answer to an open request. Only an Admin asked when it was made, and still a named Admin, can answer; one refusal ends it (`refused`) and every Admin is told; the last approval deletes the group for good in the same
+   * transaction (`deleted`) and tells every Admin. Rejects, changing nothing, with `not_open` (no open request), `no_named_admin` and `already_answered` (answering twice has no second effect). A request past its seven days is ended as
+   * `expired` by this call, which resolves with `expired` and answers nothing.
+   */
+  answerChannelDelete(groupId: number, personId: number, answer: 'approve' | 'refuse', now?: number): Promise<ChannelDeleteResult>;
+  /** The Admin who asked takes the request back: it and its answers are removed and nobody is told (the Admin log records it, by the caller). Rejects with `not_open` and `not_requester`. An ended request cannot be cancelled. */
+  cancelChannelDelete(groupId: number, personId: number): Promise<void>;
+  /** Ends every open request whose seven days have passed as `expired`, telling every Admin of each. Resolves with the groups, in id order. */
+  expireChannelDeletes(now?: number): Promise<number[]>;
+  /** A group's request, open or ended, or null. An open one past its time is read as it was stored until a sweep or a call ends it; `expiresAt` says. */
+  getChannelDelete(groupId: number): Promise<ChannelDeleteRequest | null>;
   listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>>;
   /** Every group, for the report filters. */
   allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]>;

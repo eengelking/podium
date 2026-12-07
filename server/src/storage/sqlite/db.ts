@@ -1347,6 +1347,25 @@ CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id)
     sql: `
 INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM groups g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);`,
   },
+  {
+    version: 74,
+    // The permanent delete of an archived group channel (#1496, DECISIONS 88). `groups.deleted_at` is set when the delete has run: the row stays (its id is never given out again, and the spend rows keep it) under a name that
+    // is no group's. `channel_delete_requests` holds one request for each group, with when it lapses (seven days) and its state (`open`, `refused` or `expired`; an ended one stays until a new request replaces it),
+    // and `channel_delete_answers` one row for each Admin named when it was asked, with whether they have approved. Neither has a foreign key, as the Chat tables have none. `group_changes.detail` holds the counts
+    // of a request's notices (JSON, never a name). All are new, so no row is rewritten. The same step is PostgreSQL step 49 and MariaDB step 49.
+    sql: `
+ALTER TABLE groups ADD COLUMN deleted_at INTEGER;
+ALTER TABLE group_changes ADD COLUMN detail TEXT;
+CREATE TABLE channel_delete_requests (
+  group_id INTEGER PRIMARY KEY, requested_at INTEGER NOT NULL, requested_by_id INTEGER NOT NULL, requested_by_name TEXT NOT NULL, expires_at INTEGER NOT NULL, state TEXT NOT NULL,
+  ended_at INTEGER, ended_by_id INTEGER, ended_by_name TEXT, admins_at_start INTEGER NOT NULL
+);
+CREATE INDEX channel_delete_requests_state ON channel_delete_requests(state, expires_at);
+CREATE TABLE channel_delete_answers (
+  group_id INTEGER NOT NULL, person_id INTEGER NOT NULL, person_name TEXT NOT NULL, answer TEXT NOT NULL, answered_at INTEGER, PRIMARY KEY (group_id, person_id)
+);
+CREATE INDEX channel_delete_answers_person ON channel_delete_answers(person_id, group_id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

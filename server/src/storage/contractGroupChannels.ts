@@ -787,8 +787,8 @@ export function groupChannelCases(o: Openers): void {
       page: 1,
       pageSize: expect.any(Number),
       rows: [
-        { id: alpha.id, name: 'alpha-1800000000200', group: 'alpha', archivedAt: 1_800_000_000_200, archivedById: 5, archivedByName: 'Dee', people: 3, messages: 0 },
-        { id: g.id, name: 'crew-1800000000100', group: 'crew', archivedAt: 1_800_000_000_100, archivedById: 77, archivedByName: 'Root', people: 1, messages: 2 },
+        { id: alpha.id, name: 'alpha-1800000000200', group: 'alpha', archivedAt: 1_800_000_000_200, archivedById: 5, archivedByName: 'Dee', people: 3, messages: 0, request: null },
+        { id: g.id, name: 'crew-1800000000100', group: 'crew', archivedAt: 1_800_000_000_100, archivedById: 77, archivedByName: 'Root', people: 1, messages: 2, request: null },
       ],
     });
     expect(JSON.stringify(all)).not.toContain('secret');

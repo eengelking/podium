@@ -12,12 +12,13 @@ import {
   PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
   SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, ARCHIVED_CHANNEL_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
   lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
-  type ArchivedChannelRow, type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
+  type ArchivedChannelRow, type ChannelDeleteRequest, type ChannelDeleteResult, type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
   type GroupPick, type PersonPick, type Picks, type GroupNotice, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
 import { ARCHIVED_BY, ARCHIVED_COLS, ARCHIVED_FROM, ARCHIVED_WHERE, NO_PERSON, renameNames, toArchivedChannel, type DbArchivedChannel, type NoticeAction } from '../groupChannelRows.js';
 import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
+import { answerChannelDelete, cancelChannelDelete, clearForUnarchive, expireChannelDeletes, getChannelDelete, requestChannelDelete, requestsOf } from './channelDelete.js';
 
 /** How long a machine stays in a person's list without reporting, and how many are kept (#379). */
 const MACHINE_MAX_AGE_MS = 30 * 86_400_000;
@@ -308,6 +309,8 @@ export class PeopleStore {
     // The channels they opened stay, public like General, but no longer name them as the opener, so a new person of the same name cannot edit them (#1035).
     this.db.prepare('UPDATE public_channels SET created_by_id = NULL WHERE created_by_id = ?').run(personId);
     this.db.prepare('DELETE FROM chat_read_state WHERE person_id = ?').run(personId);
+    // An Admin who is deleted no longer has to answer a request to delete a group channel (#1496).
+    this.db.prepare('DELETE FROM channel_delete_answers WHERE person_id = ?').run(personId);
     // What they were told of a group's changes is theirs alone, so none of it is kept and none can be acknowledged (#1488).
     forgetNotices(this.db, personId);
     // The agents they joined to a group channel go; their messages in it stay, with the author id kept (DECISIONS 77), and nobody matches that id now (#1486).
@@ -609,6 +612,8 @@ export class PeopleStore {
     return this.atomic(() => {
       const c = this.stmt('SELECT c.name AS name FROM gchannels c JOIN groups g ON g.id = c.id WHERE c.id = ? AND c.archived_at IS NOT NULL AND g.archived_at IS NOT NULL').get(id) as { name: string } | undefined;
       if (!c) return null;
+      // An open request to delete the group for good blocks it (#1496); an ended one goes.
+      clearForUnarchive(this.db, this.stmt('SELECT id, name, archived_at, deleted_at FROM groups WHERE id = ?').get(id) as unknown as Parameters<typeof clearForUnarchive>[1], now);
       this.assertNameFree(c.name, id);
       this.stmt('UPDATE groups SET name = ?, name_lower = ?, archived_at = NULL WHERE id = ?').run(c.name, c.name, id);
       this.stmt('UPDATE gchannels SET archived_at = NULL, archived_by_id = NULL, archived_by_name = NULL, unarchived_at = ?, unarchived_by_id = ?, unarchived_by_name = ? WHERE id = ?').run(now, by.id, by.name.slice(0, 80), id);
@@ -626,7 +631,29 @@ export class PeopleStore {
     const by = ARCHIVED_BY[sortOf(ARCHIVED_CHANNEL_SORTS, opts.sort)];
     const rows = this.db.prepare(`SELECT ${ARCHIVED_COLS}, ${by} AS sort_key FROM ${ARCHIVED_FROM} WHERE ${where} ORDER BY sort_key ${direction(opts.dir)}, g.name_lower, c.id LIMIT :limit OFFSET :offset`)
       .all({ ...params, limit: pageSize, offset: (page - 1) * pageSize }) as unknown as DbArchivedChannel[];
-    return { total, page, pageSize, rows: rows.map(toArchivedChannel) };
+    const requests = requestsOf(this.db, rows.map((r) => Number(r.id)));
+    return { total, page, pageSize, rows: rows.map((r) => toArchivedChannel(r, requests.get(Number(r.id)) ?? null)) };
+  }
+
+  /** Asks for an archived group to be deleted for good (#1496). See `PeopleStoreApi.requestChannelDelete`. */
+  requestChannelDelete(groupId: number, personId: number, now = Date.now()): ChannelDeleteResult {
+    return this.atomic(() => requestChannelDelete(this.db, groupId, personId, now));
+  }
+
+  answerChannelDelete(groupId: number, personId: number, answer: 'approve' | 'refuse', now = Date.now()): ChannelDeleteResult {
+    return this.atomic(() => answerChannelDelete(this.db, groupId, personId, answer, now));
+  }
+
+  cancelChannelDelete(groupId: number, personId: number): void {
+    this.atomic(() => cancelChannelDelete(this.db, groupId, personId));
+  }
+
+  expireChannelDeletes(now = Date.now()): number[] {
+    return this.atomic(() => expireChannelDeletes(this.db, now));
+  }
+
+  getChannelDelete(groupId: number): ChannelDeleteRequest | null {
+    return getChannelDelete(this.db, groupId);
   }
 
   listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Paged<GroupListRow> {

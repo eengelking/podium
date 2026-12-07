@@ -8,7 +8,11 @@ import { CLAUDE_REPORTER_NAME, canonicalReporterName } from '../fleet/reporterNa
 
 export { canonicalReporterName, storedReporterNames } from '../fleet/reporterNames.js';
 
-export type PeopleErrorCode = 'duplicate' | 'invalid' | 'not_found' | 'archived';
+/**
+ * `archived` and the codes after it are the permanent delete of an archived group channel (#1496): `not_archived` (a live group), `deleted` (already deleted), `no_named_admin` (the person is not a current Admin, or was not asked),
+ * `already_open` (a request is open), `not_open` (no open request), `already_answered` (the Admin has answered), `not_requester` (only the Admin who asked may cancel) and `delete_pending` (an open request blocks an unarchive).
+ */
+export type PeopleErrorCode = 'duplicate' | 'invalid' | 'not_found' | 'archived' | 'not_archived' | 'deleted' | 'no_named_admin' | 'already_open' | 'not_open' | 'already_answered' | 'not_requester' | 'delete_pending';
 
 export class PeopleError extends Error {
   constructor(readonly code: PeopleErrorCode, message: string) {
@@ -108,6 +112,8 @@ export interface ArchivedChannelRow {
   people: number;
   /** The messages in it that were not deleted by their author. */
   messages: number;
+  /** The request to delete it for good, open or ended, or null when none has been made (#1496). */
+  request: ChannelDeleteRequest | null;
 }
 
 export interface GroupSummary extends GroupListRow {
@@ -187,7 +193,7 @@ export interface GroupNotice {
   groupId: number;
   /** The group's name when the change was made. */
   groupName: string;
-  action: 'added' | 'removed' | 'revoked' | 'restored' | 'archived' | 'unarchived';
+  action: 'added' | 'removed' | 'revoked' | 'restored' | 'archived' | 'unarchived' | 'delete_requested' | 'delete_approved' | 'delete_refused' | 'delete_expired' | 'deleted';
   /** The person added, removed, revoked or restored, by id; null for an archive and an unarchive. */
   personId: number | null;
   /** That person's name now; null when there is none (an archive) or the person was deleted. */
@@ -197,6 +203,52 @@ export interface GroupNotice {
   t: number;
   kind: NoticeKind;
   severity: NoticeSeverity;
+  /** Only on the notices of a permanent delete (#1496): counts and the lapse date, never a name or any text. */
+  detail?: ChannelDeleteDetail;
+}
+
+/** What a notice of a permanent delete carries: the Admins who had approved (`approved`) of those asked (`of`), how many Admins there were when it was asked (`admins`, 1 when the asker was the only one) and when it lapses (`expiresAt`). */
+export interface ChannelDeleteDetail {
+  approved: number;
+  of: number;
+  admins: number;
+  expiresAt: number;
+}
+
+/** The state of a request to permanently delete an archived group channel (#1496). An ended request (`refused`, `expired`) stays on its group until a new request replaces it; a cancelled or finished one leaves nothing. */
+export type ChannelDeleteState = 'open' | 'refused' | 'expired';
+
+/** An Admin asked to answer a request, by id and by name as it was when asked. */
+export interface ChannelDeleteAdmin {
+  id: number;
+  name: string;
+}
+
+/** A request to permanently delete an archived group channel, with who has answered. It holds ids, names, counts and times, never message text. */
+export interface ChannelDeleteRequest {
+  state: ChannelDeleteState;
+  requestedAt: number;
+  requestedById: number;
+  requestedByName: string;
+  /** When it lapses: seven days after it was asked. */
+  expiresAt: number;
+  endedAt: number | null;
+  /** Who ended it: the Admin who refused, or null (the server, for an expiry). */
+  endedById: number | null;
+  endedByName: string | null;
+  /** How many Admins were asked when it was made, the asker included. */
+  adminsAtStart: number;
+  /** Those asked who have approved, and those who have not. While it is open an Admin who is deleted, revoked or out of Administrators is in neither. */
+  approved: ChannelDeleteAdmin[];
+  pending: ChannelDeleteAdmin[];
+}
+
+/** What a request, an answer or a lapse did: `deleted` when the last approval ran the delete (or the only Admin asked), `open` while Admins have yet to answer, `refused` after a refusal and `expired` when the seven days had passed. */
+export interface ChannelDeleteResult {
+  state: ChannelDeleteState | 'deleted';
+  /** The Admins asked who have approved, and how many are asked, now. */
+  approved: number;
+  of: number;
 }
 
 /** What adding or removing one membership did. `changed` is false when there was nothing to do. */

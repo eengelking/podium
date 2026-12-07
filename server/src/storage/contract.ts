@@ -25,6 +25,7 @@ import type { AgentRow, BlowoutRow, EventRow, GroupListRow, MembershipChangeRow,
 import { groupCases } from './contractGroups.js';
 import { groupChannelCases } from './contractGroupChannels.js';
 import { groupNoticeCases } from './contractGroupNotices.js';
+import { channelDeleteCases } from './contractChannelDelete.js';
 import { brainAccessCases } from './contractBrainAccess.js';
 import { credentialHistoryCases } from './contractCredentialHistory.js';
 import { projectCases } from './contractProjects.js';
@@ -130,6 +131,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     groupCases(against);
     groupChannelCases(against);
     groupNoticeCases(against);
+    channelDeleteCases(against);
     projectCases(against);
     brainAccessCases(against);
     credentialHistoryCases(against);

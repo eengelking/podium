@@ -733,7 +733,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
-  const RENAME_CODES: Record<PeopleError['code'], string> = { duplicate: 'name-taken', invalid: 'invalid', not_found: 'not-found', archived: 'archived' };
+  // The codes of the permanent delete (#1496) are not a rename's, so a rename never meets them and they read as `invalid` here.
+  const RENAME_CODES: Partial<Record<PeopleError['code'], string>> = { duplicate: 'name-taken', invalid: 'invalid', not_found: 'not-found', archived: 'archived' };
 
   /** The people who are in a group now, a revoked person not among them, every page of them. */
   async function currentMembers(groupId: number): Promise<{ id: number; name: string }[]> {
@@ -766,7 +767,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       res.json({ ok: true, id, name: done.group.name, was: done.was });
     } catch (err) {
       // A refusal of the rename carries a code as well as the reason (docs/PATTERNS.md), which a form can show as it stands.
-      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'archived' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] });
+      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'archived' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] ?? 'invalid' });
       fail(res, err);
     }
   }));
@@ -819,7 +820,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       await audit(req, 'channel_unarchived', `Unarchived the channel ${back.name}`, { group_id: id });
       res.json({ ok: true, id, name: back.name });
     } catch (err) {
-      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' ? 409 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] });
+      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' ? 409 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] ?? 'invalid' });
       fail(res, err);
     }
   }));
