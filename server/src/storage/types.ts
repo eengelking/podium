@@ -980,6 +980,12 @@ export interface GroupChannelsApi {
    * would match (time, then insertion number). It is how the answer about a copy finds the mention it moves, in any channel, without a list kept in memory.
    */
   findCopy(copyId: string): Promise<{ groupId: number; message: ChannelMessage } | null>;
+  /**
+   * Retention (#1494, DECISIONS 88 rule 5): deletes the messages created before `olderThan` in every channel that is not archived, one with no members too, and returns how many. An archived channel keeps them all.
+   * A channel that was unarchived is swept only when its last unarchive was at `olderThan` or earlier, so a message goes once it is older than the days kept and the channel has been unarchived as long. The lines of
+   * a channel (`group_changes`) and its agents are never touched.
+   */
+  purge(olderThan: number): Promise<number>;
 }
 
 /** The Admin's feature flags, one `settings` row each. */

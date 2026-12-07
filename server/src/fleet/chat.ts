@@ -419,7 +419,7 @@ export class ChatService {
     });
   }
 
-  /** The hourly housekeeping: conversations against the live set, then retention for both channels and the hidden conversations. */
+  /** The hourly housekeeping: conversations against the live set, then retention for the channels (group channels too), the conversations and the hidden Direct Messages. */
   maintain(): Promise<void> {
     return this.core.batch(() => this.housekeeping());
   }
@@ -429,6 +429,8 @@ export class ChatService {
     await this.direct.reconcile();
     const now = this.core.host.now();
     const channelMessages = await this.channels.purge(now - limits.retainDays * DAY_MS);
+    // Asked of the store here, so the group channel's own path has no call that removes messages. The store keeps what an archived or a freshly unarchived channel holds (#1494).
+    const groupChannelMessages = await this.core.store.groupChannels.purge(now - limits.retainDays * DAY_MS);
     const directMessages = await this.direct.purge(limits.graceHours * HOUR_MS);
     // A reading's record goes with its conversation, and by the channels' retention days.
     const threads = await this.direct.threads();
@@ -439,8 +441,8 @@ export class ChatService {
     for (const thread of await this.core.store.readState.threads('dm:')) if (!threads.has(thread)) await this.core.store.readState.forget(thread);
     for (const thread of await this.core.store.readState.threads('convo:')) if (!convoThreads.has(thread)) await this.core.store.readState.forget(thread);
     this.core.forgetIdle();
-    if (channelMessages || directMessages || conversationMessages) {
-      this.core.onEvent({ kind: 'purged', channelMessages: channelMessages + conversationMessages, directMessages });
+    if (channelMessages || groupChannelMessages || directMessages || conversationMessages) {
+      this.core.onEvent({ kind: 'purged', channelMessages: channelMessages + conversationMessages, groupChannelMessages, directMessages });
       this.core.signal('public');
     }
   }

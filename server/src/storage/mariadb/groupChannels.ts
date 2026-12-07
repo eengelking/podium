@@ -197,6 +197,15 @@ class MariaGroupChannels {
     );
     return firstCopy(rows, copyId);
   }
+
+  purge(olderThan: number): Promise<number> {
+    // The cutoff is given twice: for the message's time, and for the last unarchive of its channel (#1494).
+    return this.db.run(
+      `DELETE FROM gchannel_messages WHERE created_at < ?
+       AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
+      [olderThan, olderThan],
+    );
+  }
 }
 
 /** The `GroupChannelsApi` over the pool. */
@@ -219,5 +228,6 @@ export function mariaGroupChannels(db: MariaDbConn, scope: () => Promise<string>
     heldMentions: (g, filter) => c.heldMentions(g, filter),
     mentionsSince: (g, filter) => c.mentionsSince(g, filter),
     findCopy: (copyId) => c.findCopy(copyId),
+    purge: (olderThan) => c.purge(olderThan),
   };
 }

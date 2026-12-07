@@ -191,6 +191,16 @@ export class GroupChannels {
     ).all(copyLike(copyId)) as unknown as DbChannelRowIn[];
     return firstCopy(rows, copyId);
   }
+
+  purge(olderThan: number): number {
+    // The cutoff is given twice: for the message's time, and for the last unarchive of its channel (#1494).
+    return Number(
+      this.stmt(
+        `DELETE FROM gchannel_messages WHERE created_at < ?
+         AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
+      ).run(olderThan, olderThan).changes,
+    );
+  }
 }
 
 /** The `GroupChannelsApi` over the connection, each call one step under the lock. */
@@ -212,5 +222,6 @@ export function groupChannelsApi(channels: GroupChannels, step: <T>(fn: () => T)
     heldMentions: (g, filter) => step(() => channels.heldMentions(g, filter)),
     mentionsSince: (g, filter) => step(() => channels.mentionsSince(g, filter)),
     findCopy: (copyId) => step(() => channels.findCopy(copyId)),
+    purge: (olderThan) => step(() => channels.purge(olderThan)),
   };
 }
