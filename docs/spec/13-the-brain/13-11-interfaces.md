@@ -106,15 +106,23 @@ The `code` of a refusal, with its status:
 | `paused` | 409 | A sync waiting for the person's approval |
 | `no-person` | 403 | The session has no person behind it |
 | `reporter-too-old`, `server-too-old` | 403 | The reporter is outside the three-version window, below it or above it |
-| `not-found` | 404 | No such memory, or one the reader may not read |
+| `not-found` | 404 | No such memory, or one the reader may not read; also no such group or archived channel (Admin groups and channels, #1487, #1511) |
 | `version-mismatch` | 409 | A save or push whose version is not the current one |
 | `no-run` | 403 | A review tool with no run for this session |
 | `secret-found` | 422 | Any part of a memory matched a secret pattern, named without its text |
 | `over-limit` | 422 | A write over a limit, which is named |
 | `rate-limited` | 429 | With `Retry-After` |
 | `indexing` | 503 | The index is building, with `Retry-After` |
-| `name-taken` | 409 | A project name or a repository name that another project has, with the `owner` project |
+| `name-taken` | 409 | A project name or a repository name that another project has, with the `owner` project; also a group name another group or a public channel has, on a rename or an unarchive (#1487, #1511) |
 | `archived` | 409 | A rename of a group that is archived (deleted), until it is unarchived (Admin renaming a group, #1487) |
+| `named-admin` | 403 | The admin secret on a permanent delete of an archived channel, which needs a named Admin (#1496) |
+| `not-requester` | 403 | Cancelling a delete request that another Admin asked (#1496) |
+| `already-open` | 409 | A delete request for a channel that already has one open (#1496) |
+| `not-open` | 409 | An approval or a refusal when no delete request is open (#1496) |
+| `already-answered` | 409 | An Admin who already approved the open delete request (#1496) |
+| `delete-pending` | 409 | An unarchive while a delete request is open (#1496) |
+| `not-archived` | 404 | A delete request for a group channel that is not archived (#1496) |
+| `deleted` | 404 | A group channel that was permanently deleted (#1496) |
 | `confirm` | 409 | An Admin's read of a group channel they are not in, without the confirmed warning (#1490) |
 | `needs-named-admin` | 403 | The admin secret reading or searching group channels, which names no one a member could be told about (#1490) |
 | `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490) |
