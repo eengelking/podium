@@ -15,7 +15,7 @@ export interface ChannelDeleteDeps {
 }
 
 /** The name the server gave the lapse of a request: not an Admin. */
-export const SERVER_ACTOR = 'Podium';
+const SERVER_ACTOR = 'Podium';
 
 /** Ends every request whose seven days have passed, tells every Admin (the store), and logs each lapse as the server. Resolves with the groups. The store names each channel as it was before it was archived: the group read of an archived group finds nothing, and a delete renames the row. */
 export async function expireDue(d: ChannelDeleteDeps, log: DeleteLog): Promise<number[]> {

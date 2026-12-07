@@ -45,7 +45,7 @@ export interface Tally {
 }
 
 /** Who counts toward an open request: the Admins asked who are still named Admins. */
-export const counted = (answers: readonly DbDeleteAnswer[]): DbDeleteAnswer[] => answers.filter((a) => Number(a.counts) === 1);
+const counted = (answers: readonly DbDeleteAnswer[]): DbDeleteAnswer[] => answers.filter((a) => Number(a.counts) === 1);
 
 export const tallyOf = (answers: readonly DbDeleteAnswer[]): Tally => {
   const c = counted(answers);

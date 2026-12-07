@@ -11,7 +11,7 @@ const LINES = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
 const adminNow = (id: string): string => `EXISTS (SELECT 1 FROM people p JOIN person_groups pg ON pg.person_id = p.id JOIN "groups" g ON g.id = pg.group_id WHERE p.id = ${id} AND p.revoked_at IS NULL AND g.built_in = 1)`;
 const SERVER = { id: null, name: 'Podium' } as const;
 
-export interface Group {
+interface Group {
   id: number;
   name: string;
   archived_at: number | null;

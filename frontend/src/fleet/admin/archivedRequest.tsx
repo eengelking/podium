@@ -7,7 +7,7 @@ import { when } from "./when";
 
 const DAY = 86_400_000;
 /** The reason the admin secret is refused every step: each approval is a named person's own. */
-export const NEEDS_NAMED_ADMIN = "Needs a named Admin. The admin secret cannot ask for or approve a delete.";
+const NEEDS_NAMED_ADMIN = "Needs a named Admin. The admin secret cannot ask for or approve a delete.";
 
 /** The Admin viewing the page: their person id (null for the admin secret) and how many named Admins there are (null until read). */
 export interface Viewer {

@@ -75,7 +75,7 @@ export interface ChannelDeleteAdmin {
   name: string;
 }
 /** A request to permanently delete an archived channel (#1496). An ended one (`refused`, `expired`) stays on its row until a new request replaces it. */
-export interface ChannelDeleteRequest {
+interface ChannelDeleteRequest {
   state: "open" | "refused" | "expired";
   requestedAt: number;
   requestedById: number;

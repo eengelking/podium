@@ -28,7 +28,7 @@ export const noticeSeverity = (action: NoticeAction, kind: NoticeKind): NoticeSe
  * The `group_changes` actions of a permanent delete (#1496): a request, an approval, a refusal, a lapse and the delete itself. They are events for the Admins, never lines of a channel, so they are not in `CHANNEL_LINE_ACTIONS`
  * and the delete leaves them. Each may carry a `detail` of counts.
  */
-export const CHANNEL_DELETE_ACTIONS = ['delete_requested', 'delete_approved', 'delete_refused', 'delete_expired', 'deleted'] as const;
+const CHANNEL_DELETE_ACTIONS = ['delete_requested', 'delete_approved', 'delete_refused', 'delete_expired', 'deleted'] as const;
 export const isDeleteAction = (action: NoticeAction): boolean => (CHANNEL_DELETE_ACTIONS as readonly string[]).includes(action);
 
 /** One person told of one change, and why. */
