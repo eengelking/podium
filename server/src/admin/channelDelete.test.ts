@@ -220,6 +220,52 @@ describe('the seven days', () => {
   });
 });
 
+describe('the Admin log names the channel by the name it had, not its id', () => {
+  const lines = async (w: Awaited<ReturnType<typeof setup>>) => (await w.people.listLog({ pageSize: 200 })).rows.filter((r) => r.kind.startsWith('channel_')).map((r) => r.detail).reverse();
+
+  it('names it on a request, an approval, a refusal and a cancel', async () => {
+    const w = await setup(['Dana', 'Eve', 'Fay']);
+    await w.post(w.who.Dana!.agent).expect(200);
+    await w.post(w.who.Eve!.agent, '/approve').expect(200);
+    await w.post(w.who.Dana!.agent, '/cancel').expect(200);
+    await w.post(w.who.Eve!.agent).expect(200);
+    await w.post(w.who.Fay!.agent, '/refuse').expect(200);
+    const got = await lines(w);
+    expect(got).toEqual([
+      'Asked to permanently delete the channel crew',
+      'Approved deleting the channel crew (2 of 3 Admins)',
+      'Took back the request to delete the channel crew',
+      'Asked to permanently delete the channel crew',
+      'Refused to delete the channel crew; the request ended',
+    ]);
+  });
+
+  it('names it on the delete, after the group was renamed to its placeholder, for one Admin and for several', async () => {
+    const one = await setup(['Dana']);
+    await one.post(one.who.Dana!.agent).expect(200);
+    expect(await lines(one)).toEqual(['Asked to permanently delete the channel crew', 'Permanently deleted the channel crew (no other Admin existed)']);
+    const w = await setup(['Dana', 'Eve']);
+    await w.post(w.who.Dana!.agent).expect(200);
+    await w.post(w.who.Eve!.agent, '/approve').expect(200);
+    expect(await lines(w)).toEqual(['Asked to permanently delete the channel crew', 'Approved deleting the channel crew (2 of 2 Admins)', 'Permanently deleted the channel crew (all 2 Admins approved)']);
+    expect(await w.people.getGroup(w.g.id)).toBeUndefined();
+  });
+
+  it('names it on a lapse, on an answer that arrives after it and on the hourly retention', async () => {
+    const w = await setup(['Dana', 'Eve']);
+    await w.post(w.who.Dana!.agent).expect(200);
+    await w.tick(7 * DAY + 1);
+    await w.post(w.who.Eve!.agent, '/approve').expect(200);
+    const second = await setup(['Dana', 'Eve']);
+    await second.post(second.who.Dana!.agent).expect(200);
+    await second.tick(7 * DAY + 1);
+    await second.fleet.retain();
+    const lapsed = 'The request to delete the channel crew lapsed after 7 days with no answer';
+    expect(await lines(w)).toEqual(['Asked to permanently delete the channel crew', lapsed]);
+    expect(await lines(second)).toEqual(['Asked to permanently delete the channel crew', lapsed]);
+  });
+});
+
 describe('the callouts', () => {
   it('words each of the five, keeps a one-Admin delete honest, and shows none to a member who is not an Admin', () => {
     const base = { changeId: 7, groupId: 1, groupName: 'crew', personId: null, personName: null, byId: 5, byName: 'Dana', t: T0, kind: 'admin' as const, severity: 'warning' as const };

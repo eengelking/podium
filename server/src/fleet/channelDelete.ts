@@ -17,20 +17,13 @@ export interface ChannelDeleteDeps {
 /** The name the server gave the lapse of a request: not an Admin. */
 export const SERVER_ACTOR = 'Podium';
 
-const nameOf = async (d: ChannelDeleteDeps, id: number): Promise<string> => (await d.people.getGroup(id))?.name ?? `group ${id}`;
-
-/** Ends every request whose seven days have passed, tells every Admin (the store), and logs each lapse as the server. Resolves with the groups. */
+/** Ends every request whose seven days have passed, tells every Admin (the store), and logs each lapse as the server. Resolves with the groups. The store names each channel as it was before it was archived: the group read of an archived group finds nothing, and a delete renames the row. */
 export async function expireDue(d: ChannelDeleteDeps, log: DeleteLog): Promise<number[]> {
-  const names = new Map<number, string>();
-  const ids = await d.storage.tx(async () => {
-    const gone = await d.people.expireChannelDeletes(d.now());
-    for (const id of gone) names.set(id, await nameOf(d, id));
-    return gone;
-  });
-  if (!ids.length) return ids;
+  const gone = await d.people.expireChannelDeletes(d.now());
+  if (!gone.length) return [];
   d.changed(false);
-  for (const id of ids) await log('channel_delete_expired', `The request to delete the channel ${names.get(id)} lapsed after 7 days with no answer`, { group_id: id }, SERVER_ACTOR);
-  return ids;
+  for (const g of gone) await log('channel_delete_expired', `The request to delete the channel ${g.name} lapsed after 7 days with no answer`, { group_id: g.id }, SERVER_ACTOR);
+  return gone.map((g) => g.id);
 }
 
 /** The Admin log lines of an answer or a request that ran the delete. */
@@ -42,41 +35,29 @@ async function logDeleted(log: DeleteLog, id: number, name: string, r: ChannelDe
 /** An Admin asks to delete an archived channel for good; asking is their approval, and the only Admin's is enough. */
 export async function requestDelete(d: ChannelDeleteDeps, log: DeleteLog, groupId: number, personId: number): Promise<ChannelDeleteResult> {
   await expireDue(d, log);
-  let name = '';
-  const r = await d.storage.tx(async () => {
-    name = await nameOf(d, groupId);
-    return d.people.requestChannelDelete(groupId, personId, d.now());
-  });
+  const r = await d.people.requestChannelDelete(groupId, personId, d.now());
   d.changed(r.state === 'deleted');
-  await log('channel_delete_requested', `Asked to permanently delete the channel ${name}`, { group_id: groupId });
-  if (r.state === 'deleted') await logDeleted(log, groupId, name, r, true);
+  await log('channel_delete_requested', `Asked to permanently delete the channel ${r.name}`, { group_id: groupId });
+  if (r.state === 'deleted') await logDeleted(log, groupId, r.name, r, true);
   return r;
 }
 
 /** An Admin's answer. A request past its seven days reports `expired` and answers nothing. */
 export async function answerDelete(d: ChannelDeleteDeps, log: DeleteLog, groupId: number, personId: number, answer: 'approve' | 'refuse'): Promise<ChannelDeleteResult> {
-  let name = '';
-  const r = await d.storage.tx(async () => {
-    name = await nameOf(d, groupId);
-    return d.people.answerChannelDelete(groupId, personId, answer, d.now());
-  });
+  const r = await d.people.answerChannelDelete(groupId, personId, answer, d.now());
   d.changed(r.state === 'deleted');
-  if (r.state === 'expired') await log('channel_delete_expired', `The request to delete the channel ${name} lapsed after 7 days with no answer`, { group_id: groupId }, SERVER_ACTOR);
-  else if (answer === 'refuse') await log('channel_delete_refused', `Refused to delete the channel ${name}; the request ended`, { group_id: groupId });
+  if (r.state === 'expired') await log('channel_delete_expired', `The request to delete the channel ${r.name} lapsed after 7 days with no answer`, { group_id: groupId }, SERVER_ACTOR);
+  else if (answer === 'refuse') await log('channel_delete_refused', `Refused to delete the channel ${r.name}; the request ended`, { group_id: groupId });
   else {
-    await log('channel_delete_approved', `Approved deleting the channel ${name} (${r.approved} of ${r.of} Admins)`, { group_id: groupId });
-    if (r.state === 'deleted') await logDeleted(log, groupId, name, r, false);
+    await log('channel_delete_approved', `Approved deleting the channel ${r.name} (${r.approved} of ${r.of} Admins)`, { group_id: groupId });
+    if (r.state === 'deleted') await logDeleted(log, groupId, r.name, r, false);
   }
   return r;
 }
 
 /** The Admin who asked takes the request back. Nobody is told; the Admin log records it. */
 export async function cancelDelete(d: ChannelDeleteDeps, log: DeleteLog, groupId: number, personId: number): Promise<void> {
-  let name = '';
-  await d.storage.tx(async () => {
-    name = await nameOf(d, groupId);
-    await d.people.cancelChannelDelete(groupId, personId);
-  });
+  const { name } = await d.people.cancelChannelDelete(groupId, personId);
   d.changed(false);
   await log('channel_delete_cancelled', `Took back the request to delete the channel ${name}`, { group_id: groupId });
 }

@@ -11,7 +11,7 @@ import { PAGE_INFO } from "../pageInfo";
 import { useTheme } from "../useTheme";
 import { useShortcuts } from "../useShortcuts";
 import type { UseFleetOptions } from "../useFleet";
-import type { PeersApi, RespondApi } from "../respondApi";
+import type { GroupNoticesApi, PeersApi, RespondApi } from "../respondApi";
 import { useHeartbeat } from "../useHeartbeat";
 import { usePageVisible } from "../usePageVisible";
 import { APP_NAME } from "../types";
@@ -112,7 +112,7 @@ function tabForHash(hash: string): TabId | null {
   return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : hash === "#/admin/archived-channels" ? "archived" : null;
 }
 
-export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peersApi }: { base?: string; fleetOptions?: UseFleetOptions; respondApi?: RespondApi; peersApi?: PeersApi }) {
+export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peersApi, groupNoticesApi }: { base?: string; fleetOptions?: UseFleetOptions; respondApi?: RespondApi; peersApi?: PeersApi; groupNoticesApi?: GroupNoticesApi }) {
   const theme = useTheme();
   // Admin has no single-key shortcuts yet, but the drawer shows and saves the one setting every page shares (#1129).
   const [shortcuts, setShortcuts] = useShortcuts();
@@ -263,7 +263,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   return (
     <div ref={root} className="podium">
       <div className="app" style={{ gridTemplateRows: "auto auto 1fr" }}>
-        <StreamTopBar page={PAGE_INFO.admin.name} fleetOptions={fleetOptions} respondApi={respondApi} peersApi={peersApi} />
+        <StreamTopBar page={PAGE_INFO.admin.name} fleetOptions={fleetOptions} respondApi={respondApi} peersApi={peersApi} groupNoticesApi={groupNoticesApi} />
         <PageBanner name={PAGE_INFO.admin.name} description={PAGE_INFO.admin.description} wall={{ theme, shortcuts, onShortcuts: setShortcuts }} />
         <main className="adminv" aria-label="Admin">
           {status === "checking" && (

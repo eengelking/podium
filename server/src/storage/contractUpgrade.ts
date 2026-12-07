@@ -1030,9 +1030,9 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect(await s.people.unarchiveGroup(duo, T0 + 3)).toEqual({ id: duo, name: 'duo-team' });
       // Archived again, two Admins are asked: the asker's approval counts, and the other's makes the delete, leaving the id and the group of one that was not touched.
       await s.people.deleteGroup(duo, T0 + 4);
-      expect(await s.people.requestChannelDelete(duo, bea.id, T0 + 5)).toEqual({ state: 'open', approved: 1, of: 2 });
+      expect(await s.people.requestChannelDelete(duo, bea.id, T0 + 5)).toEqual({ state: 'open', approved: 1, of: 2, name: 'duo-team' });
       expect((await s.people.groupNoticesOwed(cal.id)).filter((n) => n.action === 'delete_requested').map((n) => [n.groupName, n.byName, n.detail])).toEqual([['duo-team', 'Bea', { approved: 1, of: 2, admins: 2, expiresAt: T0 + 5 + 7 * 86_400_000 }]]);
-      expect(await s.people.answerChannelDelete(duo, cal.id, 'approve', T0 + 6)).toEqual({ state: 'deleted', approved: 2, of: 2 });
+      expect(await s.people.answerChannelDelete(duo, cal.id, 'approve', T0 + 6)).toEqual({ state: 'deleted', approved: 2, of: 2, name: 'duo-team' });
       expect(await s.people.getGroup(duo)).toBeUndefined();
       expect(await gc.get(duo)).toBeNull();
       expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators', 'solo']);

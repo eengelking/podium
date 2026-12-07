@@ -627,11 +627,11 @@ class MariaPeopleStore implements PeopleStoreApi {
     return this.db.tx(() => answerChannelDelete(this.db, groupId, personId, answer, now));
   }
 
-  cancelChannelDelete(groupId: number, personId: number): Promise<void> {
+  cancelChannelDelete(groupId: number, personId: number): Promise<{ name: string }> {
     return this.db.tx(() => cancelChannelDelete(this.db, groupId, personId));
   }
 
-  expireChannelDeletes(now = Date.now()): Promise<number[]> {
+  expireChannelDeletes(now = Date.now()): Promise<{ id: number; name: string }[]> {
     return this.db.tx(() => expireChannelDeletes(this.db, now));
   }
 

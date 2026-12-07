@@ -55,11 +55,15 @@ const openAs = (p, keep = false) => {
   cy.get('nav[aria-label="Admin sections"]', { timeout: 15000 });
   cy.adminPage('Archived channels');
 };
-/** The corner notices show on the wall and the other console pages, not on Admin: a named Admin reads one there and follows its link to Admin > Archived channels. */
+/** The corner notices show on every page (#1506), Admin included: a named Admin reads one on Admin itself and follows its link to Admin > Archived channels. */
+const openAdmin = () => {
+  cy.visit('/#/admin');
+  cy.get('nav[aria-label="Admin sections"]', { timeout: 15000 });
+};
 const openFromNotice = (p, words) => {
   cy.signInAs(p);
   unlockAs(p);
-  cy.openConsole('#/chat');
+  openAdmin();
   return cy.contains('.corner .cnote', words, { timeout: 20000 });
 };
 const followLink = () => {
@@ -172,6 +176,11 @@ describe('admin: permanent delete of an archived channel', () => {
 
   it('shows the Admin who is asked a Warning with a link to answer it, and the last approval asks first, deletes at once and tells the Admin who asked in a Critical notice', () => {
     openFromNotice(priya, 'asked to permanently delete team-a').should('have.attr', 'data-severity', 'warn').and('contain.text', 'Warning').and('contain.text', 'Your answer is needed: 1 of 2 Admins has approved.');
+    // The same notice is in the corner on the wall too, and on Admin again: it belongs to no page (#1506).
+    cy.openConsole('#/');
+    cy.contains('.corner .cnote', 'asked to permanently delete team-a', { timeout: 20000 }).should('have.attr', 'data-severity', 'warn');
+    openAdmin();
+    cy.contains('.corner .cnote', 'asked to permanently delete team-a', { timeout: 20000 });
     followLink();
     rowOf('team-a').should('contain.text', 'Pending').and('contain.text', 'Not answered: Priya (you).');
     openMenu('team-a');

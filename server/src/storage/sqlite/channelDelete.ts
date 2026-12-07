@@ -2,7 +2,7 @@
 // so a request, an answer or the delete is one transaction. What is decided is in `channelDeleteRows.ts`, which every adapter shares; this file reads and writes the rows.
 import type { DatabaseSync } from 'node:sqlite';
 import { CHANNEL_LINE_ACTIONS, NO_PERSON, groupChannelThread } from '../groupChannelRows.js';
-import { DELETE_LAPSE_MS, allApproved, deleteDetail, deletedGroupName, nameBeforeArchive, resultOf, tallyOf, toDeleteRequest, type DbDeleteAnswer, type DbDeleteRequest } from '../channelDeleteRows.js';
+import { DELETE_LAPSE_MS, allApproved, channelNameOf, deleteDetail, deletedGroupName, nameBeforeArchive, resultOf, tallyOf, toDeleteRequest, type DbDeleteAnswer, type DbDeleteRequest } from '../channelDeleteRows.js';
 import { PeopleError, checkTime, type ChannelDeleteRequest, type ChannelDeleteResult } from '../rows.js';
 import { recordTold } from './groupNotices.js';
 
@@ -110,17 +110,17 @@ export function requestChannelDelete(db: DatabaseSync, groupId: number, personId
   if (allApproved(tallyOf(answers))) {
     // The only Admin: their own approval is enough, and the delete happens at once.
     purge(db, g, now, by, r, answers);
-    return resultOf('deleted', tallyOf(answers));
+    return resultOf('deleted', tallyOf(answers), g);
   }
   event(db, g, 'delete_requested', now, by, r, answers);
-  return resultOf('open', tallyOf(answers));
+  return resultOf('open', tallyOf(answers), g);
 }
 
 export function answerChannelDelete(db: DatabaseSync, groupId: number, personId: number, answer: 'approve' | 'refuse', now: number): ChannelDeleteResult {
   checkTime(now, 'An answer time');
   const g = archivedGroup(db, groupId);
   // A request past its time is ended by this call and answers nothing.
-  if (lapse(db, g, now)) return resultOf('expired', tallyOf(answersOf(db, groupId)));
+  if (lapse(db, g, now)) return resultOf('expired', tallyOf(answersOf(db, groupId)), g);
   const r = requestOf(db, groupId);
   if (!r || r.state !== 'open') throw new PeopleError('not_open', 'There is no open request to delete this group');
   const who = one<{ name: string }>(db, `SELECT name FROM people WHERE id = ? AND ${adminNow('?')}`, personId, personId);
@@ -131,7 +131,7 @@ export function answerChannelDelete(db: DatabaseSync, groupId: number, personId:
   if (answer === 'refuse') {
     run(db, "UPDATE channel_delete_requests SET state = 'refused', ended_at = ?, ended_by_id = ?, ended_by_name = ? WHERE group_id = ?", now, personId, who.name, groupId);
     event(db, g, 'delete_refused', now, by, { ...r, state: 'refused' }, answersOf(db, groupId));
-    return resultOf('refused', tallyOf(answersOf(db, groupId)));
+    return resultOf('refused', tallyOf(answersOf(db, groupId)), g);
   }
   run(db, "UPDATE channel_delete_answers SET answer = 'approved', answered_at = ? WHERE group_id = ? AND person_id = ?", now, groupId, personId);
   const answers = answersOf(db, groupId);
@@ -139,28 +139,31 @@ export function answerChannelDelete(db: DatabaseSync, groupId: number, personId:
   // The last approval runs the delete in this step.
   if (allApproved(tally)) {
     purge(db, g, now, by, r, answers);
-    return resultOf('deleted', tally);
+    return resultOf('deleted', tally, g);
   }
   event(db, g, 'delete_approved', now, by, r, answers);
-  return resultOf('open', tally);
+  return resultOf('open', tally, g);
 }
 
-export function cancelChannelDelete(db: DatabaseSync, groupId: number, personId: number): void {
+/** Resolves with the channel's name as it was before it was archived, for the Admin log. */
+export function cancelChannelDelete(db: DatabaseSync, groupId: number, personId: number): { name: string } {
   const r = requestOf(db, groupId);
   if (!r || r.state !== 'open') throw new PeopleError('not_open', 'There is no open request to delete this group');
   if (Number(r.requested_by_id) !== personId) throw new PeopleError('not_requester', 'Only the Admin who asked can cancel the request');
+  const g = one<Group>(db, 'SELECT id, name, archived_at, deleted_at FROM groups WHERE id = ?', groupId)!;
   // Cancelled, it leaves nothing: no row and no notice (the Admin log records it).
   run(db, 'DELETE FROM channel_delete_answers WHERE group_id = ?', groupId);
   run(db, 'DELETE FROM channel_delete_requests WHERE group_id = ?', groupId);
+  return { name: channelNameOf(g) };
 }
 
-/** Ends every open request whose seven days have passed, telling every Admin of each. Resolves with the groups, in id order. */
-export function expireChannelDeletes(db: DatabaseSync, now: number): number[] {
+/** Ends every open request whose seven days have passed, telling every Admin of each. Resolves with the groups, in id order, each with the name it had before it was archived. */
+export function expireChannelDeletes(db: DatabaseSync, now: number): { id: number; name: string }[] {
   checkTime(now, 'A sweep time');
-  const out: number[] = [];
+  const out: { id: number; name: string }[] = [];
   for (const r of db.prepare("SELECT group_id FROM channel_delete_requests WHERE state = 'open' AND expires_at <= ? ORDER BY group_id").all(now) as unknown as { group_id: number }[]) {
     const g = one<Group>(db, 'SELECT id, name, archived_at, deleted_at FROM groups WHERE id = ?', r.group_id);
-    if (g && g.archived_at !== null && lapse(db, g, now)) out.push(Number(g.id));
+    if (g && g.archived_at !== null && lapse(db, g, now)) out.push({ id: Number(g.id), name: channelNameOf(g) });
   }
   return out;
 }

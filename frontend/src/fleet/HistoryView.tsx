@@ -10,10 +10,11 @@ import { AgentDetail } from "./components/AgentDetail";
 import { OrchestratorDetail } from "./components/OrchestratorDetail";
 import type { AgentSort } from "./components/AgentTree";
 import { Cost, CostSourceNote, ModelChip } from "./components/Chips";
+import { NoticeCorner } from "./components/NoticeCorner";
 import { FocusView } from "./components/FocusView";
 import { StreamTopBar } from "./components/StreamTopBar";
 import type { UseFleetOptions } from "./useFleet";
-import type { PeersApi, RespondApi } from "./respondApi";
+import type { GroupNoticesApi, PeersApi, RespondApi } from "./respondApi";
 import { PageBanner } from "./components/PageBanner";
 import { PAGE_INFO } from "./pageInfo";
 import { PAGE_SIZES, Pager } from "./admin/Pager";
@@ -84,9 +85,10 @@ export interface HistoryViewProps {
   /** For tests: the sign-in the top bar reads, and My reporters' API. */
   respondApi?: RespondApi;
   peersApi?: PeersApi;
+  groupNoticesApi?: GroupNoticesApi;
 }
 
-export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, respondApi, peersApi }: HistoryViewProps) {
+export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, respondApi, peersApi, groupNoticesApi }: HistoryViewProps) {
   const theme = useTheme();
   const [shortcuts, setShortcuts] = useShortcuts();
   const [where, setWhere] = useState<Where>(() => {
@@ -172,7 +174,7 @@ export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, res
   return (
     <div className="podium">
       <div className="app" style={{ gridTemplateRows: "auto auto 1fr" }}>
-        <StreamTopBar page={PAGE_INFO.history.name} base={base} fleetOptions={fleetOptions} respondApi={respondApi} peersApi={peersApi} onSignInChange={setSignedIn} />
+        <StreamTopBar page={PAGE_INFO.history.name} base={base} fleetOptions={fleetOptions} respondApi={respondApi} peersApi={peersApi} groupNoticesApi={groupNoticesApi} onSignInChange={setSignedIn} />
         <PageBanner name={PAGE_INFO.history.name} description={PAGE_INFO.history.description} wall={{ theme, shortcuts, onShortcuts: setShortcuts }} />
         <div className="history">
           <main className="main">
@@ -287,6 +289,7 @@ export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, res
           )}
         </div>
       </div>
+      <NoticeCorner />
     </div>
   );
 }

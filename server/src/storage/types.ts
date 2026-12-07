@@ -246,9 +246,9 @@ export interface PeopleStoreApi {
    */
   answerChannelDelete(groupId: number, personId: number, answer: 'approve' | 'refuse', now?: number): Promise<ChannelDeleteResult>;
   /** The Admin who asked takes the request back: it and its answers are removed and nobody is told (the Admin log records it, by the caller). Rejects with `not_open` and `not_requester`. An ended request cannot be cancelled. */
-  cancelChannelDelete(groupId: number, personId: number): Promise<void>;
-  /** Ends every open request whose seven days have passed as `expired`, telling every Admin of each. Resolves with the groups, in id order. */
-  expireChannelDeletes(now?: number): Promise<number[]>;
+  cancelChannelDelete(groupId: number, personId: number): Promise<{ name: string }>;
+  /** Ends every open request whose seven days have passed as `expired`, telling every Admin of each. Resolves with the groups, in id order, each with its name as it was before it was archived (for the Admin log). */
+  expireChannelDeletes(now?: number): Promise<{ id: number; name: string }[]>;
   /** A group's request, open or ended, or null. An open one past its time is read as it was stored until a sweep or a call ends it; `expiresAt` says. */
   getChannelDelete(groupId: number): Promise<ChannelDeleteRequest | null>;
   listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>>;

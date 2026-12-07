@@ -72,4 +72,8 @@ export function toDeleteRequest(r: DbDeleteRequest, answers: readonly DbDeleteAn
 /** The JSON a notice of a permanent delete keeps: counts and the lapse date, never a name. */
 export const deleteDetail = (d: ChannelDeleteDetail): string => JSON.stringify({ approved: d.approved, of: d.of, admins: d.admins, expiresAt: d.expiresAt });
 
-export const resultOf = (state: ChannelDeleteResult['state'], t: Tally): ChannelDeleteResult => ({ state, approved: t.approved, of: t.of });
+/** The name an archived group's channel had before it was archived, read from the group row as it was before a delete renamed it. */
+export const channelNameOf = (g: { name: string; archived_at: number | null }): string => nameBeforeArchive(g.name, Number(g.archived_at));
+
+/** The result of a step, naming the channel as it was before the step ran (a delete renames the group row to its placeholder). */
+export const resultOf = (state: ChannelDeleteResult['state'], t: Tally, g: { name: string; archived_at: number | null }): ChannelDeleteResult => ({ state, approved: t.approved, of: t.of, name: channelNameOf(g) });

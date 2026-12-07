@@ -644,11 +644,11 @@ export class PeopleStore {
     return this.atomic(() => answerChannelDelete(this.db, groupId, personId, answer, now));
   }
 
-  cancelChannelDelete(groupId: number, personId: number): void {
-    this.atomic(() => cancelChannelDelete(this.db, groupId, personId));
+  cancelChannelDelete(groupId: number, personId: number): { name: string } {
+    return this.atomic(() => cancelChannelDelete(this.db, groupId, personId));
   }
 
-  expireChannelDeletes(now = Date.now()): number[] {
+  expireChannelDeletes(now = Date.now()): { id: number; name: string }[] {
     return this.atomic(() => expireChannelDeletes(this.db, now));
   }
 

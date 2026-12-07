@@ -1,7 +1,7 @@
 // The permanent delete of an archived group channel on PostgreSQL (#1496, DECISIONS 88): the SQLite adapter's logic over `PgDb`. Every function runs inside the caller's transaction (`PgDb.tx`, which the gate serializes, as it
 // does for the archive and the unarchive), so a request, an answer or the delete is one transaction. What is decided is in `channelDeleteRows.ts`, which every adapter shares; this file reads and writes the rows.
 import { CHANNEL_LINE_ACTIONS, NO_PERSON, groupChannelThread } from '../groupChannelRows.js';
-import { DELETE_LAPSE_MS, allApproved, deleteDetail, deletedGroupName, nameBeforeArchive, resultOf, tallyOf, toDeleteRequest, type DbDeleteAnswer, type DbDeleteRequest } from '../channelDeleteRows.js';
+import { DELETE_LAPSE_MS, allApproved, channelNameOf, deleteDetail, deletedGroupName, nameBeforeArchive, resultOf, tallyOf, toDeleteRequest, type DbDeleteAnswer, type DbDeleteRequest } from '../channelDeleteRows.js';
 import { PeopleError, checkTime, type ChannelDeleteRequest, type ChannelDeleteResult } from '../rows.js';
 import { recordTold } from './groupNotices.js';
 import type { PgDb, Param } from './conn.js';
@@ -113,17 +113,17 @@ export async function requestChannelDelete(db: PgDb, groupId: number, personId: 
   if (allApproved(tallyOf(answers))) {
     // The only Admin: their own approval is enough, and the delete happens at once.
     await purge(db, g, now, by, r, answers);
-    return resultOf('deleted', tallyOf(answers));
+    return resultOf('deleted', tallyOf(answers), g);
   }
   await event(db, g, 'delete_requested', now, by, r, answers);
-  return resultOf('open', tallyOf(answers));
+  return resultOf('open', tallyOf(answers), g);
 }
 
 export async function answerChannelDelete(db: PgDb, groupId: number, personId: number, answer: 'approve' | 'refuse', now: number): Promise<ChannelDeleteResult> {
   checkTime(now, 'An answer time');
   const g = await archivedGroup(db, groupId);
   // A request past its time is ended by this call and answers nothing.
-  if (await lapse(db, g, now)) return resultOf('expired', tallyOf(await answersOf(db, groupId)));
+  if (await lapse(db, g, now)) return resultOf('expired', tallyOf(await answersOf(db, groupId)), g);
   const r = await requestOf(db, groupId);
   if (!r || r.state !== 'open') throw new PeopleError('not_open', 'There is no open request to delete this group');
   const who = await db.get<{ name: string }>(`SELECT name FROM people WHERE id = ? AND ${adminNow('?')}`, [personId, personId]);
@@ -135,7 +135,7 @@ export async function answerChannelDelete(db: PgDb, groupId: number, personId: n
     await db.run("UPDATE channel_delete_requests SET state = 'refused', ended_at = ?, ended_by_id = ?, ended_by_name = ? WHERE group_id = ?", [now, personId, who.name, groupId]);
     const answers = await answersOf(db, groupId);
     await event(db, g, 'delete_refused', now, by, { ...r, state: 'refused' }, answers);
-    return resultOf('refused', tallyOf(answers));
+    return resultOf('refused', tallyOf(answers), g);
   }
   await db.run("UPDATE channel_delete_answers SET answer = 'approved', answered_at = ? WHERE group_id = ? AND person_id = ?", [now, groupId, personId]);
   const answers = await answersOf(db, groupId);
@@ -143,28 +143,30 @@ export async function answerChannelDelete(db: PgDb, groupId: number, personId: n
   // The last approval runs the delete in this transaction.
   if (allApproved(tally)) {
     await purge(db, g, now, by, r, answers);
-    return resultOf('deleted', tally);
+    return resultOf('deleted', tally, g);
   }
   await event(db, g, 'delete_approved', now, by, r, answers);
-  return resultOf('open', tally);
+  return resultOf('open', tally, g);
 }
 
-export async function cancelChannelDelete(db: PgDb, groupId: number, personId: number): Promise<void> {
+export async function cancelChannelDelete(db: PgDb, groupId: number, personId: number): Promise<{ name: string }> {
   const r = await requestOf(db, groupId);
   if (!r || r.state !== 'open') throw new PeopleError('not_open', 'There is no open request to delete this group');
   if (Number(r.requested_by_id) !== personId) throw new PeopleError('not_requester', 'Only the Admin who asked can cancel the request');
-  // Cancelled, it leaves nothing: no row and no notice (the Admin log records it).
+  const g = (await groupRow(db, groupId))!;
+  // Cancelled, it leaves nothing: no row and no notice (the Admin log records it). Resolves with the channel's name as it was before it was archived, for the Admin log.
   await db.run('DELETE FROM channel_delete_answers WHERE group_id = ?', [groupId]);
   await db.run('DELETE FROM channel_delete_requests WHERE group_id = ?', [groupId]);
+  return { name: channelNameOf(g) };
 }
 
 /** Ends every open request whose seven days have passed, telling every Admin of each. Resolves with the groups, in id order. */
-export async function expireChannelDeletes(db: PgDb, now: number): Promise<number[]> {
+export async function expireChannelDeletes(db: PgDb, now: number): Promise<{ id: number; name: string }[]> {
   checkTime(now, 'A sweep time');
-  const out: number[] = [];
+  const out: { id: number; name: string }[] = [];
   for (const r of await db.all<{ group_id: number }>("SELECT group_id FROM channel_delete_requests WHERE state = 'open' AND expires_at <= ? ORDER BY group_id", [now])) {
     const g = await groupRow(db, Number(r.group_id));
-    if (g && g.archived_at !== null && (await lapse(db, g, now))) out.push(Number(g.id));
+    if (g && g.archived_at !== null && (await lapse(db, g, now))) out.push({ id: Number(g.id), name: channelNameOf(g) });
   }
   return out;
 }

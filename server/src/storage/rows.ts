@@ -249,6 +249,8 @@ export interface ChannelDeleteResult {
   /** The Admins asked who have approved, and how many are asked, now. */
   approved: number;
   of: number;
+  /** The channel's name as it was before the step ran, for the Admin log (a delete renames the group to its placeholder). Admin-only: it never goes into a notice or a callout. */
+  name: string;
 }
 
 /** What adding or removing one membership did. `changed` is false when there was nothing to do. */

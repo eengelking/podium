@@ -66,7 +66,7 @@ export function channelDeleteCases(o: Openers): void {
     const [a, b, c] = w.admins as [PersonRow, PersonRow, PersonRow];
     await archive(s, w);
     const at = T0 + 1000;
-    expect(await s.people.requestChannelDelete(w.g.id, a.id, at)).toEqual({ state: 'open', approved: 1, of: 3 });
+    expect(await s.people.requestChannelDelete(w.g.id, a.id, at)).toEqual({ state: 'open', approved: 1, of: 3, name: 'crew' });
     const open = {
       state: 'open', requestedAt: at, requestedById: a.id, requestedByName: 'root1', expiresAt: at + LAPSE, endedAt: null, endedById: null, endedByName: null, adminsAtStart: 3,
       approved: [{ id: a.id, name: 'root1' }], pending: [{ id: b.id, name: 'root2' }, { id: c.id, name: 'root3' }],
@@ -87,7 +87,7 @@ export function channelDeleteCases(o: Openers): void {
     expect((await s.people.listArchivedChannels({})).total).toBe(1);
     // A member of the group, and an Admin who has answered, change nothing.
     await rejects(s.people.answerChannelDelete(w.g.id, w.ann.id, 'approve', at + 3), 'no_named_admin');
-    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'approve', at + 4)).toEqual({ state: 'open', approved: 2, of: 3 });
+    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'approve', at + 4)).toEqual({ state: 'open', approved: 2, of: 3, name: 'crew' });
     await rejects(s.people.answerChannelDelete(w.g.id, b.id, 'approve', at + 5), 'already_answered');
     await rejects(s.people.answerChannelDelete(w.g.id, b.id, 'refuse', at + 5), 'already_answered');
     expect((await s.people.getChannelDelete(w.g.id))!.approved.map((x) => x.name)).toEqual(['root1', 'root2']);
@@ -95,7 +95,7 @@ export function channelDeleteCases(o: Openers): void {
     expect(await eventsOf(s, c)).toEqual(['delete_requested:root1:admin:warning', 'delete_approved:root2:admin:info']);
     expect(await eventsOf(s, b)).toEqual(['delete_requested:root1:admin:warning']);
     // The last approval deletes at once, and the Admins but the one who approved are told, critically.
-    expect(await s.people.answerChannelDelete(w.g.id, c.id, 'approve', at + 6)).toEqual({ state: 'deleted', approved: 3, of: 3 });
+    expect(await s.people.answerChannelDelete(w.g.id, c.id, 'approve', at + 6)).toEqual({ state: 'deleted', approved: 3, of: 3, name: 'crew' });
     expect(await eventsOf(s, a)).toEqual(['delete_approved:root2:admin:info', 'deleted:root3:admin:critical']);
     expect(await eventsOf(s, b)).toEqual(['delete_requested:root1:admin:warning', 'deleted:root3:admin:critical']);
     expect(await eventsOf(s, c)).toEqual(['delete_requested:root1:admin:warning', 'delete_approved:root2:admin:info']);
@@ -116,7 +116,7 @@ export function channelDeleteCases(o: Openers): void {
     await archive(s, w);
     const at = T0 + 1000;
     await s.people.requestChannelDelete(w.g.id, a.id, at);
-    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'refuse', at + 1)).toEqual({ state: 'refused', approved: 1, of: 3 });
+    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'refuse', at + 1)).toEqual({ state: 'refused', approved: 1, of: 3, name: 'crew' });
     // The refusal stays on the group, with who ended it and who had approved, until a new request replaces it.
     expect(await s.people.getChannelDelete(w.g.id)).toEqual({
       state: 'refused', requestedAt: at, requestedById: a.id, requestedByName: 'root1', expiresAt: at + LAPSE, endedAt: at + 1, endedById: b.id, endedByName: 'root2', adminsAtStart: 3,
@@ -129,13 +129,13 @@ export function channelDeleteCases(o: Openers): void {
     await rejects(s.people.answerChannelDelete(w.g.id, c.id, 'approve', at + 2), 'not_open');
     await rejects(s.people.cancelChannelDelete(w.g.id, a.id), 'not_open');
     // A new request replaces it, and its answers.
-    expect(await s.people.requestChannelDelete(w.g.id, b.id, at + 10)).toEqual({ state: 'open', approved: 1, of: 3 });
+    expect(await s.people.requestChannelDelete(w.g.id, b.id, at + 10)).toEqual({ state: 'open', approved: 1, of: 3, name: 'crew' });
     expect(await s.people.getChannelDelete(w.g.id)).toMatchObject({ state: 'open', requestedById: b.id, endedAt: null, endedById: null, approved: [{ id: b.id, name: 'root2' }], pending: [{ id: a.id, name: 'root1' }, { id: c.id, name: 'root3' }] });
     // Only the asker cancels, and a cancel clears the request and its answers and tells no one.
     await rejects(s.people.cancelChannelDelete(w.g.id, a.id), 'not_requester');
     await rejects(s.people.cancelChannelDelete(w.g.id, w.ann.id), 'not_requester');
     const before = [(await eventsOf(s, a)).length, (await eventsOf(s, c)).length];
-    await s.people.cancelChannelDelete(w.g.id, b.id);
+    expect(await s.people.cancelChannelDelete(w.g.id, b.id)).toEqual({ name: 'crew' });
     expect(await s.people.getChannelDelete(w.g.id)).toBeNull();
     expect([(await eventsOf(s, a)).length, (await eventsOf(s, c)).length]).toEqual(before);
     await rejects(s.people.cancelChannelDelete(w.g.id, b.id), 'not_open');
@@ -157,7 +157,7 @@ export function channelDeleteCases(o: Openers): void {
     // The sweep ends a request at seven days and not before.
     expect(await s.people.expireChannelDeletes(at + LAPSE - 1)).toEqual([]);
     expect((await s.people.getChannelDelete(w.g.id))!.state).toBe('open');
-    expect(await s.people.expireChannelDeletes(at + LAPSE)).toEqual([w.g.id]);
+    expect(await s.people.expireChannelDeletes(at + LAPSE)).toEqual([{ id: w.g.id, name: 'crew' }]);
     expect(await s.people.expireChannelDeletes(at + LAPSE + 1)).toEqual([]);
     expect(await s.people.getChannelDelete(w.g.id)).toMatchObject({ state: 'expired', endedAt: at + LAPSE, endedById: null, endedByName: null, approved: [{ id: a.id, name: 'root1' }], pending: [{ id: b.id, name: 'root2' }] });
     // The lapse is told to every Admin, the asker too: no Admin acted.
@@ -167,14 +167,14 @@ export function channelDeleteCases(o: Openers): void {
     await rejects(s.people.answerChannelDelete(w.g.id, b.id, 'approve', at + LAPSE + 2), 'not_open');
     // A new request replaces the ended one. An answer that comes after its seven days, before any sweep, ends it and answers nothing.
     const again = at + 8 * DAY;
-    expect(await s.people.requestChannelDelete(w.g.id, a.id, again)).toEqual({ state: 'open', approved: 1, of: 2 });
-    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'approve', again + LAPSE + 5)).toEqual({ state: 'expired', approved: 1, of: 2 });
+    expect(await s.people.requestChannelDelete(w.g.id, a.id, again)).toEqual({ state: 'open', approved: 1, of: 2, name: 'crew' });
+    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'approve', again + LAPSE + 5)).toEqual({ state: 'expired', approved: 1, of: 2, name: 'crew' });
     expect((await s.people.getChannelDelete(w.g.id))!.state).toBe('expired');
     expect((await eventsOf(s, a)).filter((e) => e.startsWith('delete_expired')).length).toBe(2);
     // So does a request on a group whose open request lapsed: it starts a new one, with the lapse told.
     const third = again + 9 * DAY;
     await s.people.requestChannelDelete(w.g.id, b.id, third);
-    expect(await s.people.requestChannelDelete(w.g.id, a.id, third + LAPSE + 1)).toEqual({ state: 'open', approved: 1, of: 2 });
+    expect(await s.people.requestChannelDelete(w.g.id, a.id, third + LAPSE + 1)).toEqual({ state: 'open', approved: 1, of: 2, name: 'crew' });
     expect(await s.people.getChannelDelete(w.g.id)).toMatchObject({ state: 'open', requestedById: a.id });
     // An unarchive past the seven days ends the request first and then brings the group back.
     expect(await s.people.unarchiveGroup(w.g.id, third + 2 * LAPSE + 2)).toEqual({ id: w.g.id, name: 'crew' });
@@ -186,7 +186,7 @@ export function channelDeleteCases(o: Openers): void {
     const [a, b, c, e, f] = w.admins as [PersonRow, PersonRow, PersonRow, PersonRow, PersonRow];
     await archive(s, w);
     const at = T0 + 1000;
-    expect(await s.people.requestChannelDelete(w.g.id, a.id, at)).toEqual({ state: 'open', approved: 1, of: 5 });
+    expect(await s.people.requestChannelDelete(w.g.id, a.id, at)).toEqual({ state: 'open', approved: 1, of: 5, name: 'crew' });
     await s.people.revoke(c.id, at + 1);
     await s.people.deleteMany([e.id], at + 2);
     await s.people.removeFromGroup(f.id, w.adminsId, at + 3);
@@ -197,7 +197,7 @@ export function channelDeleteCases(o: Openers): void {
     await rejects(s.people.answerChannelDelete(w.g.id, f.id, 'approve', at + 5), 'no_named_admin');
     // Of the five asked, two still count; the snapshot of how many were asked stays.
     expect(await s.people.getChannelDelete(w.g.id)).toMatchObject({ adminsAtStart: 5, approved: [{ id: a.id, name: 'root1' }], pending: [{ id: b.id, name: 'root2' }] });
-    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'approve', at + 6)).toEqual({ state: 'deleted', approved: 2, of: 2 });
+    expect(await s.people.answerChannelDelete(w.g.id, b.id, 'approve', at + 6)).toEqual({ state: 'deleted', approved: 2, of: 2, name: 'crew' });
     // The Admin made later is told of the delete as every current Admin is, and the dropped ones are not told.
     expect(await eventsOf(s, d)).toEqual(['deleted:root2:admin:critical']);
     expect(await eventsOf(s, a)).toEqual(['deleted:root2:admin:critical']);
@@ -243,7 +243,7 @@ export function channelDeleteCases(o: Openers): void {
     const lines = await count('group_changes', 'group_id', id);
     expect(lines).toBeGreaterThan(2);
     // The only Admin's own approval is enough: it is deleted at once.
-    expect(await s.people.requestChannelDelete(id, a.id, T0 + 200)).toEqual({ state: 'deleted', approved: 1, of: 1 });
+    expect(await s.people.requestChannelDelete(id, a.id, T0 + 200)).toEqual({ state: 'deleted', approved: 1, of: 1, name: 'crew' });
     // After: no row kept under the id is left, in any table.
     const gone: [string, string, string | number][] = [
       ['gchannel_messages', 'channel_id', id], ['gchannel_agents', 'channel_id', id], ['chat_read_state', 'thread', thread], ['chat_admin_reads', 'thread', thread], ['chat_admin_owed', 'thread', thread],
@@ -295,7 +295,7 @@ export function channelDeleteCases(o: Openers): void {
     expect(await adapter.countWhere(s, 'gchannels', 'id', solo.id)).toBe(0);
     await s.people.deleteGroup(solo.id, T0 + 3);
     expect((await s.people.listArchivedChannels({})).total).toBe(0);
-    expect(await s.people.requestChannelDelete(solo.id, a.id, T0 + 4)).toEqual({ state: 'deleted', approved: 1, of: 1 });
+    expect(await s.people.requestChannelDelete(solo.id, a.id, T0 + 4)).toEqual({ state: 'deleted', approved: 1, of: 1, name: 'solo' });
     expect([await adapter.countWhere(s, 'person_groups', 'group_id', solo.id), await adapter.countWhere(s, 'groups', 'name', `(deleted group ${solo.id})`), await adapter.countWhere(s, 'usage_daily', 'group_id', solo.id)]).toEqual([0, 1, 1]);
     await rejects(s.people.requestChannelDelete(solo.id, a.id, T0 + 5), 'deleted');
     expect((await s.people.createGroup('solo', T0 + 6)).id).toBeGreaterThan(solo.id);
