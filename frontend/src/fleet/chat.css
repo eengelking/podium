@@ -492,3 +492,7 @@
 .gc-own ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .gc-own li { display: flex; align-items: center; gap: 8px; }
 .gc-own-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The retention line at the foot of the sidebar (#1495, mockup/podium-group-channels.html). */
+.ch-side .gc-keep { display: flex; gap: 6px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
+.ch-side .gc-keep svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.ch-side .gc-keep b { color: var(--ink); font-weight: 600; }

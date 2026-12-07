@@ -489,6 +489,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     /** Orchestrator messaging (#416): off unless a test sets it. */
     peers: null as FakePeers | null,
     peerLimits: null as Record<string, number> | null,
+    chatRetainDays: null as number | null,
     peerLimitError: "",
     proposeError: "",
     proposeBodies: [] as unknown[],
@@ -773,6 +774,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         if (state.peerLimitError) return json(400, { ok: false, error: state.peerLimitError });
         state.peerLimits = { ...state.peerLimits, ...b.peerMessaging };
       }
+      if (b.chat) state.chatRetainDays = b.chat.retainDays;
       if (b.activityHistory) {
         if (state.activityError) return json(400, { ok: false, error: state.activityError });
         state.activity = { ...state.activity, settings: b.activityHistory };
@@ -868,7 +870,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
             ? { id, name: "Session recording", description: "Lets a session's owner, or an Admin, record everything an orchestrator and its agents do, so a run can be replayed to see what happened and why.", on }
             : { id, name: "Agent activity feed", description: "Shows an agent's recent tool calls and text in its panel while someone watches.", on },
       );
-      return json(200, { features, notices, showBackgroundSessions: state.showBackground, cardTitleMachine: state.cardTitleMachine, forgetReporters: state.forget, modelPrices: { asOf: "2026-10-13", models }, activityHistory: state.activity, ...(state.peerLimits ? { peerMessaging: state.peerLimits } : {}), ...(state.recording ? { recording: state.recording } : {}) });
+      return json(200, { features, notices, showBackgroundSessions: state.showBackground, cardTitleMachine: state.cardTitleMachine, forgetReporters: state.forget, modelPrices: { asOf: "2026-10-13", models }, activityHistory: state.activity, ...(state.peerLimits ? { peerMessaging: state.peerLimits } : {}), ...(state.chatRetainDays !== null ? { chat: { retainDays: state.chatRetainDays } } : {}), ...(state.recording ? { recording: state.recording } : {}) });
     }
     return json(404, { ok: false, error: "nope" });
   });

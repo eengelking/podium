@@ -189,7 +189,7 @@ export function bumpAnswers(folded: readonly { personId: number }[], rows: reado
 export const emptyReadState = (personId: number, thread: string): ThreadReadState => ({ personId, thread, unread: 0, mentions: 0 });
 
 /** What the Admin's Chat settings are until changed, and the whole numbers each takes. */
-const CHAT_DEFAULTS: ChatSettings = { retainDays: 30, graceHours: 24, maxChars: 4000, perMinute: 6 };
+const CHAT_DEFAULTS: ChatSettings = { retainDays: 90, graceHours: 24, maxChars: 4000, perMinute: 6 };
 const CHAT_RANGES: Record<keyof ChatSettings, { min: number; max: number }> = {
   retainDays: { min: 1, max: 365 },
   graceHours: { min: 1, max: 720 },

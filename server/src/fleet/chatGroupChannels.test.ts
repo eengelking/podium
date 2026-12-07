@@ -1039,7 +1039,7 @@ describe('retention in a group channel (#1494)', () => {
   it('removes an old message on the hourly run, counts it in the Admin log and keeps the lines', async () => {
     const w = await world();
     await say(w.b.ed, w, 'old');
-    w.tick(31 * DAY);
+    w.tick(91 * DAY);
     await w.fleet.retain();
     expect(await stored(w)).toEqual(['added', 'added', 'added']);
     await vi.waitFor(async () => expect(await purges(w)).toEqual(['Chat retention removed 0 channel messages, 1 group channel messages and 0 messages of hidden conversations']));
@@ -1056,7 +1056,7 @@ describe('retention in a group channel (#1494)', () => {
     await w.fleet.retain();
     expect(await stored(w)).toContain('kept');
     expect(await purges(w)).toEqual([]);
-    w.tick(29 * DAY);
+    w.tick(89 * DAY);
     await w.fleet.retain();
     expect(await stored(w)).not.toContain('kept');
   });

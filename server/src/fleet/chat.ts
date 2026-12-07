@@ -146,9 +146,23 @@ export class ChatService {
     this.core.also(this.core.batch(async () => this.direct.peerTrail(t)).catch((err: unknown) => this.core.host.warn('a message between people could not be followed in Chat', err)));
   }
 
-  /** The Admin's Chat limits and the channels' flags. */
+  /**
+   * The Admin's Chat limits and the channels' flags. A change of the limits signals the consoles (#1495), so the days Chat shows as its retention are read again
+   * and stay live; the signal is content-free like the others, and a refused change signals nothing.
+   */
   get settings(): ChatSettingsApi {
-    return this.core.store.settings;
+    const store = this.core.store.settings;
+    return {
+      get: () => store.get(),
+      set: async (patch) => {
+        const out = await store.set(patch);
+        if (out.ok) this.core.signal('public');
+        return out;
+      },
+      flags: (scope) => store.flags(scope),
+      setFlags: (scope, patch) => store.setFlags(scope, patch),
+      allFlags: () => store.allFlags(),
+    };
   }
 
   /**

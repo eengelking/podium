@@ -896,7 +896,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       from 1 to 100, 1 to 60, 1 to 20,000 and 1 to 365 (defaults 10, 6, 20,000 and 30), any of them in one change,
       written to the Admin log as `peer_limits_changed`;
     - Chat (#1034): `chat` `{ retainDays, graceHours, maxChars, perMinute }`, whole numbers from 1 to 365, 1 to 720, 1 to 20,000
-      and 1 to 600 (defaults 30, 24, 4,000 and 6), any of them in one change, all of them validated before any is written, written
+      and 1 to 600 (defaults 90, 24, 4,000 and 6), any of them in one change, all of them validated before any is written, written
       to the Admin log as `chat_settings_changed`. The reply of `GET settings` carries them as `chat`. The switch for `@group` and
       `@everyone` is the feature flag `chat-everyone`;
     - the Activity history (#432): the reply's `activityHistory` is `{ settings: { policy, n, unit, capGb },

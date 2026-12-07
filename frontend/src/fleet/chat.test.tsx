@@ -554,6 +554,25 @@ describe("the panes, as the Board has them", () => {
 const titles = (nav: { getAllByRole: (role: string) => HTMLElement[] }) => nav.getAllByRole("heading").map((h) => h.querySelector(".ch-fold > span")?.textContent ?? h.textContent);
 
 describe("the sidebar", () => {
+  it("shows how long Chat keeps messages, from the overview, and says more to an Admin (#1495)", async () => {
+    const w = world();
+    w.overview.settings.retainDays = 90;
+    page({ chat: fakeChat(w) });
+    await flush();
+    const keep = document.getElementById("keep")!;
+    expect(keep).toHaveTextContent("Chat keeps messages for 90 days.");
+    expect(keep).toHaveTextContent("A group channel's membership lines are never removed.");
+    expect(keep).not.toHaveTextContent("Admin > Settings");
+    cleanup();
+    const a = world();
+    a.overview.settings.retainDays = 1;
+    a.overview.me = { name: "Root", admin: true, person: false };
+    page({ chat: fakeChat(a), me: ROOT });
+    await flush();
+    expect(document.getElementById("keep")).toHaveTextContent("Chat keeps messages for 1 day.");
+    expect(document.getElementById("keep")).toHaveTextContent("An Admin sets it in Admin > Settings. A group channel's membership lines are never removed, and retention never removes an archived channel.");
+  });
+
   it("lists Channels, Direct Messages with their tags and unread counts, and People and agents with state and role", async () => {
     page();
     await flush();

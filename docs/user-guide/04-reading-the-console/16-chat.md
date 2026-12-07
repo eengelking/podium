@@ -64,7 +64,7 @@ A channel's menu is the stop button for a runaway session:
 | **Remove channel…** (a public channel) | Removes the channel and every message in it, after asking. An Admin only. |
 
 In My group you can do the first three. In General and in a public channel you can pause or disconnect your own agents; only an Admin can **Pause General for
-everyone** (or the same for a public channel, and **Resume … for everyone**) or remove its messages. Channel messages are kept for the days the Admin sets (30 by default), and a message has a length limit
+everyone** (or the same for a public channel, and **Resume … for everyone**) or remove its messages. Channel messages are kept for the days the Admin sets (90 by default; the note at the foot of the list says how many), and a message has a length limit
 and a limit per minute. The same days apply to a group channel (the private channel of an Admin group), but not while it is archived, and after it is
 unarchived none of its messages is removed until it has been unarchived for that many days. Its lines about members, archiving and renaming stay.
 
