@@ -47,6 +47,8 @@ export async function readLayouts(url: string, database: string): Promise<string
 
 export function mariadbContractAdapter(): ContractAdapter {
   const open: { td: TestDatabase; storage: Storage }[] = [];
+  /** The URL of the database a storage this adapter opened uses, which `countWhere` reads. It is a plain property, so the wrapper that notes calls passes it through. */
+  const urlOf = (s: Storage): string => (s as unknown as { testDatabaseUrl: string }).testDatabaseUrl;
   /** A fresh database with every table made, the Activity ones too (they are built on demand), read by `read` and dropped. */
   const onFresh = async <T>(read: (td: TestDatabase) => Promise<T>): Promise<T> => {
     const td = await createTestDatabase();
@@ -62,7 +64,7 @@ export function mariadbContractAdapter(): ContractAdapter {
   const track = (td: TestDatabase, storage: Storage): Storage => {
     const entry = { td, storage };
     open.push(entry);
-    return {
+    const tracked: Storage = {
       ...storage,
       close: async () => {
         await storage.close();
@@ -70,6 +72,7 @@ export function mariadbContractAdapter(): ContractAdapter {
         open.splice(open.indexOf(entry), 1);
       },
     };
+    return Object.assign(tracked, { testDatabaseUrl: td.url });
   };
   return {
     name: 'mariadb',
@@ -83,6 +86,8 @@ export function mariadbContractAdapter(): ContractAdapter {
       const { storage, td } = await openUpgradedMariaDb(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);
       return track(td, storage);
     },
+    countWhere: (s, table, column, value) =>
+      withConnection(urlOf(s), async (c) => Number((await c.query<{ n: bigint | number }[]>(`SELECT COUNT(*) AS n FROM \`${table}\` WHERE \`${column}\` = ?`, [value]))[0]!.n)),
     schema: () => onFresh((td) => readSchema(td.url, td.name)),
     layouts: () => onFresh((td) => readLayouts(td.url, td.name)),
     // None: InnoDB keeps a row once, in its primary key, so no table needs another layout (DECISIONS 78).

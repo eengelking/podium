@@ -1,13 +1,16 @@
 // The row Actions menu on Admin > People (#587, T9; mockup decision 16): a native details disclosure whose box is placed beside
 // its button and kept in the window. Up, Down, Home, End and Escape work, and it closes when focus leaves or the page scrolls.
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { IconChevron } from "../components/Icons";
+import { Tip } from "../components/Tip";
 
 interface MenuItem {
   label: string;
   act: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Why a disabled item is off (#1496): it stays in the menu, with the reason in a Tip that Tab reaches, because a disabled button takes no focus. */
+  why?: string;
 }
 export interface MenuGroup {
   heading: string;
@@ -103,21 +106,29 @@ export function RowMenu({ label, groups, onChoose }: { label: string; groups: Me
             <div className="mgh" aria-hidden="true">
               {g.heading}
             </div>
-            {g.items.map((it) => (
-              <button
-                key={it.act}
-                type="button"
-                role="menuitem"
-                className={it.danger ? "mi dng" : "mi"}
-                disabled={it.disabled}
-                onClick={() => {
-                  close(false);
-                  onChoose(it.act);
-                }}
-              >
-                {it.label}
-              </button>
-            ))}
+            {g.items.map((it) => {
+              const button = (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={it.danger ? "mi dng" : "mi"}
+                  disabled={it.disabled}
+                  onClick={() => {
+                    close(false);
+                    onChoose(it.act);
+                  }}
+                >
+                  {it.label}
+                </button>
+              );
+              return it.disabled && it.why ? (
+                <Tip key={it.act} text={it.why}>
+                  {button}
+                </Tip>
+              ) : (
+                <Fragment key={it.act}>{button}</Fragment>
+              );
+            })}
           </div>
         ))}
       </div>

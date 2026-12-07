@@ -70,6 +70,11 @@ export interface ContractAdapter {
   open(): Promise<Storage>;
   /** A storage over a database made at the oldest supported schema and holding the given rows, opened (and so migrated). Closing it removes what was made. */
   openUpgraded(rows: LegacyRequest[], reporters?: LegacyReporter[], sessions?: LegacySession[], messages?: LegacyMessage[], rights?: LegacyRight[], adminReads?: LegacyAdminRead[], publicMessages?: LegacyPublicMessage[], extras?: LegacyExtras, chat?: LegacyChat, daily?: LegacyDaily[]): Promise<Storage>;
+  /**
+   * How many rows of `table` hold `value` in `column`, in the database `s` (a storage this adapter opened) uses. For a case that proves a delete removed every row kept under an id (#1496), which no store call can read back.
+   * `table` and `column` are names from the schema, never input.
+   */
+  countWhere(s: Storage, table: string, column: string, value: string | number): Promise<number>;
   /** The names of the tables, columns and indexes of a freshly opened database, both the main and the Activity one. Read from the database itself, not from the code that makes it. */
   schema(): Promise<SchemaNames>;
   /** A throwaway database with the `samples` table to measure (#755). Optional: only the measurement script asks for it. */

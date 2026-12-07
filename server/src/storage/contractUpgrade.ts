@@ -1004,6 +1004,45 @@ export function upgradeCases(o: UpgradeOpeners): void {
     }
   });
 
+  it('leaves the groups, channels and lines an older database holds as they were, with no request to delete one for good, and lets an archived group be requested, answered and deleted, when the database is upgraded (#1496)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [
+        { name: 'Bea', group: 'Administrators', createdAt: 50 }, { name: 'Cal', group: 'Administrators', createdAt: 60 },
+        { name: 'a1', group: 'Duo Team', createdAt: 1000 }, { name: 'a2', group: 'Duo Team', createdAt: 2000 },
+        { name: 'c1', group: 'Solo', createdAt: 100 },
+      ],
+    });
+    try {
+      const gc = s.chat({ now: () => T0 }).groupChannels;
+      const groups = await s.people.allGroups();
+      const idOf = (name: string): number => groups.find((g) => g.name === name)!.id;
+      const [bea, cal] = [(await s.people.findByName('Bea'))!, (await s.people.findByName('Cal'))!];
+      const duo = idOf('duo-team');
+      // The new tables hold nothing: no group has a request, and no group is marked deleted or has lost anything.
+      for (const g of groups) expect(await s.people.getChannelDelete(g.id), g.name).toBeNull();
+      expect((await s.people.listArchivedChannels({})).total).toBe(0);
+      expect(await gc.get(duo)).toMatchObject({ id: duo, name: 'duo-team' });
+      expect((await s.people.membersOfGroup(duo, {})).rows.map((m) => m.name)).toEqual(['a1', 'a2']);
+      // A live group is refused, then the group is archived, and archive and unarchive work as they did.
+      await expect(s.people.requestChannelDelete(duo, bea.id, T0 + 1)).rejects.toMatchObject({ code: 'not_archived' });
+      expect((await s.people.deleteGroup(duo, T0 + 2))!.map((p) => p.name)).toEqual(['a1', 'a2']);
+      expect((await s.people.listArchivedChannels({})).rows.map((r) => [r.id, r.group, r.request])).toEqual([[duo, 'duo-team', null]]);
+      expect(await s.people.unarchiveGroup(duo, T0 + 3)).toEqual({ id: duo, name: 'duo-team' });
+      // Archived again, two Admins are asked: the asker's approval counts, and the other's makes the delete, leaving the id and the group of one that was not touched.
+      await s.people.deleteGroup(duo, T0 + 4);
+      expect(await s.people.requestChannelDelete(duo, bea.id, T0 + 5)).toEqual({ state: 'open', approved: 1, of: 2, name: 'duo-team' });
+      expect((await s.people.groupNoticesOwed(cal.id)).filter((n) => n.action === 'delete_requested').map((n) => [n.groupName, n.byName, n.detail])).toEqual([['duo-team', 'Bea', { approved: 1, of: 2, admins: 2, expiresAt: T0 + 5 + 7 * 86_400_000 }]]);
+      expect(await s.people.answerChannelDelete(duo, cal.id, 'approve', T0 + 6)).toEqual({ state: 'deleted', approved: 2, of: 2, name: 'duo-team' });
+      expect(await s.people.getGroup(duo)).toBeUndefined();
+      expect(await gc.get(duo)).toBeNull();
+      expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators', 'solo']);
+      expect(await gc.get(idOf('solo'))).toBeNull();
+      expect((await s.people.findByName('c1'))!.name).toBe('c1');
+    } finally {
+      await s.close();
+    }
+  });
+
   it('keeps every message of a conversation an older database holds, with no delivery, and takes who a later message is for beside them, when the database is upgraded (#1282)', async () => {
     const CID = 'cnv_00000000_aaaaaaaaaaaaaaaaaaaaaaaa';
     const s = await o.openUpgraded([], [], [], [], [], [], [], { people: ['ed'] }, {

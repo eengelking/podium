@@ -26,6 +26,19 @@ export type OwedGroupNotice = GroupNotice & { byAdmin: boolean; closeOnly: boole
 /** An Admin made the change: the admin secret (by name 'Admin') or a named Admin (who has an id). A change the server made ('Podium', no id) is not. */
 const byAdminOf = (n: Pick<GroupNotice, 'byId' | 'byName'>): boolean => n.byId !== null || (n.byName !== SERVER_NAME && n.byName.trim().toLowerCase() === 'admin');
 
+/** "Dec 12": the day a request lapses, in UTC like the rest of the server's dates in words. */
+const lapseDay = (t: number): string => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** The reporter's callout of a permanent delete (#1496): who did it, what is asked of the Admin, counts only. The group is named here and in the Admin-only notices, nowhere else. */
+function deleteCallout(n: GroupNotice, group: string, who: string): string {
+  const d = n.detail;
+  if (n.action === 'delete_requested') return `${who} asked to delete ${group} permanently. Your answer is needed: ${d?.approved ?? 1} of ${d?.of ?? 1} Admins has approved. It lapses on ${lapseDay(d?.expiresAt ?? n.t)}. Open Admin > Archived channels to approve or refuse.`;
+  if (n.action === 'delete_approved') return `${who} approved deleting ${group}. ${d?.approved ?? 0} of ${d?.of ?? 0} Admins have approved.`;
+  if (n.action === 'delete_refused') return `${who} refused to delete ${group}. The request ended and nothing was deleted.`;
+  if (n.action === 'delete_expired') return `The request to delete ${group} lapsed after 7 days. Nothing was deleted.`;
+  return `${group} was permanently deleted. ${d && d.of > 1 ? `All ${d.of} Admins approved.` : 'The only Admin approved.'} Its id and spend history stay.`;
+}
+
 export class GroupNotices {
   private readonly owed = new Map<number, { at: number; rows: OwedGroupNotice[] }>();
 
@@ -76,6 +89,7 @@ export class GroupNotices {
     let text: string;
     if (n.kind === 'removed') text = n.action === 'revoked' ? `${who} revoked your Podium access, which removed you from the group ${group}.` : `${who} removed you from the group ${group}.`;
     else if (n.action === 'archived' || n.action === 'unarchived') text = `${who} ${n.action} the group ${group}.`;
+    else if (n.action === 'delete_requested' || n.action === 'delete_approved' || n.action === 'delete_refused' || n.action === 'delete_expired' || n.action === 'deleted') text = deleteCallout(n, group, who);
     else {
       const p = n.personName === null ? 'someone' : cut(n.personName);
       if (n.action === 'added') text = `${who} added ${p} to the group ${group}.`;

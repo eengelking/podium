@@ -1004,6 +1004,23 @@ CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id)
 INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM groups g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);
 `),
   },
+  {
+    version: 49,
+    // The permanent delete of an archived group channel (#1496). See SQLite migration 74. The group row stays, as deleted; the request and its answers are new tables with no foreign key; `group_changes.detail` holds the counts of a request's notices.
+    sql: typed(`
+ALTER TABLE groups ADD COLUMN deleted_at INT;
+ALTER TABLE group_changes ADD COLUMN detail TXT;
+CREATE TABLE channel_delete_requests (
+  group_id INT PRIMARY KEY, requested_at INT NOT NULL, requested_by_id INT NOT NULL, requested_by_name TXT NOT NULL, expires_at INT NOT NULL, state TXT NOT NULL,
+  ended_at INT, ended_by_id INT, ended_by_name TXT, admins_at_start INT NOT NULL
+);
+CREATE INDEX channel_delete_requests_state ON channel_delete_requests(state, expires_at);
+CREATE TABLE channel_delete_answers (
+  group_id INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, answer TXT NOT NULL, answered_at INT, PRIMARY KEY (group_id, person_id)
+);
+CREATE INDEX channel_delete_answers_person ON channel_delete_answers(person_id, group_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

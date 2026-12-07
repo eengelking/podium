@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: delete an archived channel for good (#1496)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/* Mockup for #1496 (epic #1391, DECISIONS 88): permanently delete an archived group channel, with every Admin told and approving.
+   It extends Admin > Archived channels as the app builds it (ArchivedChannelsTab.tsx), and uses only the app's own parts:
+   the table, SortTh headings, Pager, RowMenu (details.menu), the badge, the Tip, the modal, and the corner notice (NoticeCorner.tsx).
+   Example data only, all invented: Dana Whitlock, Alex Moreno and Priya Shah are the Admins. No message text is shown anywhere.
+   The bar at the top is not part of the page. The address can open a state, for screenshots:
+   ?state=<state>&theme=dark|light&width=narrow&menu=<row index>&tip=<act>  (narrow draws the page in a 400 px frame, so the app's own media
+   queries apply; menu opens a row's Actions menu; tip opens the reason of one disabled item).
+
+   States
+   - list: no request open.            - confirm: "Request permanent delete" asks, with three Admins.
+   - single: the only Admin.            - secret: signed in with the admin secret (the actions are off).
+   - pending-other: an Admin who has not answered.   - approve-last: the approval that completes the set asks first.
+   - pending-requester: the Admin who asked.          - pending-approved: an Admin who already approved.
+   - refused / expired: the two endings that delete nothing.   - deleted: the row is gone.
+   - notices: the corner notice every Admin gets.     - reporter: what podium-reporter shows each Admin.
+
+   Parts used, all the app's: .top .pill .btn(.pri .sm .dng .bad) .shell .nav .navbtn .ngroup .apage .apage-in .page-h .asec .panel .tool
+   .f .field .hint .err .empty .ptab .sg-fixed .gc-arch .tw2 .thbtn .sarrow .mm-num .apager .row2 .badge(.soon .bad .off) .menu .menubox
+   .mgroup .mgh .msep .mi(.dng) .tip .tipbox .scrim .modal.sm.sg-adm.gc-wide .mh .ttl .x .sbody .sfoot .gc-see .corner .cnote(.warn .crit)
+   .sev .acts .cmore .vh .mono.
+
+   What is the mockup's own (not in the app, and not part of the page): the bar (.demo), the stage, the panel of open decisions
+   (.gc-open, .gc-prop, .gc-term, .gc-terms), and one rule that lets the name cell wrap (td.name, below). */
+html, body { height: auto; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); }
+[hidden] { display: none !important; }
+.demo { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.demo b { color: var(--ink); }
+.demo .grp { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.demo button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; }
+.demo button[aria-pressed="true"] { background: var(--sel); border-color: var(--axis); }
+.demo button:focus-visible, .demo select:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+.demo select { font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+html.embedded .demo { display: none; }
+.stage { margin: 0 auto; max-width: 1280px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); min-height: 100vh; background: var(--bg); }
+.stage iframe { width: 400px; max-width: 100%; height: 900px; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+.stage .podium .adminv .apage { overflow: visible; }
+/* The name cell holds a request's status, so it wraps. The app's sg-fixed cells do not. */
+.adminv table.gc-arch td.name { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; }
+.adminv table.gc-arch td.name .badge { margin-top: 6px; }
+/* The Actions heading and its menu button are left aligned (the built page right-aligns them). */
+.adminv .gc-arch th.gc-c-acts, .adminv .gc-arch td.gc-c-acts { text-align: left; }
+/* The name column gets the most room (the built page's 25/17/27/11/11 split gives it the least), and the name and the Archived text wrap, never an ellipsis. */
+.adminv .gc-arch .gc-c-name { width: 36%; } .adminv .gc-arch .gc-c-orig { width: 11%; } .adminv .gc-arch .gc-c-when { width: 19%; }
+.adminv .gc-arch .gc-c-n { width: 8%; } .adminv .gc-arch .gc-c-acts { width: 150px; }
+.adminv table.sg-fixed.gc-arch td { overflow-wrap: anywhere; }
+.adminv table.sg-fixed.gc-arch td.name, .adminv table.sg-fixed.gc-arch td.nw { white-space: normal; overflow: visible; text-overflow: clip; }
+@media (max-width: 520px) {
+  .adminv .gc-arch .gc-c-name { width: 38%; } .adminv .gc-arch .gc-c-when { width: 34%; } .adminv .gc-arch .gc-c-acts { width: 28%; }
+  .adminv table.sg-fixed.gc-arch th, .adminv table.sg-fixed.gc-arch td { padding-left: 8px; padding-right: 8px; }
+}
+.gc-open { margin: 24px auto 0; max-width: 1000px; padding: 0 16px 40px; display: grid; gap: 10px; }
+.gc-open h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.gc-open ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--ink2); max-width: 90ch; }
+.gc-open b { color: var(--ink); font-weight: 600; }
+.gc-prop { display: inline-block; padding: 0 6px; border: 1px dashed var(--axis); border-radius: 4px; color: var(--ink2); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.gc-term { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gc-terms { padding: 16px; max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
+.gc-terms p { margin: 0; color: var(--ink2); }
+.gc-terms h2 { margin: 6px 0 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="demo podium" role="toolbar" aria-label="Mockup controls">
+  <b>Mockup controls</b>
+  <label>State <select id="d-state"></select></label>
+  <span>Theme <span class="grp" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
+  <span>Width <span class="grp" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
+  <span>Example data only. Not connected to a server.</span>
+</div>
+<div class="stage" id="stage"></div>
+<div class="vh" role="status" aria-live="polite" id="announce"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const q = new URLSearchParams(location.search);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const root = document.documentElement;
+const EMBED = q.has("embedded");
+if (EMBED) root.classList.add("embedded");
+const announce = (t) => { $("#announce").textContent = ""; setTimeout(() => { $("#announce").textContent = t; }, 30); };
+
+// ---------- icons: the app's (Icons.tsx), drawn as svg.i ----------
+const ic = (d) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${d}</svg>`;
+const I = {
+  warn: ic('<path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/>'),
+  info: ic('<circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.8v.2"/>'),
+  crit: ic('<circle cx="8" cy="8" r="6.5"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/>'),
+  clock: ic('<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>'),
+  off: ic('<circle cx="8" cy="8" r="5.5"/>'),
+  cross: ic('<circle cx="8" cy="8" r="5.5"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/>'),
+  chev: ic('<path d="M4 6l4 4 4-4"/>'),
+  me: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg>',
+  logo: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"/></svg>',
+};
+
+// ---------- example data ----------
+const P = { dana: { n: "Dana Whitlock" }, alex: { n: "Alex Moreno" }, priya: { n: "Priya Shah" } };
+const who = (k) => P[k].n;
+const ID0 = "design-1796385600000", ID2 = "growth-1796126400000", ID3 = "qa-guild-1795867200000";
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Sixty archived channels, made up. A row has only counts and dates, no message text. The first seven are named; the rest are generated.
+const ROWS = [
+  { id: ID0, orig: "design", when: "Dec 4 at 12:00", by: "dana", people: 1, msgs: 9 },
+  { id: "docs-team-1796290800000", orig: "docs-team", when: "Dec 3 at 09:40", by: "alex", people: 2, msgs: 31 },
+  { id: ID2, orig: "growth", when: "Dec 1 at 12:00", by: "priya", people: 4, msgs: 128 },
+  { id: ID3, orig: "qa-guild", when: "Nov 28 at 12:00", by: "dana", people: 3, msgs: 77 },
+  { id: "mobile-1795608000000", orig: "mobile", when: "Nov 25 at 12:00", by: "alex", people: 5, msgs: 204 },
+  { id: "infra-oncall-1795348800000", orig: "infra-oncall", when: "Nov 22 at 12:00", by: "priya", people: 2, msgs: 15 },
+  { id: "ml-research-1795089600000", orig: "ml-research", when: "Nov 19 at 12:00", by: "dana", people: 6, msgs: 260 },
+];
+const MORE = ["design-system", "payments", "brand", "security", "sales-eng", "support-ops", "finance-tools", "platform-2025", "growth-lab", "data-viz"];
+for (let k = 0; k < 53; k++) {
+  const d = new Date(Date.UTC(2026, 10, 18, 12) - k * 2 * 86400000), o = k < 10 ? MORE[k] : `${MORE[k % 10]}-${Math.floor(k / 10) + 1}`;
+  ROWS.push({ id: `${o}-${d.getTime()}`, orig: o, when: `${MON[d.getUTCMonth()]} ${d.getUTCDate()} at 12:00`, by: ["dana", "alex", "priya"][k % 3], people: (k * 3) % 9 + 1, msgs: 4 + ((k * 37) % 260) });
+}
+ROWS.forEach((r, i) => { r.at = 200 - i; }); // newest first, as listed: the sort key for Archived
+const LAPSE = "Dec 12";
+let SEARCH = "", PAGE = 1, SIZE = 25, SORT = { key: "at", dir: -1 };
+
+// ---------- the shell ----------
+function topBar(viewer) {
+  const me = viewer === "secret" ? `<span class="tb-me"><span class="tb-who">${I.me}Signed in with the <b>admin secret</b></span><button type="button" class="btn">Lock Admin</button></span>`
+    : `<span class="tb-me"><span class="tb-who">${I.me}Signed in as <b>${esc(who(viewer))}</b> (Admin)</span><a class="btn" href="#">My reporters</a><button type="button" class="btn">Sign out</button></span>`;
+  const nav = ["Fleet", "Board", "History", "Chat", "Admin"].map((t) => `<a class="btn" href="#" ${t === "Admin" ? 'aria-current="page"' : ""}>${t}</a>`).join("");
+  return `<header class="top" id="podium-top"><a class="logo" href="#" aria-label="Podium, fleet">${I.logo}Podium</a><span class="pill">Admin</span><span class="spacer"></span>${nav}<span class="tb-sep" aria-hidden="true"></span>${me}</header>`;
+}
+function navMenu(count) {
+  const gi = (d) => `<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const groups = [["People and access", '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.4-2.4 2.2-3.8 4.5-3.8s4.1 1.4 4.5 3.8"/>', ["People", "Groups", "Archived channels", "Reporters"]], ["Server", '<rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/>', ["Settings", "Security", "Data", "About"]], ["Activity", '<path d="M1.5 8h3l2-5 3 10 2-5h3"/>', ["Admin log"]]];
+  return groups.map(([n, i, items]) => `<div class="ngroup" role="group" aria-label="${n}"><span class="gh" aria-hidden="true">${gi(i)}<span class="gt">${n}</span></span>${items.map((t) => `<button type="button" class="navbtn" ${t === "Archived channels" ? 'aria-current="page"' : ""}>${t}${t === "Archived channels" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`).join("") + '<div class="navfoot"><button type="button" class="btn">Lock Admin</button><span class="hint">Locks after 10 minutes without activity.</span></div>';
+}
+
+// ---------- the corner notice: NoticeCorner.tsx's markup ----------
+// Severity: the delete is critical, a request that needs an answer and a refusal are warnings, an approval and a lapse are info.
+const WORD = { crit: "Critical", warn: "Warning", info: "Info" };
+const ICON = { crit: I.crit, warn: I.warn, info: I.info };
+const NOTES = {
+  deleted: { sev: "crit", at: "09:41", name: `${ID0} was permanently deleted`, body: `<b>${ID0}</b> was permanently deleted. All 3 Admins approved. Its messages, membership lines, acknowledgements and memberships are gone. Its id and its spend history stay.` },
+  request: { sev: "warn", at: "14:10", name: `Dana Whitlock asked to delete ${ID0}`, body: `<b>Dana Whitlock</b> (an Admin) asked to permanently delete <b>${ID0}</b>. Your answer is needed: 1 of 3 Admins has approved. The request lapses on ${LAPSE}.`, link: "Review the request" },
+  refused: { sev: "warn", at: "09:30", name: `Alex Moreno refused to delete ${ID2}`, body: `<b>Alex Moreno</b> (an Admin) refused to delete <b>${ID2}</b>. The request ended and nothing was deleted.` },
+  approved: { sev: "info", at: "15:02", name: `Priya Shah approved deleting ${ID0}`, body: `<b>Priya Shah</b> (an Admin) approved deleting <b>${ID0}</b>. 2 of 3 Admins have approved.` },
+  expired: { sev: "info", at: "00:00", name: `The request to delete ${ID3} lapsed`, body: `The request to delete <b>${ID3}</b> lapsed after 7 days with no answer. Nothing was deleted. An Admin can ask again.` },
+};
+function note(k) {
+  const n = NOTES[k], word = WORD[n.sev];
+  return `<section class="cnote ${n.sev}" role="${n.sev === "crit" ? "alert" : "status"}" aria-label="${word}: ${esc(n.name)}" data-severity="${n.sev}">${ICON[n.sev]}<div class="sev"><span>${word}</span><time>${n.at}</time></div><p>${n.body}</p><div class="acts">${n.link ? `<a href="#">${n.link}</a>` : ""}<button type="button" class="btn sm" data-ack="${k}" title="Podium records that you acknowledged it">Acknowledge</button></div></section>`;
+}
+function corner(keys, all) {
+  if (!keys.length) return "";
+  const shown = all ? keys : keys.slice(0, 3), rest = keys.length - shown.length;
+  return `<div class="corner" role="region" aria-label="Notices">${shown.map(note).join("")}${rest > 0 ? `<div class="cmore"><span role="status">${rest} more ${rest === 1 ? "notice" : "notices"}, less severe or older</span><button type="button" class="btn sm" data-showall>Show all ${keys.length}</button></div>` : ""}</div>`;
+}
+
+// ---------- the states ----------
+const REQ_OPEN = { kind: "open", by: "dana", at: "Dec 5 at 14:10", approved: ["dana", "priya"] };
+const STATES = {
+  list: { viewer: "dana", admins: 3, label: "The page, no request open", reqs: {} },
+  confirm: { viewer: "dana", admins: 3, label: "Request permanent delete: the confirm step", reqs: {}, dlg: "ask" },
+  single: { viewer: "dana", admins: 1, label: "Only one Admin: the confirm step", reqs: {}, dlg: "single" },
+  secret: { viewer: "secret", admins: 3, label: "Signed in with the admin secret", reqs: {} },
+  "pending-other": { viewer: "alex", admins: 3, label: "Open request, an Admin who has not answered", reqs: { 0: REQ_OPEN } },
+  "approve-last": { viewer: "alex", admins: 3, label: "The last approval asks first", reqs: { 0: REQ_OPEN }, dlg: "last" },
+  "pending-requester": { viewer: "dana", admins: 3, label: "Open request, the Admin who asked", reqs: { 0: REQ_OPEN } },
+  "pending-approved": { viewer: "priya", admins: 3, label: "Open request, an Admin who approved", reqs: { 0: REQ_OPEN } },
+  refused: { viewer: "dana", admins: 3, label: "Refused", reqs: { 2: { kind: "refused", by: "priya", at: "Dec 6 at 08:15", refuser: "alex", on: "Dec 6 at 09:30" } }, notes: ["refused"] },
+  expired: { viewer: "dana", admins: 3, label: "Expired", reqs: { 3: { kind: "expired", by: "dana", at: "Nov 30 at 12:00", on: "Dec 7 at 00:00" } }, notes: ["expired"] },
+  deleted: { viewer: "dana", admins: 3, label: "Deleted: the row is gone", reqs: {}, gone: [0], notes: ["deleted"] },
+  notices: { viewer: "alex", admins: 3, label: "The corner notice", reqs: { 0: REQ_OPEN }, notes: ["deleted", "request", "refused", "approved", "expired"] },
+  reporter: { label: "What podium-reporter shows" },
+};
+let S = { state: q.get("state") || "list", theme: q.get("theme") || "dark", width: q.get("width") || "full", menu: q.get("menu") || "", tip: q.get("tip") || "" };
+if (!STATES[S.state]) S.state = "list";
+let ACKED = new Set(), SHOWALL = false, DLG_OFF = false;
+
+// ---------- the table: ArchivedChannelsTab.tsx's, with a request's status in the name cell ----------
+// A sortable heading as SortTh.tsx draws it.
+const KEYS = { id: (r) => r.id, orig: (r) => r.orig, at: (r) => r.at, people: (r) => r.people, msgs: (r) => r.msgs };
+const arTh = (k, t, cls) => `<th scope="col" aria-sort="${SORT.key === k ? (SORT.dir === 1 ? "ascending" : "descending") : "none"}"${cls ? ` class="${cls}"` : ""}><button type="button" class="thbtn" data-sort="${k}">${t}<span class="sarrow" aria-hidden="true">${SORT.key === k ? (SORT.dir === 1 ? "↑" : "↓") : ""}</span></button></th>`;
+// The request's state is a badge: shape, word and color. Pending is the blue clock, Refused the red ring with a cross, Expired the muted ring.
+function reqCell(r, cfg) {
+  const names = (a) => a.map((k) => who(k) + (k === cfg.viewer ? " (you)" : "")).join(", ");
+  if (r.kind === "open") {
+    const waiting = ["dana", "alex", "priya"].filter((k) => !r.approved.includes(k));
+    return `<div><span class="badge soon">${I.clock}Pending</span></div><span class="hint">Asked by ${esc(who(r.by))}, ${esc(r.at)}. ${r.approved.length} of 3 approved: ${esc(names(r.approved))}. Not answered: ${esc(names(waiting))}. Expires in 5 days, on ${LAPSE}.</span><span class="hint">Unarchive is off until it is answered, expires or is refused.</span>`;
+  }
+  if (r.kind === "refused") return `<div><span class="badge bad">${I.cross}Refused</span></div><span class="hint">Refused by ${esc(who(r.refuser))}, ${esc(r.on)}. Asked by ${esc(who(r.by))}, ${esc(r.at)}. Nothing was deleted.</span>`;
+  return `<div><span class="badge off">${I.off}Expired</span></div><span class="hint">Lapsed ${esc(r.on)}. Asked by ${esc(who(r.by))}, ${esc(r.at)}, with no answer in 7 days. Nothing was deleted.</span>`;
+}
+/** The row's Actions menu, as RowMenu builds it: an action that does not apply is disabled, not hidden, and a Tip says why. */
+function menuOf(r, cfg) {
+  const secret = cfg.viewer === "secret", open = r && r.kind === "open";
+  const mine = open && cfg.viewer === r.by, answered = open && r.approved.includes(cfg.viewer);
+  const need = "Needs a named Admin. The admin secret cannot ask for or approve a delete.";
+  return [
+    { heading: "Channel", items: [{ label: "Unarchive", act: "unarchive", disabled: open, why: "Off while a delete request is open." }] },
+    { heading: "Permanent delete", items: [
+      { label: cfg.admins === 1 ? "Delete permanently" : "Request permanent delete", act: "ask", danger: true, disabled: open || secret, why: open ? "A request is already open." : need },
+      { label: "Approve", act: "approve", disabled: !open || answered || secret, why: !open ? "No request is open." : secret ? need : "You already answered." },
+      { label: "Refuse", act: "refuse", danger: true, disabled: !open || answered || secret, why: !open ? "No request is open." : secret ? need : "You already answered." },
+      { label: "Cancel request", act: "cancel", disabled: !mine, why: !open ? "No request is open." : "Only the Admin who asked can cancel it." },
+    ] },
+  ];
+}
+let TIPID = 0;
+function actionsMenu(row, r, cfg, i) {
+  const item = (it) => {
+    if (!it.disabled) return `<button type="button" role="menuitem" class="${it.danger ? "mi dng" : "mi"}" data-act="${it.act}">${it.label}</button>`;
+    const id = `tip-${++TIPID}`;
+    return `<span class="tip" tabindex="0" aria-describedby="${id}" data-tipact="${S.menu === String(i) ? it.act : ""}"><button type="button" role="menuitem" class="${it.danger ? "mi dng" : "mi"}" disabled>${it.label}</button><span id="${id}" role="tooltip" class="tipbox" hidden>${it.why}</span></span>`;
+  };
+  return `<details class="menu"${S.menu === String(i) ? " open" : ""}><summary class="btn sm" aria-label="Actions for ${esc(row.id)}">Actions${I.chev}</summary><div class="menubox" role="menu" tabindex="-1">${menuOf(r, cfg).map((g, gi) => `<div role="group" aria-label="${g.heading}" class="mgroup">${gi > 0 ? '<div class="msep" role="separator"></div>' : ""}<div class="mgh" aria-hidden="true">${g.heading}</div>${g.items.map(item).join("")}</div>`).join("")}</div></details>`;
+}
+function table(cfg) {
+  const gone = cfg.gone || [];
+  const rows = ROWS.map((r, i) => [r, i]).filter(([, i]) => !gone.includes(i));
+  const kf = KEYS[SORT.key];
+  rows.sort(([a], [b]) => (kf(a) > kf(b) ? 1 : kf(a) < kf(b) ? -1 : 0) * SORT.dir);
+  const total = rows.length, needle = SEARCH.trim().toLowerCase();
+  const hit = rows.filter(([r]) => !needle || r.id.includes(needle) || r.orig.includes(needle));
+  const pages = Math.max(1, Math.ceil(hit.length / SIZE));
+  PAGE = Math.min(PAGE, pages);
+  const from = hit.length ? (PAGE - 1) * SIZE + 1 : 0, to = Math.min(hit.length, PAGE * SIZE);
+  const tr = hit.slice((PAGE - 1) * SIZE, PAGE * SIZE).map(([r, i]) => {
+    const rq = cfg.reqs[i], when = `${r.when} by ${who(r.by)}`;
+    return `<tr><td class="name" title="${esc(r.id)}"><span class="mono">${esc(r.id)}</span>${rq ? reqCell(rq, cfg) : ""}</td><td title="${esc(r.orig)}">${esc(r.orig)}</td><td class="nw" title="${esc(when)}">${esc(r.when)}<span class="hint">by ${esc(who(r.by))}</span></td><td class="mm-num">${r.people}</td><td class="mm-num">${r.msgs}</td><td class="gc-c-acts">${actionsMenu(r, rq, cfg, i)}</td></tr>`;
+  }).join("");
+  const empty = hit.length ? "" : `<div class="empty"><p><b>No archived channel matches “${esc(SEARCH)}”.</b></p><p class="hint">Search by the name it was archived under, or by its group’s name.</p></div>`;
+  // The pager is Pager.tsx's.
+  const pager = `<div class="apager"><span class="hint" role="status">Showing ${from} to ${to} of ${hit.length}</span><span class="row2"><label class="hint" for="ar-size">Rows per page</label><select class="field sm" id="ar-size">${[25, 50, 100].map((s) => `<option ${s === SIZE ? "selected" : ""}>${s}</option>`).join("")}</select><button type="button" class="btn sm" data-page="-1" ${PAGE <= 1 ? "disabled" : ""}>Previous</button><span class="hint">Page ${PAGE} of ${pages}</span><button type="button" class="btn sm" data-page="1" ${PAGE >= pages ? "disabled" : ""}>Next</button></span></div>`;
+  return { n: total, html: `<div class="panel" id="ar-panel"><div class="tw2 scroll" tabindex="0" aria-label="Archived channels"><table class="ptab sg-fixed gc-arch" aria-label="Archived channels"><colgroup><col class="gc-c-name"><col class="gc-c-orig"><col class="gc-c-when"><col class="gc-c-n"><col class="gc-c-n"><col class="gc-c-acts"></colgroup><thead><tr>${arTh("id", "Name as archived")}${arTh("orig", "Group")}${arTh("at", "Archived")}${arTh("people", "People", "mm-num")}${arTh("msgs", "Messages", "mm-num")}<th scope="col" class="gc-c-acts">Actions</th></tr></thead><tbody>${tr}</tbody></table></div>${empty}
+    <div class="pm-note"><p class="hint">Delete permanently removes the channel's messages, membership lines, acknowledgements and memberships, and keeps its id and spend history. It needs every Admin to approve and cannot be undone.</p></div>
+    ${pager}</div>` };
+}
+
+// ---------- the dialogs: the app's modal, as UnarchiveChannelDialog builds it ----------
+function dialog(id, title, body, yes) {
+  return `<div class="scrim"><div class="modal sm sg-adm gc-wide" role="dialog" aria-modal="true" aria-labelledby="${id}"><div class="mh"><div class="ttl"><h2 id="${id}">${title}</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="sbody">${body}</div><div class="sfoot"><span class="grow"></span><button type="button" class="btn">Cancel</button><button type="button" class="btn bad">${yes}</button></div></div></div>`;
+}
+const removed = `<div class="gc-see"><h3>What is removed</h3><p>Its 9 messages, its membership lines, its acknowledgements and its memberships.</p><h3>What stays</h3><p>The group id and the spend history under it.</p><p><b>It cannot be undone, and it cannot be unarchived.</b></p></div>`;
+const told = (n) => `<div class="gc-see"><h3>Who is told</h3><p>${n === 1 ? "The Admin log records it." : "All 3 Admins, now and again at each answer, a lapse and the delete. Each sees a notice in the lower-right corner of the console and a callout in podium-reporter, never sent to the model. The Admin log records who and when, never any text."}</p></div>`;
+const askDialog = () => dialog("dp-t", `Delete <bdi>${ID0}</bdi> permanently?`, `<p>This asks every Admin to approve. Nothing is deleted until all 3 have approved. Your request counts as your approval.</p>${removed}<div class="gc-see"><h3>How it ends</h3><p>One refusal ends the request. With no answer it lapses after 7 days and deletes nothing, and it can be asked again. While it is open, this channel cannot be unarchived.</p></div>${told(3)}`, "Request permanent delete");
+const singleDialog = () => dialog("dp-t", `Delete <bdi>${ID0}</bdi> permanently?`, `<p>You are the only Admin, so your approval is enough. <b>It is deleted when you confirm.</b> The Admin log records that no other Admin existed.</p>${removed}${told(1)}`, "Delete permanently");
+const lastDialog = () => dialog("dp-t", `Approve deleting <bdi>${ID0}</bdi>?`, `<p><b>Your approval is the last one.</b> Dana Whitlock asked, and Priya Shah approved. When you approve, the channel is deleted at once.</p>${removed}${told(3)}`, "Approve and delete");
+
+// ---------- the screens ----------
+const OPEN = [
+  "<b>Changes to the Archived channels page as built</b> (ArchivedChannelsTab.tsx), asked for by the maintainer for this mockup: the section heading is gone (the page heading says it, and the help moved into the lead); the search box is People's pattern (label Search channels, placeholder Name or group); the column is People, not People then; the Actions header is visible; and each row has one Actions menu where the built page has an Unarchive button. If accepted, they change in the app too.",
+  "<b>The request's state in the name cell</b> is a badge with its status line of plain text under it. Pending is the blue clock (badge soon), Refused the red ring with a cross (badge bad) and Expired the muted ring (badge off). The cell wraps, where the built page's cells are one line each (one CSS rule of the mockup's, on td.name).",
+  "<b>A disabled menu item's reason</b> is the Tip. RowMenu skips a disabled item with the arrow keys and a disabled button takes no focus, so the Tip sits on a wrapper that Tab reaches and that opens on hover and focus, with the text in the page for a screen reader. Arrow keys do not stop on it. Is Tab enough, or should RowMenu keep disabled items reachable?",
+  "<b>Dialog sections</b> use the built dialog's .gc-see box, as the Unarchive dialog does.",
+];
+const openPanel = () => `<div class="gc-open" aria-labelledby="od-h"><h2 id="od-h">What still departs from the built page <span class="gc-prop">for the maintainer</span></h2><ol>${OPEN.map((t) => `<li>${t}</li>`).join("")}</ol></div>`;
+
+function pageScreen(cfg, keys) {
+  const { n, html } = table(cfg);
+  const search = `<div class="panel"><div class="tool"><div class="f grow inline"><label for="ar-q">Search channels</label><input class="field" id="ar-q" type="search" placeholder="Name or group" value="${esc(SEARCH)}"></div></div></div>`;
+  const main = `<div class="page-h"><div><h1>Archived channels</h1><p class="lead">The channels of deleted groups. Each keeps its messages, and no one can post in it. Retention never removes one. Unarchive brings one back to Chat. Delete permanently removes one for good, and every Admin must approve. No message text is shown here.</p></div></div><section class="asec" aria-label="Archived channels">${search}${html}</section>`;
+  const dlg = DLG_OFF ? "" : ({ ask: askDialog, single: singleDialog, last: lastDialog }[cfg.dlg] || (() => ""))();
+  return `<div class="podium" id="app">${topBar(cfg.viewer)}<main class="adminv" id="adminv" aria-label="Admin"><div class="shell"><nav class="nav" aria-label="Admin sections"><div class="navin">${navMenu(n)}</div></nav><div class="apage"><div class="apage-in">${main}</div></div></div>${dlg}</main>${corner(keys, SHOWALL)}</div>${openPanel()}`;
+}
+function reporterScreen() {
+  return `<div class="podium" id="app">${topBar("alex")}<div class="gc-terms"><h2>What podium-reporter shows each Admin</h2><p>A callout in the Admin's own session, for the person only. It is never sent to the model: the agent does not need it, the person does. It names who did it, says what is asked of the Admin, and never holds message text.</p>
+<h2>A request to delete, to every Admin but the one who asked</h2><pre class="gc-term">Podium: Dana Whitlock (an Admin) asked to delete design-1796385600000 permanently.
+Your answer is needed: 1 of 3 Admins has approved. It lapses on ${LAPSE}.
+Open Admin &gt; Archived channels to approve or refuse.</pre>
+<h2>An answer, a lapse and the delete</h2><pre class="gc-term">Podium: Alex Moreno (an Admin) refused to delete growth-1796126400000.
+The request ended and nothing was deleted.
+
+Podium: the request to delete qa-guild-1795867200000 lapsed after 7 days.
+Nothing was deleted.
+
+Podium: design-1796385600000 was permanently deleted. All 3 Admins approved.
+Its id and spend history stay.</pre>
+<p>Podium logs each of these in the Admin log, with who and when, and never the text.</p></div></div>${openPanel()}`;
+}
+
+// ---------- RowMenu's placement, and the Tip's ----------
+function placeMenus() {
+  $$("details.menu[open]").forEach((d) => {
+    const b = $(".menubox", d), r = $("summary", d).getBoundingClientRect(), h = b.offsetHeight, w = b.offsetWidth, below = r.bottom + 4;
+    const top = below + h > window.innerHeight - 8 && r.top - 4 - h >= 8 ? r.top - 4 - h : below;
+    b.style.top = `${Math.max(8, top)}px`;
+    b.style.left = `${Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))}px`;
+  });
+}
+function tipShow(t, on) {
+  const box = $(".tipbox", t);
+  box.hidden = !on;
+  if (!on) return;
+  const r = t.getBoundingClientRect(), b = box.getBoundingClientRect(), below = r.bottom + 6;
+  const top = below + b.height > window.innerHeight - 8 && r.top - 6 - b.height >= 8 ? r.top - 6 - b.height : below;
+  box.style.top = `${top}px`;
+  box.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - b.width - 8))}px`;
+}
+document.addEventListener("mouseover", (e) => { const t = e.target.closest && e.target.closest(".tip"); if (t) tipShow(t, true); });
+document.addEventListener("mouseout", (e) => { const t = e.target.closest && e.target.closest(".tip"); if (t && !t.contains(e.relatedTarget) && document.activeElement !== t) tipShow(t, false); });
+document.addEventListener("focusin", (e) => { const t = e.target.closest && e.target.closest(".tip"); if (t) tipShow(t, true); });
+document.addEventListener("focusout", (e) => { const t = e.target.closest && e.target.closest(".tip"); if (t) tipShow(t, false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $$(".tipbox").forEach((b) => { b.hidden = true; }); });
+document.addEventListener("toggle", (e) => { if (e.target.matches && e.target.matches("details.menu") && e.target.open) { $$("details.menu[open]").forEach((d) => { if (d !== e.target) d.open = false; }); placeMenus(); } }, true);
+document.addEventListener("click", (e) => { $$("details.menu[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+
+function draw() {
+  root.dataset.theme = S.theme;
+  const st = $("#stage");
+  if (S.width === "narrow" && !EMBED) {
+    const p = new URLSearchParams({ state: S.state, theme: S.theme, embedded: "1", menu: S.menu, tip: S.tip });
+    st.innerHTML = `<iframe title="The page at 400 px" src="?${p}" scrolling="no"></iframe>`;
+  } else if (S.state === "reporter") st.innerHTML = reporterScreen();
+  else {
+    const cfg = STATES[S.state];
+    st.innerHTML = pageScreen(cfg, (cfg.notes || []).filter((k) => !ACKED.has(k)));
+  }
+  placeMenus();
+  if (S.tip) { const t = $(`.tip[data-tipact="${S.tip}"]`); if (t) tipShow(t, true); }
+  $("#d-state").innerHTML = Object.entries(STATES).map(([k, v]) => `<option value="${k}" ${k === S.state ? "selected" : ""}>${v.label}</option>`).join("");
+  $$("#d-theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S.theme)));
+  $$("#d-width button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S.width)));
+}
+document.addEventListener("input", (e) => { if (e.target.id === "ar-q") { SEARCH = e.target.value; PAGE = 1; const p = $("#ar-panel"); if (p) p.outerHTML = table(STATES[S.state]).html; } });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "ar-size") { SIZE = Number(e.target.value); PAGE = 1; draw(); return; }
+  if (e.target.id === "d-state") { S.state = e.target.value; ACKED = new Set(); SHOWALL = false; DLG_OFF = false; draw(); }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.closest("#d-theme")) { S.theme = b.dataset.v; draw(); }
+  else if (b.closest("#d-width")) { S.width = b.dataset.v; draw(); }
+  else if (b.dataset.sort) { SORT = { key: b.dataset.sort, dir: SORT.key === b.dataset.sort ? -SORT.dir : 1 }; PAGE = 1; draw(); }
+  else if (b.dataset.page) { PAGE += Number(b.dataset.page); draw(); }
+  else if (b.dataset.ack) { ACKED.add(b.dataset.ack); draw(); announce("Acknowledged. Podium recorded it."); }
+  else if (b.dataset.showall !== undefined) { SHOWALL = true; draw(); }
+  else if (b.dataset.act === "ask") { S.state = S.state === "single" ? "single" : "confirm"; S.menu = ""; DLG_OFF = false; draw(); }
+  else if (b.dataset.act === "approve") { S.state = "approve-last"; S.menu = ""; DLG_OFF = false; draw(); }
+  else if (b.dataset.act) { S.menu = ""; draw(); announce("This is a mockup. Nothing changed."); }
+  else if (b.closest(".scrim")) { DLG_OFF = true; draw(); if (!(b.classList.contains("x") || b.textContent.trim() === "Cancel")) announce("This is a mockup. Nothing was requested or deleted."); }
+});
+draw();
+// The 400 px frame grows to its page, so the frame has no scrollbar of its own: the page scrolls once, as in the app. The framed page
+// reports its height, and this page sets it (a message works from a file address too).
+if (EMBED) { const tell = () => parent.postMessage({ podiumFrameHeight: document.documentElement.scrollHeight }, "*"); new ResizeObserver(tell).observe(document.body); tell(); }
+else window.addEventListener("message", (e) => { const f = $(".stage iframe"); if (f && e.source === f.contentWindow && e.data && e.data.podiumFrameHeight) f.style.height = `${e.data.podiumFrameHeight}px`; });
+</script>
+</body>
+</html>
