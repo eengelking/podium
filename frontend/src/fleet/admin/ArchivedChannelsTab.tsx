@@ -107,7 +107,7 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
             </div>
           )}
           {list.data && rows.length > 0 && (
-            <div className="tw2 scroll" tabIndex={0} aria-label="Archived channels">
+            <div className="tw2 scroll" tabIndex={0} aria-label="Archived channels" /* NOSONAR S6845: a focusable scroll region, by design */>
               <table className="ptab sg-fixed gc-arch" aria-label="Archived channels">
                 <colgroup>
                   <col className="gc-c-name" />
