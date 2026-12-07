@@ -396,6 +396,8 @@ recording) answers `404`.
 | `POST /groups` | Create a group. | `group_created` |
 | `PUT /groups/:id` | Rename a group and its channel (`{ name }`), which share one id; the name is checked as a new group's is. Refused with a reason for a name another group or a public channel has, the built-in group and its name, an archived group and an unknown one. Each current member is told. | `group_renamed` |
 | `DELETE /groups/:id` | Delete a group. A built-in group is refused. | `group_deleted`; `group_member_removed` for each member |
+| `GET /archived-channels` | The archived group channels (#1511), searched by either name, sorted and paged: the group id, the name it was archived under, the group's name, when and by whom, the people then and the messages, and never any text. | none (a read of counts and names) |
+| `POST /archived-channels/:id/unarchive` | Unarchive the channel of a deleted group under its own id, after the Admin confirmed. Refused (`name-taken` 409) while another group or a public channel has its original name, and `not-found` 404 for a channel that is not archived. Every Admin and every current member is told (console and `podium-reporter`). | `channel_unarchived` |
 | `GET /about` | What the server and its reporters are running. Read-only, with no token, address or machine name. | none |
 | `GET /reporters` | List reporters, paged, filtered and sorted. | none |
 | `POST /reporters/remove` | Take reporters off the list by `keys`, by `state` or by a `match` filter. | `reporter_removed` |

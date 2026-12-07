@@ -3,7 +3,7 @@
 // `group_*` (My group's name) and none of them a row of `public_messages` or a conversation table.
 import { BAD_CURSOR } from './peerText.js';
 import { toChannelMessage, type DbChannelRow } from './chatRows.js';
-import type { GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
+import type { ARCHIVED_CHANNEL_SORTS, ArchivedChannelRow, GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
 
 /** The key of a group channel's read counts and flags: `gch:<group id>`. The id is the group's, which never changes, so a rename, an archive or an unarchive never moves it. */
@@ -76,6 +76,39 @@ export interface DbGroupChannel {
 }
 
 export const toGroupChannel = (r: DbGroupChannel): GroupChannel => ({ id: Number(r.id), name: r.name, createdAt: Number(r.created_at), unarchivedAt: r.unarchived_at == null ? null : Number(r.unarchived_at) });
+
+/** The people of an archived channel who get access again (a token not revoked), and its messages not deleted by their author, for the channel `c`. */
+const ARCHIVED_PEOPLE = '(SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = c.id AND p.revoked_at IS NULL)';
+const ARCHIVED_MESSAGES = '(SELECT COUNT(*) FROM gchannel_messages m WHERE m.channel_id = c.id AND m.deleted_at IS NULL)';
+/** The columns of an `ArchivedChannelRow` (#1511), from `ARCHIVED_FROM`. */
+export const ARCHIVED_COLS = `c.id AS id, g.name AS name, c.name AS grp, c.archived_at AS archived_at, c.archived_by_id AS by_id, c.archived_by_name AS by_name, ${ARCHIVED_PEOPLE} AS n_people, ${ARCHIVED_MESSAGES} AS n_messages`;
+/** An archived channel and its archived group, which share one id. */
+export const ARCHIVED_FROM = 'gchannels c JOIN groups g ON g.id = c.id';
+export const ARCHIVED_WHERE = 'c.archived_at IS NOT NULL AND g.archived_at IS NOT NULL';
+/** What each sort orders on; the rows then follow in the archived name and the id, so every adapter answers in one order. */
+export const ARCHIVED_BY: Record<(typeof ARCHIVED_CHANNEL_SORTS)[number], string> = {
+  at: 'c.archived_at',
+  name: 'g.name_lower',
+  group: 'c.name',
+  people: ARCHIVED_PEOPLE,
+  messages: ARCHIVED_MESSAGES,
+};
+
+export interface DbArchivedChannel {
+  id: number;
+  name: string;
+  grp: string;
+  archived_at: number;
+  by_id: number | null;
+  by_name: string | null;
+  n_people: number;
+  n_messages: number;
+}
+
+export const toArchivedChannel = (r: DbArchivedChannel): ArchivedChannelRow => ({
+  id: Number(r.id), name: r.name, group: r.grp, archivedAt: Number(r.archived_at), archivedById: r.by_id == null ? null : Number(r.by_id), archivedByName: r.by_name ?? '',
+  people: Number(r.n_people), messages: Number(r.n_messages),
+});
 
 export interface DbGroupChannelAgent {
   session_id: string;

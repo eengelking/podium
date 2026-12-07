@@ -437,6 +437,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     listsFail: false,
     groupError: null as FakeMemberships["groupError"],
     renames: [] as FakeMemberships["renames"],
+    archived: [] as FakeMemberships["archived"],
     /** While set, creating a person fails with this status and message. */
     createError: null as { status: number; error: string } | null,
     createBodies: [] as { name: string; groupIds?: number[] }[],

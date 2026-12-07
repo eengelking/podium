@@ -1,7 +1,7 @@
 // The dialogs of Admin > Groups (#1390): a group's people, who can be added and removed, and the question before a group is deleted.
 import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "../components/Modal";
-import { AdminError, type AdminApi, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
+import { AdminError, type AdminApi, type ArchivedChannelRow, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
 import { deleteWords, groupsWord, peopleWord } from "./groupWords";
 import { Finder, ListDialog, useDialogList, useLastPage } from "./ListDialog";
 import { ChangeLines, RemoveButton, useMembership } from "./membership";
@@ -191,6 +191,7 @@ export function DeleteGroupDialog(props: { api: AdminApi; group: { id: number; n
         {!s && !summary.error && <div className="empty">Loading…</div>}
         {said && <p>{said.words}</p>}
         {s && s.memberCount > 0 && <p className="hint">{`${said!.after} Each removal is recorded in the Admin log.`.trim()}</p>}
+        {s?.hasChannel && <p className="hint">Its channel is archived with it, and keeps its messages. An Admin can unarchive it from Archived channels.</p>}
         {summary.error && (
           <div className="err" role="alert">
             Could not load the group ({summary.error}). Close this and open it again.
@@ -291,6 +292,75 @@ export function RenameGroupDialog(props: { api: AdminApi; group: { id: number; n
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+/**
+ * The question before an archived channel is unarchived (#1511). It has no name field: a name that is used by another group or channel refuses the unarchive and says so here, and the Admin renames that one first.
+ * The refusal keeps the button inert (aria-disabled, so it keeps its focus and its reason) until the dialog is closed and opened again.
+ */
+export function UnarchiveChannelDialog(props: { api: AdminApi; row: ArchivedChannelRow; onClose: () => void; onDone: () => void; onLocked: () => void }) {
+  const { api, row, onLocked } = props;
+  const [err, setErr] = useState<{ taken: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy || err?.taken) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      await api("POST", `/archived-channels/${row.id}/unarchive`);
+      props.onDone();
+    } catch (e) {
+      setBusy(false);
+      if (lockOn401(e, onLocked)) return;
+      const status = e instanceof AdminError ? e.status : 500;
+      if (status === 409) return setErr({ taken: true, text: "" });
+      setErr({ taken: false, text: status < 500 ? failText(e) : `Could not unarchive ${row.group} (HTTP ${status}). Nothing was changed.` });
+    }
+  };
+  return (
+    <Modal
+      titleId="unarchiveChannelTitle"
+      title={
+        <>
+          Unarchive <bdi>{row.name}</bdi>?
+        </>
+      }
+      onClose={props.onClose}
+      className="sm sg-adm gc-wide"
+    >
+      <div className="sbody">
+        <p>
+          The channel comes back to Chat as <code>{row.group}</code>, with its {row.messages} {row.messages === 1 ? "message" : "messages"} and its membership lines. Nothing in it is shown on this page, and an Admin who reads it afterwards sees the warning first and tells its members.
+        </p>
+        {err?.taken && (
+          <div className="err" role="alert" id="unarchive-channel-err">
+            <b>Cannot unarchive.</b> The name <code>{row.group}</code> is used by another group or channel. Rename that group in Admin &gt; Groups, or the channel that has the name in Chat, then try again.
+          </div>
+        )}
+        {err && !err.taken && (
+          <div className="err" role="alert" id="unarchive-channel-err">
+            {err.text}
+          </div>
+        )}
+        <p className="hint">If the name is used by another group or channel, unarchive is refused and says so here. Nothing is renamed for you.</p>
+        <div className="gc-see">
+          <h3>Who is told</h3>
+          <p>
+            All Admins and the {peopleWord(row.people)} who were in it when it was archived, who get access again. Each sees a lower-right notice in the console and a callout in podium-reporter, never sent to the model. The Admin log records who unarchived it, which channel and when, never any text.
+          </p>
+        </div>
+      </div>
+      <div className="sfoot">
+        <span className="grow" />
+        <button type="button" className="btn" onClick={props.onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn pri" aria-disabled={err?.taken ? true : undefined} aria-describedby={err ? "unarchive-channel-err" : undefined} disabled={busy} onClick={() => void go()}>
+          Unarchive channel
+        </button>
+      </div>
     </Modal>
   );
 }

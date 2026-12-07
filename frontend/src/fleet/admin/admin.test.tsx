@@ -329,6 +329,7 @@ describe("side menu", () => {
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       expect.stringMatching(/^People/),
       expect.stringMatching(/^Groups/),
+      expect.stringMatching(/^Archived channels/),
       expect.stringMatching(/^Reporters/),
       "Settings",
       "Model prices",

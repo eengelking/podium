@@ -9,13 +9,13 @@ import { removePersonOf } from './conversations.js';
 import { ensureChannel, ensureChannelsOf } from './groupChannels.js';
 import {
   PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
-  SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
+  SERVER_CHANGE, PEOPLE_SORTS, GROUP_SORTS, ARCHIVED_CHANNEL_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, sortOf, searchOf, pickLimit, groupIdList,
   lastAdministratorWords, LAST_ADMINISTRATORS_DELETE_WORDS, REVOKED_GROUPS_WORDS,
-  type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
+  type ArchivedChannelRow, type GroupRenameRow, type PersonRow, type PersonListRow, type PersonMembership, type PersonGroupRow, type MachineRow, type GroupListRow, type GroupSummary,
   type GroupPick, type PersonPick, type Picks, type GroupNotice, type MembershipChangeRow, type MembershipResult, type ChangeBy, type ListIn,
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
-import { NO_PERSON, renameNames, type NoticeAction } from '../groupChannelRows.js';
+import { ARCHIVED_BY, ARCHIVED_COLS, ARCHIVED_FROM, ARCHIVED_WHERE, NO_PERSON, renameNames, toArchivedChannel, type DbArchivedChannel, type NoticeAction } from '../groupChannelRows.js';
 import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
 import type { PeopleStoreApi } from '../types.js';
 import { asciiLower, LIKE_ESCAPE, type MariaDbConn, type Param } from './conn.js';
@@ -597,6 +597,20 @@ class MariaPeopleStore implements PeopleStoreApi {
       await this.announce(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
       return { id, name: c.name };
     });
+  }
+
+  async listArchivedChannels(opts: ListIn<(typeof ARCHIVED_CHANNEL_SORTS)[number]>): Promise<Paged<ArchivedChannelRow>> {
+    const { page, pageSize } = clampPage(opts);
+    const q = searchOf(opts.q);
+    const where = `${ARCHIVED_WHERE}${q ? ` AND (g.name_lower LIKE :like ${LIKE_ESCAPE} OR c.name LIKE :like ${LIKE_ESCAPE})` : ''}`;
+    const params: Record<string, string | number> = q ? { like: likeTerm(q) } : {};
+    const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${ARCHIVED_FROM} WHERE ${where}`, params))!.n;
+    const by = ARCHIVED_BY[sortOf(ARCHIVED_CHANNEL_SORTS, opts.sort)];
+    const rows = await this.db.all<DbArchivedChannel>(
+      `SELECT ${ARCHIVED_COLS}, ${by} AS sort_key FROM ${ARCHIVED_FROM} WHERE ${where} ORDER BY sort_key ${direction(opts.dir)}, g.name_lower, c.id LIMIT :limit OFFSET :offset`,
+      { ...params, limit: pageSize, offset: (page - 1) * pageSize },
+    );
+    return { total: Number(total), page, pageSize, rows: rows.map(toArchivedChannel) };
   }
 
   async listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>> {

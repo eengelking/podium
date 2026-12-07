@@ -182,6 +182,20 @@ describe("axe on the console's pages (#636)", () => {
     expect(await violations(container, [])).toEqual([]);
   });
 
+  it("Admin > Archived channels, with its list, the unarchive dialog and its refusal (#1511)", async () => {
+    const s = fakeServer({ unlocked: true, people: 0 });
+    s.groups.push({ id: 1, name: "Administrators", builtIn: true }, { id: 9, name: "crew" });
+    s.archived = [{ id: 2, name: "crew-1800000000002", group: "crew", archivedAt: 1_800_000_000_002, archivedById: 5, archivedByName: "Dana", people: 3, messages: 12 }];
+    const { container, findByRole, getByRole } = render(<AdminView />);
+    fireEvent.click(await findByRole("button", { name: /^Archived channels/ }));
+    await findByRole("table", { name: "Archived channels" });
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(getByRole("button", { name: "Unarchive crew-1800000000002" }));
+    fireEvent.click(within(getByRole("dialog")).getByRole("button", { name: "Unarchive channel" }));
+    await findByRole("alert");
+    expect(await violations(document.body, [])).toEqual([]);
+  });
+
   it("Admin > Reporting > Tools, with an MCP server opened in the calls and in the failures (#720, #721)", async () => {
     fakeServer({ unlocked: true });
     const { container, findByRole, getAllByRole } = render(<AdminView />);
