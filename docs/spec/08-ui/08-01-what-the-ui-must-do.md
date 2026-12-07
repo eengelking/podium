@@ -507,7 +507,7 @@ menu and the page scroll on their own.
 **Groups**
 - Lead: "Arrange people into groups. The fleet wall shows a band per group."
 - **Create group** (help: "A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token."): a **Name** field (placeholder "For example frontend, backend or devops", at most 40 characters, with the format under it: 1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit, and the server's reason when a name is refused, #1504) and a primary **Create group** button.
-- **Manage groups** (help: "Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups."): a table with the columns Group and People, both sortable from their headings, and a hidden Actions column, with fixed widths (#1487: under each group's name a second line says what its channel is: "Private channel of the same name" with a lock, "Private channel, no one in it" once it is kept down to none, "Channel always on, cannot be archived or renamed" for the built-in group, or "No channel yet, it starts at two people"), then the line "A person in several groups is counted in each. The wall lists them under each group, and the reports count them once, in the group they have been in longest." and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page."
+- **Manage groups** (help: "Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups."): a table with the columns Group and People, both sortable from their headings, and a hidden Actions column, with fixed widths (#1487: under each group's name a second line says what its channel is: "Private channel of the same name" with a lock, "Private channel, no one in it" once it is kept down to none, "Channel always on, cannot be archived or renamed" for the built-in group, or "No channel yet, it starts at two people"), then the line "A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest." and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page."
 - A group's People cell is one button ("12 people", "1 person" or "No one") that opens "People in `<group>`": an **Add a person** search-to-pick, **Search people in this group**, and the columns Person, Token and **Remove**, with the same Administrators questions as the person's dialog. For Administrators the dialog says how many people there can open Admin with their own token, and that the admin secret also opens it. The admin secret is a credential and is not listed as a member.
 - The built-in **administrators** group carries a "built in" tag, whose tip says a person in it can open Admin with their own token and that the admin secret also opens it. Its **Rename** and **Delete** are greyed with `aria-disabled`, so they keep hover and focus, and their tips say "administrators is built in. It cannot be renamed." and "administrators is built in. It cannot be renamed or deleted." Any other group's **Rename** opens a dialog, "Rename the group `<name>`" (#1487), with a **New name** field that lowercases what is typed, the name format, what happens (the channel is renamed with it, a line in the channel says who renamed it, the old name is free at once, everyone in the group is told) and each refusal's reason on the field (a name another group or a public channel has, an archived group), with **Cancel** and **Rename group**. Any other group's **Delete** opens a dialog, "Delete the group `<name>`?", that says how many people leave it and how many are then in no group, and, for a group with a channel, that the channel is archived with it and an Admin can unarchive it from Archived channels (#1511), with **Cancel** and **Delete group**.
 
@@ -685,6 +685,10 @@ menu and the page scroll on their own.
 - A chart row is a monogram, the name, the person's group, a bar in a neutral ink (never a hue: hues mean model
   and status), the amount and the share.
 - The table has person (or group), group, live, spend and share, and a Total row.
+- A person in several groups has their spend counted once, in the group they have been in longest (DECISIONS 89), so
+  the group rows add up to the total. By group, a line under the pager says "A person in several groups is counted once,
+  in the group they have been in longest, so these rows add up to the total. The wall lists them under each of their
+  groups."
 - The total, the live count and the Total row cover everyone, whatever page or page size is showing.
 - The numbers are the fleet stream's (`kpis.costTodayByOwner` and the live sessions) paged in the browser. The
   page's Group by, Show as and rows per page are remembered in `localStorage` under `podium.adminSpend`, read
@@ -1034,9 +1038,9 @@ and the right panel are exactly as above.
 - *Group*: one band per group from Admin that is not archived, holding every member's orchestrators, each card naming its owner.
   A person in several groups is under each of them (#1491), by the group's id, so a rename moves no one. A change of
   membership, a rename, an archive or an unarchive reaches an open console with a fresh snapshot, with no refresh.
-  Spend is not counted twice: a person's spend is counted in the one group they have been in longest, and another band
-  that lists them says "N people are counted in another group", with the names in its tooltip. Picking a group in the
-  list leaves only its band.
+  Spend is not counted twice: a person's spend is counted once, in the group they have been in longest (DECISIONS 89),
+  and another band that lists them says "N people are counted in another group", with the names in its tooltip. Picking a
+  group in the list leaves only its band.
   - A group with no live session has no band.
   - People with no group, Admin and Unassigned are under **No group**, last.
   - The viewer's group is marked "your group".

@@ -132,5 +132,5 @@ Both were left open while #1484 was worked, and the maintainer has since decided
 <!-- nav:start -->
 ---
 
-Previous: [87. TLS is always on, with no way to turn it off, and the server does not start without it (#683)](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md) · Up: [Decisions](README.md)
+Previous: [87. TLS is always on, with no way to turn it off, and the server does not start without it (#683)](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md) · Up: [Decisions](README.md) · Next: [89. A person's spend is counted once, in the group they have been in longest (#1518)](89-a-persons-spend-is-counted-once-in-the-group-they-have-been-in-longest.md)
 <!-- nav:end -->

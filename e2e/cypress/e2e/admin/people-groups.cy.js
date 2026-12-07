@@ -296,7 +296,7 @@ describe('admin: people and groups', () => {
       // Administrators always has its channel, whatever the number of Admins (#1493).
       groupRow('administrators').should('contain.text', 'Channel always on, cannot be archived or renamed').and('not.contain.text', 'No channel yet');
       cy.get('table[aria-label="Groups"]').should('not.contain.text', 'Alex');
-      cy.contains('A person in several groups is counted in each.');
+      cy.contains("A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest.");
     });
 
     it('sorts the groups from the Group and People headings', () => {
@@ -547,6 +547,72 @@ describe('admin: a person in several groups on the wall', () => {
     band('platform').should('contain.text', '1 live').and('not.contain.text', 'counted in another group');
     band('aardvark').should('contain.text', '1 live').and('contain.text', '1 person is counted in another group');
     band('aardvark').find('.spend').should('have.attr', 'title').and('contain', 'Alex (platform)');
+  });
+
+  /** A figure such as "$1.55" or "$1.55 40%" in cents, and the same for a report's number of dollars. */
+  const cents = (text) => Math.round(Number(/\$([\d.]+)/.exec(text)[1]) * 100);
+  const toCents = (usd) => Math.round(usd * 100);
+  const sum = (list) => list.reduce((n, v) => n + v, 0);
+  const todayTable = (by) => `table[aria-label="Spend today, by ${by}"]`;
+  const report = (path) => cy.request({ url: `/api/admin/reports/${path}`, headers: H_ADMIN }).its('body');
+  const rowOf = (body, key) => body.rows.find((r) => r.key === key);
+
+  // Alex is the only person in platform and in aardvark, and platform is the one held longest. Each part is rounded to the cent, so a sum of
+  // parts may differ from the rounded total by a cent.
+  it('shows that spend in that group only on the wall, the Spend page and the reports, and the totals add up (#1518)', () => {
+    cy.openAdmin('Spend');
+    // The Spend page: by person Alex has an amount, by group the whole of it is platform's and aardvark has no row.
+    const today = 'section[aria-labelledby="admin-spend-h"]';
+    cy.get(`${today} [role=group][aria-label="Show as"]`).contains('button', 'Table').click();
+    cy.get(todayTable('person')).contains('tbody tr', 'Alex').find('td.n').eq(1).invoke('text').should('match', /^\$\d/).then((alexText) => {
+      const alex = cents(alexText);
+      expect(alex, 'Alex has spent something').to.be.greaterThan(0);
+
+      cy.get(`${today} [role=group][aria-label="Group by"]`).contains('button', 'Groups').click();
+      cy.contains('A person in several groups is counted once, in the group they have been in longest, so these rows add up to the total.');
+      cy.get(todayTable('group')).contains('tbody tr', 'platform').find('td.n').eq(1).should('have.text', alexText);
+      cy.get(`${todayTable('group')} tbody`).should('not.contain.text', 'aardvark');
+      cy.get(todayTable('group')).should(($t) => {
+        const rows = [...$t.find('tbody tr')].map((r) => cents(r.querySelectorAll('td.n')[1].textContent));
+        expect(sum(rows), 'the group rows add up to the Total row').to.be.closeTo(cents($t.find('tfoot tr').text()), 1);
+      });
+
+      // The wall: platform's band has the amount, aardvark's has none of it and says so, and the bands add up to the tile.
+      wall();
+      band('platform').find('.spend .v').should('contain.text', alexText);
+      band('aardvark').find('.spend .v').should('contain.text', '$0.00');
+      band('aardvark').should('contain.text', '1 person is counted in another group');
+      cy.get('body').should(($b) => {
+        const bands = [...$b.find('section.pband .spend .v')].map((v) => cents(v.textContent));
+        const tile = cents($b.find('.kpi:contains("Est. cost today") .v').text());
+        expect(sum(bands), 'the bands add up to Est. cost today').to.be.closeTo(tile, 1);
+      });
+
+      // The reports, each checked against its own total.
+      report('spend?breakdown=group').then((body) => {
+        expect(toCents(rowOf(body, 'platform').costUsd), 'platform in Spend over time').to.eq(alex);
+        expect(rowOf(body, 'aardvark'), 'no row for aardvark').to.eq(undefined);
+        expect(sum(body.rows.map((r) => r.costUsd)), 'the group rows add up to the total').to.be.closeTo(body.total.costUsd, 0.01);
+      });
+      report('spend?breakdown=person').then((body) => expect(toCents(rowOf(body, 'Alex').costUsd)).to.eq(alex));
+      report('spend?breakdown=person&group=aardvark').its('rows').should('deep.eq', []);
+      report('spend/today/platform?group=1').then((body) => {
+        expect(toCents(body.total)).to.eq(alex);
+        expect(body.byPerson.map((p) => p.owner)).to.deep.eq(['Alex']);
+      });
+      report('spend/today/aardvark?group=1').its('total').should('eq', 0);
+      report('spend/projection?by=group').then((body) => {
+        const keys = body.rows.map((r) => r.key);
+        expect(keys).to.include('platform').and.not.include('aardvark');
+      });
+      report('people').then((body) => expect(body.rows.find((r) => r.person === 'Alex').group).to.eq('platform'));
+    });
+
+    // The same breakdown as a person reads it on the page.
+    cy.openAdmin('Spend');
+    cy.get('section[aria-labelledby="rep-spend-r"]').should('exist');
+    cy.contains('label', 'Break down by').parent().find('select').select('Group');
+    cy.get('section[aria-labelledby="rep-spend-r"] table tbody').should('contain.text', 'platform').and('not.contain.text', 'aardvark');
   });
 
   it('shows a membership change and a group delete on the open wall with no refresh (#1491)', () => {

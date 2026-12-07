@@ -46,6 +46,8 @@ Three sections.
 - **Spend today** is what each person, or each group, has spent since midnight on the server, live or ended sessions, as
   bars or as a table.
   - Choose **People** or **Groups** and **Chart** or **Table**.
+  - A person in several groups has their spend counted once, in the group they have been in longest, so the group rows
+    add up to the total.
   - The total spent and the number of live sessions are at the top right. The list is largest first, 25 rows at a time.
   - The total and the table's Total row always count everyone, not just the page you are on, and the total equals the
     "Est. cost today" tile.

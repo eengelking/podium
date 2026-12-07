@@ -31,8 +31,9 @@ Signing in is offered when a feature that needs it is on: responding, File diff,
 ## A person's band
 
 A band header shows their initials and name, their group, the machines their sessions run on, how many are live, how
-many are waiting or stale, and their share of today's estimated spend. A person can be in several groups: the band names,
-and Group puts them under, the one they have been in longest.
+many are waiting or stale, and their share of today's estimated spend. A person can be in several groups: their band
+names each of them, and Group puts them under each. Their spend is counted once, in the group they have been in longest,
+and another group's band says how many of its people are counted in another group.
 
 - Click the header to fold the band to that line. Podium remembers which bands you folded.
 - Each card in the band says which machine it runs on. One person on two machines is one band. When two of their

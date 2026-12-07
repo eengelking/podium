@@ -683,7 +683,7 @@ const N=[
  {id:"ui_wall",l:"console",col:"c",row:4,name:"The wall",role:"One card per session",file:"SessionCard.tsx · logic.ts",
   what:"Every session as a card: model, effort, plan, agent strip with sparkline, context fill, cost and branch. Grouped by person by default (group, none or me can be chosen); one person still gets a band.",
   why:"The answer to “which of my five sessions needs me?” should take a glance.",
-  how:["Sorting, filtering and the agent tree are pure functions.","Status is shown with shape, word and color together, so it never depends on color alone.","Grouping by group puts each person under every group they are in that is not archived, by the group's id (#1491); their spend is counted once, in the one they have been in longest (#1390)."]},
+  how:["Sorting, filtering and the agent tree are pure functions.","Status is shown with shape, word and color together, so it never depends on color alone.","Grouping by group puts each person under every group they are in that is not archived, by the group's id (#1491); their spend is counted once, in the group they have been in longest (#1390)."]},
  {id:"ui_store",l:"console",col:"c",row:5,name:"Live store",role:"State plus stream",file:"useFleet.ts · store.ts",
   what:"Loads <code>/state</code>, then applies stream messages with a pure reducer.",
   why:"Deterministic updates make a live UI testable and keep tabs consistent.",
