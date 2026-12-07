@@ -450,6 +450,35 @@ describe("Permanent delete", () => {
     await waitFor(() => expect(screen.getByText("Showing 26 to 28 of 28")).toBeInTheDocument());
   });
 
+  it("says a request that lapsed before the click changed nothing, for a plain step and for the last approval", async () => {
+    const lapse = `The request to delete ${NAME} had lapsed after 7 days, so your answer changed nothing. An Admin can ask again.`;
+    const s = await fakeOpen(3, 2, asked());
+    s.lapsed = true;
+    await settled("Refuse", true);
+    fireEvent.click(item(NAME, "Refuse"));
+    expect(await screen.findByText(lapse)).toBeInTheDocument();
+    expect(screen.queryByText(/You refused/)).toBeNull();
+    cleanup();
+    // The last approval is asked first, and the dialog's own answer says the same.
+    const t = await fakeOpen(3, 3, asked({ approved: [{ id: 1, name: "person-000" }, { id: 2, name: "person-001" }], pending: [{ id: 3, name: "person-002" }] }));
+    t.lapsed = true;
+    await settled("Approve", true);
+    fireEvent.click(item(NAME, "Approve"));
+    fireEvent.click(dialog().getByRole("button", { name: "Approve and delete" }));
+    expect(await screen.findByText(lapse)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/was permanently deleted/)).toBeNull();
+  });
+
+  it("tells an Admin made after the request that they were not asked, not that they already answered", async () => {
+    await fakeOpen(3, 3, asked({ approved: [{ id: 1, name: "person-000" }], pending: [{ id: 2, name: "person-001" }] }));
+    await settled("Request permanent delete", false);
+    disabledOf("Approve").toBe(true);
+    disabledOf("Refuse").toBe(true);
+    expect(item(NAME, "Approve").closest(".tip")).toHaveAccessibleDescription("You were not asked: you became an Admin after the request was made.");
+    expect(item(NAME, "Refuse").closest(".tip")).toHaveAccessibleDescription("You were not asked: you became an Admin after the request was made.");
+  });
+
   it("is off, and says why, while the Admins are not counted", async () => {
     const s = fakeServer({ unlocked: true, people: 3 });
     s.groups.push({ id: 1, name: "Administrators", builtIn: true });

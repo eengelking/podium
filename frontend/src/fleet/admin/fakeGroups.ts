@@ -35,6 +35,8 @@ export interface FakeMemberships {
   groupError: { status: number; error: string } | null;
   /** The groups the upgrade renamed to the channel format (#1504), as `GET /groups/renamed` lists them. */
   renames: { seq: number; t: number; groupId: number; from: string; to: string }[];
+  /** While set, an approve or refuse finds the open request already lapsed and answers state "expired". */
+  lapsed: boolean;
   /** The archived group channels (#1511), as `GET /archived-channels` lists them. */
   archived: ArchivedChannelRow[];
 }
@@ -175,6 +177,10 @@ function deleteRoute(s: FakeMemberships, id: number, step: string): Reply {
   const mine = open.pending.find((a) => a.id === s.me);
   if (!mine) return refused(409, "already-answered", "That Admin has already answered this request");
   const of = open.approved.length + open.pending.length;
+  if (s.lapsed) {
+    row.request = { ...open, state: "expired", endedAt: Date.now(), pending: [] };
+    return [200, { ok: true, state: "expired", approved: open.approved.length, of }];
+  }
   if (step === "refuse") {
     row.request = { ...open, state: "refused", endedAt: Date.now(), endedById: mine.id, endedByName: mine.name, pending: [] };
     return [200, { ok: true, state: "refused", approved: open.approved.length, of }];

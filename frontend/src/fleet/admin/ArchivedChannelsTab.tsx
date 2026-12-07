@@ -63,7 +63,8 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
     setFailed("");
     try {
       const out = await deleteStep(api, row.id, step);
-      if (step === "approve" && "state" in out) setDone(out.state === "deleted" ? `${row.name} was permanently deleted.` : `You approved deleting ${row.name}. ${out.approved} of ${out.of} Admins have approved.`);
+      if ("state" in out && out.state === "expired") setDone(`The request to delete ${row.name} had lapsed after 7 days, so your answer changed nothing. An Admin can ask again.`);
+      else if (step === "approve" && "state" in out) setDone(out.state === "deleted" ? `${row.name} was permanently deleted.` : `You approved deleting ${row.name}. ${out.approved} of ${out.of} Admins have approved.`);
       else setDone(step === "refuse" ? `You refused. The request to delete ${row.name} ended and nothing was deleted.` : `You took back the request to delete ${row.name}.`);
     } catch (e) {
       if (lockOn401(e, props.onLocked)) return;
@@ -224,7 +225,8 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
           onStale={list.reload}
           onDone={(state, approved, of) => {
             const name = deleting.row.name;
-            if (state === "deleted") setDone(`${name} was permanently deleted.`);
+            if (state === "expired") setDone(`The request to delete ${name} had lapsed after 7 days, so your answer changed nothing. An Admin can ask again.`);
+            else if (state === "deleted") setDone(`${name} was permanently deleted.`);
             else setDone(deleting.mode === "last" ? `You approved deleting ${name}.` : `You asked to delete ${name}. ${approved} of ${of} Admins have approved.`);
             setDeleting(null);
             opener.current = null;

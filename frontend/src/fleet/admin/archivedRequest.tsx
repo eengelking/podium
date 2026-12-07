@@ -83,7 +83,9 @@ export function menuOf(row: ArchivedChannelRow, v: Viewer): MenuGroup[] {
   const pending = open && r.pending.some((a) => a.id === v.me);
   const mine = open && r.requestedById === v.me;
   const answerOff = !open || !pending || secret;
-  const answerWhy = !open ? "No request is open." : secret ? NEEDS_NAMED_ADMIN : "You already answered.";
+  // An Admin made after the request was asked is in neither list: they were not asked, which is not the same as having answered.
+  const answered = open && r.approved.some((a) => a.id === v.me);
+  const answerWhy = !open ? "No request is open." : secret ? NEEDS_NAMED_ADMIN : answered ? "You already answered." : "You were not asked: you became an Admin after the request was made.";
   const askWhy = open ? "A request is already open." : secret ? NEEDS_NAMED_ADMIN : "Counting the Admins.";
   return [
     { heading: "Channel", items: [{ label: "Unarchive", act: "unarchive", disabled: open, why: "Off while a delete request is open." }] },
