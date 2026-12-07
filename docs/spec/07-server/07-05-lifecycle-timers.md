@@ -67,6 +67,7 @@ Admin > Settings > Chat ([7.2](07-02-database.md#what-chat-keeps-and-where-1034)
   not removed with it (`forget` keeps a record a person has not seen), and the Admin log gets one `chat_concluded` row with counts and never text.
 - A conversation is hidden for the person who owns it; hiding it changes nothing about the link or the rights.
 - The hourly run writes one `chat_purged` entry to the Admin log when it removes something, with counts and never text.
+- The hourly run also ends every request to delete an archived channel that is past its 7 days as `expired` (#1496), tells every Admin, and writes one `channel_delete_expired` entry to the Admin log, by `Podium`, with no text. A list of archived channels, an answer and an unarchive end a lapsed request the same way when they meet it, so the hourly run is not the only way it lapses. It has no timer of its own.
 - A held message (a channel that is paused) waits until the channel resumes. If the agent it was for ends first, it is marked
   Dropped with the reason.
 
