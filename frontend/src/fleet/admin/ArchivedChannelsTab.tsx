@@ -60,7 +60,12 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
     setSearch("");
     onPaging({ q: "", page: 1 });
   };
-  const none = list.data && rows.length === 0;
+  // Unarchiving the last row of the last page leaves that page empty while the list is not: step back to the new last page.
+  const lastPage = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
+  useEffect(() => {
+    if (list.data && list.data.rows.length === 0 && list.data.total > 0 && page > lastPage) onPaging({ page: lastPage });
+  }, [list.data, page, lastPage, onPaging]);
+  const none = list.data && rows.length === 0 && list.data.total === 0;
   return (
     <>
       <Section id="admin-archived-h" title="Archived channels" help="Retention never removes one. Unarchiving one brings it back to Chat, and reading it afterwards asks first and tells its members.">

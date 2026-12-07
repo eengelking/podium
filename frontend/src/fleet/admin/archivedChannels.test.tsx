@@ -103,6 +103,19 @@ describe("Admin > Archived channels", () => {
     await waitFor(() => expect(screen.getByText("Showing 1 to 30 of 30")).toBeInTheDocument());
   });
 
+  it("steps back to the new last page when unarchiving the only row of the last page, and does not say none while channels remain", async () => {
+    const s = await open((x) => (x.archived = Array.from({ length: 26 }, (_, i) => row(i + 2, `ch-${String(i).padStart(2, "0")}`))));
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByText("Showing 26 to 26 of 26")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Unarchive ch-00-1800000000002" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Unarchive channel" }));
+    await waitFor(() => expect(s.calls).toContain("POST /archived-channels/2/unarchive"));
+    await waitFor(() => expect(screen.getByText("Showing 1 to 25 of 25")).toBeInTheDocument());
+    expect(screen.queryByText("No archived channels.")).not.toBeInTheDocument();
+    expect(names(screen.getByRole("table", { name: "Archived channels" }))).toHaveLength(25);
+  });
+
   it("asks before it unarchives, says who is told, and brings the channel back under its name", async () => {
     const s = await open((x) => (x.archived = [row(2, "crew", { people: 2, messages: 1 })]));
     await table();
