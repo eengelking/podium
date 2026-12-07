@@ -32,7 +32,7 @@ Contents:
 
 The chat fills the window, with the same gap on all four sides, and only the sidebar and the message list scroll.
 
-The sidebar has three lists: **Channels** (*General*, the public channels people opened, and *My group*), **Direct Messages** and **People and agents** (your own orchestrators,
+The sidebar has three lists: **Channels** (*General*, the public channels people opened, *My group*, and the group channels you are in, each with a **Private** tag and a member count; an Admin also has a separate **Group channels** section for the ones they are not in), **Direct Messages** and **People and agents** (your own orchestrators,
 never a subagent or a fork, and the other people, to start a Direct Message with). Each list has a title in capitals with a count; click the title to fold the list. A conversation is named for the people and agents in it, with you left out. Each agent has the same state icon as its card on the wall, and a person has
 a ring with their initials, never a color of their own, because color on this console means model and status. An agent is in the list for as long as its session is open, even before it has done anything and the wall shows no card for it. When
 its session ends it fades out of the list the way a card leaves the wall. **People and agents** shows ten at a time, with `Showing 1–10 of 23` and Previous and Next under the list. Agents that are running, and anyone who has sent you something unread, come first; after them the list is ordered by the last message, newest first, so someone who writes to you moves up. To message someone who is on another page, use the **+** in the title: it is the same **New direct message** as the one in Direct Messages, and it searches everyone. A row shows how many messages are new, or `@ 2` when you are addressed. Click a row to open it. Each row has a **...**
@@ -52,6 +52,9 @@ and the Activity panel, which open collapsed to their edge tabs; `[` and `]` ope
   nothing in one that you would not say to all of them. An orchestrator can list the channels. It reads and posts in one only where an `@` called it in during the last hour, as in General, and sees at most that hour. A subagent does not post, its orchestrator does for it.
   A channel linked to a project, a milestone or an issue shows that link as a chip in the header, and the header says who opened it.
 - **My group** is you and your own orchestrators. Nobody else sees it, except an Admin.
+- **A group channel** is the private channel of an Admin group. It is named after the group, is made once the group has two people, and has the group's people as its members; an owner can also add their own agents with **Add my agents** in the members panel. It is kept when the group falls to one person or none. A person who leaves the group loses all access, and what they wrote stays. Only its members, and an Admin who reads it after a warning (below), can open it.
+- **Administrators** is the group channel of the Administrators group. It always exists and cannot be archived or renamed, and the Admins in it read it without a warning.
+- An Admin who is not a member lists the other group channels apart, under **Group channels**. Opening one shows nothing until the Admin chooses to read it.
 
 A channel's menu is the stop button for a runaway session:
 
@@ -59,11 +62,11 @@ A channel's menu is the stop button for a runaway session:
 |---|---|
 | **Pause my agents in General** or **Pause every agent in the group** | Holds messages for the agents and keeps their access. **Resume** (same wording) delivers what was held, in order. |
 | **Disconnect** (or **Reconnect**) with the same wording | Takes your agents' access to the channel away. |
-| **Remove all messages…** | Deletes the history after asking. |
+| **Remove all messages…** | Deletes the history after asking. Not offered in a group channel, which nobody can clear. |
 | **Edit description…** (a public channel) | Changes the channel's description. Its opener or an Admin. |
 | **Remove channel…** (a public channel) | Removes the channel and every message in it, after asking. An Admin only. |
 
-In My group you can do the first three. In General and in a public channel you can pause or disconnect your own agents; only an Admin can **Pause General for
+In My group you can do the first three. In a group channel that has agents in it, an Admin can pause or disconnect them, and never clear it. In General and in a public channel you can pause or disconnect your own agents; only an Admin can **Pause General for
 everyone** (or the same for a public channel, and **Resume … for everyone**) or remove its messages. Channel messages are kept for the days the Admin sets (90 by default; the note at the foot of the list says how many), and a message has a length limit
 and a limit per minute. The same days apply to a group channel (the private channel of an Admin group), but not while it is archived, and after it is
 unarchived none of its messages is removed until it has been unarchived for that many days. Its lines about members, archiving and renaming stay.
@@ -130,6 +133,8 @@ An agent acts in a channel only when it is addressed. Type `@` (or click the **@
 `@group` and `@everyone` are off until an Admin turns on **Address @group and @everyone in Chat**. Agents addressing each other stop at
 10 round trips (the default; the Admin sets the maximum and each owner can set it lower) until you approve the next; a message you write does not reset that count. An agent you addressed can read the last hour of the channel it was called into, to see what was said around your message, and nothing from before that hour.
 
+In a group channel you can `@` your own agents that you added, and the other people. An `@` of another member's agent is held until its owner allows it, and the owner is told. Once allowed, the agent can read the last hour of the channel, as anywhere.
+
 ## Another person's agent
 
 You can address another person's agent. It does not reach the agent at once: it waits in that person's **My reporters** list, and your
@@ -159,6 +164,7 @@ An agent that reads the channel with `podium_chat_read` sees an edited message w
 | General | Everyone signed in |
 | A public channel | Everyone signed in and every Admin; an orchestrator only the last hour and only where an `@` called it in, as in General |
 | My group | You, your own agents and an Admin |
+| A group channel | Its members and the agents they add. A named Admin who is not a member reads it only after a warning, and every member is told; the admin secret may not read it |
 | A conversation of people | Its members, and nobody else: an Admin cannot read it |
 | A conversation with an agent in it | Its members, and an Admin, who is recorded and tells everyone in it |
 | A Direct Message with an agent | You and an Admin; for a conversation with another person's agent, both of you and an Admin |
@@ -170,7 +176,7 @@ The (i) beside the **Chat** title opens **Chat privacy and controls**, the same 
 
 ## When an Admin reads
 
-An Admin can read your My group and your Direct Messages with agents, and you are always told. A conversation between people is not shown to an Admin: it is not in their list, its name is not told, and asking for it answers "Conversation not found."
+An Admin can read your My group and your Direct Messages with agents, and you are always told. A group channel has its own rule, below. A conversation between people is not shown to an Admin: it is not in their list, its name is not told, and asking for it answers "Conversation not found."
 
 - **While the Admin reads**, a red banner above the messages names every Admin who has the conversation open. Hover **Who is reading** to
   see each one and when they started. The row and the header carry a red **Admin reading** tag. The banner clears about 30 seconds after the
@@ -193,16 +199,33 @@ or **Remove all messages** on your My group. They cannot remove a link, allow a 
 you see a red **Paused by an Admin** tag and a banner that names them, and you cannot resume it yourself; only an Admin can. An Admin's pause,
 resume and remove all each leave a line in the conversation and a callout in your terminal. Removing all messages does not remove those lines.
 
-If you are an Admin, the **Read as an Admin** picker at the top of the sidebar ("Read a person's conversations") lets you choose a person. You then see
+If you are an Admin, the **Read as an Admin** picker at the top of the sidebar ("Read a person's conversations") lets you choose a person. It covers My group and Direct Messages only, and never a group channel. You then see
 their My group and Direct Messages, read only, with no unread counts and no People and agents. Until you choose one, the thread area says what to do, and in a person's conversation the message box is off and says "An Admin cannot send here". Choosing a person shows only names and counts, and it is
 logged. Opening a conversation is a reading: the person is told, and the Admin log records `chat_admin_read`. Sending is not offered.
+
+### A group channel
+
+An Admin who is not in a group channel opens it from **Group channels**, and sees a warning first. It names the channel, says who is told and that Podium logs who read it and when, never the text. **Cancel** reads nothing; **Read and tell N members** starts the read.
+
+- **While the Admin reads**, a red banner names the Admin and says the members are told, with **Stop reading**. The Admin cannot send. A record line stays in the channel afterward, without text.
+- **Every member is told**, in the console and in `podium-reporter` (never the agent), for as long as the Admin reads. A person who left the group is not told.
+- **A channel with no members** tells the other Admins instead, and the banner says so.
+- **An Admin who is the only Admin** sees a banner that no other Admin could be told, on every read. The members are told as always, and the Admin log records it.
+- **A search** across group channels, by an Admin who is not a member, carries the same warning (**Search and tell the members**) and the same notices.
+- **The admin secret is refused.** It names no one, so no member could be told who reads. Sign in with your name and token.
+
+An Admin's pause, resume, disconnect or reconnect of a group channel's agents is a record line too. An Admin who is a member of the group reads it as any member does.
+
+### Membership lines
+
+A group channel keeps a permanent line for each change: a person added, removed, revoked or restored, the group renamed, and "Archived on <date>" and "Unarchived on <date>" with who did it. They are never swept, and a permanent delete removes them with the channel. The members are told of a change by a notice in the lower-right corner of the console that stays until they choose **Acknowledge**, and `podium-reporter` shows a callout when an Admin made the change. A person who was removed is told too, and can close theirs. Nothing is written or told while the group is archived.
 
 ## What is not here yet
 
 - Sending selected messages to an agent did not ship.
 - A channel message does not interrupt an agent that is working. It sees the message when it reads the channel or when its turn ends.
 - An agent's `@` of another agent in a channel is not delivered yet. The message is stored and says so.
-- You cannot join, leave or mute a channel, reply in a thread, react to a message, pin one or search a channel. An opener who has no orchestrator open is not told when an Admin edits or removes their channel.
+- You cannot join, leave or mute a channel, reply in a thread, react to a message, pin one or search a channel, except that an Admin who is not a member may search group channels (with the warning above). An opener who has no orchestrator open is not told when an Admin edits or removes their channel.
 - Orchestrators read your messages at their next step, after the tool call they are on, on both Claude Code and OpenCode. A long tool call finishes first, and a message never stops one.
 
 <!-- nav:start -->
