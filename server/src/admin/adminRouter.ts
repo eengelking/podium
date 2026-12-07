@@ -7,7 +7,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { jsonBody } from '../jsonBody.js';
 import type { AdminActs } from '../fleet/adminActs.js';
 import type { CredentialReplacements } from '../fleet/credentialReplacements.js';
-import { MAX_PAGE_SIZE, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
+import { MAX_PAGE_SIZE, PEOPLE_SORTS, GROUP_SORTS, ARCHIVED_CHANNEL_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
@@ -792,6 +792,34 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
       res.json({ ok: true, removed: gone.members.length });
     } catch (err) {
+      fail(res, err);
+    }
+  }));
+
+  // ---- archived channels (#1511) --------------------------------------------------------------
+
+  /** The archived group channels: counts, names and times, never a message. Searched by either name, sorted and paged. */
+  router.get('/archived-channels', asyncHandler(async (req, res) => {
+    const query = listQuery(req, res, ARCHIVED_CHANNEL_SORTS);
+    if (query) res.json(await people.listArchivedChannels(query));
+  }));
+
+  /** Unarchives a group channel under its own id, after the Admin confirmed. Refused, changing nothing, while its original name is used by another group or channel. */
+  router.post('/archived-channels/:id/unarchive', asyncHandler(async (req, res) => {
+    const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
+    if (id === null) return void res.status(400).json({ ok: false, error: 'bad id', code: 'invalid' });
+    try {
+      const by = await adminRef(req);
+      const back = await storage.tx(() => people.unarchiveGroup(id, now(), by));
+      if (!back) return void res.status(404).json({ ok: false, error: 'That channel is not archived', code: 'not-found' });
+      // The people of the group reach its projects again (#1396), open consoles read the groups again, and the notice stored with the unarchive is sent to every Admin and every member, in the console and in their reporter (#1488).
+      opts.onBrainAccessChanged?.();
+      opts.onGroupsChanged?.();
+      opts.onGroupNoticesChanged?.();
+      await audit(req, 'channel_unarchived', `Unarchived the channel ${back.name}`, { group_id: id });
+      res.json({ ok: true, id, name: back.name });
+    } catch (err) {
+      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' ? 409 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] });
       fail(res, err);
     }
   }));

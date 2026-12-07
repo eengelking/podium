@@ -756,4 +756,61 @@ export function groupChannelCases(o: Openers): void {
     expect(await gc.purge(unarchived + 11)).toBe(0);
     expect(await gc.purge(unarchived + KEEP)).toBe(1);
   });
+
+  onEachAdapter(o, 'lists the archived channels for the Admin page: searched, sorted and paged, with the counts and who archived each, no text, and only those of a group that had a channel (#1511)', async (s) => {
+    const { chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    type Opts = Parameters<Storage['people']['listArchivedChannels']>[0];
+    const list = (opts: Opts = {}) => s.people.listArchivedChannels(opts);
+    const names = async (opts: Opts = {}) => (await list(opts)).rows.map((r) => r.group);
+    // Nothing is archived yet, and a live channel is not listed.
+    const { g, ann, bob } = await crew(s);
+    expect(await list()).toEqual({ total: 0, page: 1, pageSize: expect.any(Number), rows: [] });
+    const m1 = await gc.post(g.id, said(ann, 'secret one'));
+    await gc.post(g.id, said(bob, 'secret two'));
+    await gc.post(g.id, said(bob, 'secret three'));
+    await gc.deleteMessage(g.id, m1!.id, { author: ann.id, now: T0 + 50 });
+    const alpha = await s.people.createGroup('alpha', T0 + 3);
+    for (const n of ['cy', 'di', 'ed']) await person(s, n, [alpha.id], T0 + 4);
+    const solo = await s.people.createGroup('solo', T0 + 5);
+    await person(s, 'fay', [solo.id], T0 + 6);
+    expect(await list()).toMatchObject({ total: 0, rows: [] });
+    await s.people.deleteGroup(g.id, 1_800_000_000_100, ROOT);
+    await s.people.deleteGroup(alpha.id, 1_800_000_000_200, { name: 'Dee', id: 5 });
+    // A group with one member has no channel: archived all the same, and not listed.
+    await s.people.deleteGroup(solo.id, 1_800_000_000_300, ROOT);
+    // The people counted are those whose token is not revoked; a message deleted by its author is not counted. No text is in a row.
+    await s.people.revoke(bob.id, T0 + 400);
+    const all = await list({ sort: 'at', dir: 'desc' });
+    expect(all).toEqual({
+      total: 2,
+      page: 1,
+      pageSize: expect.any(Number),
+      rows: [
+        { id: alpha.id, name: 'alpha-1800000000200', group: 'alpha', archivedAt: 1_800_000_000_200, archivedById: 5, archivedByName: 'Dee', people: 3, messages: 0 },
+        { id: g.id, name: 'crew-1800000000100', group: 'crew', archivedAt: 1_800_000_000_100, archivedById: 77, archivedByName: 'Root', people: 1, messages: 2 },
+      ],
+    });
+    expect(JSON.stringify(all)).not.toContain('secret');
+    // Sorted each way, with the name as the tie-break.
+    expect(await names({ sort: 'at', dir: 'asc' })).toEqual(['crew', 'alpha']);
+    expect(await names({ sort: 'name' })).toEqual(['alpha', 'crew']);
+    expect(await names({ sort: 'name', dir: 'desc' })).toEqual(['crew', 'alpha']);
+    expect(await names({ sort: 'group' })).toEqual(['alpha', 'crew']);
+    expect(await names({ sort: 'people', dir: 'desc' })).toEqual(['alpha', 'crew']);
+    expect(await names({ sort: 'messages', dir: 'desc' })).toEqual(['crew', 'alpha']);
+    expect(await names({ sort: 'messages' })).toEqual(['alpha', 'crew']);
+    // Paged: the total is the whole list.
+    expect(await list({ sort: 'at', dir: 'desc', pageSize: 1, page: 2 })).toMatchObject({ total: 2, page: 2, pageSize: 1, rows: [{ group: 'crew' }] });
+    // Searched by the name it was archived under or its group's name, in part and in any case; a wildcard is a letter.
+    expect(await names({ q: 'CRE' })).toEqual(['crew']);
+    expect(await names({ q: 'alpha-18' })).toEqual(['alpha']);
+    expect(await names({ q: '-18' })).toEqual(['crew', 'alpha']);
+    expect(await names({ q: 'zzz' })).toEqual([]);
+    expect(await names({ q: '%' })).toEqual([]);
+    expect((await list({ q: 'crew' })).total).toBe(1);
+    // An unarchive takes it out of the list.
+    await s.people.unarchiveGroup(g.id, T0 + 500, ROOT);
+    expect(await names()).toEqual(['alpha']);
+  });
 }

@@ -53,6 +53,20 @@ export interface GroupRow {
   /** It has a group channel (#1487): made at two people and kept after. */
   hasChannel: boolean;
 }
+/** One archived group channel (#1511): counts, names and times, never a message. `id` is the group's, which the channel shares for life. */
+export interface ArchivedChannelRow {
+  id: number;
+  /** The name it was archived under, `<name>-<archiveEpoch>`. */
+  name: string;
+  /** The group's own name, which the unarchive brings back. */
+  group: string;
+  archivedAt: number;
+  archivedById: number | null;
+  archivedByName: string;
+  /** The people in it whose token is not revoked: those who get access again. */
+  people: number;
+  messages: number;
+}
 /** A group the upgrade to the channel naming format renamed (#1504). */
 export interface GroupRename {
   seq: number;

@@ -12,7 +12,7 @@ import type { ReporterSettings } from '../tlsReporterRenew.js';
 import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
 import type { ReportQueries } from './reportQueries.js';
 import type {
-  AdminPeersView, ActivityHistoryOpts, AgentRow, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
+  AdminPeersView, ActivityHistoryOpts, AgentRow, ArchivedChannelRow, ARCHIVED_CHANNEL_SORTS, BlowoutRow, CostOf, EventRow, ForgetSetting, GroupListRow, IgnoreKind, IgnoreRule, IgnoreTarget, LogRow, Paged,
   PeerReply, PeerServerSettings, PersonListRow, PersonRow, PurgeRecordingsResult, ChangeBy, GroupPick, GroupRenameRow, GroupSummary, ListIn, MachineRow, GroupNotice, MembershipChangeRow, MembershipResult, PersonGroupRow, PersonMembership, PersonPick, Picks, PEOPLE_SORTS, GROUP_SORTS, MACHINE_SORTS, MEMBER_SORTS, RecordingMeta, RecordingTotals, RecordingsOpts, RemoveResult, ReporterDetail, ReporterList,
   ReporterPlatformCount, ReporterSeen, ReporterState, ReporterVersionCount, RefusedTokenReporter, RetentionPolicy, SampleRow, SessionRow, SessionSpend, SessionWaitRow, StoredState, OwnerPeersView, PageIn, PeerRequestWords, PurgeResult, SessionMeta, RecordingTrail, StorageInfo,
 } from './rows.js';
@@ -225,6 +225,12 @@ export interface PeopleStoreApi {
    * the original name. It is the one call that restores an archived group; the page that calls it is #1511.
    */
   unarchiveGroup(id: number, now?: number, by?: ChangeBy): Promise<{ id: number; name: string } | null>;
+  /**
+   * The archived group channels, for Admin > Archived channels (#1511): one row for each archived channel, which is a group that had two members or more (a group with fewer has no channel and is never listed). A row has the id
+   * the group and its channel share, the name it was archived under, its own name, when and by whom it was archived, the people in it whose token is not revoked and the messages not deleted by their author, and never any text.
+   * `q` matches part of either name, in any case, and a wildcard is a letter. Sorted by `ARCHIVED_CHANNEL_SORTS` (the first, when it was archived, is the default), then by the archived name and the id, and paged.
+   */
+  listArchivedChannels(opts: ListIn<(typeof ARCHIVED_CHANNEL_SORTS)[number]>): Promise<Paged<ArchivedChannelRow>>;
   listGroups(opts: ListIn<(typeof GROUP_SORTS)[number]>): Promise<Paged<GroupListRow>>;
   /** Every group, for the report filters. */
   allGroups(): Promise<{ id: number; name: string; builtIn: boolean }[]>;

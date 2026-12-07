@@ -18,6 +18,7 @@ import { APP_NAME } from "../types";
 import { AdminError, makeApi } from "./adminApi";
 import { CertificatesTab } from "./CertificatesTab";
 import { GroupsTab, type GroupPaging } from "./GroupsTab";
+import { ARCHIVED_LEAD, ArchivedChannelsTab, type ArchivedPaging } from "./ArchivedChannelsTab";
 import { ProjectsTab, type ProjectPaging } from "./ProjectsTab";
 import { PROJECTS_LEAD } from "./projectsApi";
 import { LogTab } from "./LogTab";
@@ -41,10 +42,11 @@ import { AboutTab } from "./AboutTab";
 import { NoticeCorner } from "../components/NoticeCorner";
 
 type Status = "checking" | "locked" | "open" | "disabled";
-type TabId = "people" | "groups" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects";
+type TabId = "people" | "groups" | "archived" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects";
 const PAGES: Record<TabId, { name: string; lead: string }> = {
   people: { name: "People", lead: "Each person gets a token that only works with their own name. A report is accepted when the two match." },
   groups: { name: "Groups", lead: "Arrange people into groups. The fleet wall shows a band per group." },
+  archived: { name: "Archived channels", lead: ARCHIVED_LEAD },
   reporters: { name: "Reporters", lead: "Every reporter this server has heard from, and whether it is still reporting." },
   reporting: { name: "Security", lead: "What proves who a reporter is, and what protects the tokens and certificates." },
   settings: { name: "Settings", lead: "Server-wide choices. A change applies to everyone on this server." },
@@ -66,7 +68,7 @@ const PAGES: Record<TabId, { name: string; lead: string }> = {
 };
 /** The side menu: pages in groups, in the order they are listed. */
 const NAV: { name: string; icon: GroupIconName; ids: TabId[] }[] = [
-  { name: "People and access", icon: "access", ids: ["people", "groups", "reporters"] },
+  { name: "People and access", icon: "access", ids: ["people", "groups", "archived", "reporters"] },
   { name: "Server", icon: "server", ids: ["settings", "prices", "reporting", "certs", "kept", "stored", "about"] },
   { name: "Reporting", icon: "reporting", ids: ["usage", "spend", "rpeople", "sessions", "tools", "harness", "failures", "activity"] },
   // The Memories group sits before Activity, as the accepted mockup has it (mockup/podium-admin-memories.html). Its other pages are #1395's.
@@ -142,6 +144,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const [paging, setPaging] = useState({
     people: { page: 1, pageSize: 50, q: "", sort: "name", dir: "asc" } as PeoplePaging,
     groups: { page: 1, pageSize: 50, sort: "name", dir: "asc" } as GroupPaging,
+    archived: { page: 1, pageSize: 25, q: "", sort: "at", dir: "desc" } as ArchivedPaging,
     projects: { page: 1, pageSize: 50, sort: "name", dir: "asc" } as ProjectPaging,
     reporters: { page: 1, pageSize: 50, q: "", state: "", sort: "last", dir: -1 } as ReporterPaging,
     log: { page: 1, pageSize: 50 },
@@ -238,6 +241,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const setCount = (id: TabId) => (n: number) => setCounts((c) => (c[id] === n ? c : { ...c, [id]: n }));
   const onCountPeople = useMemo(() => setCount("people"), []);
   const onCountGroups = useMemo(() => setCount("groups"), []);
+  const onCountArchived = useMemo(() => setCount("archived"), []);
   const onCountReporters = useMemo(() => setCount("reporters"), []);
   const onCountProjects = useMemo(() => setCount("projects"), []);
   const onProjectPaging = useCallback((p: Partial<ProjectPaging>) => setPaging((s) => ({ ...s, projects: { ...s.projects, ...p } })), []);
@@ -246,6 +250,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   const onCountStored = useMemo(() => setCount("stored"), []);
   const onPeoplePaging = useCallback((p: Partial<PeoplePaging>) => setPaging((s) => ({ ...s, people: { ...s.people, ...p } })), []);
   const onGroupPaging = useCallback((p: Partial<GroupPaging>) => setPaging((s) => ({ ...s, groups: { ...s.groups, ...p } })), []);
+  const onArchivedPaging = useCallback((p: Partial<ArchivedPaging>) => setPaging((s) => ({ ...s, archived: { ...s.archived, ...p } })), []);
   const onReportersPaging = useCallback((p: Partial<ReporterPaging>) => setPaging((s) => ({ ...s, reporters: { ...s.reporters, ...p } })), []);
   const onLogPaging = useCallback((p: { page?: number; pageSize?: number }) => setPaging((s) => ({ ...s, log: { ...s.log, ...p } })), []);
 
@@ -321,6 +326,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
                   {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
                   {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
+                  {tab === "archived" && <ArchivedChannelsTab api={api} {...paging.archived} onPaging={onArchivedPaging} onCount={onCountArchived} onLocked={onLocked} />}
                   {tab === "projects" && <ProjectsTab api={api} {...paging.projects} onPaging={onProjectPaging} onCount={onCountProjects} onLocked={onLocked} />}
                   {tab === "reporters" && <ReportersTab api={api} paging={paging.reporters} onPaging={onReportersPaging} onCount={onCountReporters} onLocked={onLocked} onWords={onWords} fleetOptions={fleetOptions} />}
                   {tab === "reporting" && <ReportingTab />}

@@ -1,6 +1,8 @@
 // The group routes of the in-memory /api/admin (#1390): memberships, machines, the two search-to-picks and the Groups page.
 // It answers as server/src/admin/adminRouter.ts does, over the people and groups a test put in the fake server's state.
 
+import type { ArchivedChannelRow } from "./adminApi";
+
 export interface FakePerson {
   id: number;
   name: string;
@@ -31,6 +33,8 @@ export interface FakeMemberships {
   groupError: { status: number; error: string } | null;
   /** The groups the upgrade renamed to the channel format (#1504), as `GET /groups/renamed` lists them. */
   renames: { seq: number; t: number; groupId: number; from: string; to: string }[];
+  /** The archived group channels (#1511), as `GET /archived-channels` lists them. */
+  archived: ArchivedChannelRow[];
 }
 
 type Reply = [number, unknown];
@@ -150,6 +154,30 @@ export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: 
     return [200, picked(url, s.groups.map((g) => ({ ...groupRow(s, g), has: have.has(g.id) })))];
   }
   if (path === "/groups/renamed" && method === "GET") return [200, { renames: s.renames }];
+  if (path === "/archived-channels" && method === "GET") {
+    if (s.listsFail) return broken;
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    const sorts: Record<string, (x: ArchivedChannelRow) => string | number> = { name: (x) => x.name, group: (x) => x.group, at: (x) => x.archivedAt, people: (x) => x.people, messages: (x) => x.messages };
+    const by = sorts[url.searchParams.get("sort") ?? "at"]!;
+    const way = url.searchParams.get("dir") === "desc" ? -1 : 1;
+    const found = s.archived.filter((x) => x.name.includes(q) || x.group.includes(q));
+    const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+    found.sort((a, b) => cmp(by(a), by(b)) * way || cmp(a.name, b.name));
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const pageSize = Number(url.searchParams.get("pageSize") ?? 50);
+    return [200, { total: found.length, page, pageSize, rows: found.slice((page - 1) * pageSize, page * pageSize) }];
+  }
+  const unarchive = /^\/archived-channels\/(\d+)\/unarchive$/.exec(path);
+  if (unarchive && method === "POST") {
+    const row = s.archived.find((x) => x.id === Number(unarchive[1]));
+    if (!row) return [404, { ok: false, error: "That channel is not archived", code: "not-found" }];
+    if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
+    // As the server refuses: another group has the original name.
+    if (s.groups.some((g) => g.name.toLowerCase() === row.group)) return [409, { ok: false, error: "That group already exists", code: "name-taken" }];
+    s.archived = s.archived.filter((x) => x !== row);
+    s.groups.push({ id: row.id, name: row.group, channel: true });
+    return [200, { ok: true, id: row.id, name: row.group }];
+  }
   if (path === "/groups" && method === "GET") return [200, listed(url, s.groups.map((g) => groupRow(s, g)), { count: (x) => x.memberCount })];
   if (path === "/groups" && method === "POST") {
     if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];

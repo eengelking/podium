@@ -92,6 +92,24 @@ export interface GroupListRow {
   hasChannel: boolean;
 }
 
+/** One archived group channel, as Admin > Archived channels lists it (#1511). It holds counts, names and times, never message text. */
+export interface ArchivedChannelRow {
+  /** The group's id, which is also the channel's, for life. Unarchive is a call on it. */
+  id: number;
+  /** The name it was archived under, `<name>-<archiveEpoch>`. */
+  name: string;
+  /** The group's own name, which the unarchive brings back. */
+  group: string;
+  archivedAt: number;
+  /** Who archived it, by person id (null for the admin secret or the server) and by name as it was written. */
+  archivedById: number | null;
+  archivedByName: string;
+  /** The people in it whose token is not revoked: those who get access again. */
+  people: number;
+  /** The messages in it that were not deleted by their author. */
+  messages: number;
+}
+
 export interface GroupSummary extends GroupListRow {
   /** How many of its members are in no other group, so deleting it leaves them in none. */
   onlyGroupCount: number;
@@ -193,6 +211,8 @@ type SortDir = 'asc' | 'desc';
 /** How the Admin lists of people and groups can be sorted (#1390); the first is the default. */
 export const PEOPLE_SORTS = ['name', 'groups', 'machines', 'cert', 'token', 'last'] as const;
 export const GROUP_SORTS = ['name', 'count'] as const;
+/** How Admin > Archived channels can be sorted (#1511): when it was archived (the default), the name it was archived under, its group's name, the people then and the messages. */
+export const ARCHIVED_CHANNEL_SORTS = ['at', 'name', 'group', 'people', 'messages'] as const;
 export const MACHINE_SORTS = ['name', 'seen'] as const;
 export const MEMBER_SORTS = ['name', 'token'] as const;
 
