@@ -107,9 +107,9 @@ const GROUP_ICON: Record<GroupIconName, ReactNode> = {
   activity: <path d="M1.5 8h3l2-5 3 10 2-5h3" />,
 };
 
-/** The pages a link elsewhere in the console can open: `#/admin/settings`, `#/admin/certificates` and `#/admin/harness`. */
+/** The pages a link elsewhere in the console can open: `#/admin/settings`, `#/admin/certificates`, `#/admin/harness` and `#/admin/archived-channels` (a request to delete one for good, #1496). */
 function tabForHash(hash: string): TabId | null {
-  return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : null;
+  return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : hash === "#/admin/archived-channels" ? "archived" : null;
 }
 
 export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peersApi }: { base?: string; fleetOptions?: UseFleetOptions; respondApi?: RespondApi; peersApi?: PeersApi }) {

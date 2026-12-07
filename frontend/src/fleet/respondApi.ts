@@ -278,7 +278,11 @@ export interface GroupNoticeView {
   id: number;
   groupId: number;
   group: string;
-  action: "added" | "removed" | "revoked" | "restored" | "archived" | "unarchived";
+  action: "added" | "removed" | "revoked" | "restored" | "archived" | "unarchived" | "delete_requested" | "delete_approved" | "delete_refused" | "delete_expired" | "deleted";
+  /** Only a permanent delete's (#1496): the Admins who had approved (`approved`) of those asked (`of`), how many Admins there were when it was asked, and when it lapses. Counts and a time, never a name or text. */
+  detail?: { approved: number; of: number; admins: number; expiresAt: number };
+  /** Where a request is answered, as the server names it: `Admin > Archived channels`. */
+  link?: string;
   /** Who was added, removed, revoked or restored; null for an archive and for a person since deleted. */
   personName: string | null;
   byName: string;

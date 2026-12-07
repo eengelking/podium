@@ -1,8 +1,8 @@
 // The dialogs of Admin > Groups (#1390): a group's people, who can be added and removed, and the question before a group is deleted.
 import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "../components/Modal";
-import { AdminError, type AdminApi, type ArchivedChannelRow, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
-import { deleteWords, groupsWord, peopleWord } from "./groupWords";
+import { AdminError, deleteStep, type AdminApi, type ArchivedChannelRow, type DeleteStep, type GroupSummary, type MemberList, type PersonPick } from "./adminApi";
+import { deleteWords, groupsWord, peopleWord, plural } from "./groupWords";
 import { Finder, ListDialog, useDialogList, useLastPage } from "./ListDialog";
 import { ChangeLines, RemoveButton, useMembership } from "./membership";
 import { NameCell } from "./NameCell";
@@ -359,6 +359,118 @@ export function UnarchiveChannelDialog(props: { api: AdminApi; row: ArchivedChan
         </button>
         <button type="button" className="btn pri" aria-disabled={err?.taken ? true : undefined} aria-describedby={err ? "unarchive-channel-err" : undefined} disabled={busy} onClick={() => void go()}>
           Unarchive channel
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** The three questions before a permanent delete of an archived channel (#1496, mockup/podium-delete-archived-channel.html): the first request, the only Admin's, and the approval that completes the set. */
+export type DeleteMode = "ask" | "single" | "last";
+
+const DELETE_TEXT: Record<DeleteMode, string> = { ask: "Request permanent delete", single: "Delete permanently", last: "Approve and delete" };
+
+/** "Dana asked, and Priya and Alex approved." for the last approval's question: who asked and who has said yes so far. */
+function askedAndApproved(row: ArchivedChannelRow): string {
+  const r = row.request;
+  if (!r) return "";
+  const others = r.approved.filter((a) => a.id !== r.requestedById).map((a) => a.name);
+  return `${r.requestedByName} asked${others.length ? `, and ${others.join(" and ")} approved` : ""}.`;
+}
+
+export function DeleteChannelDialog(props: { api: AdminApi; row: ArchivedChannelRow; mode: DeleteMode; admins: number; onClose: () => void; onDone: (state: string, approved: number, of: number) => void; onStale: () => void; onLocked: () => void }) {
+  const { api, row, mode, admins, onLocked } = props;
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const step: DeleteStep = mode === "last" ? "approve" : "request";
+  const total = mode === "last" && row.request ? row.request.approved.length + row.request.pending.length : admins;
+  const go = async () => {
+    if (busy) return;
+    setErr("");
+    setBusy(true);
+    try {
+      const out = await deleteStep(api, row.id, step);
+      props.onDone("state" in out ? out.state : "open", "approved" in out ? out.approved : 0, "of" in out ? out.of : 0);
+    } catch (e) {
+      setBusy(false);
+      if (lockOn401(e, onLocked)) return;
+      const status = e instanceof AdminError ? e.status : 500;
+      // The row changed under this Admin (an answer, a lapse, an unarchive): read the list again so the menu says what is true now.
+      if (status === 404 || status === 409) props.onStale();
+      setErr(status < 500 ? failText(e) : `Could not ${mode === "last" ? "approve" : "delete"} ${row.name} (HTTP ${status}). Nothing was changed.`);
+    }
+  };
+  return (
+    <Modal
+      titleId="deleteChannelTitle"
+      title={
+        mode === "last" ? (
+          <>
+            Approve deleting <bdi>{row.name}</bdi>?
+          </>
+        ) : (
+          <>
+            Delete <bdi>{row.name}</bdi> permanently?
+          </>
+        )
+      }
+      onClose={props.onClose}
+      className="sm sg-adm gc-wide"
+    >
+      <div className="sbody">
+        {mode === "ask" && (
+          <p>
+            This asks every Admin to approve. Nothing is deleted until all {total} have approved. Your request counts as your approval.
+          </p>
+        )}
+        {mode === "single" && (
+          <p>
+            You are the only Admin, so your approval is enough. <b>It is deleted when you confirm.</b> The Admin log records that no other Admin existed.
+          </p>
+        )}
+        {mode === "last" && (
+          <p>
+            <b>Your approval is the last one.</b> {askedAndApproved(row)} When you approve, the channel is deleted at once.
+          </p>
+        )}
+        {err && (
+          <div className="err" role="alert" id="delete-channel-err">
+            {err}
+          </div>
+        )}
+        <div className="gc-see">
+          <h3>What is removed</h3>
+          <p>
+            Its {plural(row.messages, "message", "messages")}, its membership lines, its acknowledgements and its memberships.
+          </p>
+          <h3>What stays</h3>
+          <p>The group id and the spend history under it.</p>
+          <p>
+            <b>It cannot be undone, and it cannot be unarchived.</b>
+          </p>
+        </div>
+        {mode === "ask" && (
+          <div className="gc-see">
+            <h3>How it ends</h3>
+            <p>One refusal ends the request. With no answer it lapses after 7 days and deletes nothing, and it can be asked again. While it is open, this channel cannot be unarchived.</p>
+          </div>
+        )}
+        <div className="gc-see">
+          <h3>Who is told</h3>
+          <p>
+            {mode === "single"
+              ? "The Admin log records it."
+              : `All ${total} Admins, now and again at each answer, a lapse and the delete. Each sees a notice in the lower-right corner of the console and a callout in podium-reporter, never sent to the model. The Admin log records who and when, never any text.`}
+          </p>
+        </div>
+      </div>
+      <div className="sfoot">
+        <span className="grow" />
+        <button type="button" className="btn" onClick={props.onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn bad" aria-describedby={err ? "delete-channel-err" : undefined} disabled={busy} onClick={() => void go()}>
+          {DELETE_TEXT[mode]}
         </button>
       </div>
     </Modal>

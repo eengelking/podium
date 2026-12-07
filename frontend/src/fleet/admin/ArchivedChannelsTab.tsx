@@ -1,13 +1,16 @@
 // Admin > Archived channels (#1511, mockup/podium-group-channels.html): the group channels an Admin archived by deleting their group, searched by name, sorted and paged, and unarchived after a question.
 // A row has names, counts and a time, never a message.
 import { useEffect, useRef, useState } from "react";
-import { query, type AdminApi, type ArchivedChannelRow, type Paged, type Sorting } from "./adminApi";
-import { UnarchiveChannelDialog } from "./GroupDialogs";
+import { AdminError, deleteStep, query, type AdminApi, type ArchivedChannelRow, type DeleteStep, type GroupRow, type Paged, type Sorting } from "./adminApi";
+import { isLastApproval, menuOf, RequestStatus } from "./archivedRequest";
+import { DeleteChannelDialog, UnarchiveChannelDialog, type DeleteMode } from "./GroupDialogs";
 import { peopleWord } from "./groupWords";
 import { Pager } from "./Pager";
-import { Panel, Section } from "./Page";
+import { Panel } from "./Page";
+import { RowMenu } from "./RowMenu";
 import { SortTh } from "./SortTh";
-import { useList } from "./useList";
+import { useNow } from "../useNow";
+import { failText, lockOn401, useList } from "./useList";
 import { when } from "./when";
 
 export interface ArchivedPaging {
@@ -19,13 +22,20 @@ export interface ArchivedPaging {
 }
 
 /** The page's lead and the section's help, as the mockup words them. */
-export const ARCHIVED_LEAD = "The channels of deleted groups. Each keeps its messages, and no one can post in it. No message text is shown here.";
+export const ARCHIVED_LEAD = "The channels of deleted groups. Each keeps its messages, and no one can post in it. Retention never removes one. Unarchive brings one back to Chat. Delete permanently removes one for good, and every Admin must approve. No message text is shown here.";
 
 export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onPaging: (p: Partial<ArchivedPaging>) => void; onCount: (n: number) => void; onLocked: () => void }) {
   const { api, page, pageSize, q, sort, dir, onCount, onPaging } = props;
   const [search, setSearch] = useState(q);
   const [open, setOpen] = useState<ArchivedChannelRow | null>(null);
+  const [deleting, setDeleting] = useState<{ row: ArchivedChannelRow; mode: DeleteMode } | null>(null);
   const [done, setDone] = useState("");
+  const [failed, setFailed] = useState("");
+  // Who this Admin is (null for the admin secret) and how many named Admins there are: the menu and the dialogs depend on both (#1496).
+  const session = useList<{ personId?: number | null }>(api, "/session", props.onLocked);
+  const groups = useList<Paged<GroupRow>>(api, `/groups${query({ page: 1, pageSize: 25, q: "administrators" })}`, props.onLocked);
+  const admins = groups.data ? (groups.data.rows.find((g) => g.builtIn)?.activeCount ?? null) : null;
+  const me = session.data ? (session.data.personId ?? null) : null;
   const opener = useRef<Element | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const list = useList<Paged<ArchivedChannelRow>>(api, `/archived-channels${query({ page, pageSize, q, sort, dir })}`, props.onLocked);
@@ -44,15 +54,40 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
   const ask = (row: ArchivedChannelRow) => {
     opener.current = document.activeElement;
     setDone("");
+    setFailed("");
     setOpen(row);
+  };
+  // A step with no question: a non-final approval, a refusal and taking a request back act at once, and say what happened in the status line.
+  const act = async (row: ArchivedChannelRow, step: DeleteStep) => {
+    setDone("");
+    setFailed("");
+    try {
+      const out = await deleteStep(api, row.id, step);
+      if (step === "approve" && "state" in out) setDone(out.state === "deleted" ? `${row.name} was permanently deleted.` : `You approved deleting ${row.name}. ${out.approved} of ${out.of} Admins have approved.`);
+      else setDone(step === "refuse" ? `You refused. The request to delete ${row.name} ended and nothing was deleted.` : `You took back the request to delete ${row.name}.`);
+    } catch (e) {
+      if (lockOn401(e, props.onLocked)) return;
+      setFailed(e instanceof AdminError && e.status >= 500 ? `Could not do that (HTTP ${e.status}). Nothing was changed.` : failText(e));
+    }
+    list.reload();
+  };
+  const choose = (row: ArchivedChannelRow, what: string) => {
+    if (what === "unarchive") return ask(row);
+    if (what === "cancel" || what === "refuse" || (what === "approve" && !isLastApproval(row, me))) return void act(row, what as DeleteStep);
+    opener.current = document.activeElement;
+    setDone("");
+    setFailed("");
+    setDeleting({ row, mode: what === "approve" ? "last" : admins === 1 ? "single" : "ask" });
   };
   const close = () => {
     setOpen(null);
+    setDeleting(null);
     const el = opener.current;
     opener.current = null;
     if (el instanceof HTMLElement && el.isConnected) el.focus();
     else searchField.current?.focus();
   };
+  const now = useNow(60_000);
   const rows = list.data?.rows ?? [];
   const by: Sorting = { sort, dir };
   const onSort = (next: Sorting) => onPaging({ ...next, page: 1 });
@@ -68,13 +103,13 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
   const none = list.data && rows.length === 0 && list.data.total === 0;
   return (
     <>
-      <Section id="admin-archived-h" title="Archived channels" help="Retention never removes one. Unarchiving one brings it back to Chat, and reading it afterwards asks first and tells its members.">
+      <section className="asec" aria-label="Archived channels">
         {(list.data ? list.data.total > 0 || q !== "" : false) && (
           <Panel>
-            <div className="tool alone">
-              <div className="f grow">
-                <label htmlFor="admin-archived-search">Search by name</label>
-                <input ref={searchField} className="field" id="admin-archived-search" type="search" autoComplete="off" spellCheck={false} placeholder="For example design" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <div className="tool">
+              <div className="f grow inline">
+                <label htmlFor="admin-archived-search">Search channels</label>
+                <input ref={searchField} className="field" id="admin-archived-search" type="search" autoComplete="off" spellCheck={false} placeholder="Name or group" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
             </div>
           </Panel>
@@ -83,6 +118,16 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
           {list.error && (
             <div className="err" role="alert">
               Could not load the archived channels ({list.error}).
+            </div>
+          )}
+          {groups.error && (
+            <div className="err" role="alert">
+              Could not count the Admins ({groups.error}). Asking for a permanent delete is off until it can.
+            </div>
+          )}
+          {failed && (
+            <div className="err" role="alert">
+              {failed}
             </div>
           )}
           {none && q === "" && (
@@ -122,10 +167,10 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
                     <SortTh label="Name as archived" k="name" by={by} onSort={onSort} />
                     <SortTh label="Group" k="group" by={by} onSort={onSort} />
                     <SortTh label="Archived" k="at" by={by} onSort={onSort} />
-                    <SortTh label="People then" k="people" by={by} onSort={onSort} num />
+                    <SortTh label="People" k="people" by={by} onSort={onSort} num />
                     <SortTh label="Messages" k="messages" by={by} onSort={onSort} num />
                     <th scope="col" className="gc-c-acts">
-                      <span className="vh">Actions</span>
+                      Actions
                     </th>
                   </tr>
                 </thead>
@@ -134,17 +179,19 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
                     const archived = `${when(r.archivedAt)} by ${r.archivedByName}`;
                     return (
                       <tr key={r.id}>
-                        <td title={r.name}>
+                        <td className="name" title={r.name}>
                           <span className="mono">{r.name}</span>
+                          <RequestStatus row={r} me={me} now={now} />
                         </td>
                         <td title={r.group}>{r.group}</td>
-                        <td title={archived}>{archived}</td>
+                        <td className="nw" title={archived}>
+                          {when(r.archivedAt)}
+                          <span className="hint">by {r.archivedByName}</span>
+                        </td>
                         <td className="mm-num">{r.people}</td>
                         <td className="mm-num">{r.messages}</td>
                         <td className="gc-c-acts">
-                          <button type="button" className="btn sm" aria-haspopup="dialog" aria-label={`Unarchive ${r.name}`} onClick={() => ask(r)}>
-                            Unarchive
-                          </button>
+                          <RowMenu label={`Actions for ${r.name}`} groups={menuOf(r, { me, admins })} onChoose={(what) => choose(r, what)} />
                         </td>
                       </tr>
                     );
@@ -154,13 +201,38 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
             </div>
           )}
           {list.data && list.data.total > 0 && (
+            <div className="pm-note">
+              <p className="hint">Delete permanently removes the channel’s messages, membership lines, acknowledgements and memberships, and keeps its id and spend history. It needs every Admin to approve and cannot be undone.</p>
+            </div>
+          )}
+          {list.data && list.data.total > 0 && (
             <Pager id="admin-archived" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => onPaging({ page: n })} onSize={(n) => onPaging({ pageSize: n, page: 1 })} />
           )}
           <span className="vh" role="status">
             {done}
           </span>
         </Panel>
-      </Section>
+      </section>
+      {deleting && (
+        <DeleteChannelDialog
+          api={api}
+          row={deleting.row}
+          mode={deleting.mode}
+          admins={admins ?? 0}
+          onClose={close}
+          onLocked={props.onLocked}
+          onStale={list.reload}
+          onDone={(state, approved, of) => {
+            const name = deleting.row.name;
+            if (state === "deleted") setDone(`${name} was permanently deleted.`);
+            else setDone(deleting.mode === "last" ? `You approved deleting ${name}.` : `You asked to delete ${name}. ${approved} of ${of} Admins have approved.`);
+            setDeleting(null);
+            opener.current = null;
+            list.reload();
+            searchField.current?.focus();
+          }}
+        />
+      )}
       {open && (
         <UnarchiveChannelDialog
           api={api}
