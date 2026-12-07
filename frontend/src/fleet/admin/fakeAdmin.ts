@@ -490,6 +490,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     peers: null as FakePeers | null,
     peerLimits: null as Record<string, number> | null,
     chatRetainDays: null as number | null,
+    chatError: "",
+    featureError: "",
     peerLimitError: "",
     proposeError: "",
     proposeBodies: [] as unknown[],
@@ -765,6 +767,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     if (path === "/settings" && method === "PUT") {
       const b = JSON.parse(String(init?.body));
       state.bodies.push(b);
+      if (b.features && state.featureError) return json(400, { ok: false, error: state.featureError });
       if (b.features) for (const [id, on] of Object.entries(b.features)) state.features[id] = on as boolean;
       if (b.notices) for (const [id, on] of Object.entries(b.notices)) state.notices[id] = on as boolean;
       if ("showBackgroundSessions" in b) state.showBackground = b.showBackgroundSessions;
@@ -774,7 +777,10 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         if (state.peerLimitError) return json(400, { ok: false, error: state.peerLimitError });
         state.peerLimits = { ...state.peerLimits, ...b.peerMessaging };
       }
-      if (b.chat) state.chatRetainDays = b.chat.retainDays;
+      if (b.chat) {
+        if (state.chatError) return json(400, { ok: false, error: state.chatError });
+        state.chatRetainDays = b.chat.retainDays;
+      }
       if (b.activityHistory) {
         if (state.activityError) return json(400, { ok: false, error: state.activityError });
         state.activity = { ...state.activity, settings: b.activityHistory };

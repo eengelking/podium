@@ -423,6 +423,22 @@ describe('addressing with @', () => {
     expect((await s.edB.get(CH)).body.settings.retainDays).toBe(14);
   });
 
+  it('forwards the flags and a refused change through the settings it signals from, with no signal for the refusal (#1495)', async () => {
+    const s = await world();
+    const settings = s.fleet.chat.settings;
+    expect(await settings.flags('public:global')).toEqual({ paused: false, disconnected: false });
+    expect(await settings.setFlags('public:global', { paused: true })).toMatchObject({ paused: true });
+    expect(await settings.allFlags()).toMatchObject({ 'public:global': { paused: true } });
+    const sse: string[] = [];
+    s.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    const before = sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+    expect(await settings.set({ retainDays: 0 })).toMatchObject({ ok: false });
+    expect(await settings.set({ nope: 1 })).toMatchObject({ ok: false });
+    await s.fleet.flush();
+    expect(sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length).toBe(before);
+    expect(await settings.get()).toMatchObject({ retainDays: 90 });
+  });
+
   it('holds a mention of another person\'s agent for that person to approve; the agent hears nothing yet (#1034)', async () => {
     const s = await world();
     const res = await say(s.edB, 'general', '@review@alex-box can you check');

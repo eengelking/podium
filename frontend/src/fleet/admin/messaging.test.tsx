@@ -386,3 +386,51 @@ describe("Chat's retention in Admin > Settings (#1495)", () => {
     expect(screen.queryByRole("region", { name: "Chat" })).toBeNull();
   });
 });
+
+describe("Chat's retention box when saving fails (#1495)", () => {
+  const typeDays = async (value: string) => {
+    const days = (await screen.findByLabelText(/^Keep chat messages, in days/)) as HTMLInputElement;
+    fireEvent.change(days, { target: { value } });
+    fireEvent.blur(days);
+  };
+
+  it("shows the server's refusal in the row and keeps the saved number", async () => {
+    const s = server();
+    s.chatRetainDays = 90;
+    s.chatError = "retainDays must be a whole number from 1 to 365";
+    await openTab(/^Settings/);
+    await typeDays("20");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was saved. The saved value, 90, still applies.");
+    expect(s.chatRetainDays).toBe(90);
+  });
+
+  it("locks Admin when the session has ended while saving the days", async () => {
+    const s = server();
+    s.chatRetainDays = 90;
+    await openTab(/^Settings/);
+    const days = (await screen.findByLabelText(/^Keep chat messages, in days/)) as HTMLInputElement;
+    s.expire = true;
+    fireEvent.change(days, { target: { value: "20" } });
+    fireEvent.blur(days);
+    expect(await screen.findByRole("button", { name: "Unlock Admin" })).toBeInTheDocument();
+  });
+
+  it("locks Admin when the session has ended while flipping a switch", async () => {
+    const s = server();
+    await openTab(/^Settings/);
+    const sw = await screen.findByRole("switch", { name: /Orchestrator messaging/ });
+    s.expire = true;
+    fireEvent.click(sw);
+    expect(await screen.findByRole("button", { name: "Unlock Admin" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings when a switch cannot be saved (#1495)", () => {
+  it("says why in the page's error", async () => {
+    const s = server();
+    s.featureError = "the flag could not be saved";
+    await openTab(/^Settings/);
+    fireEvent.click(await screen.findByRole("switch", { name: /Orchestrator messaging/ }));
+    expect(await screen.findByText(/the flag could not be saved/)).toBeInTheDocument();
+  });
+});
