@@ -125,6 +125,7 @@ export class ChatService {
     this.groupChannels = new GroupChannelChat(this.core, this.adminReads);
     this.adminReads.resolve = (thread) => (conversationOfThread(thread) ? this.conversations.subjectOf(thread) : this.direct.subjectOf(thread));
     // A person's @ of another person's agent (#1034): the channel asks the direct-message side, and hears back what came of it.
+    this.adminReads.resolveChannel = (id) => this.groupChannels.subjectOf(id, null);
     this.core.across = (v, sessionId, text, opts) => this.direct.across(v, sessionId, text, opts);
     this.core.hearAcross((u) => this.core.also(this.channels.acrossUpdate(u).catch((err: unknown) => host.warn('a mention in Chat could not be updated', err))));
   }

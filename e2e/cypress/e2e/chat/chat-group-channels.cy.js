@@ -2,6 +2,7 @@
 // so its channel exists, and each sees it in the Chat list marked Private beside General and My group. The thread shows the membership lines ("added Ed", "added Maya") among the messages by time,
 // the members (People and Agents) in the panel, a message Ed sends reaches Maya live, and Maya sends one back. Sam, who is in no group, is never shown it and is answered "no such conversation".
 // Taking Maya out of the group takes the channel out of her list and writes a "removed" line Ed sees without a reload; deleting the group archives the channel, so it is in nobody's list.
+// An Admin's read of a channel (#1490) is in `chat-group-admin-read.cy.js`.
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. Not asserted here: Unarchive and the "Archived on" lines after it,
 // which need Admin > Archived channels (#1511); the lines are unit tests in `frontend/src/fleet/chat.test.tsx`.
 

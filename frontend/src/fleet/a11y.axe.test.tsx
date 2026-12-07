@@ -10,6 +10,7 @@ import { render, cleanup, fireEvent, screen, within } from "@testing-library/rea
 import { FleetView } from "./FleetApp";
 import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
 import { GroupNotices } from "./GroupNotices";
+import { AdminReadBanners, BeforeRead, MemberReadBanner, ReadWarning } from "./components/GroupChannelReads";
 import { HistoryView } from "./HistoryView";
 import { AdminView } from "./admin/AdminView";
 import { fakeServer } from "./admin/fakeAdmin";
@@ -104,6 +105,29 @@ describe("axe on the console's pages (#636)", () => {
     );
     expect(await findAllByTestId("group-notice")).toHaveLength(2);
     expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("an Admin's read of a group channel: the page before the read, the warning, and the banners of a read, a sole Admin and a channel with no members (#1490)", async () => {
+    const other = { id: "gch:7", groupId: 7, name: "docs-team", members: 3, adminReading: [] };
+    const note = { channel: "docs-team", told: 0, empty: true, unreachable: true, sole: true };
+    const { container } = render(
+      <div className="podium">
+        <BeforeRead other={other} secret={false} readers={[]} records={[{ admin: "Priya", startedAt: Date.now() - 60_000, lastSeenAt: Date.now() - 60_000, kind: "read" }]} onOpen={() => {}} onBack={() => {}} />
+        <AdminReadBanners name="docs-team" note={note} onStop={() => {}} />
+        <AdminReadBanners name="docs-team" note={{ ...note, sole: false, unreachable: false }} onStop={() => {}} />
+        <MemberReadBanner readers={[{ admin: "Root", since: Date.now() - 1000, until: Date.now() + 30_000 }]} />
+      </div>,
+    );
+    expect(screen.getByTestId("chat-group-sole-admin")).toBeInTheDocument();
+    // Two stop buttons share one test id on this page only because two banners are drawn side by side to check them both.
+    expect(await violations(container, ["region"])).toEqual([]);
+    cleanup();
+    const warning = render(<ReadWarning name="docs-team" members={3} as="Root" onCancel={() => {}} onRead={() => {}} />);
+    expect(screen.getByTestId("chat-group-warning")).toBeInTheDocument();
+    expect(await violations(warning.baseElement, ["region"])).toEqual([]);
+    cleanup();
+    const search = render(<ReadWarning name="" members={0} as="Root" search onCancel={() => {}} onRead={() => {}} />);
+    expect(await violations(search.baseElement, ["region"])).toEqual([]);
   });
 
   it("the wall with the Wall options drawer open (#1129)", async () => {

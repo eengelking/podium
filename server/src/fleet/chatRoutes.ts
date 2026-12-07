@@ -67,8 +67,10 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
         row('chat_concluded', `Concluded a conversation, ${e.owner}'s, because an agent in it ended: ${e.count} messages (${short(e.a)}, ${short(e.b)})`, 'Podium', { owner: e.owner, count: e.count });
         break;
       case 'admin_read': {
-        const where = e.scope === 'group' ? `${e.owners.join(', ')}'s My group` : `a Direct Message of ${e.owners.join(' and ')}`;
-        row('chat_admin_read', `${e.by} read ${where}`, actorName(e.by), { scope: e.scope, thread: e.thread, owners: e.owners.join(','), by: e.by });
+        const who = e.owners.join(', ');
+        const told = e.unreachable ? ' It has no members and there is no other Admin, so no one else could be told.' : e.empty ? ` It has no members, so the other Admins were told: ${who}.` : e.sole ? ` Members told: ${who}. ${e.by} is the only Admin, so no other Admin could be told.` : ` Members told: ${who}.`;
+        const where = e.scope === 'gch' ? `the group channel ${e.channel ?? e.thread} (${e.thread}).${told}` : e.scope === 'group' ? `${who}'s My group` : `a Direct Message of ${e.owners.join(' and ')}`;
+        row('chat_admin_read', `${e.by} read ${where}`, actorName(e.by), { scope: e.scope, thread: e.thread, owners: e.owners.join(','), by: e.by, ...(e.unreachable ? { unreachable: true } : {}), ...(e.sole ? { sole: true } : {}) });
         break;
       }
       case 'admin_browse':

@@ -476,7 +476,29 @@ export interface GroupChannelInfo {
   agents: GroupChannelAgent[];
   /** The current members of the group, with the viewer marked. */
   people: { name: string; you: boolean }[];
+  /** The Admins reading it now, whom its members see named in a red notice (#1490). Hide an entry once its `until` has passed. */
+  adminReading?: AdminReading[];
   can: { pause: boolean; disconnect: boolean; stopEveryone: boolean };
+}
+
+/** A group channel an Admin is not a member of (#1490): the Admin's list shows its name and how many members a read would tell, never a message. */
+export interface GroupChannelOther {
+  /** `gch:<groupId>`. */
+  id: string;
+  groupId: number;
+  name: string;
+  /** Its current members, the people a read tells. Zero: the other Admins are told. */
+  members: number;
+  adminReading: AdminReading[];
+}
+
+/** What the server says of an Admin's read it just made: who it told. `sole` is that the reader is the only Admin, so no other Admin could be told, with members or without. `unreachable` is that and no member, so no one else could be told at all. */
+export interface GroupChannelReadNote {
+  channel: string;
+  told: number;
+  empty: boolean;
+  unreachable: boolean;
+  sole: boolean;
 }
 
 /** A line in a group channel that is not a message: a person added or removed, or the channel archived or unarchived. It is permanent. */
@@ -501,6 +523,16 @@ export interface GroupChannelPageRead {
   /** Oldest first within the page: the messages and the lines merged by time. */
   items: GroupChannelItem[];
   older: string | null;
+  /** Who read the channel and when, never any text: the permanent record lines. */
+  adminReads?: AdminRead[];
+  /** For an Admin's read (#1490): who was told. Null when the Admin reads as a member, and absent from a member's own read. */
+  read?: GroupChannelReadNote | null;
+}
+
+/** The sentence of a record of an Admin's read of a group channel, drawn among its lines (never any text). */
+export function groupChannelRecordLine(r: AdminRead): string {
+  const what: Record<string, string> = { paused: "paused the agents in this channel", resumed: "resumed the agents in this channel", disconnected: "disconnected the agents in this channel", reconnected: "reconnected the agents in this channel" };
+  return `${adminWho(r.admin)} ${(r.kind && what[r.kind]) || "read this channel"} on ${onDay(r.startedAt)}.`;
 }
 
 /** The sentence a membership or archive line says, as the thread draws it (the time is drawn beside it). */
@@ -739,7 +771,13 @@ export const chatApi = {
   leaveConversation: (id: string) => call<{ ok: true; deleted: boolean }>("DELETE", `${BASE}/conversations/${enc(id)}/members/me`),
   readingConversation: (id: string) => call<{ ok: true }>("POST", `${BASE}/conversations/${enc(id)}/reading`),
   /** The group channels the viewer is a current member of (#1492). An archived one, and one the viewer left, is not in it. */
-  groupChannels: () => call<{ ok: true; channels: GroupChannelInfo[] }>("GET", `${BASE}/group-channels`),
+  groupChannels: () => call<{ ok: true; channels: GroupChannelInfo[]; others?: GroupChannelOther[] }>("GET", `${BASE}/group-channels`),
+  /** An Admin's read of a channel they are not in, sent only after the warning (#1490): recorded and told before it is answered. A page, as `groupChannelMessages` is. */
+  readGroupChannel: (groupId: number, o: { before?: string | null; limit?: number } = {}) => call<GroupChannelPageRead>("POST", `${BASE}/group-channels/${groupId}/read${qs(o)}`, { confirm: true }),
+  /** The Admin's open read says it is still being read, so the members keep seeing it. */
+  readingGroupChannel: (groupId: number) => call<{ ok: true }>("POST", `${BASE}/group-channels/${groupId}/reading`, { confirm: true }),
+  /** Who read a channel and when, for an Admin who is not in it and is not reading it now. Never any text. */
+  groupChannelReads: (groupId: number) => call<{ ok: true; adminReads: AdminRead[] }>("GET", `${BASE}/group-channels/${groupId}/reads`),
   groupChannelMessages: (groupId: number, o: { before?: string | null; limit?: number } = {}) => call<GroupChannelPageRead>("GET", `${BASE}/group-channels/${groupId}/messages${qs(o)}`),
   sendGroupChannel: (groupId: number, text: string) => call<{ ok: true; message: ChannelMessage; warnings: string[] }>("POST", `${BASE}/group-channels/${groupId}/messages`, { text }),
   editGroupChannelMessage: (groupId: number, id: string, text: string) => call<{ ok: true; message: ChannelMessage }>("PATCH", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`, { text }),

@@ -3,12 +3,12 @@
 // menu. A People and agents row takes the color of the agent's state when pointed at or focused, the same colors as its avatar's mark.
 // People and agents is paged ten at a time (#1272, mockup/podium-chat-people-cap.html), and its "+" opens New direct message.
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { adminPauseOf, channelTag, conversationName, conversationSub, groupChannelSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type GroupChannelInfo, type Tag } from "../chatData";
+import { adminPauseOf, channelTag, conversationName, conversationSub, groupChannelSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type GroupChannelInfo, type GroupChannelOther, type Tag } from "../chatData";
 import type { SessionView } from "../types";
 import { AdminTags, ReadPicker } from "./ChatAdmin";
 import { useRequestReads } from "../requestReads";
 import { ChatAvatar, ChatAvatarPair, type AvatarProps } from "./ChatAvatar";
-import { ChChev, ChDm, ChDots, ChGroup, ChHash, ChLock, ChPause, ChPlus, TagGlyph } from "./ChatIcons";
+import { ChChev, ChDm, ChDots, ChEye, ChGroup, ChHash, ChLock, ChPause, ChPlus, TagGlyph } from "./ChatIcons";
 import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, groupChannelMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
 import { stateKind, type StateKind } from "./Chips";
 import { PageNav } from "./PageNav";
@@ -107,6 +107,8 @@ export interface SidebarProps {
   onConvo: (id: string) => void;
   /** The group channels the viewer is in (#1492), listed beside the channels, and the way to open one by its group id. */
   groupChannels: GroupChannelInfo[];
+  /** For an Admin: the group channels they are not in, listed apart under Group channels; reading one asks first and tells its members (#1490). */
+  otherGroupChannels: GroupChannelOther[];
   onGroupChannel: (groupId: number) => void;
   onAgent: (a: ChatAgent) => void;
   /** A person's row: opens New direct message with their name searched. */
@@ -120,6 +122,8 @@ export interface SidebarProps {
   onReadAs: (name: string | null) => void;
   /** The server's clock now, for hiding a reading whose time has passed. */
   serverNow: number;
+  /** The same for the group channels, whose list is read apart from the overview and so has its own clock (#1490). */
+  groupNow: number;
 }
 
 /** A conversation of people and agents: the other person's avatar, or two of them overlapped (the people first, then the agents). Its row and its header draw it (#1345). */
@@ -252,6 +256,28 @@ export function ChatSidebar(p: SidebarProps) {
     ), { open: () => p.onGroupChannel(c.groupId), aria: `Actions for ${c.name}`, unread: c.unread + c.mentions > 0 });
   };
 
+  /** A group channel the Admin is not in (#1490): it says that reading asks first and tells its members; the admin secret is told it needs a named Admin. It has no menu, because the Admin stops nothing here until they read it. */
+  const otherRow = (c: GroupChannelOther) => {
+    const named = o.me.person;
+    const readers = liveReaders(c.adminReading, p.groupNow);
+    return row(`g:${c.groupId}`, null, (
+      <>
+        <span className="ic-wrap gc-priv">
+          <ChHash />
+          <span className="gc-lock"><ChLock /></span>
+        </span>
+        <span className="stack">
+          <span className="nm" title={`${c.name}, private`}><bdi>{c.name}</bdi></span>
+          <span className="sub">{c.members} {c.members === 1 ? "member" : "members"}</span>
+          <span className="tags">
+            <span className="tag"><ChLock /><span>Private</span></span>
+            {readers.length > 0 ? <span className="tag crit" data-testid="chat-tag-reading"><ChEye /><span>Admin reading</span></span> : named ? <span className="tag gc-read"><ChEye /><span>Reading tells members</span></span> : <span className="tag gc-off"><span>Needs a named Admin</span></span>}
+          </span>
+        </span>
+      </>
+    ), { open: () => p.onGroupChannel(c.groupId), aria: `Actions for ${c.name}`, cls: named ? undefined : "gc-dim" });
+  };
+
   const agentRow = ({ item: a, leaving }: { item: ChatAgent; leaving: boolean }) => {
     const kind = agentState(p.sessions, a.sessionId, a.status);
     return row(`a:${a.sessionId}`, agentMenu(a.name, a.sessionId, kind, true, { mention: p.mention }), (
@@ -309,6 +335,12 @@ export function ChatSidebar(p: SidebarProps) {
         )}
         <ul className="ch-list" id="list-ch">{o.channels.map(channelRow)}{p.groupChannels.map(groupChannelRow)}</ul>
       </Sec>
+      {p.otherGroupChannels.length > 0 && (
+        <Sec id="gr" title="Group channels" count={p.otherGroupChannels.length} shut={!!shut.gr} onToggle={fold("gr")}>
+          <p className="hint gc-secnote">{person ? "You are not in these. Reading one asks first and tells every member." : "Reading one needs a named Admin. The admin secret cannot read a group channel."}</p>
+          <ul className="ch-list" id="list-gr">{p.otherGroupChannels.map(otherRow)}</ul>
+        </Sec>
+      )}
       {reading ? (
         <Sec id="dm" title="Direct Messages" count={o.directs.length + convos.length} shut={!!shut.dm} onToggle={fold("dm")}>
           <ul className="ch-list" id="list-dm">

@@ -2,9 +2,10 @@
 // the group and the agents their owners joined), its messages and, merged among them by time, the lines that say who was added or removed and when it was archived or unarchived.
 // Only a current member reads or writes it; the page lists no channel that is archived or that the viewer left. It reads again whenever the console's content-free `chat` signal
 // moves, as every thread of Chat does. A message is drawn by the same row as a channel's, and its text is only ever drawn as text. An Admin's read is #1490, not this file.
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Landing } from "../landing";
-import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelSub, onDay, sameDay, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo, type GroupChannelLine } from "../chatData";
+import { RespondError } from "../respondApi";
+import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelRecordLine, groupChannelSub, liveReaders, onDay, sameDay, type AdminRead, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo, type GroupChannelLine } from "../chatData";
 import { useGroupChannel, type GroupChannelRow, type ThreadMessage } from "../useChat";
 import type { SessionView } from "../types";
 import { ChatAvatar } from "./ChatAvatar";
@@ -13,7 +14,8 @@ import { ChatIntro } from "./ChatIntro";
 import { ChatMembersPanel, ChatMembersStack, STATE_WORD, type Member } from "./ChatMembers";
 import { ChatMenu, messageMenu } from "./ChatMenu";
 import { agentState } from "./ChatSidebar";
-import { ChLock, ChPause, ChNo } from "./ChatIcons";
+import { ChEye, ChLock, ChPause, ChNo } from "./ChatIcons";
+import { AdminReadBanners, MemberReadBanner } from "./GroupChannelReads";
 import { DeleteMessageDialog, Message, agentRefOf, bodyOf, hasMenu, mineOf, noPeriod, replyOf, tombstone, whyNot } from "./ChatThread";
 import { useOwnMessageNav } from "./useOwnMessageNav";
 import { ThreadBody, fail, useRowActs, useThreadEditing, useThreadSettled } from "./useThreadEditing";
@@ -135,6 +137,9 @@ function OwnAgents(p: { api: ChatApi; channel: GroupChannelInfo; overview: ChatO
   );
 }
 
+/** A row of the open channel: a message or a membership line, or the record of an Admin's read among them. */
+type Entry = GroupChannelRow | { kind: "read"; id: string; at: number; read: AdminRead };
+
 export interface GroupChannelProps {
   api: ChatApi;
   /** The channel as the list has it. */
@@ -157,12 +162,41 @@ export interface GroupChannelProps {
   /** The page reads again (the list's counts). */
   onChanged: () => Promise<void>;
   onSaid: (words: string) => void;
+  /** The server's clock at the last read, for hiding an Admin's reading that has ended. */
+  serverNow: number;
+  /**
+   * An Admin who is not a member reads it (#1490), after the warning: nothing can be sent, the members are told, and the open read pings so they keep seeing it. `members` is how many it tells; `onStop`
+   * leaves the read. The channel is then a stand-in with no people or agents of its own.
+   */
+  asAdmin?: { members: number; onStop: () => void };
 }
+
+/** How often an Admin's open read says it is still being read, so its members keep seeing it. */
+const KEEP_ALIVE_MS = 15_000;
 
 export function ChatGroupChannel(p: GroupChannelProps) {
   const c = p.channel;
   const o = p.overview;
-  const t = useGroupChannel(p.api, c.groupId, p.rev, p.landing);
+  const reader = p.asAdmin;
+  const t = useGroupChannel(p.api, c.groupId, p.rev, p.landing, !!reader);
+  // An Admin's open read pings every 15 seconds, and while the tab is hidden it does not. A ping that fails shows nothing: the next one tries again. A ping the server answers 409
+  // says the read is not open any more (it ran out, or the Admin's place in the channel changed), so the page goes back to the warning and reads nothing until it is confirmed (#1490).
+  const stop = reader?.onStop;
+  useEffect(() => {
+    if (!reader || !t.loaded || t.error) return;
+    const ping = () => {
+      if (document.visibilityState === "hidden") return;
+      p.api.readingGroupChannel(c.groupId).catch((err: unknown) => {
+        if (err instanceof RespondError && err.status === 409) stop?.();
+      });
+    };
+    const timer = setInterval(ping, KEEP_ALIVE_MS);
+    document.addEventListener("visibilitychange", ping);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", ping);
+    };
+  }, [p.api, c.groupId, reader, stop, t.loaded, t.error]);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ed = useThreadEditing<ChannelMessage>({ wasText: (id) => byId.get(id)?.channel?.text ?? "", edit: async (id, text) => (await p.api.editGroupChannelMessage(c.groupId, id, text)).message, patch: (m) => t.patch(m), remove: async (id) => (await p.api.deleteGroupChannelMessage(c.groupId, id)).message });
@@ -225,13 +259,24 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   };
 
   // The rows: a day divider before the first row of each day, a line where one happened, and the messages with the run they continue.
-  const conts = continuesRun(t.rows.map((r) => (r.kind === "message" ? { author: authorKey(asThread(r.message)), at: r.at } : { author: null, at: 0 })));
+  // The records of an Admin's reads sit among them by time, permanent and never holding text (#1490).
+  const entries: Entry[] = useMemo(() => [...t.rows, ...t.reads.map((read): Entry => ({ kind: "read", id: `read:${read.admin}:${read.startedAt}:${read.kind ?? "read"}`, at: read.startedAt, read }))].sort((a, b) => a.at - b.at), [t.rows, t.reads]);
+  const conts = continuesRun(entries.map((r) => (r.kind === "message" ? { author: authorKey(asThread(r.message)), at: r.at } : { author: null, at: 0 })));
   const rows: ReactNode[] = [];
-  let prev: GroupChannelRow | null = null;
+  let prev: Entry | null = null;
   let at = 0;
-  t.rows.forEach((r, i) => {
+  entries.forEach((r, i) => {
     if (!prev || !sameDay(prev.at, r.at)) rows.push(<li key={`day-${r.at}`} className="ch-day"><span>{dayLabel(r.at, p.now)}</span></li>);
     prev = r;
+    if (r.kind === "read") {
+      rows.push(
+        <li key={r.id} className="ch-rec" data-testid="chat-group-read-record" title={onDay(r.at)}>
+          <span aria-hidden="true"><ChEye /></span>
+          <span>{groupChannelRecordLine(r.read)}</span>
+        </li>,
+      );
+      return;
+    }
     if (r.kind === "line") {
       rows.push(
         <li key={r.id} className="ch-rec gc-line" data-testid="chat-group-line">
@@ -294,10 +339,10 @@ export function ChatGroupChannel(p: GroupChannelProps) {
               <span className="nm"><bdi>{c.name}</bdi></span>
               <span className="gc-hlock" title="Private"><ChLock /></span>
             </h2>
-            <ChatMembersStack members={list} open={p.members} controls="ch-members" onToggle={() => p.onMembers(!p.members)} />
+            {!reader && <ChatMembersStack members={list} open={p.members} controls="ch-members" onToggle={() => p.onMembers(!p.members)} />}
           </div>
           <div className="sub">
-            <span>{groupChannelSub(c)}</span>
+            <span>{reader ? `${reader.members} ${reader.members === 1 ? "member" : "members"}` : groupChannelSub(c)}</span>
             <span className="tag" data-testid="chat-group-private"><ChLock /> Private</span>
             {held && (
               <span className="tag warn" data-testid="chat-group-held">
@@ -306,10 +351,17 @@ export function ChatGroupChannel(p: GroupChannelProps) {
             )}
           </div>
           <div className="sub">
-            <span data-testid="chat-group-scope">Only the people in the group {c.name}, and the agents they join, can read and post here.</span>
+            <span data-testid="chat-group-scope">
+              {reader
+                ? `Only the people in the group ${c.name} and the agents they join can post here. You are reading as an Admin, so you cannot send.`
+                : `Only the people in the group ${c.name}, and the agents they join, can read and post here. An Admin can read it only after a warning, and every member is told.`}
+            </span>
           </div>
         </div>
-        <div className="ch-alert">{p.alert}</div>
+        <div className="ch-alert">
+          {reader ? <AdminReadBanners name={c.name} note={t.read} onStop={reader.onStop} /> : <MemberReadBanner readers={liveReaders(c.adminReading, p.serverNow)} />}
+          {p.alert}
+        </div>
         <ThreadBody bodyRef={body} near={near} error={t.error} loaded={t.loaded}>
             <div className="ch-flow">
               {t.older && (
@@ -330,7 +382,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
               <div role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions" aria-atomic="false">
                 <ol className="ch-msgs" {...nav.listProps}>{rows}</ol>
               </div>
-              {messages.length === 0 && (
+              {messages.length === 0 && !reader && (
                 <ChatIntro who={c.people.map((x) => x.name)} title={c.name}>
                   This private channel follows the group {c.name}: the people in the group are in it, and so is anyone an Admin adds to the group. Say something, or type @ to hand work to an agent.
                 </ChatIntro>
@@ -341,8 +393,8 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           label={`Message ${c.name}`}
           draft={p.draft}
           onDraft={p.onDraft}
-          off={null}
-          note={held ? held.words : "Secrets are replaced before a message leaves this machine. Enter sends; Shift+Enter adds a line."}
+          off={reader ? "You are reading as an Admin, so there is no message box." : null}
+          note={reader ? "Pause or disconnect the agents in it from the channel's menu." : held ? held.words : "Secrets are replaced before a message leaves this machine. Enter sends; Shift+Enter adds a line."}
           error={err}
           sending={sending}
           onSend={() => void send()}
@@ -370,7 +422,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           />
         )}
       </section>
-      {p.members && (
+      {p.members && !reader && (
         <ChatMembersPanel
           id="ch-members"
           label={c.name}
