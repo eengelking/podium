@@ -66,6 +66,9 @@ export function brainCases(o: Openers): void {
     // A writer who saw the first version is refused, and so is a resource id that is not the memory's.
     await refused(s.brain.saveMemory(m.id, { version: at(m), content: next, author: AGENT }, T0 + 30), 'version-mismatch');
     await refused(s.brain.saveMemory(m.id, { version: saved.memory.versionId!, content: text({ resources: [{ id: 'nope', name: 'x', description: '', content: '' }] }), author: AGENT }, T0 + 30), 'invalid');
+    // The same resource id twice in one save is refused the same way on every adapter, not left to the primary key.
+    const [dupA, dupB] = saved.memory.current!.content.resources;
+    await refused(s.brain.saveMemory(m.id, { version: saved.memory.versionId!, content: text({ resources: [{ ...dupA!, name: 'x1' }, { ...dupA!, name: 'x2' }, dupB!] }), author: AGENT }, T0 + 30), 'invalid');
     await refused(s.brain.saveMemory('nope', { version: 'x', content: next, author: AGENT }, T0 + 30), 'not-found');
     // A merge names a version of the same memory as its second parent.
     const other = await personal(s, ed.id);

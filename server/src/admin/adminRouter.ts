@@ -601,11 +601,12 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       if (gone.length === 0) return void res.status(404).json({ ok: false, error: 'unknown person' });
       opts.onGroupNoticesChanged?.();
       // A deleted person's personal memories are purged now (#1397); the sweep takes any this misses. A project's memories are not theirs.
-      for (const p of gone) await storage.brain?.purgePerson(p.id, now());
       for (const p of gone) {
         await audit(req, 'person_deleted', `Deleted ${p.name}`, { person_id: p.id });
         await acts?.onPerson(by, 'person_deleted', { id: p.id, name: p.name });
       }
+      // After the audit, and never failing the answer: the people are gone already, and the retention sweep purges any memory this run misses.
+      for (const p of gone) await storage.brain?.purgePerson(p.id, now()).catch((e: unknown) => logger.error('brain.purge_person', `podium: purge of a deleted person's memories failed: ${e instanceof Error ? e.message : String(e)}`));
       res.json({ ok: true, removed: gone.length });
     } catch (err) {
       fail(res, err);

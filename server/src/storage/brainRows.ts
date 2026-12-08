@@ -299,6 +299,7 @@ export function checkedContent(input: BrainContentIn, limits: BrainLimits, curre
   const tags = [...new Set(input.tags.map((t) => cleanLine(t).toLowerCase()))];
   for (const t of tags) if (!TAG.test(t)) throw new BrainError('invalid', 'A tag is 1 to 40 characters of a to z, 0 to 9 and hyphens');
   if (tags.length > limits.tags && tags.join(' ') !== (current?.tags ?? []).join(' ')) throw new BrainError('over-limit', `A memory has at most ${limits.tags} tags`, 'tags');
+  if (new Set(input.resources.filter((r) => r.id !== undefined).map((r) => r.id)).size !== input.resources.filter((r) => r.id !== undefined).length) throw new BrainError('invalid', 'A resource id is named once');
   const known = new Map((current?.resources ?? []).map((r) => [r.id, r]));
   const resources: BrainResource[] = input.resources.map((r) => {
     if (r.id !== undefined && !known.has(r.id)) throw new BrainError('invalid', 'A resource id is one of the memory\'s current resources');

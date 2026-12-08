@@ -1,6 +1,6 @@
 // The Admin routes for a person in several groups (#1390): memberships one at a time, the lists and pickers behind the People and
 // Groups pages, what each refuses, and the Admin log's words.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.js';
@@ -117,6 +117,14 @@ describe('adding and removing a membership', () => {
     expect((await agent.post(`${A}/people/delete`).set(H).send({ ids: [person.id] })).status).toBe(200);
     expect(await storage.brain.memoryView(mine.id)).toMatchObject({ state: 'deleted', deleteReason: 'person', current: null });
     expect(await storage.brain.memoryView(project.id)).toMatchObject({ state: 'active' });
+  });
+
+  it('still answers, logs and tells when the purge of a deleted person\'s memories fails (#1397)', async () => {
+    const { agent, people, storage, logged } = await setup();
+    const { person } = await people.createPerson('Jo');
+    vi.spyOn(storage.brain, 'purgePerson').mockRejectedValue(new Error('boom'));
+    expect((await agent.post(`${A}/people/delete`).set(H).send({ ids: [person.id] })).body).toEqual({ ok: true, removed: 1 });
+    expect(await logged()).toEqual([['person_deleted', 'Deleted Jo']]);
   });
 
   it('logs a deleted group and then each person taken out of it', async () => {
