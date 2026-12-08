@@ -48,7 +48,7 @@ export function brainLogCases(o: Openers): void {
     expect(page2).toMatchObject({ total: 4, page: 2, pageSize: 3 });
     expect(page2.rows.map((r) => r.act)).toEqual(['create']);
     // An entry holds no text: these are all its fields.
-    expect(Object.keys(project.rows[0]!).sort()).toEqual(['act', 'agentId', 'agentName', 'id', 'loaded', 'memoryId', 'ownerId', 'personId', 'projectId', 'sessionId', 't']);
+    expect(Object.keys(project.rows[0]!).sort((a, b) => a.localeCompare(b))).toEqual(['act', 'agentId', 'agentName', 'id', 'loaded', 'memoryId', 'ownerId', 'personId', 'projectId', 'sessionId', 't']);
     await expect(s.brain.projectLog(0)).rejects.toMatchObject({ code: 'invalid' });
     await expect(s.brain.personLog(-1)).rejects.toMatchObject({ code: 'invalid' });
   });
