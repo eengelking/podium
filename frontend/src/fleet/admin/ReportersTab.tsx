@@ -12,7 +12,7 @@ import { Panel, Section } from "./Page";
 import { failText, useList } from "./useList";
 import { SortArrow, useHeldColumns } from "./heldColumns";
 import { useReporterMessaging, WarnIcon } from "./ReporterMessaging";
-import { useFleet, type UseFleetOptions } from "../useFleet";
+import { useSharedFleet, type UseFleetOptions } from "../useFleet";
 import { harnessesOnMachine, harnessesToShow } from "../pluginOptions";
 
 export interface ReporterPaging {
@@ -443,8 +443,8 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
   const one = useList<ReporterDetail>(api, `${path}${query({ page, pageSize })}`, props.onLocked);
   useRefresh(one.refresh);
   // Orchestrator messaging (#416): nothing while the peer-messaging flag is off.
-  // The sessions the console holds on this reporter's machine say which harness it runs (#857); the stream is the one the Spend tab opens the same way.
-  const fleet = useFleet(props.fleetOptions);
+  // The sessions the console holds on this reporter's machine say which harness it runs (#857); the stream is the console's own, as the Spend tab reads it.
+  const fleet = useSharedFleet(props.fleetOptions);
   const known = harnessesOnMachine(Object.values(fleet.sessions), id);
   const messaging = useReporterMessaging(api, id, props.onLocked, REFRESH_MS, harnessesToShow(known), { now: one.data?.serverTime, onWords: props.onWords });
   const [confirm, setConfirm] = useState(false);

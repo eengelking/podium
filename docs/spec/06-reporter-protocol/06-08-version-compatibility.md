@@ -162,7 +162,7 @@ reporter, and the reporter's own check above still covers the mod.
   never shows a notice. A development or nightly build carries the number of the release it precedes, so it shows no notice for
   that release. The release link is built from the tag (`https://github.com/eengelking/podium/releases/tag/vX.Y.Z`); the
   `html_url` in the reply is not used.
-- **Who sees it.** Every viewer of the wall, in the notice stack ([8.1](../08-ui/08-01-what-the-ui-must-do.md#wall-notices-114-mockuppodium-wall-noticeshtml)).
+- **Who sees it.** Every viewer of the console, among its notices ([8.1](../08-ui/08-01-what-the-ui-must-do.md#wall-notices-114-mockuppodium-wall-noticeshtml)).
 - **Dismissing it** hides the release it names, for everyone, until a newer release than that one is published. The
   version is kept in the `settings` table (`wall_update_dismissed`), so it survives reloads and a restart. It only ever
   moves forward: a tab closing an older release does not bring back a newer one already closed.

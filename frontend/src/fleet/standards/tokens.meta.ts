@@ -12,7 +12,7 @@ const t = (group: (typeof TOKEN_GROUPS)[number], role: string): TokenDoc => ({ g
 export const TOKEN_DOCS: Record<string, TokenDoc> = {
   bg: t("Surfaces", "The page behind everything, and the text color on a primary button."),
   surface: t("Surfaces", "Cards, panels, the top bar and the KPI strip: anything that sits on the page."),
-  raised: t("Surfaces", "Something that sits on a surface or floats above it: buttons, tooltips, the toast, the modal's raised parts."),
+  raised: t("Surfaces", "Something that sits on a surface or floats above it: buttons, tooltips, the popup notice, the modal's raised parts."),
   ink: t("Ink", "Primary text, and the fill of a primary button."),
   ink2: t("Ink", "Secondary text: captions, chip text, quieter labels."),
   muted: t("Ink", "The quietest text: units, hints, empty values. Still meets the 4.5:1 text target."),

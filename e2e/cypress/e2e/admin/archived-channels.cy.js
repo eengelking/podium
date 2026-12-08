@@ -111,7 +111,10 @@ describe('admin: archived channels', () => {
     cy.openConsole('#/chat');
     cy.chatRow(`g:${gid}`).should('contain.text', GROUP).find('button.ch-row').click();
     cy.tid('chat-message').should('have.length', 1).first().should('contain.text', WORDS);
-    cy.contains('.corner .cnote', `The group ${GROUP} was unarchived by`, { timeout: 20000 }).should('contain.text', 'Its channel is back, with its messages and membership lines.');
+    // Bob may be owed other notices of this group too, and the corner shows one at a time (#1547): read it in the list.
+    cy.noticeBell({ timeout: 20000 }).should('not.have.text', 'No notices');
+    cy.openNotices().contains('.cnote', `The group ${GROUP} was unarchived by`, { timeout: 20000 }).should('contain.text', 'Its channel is back, with its messages and membership lines.');
+    cy.closeNotices();
     cy.openAdmin('Admin log');
     cy.get('[aria-label="Admin log"]').contains('tr', `Unarchived the channel ${GROUP}`).should('contain.text', 'Admin secret');
     cy.get('[aria-label="Admin log"]').should('not.contain.text', WORDS);

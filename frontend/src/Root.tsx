@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { Console } from "./fleet/Console";
 import { FleetApp } from "./fleet/FleetApp";
 import { LazyBoundary } from "./LazyBoundary";
 import { redirectFor, routeFor } from "./route";
@@ -29,9 +30,20 @@ export function Root() {
       </div>
     </div>
   );
-  if (route === "history") return <LazyBoundary><Suspense fallback={loading}><HistoryView /></Suspense></LazyBoundary>;
-  if (route === "admin") return <LazyBoundary><Suspense fallback={loading}><AdminView /></Suspense></LazyBoundary>;
   // The board, My reporters, My usage, Chat and Traffic are pages of the fleet console, so they are the same element with a flag: opening a
   // card keeps the selection it made, and the top bar's "N waiting" and My reporters read the same data.
-  return <FleetApp board={route === "board"} myReporters={route === "my-reporters"} myUsage={route === "my-usage"} traffic={route === "traffic"} chat={route === "chat"} />;
+  const page =
+    route === "history" ? (
+      <LazyBoundary key="history"><Suspense fallback={loading}><HistoryView /></Suspense></LazyBoundary>
+    ) : route === "admin" ? (
+      <LazyBoundary key="admin"><Suspense fallback={loading}><AdminView /></Suspense></LazyBoundary>
+    ) : (
+      <FleetApp board={route === "board"} myReporters={route === "my-reporters"} myUsage={route === "my-usage"} traffic={route === "traffic"} chat={route === "chat"} />
+    );
+  // The console around them holds the one stream, the sign-in and the notices (#1547), so changing pages keeps all three.
+  return (
+    <Console chat={route === "chat"} page={route === "history" || route === "admin" ? route : "fleet"}>
+      {page}
+    </Console>
+  );
 }

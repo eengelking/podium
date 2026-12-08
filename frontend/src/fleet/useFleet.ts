@@ -1,7 +1,7 @@
 // Loads /api/fleet/state, keeps an SSE stream open, and applies every message with the pure reducer.
 // Six seconds without a message (ticks arrive every 2 s) count as disconnected: the stream is closed
 // and reopened, and the snapshot it sends on connect resyncs everything.
-import { useEffect, useReducer } from "react";
+import { createContext, useContext, useEffect, useReducer } from "react";
 import { fleetReducer, initialState, LEAVE_MS, type FleetState } from "./store";
 import type { ActivityView, Kpis, RemovedReason, SessionView, StateBody, WallSettingsView } from "./types";
 
@@ -36,11 +36,23 @@ async function defaultFetchState(url: string): Promise<StateBody> {
   return (await res.json()) as StateBody;
 }
 
-export function useFleet(opts: UseFleetOptions = {}): FleetState {
+/** The console's one stream, held above the route switch (Console.tsx): every page reads it and none opens its own (#1547). */
+export const SharedFleet = createContext<FleetState | null>(null);
+
+/** The console's stream, or one of this component's own where it is drawn without the console (a test of one page). */
+export function useSharedFleet(opts?: UseFleetOptions): FleetState {
+  const shared = useContext(SharedFleet);
+  const own = useFleet(opts, shared === null);
+  return shared ?? own;
+}
+
+/** `on` false opens nothing. */
+export function useFleet(opts: UseFleetOptions = {}, on = true): FleetState {
   const [state, dispatch] = useReducer(fleetReducer, initialState);
   const base = opts.base ?? "/api/fleet";
 
   useEffect(() => {
+    if (!on) return;
     const open = opts.open ?? ((url: string) => new EventSource(url) as unknown as FleetSource);
     const fetchState = opts.fetchState ?? defaultFetchState;
     let source: FleetSource | null = null;
@@ -142,7 +154,7 @@ export function useFleet(opts: UseFleetOptions = {}): FleetState {
     };
     // The connection is opened once per mount; options are read once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base]);
+  }, [base, on]);
 
   // Removed sessions play their leave animation, then go.
   useEffect(() => {

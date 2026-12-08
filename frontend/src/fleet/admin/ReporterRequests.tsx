@@ -2,7 +2,8 @@
 // Reading one is a separate, confirmed act: the person is told, the Admin sees a red notice while the words are on screen, and a ping every 15 seconds keeps
 // the person's notice up. The words live only in this component's state, so whatever takes it off the page (leaving, the Admin lock) drops them. Every word a
 // session wrote is a text node.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { usePersonLeft } from "../signInTurn";
 import "../chat.css";
 import { AdminError, type AdminApi, type Paged } from "./adminApi";
 import { Pager } from "./Pager";
@@ -13,7 +14,7 @@ import { WarnIcon } from "./ReporterMessaging";
 import { Blank } from "../components/Blank";
 import { ChEye } from "../components/ChatIcons";
 import { Modal } from "../components/Modal";
-import { useCornerNotices } from "../components/NoticeCorner";
+import { dropNotice, raiseNotice } from "../components/noticeStore";
 import { QuotedText } from "../components/PeerRights";
 import { rightWords, type PeerLevel } from "../peers";
 import { heldDoing, reasonDoing } from "../requestReads";
@@ -22,6 +23,10 @@ import { PING_MS } from "../sessionReads";
 /** A read counts as live this long after the last ping the server took, so a page that cannot say so for longer has no read. */
 const LAPSE_MS = 2 * PING_MS;
 const OFF = "orchestrator messaging is off";
+/** The Admin's own "Stopped reading" notice, which a lock of Admin takes away. */
+export const STOPPED_NOTICE_ID = "stopped-reading";
+/** It never stays longer than Admin takes to lock by itself (`ADMIN_IDLE_MS` on the server): that lock can fall with no Admin page open to see it. */
+const STOPPED_LIFE_MS = 10 * 60_000;
 
 /** A request as the Admin's list gives it: who and what, never its words. */
 export interface AdminRequestRow {
@@ -88,6 +93,9 @@ function RowWords({ r, when }: { r: AdminRequestRow; when: string }) {
   );
 }
 
+const CHANGED_OWN = "Who is signed in changed, so the words were cleared.";
+const changed = (owner: string) => `Who is signed in changed, so the words were cleared and the read has ended. It stays recorded, and ${owner} still gets the line saying they were read.`;
+
 /** The words on screen: the row they came from (it can leave the page of the list while it is read), and whether they are the Admin's own. */
 interface Open {
   row: AdminRequestRow;
@@ -121,13 +129,6 @@ export function ReporterRequests(props: RequestsProps) {
   const [open, setOpen] = useState<Open | null>(null);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
-  const [toast, setToast] = useState(false);
-  // "Stopped reading" is a notice in the lower-right corner (#1506), with its X.
-  useCornerNotices(
-    toast
-      ? [{ id: "stopped-reading", severity: "info", name: "Stopped reading", onClose: () => setToast(false), body: <><b>Stopped reading</b> {owner} gets a line for this read. Reading it again tells {owner} again.</> }]
-      : [],
-  );
   const [focusId, setFocusId] = useState<{ id: string } | null>(null);
   const cancelBtn = useRef<HTMLButtonElement>(null);
   // Counts the reads asked for and ended, so an answer that comes after the Admin has moved on is not drawn.
@@ -186,6 +187,19 @@ export function ReporterRequests(props: RequestsProps) {
     }
   };
 
+  // The console's signed-in person left (#1547): whoever is at the page now did not ask for the words. They go as "Stop reading" takes them, the record of the
+  // read stays, nothing is read again, and an answer still out is not drawn.
+  const [left, setLeft] = useState(0);
+  usePersonLeft(() => {
+    setAsking(null);
+    setOpen(null);
+    if (open) setNote(open.own ? CHANGED_OWN : changed(owner));
+    setLeft((n) => n + 1);
+  });
+  useLayoutEffect(() => {
+    if (left) turn.current++;
+  }, [left]);
+
   // While someone else's words are on screen the page says so every 15 seconds. It also says so when the tab comes back, and ends the read itself when the
   // server has not heard it for 30 seconds: by then the person's notice has cleared, so the words must not stay.
   const reading = open && !open.own ? open : null;
@@ -237,7 +251,7 @@ export function ReporterRequests(props: RequestsProps) {
 
   const ask = (row: AdminRequestRow) => {
     if (pending.current) return;
-    setToast(false);
+    dropNotice(STOPPED_NOTICE_ID);
     setNote("");
     setErr("");
     if (own) void read(row);
@@ -255,7 +269,21 @@ export function ReporterRequests(props: RequestsProps) {
   const stop = () => {
     const id = open?.row.id;
     close();
-    setToast(true);
+    // A notice in the lower-right corner (#1506) that stays when this page goes, until its X, Admin locks or the console's sign-in changes (#1547).
+    raiseNotice(
+      {
+        id: STOPPED_NOTICE_ID,
+        severity: "info",
+        name: "Stopped reading",
+        onClose: () => dropNotice(STOPPED_NOTICE_ID),
+        body: (
+          <>
+            <b>Stopped reading</b> {owner} gets a line for this read. Reading it again tells {owner} again.
+          </>
+        ),
+      },
+      STOPPED_LIFE_MS,
+    );
     setFocusId({ id: `ar-ask-${id}` });
   };
   const turnPage = (go: () => void) => {

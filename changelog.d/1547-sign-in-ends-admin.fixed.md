@@ -1,0 +1,1 @@
+Another person signing in to the console now ends the Admin session that browser holds (#1547), so they do not get the powers of whoever unlocked it, and an open Admin page goes to its lock screen. The same person signing in again keeps it. A session opened with the admin secret ends when any person signs in, and is kept by a sign-in as Admin with the secret.

@@ -96,6 +96,15 @@ describe('my reporters', () => {
       cy.get('select[id="g-e2e0000ci001-e2e0000mbp01"]').find(':selected').should('contain.text', 'Can see');
     });
 
+    it('is no taller than the window at 1440 px: the page scrolls inside itself and the grid keeps its labels', () => {
+      cy.viewport(1440, 900);
+      // A label for each choice in the grid, hidden from sight and left for a screen reader, which used to stretch the document to about 2220 px (#1547).
+      cy.get('table.pm-grid label.vh').should('have.length.greaterThan', 3);
+      cy.get('label[for="g-e2e0000mbp01-e2e0000pi001"]').should('have.text', 'ed-mbp to build-pi');
+      cy.get('.apage').should(($page) => expect($page[0].scrollHeight, 'the page has more than a window of content').to.be.greaterThan($page[0].clientHeight));
+      cy.document().should((doc) => expect(doc.documentElement.scrollHeight).to.be.at.most(doc.documentElement.clientHeight));
+    });
+
     it('switches the rights view between Grid and Board', () => {
       cy.get('[role=radiogroup][aria-label=View]').contains('[role=radio]', 'Board').click().should('have.attr', 'aria-checked', 'true');
       cy.get('table.pm-grid').should('not.exist');

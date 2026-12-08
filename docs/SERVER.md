@@ -93,7 +93,7 @@ certificate.
 Tokens are stored hashed, so Podium cannot show one again. They travel in a header, so a token over HTTP needs a trusted network or a TLS
 proxy, which is one reason a reporter uses a certificate and not a token.
 
-Admin locks after 10 idle minutes, and five wrong names or tokens lock it for 15 minutes. Admin's pages (people,
+Admin locks after 10 idle minutes and when someone else signs in to the console in the same browser, and five wrong names or tokens lock it for 15 minutes. Admin's pages (people,
 groups, reporters, settings, model prices, certificates, the admin log) are in the "Admin" section of
 [docs/user-guide/](user-guide/README.md).
 

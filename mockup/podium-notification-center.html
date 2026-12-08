@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: notification center mockup (#1547)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<style>
+/* Mockup for #1547: every notification on any page. Example data only, all invented. Not connected to a server.
+   The bar at the top is not part of the page. The bell, the edge tab, Back, Next, Hide, X and Acknowledge all work; Esc closes the list.
+   Built from the app's .top .pill .btn(.sm) .cols .rail .mid .main .side .cnote(.warn .crit) .corner .x .edge-tab .scrim .modal.
+   NEW (each needs the maintainer's decision; none is in docs/standards/), all prefixed nc-:
+     .nc-dock    the notifications area, in the legend's place on every page
+     .nc-pager   Back, position, Next and Hide under the one popup notice
+     .nc-scrim / .nc-list   the list over a blurred page
+     .nc-bell    the bell button (and its count)
+     an edge-tab placement on a bottom edge */
+html, body { height: auto; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-ui); }
+[hidden] { display: none !important; }
+.nc-demo { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); height: auto; }
+.nc-demo select, .podium.nc-demo button { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 12px; color: var(--ink); }
+.nc-demo b { color: var(--ink); }
+html.nc-embedded .nc-demo, html.nc-embedded .nc-words { display: none; }
+
+/* The window the console is drawn in. transform makes position:fixed inside it stay inside it. */
+.nc-stage { height: 720px; position: relative; transform: translateZ(0); overflow: hidden; border-bottom: 2px solid var(--axis); }
+html.nc-embedded .nc-stage { height: 100vh; border: 0; }
+.nc-stage iframe { display: block; width: 400px; max-width: 100%; height: 100%; margin: 0 auto; border: 0; border-inline: 1px solid var(--axis); }
+.nc-stage .podium, .nc-stage .app { height: 100%; }
+.nc-stage .cols { --rail-w: 220px; --side-w: 260px; }
+.nc-blur { height: 100%; }
+.nc-fill { padding: 12px 14px; color: var(--ink2); display: grid; gap: 8px; align-content: start; }
+.nc-fill h2 { margin: 0; font-size: 12px; color: var(--muted); }
+.nc-row { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.nc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.nc-card { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--surface); }
+.nc-card b { display: block; color: var(--ink); }
+.nc-card span { color: var(--muted); font-size: 12px; }
+.nc-card i { display: block; height: 4px; margin-top: 10px; border-radius: 4px; background: var(--grid); }
+.nc-table { width: 100%; border-collapse: collapse; }
+.nc-table td { padding: 8px 4px; border-bottom: 1px solid var(--grid); }
+
+/* ---------- NEW: the notifications area ---------- */
+.podium .nc-dock { position: relative; flex: none; display: flex; justify-content: center; align-items: center; min-height: 40px; padding: 6px 16px; background: color-mix(in srgb, var(--surface) 50%, var(--bg)); border-top: 1px solid var(--border); color: var(--ink2); font-size: 12px; }
+.podium button.nc-bell { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px; padding: 4px 10px; border-radius: 6px; min-height: 28px; }
+.podium button.nc-bell:hover { background: var(--sel); color: var(--ink); }
+.podium .nc-bell svg, .podium .nc-sevs svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.podium .nc-bell b { color: var(--ink); font-weight: 600; }
+.podium .nc-sevs { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.podium .nc-sevs span { display: inline-flex; align-items: center; gap: 4px; }
+.podium .nc-sevs .crit { color: var(--crit-text); }
+.podium .nc-sevs .warn { color: var(--warn-text); }
+.podium .nc-sevs .info { color: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); }
+.podium .nc-dock .edge-tab-bottom { top: -12px; left: 50%; transform: translateX(-50%); }
+.podium .edge-tab-bottom::after { top: auto; bottom: calc(100% + 6px); }
+.podium .nc-top-bell { position: relative; }
+
+/* ---------- the popup: the app's .corner and .cnote, one notice, plus the NEW pager ---------- */
+.nc-stage .podium .corner { bottom: 66px; max-height: calc(100% - 140px); gap: 0; }
+.nc-stage .podium.nc-alt .corner { bottom: 14px; }
+.podium .nc-pager { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; box-shadow: 0 6px 24px var(--grid); }
+.podium .nc-pager .nc-pos { font-variant-numeric: tabular-nums; min-width: 7ch; text-align: center; }
+.podium .nc-pager .nc-hide { margin-left: auto; }
+.podium .nc-stage-btn[disabled], .podium .nc-pager .btn[disabled] { opacity: .45; cursor: default; }
+
+/* ---------- NEW: the list over a blurred page ---------- */
+.podium .nc-scrim { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 16px 16px 52px; background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.podium .nc-scrim.nc-side { justify-content: flex-start; align-items: flex-end; padding-bottom: 16px; }
+.podium .nc-list { width: min(480px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; box-shadow: 0 24px 60px var(--grid); overflow: hidden; }
+.podium .nc-side .nc-list { height: 100%; }
+.podium .nc-lh { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+.podium .nc-lh h2 { margin: 0; font-size: 14px; }
+.podium .nc-lh span { color: var(--muted); font-size: 11.5px; }
+.podium .nc-lh .x { margin-left: auto; }
+.podium .nc-lb { overflow: auto; padding: 10px; display: grid; gap: 8px; }
+.podium .nc-lb .cnote { box-shadow: none; }
+.podium .nc-empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--muted); }
+.podium .nc-stays { color: var(--muted); font-size: 11.5px; }
+.nc-stage .podium .scrim.nc-under { z-index: 45; }
+
+@media (max-width: 1040px) {
+  .nc-stage .podium .app { height: 100%; overflow: auto; display: block; }
+  .nc-stage .podium .cols { padding-bottom: 56px; }
+  .podium .nc-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; }
+}
+@media (max-width: 760px) {
+  .nc-stage .podium .corner { right: 8px; bottom: 60px; width: calc(100% - 16px); }
+  .podium .nc-scrim, .podium .nc-scrim.nc-side { padding: 8px 8px 52px; }
+}
+
+/* ---------- the words under the window ---------- */
+.nc-words { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; color: var(--ink2); }
+.nc-words h2 { margin: 24px 0 8px; font-size: 14px; color: var(--ink); }
+.nc-words li { margin: 0 0 6px; max-width: 80ch; }
+.nc-words b { color: var(--ink); }
+.nc-words .nc-wrap { overflow-x: auto; }
+.nc-words table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.nc-words th, .nc-words td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+.nc-words th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="nc-demo podium" role="toolbar" aria-label="Mockup controls">
+  <b>Mockup controls</b>
+  <label>Page <select data-k="page"><option value="wall">Wall</option><option value="chat">Chat (no legend today)</option><option value="admin">Admin (no legend today)</option><option value="wallmode">Wall mode</option><option value="modal">Wall, a dialog open</option></select></label>
+  <label>Notices <select data-k="set"><option value="many">Several</option><option value="runners">Three cleared runners</option><option value="one">One</option><option value="none">None</option><option value="confirm">Just closed a wall notice</option></select></label>
+  <label>Entry point <select data-k="entry"><option value="dock">A: notifications area (recommended)</option><option value="top">B: bell in the top bar</option></select></label>
+  <label>List <select data-k="side"><option value="bottom">Rises from the area (recommended)</option><option value="right">Down the right side, as macOS</option></select></label>
+  <label>Theme <select data-k="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label>Width <select data-k="width"><option value="full">Full</option><option value="narrow">400 px</option></select></label>
+  <button type="button" data-do="list">Open the list</button>
+  <button type="button" data-do="arrive">A critical notice arrives</button>
+  <button type="button" data-do="reset">Reset notices</button>
+</div>
+<div class="nc-stage" id="nc-stage"></div>
+
+<div class="nc-words podium" style="height:auto">
+  <h2>How it behaves</h2>
+  <ul>
+    <li><b>One popup.</b> It shows one notice, most severe first, then newest. With two or more, Back, "2 of 5" and Next page through them. Paging dismisses nothing.</li>
+    <li><b>X and Acknowledge do what they do today.</b> A wall notice's X still turns it off for everyone, with the confirmation that points to Admin &gt; Settings. A group notice is still acknowledged and recorded.</li>
+    <li><b>Hide</b> puts the popup away and keeps every notice in the list. A new notice brings it back.</li>
+    <li><b>Arrivals.</b> A new notice raises the count and leaves the one you are reading in place. A new critical notice is shown at once.</li>
+    <li><b>The list</b> holds every notice not yet dismissed, in the popup's order, above any dialog, with the page behind it blurred. It opens with the focus on its X, as a modal does. Esc, the X, the tab or a click outside closes it and returns focus. Closing dismisses nothing.</li>
+    <li><b>No "Dismiss all".</b> Some X buttons act for everyone, so each notice is closed on its own.</li>
+    <li><b>The 9 second confirmation</b> shows in the popup and the list, and expires from both. It now survives following its own link to Admin &gt; Settings.</li>
+    <li><b>Notices page instead of stacking.</b> This replaces the stack of three and "Show all N". Three cleared runners are one window of three.</li>
+    <li><b>The legend's contents are removed.</b> The traffic map's own legend stays.</li>
+  </ul>
+
+  <h2>Decided (accepted by the maintainer, 2026-12-07)</h2>
+  <ol>
+    <li><b>Entry point:</b> A, the notifications area where the legend was. No top-bar bell. B stays above only as the option not taken.</li>
+    <li><b>List position:</b> it rises from the area. The right-side option was not taken.</li>
+    <li><b>Hide</b> is on the popup.</li>
+    <li><b>A notice that cannot be dismissed</b> is allowed: no X, a line saying how long it stays. #1433 raises the first one.</li>
+    <li><b>1040 px and below:</b> the area is pinned to the bottom of the window.</li>
+    <li><b>Standards:</b> the legend is removed; the area, the pager, the list, a bell icon and a bottom edge tab are added.</li>
+  </ol>
+
+  <h2>Every notification today</h2>
+  <div class="nc-wrap"><table>
+    <thead><tr><th>Notification</th><th>Today</th><th>After</th></tr></thead>
+    <tbody>
+      <tr><td>Background sessions</td><td>Wall only</td><td><b>Moves</b>, every page</td></tr>
+      <tr><td>Concluded direct message (cleared runners)</td><td>Wall only</td><td><b>Moves</b></td></tr>
+      <tr><td>Update available</td><td>Wall only</td><td><b>Moves</b></td></tr>
+      <tr><td>Confirmation after closing a notice</td><td>Fleet pages</td><td><b>Moves</b></td></tr>
+      <tr><td>Group channel changes</td><td>Fleet pages, not Admin or History</td><td><b>Moves</b></td></tr>
+      <tr><td>Replaced credential, first sign-in or connection</td><td>My reporters only</td><td><b>Moves</b></td></tr>
+      <tr><td>"Stopped reading" (to the Admin)</td><td>Admin &gt; Reporters only</td><td><b>Moves</b></td></tr>
+      <tr><td>Admin is reading, and its record lines</td><td>On what is read</td><td>Stays: the issue keeps it, and it belongs on the thing read</td></tr>
+      <tr><td>Admin reads count and "Admin reading" tag</td><td>Top bar</td><td>Stays: a marker beside the page it opens</td></tr>
+      <tr><td>Session ended, "could not …" status line</td><td>Top of the page, 6 s</td><td>Stays: a reply to what you just did, and errors are not notices</td></tr>
+      <tr><td>Lost connection, cannot reach server, inline errors</td><td>Banner, in place</td><td>Stays: errors are not notices</td></tr>
+      <tr><td>Certificate, reporter version and stopped-feature pills</td><td>Top bar</td><td>Stays: standing state, not an event</td></tr>
+      <tr><td>Requests waiting, messages waiting for approval</td><td>Top bar, Chat list</td><td>Stays: work queues with their own place</td></tr>
+      <tr><td>Page warnings (recording consent, certificate band, Admin warning bars, context blowout, partial data)</td><td>On their page</td><td>Stays: they describe that page</td></tr>
+      <tr><td><code>podium-reporter</code> callouts</td><td>In the session</td><td>Out of scope</td></tr>
+    </tbody>
+  </table></div>
+</div>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const embed = root.dataset.embed ? JSON.parse(root.dataset.embed) : null;
+  if (embed) root.classList.add("nc-embedded");
+  root.dataset.themeName = "podium";
+  const S = Object.assign({ page: "wall", set: "many", entry: "dock", side: "bottom", theme: "dark", width: "full" }, embed || {});
+  const q = new URLSearchParams(location.search);
+  for (const k of Object.keys(S)) if (q.get(k)) S[k] = q.get(k);
+  let items = [], at = 0, open = q.get("open") === "1" || embed?.open === true, hidden = false;
+  delete S.open;
+
+  const svg = (d, cls) => `<svg viewBox="0 0 16 16" aria-hidden="true"${cls ? ` class="${cls}"` : ""}>${d}</svg>`;
+  const ICON = {
+    info: svg('<circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.8v.2"/>'),
+    warn: svg('<path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/>'),
+    crit: svg('<circle cx="8" cy="8" r="6.5"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/>'),
+    bell: svg('<path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.3H2.8zM6.5 14h3"/>'),
+  };
+  const X = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+  const WORD = { crit: "Critical", warn: "Warning", info: "Info" };
+
+  const runner = (n, t) => ({ id: "r" + n, sev: "info", time: t, name: "Concluded direct messages", body: `<b>runner-${n} ended.</b> Its direct message with Priya Shah was concluded and deleted. A conversation with two or more people stays.`, x: true });
+  const SETS = {
+    many: () => [
+      { id: "g1", sev: "crit", time: "2:41 PM", name: "Token revoked", body: "Dana Whitlock revoked your token, which removed you from <b>Platform</b>. You can no longer read its channel. What you wrote stays in it.", x: true },
+      { id: "c1", sev: "warn", time: "1:09 PM", name: "Token rotated", body: "<b>Dana Whitlock (an Admin) rotated your console token and was shown it.</b> Dec 7, 1:09 PM. If you did not expect this, ask Dana Whitlock. This stays in your credential history.", x: true },
+      { id: "g2", sev: "info", time: "12:30 PM", name: "Added to group", body: "<b>Sam Reyes</b> was added to <b>Release</b> by Dana Whitlock. Sam Reyes can read everything in the channel.", ack: true },
+      { id: "bg", sev: "info", time: "11:52 AM", name: "Background sessions", body: "<b>3 background sessions hidden</b> nobody is attached, $4.18 so far", act: '<button type="button" class="btn sm">Show them</button>', x: true, wall: true },
+      { id: "up", sev: "info", time: "9:00 AM", name: "Update available", body: "<b>Podium 1.9.0 is available</b>", act: '<a class="btn sm" href="#nc-stage">Release notes</a>', x: true, wall: true },
+    ],
+    runners: () => [runner(3, "2:12 PM"), runner(2, "2:11 PM"), runner(1, "2:10 PM")],
+    one: () => [SETS.many()[3]],
+    none: () => [],
+    confirm: () => [{ id: "ok", sev: "info", time: "2:44 PM", name: "Notice closed", body: '<b>Notice turned off</b> “Background sessions” will not show again. You can turn it back on or off in Admin &gt; Settings.', act: "<a href=\"#nc-stage\">Open Admin &gt; Settings</a>", x: true }, SETS.many()[4]],
+  };
+  const sample1433 = { id: "j", sev: "crit", time: "2:50 PM", name: "Access, read and leave", body: "<b>Dana Whitlock, an Admin, added themselves to the Platform group, read 4 memories in podium, and left 11 minutes later.</b> This sequence avoids the normal read notice.", stays: "Stays for 30 days. It cannot be dismissed." };
+
+  const RANK = { crit: 0, warn: 1, info: 2 };
+  const reset = () => { items = SETS[S.set](); at = 0; hidden = false; };
+
+  const note = (n) => `<section class="cnote${n.sev === "info" ? "" : " " + n.sev}" aria-label="${WORD[n.sev]}: ${n.name}">${ICON[n.sev]}
+    <div class="sev"><span>${WORD[n.sev]}</span><time>${n.time}</time>${n.x ? `<button type="button" class="x" data-do="close" data-id="${n.id}" aria-label="Close notice: ${n.name}">${X}</button>` : ""}</div>
+    <p>${n.body}</p>
+    ${n.act || n.ack || n.stays ? `<div class="acts">${n.act || ""}${n.ack ? `<button type="button" class="btn sm" data-do="close" data-id="${n.id}">Acknowledge</button>` : ""}${n.stays ? `<span class="nc-stays">${n.stays}</span>` : ""}</div>` : ""}</section>`;
+
+  const counts = () => {
+    if (!items.length) return `${ICON.bell}<span>No notices</span>`;
+    const parts = ["crit", "warn", "info"].map((s) => { const n = items.filter((i) => i.sev === s).length; return n ? `<span class="${s}">${ICON[s]}${n} ${s === "crit" ? "critical" : s === "warn" ? (n === 1 ? "warning" : "warnings") : "info"}</span>` : ""; }).join("");
+    return `${ICON.bell}<b>${items.length} ${items.length === 1 ? "notice" : "notices"}</b><span class="nc-sevs">${parts}</span>`;
+  };
+
+  const dock = () => `<div class="nc-dock">
+    <button type="button" class="edge-tab edge-tab-bottom" data-do="list" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} notifications" data-tip="${open ? "Hide" : "Show"} notifications"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="${open ? "M1.5 3.5 5 7l3.5-3.5" : "M1.5 6.5 5 3l3.5 3.5"}"/></svg></button>
+    <button type="button" class="nc-bell" data-do="list" aria-haspopup="dialog">${counts()}</button></div>`;
+
+  const top = (pill) => `<header class="top"><span class="logo">Podium</span><span class="pill">${pill}</span><span class="pill"><span class="dot running"></span>connected, 4 reporters</span><span class="spacer"></span>
+    <span class="btn">Fleet</span><span class="btn">Board</span><span class="btn">Chat</span><span class="btn">Admin</span>
+    ${S.entry === "top" ? `<button type="button" class="btn nc-bell nc-top-bell" data-do="list" aria-haspopup="dialog" aria-label="Notifications, ${items.length}">${ICON.bell}<span>${items.length}</span></button>` : ""}<span class="btn">Priya Shah</span></header>`;
+
+  const rows = (a) => a.map((t) => `<div class="nc-row">${t}</div>`).join("");
+  const wall = () => `<div class="nc-cards">${["payments-api", "docs-site", "reporter-fix", "load-test", "brain-spike", "release-prep"].map((n, i) => `<div class="nc-card"><b>${n}</b><span>${i % 2 ? "idle, 12 min" : "running, 3 agents"}</span><i></i></div>`).join("")}</div>`;
+  const chat = () => `<h2>Release</h2>${rows(["Priya Shah: the build is green", "Sam Reyes: tagging after lunch", "Priya Shah: waiting on the notes", "Dana Whitlock: notes are in"])}`;
+  const admin = () => `<h2>Admin &gt; People</h2><table class="nc-table">${["Priya Shah", "Sam Reyes", "Maya Okafor", "Ines Calloway"].map((n) => `<tr><td>${n}</td><td>2 reporters</td><td>Platform</td></tr>`).join("")}</table>`;
+
+  const page = () => {
+    const p = S.page, mode = p === "wallmode";
+    const body = p === "chat" ? chat() : p === "admin" ? admin() : wall();
+    const left = p === "admin" ? ["People", "Groups", "Reporters", "Settings"] : ["payments-api", "docs-site", "reporter-fix"];
+    return `<div class="app">${mode ? '<div class="strip"></div>' : top(p === "chat" ? "Chat" : p === "admin" ? "Admin" : "Fleet")}
+      <div class="cols"${mode ? ' style="--rail-w:0px;--side-w:0px"' : ""}>
+        <aside class="rail"><div class="nc-fill">${mode ? "" : rows(left)}</div></aside>
+        <div class="mid"><main class="main">${body}</main>${S.entry === "dock" ? dock() : ""}</div>
+        <aside class="side"><div class="nc-fill">${mode || p === "admin" ? "" : "<h2>Activity</h2>" + rows(["agent started", "plan approved", "tool failed", "agent done"])}</div></aside>
+      </div></div>`;
+  };
+
+  const popup = () => {
+    if (hidden || !items.length || open) return "";
+    at = Math.max(0, Math.min(at, items.length - 1));
+    const many = items.length > 1;
+    return `<div class="corner" role="region" aria-label="Notices">${note(items[at])}<div class="nc-pager">
+      ${many ? `<button type="button" class="btn sm" data-do="back"${at === 0 ? " disabled" : ""}>Back</button><span class="nc-pos" role="status">${at + 1} of ${items.length}</span><button type="button" class="btn sm" data-do="next"${at === items.length - 1 ? " disabled" : ""}>Next</button>` : ""}
+      <button type="button" class="btn sm nc-hide" data-do="hide">Hide</button></div></div>`;
+  };
+
+  const list = () => !open ? "" : `<div class="nc-scrim${S.side === "right" ? " nc-side" : ""}" data-do="scrim"><div class="nc-list" role="dialog" aria-modal="true" aria-labelledby="nc-h">
+    <div class="nc-lh"><h2 id="nc-h">Notifications</h2><span>${items.length ? items.length + ", most severe first" : ""}</span><button type="button" class="x" data-do="list" aria-label="Close notifications">${X}</button></div>
+    <div class="nc-lb">${items.length ? items.map(note).join("") : '<p class="nc-empty">No notices. New ones appear here and in the lower-right corner.</p>'}</div></div></div>`;
+
+  const modal = () => S.page !== "modal" ? "" : `<div class="scrim nc-under"><div class="modal"><div class="mh"><div class="ttl"><h2>payments-api asks to run a command</h2></div></div><div class="mb"><p>A dialog that was already open. The list opens above it and blurs it with the page.</p></div></div></div>`;
+
+  const stage = document.getElementById("nc-stage");
+  const draw = (focus) => {
+    root.dataset.theme = S.theme;
+    document.querySelectorAll("[data-k]").forEach((s) => (s.value = S[s.dataset.k]));
+    if (S.width === "narrow" && !embed) {
+      const f = document.createElement("iframe");
+      f.title = "The page at 400 px";
+      const copy = document.documentElement.cloneNode(true);
+      copy.dataset.embed = JSON.stringify({ ...S, width: "full", open });
+      copy.querySelector("#nc-stage").innerHTML = "";
+      f.srcdoc = "<!doctype html>" + copy.outerHTML;
+      stage.replaceChildren(f);
+      return;
+    }
+    stage.innerHTML = `<div class="podium${S.entry === "top" ? " nc-alt" : ""}">${page()}${modal()}${popup()}${list()}</div>`;
+    if (focus) stage.querySelector(focus)?.focus({ preventScroll: true });
+  };
+
+  const toggle = () => { open = !open; draw(open ? ".nc-lh .x" :S.entry === "top" ? ".nc-top-bell" : ".edge-tab-bottom"); };
+  document.addEventListener("change", (e) => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    S[k] = e.target.value;
+    if (k === "set") reset();
+    draw();
+  });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-do]");
+    if (!b) return;
+    const d = b.dataset.do;
+    if (d === "scrim") { if (e.target === b) toggle(); return; }
+    if (d === "list") return toggle();
+    if (d === "back") at--;
+    if (d === "next") at++;
+    if (d === "hide") hidden = true;
+    if (d === "close") items = items.filter((i) => i.id !== b.dataset.id);
+    if (d === "reset") reset();
+    if (d === "arrive" && !items.some((i) => i.id === "j")) { items = [...items, sample1433].sort((a, c) => RANK[a.sev] - RANK[c.sev] || (a.id === "j" ? -1 : c.id === "j" ? 1 : 0)); at = 0; hidden = false; }
+    draw(d === "next" || d === "back" ? `[data-do="${d}"]` : open ? ".nc-lh .x" : null);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!open) return;
+    if (e.key === "Escape") return toggle();
+    if (e.key !== "Tab") return;
+    const f = [...stage.querySelectorAll(".nc-list button, .nc-list a")];
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1], here = document.activeElement;
+    if (e.shiftKey && (here === first || !f.includes(here))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+  });
+  reset();
+  draw();
+})();
+</script>
+</body>
+</html>

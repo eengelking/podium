@@ -250,7 +250,7 @@ describe('admin: permanent delete of an archived channel', () => {
       admin('PUT', `/people/${ids.Noor}/groups/${ids.admins}`).its('status').should('eq', 200);
     });
     archive('team-c', ['Mia', 'Fay']);
-    // The corner shows three notices at most, so what Noor was owed before the request (the archive, joining Administrators) is acknowledged first.
+    // What Noor was owed before the request (the archive, joining Administrators) is acknowledged first, so only the delete's notices are left.
     cy.then(() => cy.signInAs(noor));
     clearNotices();
     openAs(dana);
@@ -268,7 +268,13 @@ describe('admin: permanent delete of an archived channel', () => {
     rowOf('team-c').should('contain.text', 'Pending').and('contain.text', '2 of 3 approved').and('contain.text', 'Not answered: Noor.');
     deleteNoticesOf(priya).should('deep.eq', []);
     deleteNoticesOf(dana).should('deep.eq', ['delete_approved:info']);
-    openFromNotice(noor, 'approved deleting team-c').should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').and('contain.text', '2 of 3 Admins have approved.');
+    // Noor is still owed the request's Warning, which the popup shows ahead of the approval's Info (#1547), so both are read in the list on Admin.
+    cy.signInAs(noor);
+    unlockAs(noor);
+    openAdmin();
+    cy.noticeBell({ timeout: 20000 }).should('contain.text', '2 notices');
+    cy.openNotices().contains('.cnote', 'approved deleting team-c').should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').and('contain.text', '2 of 3 Admins have approved.');
+    cy.closeNotices();
     // Only a request carries the link, so an approval is followed by opening Admin directly.
     cy.visit('/#/admin');
     cy.get('nav[aria-label="Admin sections"]', { timeout: 15000 });

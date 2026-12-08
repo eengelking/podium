@@ -39,6 +39,16 @@ the end). Hover it to see the full value.
 A stale card has a **Remove** button (also on its rail row, and **Remove now** on its page) to clear it at once. The
 session stays in History, and the card comes back if the session reports again.
 
+## Notices
+
+A notice shows in the lower-right corner of whatever page you are on. One shows at a time, the most severe first and then
+the newest. With two or more, **Back** and **Next** page through them without dismissing any, and **Hide** puts the popup
+away until a new notice arrives.
+
+The row at the bottom of the page counts the notices that wait, by severity, or says "No notices". Click it, or the tab on
+its edge, to list every notice you have not dismissed. Esc, the X or a click outside closes the list and dismisses
+nothing.
+
 <!-- nav:start -->
 ---
 

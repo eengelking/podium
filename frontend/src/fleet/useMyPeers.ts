@@ -2,8 +2,9 @@
 // changes the page makes. The console holds it, so the top bar's "N waiting" and the page always agree. A change shows at
 // once and is then read back from the server; a change that fails is taken out at once, leaving any newer change that is
 // still saving, and the error says so.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RespondError, type PeersApi } from "./respondApi";
+import { useResetForSignIn, useSignInTurnNow } from "./signInTurn";
 import type { PeersRead } from "./peers";
 
 /** How often the read is asked again: often on My reporters, rarely elsewhere, where only the count shows. */
@@ -60,6 +61,18 @@ export function useMyPeers(api: PeersApi, on: boolean, fast: boolean, rev = 0): 
     }
   }, [api, shown]);
 
+  // Another sign-in, even with no signed-out answer between: nothing read or being saved for the one before is kept.
+  const turn = useSignInTurnNow();
+  useResetForSignIn(turn, () => {
+    setData(null);
+    setLoadError(null);
+  });
+  useLayoutEffect(() => {
+    gen.current++;
+    saved.current = null;
+    saving.current.clear();
+  }, [turn]);
+
   useEffect(() => {
     if (!on) {
       saved.current = null;
@@ -77,7 +90,7 @@ export function useMyPeers(api: PeersApi, on: boolean, fast: boolean, rev = 0): 
       // A read still in flight belongs to the sign-in that is going: it must not land under the next one, or after it.
       gen.current++;
     };
-  }, [on, fast, reload]);
+  }, [on, fast, reload, turn]);
 
   const seenRev = useRef(rev);
   useEffect(() => {

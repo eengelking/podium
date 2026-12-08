@@ -691,7 +691,8 @@ without a sign-in. The sign-in is open whenever authentication is on, so with ev
 The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
 
 - Session and sign-in: `GET session` (`{ enabled, unlocked, personId, version, build }`; `personId` is the
-  signed-in Administrator's `people.id`, null for the admin secret and when locked), `POST unlock` (body `{ name, token }`),
+  signed-in Administrator's `people.id`, null for the admin secret and when locked; `ended: "another-sign-in"` is added when another person's
+  sign-in to the console ended this browser's session, [7.7](07-07-hardening.md#the-admin-api-apiadmin), #1547), `POST unlock` (body `{ name, token }`),
   `POST unlock/from-respond` (a browser signed in to respond as an Administrator), `POST lock`.
 - With an unlocked session:
   - People and groups (#1390), below.

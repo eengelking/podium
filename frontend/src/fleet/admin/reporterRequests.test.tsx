@@ -2,6 +2,7 @@
 // a read ends takes the words off the page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Console } from "../Console";
 import { AdminView } from "./AdminView";
 import { fakeServer, type FakePeerRef, type FakePeers } from "./fakeAdmin";
 
@@ -313,6 +314,49 @@ describe("the Admin's list of requests (#1389)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Unlock Admin" })).toBeInTheDocument());
     expect(screen.getByRole("main", { name: "Admin" })).toHaveTextContent("Admin locked after 10 minutes without activity. Sign in with your name and token to continue. The words you were reading were cleared, and the read has ended.");
     expect(document.body).not.toHaveTextContent(WORDS);
+  });
+
+  it("keeps Stopped reading when the Admin moves to another page of Admin, and takes it away when Admin locks (#1547)", async () => {
+    server();
+    await openReporter();
+    await readIt();
+    fireEvent.click(within(section()).getAllByRole("button", { name: "Stop reading" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: /^Settings/ }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Requests waiting for/ })).toBeNull());
+    expect(screen.getByText("Stopped reading")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Lock Admin" }));
+    expect(await screen.findByText("Admin is locked.")).toBeInTheDocument();
+    expect(screen.queryByText("Stopped reading")).toBeNull();
+  });
+
+  // The Admin's unlock is its own: the console may see no sign-in change, and Admin's page may be gone when the idle lock falls.
+  it("takes Stopped reading away after as long as Admin takes to lock by itself (#1547)", async () => {
+    server();
+    await openReporter();
+    await readIt();
+    fireEvent.click(within(section()).getAllByRole("button", { name: "Stop reading" })[0]!);
+    await tick(10 * 60_000 - 5000);
+    expect(screen.getByText("Stopped reading")).toBeInTheDocument();
+    await tick(6000);
+    expect(screen.queryByText("Stopped reading")).toBeNull();
+  });
+
+  it("takes Stopped reading away when Admin is opened again and finds itself locked (#1547)", async () => {
+    const s = server();
+    // The console around the page, which outlives it.
+    const console_ = (admin: boolean) => <Console>{admin ? <AdminView /> : <p>Fleet</p>}</Console>;
+    const page = render(console_(true));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reporters/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open details for studio-m2" }));
+    await screen.findByRole("region", { name: /Requests waiting for/ });
+    await readIt();
+    fireEvent.click(within(section()).getAllByRole("button", { name: "Stop reading" })[0]!);
+    page.rerender(console_(false));
+    expect(screen.getByText("Stopped reading")).toBeInTheDocument();
+    s.unlocked = false;
+    page.rerender(console_(true));
+    await screen.findByRole("button", { name: "Unlock Admin" });
+    expect(screen.queryByText("Stopped reading")).toBeNull();
   });
 
   it("says the same when Lock Admin is pressed during a read, and nothing of it without one", async () => {

@@ -501,7 +501,10 @@ describe('chat: at 400 px', () => {
         expect(r.left - page.left, 'left gutter').to.eq(16);
         expect(page.right - r.right, 'right gutter').to.eq(16);
         expect(page.bottom - r.bottom, 'bottom gutter').to.eq(16);
-        expect(Math.round(page.bottom), 'the page ends at the window').to.eq(h);
+        // The notifications area is under the page (#1547): the page ends where it starts, and it ends at the window.
+        const dock = $s[0].ownerDocument.querySelector('[data-testid="notice-dock"]').getBoundingClientRect();
+        expect(Math.round(page.bottom), 'the page ends at the notifications area').to.eq(Math.round(dock.top));
+        expect(Math.round(dock.bottom), 'the area ends at the window').to.eq(h);
       });
       cy.get('.ch-composer textarea').should('be.visible');
       cy.document().should((doc) => expect(doc.documentElement.scrollHeight, 'the page does not scroll').to.be.at.most(doc.documentElement.clientHeight));

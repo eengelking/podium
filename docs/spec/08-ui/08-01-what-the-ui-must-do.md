@@ -93,14 +93,17 @@ pages, responding, the orchestrator page and the right panel.
 - It goes with the info row when the top bar is collapsed, and the red disconnect banners replace the info
   row, so it is absent then.
 
-**Legend**
-- The legend (what the agent squares mean, and the model colors) is a footer under the middle column, on the
-  wall and on the orchestrator page.
-- The content above it scrolls and the legend does not. The rail and the right panel keep their full height
-  beside it.
-- It has a background halfway between the card surface and the page background (so it stands out from the
-  cards) and a top border. Its items are centered and wrap on a narrow area. It stays visible in wall mode.
-- Below 1040 px the page scrolls as a whole and the legend is the last thing on it, with extra padding.
+**Notifications area** (#1547, `mockup/podium-notification-center.html`; it takes the place of the legend, which is gone)
+- A row under the middle column on the wall, the orchestrator page, a replay, the Board, Chat, My reporters and My
+  usage, and under the page on History and Admin. It says a bell, "N notices" and a count for each severity
+  ("1 critical", "2 warnings", "3 info"), each with its shape and word, or "No notices".
+- The line is one button, and an `EdgeTab` on the row's top edge ("Show notifications" / "Hide notifications") does the
+  same: both open and close the notification list ([Wall notices](#wall-notices-114-mockuppodium-wall-noticeshtml)).
+- The content above it scrolls and the area does not. The rail and the right panel keep their full height beside it.
+- It has a background halfway between the card surface and the page background and a top border. It stays in wall mode
+  and with the top bar hidden.
+- At 1040 px and below it is pinned to the bottom of the window, and the page leaves room under its last line for it and
+  for the popup notice while that shows.
 
 **Columns**
 - Three columns: left rail (252 px), main, right panel (340 px).
@@ -154,7 +157,7 @@ pages, responding, the orchestrator page and the right panel.
 ## Kanban board (#346, `mockup/podium-kanban.html`)
 
 `#/board` (also with a query) is a page of the fleet console: the same top bar, info row, left rail, right
-activity panel and legend as the wall, with the board in the middle.
+activity panel and notifications area as the wall, with the board in the middle.
 
 - It is read-only. Nothing on it can be dragged or changed, and the mod sends nothing new.
 - It is built from the plan each session already carries ([5.6](../05-mod-api/05-06-what-the-engine-does-and-does-not-tell-you.md)),
@@ -195,20 +198,20 @@ activity panel and legend as the wall, with the board in the middle.
 - A session with no plan, an empty one, or a finished one, and not waiting on its person, is listed in the strip
   described below, with a link to its page. An (i) in the strip opens the note on how to get a plan
   (the task tools, with a link to the Gotcha). The note is not on the page until the (i) is clicked. It opens
-  as a popover above the strip, so it does not grow the strip or run into the legend, and Escape closes it.
-- The strip is pinned to the bottom of the page, directly above the legend, with 16 px of space from the page
-  edges and from the legend, so it reads as a panel and not as part of the legend. It overlays the board and
+  as a popover above the strip, so it does not grow the strip or run into the notifications area, and Escape closes it.
+- The strip is pinned to the bottom of the page, directly above the notifications area, with 16 px of space from the page
+  edges and from the area, so it reads as a panel and not as part of it. It overlays the board and
   does not move as cards come and go, whatever the height of the board. It stays in the page's flow, so the
   board always ends with room as tall as the strip and the last card can be scrolled clear of it; a focused card
   scrolls into view clear of it too. It is at most 200 px tall or 30% of the viewport, whichever is less: past
   that its chips scroll inside it, so it cannot cover most of the board. With no session in the strip nothing
   is pinned. In the stacked narrow layout, where the page scrolls as a whole, the strip is pinned to the bottom
-  of the viewport instead, above the legend. It keeps its label and its place in the tab order, after the
+  of the viewport instead, above the notifications area. It keeps its label and its place in the tab order, after the
   columns.
-- In wall mode the columns are as tall as the space between the Board header and the legend, and end at the
-  legend's top edge, so they follow the window as it is resized or goes fullscreen. A column with more cards
+- In wall mode the columns are as tall as the space between the Board header and the notifications area, and end at its
+  top edge, so they follow the window as it is resized or goes fullscreen. A column with more cards
   than fit scrolls inside itself and the page does not scroll. With the strip showing, the columns end above it,
-  which keeps its 16 px of space from the legend (#497).
+  which keeps its 16 px of space from the area (#497).
 - A finished session is one whose steps are all done and whose status is stale or done, so its Done cards
   leave the board. A running or waiting session whose steps are all done keeps them.
 - When no session has steps the board says "No plans on the board" and the pinned strip lists them all.
@@ -641,7 +644,7 @@ menu and the page scroll on their own.
 
 **The lock screen**
 - Admin opens one of four ways. While it checks it says "Checking…". With no server token it says "Admin is off" and how to turn it back on (`podiumctl config unset PODIUM_TOKEN`, then `podiumctl restart`). Otherwise it is locked, or open.
-- Locked: a form headed **Admin** whose lead says to sign in with a name and token, and that an Administrator signed in to respond opens Admin without it unless they locked it with **Lock Admin**. A **Name** field, a **Token** password field (cleared after every try), a primary **Unlock Admin** and a hint: use your own name and token if you are in Administrators, or the name `Admin` with the admin secret, which `podiumctl token` prints on the server's machine; Admin locks again after 10 minutes without activity. A notice line above the form says why it is locked ("Admin is locked.", or "Admin locked after 10 minutes without activity. Sign in with your name and token to continue."). When the words of someone's request were on screen as it locked (#1389), the line adds "The words you were reading were cleared, and the read has ended." Empty fields say "Enter your name and your token."; a wrong pair says "That name and token do not open Admin."; too many tries says "Too many wrong tries. Try again in N minutes." The rail's footer shows on this screen too.
+- Locked: a form headed **Admin** whose lead says to sign in with a name and token, and that an Administrator signed in to respond opens Admin without it unless they locked it with **Lock Admin**. A **Name** field, a **Token** password field (cleared after every try), a primary **Unlock Admin** and a hint: use your own name and token if you are in Administrators, or the name `Admin` with the admin secret, which `podiumctl token` prints on the server's machine; Admin locks again after 10 minutes without activity. A notice line above the form says why it is locked ("Admin is locked.", "Admin locked after 10 minutes without activity. Sign in with your name and token to continue.", or, when another person's sign-in ended the session, "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue."). When the words of someone's request were on screen as it locked (#1389), the line adds "The words you were reading were cleared, and the read has ended." Empty fields say "Enter your name and your token."; a wrong pair says "That name and token do not open Admin."; too many tries says "Too many wrong tries. Try again in N minutes." The rail's footer shows on this screen too.
 
 **Data and Stored activity (#432, `mockup/podium-activity-history.html`)**
 - **Data** (it was Data kept under Reporting, #484, and moved to the Server group because it now holds a setting
@@ -906,38 +909,45 @@ becomes a standard in the release-prep PR, not in the feature PR.
   a Reasoning row that reads "Thinking: text is not available" ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).
 - States: loading ("Loading…"), a failed load (the error box with Try again), nothing recorded yet, a delete asking
   first, a stopped recording, a recording that reached its limit, and a viewer who is not the owner (the empty-state
-  box with a plain refusal). A loop name too long for its row is cut with its full name as a title.
+  box with a plain refusal). When the person it was read for signs out or another signs in (#1547), the rows leave the page and "Open this recording
+  again" stands in their place with **Open recording**; nothing is read until it is pressed. A loop name too long for its row is cut with its full name as a title.
 - Confirmations: in Admin, the warning-bordered box with a button for each answer. Everywhere else, the Respond
   modal's confirmation box: a bold question, Cancel, and the critical-colored action button. Stop, Delete and Delete
   this recording all ask first and say what stays and what goes.
 
 ## Wall notices (#114, `mockup/podium-wall-notices.html`)
 
-The lower-right notice (#1506, `mockup/podium-group-channels.html`): every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
-among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #1391).
+The lower-right notice (#1506, `mockup/podium-group-channels.html`; #1547, `mockup/podium-notification-center.html`): every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
+among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #1391). The places that raise them are mounted once, above the page switch (`Console.tsx`), so a notice shows on every page whether or not the page it concerns was ever opened. When who is signed in changes (a sign-out, an ended sign-in, another person, or a sign-in on a tab that had none), every notice raised or read before is dropped, with the confirmation of a closed one and the status line, the list closes, and what is owed is read again.
+
+**What a page has open goes with the person it was read for (#1547).** My reporters, My usage and Chat start again for the new person. A full task prompt or answer and a file diff close, and so do the stored and live Activity entries; another person who signed in gets the stored entries by opening the page again. The Respond window closes when a different person signs in (the same person signing in again finds it as it was). In Admin, a person's words are cleared, the token shown once goes when a different person signs in to the console, and both go when another Administrator opens Admin in the same browser. Another person's sign-in also ends the Admin session on the server ([7.7](../07-server/07-07-hardening.md#the-admin-api-apiadmin)), so an open Admin page goes to its lock screen with nothing left on it and says "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue." It does not reopen by itself as the newcomer, though an Administrator who loads Admin again opens it as themselves. No read is made again by itself, so none is recorded or told that nobody asked for; a read already made stays recorded.
 
 - **Severity.** There are three, each a shape, a word and a color, so none is shown by color alone: **Info** (a circle with an i, the ordinary notice), **Warning** (a triangle, the warning color) and **Critical**
-  (a circle with a cross, the critical color, announced as an alert). Each card is the severity's color on a 4 px edge, with the word and the time it first appeared.
-- **Order and count.** The most severe first, then the newest; three are shown and the rest are behind "N more notices, less severe or older" with a **Show all N** button. A critical notice stays until it is dismissed
-  and never clears itself; so does any notice that has an X or an Acknowledge button. The corner draws nothing while no place has a notice, and it is fixed, so closing one never moves the next.
-- **Controls.** A notice may have an X (accessible name "Close notice: `<name>`"), an **Acknowledge** button for an event the person is told of once, and actions of its own (a link or a small button) in a row under the text.
-- **Where it is used today.** The wall's notices (below), the confirmation after one is closed, the notices of a replaced credential on My reporters (#1434; the replacement a warning, the first use of the new
-  credential an Info notice) and an Admin's "Stopped reading" on Admin > Reporters. The group notices (#1488: a person added, removed, revoked or restored, and a group archived or unarchived) are built on it and show on every page while the person is signed in, from `GET /api/fleet/respond/group-notices` and read again on the `group-notices` stream event: each stays until dismissed, a member's has **Acknowledge** and no X, and the notice to the person who was removed has an X only and is Critical (Info for an add or a restore, Warning for the rest). The Admin's read notices (#1490) will be built on it too. An Admin's in-thread red notice, the record lines of an ended read,
+  (a circle with a cross, the critical color, announced as an alert). Each card is the severity's color on a 4 px edge, with the word and a time: the server's time where it gives one (group, credential and concluded notices), else when the console first saw it, with the day added when it is not today.
+- **Order and one at a time.** The most severe first, then the newest. The popup shows one notice. With two or more it has **Back**, "N of M" and **Next** under it, and paging dismisses nothing. A new notice raises the count and leaves the shown one in place; a new critical notice, and the confirmation of what the person just closed, are shown at once. **Hide** puts the popup away until a new notice arrives. A critical notice stays until it is dismissed
+  and never clears itself; so does any notice that has an X or an Acknowledge button. The popup draws nothing while no place has a notice.
+- **The list.** The notifications area's line and edge tab open every notice not yet dismissed, under the heading "Notifications" with "N, most severe first". It rises over the page, which is blurred, and lies above any open modal. Esc, its X ("Close notifications"), the edge tab, the line or a press outside closes it; opening it puts the focus on its X, as for any modal, and so does dismissing a notice that held the focus; focus is held while it is open and goes back to what opened it; Esc closes only the list, not a modal under it, and does not leave wall mode. Closing it dismisses nothing. Empty it says "No notices. New ones appear here and in the lower-right corner."
+- **Announcing.** A notice that arrives in the popup is a status, a critical one an alert. One that arrives and is not shown is announced by its severity and name. Paging announces the position only.
+- **Controls.** A notice may have an X (accessible name "Close notice: `<name>`"), an **Acknowledge** button for an event the person is told of once, and actions of its own (a link or a small button) in a row under the text. A notice that cannot be dismissed has neither the X nor Acknowledge and a line saying how long it stays; none is raised today. There is no Dismiss all.
+- **Where it is used today.** The wall's notices (below), the confirmation after one is closed, the notices of a replaced credential (#1434; the replacement a warning, the first use of the new
+  credential an Info notice) and an Admin's "Stopped reading" (it stays when the Admin moves to another page, until its X, another read, Admin locks or ten minutes pass). The group notices (#1488: a person added, removed, revoked or restored, and a group archived or unarchived) are built on it and show on every page while the person is signed in, from `GET /api/fleet/respond/group-notices` and read again on the `group-notices` stream event: each stays until dismissed, a member's has **Acknowledge** and no X, and the notice to the person who was removed has an X only and is Critical (Info for an add or a restore, Warning for the rest). The Admin's read notices (#1490) will be built on it too. An Admin's in-thread red notice, the record lines of an ended read,
   the consent bands of a recording and the errors a page shows (the status message at the top of the main column) are not notices of this kind and keep their place.
 - The wall's notes keep their rules: each has an X that works as before, and its action stays in the note.
 - Closing a notice turns it off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation, an Info notice
   in the same corner, that names the notice and links to `#/admin/settings`. The confirmation clears itself after
-  about 9 seconds and has its own X. It waits while the pointer is over it or focus is inside it, and the 9 seconds
-  start again when both have left.
+  about 9 seconds and has its own X. It counts only while it can be seen (in the popup or the open list, in a visible
+  tab), waits while the pointer is over it or focus is inside it, and the 9 seconds start again when it is seen once more.
+  It is in the popup and the list, goes from both, and stays when its link to Admin > Settings is followed.
 - Errors and connection problems are not notices. They keep their place and have no X, and so does the short
-  status message at the top of the main column that clears itself after 6 seconds.
+  status message at the top of the main column that clears itself after 6 seconds. What a notice's own control could not
+  do is said there on every page, and in the list while it is open.
 - The switches live in Admin > Settings > Wall notices, one row per notice (name, one-line description,
   On/Off). They are stored in the server's `settings` table and sent to the wall in `StateBody.wall`, so they
   apply to every browser and survive a restart. A change reaches open tabs through the `wall` stream event.
 - All notices default to on.
 - The notices are the background-sessions note, the concluded-direct-messages note and the update notice. The first two are in
   `NOTICES`; the update notice is handled apart (below). A later notice that has its own switch adds one entry to
-  `NOTICES` in `server/src/storage/features.ts` and one to the stack in `Wall.tsx`.
+  `NOTICES` in `server/src/storage/features.ts` and one to `WallNotices` in `Console.tsx`.
 - **The concluded-direct-messages notice (#1283, `mockup/podium-chat-dm-ended.html`)** is in `NOTICES` as `concluded-direct-messages`
   ("Concluded direct messages", on by default). There is one row for each Direct Message that was concluded because an agent in it ended, for the people in it only. It reads
   `Tester ended.` then `Its direct message with dev was concluded and deleted. A conversation with two or more people stays.`, and adds `A message you wrote to it was not delivered.`
@@ -1195,7 +1205,7 @@ like the rest of Admin.
   after the read stops. **Stop reading** is in the notice and again under the words. Stopping says "Stopped reading" and gives the focus back to the row's
   control. One read is open at a time, and the row being read stays in view if newer requests push it to the next page.
 - The page pings every 15 seconds, hidden or not, and again when the tab comes back. A read ends, and the words leave the page, on Stop reading, a change of page
-  or page size, leaving the reporter's page, closing the tab, Admin locking, and a second read. A ping answered "orchestrator messaging is off" clears the words,
+  or page size, leaving the reporter's page, closing the tab, Admin locking, a second read, and the console's signed-in person signing out or another signing in (#1547), which says in a plain note why. A ping answered "orchestrator messaging is off" clears the words,
   takes messaging off the page and says so in a plain note; one answered "no longer waiting" says the request was answered or removed; one refused as too late
   (409), or 30 seconds with no ping the server took, says "The read ended because Podium did not hear from this page for more than 30 seconds, so the words were
   cleared. It stays recorded, and <person> still gets the line saying you read it."
@@ -1299,7 +1309,7 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
     reporters for the console, as it does from the Board.
   - The console's own messages, such as a failed Remove in the rail, show at the top of the page in the wall's
     `.callout.notice`.
-  - Unlike the Board it has no legend (approved on #446), no KPI tiles and no Wall mode button. With Shortcuts on, `[` and `]` open and
+  - Unlike the Board it has no KPI tiles and no Wall mode button (#446). With Shortcuts on, `[` and `]` open and
     close the panels and `\` the top bar; `w` does nothing, and Esc only leaves a wall left on from the fleet.
 
 ## My usage page (#726, `mockup/podium-my-usage.html`)
@@ -1335,7 +1345,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   a later choice in the sidebar is not undone. Opening one's own conversation is not an Admin read and shows no Admin notice.
 - **Panes.** The page sits between the left rail and the Activity panel as the Board does, and opens with both side panels
   collapsed to their edge tabs, kept under `podium.collapsed.chat` apart from the others. The top bar starts open. It has no
-  legend and no Wall mode button. With Shortcuts on, `[` and `]` open and close the panels and `\` the top bar; `w` does nothing.
+  Wall mode button. With Shortcuts on, `[` and `]` open and close the panels and `\` the top bar; `w` does nothing.
 - **The chat fills the window** (#1230, `mockup/podium-chat-redesign.html`). Below the banners the chat is as tall as the window, with the same 16 px gutter on all four sides (8 px on a phone), and only the sidebar and the message list scroll; the page does not. At 1040 px and narrower the console stacks and has no window height to fill, so the chat is most of the window tall (never under 360 px) and the page scrolls as a whole, like every stacked page. The sidebar's width does not change.
 - **Sidebar.** Three lists (`mockup/podium-channels.html`, #1035), in a column `clamp(300px, 30%, 360px)` wide so that a channel's description and a long Direct Message name are not cut off: **Channels** (*General*, then every public channel by name with its description and unread count, then *My group* for a signed-in person),
   **Direct Messages** (every open or ongoing conversation, with the two agents and the person as the third) and **People and agents** (the person's own
@@ -1743,8 +1753,7 @@ and inline failure class.
     dark (dashed in the model color when queued).
   - It is not a stroke icon, so it never reads as an empty box, and it is decorative: the status chip carries
     the state.
-  - The legend's "Square color is the model" holds for the cards and the tree rows (the legend's own swatches
-    are gray).
+  - A square's color is the model, on the cards and the tree rows.
   - The Kind row of the agent panel keeps its own icons.
 - **Sorting.** A column header sorts the tree: the children of each parent, and the top-level agents, are
   ordered by that column, and every child stays under its parent at every depth (#101). Clicking the same
@@ -1990,7 +1999,8 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
 
 `useFleet` loads `/api/fleet/state`, opens the SSE stream, applies `session`/`activity`/`removed`/`wall`/`tick`
 with a pure reducer, and on reconnect refetches state. Elapsed times tick locally every second from `startedAt`
-so numbers move between server messages. Memory: keep at most 150 events; keep `series` as sent.
+so numbers move between server messages. Memory: keep at most 150 events; keep `series` as sent. A tab has one
+stream, held above the page switch (`Console.tsx`) and read by every page, History and Admin included (#1547).
 
 ## Copy resume command and Copy fork command
 

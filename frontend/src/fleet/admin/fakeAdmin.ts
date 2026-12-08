@@ -427,6 +427,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     enabled: opts.enabled ?? true,
     unlocked: opts.unlocked ?? false,
     respondAdmin: opts.respondAdmin ?? false,
+    /** True once another sign-in to the console ended this browser's Admin session (#1547): GET /session says so while it is locked. */
+    endedByAnother: false,
     build: opts.build ?? null,
     nightly: opts.nightly ?? null,
     unlockBodies: [] as unknown[],
@@ -567,7 +569,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     const method = init?.method ?? "GET";
     const path = url.pathname.replace(/^.*\/api\/admin/, "");
     state.calls.push(`${method} ${path}${url.search}`);
-    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, version: "1.1.0", build: state.build, nightly: state.nightly });
+    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, ...(!state.unlocked && state.endedByAnother ? { ended: "another-sign-in" } : {}), version: "1.1.0", build: state.build, nightly: state.nightly });
     if (path === "/unlock/from-respond") {
       if (!state.respondAdmin) return json(401, { ok: false, error: "not signed in as an Administrator" });
       const reopen = () => {

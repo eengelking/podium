@@ -38,7 +38,8 @@
 .adminv .navbtn[aria-current="page"] { background: var(--sel); color: var(--ink); font-weight: 600; border-left-color: var(--ink); border-radius: 0 6px 6px 0; }
 .adminv .navbtn .n { font: 11px var(--font-mono); color: var(--muted); font-weight: 400; }
 .adminv .navfoot { margin-top: auto; display: grid; gap: 8px; }
-.adminv .apage { padding: 24px 32px 0; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+/* Every box here that scrolls is positioned, so a screen-reader label (.vh, which is absolute) stays inside it and cannot make the document taller than the window (#1547). */
+.adminv .apage { position: relative; padding: 24px 32px 0; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .adminv .apage-in { display: grid; gap: 24px; align-content: start; flex: 1; padding-bottom: 32px; }
 .adminv .afoot-narrow { display: none; }
 .adminv .page-tools { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 12px; }
@@ -95,7 +96,7 @@
 :is(.adminv, .sg-adm) .tool.alone { border-bottom: 0; }
 
 /* tables */
-.adminv .tw2 { overflow-x: auto; }
+.adminv .tw2 { overflow-x: auto; position: relative; }
 .adminv .tw2.scroll { max-height: min(62vh, 640px); overflow: auto; }
 :is(.adminv, .sg-adm) .ptab { width: 100%; border-collapse: collapse; font-size: 13px; }
 :is(.adminv, .sg-adm) .ptab th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -299,7 +300,7 @@
 :is(.adminv, .sg-adm) .pm-note .hint { margin: 0; }
 .adminv .pm-note .hint + .hint { margin-top: 4px; }
 /* The Grid: rows send, columns receive; the diagonal is hatched, a pair with messaging off is raised. */
-.adminv .pm-gridwrap { overflow-x: auto; }
+.adminv .pm-gridwrap { overflow-x: auto; position: relative; }
 .adminv .pm-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 660px; width: 100%; }
 .adminv .pm-grid th, .adminv .pm-grid td { padding: 8px 10px; border-bottom: 1px solid var(--grid); border-right: 1px solid var(--grid); text-align: left; vertical-align: top; }
 .adminv .pm-grid tr > *:last-child { border-right: 0; }

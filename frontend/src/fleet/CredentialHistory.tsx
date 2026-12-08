@@ -1,12 +1,12 @@
 // My reporters > replaced credentials (#1434, SPEC 13.13, mockup/podium-memory-notices.html view 5): the notices of a token or a reporter certificate an Admin replaced, and the person's history of them.
-// The notices are in the lower-right corner (#1506), told to the person and to the maintainers of their projects; a line's X hides it in this browser only, so a session that holds the
+// The notices are in the lower-right corner on every page (#1506, #1547), told to the person and to the maintainers of their projects; a line's X hides it in this browser only, so a session that holds the
 // new credential cannot clear it anywhere else. The history has no control that changes or removes a line. Nothing here holds a credential.
 import { useEffect, useState, type ReactNode } from "react";
 import "./chat.css";
 import "./admin/admin.css";
 import { Panel, Section } from "./admin/Page";
 import { Pager } from "./admin/Pager";
-import { useCornerNotices } from "./components/NoticeCorner";
+import { useCornerNotices } from "./components/noticeStore";
 import { useDismissed } from "./sessionReads";
 import type { CredentialRecord, CredentialsApi, CredentialsRead } from "./respondApi";
 
@@ -62,6 +62,8 @@ interface Line {
   text: string;
   /** The first use of the new credential, not the replacement itself. */
   first?: boolean;
+  /** When the server says it happened. */
+  at: number;
 }
 
 /** The lines of one notice: the first use of the new credential, if it has been used, and then what was done. */
@@ -72,12 +74,14 @@ function linesOf(n: CredentialsRead["notices"][number]): Line[] {
     out.push({
       key: `credential-first|${n.id}`,
       first: true,
+      at: n.firstUsedAt,
       head: signIn ? "First sign-in with the new token." : "First connection with the new certificate.",
       text: `${n.mine ? "" : `${n.personName}, `}${onDay(n.firstUsedAt)}${n.firstUsedDetail ? `, from ${n.firstUsedDetail}` : ""}.`,
     });
   }
   out.push({
     key: `credential|${n.id}`,
+    at: n.at,
     head: `${adminWho(n.byName)} ${did(n.kind, n.mine ? "you" : n.personName)} and was shown it.`,
     text: n.mine ? `${onDay(n.at)}. ${REST[n.kind]} If you did not expect this, ask ${n.byName}. This stays in your credential history.` : `${onDay(n.at)}. You are told as a maintainer of ${n.projects.length ? projectList(n.projects) : `a project ${n.personName} is in`}.`,
   });
@@ -116,7 +120,7 @@ export function useCredentials(api: CredentialsApi | undefined, on: boolean, rev
 
 /**
  * The notices: one in the lower-right corner for each line (#1506), the replacement a warning and the first use of the new credential an ordinary notice. A line's X hides it
- * in this browser only; the record and the history stay. They show while My reporters is open, as the lines above the page did.
+ * in this browser only; the record and the history stay.
  */
 function useCredentialNotes(notices: CredentialsRead["notices"] | undefined): void {
   const dismissed = useDismissed();
@@ -127,6 +131,7 @@ function useCredentialNotes(notices: CredentialsRead["notices"] | undefined): vo
       severity: l.first ? "info" : "warn",
       name: l.head,
       testId: "credential-notice",
+      at: l.at,
       body: (
         <>
           <b>{l.head}</b> {l.text}
@@ -198,12 +203,21 @@ function CredentialHistory({ read, loadErr, page, pageSize, onPage, onSize }: { 
   );
 }
 
-/** The notices and the history of a signed-in person: the notices go to the corner, and My reporters places the history below. The history is null for anyone else. */
+/**
+ * Raises the notices a signed-in person is owed, on every page (#1547): the console mounts it once, and it reads again each time the stream's `credentials` counter
+ * moves. Renders nothing. The notices come with a page of the history, so the first page is asked for and only the notices are used.
+ */
+export function CredentialNotices({ api, on, rev }: { api: CredentialsApi | undefined; on: boolean; rev: number }) {
+  const { data } = useCredentials(api, on, rev, 1, 25);
+  useCredentialNotes(on && api ? data?.notices : undefined);
+  return null;
+}
+
+/** The history of a signed-in person, which My reporters places below. Null for anyone else. */
 export function useCredentialsPage(api: CredentialsApi | undefined, person: boolean, rev: number): { history: ReactNode } {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const { data, loadErr } = useCredentials(api, person, rev, page, pageSize);
-  useCredentialNotes(person && api ? data?.notices : undefined);
   if (!person || !api) return { history: null };
   return {
     history: (

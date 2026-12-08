@@ -663,7 +663,9 @@ describe("the update notice (#499)", () => {
   it("joins the other notices in the corner (#1506)", () => {
     const st = stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) });
     const { container } = render(<FleetView state={st} />);
-    expect(container.querySelectorAll(".corner .cnote")).toHaveLength(2);
+    expect(container.querySelectorAll(".corner .cnote")).toHaveLength(1);
+    expect(container.querySelector(".corner .cpos")).toHaveTextContent("1 of 2");
+    expect(screen.getByTestId("notice-bell")).toHaveTextContent("2 notices");
   });
 
   it("closes with its X for the release it names, and the confirmation says it comes back for a newer one and links to Admin > Settings", async () => {
@@ -716,6 +718,8 @@ describe("the update notice (#499)", () => {
     vi.useFakeTimers();
     try {
       const flushClose = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      // The list has every notice on screen at once.
+      fireEvent.click(screen.getByTestId("notice-bell"));
       fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
       await flushClose();
       expect(screen.queryByText("Notice turned off")).not.toBeNull();

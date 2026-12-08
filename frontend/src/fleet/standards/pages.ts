@@ -80,7 +80,7 @@ export function scalePage(css: string): string {
 ${section("font-size", "Font size", "The body text is set on .podium. The most used sizes come first.", valuesOf(css, "font-size"))}
 ${section("font-weight", "Font weight", "", valuesOf(css, "font-weight"))}
 ${section("radius", "Corner radius", "", valuesOf(css, "border-radius"))}
-${section("layers", "Layers (z-index)", "Higher sits in front. Tooltips and the toast sit above the page, the modal above both.", valuesOf(css, "z-index"))}
+${section("layers", "Layers (z-index)", "Higher sits in front. Tooltips and the popup notice sit above the page, the modal above both, and the list of notices above the modal.", valuesOf(css, "z-index"))}
 ${section("shadow", "Shadow", "", valuesOf(css, "box-shadow"))}
 ${section("motion", "Motion", "Durations in transitions and animations. Every animation stops under prefers-reduced-motion.", durations(css))}
 ${section("breakpoints", "Breakpoints", "The widths the layout changes at, in media and container queries.", breakpoints(css))}

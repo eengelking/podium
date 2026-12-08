@@ -19,14 +19,12 @@ import { SidePanel } from "./components/SidePanel";
 import { TopBar } from "./components/TopBar";
 import { PaneEdgeTab } from "./components/EdgeTab";
 import { TopBarTab } from "./components/TopBarTab";
-import { Legend } from "./components/Legend";
+import { NoticeDock, StatusLine } from "./components/NoticeDock";
 import { Wall } from "./components/Wall";
 import { Board } from "./components/Board";
-import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
-import { GroupNotices } from "./GroupNotices";
-import { CONCLUDED_PREFIX, closedNotice, UPDATE_NOTICE_ID, type NoticeItem } from "./components/wallNotices";
-import { useConcluded } from "./useConcluded";
-import { closeNotice, closeUpdateNotice, removeSession, setShowBackgroundSessions, useFleet, type UseFleetOptions } from "./useFleet";
+import { useStatusLine } from "./components/noticeStore";
+import { Console, useConsoleConcluded } from "./Console";
+import { removeSession, useSharedFleet, type UseFleetOptions } from "./useFleet";
 import { useDayNow, useNow } from "./useNow";
 import { useHeldState } from "./useHeldState";
 import { isUrgentChange, useUpdateEvery } from "./updateInterval";
@@ -45,9 +43,10 @@ import type { WallPeople } from "./components/Wall";
 import type { RailPeople } from "./components/Rail";
 import { APP_NAME, type ActivityView } from "./types";
 import { reportersLive, type FleetState } from "./store";
-import { RespondProvider, useRespond } from "./useRespond";
+import { useRespond } from "./useRespond";
+import { useAnotherPerson, useSignInTurnNow } from "./signInTurn";
 import { ReplayReadsProvider } from "./replayReads";
-import { brainApi, brainSwitchesApi, credentialsApi, groupNoticesApi, peersApi, type BrainApi, type BrainSwitchesApi, type CredentialsApi, type GroupNoticesApi, type PeersApi, type RespondApi } from "./respondApi";
+import { brainApi, brainSwitchesApi, credentialsApi, peersApi, type BrainApi, type BrainSwitchesApi, type CredentialsApi, type GroupNoticesApi, type PeersApi, type RespondApi } from "./respondApi";
 import { useRefusedReporters } from "./useRefusedReporters";
 import { useMyPeers } from "./useMyPeers";
 import { MyReportersPage } from "./MyReporters";
@@ -64,7 +63,6 @@ import { ActivityOutputFlag } from "./components/BashRow";
 import { BackgroundOutputFlag } from "./components/BackgroundList";
 import type { SessionView } from "./types";
 import { useStoppedFeatures } from "./stoppedFeatures";
-import { labelOf } from "./versionLabel";
 
 // The replay page is a separate script, fetched the first time a recording is opened (#754): most viewers never open one.
 const ReplayPage = lazy(() => import("./components/ReplayPage").then((m) => ({ default: m.ReplayPage })));
@@ -78,7 +76,16 @@ function RespondHost(props: { sessions: Record<string, SessionView>; now: number
   useEffect(() => {
     if (ctx?.openFor && !s) ctx.close();
   }, [ctx, s]);
-  return s ? <RespondModal s={s} now={props.now} adminFeedOn={props.adminFeedOn} /> : null;
+  // The sign-in outlasts the page (#1547), so leaving the fleet console closes the window it had open.
+  const leave = useRef(ctx?.close);
+  leave.current = ctx?.close;
+  useEffect(() => () => leave.current?.(), []);
+  // Another person signed in while it was open (#1547): it closes without being drawn for them, so nothing read for or typed by the one before is shown, and nothing is read for the next.
+  const another = useAnotherPerson(!!ctx?.openFor);
+  useEffect(() => {
+    if (another) leave.current?.();
+  }, [another]);
+  return s && !another ? <RespondModal s={s} now={props.now} adminFeedOn={props.adminFeedOn} /> : null;
 }
 
 /** Marks ids that appeared after the first render, for one second, so they play the enter animation. */
@@ -112,8 +119,8 @@ export interface FleetAppProps {
   fleetOptions?: UseFleetOptions;
 }
 
-function LiveFleetApp({ fleetOptions, board, myReporters, myUsage, traffic, chat }: { fleetOptions?: UseFleetOptions; board?: boolean; myReporters?: boolean; myUsage?: boolean; traffic?: boolean; chat?: boolean }) {
-  const live = useFleet(fleetOptions);
+function LiveFleetApp({ board, myReporters, myUsage, traffic, chat }: { board?: boolean; myReporters?: boolean; myUsage?: boolean; traffic?: boolean; chat?: boolean }) {
+  const live = useSharedFleet();
   const [every, change] = useUpdateEvery();
   // The page below redraws once per chosen interval (#138); a session needing the viewer or a failure shows at once.
   const state = useHeldState(live, every * 1000, isUrgentChange);
@@ -121,8 +128,12 @@ function LiveFleetApp({ fleetOptions, board, myReporters, myUsage, traffic, chat
 }
 
 export function FleetApp(props: FleetAppProps = {}) {
-  if (props.state) return <FleetView state={props.state} board={props.board} myReporters={props.myReporters} myUsage={props.myUsage} traffic={props.traffic} chat={props.chat} />;
-  return <LiveFleetApp fleetOptions={props.fleetOptions} board={props.board} myReporters={props.myReporters} myUsage={props.myUsage} traffic={props.traffic} chat={props.chat} />;
+  const page = { board: props.board, myReporters: props.myReporters, myUsage: props.myUsage, traffic: props.traffic, chat: props.chat };
+  return (
+    <Console state={props.state} fleetOptions={props.fleetOptions} chat={props.chat}>
+      {props.state ? <FleetView state={props.state} {...page} /> : <LiveFleetApp {...page} />}
+    </Console>
+  );
 }
 
 interface FleetViewProps {
@@ -161,13 +172,19 @@ interface FleetViewProps {
 }
 
 // Memoized so the held state, which keeps its identity between updates, stops a parent render from redrawing it.
-// The respond provider sits above the view so the wall itself can read who is signed in (#245).
+// The console above it (Console.tsx) holds the sign-in, so the wall itself can read who is signed in (#245); drawn on its own, it makes one from these props.
 export const FleetView = memo(function FleetView(props: FleetViewProps) {
-  const respondFlags = props.state.features.respond === true && props.state.features["activity-feed"] !== false;
   return (
+    <Console
+      state={props.state}
+      respondApi={props.respondApi}
+      chat={props.chat}
+      chatApi={props.chatApi}
+      groupNoticesApi={props.groupNoticesApi}
+      credentialsApi={props.credentialsApi ?? (props.peersApi ? null : undefined)}
+    >
     <ActivityOutputFlag.Provider value={props.state.features["activity-output"] === true}>
     <BackgroundOutputFlag.Provider value={props.state.features["background-output"] === true}>
-      <RespondProvider flagsOn={respondFlags} diffOn={props.state.features["file-diff"] === true} historyOn={props.state.features["activity-history"] === true} recordingOn={props.state.features["session-recording"] === true} peersOn={props.state.features["peer-messaging"] === true} myUsageOn={props.state.features["my-usage"] === true} askAlways api={props.respondApi}>
         <SessionReadsProvider rev={props.state.readsRev}>
         <RequestReadsProvider rev={props.state.readsRev}>
         <ReplayReadsProvider rev={props.state.replayRev}>
@@ -181,7 +198,6 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
             usageClient={props.usageClient}
             peersApi={props.peersApi}
             credentialsApi={props.credentialsApi}
-            groupNoticesApi={props.groupNoticesApi}
             traffic={props.traffic}
             trafficApi={props.trafficApi}
             chat={props.chat}
@@ -190,13 +206,13 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
         </ReplayReadsProvider>
         </RequestReadsProvider>
         </SessionReadsProvider>
-      </RespondProvider>
     </BackgroundOutputFlag.Provider>
     </ActivityOutputFlag.Provider>
+    </Console>
   );
 });
 
-function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, credentialsApi: credentialsProp, groupNoticesApi: groupNoticesProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
+function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, credentialsApi: credentialsProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
   // My reporters and Traffic draw no wall. Traffic is one page under the top bar; My reporters keeps the rail and the Activity panel (#446).
   const consolePage = myReporters || myUsage || traffic || chat;
   const now = useNow(updateEvery * 1000);
@@ -230,8 +246,6 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const live = all.filter((s) => !state.leaving[s.id]);
   const sorted = useMemo(() => sortSessions(all, sort), [all, sort]);
   const showDetached = state.wall.showBackgroundSessions;
-  /** The notice just closed, for the confirmation; `until` is the release an update notice was closed for. */
-  const [closed, setClosed] = useState<{ name: string; until?: string; once?: boolean } | null>(null);
   const sets = splitDetached(sorted, now, showDetached);
   // The people view (#34) switches on once any live session belongs to a named person.
   const people = usePeoplePrefs();
@@ -240,6 +254,8 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const active = peopleActive(live);
   // Who "me" is comes from the browser's sign-in (#245): a signed-in person, never Admin. Signed out there is no "me".
   const signedIn = useRespond()?.me;
+  // Chat and My reporters are one person's pages: another sign-in starts them again, so nothing read or typed for the one before is left (#1547).
+  const signInTurn = useSignInTurnNow();
   // The id decides which sessions are mine (#1284); the admin secret has none.
   const me: MeRef | null = signedIn?.signedIn && signedIn.name && typeof signedIn.id === "number" && signedIn.name.toLowerCase() !== ADMIN.toLowerCase() ? { id: signedIn.id, name: signedIn.name } : null;
   // My reporters (#415): read while orchestrator messaging is on and a person is signed in, so the top bar can say how many
@@ -248,9 +264,10 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const peers = useMyPeers(peersApiProp ?? peersApi, peersOn && me !== null, myReporters, state.chatRev);
   // The reporters the server refuses (#684): read only while My reporters is open, and with messaging on or off.
   const refused = useRefusedReporters(peersApiProp ?? peersApi, myReporters && me !== null);
-  // Direct Messages concluded because an agent in them ended (#1283): a notice each on the wall, read again whenever the console's chat signal moves.
-  // The Chat page draws from the same list, so it is read here once for both (#1311). It is also read for a signed-in Admin with no person of their own on Chat, as the page did.
-  const concluded = useConcluded(chatApiProp ?? chatApi, peersOn && (me !== null || (chat && signedIn?.signedIn === true)), state.chatRev);
+  // Direct Messages concluded because an agent in them ended (#1283). The console reads the list once, for the notices and for Chat's open thread (#1311).
+  const concluded = useConsoleConcluded();
+  // What a notice's own control could not do, from any page: the status line at the top says it.
+  const noticeFailed = useStatusLine();
   const chatNow = useDayNow(now);
   // A remembered Me means nothing without a sign-in, so the wall is grouped by People until someone signs in.
   const groupBy: GroupBy = people.prefs.groupBy === "me" && !me ? "people" : people.prefs.groupBy;
@@ -411,22 +428,6 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
     else window.history.replaceState(wasReplay ? null : window.history.state, "", fleetHash(id));
   };
   const selectSession = (id: string | null) => open(id);
-  const onCloseNotice = (n: NoticeItem) => {
-    // A concluded Direct Message is dismissed on its own; the kind is switched off in Admin > Settings (#1283).
-    if (n.id.startsWith(CONCLUDED_PREFIX)) {
-      void concluded.dismiss(n.id.slice(CONCLUDED_PREFIX.length)).then((why) => (why === null ? setClosed({ name: n.name, once: true }) : setNotice(`Could not close the notice: ${why}. Try again.`)));
-      return;
-    }
-    const version = n.id === UPDATE_NOTICE_ID ? state.wall.update?.latest : undefined;
-    (version ? closeUpdateNotice(version) : closeNotice(n.id))
-      .then(() => setClosed({ name: n.name, until: version }))
-      .catch((err: Error) => setNotice(`Could not close the notice: ${err.message}. Try again.`));
-  };
-  // The confirmation is a notice in the lower-right corner like the rest; it clears itself after about 9 seconds and waits while the pointer or focus is on it (WCAG 2.2.1).
-  useCornerNotices(closed ? [closedNotice(closed, () => setClosed(null))] : []);
-  // A change to a group channel the person is owed a notice of (#1488), on any page, until they dismiss it.
-  const groupNotices = <GroupNotices api={groupNoticesProp ?? groupNoticesApi} on={me !== null} rev={state.groupNoticesRev} />;
-
   const onRemove = (id: string) => {
     removeSession(id).catch((err: Error) => setNotice(`Could not remove the session: ${err.message}. Try again.`));
   };
@@ -590,19 +591,20 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
           />
           <PaneEdgeTab side="left" collapsed={panes.collapsed.left} onToggle={() => toggle("left")} shortcuts={shortcuts} />
           <div className="mid">
+            {(chat || myUsage) && <StatusLine />}
             {chat ? (
-              <ChatPage me={signedIn ?? null} peersOn={peersOn} sessions={state.sessions} rev={state.chatRev} api={chatApiProp ?? chatApi} now={chatNow} concluded={concluded} openWith={chatWith(window.location.hash)} />
+              <ChatPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} sessions={state.sessions} rev={state.chatRev} api={chatApiProp ?? chatApi} now={chatNow} concluded={concluded} openWith={chatWith(window.location.hash)} />
             ) : myUsage ? (
-              <MyUsagePage me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
+              <MyUsagePage key={signInTurn} me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
             ) : myReporters ? (
-              <MyReportersPage me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice} sessions={all} />
+              <MyReportersPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice ?? noticeFailed} sessions={all} />
             ) : (
               <main className="main" id="podium-main">
                 {/* An open orchestrator and a replay carry their own h1; the wall and the board get one a screen reader can find (#636). */}
                 {!selected && !(replaying && sel) && <h1 className="vh">{board ? "Board" : "Fleet"}</h1>}
-                {notice && (
+                {(notice ?? noticeFailed) && (
                   <div className="callout notice" role="status">
-                    <div>{notice}</div>
+                    <div>{notice ?? noticeFailed}</div>
                   </div>
                 )}
                 {state.phase === "loading" && !state.error ? (
@@ -649,25 +651,13 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
                     onRemove={onRemove}
                     machineTitle={state.wall.cardTitleMachine === true}
                     pins={{ list: pins.pins, onToggle: pins.toggle }}
-                    detached={{
-                      count: sets.hidden.length,
-                      costUsd: sets.hidden.reduce((n, s) => n + (s.costUsd ?? 0), 0),
-                      show: showDetached,
-                      onToggle: () =>
-                        setShowBackgroundSessions(!showDetached).catch((err: Error) => setNotice(`Could not change the setting: ${err.message}. Try again.`)),
-                    }}
-                    noticeOn={(id) => state.wall.notices[id] !== false}
-                    onCloseNotice={onCloseNotice}
-                    concluded={concluded.items}
-                    update={state.wall.update}
-                    runningVersion={state.server ? labelOf({ version: state.server.version, build: state.server.build, nightly: state.server.nightly }) : null}
+                    detached={{ count: sets.hidden.length, show: showDetached }}
                     people={wallPeople}
                   />
                 )}
               </main>
             )}
-            {/* My reporters and My usage show no legend (#446, #726). */}
-            {!myReporters && !myUsage && !chat && <Legend />}
+            <NoticeDock />
           </div>
           <PaneEdgeTab side="right" collapsed={panes.collapsed.right} onToggle={() => toggle("right")} shortcuts={shortcuts} />
           <SidePanel
@@ -690,10 +680,9 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
           {!panes.collapsed.right && <ResizeHandle panel="side" r={resize} container={container} label="Resize activity panel" />}
         </div>
         )}
+        {traffic && <NoticeDock />}
       </div>
       <RespondHost sessions={state.sessions} now={now} adminFeedOn={state.features["activity-feed"] !== false} />
-      {groupNotices}
-      <NoticeCorner />
     </div>
   );
 }

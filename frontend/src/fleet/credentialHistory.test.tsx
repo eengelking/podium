@@ -2,8 +2,9 @@
 // Nothing here removes a record: a line's X hides it in this browser only.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { useCredentials, useCredentialsPage } from "./CredentialHistory";
+import { CredentialNotices, useCredentials, useCredentialsPage } from "./CredentialHistory";
 import { NoticeCorner } from "./components/NoticeCorner";
+import { setListOpen } from "./components/noticeStore";
 import type { CredentialsApi, CredentialsRead } from "./respondApi";
 
 beforeEach(() => localStorage.clear());
@@ -25,22 +26,31 @@ const notice = (id: string, kind: "token_rotated" | "token_issued" | "config_rei
 function api(data: CredentialsRead | ((page: number, size: number) => CredentialsRead)) {
   return { read: vi.fn(async (page: number, size: number) => (typeof data === "function" ? data(page, size) : data)) } satisfies CredentialsApi;
 }
-/** The history below and the notices in the corner, as My reporters places them. */
+/** The history as My reporters places it, and the notices as the console raises them on every page. */
 function Page({ a, rev = 0, on = true }: { a: CredentialsApi; rev?: number; on?: boolean }) {
   const { history } = useCredentialsPage(a, on, rev);
   return (
     <>
       {history}
+      <CredentialNotices api={a} on={on} rev={rev} />
       <NoticeCorner />
     </>
   );
+}
+/** Every notice: the popup shows one, so the list is opened once the first has arrived. */
+async function everyNotice() {
+  await screen.findByTestId("credential-notice");
+  act(() => setListOpen(true));
+  return within(screen.getByRole("dialog", { name: "Notifications" })).getAllByTestId("credential-notice");
 }
 
 describe("the notices of a replaced credential", () => {
   it("are a warning for the replacement and an ordinary notice for the first use of the new credential", async () => {
     render(<Page a={api(read({ notices: [notice("a", "token_rotated", { firstUsedAt: AT + 60_000 })] }))} />);
-    const lines = await screen.findAllByTestId("credential-notice");
+    const lines = await everyNotice();
     expect(lines.map((l) => l.getAttribute("data-severity"))).toEqual(["warn", "info"]);
+    // Each carries the server's own time.
+    expect(lines.map((l) => l.querySelector("time")!.getAttribute("datetime"))).toEqual([new Date(AT).toISOString(), new Date(AT + 60_000).toISOString()]);
   });
 
   it("say who did it, what, when, and what to do, in the person's words, with a severity shape and an X", async () => {
@@ -62,7 +72,7 @@ describe("the notices of a replaced credential", () => {
         )}
       />,
     );
-    const lines = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent);
+    const lines = (await everyNotice()).map((l) => l.textContent);
     expect(lines[0]).toContain("Dana (an Admin) reissued your reporter config and was shown it.");
     expect(lines[0]).toContain("Your old certificate stopped working.");
     expect(lines[1]).toContain("Dana (an Admin) issued you a new console token and was shown it.");
@@ -75,8 +85,7 @@ describe("the notices of a replaced credential", () => {
   it("mark the first sign-in and the first reporter connection with the new credential", async () => {
     const used = AT + 7 * 60_000;
     render(<Page a={api(read({ notices: [notice("a", "token_rotated", { firstUsedAt: used }), notice("b", "config_reissued", { firstUsedAt: used + 60_000, firstUsedDetail: "build-box" })] }))} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show all 4" }));
-    const text = screen.getAllByTestId("credential-notice").map((l) => l.textContent).join("\n");
+    const text = (await everyNotice()).map((l) => l.textContent).join("\n");
     expect(text).toContain("First sign-in with the new token.");
     expect(text).toContain("Nov 26 at 2:09 PM");
     expect(text).toContain("First connection with the new certificate.");
@@ -99,7 +108,7 @@ describe("the notices of a replaced credential", () => {
   it("name up to three projects and count the rest, and say a project Priya is in when none is known", async () => {
     const mk = (projects: string[]) => notice("m" + projects.length, "token_rotated", { mine: false, personName: "Priya", projects });
     render(<Page a={api(read({ notices: [mk(["a", "b", "c", "d", "e"]), mk(["solo"]), mk([])] }))} />);
-    const text = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent).join("\n");
+    const text = (await everyNotice()).map((l) => l.textContent).join("\n");
     expect(text).toContain("You are told as a maintainer of a, b, c and 2 more.");
     expect(text).toContain("You are told as a maintainer of solo.");
     expect(text).toContain("You are told as a maintainer of a project Priya is in.");
@@ -109,18 +118,17 @@ describe("the notices of a replaced credential", () => {
     const midnight = new Date(2026, 10, 26, 0, 5).getTime();
     const noon = new Date(2026, 10, 26, 12, 30).getTime();
     render(<Page a={api(read({ notices: [notice("a", "token_rotated", { at: midnight }), notice("b", "token_issued", { at: noon })] }))} />);
-    const text = (await screen.findAllByTestId("credential-notice")).map((l) => l.textContent).join("\n");
+    const text = (await everyNotice()).map((l) => l.textContent).join("\n");
     expect(text).toContain("Nov 26 at 12:05 AM");
     expect(text).toContain("Nov 26 at 12:30 PM");
   });
 
-  it("show three, and count the rest", async () => {
+  it("show one in the popup with its place among them, and all of them in the list", async () => {
     const notices = [1, 2, 3, 4, 5].map((n) => notice(`n${n}`, "token_rotated"));
     render(<Page a={api(read({ notices }))} />);
-    expect(await screen.findAllByTestId("credential-notice")).toHaveLength(3);
-    expect(screen.getByText("2 more notices, less severe or older")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
-    expect(screen.getAllByTestId("credential-notice")).toHaveLength(5);
+    expect(await screen.findAllByTestId("credential-notice")).toHaveLength(1);
+    expect(screen.getByTestId("notice-pager")).toHaveTextContent("1 of 5");
+    expect(await everyNotice()).toHaveLength(5);
   });
 
   it("are not drawn for an Admin's own change to their own token, which the server leaves out, and are none when there is nothing", async () => {
@@ -199,9 +207,13 @@ describe("the page reads again when the stream says a credential changed, and no
   });
 
   it("says it could not read, and tries again with the next change", async () => {
-    const a = { read: vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue(read()) } satisfies CredentialsApi;
+    // The page and the console's notices each read, so the server is down for both until it is not.
+    const a = { read: vi.fn().mockRejectedValue(new Error("down")) } satisfies CredentialsApi;
     const { rerender } = render(<Page a={a} rev={0} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your credential history");
+    // A read that fails draws no notice: an error is never one.
+    expect(screen.queryByTestId("credential-notice")).toBeNull();
+    a.read.mockResolvedValue(read());
     rerender(<Page a={a} rev={1} />);
     expect(await screen.findByText("No credential of yours has been replaced.")).toBeInTheDocument();
   });

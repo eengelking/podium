@@ -1,8 +1,9 @@
 // The person's reporters the server refused (#684): one read of GET /respond/peers/refused while My reporters is open, asked again
 // on the page's own interval, as useMyPeers asks for the rest of the page. It does not need orchestrator messaging, since a
 // refused reporter has none to turn on. The last good list stays shown when a read fails, and the error says so.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RespondError, type PeersApi } from "./respondApi";
+import { useResetForSignIn, useSignInTurnNow } from "./signInTurn";
 import { failReason } from "./useMyPeers";
 import type { RefusedRead } from "./peers";
 
@@ -33,6 +34,16 @@ export function useRefusedReporters(api: PeersApi, on: boolean): RefusedReporter
     }
   }, [api]);
 
+  // Another sign-in, even with no signed-out answer between: the list read for the one before is dropped and a read still out does not land.
+  const turn = useSignInTurnNow();
+  useResetForSignIn(turn, () => {
+    setData(null);
+    setLoadError(null);
+  });
+  useLayoutEffect(() => {
+    gen.current++;
+  }, [turn]);
+
   useEffect(() => {
     if (!on) {
       setData(null);
@@ -47,7 +58,7 @@ export function useRefusedReporters(api: PeersApi, on: boolean): RefusedReporter
       clearInterval(t);
       gen.current++;
     };
-  }, [on, reload]);
+  }, [on, reload, turn]);
 
   return { data, loadError, reload };
 }

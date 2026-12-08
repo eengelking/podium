@@ -103,3 +103,59 @@ describe('admin: a server with no token', () => {
     cy.get('#admin-name').should('not.exist');
   });
 });
+
+// Another person signing in to the console ends this browser's Admin session (#1547, SPEC 7.7), so an open Admin page goes to its lock screen.
+describe('admin: another person signing in to the console', () => {
+  before(() => cy.resetServer());
+
+  const top = () => cy.get('#podium-top');
+  const lockedByAnother = 'Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue.';
+  const signInAtTheBar = (name) => {
+    top().contains('button', 'Sign in').click();
+    cy.get('[role=dialog] input[type=text]').type(name);
+    cy.then(() => cy.get('[role=dialog] input[type=password]').type(seeded().people[name].token, { log: false }));
+    cy.get('[role=dialog]').contains('button', 'Sign in').click();
+    top().should('contain.text', `Signed in as ${name}`);
+  };
+  const onLockScreen = () => {
+    cy.get('#admin-name').should('be.visible');
+    cy.contains(lockedByAnother);
+    cy.get('nav[aria-label="Admin sections"]').should('not.exist');
+    cy.get('body').should('not.contain.text', 'pdm_');
+    cy.request({ url: '/api/admin/settings', failOnStatusCode: false }).its('status').should('eq', 401);
+  };
+
+  it('locks a session opened with the admin secret, with the new token that was on screen, and a reload stays locked', () => {
+    cy.openAdmin();
+    cy.get('#admin-new-name').type('Newcomer');
+    cy.contains('button', 'Create user').click();
+    cy.contains('button', 'I have saved it').should('be.visible');
+    signInAtTheBar('Ed');
+    onLockScreen();
+    cy.reload();
+    cy.get('#admin-name').should('be.visible');
+    cy.get('nav[aria-label="Admin sections"]').should('not.exist');
+  });
+
+  it('keeps a person\'s own session through their own sign-in and sign-out, and locks it when another signs in', () => {
+    // The cookie alone, with no page opened: a second visit of the same hash would not load the page again.
+    cy.unlockAdmin();
+    cy.request('/api/admin/groups').then((res) => {
+      const admins = res.body.rows.find((g) => g.builtIn);
+      cy.request({ method: 'PUT', url: `/api/admin/people/${seeded().people.Alex.id}/groups/${admins.id}`, headers: { 'X-Podium-Admin': '1' } }).its('status').should('eq', 200);
+    });
+    cy.clearCookies();
+    cy.visit('/#/admin');
+    cy.get('#admin-name').type('Alex');
+    cy.then(() => cy.get('#admin-secret').type(seeded().people.Alex.token, { log: false }));
+    cy.contains('button', 'Unlock Admin').click();
+    cy.get('nav[aria-label="Admin sections"]').should('be.visible');
+    signInAtTheBar('Alex');
+    cy.get('nav[aria-label="Admin sections"]').should('be.visible');
+    top().contains('button', 'Sign out').click();
+    top().contains('button', 'Sign in').should('be.visible');
+    cy.request('/api/admin/settings').its('status').should('eq', 200);
+    signInAtTheBar('Ed');
+    onLockScreen();
+  });
+});

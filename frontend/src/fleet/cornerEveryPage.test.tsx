@@ -1,5 +1,5 @@
-// The lower-right corner is on EVERY console page (#1506, rule 14 of #1391; #1496): a notice never belongs to one page. Admin and History are routes of their own that unmount the
-// fleet console, so each one raises the group notices itself, from the stream it already owns, and draws the one corner.
+// The lower-right corner is on EVERY console page (#1506, rule 14 of #1391; #1496): a notice never belongs to one page. The console above the route switch (Console.tsx, #1547)
+// raises the group notices once and draws the one corner; a page drawn on its own, as here, makes that console itself.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
@@ -61,8 +61,11 @@ describe("the corner notices show on every page", () => {
 
   it("History", async () => {
     noFetch();
-    render(<HistoryView initialDay="2026-10-10" respondApi={respond(ED)} groupNoticesApi={owed()} />);
+    const a = owed();
+    render(<HistoryView initialDay="2026-10-10" respondApi={respond(ED)} groupNoticesApi={a} />);
     await shown();
+    // One mount for the page and its top bar, so one read.
+    expect(a.read).toHaveBeenCalledTimes(1);
   });
 
   it("Admin, on its first page and on every tab it opens", async () => {

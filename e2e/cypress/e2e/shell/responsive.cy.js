@@ -1,4 +1,4 @@
-// SPEC 8.1 Shell > Columns, Wall (#145), Legend and Accessibility and responsiveness: what only a browser's layout can check. Nothing here is a unit-test duplicate:
+// SPEC 8.1 Shell > Columns, Wall (#145), Notifications and Accessibility and responsiveness: what only a browser's layout can check. Nothing here is a unit-test duplicate:
 // jsdom does no layout.
 describe('responsive layout', () => {
   before(() => cy.resetServer({ seedArgs: '--talk' }));
@@ -50,14 +50,34 @@ describe('responsive layout', () => {
     }
   });
 
-  it('stacks the panes at 1040 px and below: no resize handles, no wall mode button, the legend last', () => {
+  it('stacks the panes at 1040 px and below: no resize handles, no wall mode button', () => {
     cy.atWidth(1000);
     cy.openConsole('#/');
     cy.get('.rz').should('not.be.visible');
     cy.get('button[aria-label="Enter wall mode"]').should('not.be.visible');
     // Both elements are looked up inside should(), so a re-render cannot leave a stale one behind (#1137).
     cy.get('#podium-main').should(($m) => expect(Cypress.$('#podium-rail-body')[0].getBoundingClientRect().top).to.be.lessThan($m[0].getBoundingClientRect().top));
-    cy.contains('Square color is the model').should(($l) => expect($l[0].getBoundingClientRect().top).to.be.greaterThan(Cypress.$('button.card.sc').last()[0].getBoundingClientRect().bottom - 1));
+  });
+
+  it('pins the notifications area to the bottom of the window at 1040 px and below, with the page\'s last line above it (#1547)', () => {
+    const pinned = () => cy.tid('notice-dock').should('have.css', 'position', 'fixed').and(($d) => {
+      const d = $d[0].getBoundingClientRect();
+      const win = $d[0].ownerDocument.documentElement;
+      expect(d.bottom, 'at the foot of the window').to.be.closeTo(win.clientHeight, 1);
+      expect(d.left).to.be.closeTo(0, 1);
+      expect(d.right, 'the whole width').to.be.closeTo(win.clientWidth, 1);
+    });
+    for (const width of [1040, 400]) {
+      cy.atWidth(width);
+      cy.openConsole('#/');
+      cy.cards().should('have.length', 12);
+      pinned();
+      cy.scrollTo('bottom');
+      pinned();
+      cy.get('#podium-side-body').should(($s) => expect($s[0].getBoundingClientRect().bottom, 'the last of the page scrolls clear of the area').to.be.at.most(Cypress.$('[data-testid="notice-dock"]')[0].getBoundingClientRect().top + 1));
+    }
+    cy.atWidth(1100);
+    cy.tid('notice-dock').should('not.have.css', 'position', 'fixed');
   });
 
   it('shows resize handles from 1041 px', () => {
@@ -109,7 +129,7 @@ describe('responsive layout', () => {
     });
   });
 
-  it('fills the wall to the legend in wall mode with no page scroll', () => {
+  it('fills the wall to the notifications area in wall mode with no page scroll', () => {
     cy.atWidth(1440);
     cy.openConsole('#/');
     cy.window().then((win) => {
@@ -119,5 +139,7 @@ describe('responsive layout', () => {
     cy.get('.podium').should('have.class', 'wall-on');
     noPageScroll();
     cy.document().should((doc) => expect(doc.documentElement.scrollHeight).to.be.at.most(doc.documentElement.clientHeight + 1));
+    cy.tid('notice-dock').should(($d) => expect($d[0].getBoundingClientRect().bottom, 'at the foot of the window').to.be.closeTo(900, 1));
+    cy.get('#podium-main').should(($m) => expect($m[0].getBoundingClientRect().bottom, 'the wall ends at the area').to.be.closeTo(Cypress.$('[data-testid="notice-dock"]')[0].getBoundingClientRect().top, 1));
   });
 });

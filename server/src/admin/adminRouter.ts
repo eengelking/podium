@@ -120,6 +120,8 @@ export interface AdminRouterOptions {
 }
 
 const COOKIE = 'podium_admin';
+/** The second cookie of an Admin session (#1547): a random value of its own that only finds the session when someone signs in to the console. The Admin cookie is scoped to `/api/admin` and never reaches that route. */
+const REF_COOKIE = 'podium_admin_ref';
 const MAX_SESSIONS = 20;
 /** A page puts this on what it asks again by itself (#1389). Such a request is not activity: whatever it holds, it can only let a session end sooner. */
 const BACKGROUND_HEADER = 'x-podium-background';
@@ -182,8 +184,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   const maxFails = opts.maxFails ?? 5;
   const lockMs = opts.lockMs ?? 15 * 60_000;
   const logger = opts.logger ?? (opts.log ? loggerFromLine(opts.log) : createLogger({ secrets: opts.secret ? [opts.secret] : [] }));
-  // session id -> last activity, and the administrator who opened it (null for the admin secret)
-  const sessions = new Map<string, { last: number; personId: number | null }>();
+  // session id -> last activity, the administrator who opened it (null for the admin secret), what the sign-in route knows it by, and whether another sign-in ended it
+  const sessions = new Map<string, { last: number; personId: number | null; ref: string; ended?: boolean }>();
   const lockout = opts.lockout ?? new Lockout(now, maxFails, lockMs);
   const router = Router();
 
@@ -215,7 +217,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     // Who this Admin session is, so a page can say "yourself" (#1390): null for the admin secret and when locked.
     const sid = readCookie(req, COOKIE);
     const personId = unlocked && sid ? (sessions.get(sid)?.personId ?? null) : null;
-    res.json({ enabled: opts.secret !== null, unlocked, personId, version: serverVersion(), build: serverBuild(), nightly: serverNightly() });
+    // Why a locked page's session is gone, when another person's sign-in ended it (#1547).
+    const ended = !unlocked && sid && sessions.get(sid)?.ended ? ('another-sign-in' as const) : undefined;
+    res.json({ enabled: opts.secret !== null, unlocked, personId, ended, version: serverVersion(), build: serverBuild(), nightly: serverNightly() });
   }));
 
   // What the console's top bar shows an unlocked Admin (#724): how many features stopped after a harness update. It never counts as Admin activity, so asking for it
@@ -273,26 +277,40 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     const sid = readCookie(req, COOKIE);
     if (!sid) return false;
     const s = sessions.get(sid);
-    if (s === undefined) return false;
+    if (s === undefined || s.ended) return false;
     // A session an administrator opened ends the moment they leave Administrators or their token is revoked.
     if (now() - s.last > idleMs || (s.personId !== null && !(await people.isAdministrator(s.personId)))) {
       sessions.delete(sid);
       return false;
     }
-    // A lock that came in while the person was being read ends this session: do not put it back.
-    if (!sessions.has(sid)) return false;
+    // A lock or another person's sign-in that came in while the person was being read ends this session: do not put it back.
+    if (!sessions.has(sid) || s.ended) return false;
     if (!touch || req.get(BACKGROUND_HEADER) !== undefined) return true;
     sessions.delete(sid); // re-insert so the oldest entry is the least recently used, which is the one evicted at the cap
-    sessions.set(sid, { last: now(), personId: s.personId });
+    s.last = now();
+    sessions.set(sid, s);
     return true;
+  }
+
+  // Another person signing in to the console ends the Admin session this browser holds (#1547): the same person is the same id, and the admin secret, which has
+  // none, is kept only by a sign-in with the secret. The entry stays, marked, so the page that held it is told why and does not reopen from the new sign-in.
+  if (opts.respondBridge) {
+    opts.respondBridge.signedIn = (req, personId) => {
+      const ref = readCookie(req, REF_COOKIE);
+      if (!ref) return;
+      for (const s of sessions.values()) if (s.ref === ref && s.personId !== personId) s.ended = true;
+    };
   }
 
   /** Opens a session for an Administrator (a person's id) or the admin secret (null), sets its cookie and logs it. */
   async function openSession(req: Request, res: Response, personId: number | null): Promise<void> {
     if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value as string);
     const sid = randomBytes(32).toString('hex');
-    sessions.set(sid, { last: now(), personId });
+    const ref = randomBytes(32).toString('hex');
+    sessions.set(sid, { last: now(), personId, ref });
     res.cookie(COOKIE, sid, { httpOnly: true, sameSite: 'strict', path: '/api/admin', secure: req.secure });
+    // Sent on every path, so the console's sign-in receives it however its route is spelled. It names the session to end and opens nothing.
+    res.cookie(REF_COOKIE, ref, { httpOnly: true, sameSite: 'strict', path: '/', secure: req.secure });
     const person = personId === null ? undefined : await people.getPerson(personId);
     await audit(req, 'unlock','Admin unlocked', person ? { person_id: person.id } : {}, person ? person.name : ADMIN_SECRET_ACTOR);
     res.json({ ok: true });
@@ -354,6 +372,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (sid) sessions.delete(sid);
     opts.respondBridge?.hold(req); // a reload must not reopen Admin from the console sign-in (#272)
     res.clearCookie(COOKIE, { path: '/api/admin' });
+    res.clearCookie(REF_COOKIE, { path: '/' });
     res.json({ ok: true });
   });
 

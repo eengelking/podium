@@ -4748,6 +4748,7 @@ describe("a Direct Message concluded because an agent ended (#1283)", () => {
     chat.w.concluded = [ENDED, { ...ENDED, id: "dm:s-x|s-y@2", agent: "infra-notes", with: ["Maya Kim"] }];
     page({ chat, view: "wall" });
     await flush();
+    fireEvent.click(screen.getByTestId("notice-bell"));
     expect(wallNotice()).toBeInTheDocument();
     expect(screen.getByText(/Its direct message with claude-dashboard was concluded and deleted/)).toBeInTheDocument();
     expect(screen.getByText("infra-notes ended.")).toBeInTheDocument();
@@ -4778,6 +4779,7 @@ describe("a Direct Message concluded because an agent ended (#1283)", () => {
     chat.w.concluded = [{ ...ENDED, undelivered: 1 }, { ...ENDED, id: "dm:s-x|s-y@2", agent: "infra-notes", with: ["Maya Kim"], undelivered: 3 }];
     page({ chat, view: "wall" });
     await flush();
+    fireEvent.click(screen.getByTestId("notice-bell"));
     expect(screen.getByText(/Its direct message with claude-dashboard was concluded and deleted\..*A message you wrote to it was not delivered\./)).toBeInTheDocument();
     expect(screen.getByText(/3 messages you wrote to it were not delivered\./)).toBeInTheDocument();
   });

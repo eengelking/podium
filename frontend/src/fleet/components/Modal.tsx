@@ -1,11 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { holdBodyClass, pushLayer } from "./layers";
 
 // The console's modal (issue #97, mockup/podium-prompt-modal.html), shared by the Report modal and the activity
 // feed's (#118). Portaled to <body> inside its own .podium wrapper for the theme tokens; the app behind it blurs
 // (body.modal-open). It closes with the X, Esc or a mousedown on the dimmed area; focus moves to the X, Tab stays
 // inside, and the caller returns focus to whatever opened it. While it is open the page behind gets no keys, so
-// Esc does not leave wall mode and the shell shortcuts are off.
+// Esc does not leave wall mode and the shell shortcuts are off. Only the layer on top takes the keys (layers.ts): another
+// modal or the notification list over this one gets them instead (#1547).
 
 const FOCUSABLE = "button:not([disabled]), a[href], select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex='0']";
 /** Fields inside the dialog keep their own keys (Enter to send, arrows in a list); the shell's shortcuts already skip fields. */
@@ -58,9 +60,11 @@ export function Modal(props: {
   initial.current = props.initialFocus;
 
   useEffect(() => {
-    document.body.classList.add("modal-open");
+    const layer = pushLayer();
+    const release = holdBodyClass("modal-open");
     (initial.current?.current ?? closeBtn.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (!layer.isTop()) return;
       const inField = e.target instanceof Element && dialog.current?.contains(e.target) && e.target.closest(FIELD) !== null;
       // A tab list keeps the arrow keys that move between its tabs (#897); every other key is the modal's, as before.
       if (e.target instanceof Element && (e.key === "ArrowLeft" || e.key === "ArrowRight") && dialog.current?.contains(e.target) && e.target.closest('[role="tablist"]') !== null) return;
@@ -90,7 +94,8 @@ export function Modal(props: {
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      document.body.classList.remove("modal-open");
+      layer.pop();
+      release();
     };
   }, []);
 

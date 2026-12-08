@@ -23,7 +23,6 @@ export type {
   RemovedReason,
   SessionView,
   StateBody,
-  UpdateNotice,
   WallSettingsView,
   Ask,
   AskDetail,

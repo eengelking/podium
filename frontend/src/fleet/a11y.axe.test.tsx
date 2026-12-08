@@ -8,7 +8,9 @@ import axe from "axe-core";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
-import { NoticeCorner, useCornerNotices } from "./components/NoticeCorner";
+import { NoticeCorner } from "./components/NoticeCorner";
+import { NoticeDock } from "./components/NoticeDock";
+import { useCornerNotices } from "./components/noticeStore";
 import { GroupNotices } from "./GroupNotices";
 import { AdminReadBanners, BeforeRead, MemberReadBanner, ReadWarning } from "./components/GroupChannelReads";
 import { HistoryView } from "./HistoryView";
@@ -74,7 +76,7 @@ describe("axe on the console's pages (#636)", () => {
     expect(await violations(container, [SEPARATORS, CARD_COPY])).toEqual([]);
   });
 
-  it("the lower-right notice, with one of each severity and the rest behind a count (#1506)", async () => {
+  it("the lower-right notice with its pager, the notifications area, and the list of every notice (#1547)", async () => {
     const sev = ["info", "warn", "crit", "info"] as const;
     function Place() {
       useCornerNotices(sev.map((severity, i) => ({ id: String(i), severity, name: `Notice ${i}`, body: `Body ${i}`, onClose: () => {}, actions: <a href="#/admin/settings">Open it</a> })));
@@ -83,11 +85,18 @@ describe("axe on the console's pages (#636)", () => {
     const { container } = render(
       <div className="podium">
         <Place />
+        <main>
+          <NoticeDock />
+        </main>
         <NoticeCorner />
       </div>,
     );
-    expect(container.querySelectorAll(".cnote")).toHaveLength(3);
+    expect(container.querySelectorAll(".cnote")).toHaveLength(1);
     expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(screen.getByTestId("notice-bell"));
+    const open = screen.getByRole("dialog", { name: "Notifications" });
+    expect(open.querySelectorAll(".cnote")).toHaveLength(4);
+    expect(await violations(document.body, ["region"])).toEqual([]);
   });
 
   it("the notices of a group channel change: a member's with Acknowledge and the removed person's with only an X (#1488)", async () => {
@@ -103,7 +112,10 @@ describe("axe on the console's pages (#636)", () => {
         <NoticeCorner />
       </div>,
     );
-    expect(await findAllByTestId("group-notice")).toHaveLength(2);
+    // The popup shows one, the critical first; the member's is the next page of it.
+    expect(await findAllByTestId("group-notice")).toHaveLength(1);
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await violations(container, [])).toEqual([]);
   });
 

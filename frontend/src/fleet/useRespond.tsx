@@ -37,6 +37,11 @@ export function useRespond(): RespondContext | null {
   return useContext(Ctx);
 }
 
+/** A part of a page that shows nothing about responding, as if it were outside the provider: History's and Admin's own content. */
+export function WithoutRespond({ children }: { children: ReactNode }) {
+  return <Ctx.Provider value={null}>{children}</Ctx.Provider>;
+}
+
 /** How often the page checks the sign-in is still there, so an ended one is noticed before the next answer. */
 const CHECK_MS = 60_000;
 

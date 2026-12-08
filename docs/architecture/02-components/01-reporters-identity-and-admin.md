@@ -46,6 +46,10 @@ DECISIONS 20 and 30.
 - `POST lock` calls the bridge's `hold` to mark that sign-in, so `administratorOf` answers null until
   `POST unlock` calls `release` for that same person or the person signs in to respond again.
 - The top bar's Admin button reads `me.admin` from `useRespond`. The server, not the button, is the check.
+- Another person's sign-in ends the browser's Admin session (#1547). The sign-in route calls the bridge's `signedIn`, which the Admin router fills
+  in. The Admin cookie never reaches that route, so each Admin session also has a `ref`, sent as the `podium_admin_ref` cookie on every path, which
+  only finds the session to end it. An ended session stays in the map, marked, so that `GET session` can say why and `AdminView` stops at the lock
+  screen rather than reopening from the new sign-in.
 
 <!-- nav:start -->
 ---

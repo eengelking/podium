@@ -327,16 +327,11 @@ body.podium-resizing .podium .cols { transition: none; }
 .podium .card.sc .sd .si-waiting { color: color-mix(in srgb, var(--warn) 60%, var(--ink)); }
 .podium .card.sc .sd .si-bg, .podium .card.sc .sd .si-deleg { color: var(--deleg-text); }
 .podium .card.sc .sd .si-stale { color: color-mix(in srgb, var(--serious) 60%, var(--ink)); }
-/* The legend (#92) is a footer under the middle column: the content in .main scrolls, the legend does not. Its background is halfway between the card surface and the page, so it does not blend into the cards. */
+/* The middle column: the content in .main scrolls, the notifications area (.cdock) under it does not. .legend is Traffic's key to its map. */
 .podium .mid { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .podium .mid > .main { flex: 1; }
 .podium .legend { flex: none; display: flex; gap: 6px 22px; flex-wrap: wrap; justify-content: center; align-items: center; text-align: center; padding: 12px 24px; background: color-mix(in srgb, var(--surface) 50%, var(--bg)); border-top: 1px solid var(--border); color: var(--ink2); font-size: 12px; }
 .podium .legend > span { display: inline-flex; gap: 6px 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
-.podium .legend .a { width: 10px; height: 10px; border-radius: 2px; background: var(--ink2); display: inline-block; }
-.podium .legend .a.f { border-radius: 50%; }
-.podium .legend .a.q { background: transparent; border: 1.5px dashed var(--ink2); }
-.podium .legend .a.d { opacity: .3; }
-
 /* focus view */
 .podium .fh { display: flex; flex-wrap: wrap; align-items: stretch; gap: 14px 24px; padding: 14px 16px; }
 .podium .fh .id { flex: 1; min-width: min(280px, 100%); display: flex; flex-direction: column; justify-content: center; gap: 8px; }
@@ -644,8 +639,9 @@ body.modal-open #root { filter: blur(5px); }
 .podium .card.detached { background: transparent; border-style: dashed; }
 .podium .card.detached .nm, .podium .card.detached .path, .podium .card.detached .z3 .v { color: var(--muted); }
 .podium .chip.detached { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
-/* The one notice in the lower-right corner (#1506): three severities, each a shape, a word and a color; the most severe first, three shown, the rest behind a count. */
-.podium .corner { position: fixed; right: 14px; bottom: 14px; z-index: 30; width: min(420px, calc(100% - 28px)); display: grid; gap: 8px; max-height: calc(100vh - 100px); overflow: auto; }
+/* The one notice in the lower-right corner (#1506, #1547): three severities, each a shape, a word and a color; one shown at a time with a pager, above the notifications area. */
+.podium.notice-layer { height: 0; background: none; }
+.podium .corner { position: fixed; right: 14px; bottom: 66px; z-index: 30; width: min(420px, calc(100% - 28px)); display: grid; max-height: calc(100vh - 140px); overflow: auto; }
 .podium .cnote { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: 12.5px; color: var(--ink); }
 .podium .cnote.warn { --c: var(--warn); --ct: var(--warn-text); }
 .podium .cnote.crit { --c: var(--crit); --ct: var(--crit-text); }
@@ -657,8 +653,40 @@ body.modal-open #root { filter: blur(5px); }
 .podium .cnote p b { font-weight: 600; }
 .podium .cnote .acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .podium .cnote .acts a:not(.btn) { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.podium .cmore { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
-@media (max-width: 760px) { .podium .cnote { font-size: 13px; } .podium .corner { right: 8px; bottom: 8px; width: calc(100% - 16px); } }
+.podium .cstays { color: var(--muted); font-size: 11.5px; }
+.podium .cpager { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; box-shadow: 0 6px 24px var(--grid); }
+.podium .cpos { font-variant-numeric: tabular-nums; min-width: 7ch; text-align: center; }
+.podium .cpager .chide { margin-left: auto; }
+.podium .cpager .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+@media (max-width: 760px) { .podium .cnote { font-size: 13px; } .podium .corner { right: 8px; bottom: 60px; width: calc(100% - 16px); } }
+/* The notification list: every notice over a blurred page, above any dialog (.scrim is 50). */
+body.notices-open { overflow: hidden; }
+.podium .nlist-scrim { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 16px 16px 52px; background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.podium .nlist { width: min(480px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; box-shadow: 0 24px 60px var(--grid); overflow: hidden; }
+.podium .nlist-h { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+.podium .nlist-h h2 { margin: 0; font-size: 14px; }
+.podium .nlist-h span { color: var(--muted); font-size: 11.5px; }
+.podium .nlist-h .x { margin-left: auto; }
+.podium .nlist-b { overflow: auto; padding: 10px; display: grid; gap: 8px; }
+.podium .nlist-b .cnote { box-shadow: none; }
+.podium .nlist-b .callout { margin-bottom: 0; }
+.podium .nlist-empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--muted); }
+@media (max-width: 760px) { .podium .nlist-scrim { padding: 8px 8px 52px; } }
+/* The notifications area (#1547), under the middle of every page where the legend was. */
+.podium .cdock { position: relative; flex: none; display: flex; justify-content: center; align-items: center; min-height: 40px; padding: 6px 16px; background: color-mix(in srgb, var(--surface) 50%, var(--bg)); border-top: 1px solid var(--border); color: var(--ink2); font-size: 12px; }
+.podium button.cbell { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px; padding: 4px 10px; border-radius: 6px; min-height: 28px; }
+.podium button.cbell:hover { background: var(--sel); color: var(--ink); }
+.podium .cbell b { color: var(--ink); font-weight: 600; }
+.podium .csevs { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.podium .csevs span { display: inline-flex; align-items: center; gap: 4px; }
+.podium .csevs span[data-severity="crit"] { color: var(--crit-text); }
+.podium .csevs span[data-severity="warn"] { color: var(--warn-text); }
+.podium .csevs span[data-severity="info"] { color: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); }
+.podium .cdock .edge-tab-bottom { top: -12px; left: 50%; transform: translateX(-50%); }
+.podium .edge-tab-bottom::after { top: auto; bottom: calc(100% + 6px); }
+/* The status line on a page without one of its own, and History's body, which takes the room above the area. */
+.podium .app > .callout.notice, .podium .mid > .callout.notice { margin: 8px 16px; }
+.podium .app > .history { flex: 1 1 auto; }
 .podium .x { width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center; color: var(--ink2); flex: none; }
 .podium .x:hover { background: var(--sel, var(--border)); color: var(--ink); }
 .podium .x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
@@ -746,13 +774,16 @@ body.modal-open #root { filter: blur(5px); }
 @media (max-width: 1040px) {
   .podium, .podium .app { height: auto; }
   .podium .app { display: block; }
-  /* stacked: the page scrolls as a whole and the legend ends it, with room around it */
+  /* stacked: the page scrolls as a whole, and the notifications area is pinned to the bottom of the window (below) */
   .podium .cols { display: flex; flex-direction: column; }
   .podium .mid { display: contents; }
   .podium .rail { order: 1; } .podium .mid > .main { order: 2; flex: none; } .podium .side { order: 3; }
   /* My reporters (#446) sits where the main column does, between the rail and the Activity panel. */
-  .podium .mid > .adminv { order: 2; }
+  .podium .mid > .adminv, .podium .mid > .callout.notice { order: 2; }
   .podium .legend { order: 4; padding: 20px 24px 28px; gap: 10px 20px; }
+  .podium .cdock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; }
+  /* Room under the page's last line for the pinned area and, while it shows, the popup (NoticeCorner measures it). */
+  .podium .app:has(.cdock) { padding-bottom: calc(56px + var(--notice-pop-h, 0px)); }
   .podium .rz { display: none; }
   .podium .wall-enter { display: none; }
   /* The pane controls become a 28 px full-width bar in both states (#626), the size of the button they replace: the rail's closes it upward, the activity panel's downward. */
@@ -1282,7 +1313,7 @@ body.modal-open #root { filter: blur(5px); }
 .podium .kb-col-h h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .podium .kb-n { font-size: 11.5px; font-weight: 600; color: var(--ink2); background: var(--raised); border-radius: 999px; padding: 1px 8px; }
 .podium .kb-hint { margin-left: auto; font-size: 11px; color: var(--muted); text-align: right; }
-.podium .kb-col-b { overflow: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.podium .kb-col-b { overflow: auto; position: relative; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .podium .kb-slot { display: flex; flex-direction: column; gap: 6px; }
 .podium .kb-lane { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 2px 0; font-size: 15px; letter-spacing: -0.01em; }
 .podium .kb-lane i { flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--c); }
@@ -1311,7 +1342,7 @@ body.modal-open #root { filter: blur(5px); }
 .podium .kb { min-height: 100%; padding-bottom: 16px; }
 .podium .kb-none { position: sticky; bottom: 16px; z-index: 4; margin-top: auto; display: flex; flex-direction: column; max-height: min(200px, 30vh); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px -10px rgba(0,0,0,.5); }
 .podium .kb-none-h { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 9px 12px; font-size: 12.5px; }
-.podium .kb-none-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.podium .kb-none-list { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .podium .kb-card { scroll-margin-bottom: calc(var(--kb-strip-h, 0px) + 32px); }
 .podium .kb-info { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--ink2); }
 .podium .kb-info:hover, .podium .kb-info[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
@@ -1323,7 +1354,9 @@ body.modal-open #root { filter: blur(5px); }
 .podium .kb-none li a:hover { border-color: var(--axis); color: var(--ink); }
 .podium .kb-none li i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
 .podium .kb-why { color: var(--muted); }
-/* Wall mode (#497): the board is as tall as .main, so the columns end at the legend. Each column scrolls its own cards, and .main scrolls only on a window too short for the header and a 160px board; with the strip of sessions with no open steps (#359) the columns end above it, as the strip's own rules leave room for it, and with no strip they reach the legend. */
+/* Stacked, the strip stays above the pinned notifications area (#1547). */
+@media (max-width: 1040px) { .podium .kb-none { bottom: 56px; } .podium .kb-card { scroll-margin-bottom: calc(var(--kb-strip-h, 0px) + 72px); } }
+/* Wall mode (#497): the board is as tall as .main, so the columns end at the notifications area. Each column scrolls its own cards, and .main scrolls only on a window too short for the header and a 160px board; with the strip of sessions with no open steps (#359) the columns end above it, as the strip's own rules leave room for it, and with no strip they reach the area. */
 .podium[data-wall] .main:has(> .kb) { display: flex; flex-direction: column; overflow: auto; padding-bottom: 0; }
 .podium[data-wall] .kb { flex: 1; min-height: 0; }
 .podium[data-wall] .kb:not(:has(> .kb-none)) { padding-bottom: 0; }

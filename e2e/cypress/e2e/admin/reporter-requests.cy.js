@@ -228,4 +228,27 @@ describe('an Admin reads a waiting request, and the person is told', () => {
       records().should('have.length', before.length);
     });
   });
+
+  it('keeps "Stopped reading" when the Admin leaves the page that raised it, and takes it away when Admin is locked (#1547)', () => {
+    hold('HELD-E2E last: one more to read.');
+    open();
+    readHeld();
+    section().find('button').filter(':contains("Stop reading")').last().click();
+    cy.contains('.corner .cnote', 'Stopped reading').should('exist');
+    // Moving about the console without a reload: another Admin page, then the wall, then Admin again.
+    cy.adminPage('Settings');
+    cy.contains('.corner .cnote', 'Stopped reading').should('exist');
+    bar().contains('a', 'Fleet').click();
+    cy.cards().should('have.length.greaterThan', 0);
+    cy.openNotices().contains('.cnote', 'Stopped reading').should('contain.text', 'Ed gets a line for this read.');
+    cy.closeNotices();
+    // The admin secret's console has no Admin link in the top bar, so the address is changed in place, with no reload.
+    cy.window().then((win) => {
+      win.location.hash = '#/admin';
+    });
+    cy.contains('button', 'Lock Admin').click();
+    cy.contains('Admin is locked.').should('be.visible');
+    cy.noticeBell().should('have.text', 'No notices');
+    cy.get('.corner').should('not.exist');
+  });
 });

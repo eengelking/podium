@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ownsSession } from "../respond";
 import { RespondError } from "../respondApi";
 import { useReadingPing } from "../sessionReads";
+import { usePersonLeft } from "../signInTurn";
 import { useRespond } from "../useRespond";
 import { reporterBelow } from "../logic";
 import type { AgentView, SessionView } from "../types";
@@ -109,6 +110,13 @@ export function ReportDocs(props: { s: SessionView; a: AgentView; fetchText?: Fe
     setLoad({ state: "idle" });
     opener.current?.focus();
   }, []);
+
+  // The person who opened it left (#1547): the text is theirs to have read, so it closes. Opening it again is a read of its own.
+  usePersonLeft(() => {
+    request.current++;
+    setOpen(null);
+    setLoad({ state: "idle" });
+  });
 
   // A different agent selected under an open modal closes it.
   useEffect(() => {

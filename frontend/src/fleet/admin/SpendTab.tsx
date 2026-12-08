@@ -8,7 +8,7 @@ import { Monogram } from "../components/People";
 import { fmtUsd } from "../format";
 import { sharePct, spendRows, type SpendRow } from "../people";
 import { readJson, writeJson } from "../storage";
-import { useFleet, type UseFleetOptions } from "../useFleet";
+import { useSharedFleet, type UseFleetOptions } from "../useFleet";
 import { Pager, PAGE_SIZES } from "./Pager";
 import { Choice, Panel, Section } from "./Page";
 import type { ReportsClient } from "./reportsApi";
@@ -51,7 +51,7 @@ export function breakdownFor(r: SpendRow): OpenBreakdown | null {
 
 export function SpendTab(props: { fleetOptions?: UseFleetOptions; onCount: (n: number) => void; client: ReportsClient; onLocked: () => void }) {
   const { onCount } = props;
-  const fleet = useFleet(props.fleetOptions);
+  const fleet = useSharedFleet(props.fleetOptions);
   const [open, setOpen] = useState<OpenBreakdown | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const toggle = (r: SpendRow) => {

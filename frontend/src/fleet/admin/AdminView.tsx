@@ -2,7 +2,7 @@
 // Opened with a name and a token: an Administrator's own, or the name Admin with the admin secret (#215). A browser already
 // signed in to respond as an Administrator opens without typing them. The token is typed into a password field, sent once,
 // and dropped; the session is an HttpOnly cookie this page cannot read. A newly made token is held in state only until the owner says it is saved.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import "../fleet.css";
 import "./admin.css";
 import { StreamTopBar } from "../components/StreamTopBar";
@@ -14,6 +14,7 @@ import type { UseFleetOptions } from "../useFleet";
 import type { GroupNoticesApi, PeersApi, RespondApi } from "../respondApi";
 import { useHeartbeat } from "../useHeartbeat";
 import { usePageVisible } from "../usePageVisible";
+import { SignedInPerson, useAnotherPerson } from "../signInTurn";
 import { APP_NAME } from "../types";
 import { AdminError, makeApi } from "./adminApi";
 import { CertificatesTab } from "./CertificatesTab";
@@ -39,7 +40,21 @@ import { SettingsTab } from "./SettingsTab";
 import { SpendPage } from "./SpendPage";
 import { StoredActivityTab } from "./StoredActivityTab";
 import { AboutTab } from "./AboutTab";
-import { NoticeCorner } from "../components/NoticeCorner";
+import { Console } from "../Console";
+import { NoticeDock, StatusLine } from "../components/NoticeDock";
+import { dropNotice } from "../components/noticeStore";
+import { STOPPED_NOTICE_ID } from "./ReporterRequests";
+import { WithoutRespond } from "../useRespond";
+
+/** Why Admin locked, when the server ended the session because another person signed in to the console (#1547). */
+const ENDED_BY_ANOTHER = "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue.";
+
+/** What GET /session says of this page's session. `ended` is there only on a locked one that another sign-in ended. */
+interface SessionNow {
+  unlocked: boolean;
+  personId?: number | null;
+  ended?: "another-sign-in";
+}
 
 type Status = "checking" | "locked" | "open" | "disabled";
 type TabId = "people" | "groups" | "archived" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects";
@@ -112,13 +127,30 @@ function tabForHash(hash: string): TabId | null {
   return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : hash === "#/admin/archived-channels" ? "archived" : null;
 }
 
-export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peersApi, groupNoticesApi }: { base?: string; fleetOptions?: UseFleetOptions; respondApi?: RespondApi; peersApi?: PeersApi; groupNoticesApi?: GroupNoticesApi }) {
+interface AdminViewProps {
+  base?: string;
+  fleetOptions?: UseFleetOptions;
+  respondApi?: RespondApi;
+  peersApi?: PeersApi;
+  groupNoticesApi?: GroupNoticesApi;
+}
+
+export function AdminView(props: AdminViewProps) {
+  return (
+    <Console fleetOptions={props.fleetOptions} respondApi={props.respondApi} groupNoticesApi={props.groupNoticesApi}>
+      <AdminPageView {...props} />
+    </Console>
+  );
+}
+
+function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminViewProps) {
   const theme = useTheme();
   // Admin has no single-key shortcuts yet, but the drawer shows and saves the one setting every page shares (#1129).
   const [shortcuts, setShortcuts] = useShortcuts();
   // The reporters pill's dot pulses on the fleet page's shared beat, which this root carries as data-beat.
   const root = useRef<HTMLDivElement>(null);
-  useHeartbeat(root, usePageVisible());
+  const visible = usePageVisible();
+  useHeartbeat(root, visible);
   const api = useMemo(() => makeApi(base), [base]);
   const client = useMemo(() => makeReportsClient(base, api), [base, api]);
   const [status, setStatus] = useState<Status>("checking");
@@ -149,6 +181,12 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     reporters: { page: 1, pageSize: 50, q: "", state: "", sort: "last", dir: -1 } as ReporterPaging,
     log: { page: 1, pageSize: 50 },
   });
+
+  // The token shown once goes when another person signs in to the console (#1547). A sign-out alone keeps it: replacing your own token ends your own sign-in.
+  const anotherAtConsole = useAnotherPerson(created !== null);
+  useEffect(() => {
+    if (anotherAtConsole) setCreated(null);
+  }, [anotherAtConsole]);
 
   // The title names the section once Admin is open (#636); the lock screen has no section, so it stays "Podium admin".
   const sectionName = status === "open" ? PAGES[tab].name : null;
@@ -188,6 +226,8 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
         setBuild(s.build ?? null);
         setNightly(s.nightly ?? null);
         if (s.enabled && !s.unlocked && (await openFromRespond())) return live && setStatus("open");
+        // Admin locked while its page was not open: what the earlier unlock raised goes too (#1547).
+        if (live && !s.unlocked) dropNotice(STOPPED_NOTICE_ID);
         if (live) setStatus(!s.enabled ? "disabled" : s.unlocked ? "open" : "locked");
       })
       .catch(() => live && (setNotice("Could not reach the server."), setStatus("locked")));
@@ -209,8 +249,43 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     setCreated(null);
     setNotice(wordsDropped.current ? `${why} The words you were reading were cleared, and the read has ended.` : why);
     wordsDropped.current = false;
+    dropNotice(STOPPED_NOTICE_ID);
     setStatus("locked");
   }, []);
+  // Another person signing in to the console ends this session on the server (#1547): the page stops at the lock screen, and does not reopen as the newcomer.
+  const endedByAnother = useCallback(() => {
+    shut.current = true;
+    lockedOut(ENDED_BY_ANOTHER);
+  }, [lockedOut]);
+  // Another Administrator can also open Admin in this browser, from another tab, and this page would go on under their session. Both are looked for when the page
+  // opens, when the console's person changes and each time the tab is shown, without counting as activity; what was on screen for the one before then goes.
+  const atConsole = useContext(SignedInPerson);
+  const holder = useRef<number | null | undefined>(undefined);
+  const [hands, setHands] = useState(0);
+  useEffect(() => {
+    if (status !== "open") {
+      holder.current = undefined;
+      return;
+    }
+    if (!visible) return;
+    let live = true;
+    api<SessionNow>("GET", "/session", undefined, { background: true })
+      .then((s) => {
+        if (!live) return;
+        if (s.ended) return endedByAnother();
+        if (!s.unlocked || s.personId === undefined) return;
+        if (holder.current !== undefined && holder.current !== s.personId) {
+          setCreated(null);
+          dropNotice(STOPPED_NOTICE_ID);
+          setHands((n) => n + 1);
+        }
+        holder.current = s.personId;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, status, visible, atConsole, endedByAnother]);
   // An Admin who takes themselves out of Administrators goes straight to the sign-in: their session is over (#1390).
   const onRemovedSelf = useCallback(() => {
     shut.current = true;
@@ -224,13 +299,17 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
     if (wordsOpen.current) wordsDropped.current = true;
     setCreated(null);
     setStatus("checking");
-    void openFromRespond().then((ok) => {
-      if (!ok) return lockedOut();
-      wordsDropped.current = false;
-      shut.current = false;
-      setStatus("open");
-    });
-  }, [lockedOut, openFromRespond]);
+    // A session another sign-in ended is not reopened from that sign-in. When the server cannot say, the idle lock's way is taken.
+    void api<SessionNow>("GET", "/session", undefined, { background: true })
+      .catch(() => null)
+      .then(async (s) => {
+        if (s?.ended) return endedByAnother();
+        if (!(await openFromRespond())) return lockedOut();
+        wordsDropped.current = false;
+        shut.current = false;
+        setStatus("open");
+      });
+  }, [api, endedByAnother, lockedOut, openFromRespond]);
   const lockNow = () => {
     shut.current = true;
     wordsDropped.current = wordsOpen.current;
@@ -263,8 +342,10 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
   return (
     <div ref={root} className="podium">
       <div className="app" style={{ gridTemplateRows: "auto auto 1fr" }}>
-        <StreamTopBar page={PAGE_INFO.admin.name} fleetOptions={fleetOptions} respondApi={respondApi} peersApi={peersApi} groupNoticesApi={groupNoticesApi} />
+        <StreamTopBar page={PAGE_INFO.admin.name} fleetOptions={fleetOptions} peersApi={peersApi} />
         <PageBanner name={PAGE_INFO.admin.name} description={PAGE_INFO.admin.description} wall={{ theme, shortcuts, onShortcuts: setShortcuts }} />
+        <StatusLine />
+        <WithoutRespond>
         <main className="adminv" aria-label="Admin">
           {status === "checking" && (
             <div className="solo">
@@ -292,7 +373,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
             </div>
           )}
           {status === "open" && (
-            <div className="shell">
+            <div className="shell" key={hands}>
               <nav className="nav" aria-label="Admin sections">
                 <div className="navin">
                   {NAV.map((g) => (
@@ -322,7 +403,7 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
               </nav>
               <div className="apage" ref={pageRef}>
                 <div className="apage-in">
-                  {created && <OnceBox c={created} onDone={() => setCreated(null)} />}
+                  {created && !anotherAtConsole && <OnceBox c={created} onDone={() => setCreated(null)} />}
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
                   {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
                   {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
@@ -351,8 +432,9 @@ export function AdminView({ base = "/api/admin", fleetOptions, respondApi, peers
             </div>
           )}
         </main>
+        </WithoutRespond>
+        <NoticeDock />
       </div>
-      <NoticeCorner />
     </div>
   );
 }
