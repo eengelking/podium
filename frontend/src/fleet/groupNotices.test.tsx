@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { GroupNotices, groupNoticeWords } from "./GroupNotices";
 import { NoticeCorner } from "./components/NoticeCorner";
+import { setListOpen } from "./components/noticeStore";
 import { FleetView } from "./FleetApp";
 import { stateFrom } from "./testState";
 import { groupNoticesApi, type GroupNoticesApi, type RespondApi, type GroupNoticesRead, type GroupNoticeView } from "./respondApi";
@@ -57,7 +58,12 @@ describe("the words of a notice", () => {
 describe("the notices on any page", () => {
   it("are a notice in the corner each, with the severity the server chose and a shape, a word and a color", async () => {
     render(<Page a={api([n(1), n(2, { action: "removed", severity: "warning" }), n(3, { action: "removed", kind: "removed", closeOnly: true, severity: "critical" })])} />);
-    const all = await screen.findAllByTestId("group-notice");
+    // The popup shows one; the list shows all three.
+    await screen.findByTestId("group-notice");
+    act(() => setListOpen(true));
+    const all = within(screen.getByRole("dialog", { name: "Notifications" })).getAllByTestId("group-notice");
+    // The server's time, not the time the console first saw it.
+    expect(all[0]!.querySelector("time")).toHaveAttribute("datetime", new Date(n(3).at).toISOString());
     expect(all.map((x) => x.getAttribute("data-severity"))).toEqual(["crit", "warn", "info"]);
     expect(all[0]).toHaveAccessibleName(/^Critical: You were removed from platform-team/);
   });

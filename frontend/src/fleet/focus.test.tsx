@@ -66,21 +66,20 @@ describe("orchestrator page", () => {
     expect(lead.textContent).toMatch(/^No heartbeat for .*\. Goes away in .*\.$/);
   });
 
-  it("the legend is a footer under the middle column on the wall and on this page, outside the scrolling main (#92)", () => {
+  it("the notifications area is under the middle column on the wall and on this page, outside the scrolling main, where the legend was (#1547)", () => {
     const st = stateFrom({ sessions: [makeSession({ agents })] });
     const { container } = render(<FleetView state={st} />);
-    const onWall = container.querySelectorAll(".legend");
-    expect(onWall).toHaveLength(1);
-    const main = container.querySelector("main.main")!;
-    expect(onWall[0]!.tagName).toBe("FOOTER");
-    expect(main.contains(onWall[0]!)).toBe(false);
-    expect(onWall[0]!.parentElement).toBe(main.parentElement);
+    const check = () => {
+      const areas = container.querySelectorAll(".cdock");
+      expect(areas).toHaveLength(1);
+      const main = container.querySelector("main.main")!;
+      expect(main.contains(areas[0]!)).toBe(false);
+      expect(areas[0]!.parentElement).toBe(main.parentElement);
+      expect(container.querySelector(".legend")).toBeNull();
+    };
+    check();
     fireEvent.click(container.querySelector(".wall .card")!);
-    const onPage = container.querySelectorAll(".legend");
-    expect(onPage).toHaveLength(1);
-    expect(container.querySelector("main.main")!.contains(onPage[0]!)).toBe(false);
-    expect(onPage[0]!.parentElement).toBe(container.querySelector("main.main")!.parentElement);
-    expect(onPage[0]).toHaveTextContent("Square color is the model:");
+    check();
   });
 
   it("has the facts grid with Recording as the last cell", () => {

@@ -62,7 +62,7 @@ made by the timer with the report's credential and backoff. `redactText` in `dif
 over free text. The OS is parsed in `machine.ts` (`osFromSwVers`, `osFromOsRelease`, `osFromVer`, `cleanOs`).
 
 **My reporters (#415).** The page is a flag on `FleetApp`, like the Board, and takes the middle column's place between
-the rail and the Activity panel (#446), with no legend. `usePanes` takes the page's name and keeps one set of
+the rail and the Activity panel (#446). `usePanes` takes the page's name and keeps one set of
 collapsed flags per page (`podium.collapsed`, `.board`, `.reporters`). `useMyPeers` lives in `FleetViewBody`, so the top bar's count and the page share
 one read. A change is optimistic, with a generation counter so an older read cannot undo a newer change. `peersApi`
 sits beside `respondApi`, on the same router and header, and `RespondProvider` also asks `/me` while
@@ -240,8 +240,8 @@ top bar, Chat and Traffic all draw from it, filtering by `sessions` for a conver
 the conversation routes holds the same records, and the console does not read it.
 
 The records outlive the feature, and so does the sign-in, because the sign-in no longer depends on a feature (DECISIONS 86): the server offers it whenever
-authentication is on. The two page-level `RespondProvider`s (`FleetApp`, `StreamTopBar`) pass `askAlways` and ask
-`/respond/me` with every flag off; the one History nests inside its page does not.
+authentication is on. The console's one `RespondProvider` (`Console.tsx`, #1547) passes `askAlways` and asks
+`/respond/me` with every flag off, and asks again when the person moves between the fleet pages, History and Admin; the one History nests inside its page does not.
 
 **The agent's side of the channels.** The reporter-token routes are in `chatAgentRoutes.ts` and the
 paged read is capped near 30,000 characters (the spike, #1033, found a tool result is cut between about 34,000 and 73,000). The tools are

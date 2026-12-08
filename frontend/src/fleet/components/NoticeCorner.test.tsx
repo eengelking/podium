@@ -1,11 +1,17 @@
-// The lower-right notice (#1506): severities with a shape, a word and a color, the order, the count behind three, the wait that pointer and focus hold, and the critical notice that stays.
+// The notifications (#1506, #1547): severities with a shape, a word and a color, the order, the one popup notice with its pager and Hide, what is announced, the wait that
+// pointer and focus hold, the area that counts them, and the list over the page, with its focus and its place above any dialog.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NoticeCorner, useCornerNotices, type CornerNotice } from "./NoticeCorner";
+import { Modal } from "./Modal";
+import { NoticeCorner } from "./NoticeCorner";
+import { NoticeDock, StatusLine } from "./NoticeDock";
+import { dropNotice, raiseNotice, sayStatus, useCornerNotices, type CornerNotice } from "./noticeStore";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  window.location.hash = "";
 });
 
 const note = (id: string, over: Partial<CornerNotice> = {}): CornerNotice => ({ id, severity: "info", name: `Note ${id}`, body: `Body ${id}`, ...over });
@@ -15,76 +21,137 @@ function Place({ items }: { items: CornerNotice[] }) {
   useCornerNotices(items);
   return null;
 }
-const show = (items: CornerNotice[]) =>
-  render(
-    <>
-      <Place items={items} />
-      <NoticeCorner />
-    </>,
-  );
+const tree = (items: CornerNotice[], more?: React.ReactNode) => (
+  <>
+    <Place items={items} />
+    <div className="podium">
+      <NoticeDock />
+    </div>
+    <NoticeCorner />
+    {more}
+  </>
+);
+const show = (items: CornerNotice[], more?: React.ReactNode) => {
+  const r = render(tree(items, more));
+  return { ...r, draw: (next: CornerNotice[], also: React.ReactNode = more) => r.rerender(tree(next, also)) };
+};
 
-describe("the lower-right notice", () => {
+const popup = () => document.querySelector<HTMLElement>(".corner");
+const shown = () => popup()?.querySelector(".cnote")?.getAttribute("aria-label") ?? null;
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const position = () => popup()?.querySelector(".cpos")?.textContent ?? null;
+const bell = () => screen.getByTestId("notice-bell");
+const list = () => screen.queryByRole("dialog", { name: "Notifications" });
+const listed = () => [...(list()?.querySelectorAll(".cnote") ?? [])].map((e) => e.getAttribute("aria-label"));
+const openList = () => fireEvent.click(bell());
+const polite = () => screen.getByTestId("notice-announce").textContent;
+const assertive = () => screen.getByTestId("notice-announce-critical").textContent;
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+describe("the popup notice", () => {
   it("draws nothing while no place has a notice", () => {
-    const { container } = show([]);
-    expect(container.querySelector(".corner")).toBeNull();
+    show([]);
+    expect(popup()).toBeNull();
   });
 
-  it("gives each severity its own word and shape, and a critical notice is an alert", () => {
-    show([note("a", { severity: "info" }), note("b", { severity: "warn" }), note("c", { severity: "crit" })]);
+  it("shows one notice, the most severe first, with its word and shape, and announces a critical one as an alert", () => {
+    show([note("a"), note("b", { severity: "warn" }), note("c", { severity: "crit" })]);
+    expect(document.querySelectorAll(".cnote")).toHaveLength(1);
     const c = screen.getByRole("alert", { name: "Critical: Note c" });
     expect(c).toHaveClass("cnote", "crit");
     expect(c).toHaveTextContent("Critical");
     expect(c.querySelector("svg")).not.toBeNull();
-    expect(screen.getByRole("status", { name: "Warning: Note b" })).toHaveTextContent("Warning");
-    expect(screen.getByRole("status", { name: "Info: Note a" })).toHaveTextContent("Info");
     expect(screen.getByRole("region", { name: "Notices" })).toBeInTheDocument();
+  });
+
+  it("pages through them with Back and Next, saying where it is, and dismisses nothing", () => {
+    const close = vi.fn();
+    show([note("a", { onClose: close }), note("b", { severity: "warn", onClose: close }), note("c", { severity: "crit", onClose: close })]);
+    expect(position()).toBe("1 of 3");
+    expect(button("Back")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button("Back"));
+    expect(position()).toBe("1 of 3");
+    fireEvent.click(button("Next"));
+    expect(shown()).toBe("Warning: Note b");
+    // A notice paged to is not announced again.
+    expect(popup()!.querySelector(".cnote")).toHaveAttribute("role", "group");
+    fireEvent.click(button("Next"));
+    expect(shown()).toBe("Info: Note a");
+    expect(button("Next")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button("Next"));
+    expect(position()).toBe("3 of 3");
+    fireEvent.click(button("Back"));
+    expect(position()).toBe("2 of 3");
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("has only Hide for a single notice", () => {
+    show([note("a")]);
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(button("Hide")).toBeInTheDocument();
   });
 
   it("puts the most severe first, then the newest, and notices first seen together keep their place's order", () => {
     vi.useFakeTimers();
-    const { rerender } = show([note("old")]);
-    act(() => void vi.advanceTimersByTime(5000));
-    rerender(
-      <>
-        <Place items={[note("old"), note("new1"), note("new2"), note("warn", { severity: "warn" })]} />
-        <NoticeCorner />
-      </>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Show all 4" }));
-    expect([...document.querySelectorAll(".cnote")].map((e) => e.getAttribute("aria-label"))).toEqual(["Warning: Note warn", "Info: Note new1", "Info: Note new2", "Info: Note old"]);
+    const { draw } = show([note("old")]);
+    wait(5000);
+    draw([note("old"), note("new1"), note("new2"), note("warn", { severity: "warn" })]);
+    openList();
+    expect(listed()).toEqual(["Warning: Note warn", "Info: Note new1", "Info: Note new2", "Info: Note old"]);
   });
 
-  it("shows three and counts the rest, then shows all", () => {
-    show([1, 2, 3, 4, 5].map((n) => note(String(n))));
-    expect(document.querySelectorAll(".cnote")).toHaveLength(3);
-    expect(screen.getByText("2 more notices, less severe or older")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
-    expect(document.querySelectorAll(".cnote")).toHaveLength(5);
-    expect(screen.queryByText(/more notices?, less severe/)).toBeNull();
+  it("leaves the shown notice in place when another arrives, raising the count, and announces the new one by name", () => {
+    vi.useFakeTimers();
+    const { draw } = show([note("a")]);
+    wait(1000);
+    draw([note("a"), note("b", { severity: "warn" })]);
+    expect(shown()).toBe("Info: Note a");
+    expect(position()).toBe("2 of 2");
+    expect(polite()).toBe("New notice. Warning: Note b");
+    expect(assertive()).toBe("");
+    fireEvent.click(button("Back"));
+    expect(polite()).toBe("");
   });
 
-  it("goes back to three shown after Show all once the notices drop to three or fewer", () => {
-    const five = [1, 2, 3, 4, 5].map((n) => note(String(n)));
-    const { rerender } = show(five);
-    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
-    const draw = (items: CornerNotice[]) =>
-      rerender(
-        <>
-          <Place items={items} />
-          <NoticeCorner />
-        </>,
-      );
-    draw(five.slice(0, 3));
-    expect(document.querySelectorAll(".cnote")).toHaveLength(3);
-    // New ones arriving later start from three again, not from "all".
-    draw(five);
-    expect(document.querySelectorAll(".cnote")).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "Show all 5" })).toBeInTheDocument();
+  it("shows a new critical notice at once, and the answer to what the person did", () => {
+    const { draw } = show([note("a")]);
+    draw([note("a"), note("c", { severity: "crit" })]);
+    expect(shown()).toBe("Critical: Note c");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    draw([note("a"), note("c", { severity: "crit" }), note("r", { reply: true })]);
+    expect(shown()).toBe("Info: Note r");
+    expect(screen.getByRole("status", { name: "Info: Note r" })).toBeInTheDocument();
   });
 
-  it("says notice, not notices, for one more", () => {
-    show([1, 2, 3, 4].map((n) => note(String(n))));
-    expect(screen.getByText("1 more notice, less severe or older")).toBeInTheDocument();
+  it("announces a second critical notice that is not the one shown as an alert too", () => {
+    const { draw } = show([note("a")]);
+    draw([note("a"), note("c", { severity: "crit" }), note("d", { severity: "crit" })]);
+    expect(assertive()).toBe("New notice. Critical: Note d");
+  });
+
+  it("takes the next notice into the place of one that goes", () => {
+    const { draw } = show([note("a"), note("b"), note("c")]);
+    fireEvent.click(button("Next"));
+    expect(shown()).toBe("Info: Note b");
+    draw([note("a"), note("c")]);
+    expect(shown()).toBe("Info: Note c");
+    draw([note("a")]);
+    expect(shown()).toBe("Info: Note a");
+    draw([]);
+    expect(popup()).toBeNull();
+  });
+
+  it("hides with Hide, moves the focus to the area, and comes back for a new notice", () => {
+    const { draw } = show([note("a")]);
+    fireEvent.click(button("Hide"));
+    expect(popup()).toBeNull();
+    expect(bell()).toHaveFocus();
+    expect(bell()).toHaveTextContent("1 notice");
+    draw([note("a")]);
+    expect(popup()).toBeNull();
+    draw([note("a"), note("b")]);
+    expect(shown()).toBe("Info: Note a");
   });
 
   it("has an X named for the notice, a button that records an acknowledgement, and actions of its own", () => {
@@ -101,35 +168,40 @@ describe("the lower-right notice", () => {
 
   it("has no X or action row when it has neither, and a close label of its own when given one", () => {
     show([note("a"), note("b", { onClose: () => {}, closeLabel: "Close this message" })]);
-    expect(screen.getAllByTestId("corner-notice")[1]!.querySelector(".acts")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /Close/ })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Close this message" })).toBeInTheDocument();
+    expect(screen.getByTestId("corner-notice").querySelector(".acts")).toBeNull();
+    fireEvent.click(button("Next"));
+    expect(button("Close this message")).toBeInTheDocument();
+  });
+
+  it("has no X and no Acknowledge on a notice that stays, and says how long it does", () => {
+    show([note("a", { stays: "Stays until the certificate is replaced.", onClose: () => {}, onAck: () => {} })]);
+    const n = screen.getByTestId("corner-notice");
+    expect(n).toHaveTextContent("Stays until the certificate is replaced.");
+    expect(within(n).queryByRole("button")).toBeNull();
+  });
+
+  it("says the day with the time for a notice of another day, using the time the server gave", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 7, 15, 0) });
+    const at = new Date(2026, 10, 26, 14, 2).getTime();
+    show([note("a", { at })]);
+    const time = popup()!.querySelector("time")!;
+    expect(time).toHaveAttribute("datetime", new Date(at).toISOString());
+    expect(time.textContent).toContain(new Date(at).toLocaleDateString([], { month: "short", day: "numeric" }));
   });
 
   it("goes when its place stops raising it, and when the place unmounts", () => {
-    const { rerender, unmount } = show([note("a")]);
+    const { draw, unmount } = show([note("a")]);
     expect(screen.getByText("Body a")).toBeInTheDocument();
-    rerender(
-      <>
-        <Place items={[]} />
-        <NoticeCorner />
-      </>,
-    );
+    draw([]);
     expect(document.querySelector(".cnote")).toBeNull();
-    rerender(
-      <>
-        <Place items={[note("b")]} />
-        <NoticeCorner />
-      </>,
-    );
+    draw([note("b")]);
     expect(screen.getByText("Body b")).toBeInTheDocument();
     unmount();
-    cleanup();
     show([]);
     expect(document.querySelector(".cnote")).toBeNull();
   });
 
-  it("collects the notices of two places in one corner", () => {
+  it("collects the notices of two places", () => {
     render(
       <>
         <Place items={[note("a")]} />
@@ -137,49 +209,274 @@ describe("the lower-right notice", () => {
         <NoticeCorner />
       </>,
     );
-    expect(document.querySelectorAll(".cnote")).toHaveLength(2);
+    expect(position()).toBe("1 of 2");
   });
 
-  describe("a notice that clears itself", () => {
-    it("clears after its wait, and waits while the pointer or focus is on it, a full wait after both leave (WCAG 2.2.1)", () => {
-      vi.useFakeTimers();
-      const expire = vi.fn();
-      show([note("a", { autoHideMs: 9000, onExpire: expire })]);
-      const n = screen.getByTestId("corner-notice");
-      fireEvent.mouseEnter(n);
-      act(() => void vi.advanceTimersByTime(30_000));
-      expect(expire).not.toHaveBeenCalled();
-      fireEvent.focus(n);
-      fireEvent.mouseLeave(n);
-      act(() => void vi.advanceTimersByTime(30_000));
-      expect(expire).not.toHaveBeenCalled();
-      // Focus moving inside the notice keeps it held; leaving it releases it.
-      const inside = document.createElement("button");
-      n.appendChild(inside);
-      fireEvent.blur(n, { relatedTarget: inside });
-      act(() => void vi.advanceTimersByTime(30_000));
-      expect(expire).not.toHaveBeenCalled();
-      fireEvent.blur(n, { relatedTarget: null });
-      act(() => void vi.advanceTimersByTime(8_999));
-      expect(expire).not.toHaveBeenCalled();
-      act(() => void vi.advanceTimersByTime(2));
-      expect(expire).toHaveBeenCalledTimes(1);
-    });
+  it("keeps a raised notice until it is dropped, and forgets it when the console goes", () => {
+    const { unmount } = show([]);
+    act(() => raiseNotice(note("r"), 60_000));
+    expect(shown()).toBe("Info: Note r");
+    act(() => dropNotice("r"));
+    act(() => dropNotice("r"));
+    expect(popup()).toBeNull();
+    act(() => raiseNotice(note("r"), 60_000));
+    unmount();
+    show([]);
+    expect(popup()).toBeNull();
+  });
 
-    it("never clears a critical notice, whatever it asks for", () => {
-      vi.useFakeTimers();
-      const expire = vi.fn();
-      show([note("a", { severity: "crit", autoHideMs: 1000, onExpire: expire })]);
-      act(() => void vi.advanceTimersByTime(60_000));
-      expect(expire).not.toHaveBeenCalled();
-      expect(screen.getByRole("alert")).toBeInTheDocument();
-    });
+  it("leaves room under the page for the popup while it shows", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(123);
+    const seen: ResizeObserverCallback[] = [];
+    const gone = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          seen.push(cb);
+        }
+        observe() {}
+        disconnect = gone;
+      },
+    );
+    show([note("a")]);
+    const height = () => document.documentElement.style.getPropertyValue("--notice-pop-h");
+    expect(height()).toBe("123px");
+    act(() => seen[0]!([], {} as ResizeObserver));
+    fireEvent.click(button("Hide"));
+    expect(height()).toBe("");
+    expect(gone).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+});
 
-    it("clears without an expiry handler and keeps a notice with no wait", () => {
-      vi.useFakeTimers();
-      show([note("a", { autoHideMs: 1000 }), note("b")]);
-      act(() => void vi.advanceTimersByTime(5000));
-      expect(document.querySelectorAll(".cnote")).toHaveLength(2);
-    });
+describe("a notice that clears itself", () => {
+  const own = (over: Partial<CornerNotice> = {}) => note("a", { autoHideMs: 9000, ...over });
+
+  it("clears after its wait, and waits while the pointer or focus is on it, a full wait after both leave (WCAG 2.2.1)", () => {
+    vi.useFakeTimers();
+    const expire = vi.fn();
+    show([own({ onExpire: expire })]);
+    const n = screen.getByTestId("corner-notice");
+    fireEvent.mouseEnter(n);
+    wait(30_000);
+    expect(expire).not.toHaveBeenCalled();
+    fireEvent.focus(n);
+    fireEvent.mouseLeave(n);
+    wait(30_000);
+    expect(expire).not.toHaveBeenCalled();
+    // Focus moving inside the notice keeps it held; leaving it releases it.
+    const inside = document.createElement("button");
+    n.appendChild(inside);
+    fireEvent.blur(n, { relatedTarget: inside });
+    wait(30_000);
+    expect(expire).not.toHaveBeenCalled();
+    fireEvent.blur(n, { relatedTarget: null });
+    wait(8_999);
+    expect(expire).not.toHaveBeenCalled();
+    wait(2);
+    expect(expire).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts only while it can be seen: paged away or hidden it waits, and the list shows it again", () => {
+    vi.useFakeTimers();
+    const expire = vi.fn();
+    show([own({ onExpire: expire }), note("b")]);
+    fireEvent.click(button("Next"));
+    wait(30_000);
+    expect(expire).not.toHaveBeenCalled();
+    fireEvent.click(button("Hide"));
+    wait(30_000);
+    expect(expire).not.toHaveBeenCalled();
+    openList();
+    wait(9_001);
+    expect(expire).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits while the tab is hidden", () => {
+    vi.useFakeTimers();
+    const expire = vi.fn();
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    show([own({ onExpire: expire })]);
+    wait(30_000);
+    expect(expire).not.toHaveBeenCalled();
+    state.mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    wait(9_001);
+    expect(expire).toHaveBeenCalledTimes(1);
+  });
+
+  it("never clears a critical notice, whatever it asks for", () => {
+    vi.useFakeTimers();
+    const expire = vi.fn();
+    show([own({ severity: "crit", onExpire: expire })]);
+    wait(60_000);
+    expect(expire).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("clears without an expiry handler and keeps a notice with no wait", () => {
+    vi.useFakeTimers();
+    show([note("a", { autoHideMs: 1000 }), note("b")]);
+    wait(5000);
+    expect(position()).toBe("1 of 2");
+  });
+});
+
+describe("the notifications area", () => {
+  it("says there are none, then counts them by severity", () => {
+    const { draw } = show([]);
+    expect(bell()).toHaveTextContent("No notices");
+    draw([note("a", { severity: "crit" }), note("b", { severity: "warn" }), note("c"), note("d"), note("e")]);
+    expect(bell()).toHaveTextContent("5 notices");
+    expect([...bell().querySelectorAll("[data-severity]")].map((e) => e.textContent!.trim())).toEqual(["1 critical", "1 warning", "3 info"]);
+    draw([note("b", { severity: "warn" }), note("f", { severity: "warn" })]);
+    expect(bell()).toHaveTextContent("2 warnings");
+  });
+
+  it("opens and closes the list from its line and its edge tab", () => {
+    show([note("a")]);
+    openList();
+    expect(list()).not.toBeNull();
+    expect(button("Hide notifications")).toHaveAttribute("aria-expanded", "true");
+    openList();
+    expect(list()).toBeNull();
+    fireEvent.click(button("Show notifications"));
+    expect(list()).not.toBeNull();
+    fireEvent.click(button("Hide notifications"));
+    expect(list()).toBeNull();
+  });
+});
+
+describe("the list", () => {
+  it("holds every notice with its count, in place of the popup, and closing it dismisses nothing", () => {
+    const close = vi.fn();
+    show([note("a", { onClose: close }), note("b", { severity: "warn" })]);
+    openList();
+    expect(listed()).toEqual(["Warning: Note b", "Info: Note a"]);
+    expect(list()).toHaveTextContent("2, most severe first");
+    expect(popup()).toBeNull();
+    expect(document.body).toHaveClass("notices-open");
+    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+    fireEvent.click(button("Close notifications"));
+    expect(list()).toBeNull();
+    expect(document.body).not.toHaveClass("notices-open");
+    expect(close).not.toHaveBeenCalled();
+    expect(position()).toBe("1 of 2");
+  });
+
+  it("says so when there is nothing in it", () => {
+    show([]);
+    openList();
+    expect(list()).toHaveTextContent("No notices. New ones appear here and in the lower-right corner.");
+  });
+
+  it("returns the focus to what opened it, and closes on Esc and a press outside, not inside", () => {
+    show([note("a")]);
+    bell().focus();
+    openList();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(list()).toBeNull();
+    expect(bell()).toHaveFocus();
+    openList();
+    fireEvent.mouseDown(list()!);
+    expect(list()).not.toBeNull();
+    fireEvent.mouseDown(screen.getByTestId("notice-scrim"));
+    expect(list()).toBeNull();
+    expect(bell()).toHaveFocus();
+  });
+
+  it("gives the focus to the area when what opened it is gone", () => {
+    show([note("a")]);
+    openList();
+    fireEvent.click(button("Close notifications"));
+    expect(bell()).toHaveFocus();
+  });
+
+  it("holds the focus: Tab goes round, and focus put outside comes back", () => {
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    show([note("a", { onClose: () => {} })]);
+    openList();
+    const first = button("Close notifications");
+    const last = button("Close notice: Note a");
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+    screen.getByRole("heading", { name: "Notifications" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: "x" });
+    expect(last).toHaveFocus();
+    outside.focus();
+    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+    outside.remove();
+  });
+
+  it("keeps the focus in the list when a dismissed notice takes its button with it", () => {
+    const { draw } = show([note("a", { onClose: () => {} }), note("b")]);
+    openList();
+    button("Close notice: Note a").focus();
+    draw([note("b")]);
+    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+  });
+
+  it("closes when a link in it is followed or the page changes, and stays for a link that opens a new tab", () => {
+    show([note("a", { actions: <a href="#/admin">Admin</a> }), note("b", { actions: <a href="https://example.com" target="_blank" rel="noreferrer">Notes</a> })]);
+    openList();
+    fireEvent.click(screen.getByRole("link", { name: "Notes" }));
+    expect(list()).not.toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Admin" }));
+    expect(list()).toBeNull();
+    expect(bell()).not.toHaveFocus();
+    openList();
+    act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+    expect(list()).toBeNull();
+  });
+
+  it("shows what a notice's control could not do, for 6 seconds, in the list too", () => {
+    vi.useFakeTimers();
+    show([], <StatusLine />);
+    openList();
+    act(() => sayStatus("Could not close the notice: no. Try again."));
+    expect(within(list()!).getByRole("status")).toHaveTextContent("Could not close the notice: no. Try again.");
+    wait(6001);
+    expect(screen.queryByText(/Could not close/)).toBeNull();
+  });
+
+  it("lies over a dialog: it takes the keys, Esc closes only the list, and the dialog stays blurred until it closes itself", () => {
+    const closeModal = vi.fn();
+    const page = vi.fn();
+    document.addEventListener("keydown", page);
+    const modal = (
+      <Modal titleId="t" title="A dialog" onClose={closeModal}>
+        <p>Words</p>
+      </Modal>
+    );
+    const { draw } = show([note("a")], modal);
+    openList();
+    expect(document.body).toHaveClass("modal-open", "notices-open");
+    // A dialog that opens while the list is up does not take the keys from it.
+    draw(
+      [note("a")],
+      <>
+        {modal}
+        <Modal titleId="u" title="A second dialog" onClose={closeModal}>
+          <p>More</p>
+        </Modal>
+      </>,
+    );
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(list()).toBeNull();
+    expect(closeModal).not.toHaveBeenCalled();
+    expect(page).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(closeModal).toHaveBeenCalledTimes(1);
+    expect(document.body).toHaveClass("modal-open");
+    draw([note("a")], null);
+    expect(document.body).not.toHaveClass("modal-open");
+    document.removeEventListener("keydown", page);
   });
 });

@@ -13,7 +13,7 @@ import { WarnIcon } from "./ReporterMessaging";
 import { Blank } from "../components/Blank";
 import { ChEye } from "../components/ChatIcons";
 import { Modal } from "../components/Modal";
-import { useCornerNotices } from "../components/NoticeCorner";
+import { dropNotice, raiseNotice } from "../components/noticeStore";
 import { QuotedText } from "../components/PeerRights";
 import { rightWords, type PeerLevel } from "../peers";
 import { heldDoing, reasonDoing } from "../requestReads";
@@ -22,6 +22,10 @@ import { PING_MS } from "../sessionReads";
 /** A read counts as live this long after the last ping the server took, so a page that cannot say so for longer has no read. */
 const LAPSE_MS = 2 * PING_MS;
 const OFF = "orchestrator messaging is off";
+/** The Admin's own "Stopped reading" notice, which a lock of Admin takes away. */
+export const STOPPED_NOTICE_ID = "stopped-reading";
+/** It never stays longer than Admin takes to lock by itself (`ADMIN_IDLE_MS` on the server): that lock can fall with no Admin page open to see it. */
+const STOPPED_LIFE_MS = 10 * 60_000;
 
 /** A request as the Admin's list gives it: who and what, never its words. */
 export interface AdminRequestRow {
@@ -121,13 +125,6 @@ export function ReporterRequests(props: RequestsProps) {
   const [open, setOpen] = useState<Open | null>(null);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
-  const [toast, setToast] = useState(false);
-  // "Stopped reading" is a notice in the lower-right corner (#1506), with its X.
-  useCornerNotices(
-    toast
-      ? [{ id: "stopped-reading", severity: "info", name: "Stopped reading", onClose: () => setToast(false), body: <><b>Stopped reading</b> {owner} gets a line for this read. Reading it again tells {owner} again.</> }]
-      : [],
-  );
   const [focusId, setFocusId] = useState<{ id: string } | null>(null);
   const cancelBtn = useRef<HTMLButtonElement>(null);
   // Counts the reads asked for and ended, so an answer that comes after the Admin has moved on is not drawn.
@@ -237,7 +234,7 @@ export function ReporterRequests(props: RequestsProps) {
 
   const ask = (row: AdminRequestRow) => {
     if (pending.current) return;
-    setToast(false);
+    dropNotice(STOPPED_NOTICE_ID);
     setNote("");
     setErr("");
     if (own) void read(row);
@@ -255,7 +252,21 @@ export function ReporterRequests(props: RequestsProps) {
   const stop = () => {
     const id = open?.row.id;
     close();
-    setToast(true);
+    // A notice in the lower-right corner (#1506) that stays when this page goes, until its X, Admin locks or the console's sign-in changes (#1547).
+    raiseNotice(
+      {
+        id: STOPPED_NOTICE_ID,
+        severity: "info",
+        name: "Stopped reading",
+        onClose: () => dropNotice(STOPPED_NOTICE_ID),
+        body: (
+          <>
+            <b>Stopped reading</b> {owner} gets a line for this read. Reading it again tells {owner} again.
+          </>
+        ),
+      },
+      STOPPED_LIFE_MS,
+    );
     setFocusId({ id: `ar-ask-${id}` });
   };
   const turnPage = (go: () => void) => {

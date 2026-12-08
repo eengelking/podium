@@ -1,36 +1,26 @@
-import type { ReactNode } from "react";
-import type { CornerNotice } from "./NoticeCorner";
-
-/** The id of the update notice (#499). Closing it hides one release, not the notice, so it is closed through its own route. */
-export const UPDATE_NOTICE_ID = "update-available";
+import type { CornerNotice } from "./noticeStore";
 
 /**
  * The notice for a Direct Message concluded because an agent ended (#1283). Each conclusion is its own notice (`concluded:<id>`), and its X dismisses only that one,
  * as the update notice's X hides one release; the on/off switch for the kind is `concluded-direct-messages` in Admin > Settings.
  */
 export const CONCLUDED_NOTICE_ID = "concluded-direct-messages";
-export const CONCLUDED_PREFIX = "concluded:";
 
-/** How long the confirmation after a closed notice stays, unless the pointer or focus is on it. */
+/** How long the confirmation after a closed notice stays on screen, unless the pointer or focus is on it. */
 const CLOSED_MS = 9000;
 
-/**
- * One informational wall notice. The wall builds them, and the lower-right corner draws them (#1506) with an X: closing one turns it off for everyone and the user is
- * told where to switch it back on (Admin > Settings). Errors and connection problems are not notices and never come through here. SPEC 8.1.
- */
-export interface NoticeItem {
-  id: string;
+/** Which notice was closed: `until` is the release an update notice hid, `once` a concluded Direct Message. */
+export interface ClosedNotice {
   name: string;
-  body: ReactNode;
-  /** A control after the text, such as Show them. */
-  actions?: ReactNode;
+  until?: string;
+  once?: boolean;
 }
 
 /**
  * The confirmation after a notice is closed: which notice, and the link to Admin > Settings. It has its own X. A notice that
  * only hides one release (the update notice) passes `until`, the release it hid, and says it comes back for a newer one.
  */
-export function closedNotice(c: { name: string; until?: string; once?: boolean }, onDismiss: () => void): CornerNotice {
+export function closedNotice(c: ClosedNotice, onDismiss: () => void): CornerNotice {
   const { name, until, once } = c;
   return {
     // One id per closed notice, so closing a second one while the first confirmation shows starts a fresh notice and a fresh 9 seconds.
@@ -41,6 +31,8 @@ export function closedNotice(c: { name: string; until?: string; once?: boolean }
     onClose: onDismiss,
     autoHideMs: CLOSED_MS,
     onExpire: onDismiss,
+    // It answers what the person just did, so the popup shows it at once.
+    reply: true,
     body: (
       <>
         <b>{until || once ? "Notice dismissed" : "Notice turned off"}</b>{" "}

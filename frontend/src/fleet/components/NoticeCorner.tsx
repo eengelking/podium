@@ -1,174 +1,271 @@
-// The one notice in the lower-right corner (#1506, rule 14 of #1391, mockup/podium-group-channels.html "Lower-right notice"). Every place that has a notice for the
-// person hands its notices to `useCornerNotices` and `NoticeCorner` draws them, so a notice never has a place of its own. Three severities, each a shape, a word and a
-// color; the most severe first, then the newest; three shown and the rest behind a count; a critical notice stays until it is dismissed. Errors and connection problems
-// are not notices and never come through here (SPEC 8.1).
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { IconCritical, IconInfo, IconWarn } from "./Icons";
+// The notifications every page shows (#1506, #1547, mockup/podium-notification-center.html): one notice in the lower-right corner with Back, a position, Next and Hide, and the
+// list of all of them over a blurred page. Three severities, each a shape, a word and a color; the most severe first, then the newest. Closing the list, paging and Hide
+// dismiss nothing. Errors and connection problems are not notices and never come through here (SPEC 8.1). The area that opens the list is NoticeDock.
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { usePageVisible } from "../usePageVisible";
+import { holdBodyClass, pushLayer } from "./layers";
+import { NoticeCard, SEVERITY_WORD } from "./NoticeCard";
+import { LIST_ID, StatusLine } from "./NoticeDock";
+import { resetNoticeBoard, setListOpen, useListOpen, useNotices, type Entry } from "./noticeStore";
 
-type Severity = "info" | "warn" | "crit";
-
-/** One notice. `id` is unique within the place that raises it. */
-export interface CornerNotice {
-  id: string;
-  severity: Severity;
-  /** The notice's name: what the X says it closes ("Close notice: <name>"). */
-  name: string;
-  body: ReactNode;
-  /** Controls after the text: a link or a small button. */
-  actions?: ReactNode;
-  /** The X. A notice with neither this nor `onAck` goes only when its place stops raising it. */
-  onClose?: () => void;
-  closeLabel?: string;
-  /** The Acknowledge button, for an event the person is told of once. */
-  onAck?: () => void;
-  testId?: string;
-  /** The notice clears itself after this long, and waits while the pointer or focus is on it (WCAG 2.2.1). Never for a critical notice. */
-  autoHideMs?: number;
-  onExpire?: () => void;
+/** What the popup shows, worked out from what arrived and left since it last looked. */
+interface View {
+  /** The notices this was worked out from, and whether the list was open. */
+  from: readonly Entry[];
+  open: boolean;
+  known: ReadonlySet<string>;
+  /** The notice in the popup, and where it was, so the one after it takes its place when it goes. */
+  key: string | null;
+  index: number;
+  hidden: boolean;
+  /** The shown notice that has just arrived, which is announced. */
+  live: string | null;
+  /** The arrivals the popup does not show, which are announced by name. */
+  said: readonly string[];
 }
 
-/** What is drawn at most before "Show all N". */
-const SHOWN = 3;
+const START: View = { from: [], open: false, known: new Set(), key: null, index: 0, hidden: false, live: null, said: [] };
 
-const RANK: Record<Severity, number> = { crit: 0, warn: 1, info: 2 };
-const WORD: Record<Severity, string> = { crit: "Critical", warn: "Warning", info: "Info" };
-const ICON: Record<Severity, () => ReactNode> = { crit: () => <IconCritical />, warn: () => <IconWarn />, info: () => <IconInfo /> };
-
-interface Entry extends CornerNotice {
-  key: string;
-  at: number;
-}
-
-// The notices of every place that raises one, held outside React so a place far from the corner needs no provider. A place's notices go when it unmounts.
-const sources = new Map<string, readonly CornerNotice[]>();
-const seen = new Map<string, number>();
-const listeners = new Set<() => void>();
-let snapshot: readonly Entry[] = [];
-
-function rebuild() {
-  const next: Entry[] = [];
-  const live = new Set<string>();
-  const now = Date.now();
-  for (const [source, items] of sources) {
-    for (const n of items) {
-      const key = `${source}|${n.id}`;
-      live.add(key);
-      if (!seen.has(key)) seen.set(key, now);
-      next.push({ ...n, key, at: seen.get(key)! });
-    }
+/** A new notice leaves the one being read in place; a new critical one, or the answer to what the person just did, is shown at once. Either brings a hidden popup back. */
+function follow(v: View, entries: readonly Entry[], open: boolean): View {
+  const arrived = entries.filter((e) => !v.known.has(e.key));
+  const jump = arrived.find((e) => e.severity === "crit" || e.reply);
+  let key = v.key;
+  let live = open ? null : v.live;
+  if (jump) {
+    key = jump.key;
+    live = open ? null : jump.key;
+  } else if (!entries.some((e) => e.key === key)) {
+    const next = entries[Math.min(v.index, entries.length - 1)];
+    key = next?.key ?? null;
+    live = !open && next && arrived.includes(next) ? next.key : null;
   }
-  for (const key of seen.keys()) if (!live.has(key)) seen.delete(key);
-  // The most severe first, then the newest; notices first seen together keep the order their place gave them.
-  snapshot = next.map((e, i) => [e, i] as const).sort(([a, i], [b, j]) => RANK[a.severity] - RANK[b.severity] || b.at - a.at || i - j).map(([e]) => e);
-  for (const l of listeners) l();
-}
-
-/** Hands the notices a place has right now to the corner, each time it draws; they go when it unmounts. */
-export function useCornerNotices(items: readonly CornerNotice[]): void {
-  const source = useId();
-  useEffect(() => {
-    if (!items.length && !sources.has(source)) return;
-    if (items.length) sources.set(source, items);
-    else sources.delete(source);
-    rebuild();
-  });
-  useEffect(
-    () => () => {
-      if (sources.delete(source)) rebuild();
-    },
-    [source],
-  );
-}
-
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => void listeners.delete(l);
-};
-
-const time = (t: number): string => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-function Note({ n }: { n: Entry }) {
-  // Pointer and focus are tracked apart: the timer waits while either is on the notice, so a pointer leaving must not release a focused one.
-  const over = useRef({ pointer: false, focus: false });
-  const [held, setHeld] = useState(false);
-  const set = (k: "pointer" | "focus", v: boolean) => {
-    over.current[k] = v;
-    setHeld(over.current.pointer || over.current.focus);
+  return {
+    from: entries,
+    open,
+    known: new Set(entries.map((e) => e.key)),
+    key,
+    index: Math.max(0, entries.findIndex((e) => e.key === key)),
+    hidden: arrived.length ? false : v.hidden,
+    live,
+    said: arrived.length ? arrived.filter((e) => e.key !== live).map((e) => e.key) : v.said,
   };
-  const expire = useRef(n.onExpire);
-  expire.current = n.onExpire;
-  const after = n.severity === "crit" ? undefined : n.autoHideMs;
+}
+
+/** A notice that clears itself counts down only while the person can see it, and starts again when it comes back. */
+function Expiry({ ms, running, onExpire }: { ms: number; running: boolean; onExpire?: () => void }) {
+  const expire = useRef(onExpire);
+  expire.current = onExpire;
   useEffect(() => {
-    if (after === undefined || held) return;
-    const t = setTimeout(() => expire.current?.(), after);
+    if (!running) return;
+    const t = setTimeout(() => expire.current?.(), ms);
     return () => clearTimeout(t);
-  }, [after, held]);
-  const word = WORD[n.severity];
+  }, [running, ms]);
+  return null;
+}
+
+/** The popup's height, for the narrow layout to leave room under the page's last line (fleet.css). */
+function usePopupHeight(): (el: HTMLElement | null) => void {
+  const [pop, setPop] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!pop) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--notice-pop-h", `${pop.offsetHeight}px`);
+    set();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(set) : null;
+    watch?.observe(pop);
+    return () => {
+      watch?.disconnect();
+      root.style.removeProperty("--notice-pop-h");
+    };
+  }, [pop]);
+  return setPop;
+}
+
+/** The popup and the list: render once, above every page. Draws no popup while there is no notice. */
+export function NoticeCorner() {
+  const entries = useNotices();
+  const open = useListOpen();
+  const visible = usePageVisible();
+  const [view, setView] = useState(START);
+  if (view.from !== entries || view.open !== open) setView(follow(view, entries, open));
+  const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
+  const onHold = useCallback((key: string, on: boolean) => {
+    setHeld((cur) => {
+      if (cur.has(key) === on) return cur;
+      const next = new Set(cur);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  useEffect(() => resetNoticeBoard, []);
+  const measure = usePopupHeight();
+
+  const at = entries.findIndex((e) => e.key === view.key);
+  const current = view.hidden || open ? undefined : entries[at];
+  const page = (to: number) => {
+    const next = entries[to];
+    if (next) setView({ ...view, key: next.key, index: to, live: null, said: [] });
+  };
+  const hide = () => {
+    setView({ ...view, hidden: true, live: null });
+    document.querySelector<HTMLElement>(".podium .cbell")?.focus();
+  };
+  const said = entries.filter((e) => view.said.includes(e.key));
+  const announce = (list: readonly Entry[]) =>
+    list.map((e) => (
+      <p key={e.key}>
+        New notice. {SEVERITY_WORD[e.severity]}: {e.name}
+      </p>
+    ));
+
   return (
-    <section
-      className={`cnote ${n.severity}`}
-      role={n.severity === "crit" ? "alert" : "status"}
-      aria-label={`${word}: ${n.name}`}
-      data-testid={n.testId ?? "corner-notice"}
-      data-severity={n.severity}
-      onMouseEnter={() => set("pointer", true)}
-      onMouseLeave={() => set("pointer", false)}
-      onFocus={() => set("focus", true)}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) set("focus", false);
-      }}
-    >
-      {ICON[n.severity]()}
-      <div className="sev">
-        <span>{word}</span>
-        <time dateTime={new Date(n.at).toISOString()}>{time(n.at)}</time>
-        {n.onClose && (
-          <button type="button" className="x" aria-label={n.closeLabel ?? `Close notice: ${n.name}`} onClick={n.onClose}>
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M2 2l8 8M10 2l-8 8" />
-            </svg>
-          </button>
-        )}
+    <div className="podium notice-layer">
+      {/* Always there, so a screen reader hears what is put in them. */}
+      <div className="vh" aria-live="polite" data-testid="notice-announce">
+        {announce(said.filter((e) => e.severity !== "crit"))}
       </div>
-      <p>{n.body}</p>
-      {(n.actions || n.onAck) && (
-        <div className="acts">
-          {n.actions}
-          {n.onAck && (
-            <button type="button" className="btn sm" onClick={n.onAck} title="Podium records that you acknowledged it">
-              Acknowledge
+      <div className="vh" aria-live="assertive" data-testid="notice-announce-critical">
+        {announce(said.filter((e) => e.severity === "crit"))}
+      </div>
+      {entries.map((e) =>
+        e.autoHideMs !== undefined && e.severity !== "crit" ? (
+          <Expiry key={e.key} ms={e.autoHideMs} running={visible && !held.has(e.key) && (open || current?.key === e.key)} onExpire={e.onExpire} />
+        ) : null,
+      )}
+      {current && (
+        <div className="corner" role="region" aria-label="Notices" ref={measure}>
+          <NoticeCard key={current.key} n={current} live={view.live === current.key} onHold={onHold} />
+          <div className="cpager" data-testid="notice-pager">
+            {entries.length > 1 && (
+              <>
+                {/* aria-disabled, not disabled: the button that was just pressed keeps the focus at either end. */}
+                <button type="button" className="btn sm" aria-disabled={at === 0} onClick={() => page(at - 1)}>
+                  Back
+                </button>
+                <span className="cpos" aria-live="polite">
+                  {at + 1} of {entries.length}
+                </span>
+                <button type="button" className="btn sm" aria-disabled={at === entries.length - 1} onClick={() => page(at + 1)}>
+                  Next
+                </button>
+              </>
+            )}
+            <button type="button" className="btn sm chide" onClick={hide}>
+              Hide
             </button>
-          )}
+          </div>
         </div>
       )}
-    </section>
+      {open && <NoticeList entries={entries} onHold={onHold} />}
+    </div>
   );
 }
 
-/** The corner itself: render it once inside a `.podium` page. Draws nothing while no place has a notice. */
-export function NoticeCorner() {
-  const all = useSyncExternalStore(subscribe, () => snapshot);
-  const [showAll, setShowAll] = useState(false);
-  // Show all lasts only while there is more than three to show, so later arrivals start from three again.
-  if (showAll && all.length <= SHOWN) setShowAll(false);
-  if (!all.length) return null;
-  const shown = showAll ? all : all.slice(0, SHOWN);
-  const rest = all.length - shown.length;
-  return (
-    <div className="corner" role="region" aria-label="Notices">
-      {shown.map((n) => (
-        <Note key={n.key} n={n} />
-      ))}
-      {rest > 0 && (
-        <div className="cmore">
-          <span role="status">
-            {rest} more {rest === 1 ? "notice" : "notices"}, less severe or older
-          </span>
-          <button type="button" className="btn sm" onClick={() => setShowAll(true)}>
-            Show all {all.length}
-          </button>
+const FOCUSABLE = "button:not([disabled]), a[href]";
+
+/** Every notice not yet dismissed, above any dialog, with the page behind it blurred. Focus stays inside and goes back to what opened it. */
+function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (key: string, held: boolean) => void }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Following a link in the list goes to another page, and the focus is that page's to place.
+  const leaving = useRef(false);
+  const top = useRef<() => boolean>(() => true);
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const layer = pushLayer(1);
+    top.current = layer.isTop;
+    const release = holdBodyClass("notices-open");
+    leaving.current = false;
+    heading.current?.focus();
+    // While the list is on top the page behind gets no keys, so Esc neither leaves wall mode nor closes a dialog under it.
+    const onKey = (e: KeyboardEvent) => {
+      if (!layer.isTop()) return;
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setListOpen(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const f = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+      const first = f[0]!;
+      const last = f[f.length - 1]!;
+      if (e.shiftKey && (document.activeElement === first || !f.includes(document.activeElement as HTMLElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof Node && !dialog.current?.contains(e.target)) heading.current?.focus();
+    };
+    const onNav = () => {
+      leaving.current = true;
+      setListOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", onFocus);
+    window.addEventListener("hashchange", onNav);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", onFocus);
+      window.removeEventListener("hashchange", onNav);
+      layer.pop();
+      release();
+      if (leaving.current) return;
+      (opener?.isConnected && opener !== document.body ? opener : document.querySelector<HTMLElement>(".podium .cbell"))?.focus();
+    };
+  }, []);
+
+  // A notice dismissed from the list takes its button with it: the focus stays in the list.
+  useEffect(() => {
+    if (top.current() && !dialog.current?.contains(document.activeElement)) heading.current?.focus();
+  });
+
+  const onFollow = (e: MouseEvent) => {
+    const link = (e.target as Element).closest("a");
+    if (!link || link.getAttribute("target") === "_blank") return;
+    leaving.current = true;
+    setListOpen(false);
+  };
+
+  return createPortal(
+    <div className="podium notice-layer">
+      <div
+        className="nlist-scrim"
+        data-testid="notice-scrim"
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          // Without this the press would move the focus to the page after the list has given it back.
+          e.preventDefault();
+          setListOpen(false);
+        }}
+      >
+        <div className="nlist" id={LIST_ID} role="dialog" aria-modal="true" aria-labelledby={`${LIST_ID}-h`} ref={dialog}>
+          <div className="nlist-h">
+            <h2 id={`${LIST_ID}-h`} tabIndex={-1} ref={heading}>
+              Notifications
+            </h2>
+            <span>{entries.length ? `${entries.length}, most severe first` : ""}</span>
+            <button type="button" className="x" aria-label="Close notifications" onClick={() => setListOpen(false)}>
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M2 2l8 8M10 2l-8 8" />
+              </svg>
+            </button>
+          </div>
+          <div className="nlist-b" onClick={onFollow}>
+            <StatusLine />
+            {entries.length ? entries.map((e) => <NoticeCard key={e.key} n={e} onHold={onHold} />) : <p className="nlist-empty">No notices. New ones appear here and in the lower-right corner.</p>}
+          </div>
         </div>
-      )}
-    </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

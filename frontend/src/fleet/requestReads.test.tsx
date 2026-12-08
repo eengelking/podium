@@ -13,6 +13,7 @@ import type { RespondMe } from "./types";
 import { RespondProvider } from "./useRespond";
 import { FleetView } from "./FleetApp";
 import { StreamTopBar } from "./components/StreamTopBar";
+import { Console } from "./Console";
 import { makeState } from "./fixtures";
 import { stateFrom } from "./testState";
 
@@ -259,7 +260,11 @@ describe("sign-in for the records with every feature off (#1389)", () => {
   const allOff = { open: () => quiet, fetchState: async () => makeState() };
   const pages = {
     "the wall": (fake: RespondApi) => <FleetView state={stateFrom()} respondApi={fake} />,
-    "a page with the shared top bar": (fake: RespondApi) => <StreamTopBar page="History" fleetOptions={allOff} respondApi={fake} />,
+    "a page with the shared top bar": (fake: RespondApi) => (
+      <Console fleetOptions={allOff} respondApi={fake}>
+        <StreamTopBar page="History" />
+      </Console>
+    ),
   };
 
   it.each(Object.entries(pages))("asks the server on %s, and offers Sign in only when the server does", async (_where, draw) => {

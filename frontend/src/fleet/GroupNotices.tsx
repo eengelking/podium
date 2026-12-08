@@ -4,7 +4,7 @@
 // text node, so a name is never trusted as markup.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { adminWho } from "./chatData";
-import { useCornerNotices, type CornerNotice } from "./components/NoticeCorner";
+import { useCornerNotices, type CornerNotice } from "./components/noticeStore";
 import type { GroupNoticesApi, GroupNoticeView } from "./respondApi";
 
 const SEVERITY = { info: "info", warning: "warn", critical: "crit" } as const;
@@ -98,6 +98,7 @@ export function GroupNotices({ api, on, rev }: { api: GroupNoticesApi; on: boole
     (): CornerNotice[] =>
       rows.map((n) => ({
         id: `group-notice|${n.id}`,
+        at: n.at,
         severity: SEVERITY[n.severity],
         name: plain(n),
         testId: "group-notice",

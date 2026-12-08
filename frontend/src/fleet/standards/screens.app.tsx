@@ -80,6 +80,13 @@ export const APP_SCREENS: Record<string, Screen> = {
       await flush();
     },
   ),
+  "app-notice-list": app(
+    [makeSession({ id: "s1", name: "api-refactor" }), makeSession({ id: "s9", name: "spare", attached: false, hideAt: 1_000_000, status: "stale" })],
+    async (b) => {
+      click(b.querySelector(".cbell"));
+      await flush();
+    },
+  ),
   "app-people": app([
     makeSession({ id: "s1", name: "api-refactor", owner: "Dana", ownerId: 3, ownerGroup: "Platform", machine: { id: "m1", name: "studio-m2" } as never }),
     makeSession({ id: "s2", name: "docs-rewrite", owner: "Priya", ownerId: 4, ownerGroup: "Data", status: "waiting", waitReason: "input" }),

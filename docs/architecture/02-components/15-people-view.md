@@ -46,7 +46,7 @@ The server stores nothing new about people. It adds three things:
 **Spend**
 
 Spend by person or group is not on the wall. It is Admin > Reporting > Spend (#484), `admin/SpendPage.tsx`, whose
-first section is `admin/SpendTab.tsx`. That section opens its own `useFleet` while it is showing, builds its rows with
+first section is `admin/SpendTab.tsx`. That section reads the console's one stream (`useSharedFleet`, #1547), builds its rows with
 `spendRows` from `people.ts` and pages them in the browser with Admin's `Pager`. Its choices are in `podium.adminSpend`.
 A person's row opens `SpendBreakdown.tsx` (#482), which reads `reports/spend/today/:owner`; the sections below it are
 `SpendProjection.tsx` (#483) and the shared period report.
