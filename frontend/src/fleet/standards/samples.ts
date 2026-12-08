@@ -153,7 +153,7 @@ export const SAMPLES: Sample[] = [
   },
   {
     id: "notices",
-    title: "Notices and toast",
+    title: "Notices",
     files: ["components/NoticeCorner.tsx", "components/NoticeCard.tsx", "components/wallNotices.tsx", "components/noticeStore.ts"],
     purpose: "One notice at a time in the lower-right corner of every page, the most severe first, with Back, a position, Next and Hide. All of them are in a list over a blurred page. Closing a notice about the wall turns it off for everyone and a confirmation says where to switch it back on.",
     use: ["A note a person reads once and dismisses, on whatever page they are on. A notice about the wall has an X and a switch in Admin > Settings."],

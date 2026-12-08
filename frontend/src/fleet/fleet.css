@@ -128,8 +128,8 @@ body.podium-resizing .podium .cols { transition: none; }
 .podium .ritem { display: block; width: 100%; padding: 9px 14px; border-left: 3px solid transparent; border-bottom: 1px solid var(--grid); }
 .podium .ritem:hover { background: var(--hover); }
 .podium .ritem[aria-current="true"] { background: var(--sel); border-left-color: var(--ink); }
-/* Focus is moved to these after a sign-in or an Admin unlock, so a person lands where the page changed; they are not controls, so they draw no ring (#636). */
-.podium h1[tabindex="-1"]:focus, .podium .tb-who:focus { outline: none; }
+/* Focus is moved to these after a sign-in or an Admin unlock, or when the list of notices opens, so a person lands where the page changed; they are not controls, so they draw no ring (#636, #1547). */
+.podium h1[tabindex="-1"]:focus, .podium .nlist-h h2:focus, .podium .tb-who:focus { outline: none; }
 .podium .ritem .noplan { color: var(--muted); }
 .podium .ritem[aria-current="true"] .noplan { color: var(--ink2); }
 .podium .ritem .l1 { display: flex; align-items: center; gap: 8px; }
@@ -1313,7 +1313,7 @@ body.notices-open { overflow: hidden; }
 .podium .kb-col-h h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .podium .kb-n { font-size: 11.5px; font-weight: 600; color: var(--ink2); background: var(--raised); border-radius: 999px; padding: 1px 8px; }
 .podium .kb-hint { margin-left: auto; font-size: 11px; color: var(--muted); text-align: right; }
-.podium .kb-col-b { overflow: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.podium .kb-col-b { overflow: auto; position: relative; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .podium .kb-slot { display: flex; flex-direction: column; gap: 6px; }
 .podium .kb-lane { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 2px 0; font-size: 15px; letter-spacing: -0.01em; }
 .podium .kb-lane i { flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--c); }
@@ -1342,7 +1342,7 @@ body.notices-open { overflow: hidden; }
 .podium .kb { min-height: 100%; padding-bottom: 16px; }
 .podium .kb-none { position: sticky; bottom: 16px; z-index: 4; margin-top: auto; display: flex; flex-direction: column; max-height: min(200px, 30vh); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px -10px rgba(0,0,0,.5); }
 .podium .kb-none-h { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 9px 12px; font-size: 12.5px; }
-.podium .kb-none-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.podium .kb-none-list { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .podium .kb-card { scroll-margin-bottom: calc(var(--kb-strip-h, 0px) + 32px); }
 .podium .kb-info { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--ink2); }
 .podium .kb-info:hover, .podium .kb-info[aria-expanded="true"] { background: var(--sel); color: var(--ink); }

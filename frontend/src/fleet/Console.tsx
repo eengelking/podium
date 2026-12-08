@@ -17,6 +17,7 @@ import type { FleetState } from "./store";
 import { useConcluded, type ConcludedRead } from "./useConcluded";
 import { closeNotice, closeUpdateNotice, setShowBackgroundSessions, SharedFleet, useFleet, type UseFleetOptions } from "./useFleet";
 import { useNow } from "./useNow";
+import { SignInTurn } from "./signInTurn";
 import { RespondProvider, useRespond } from "./useRespond";
 import type { RespondMe } from "./types";
 import { labelOf } from "./versionLabel";
@@ -108,13 +109,15 @@ function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = live
   const turn = useSignInTurn(signedIn);
   const concluded = useConcluded(chatApi, peersOn && (me || (chat === true && signedIn?.signedIn === true)), fleet.chatRev, turn);
   return (
-    <ConcludedContext.Provider value={concluded}>
-      {/* Keyed by the sign-in, so what each holds (a confirmation, rows read, ones being acknowledged) goes with it. */}
-      <WallNotices key={`wall ${turn}`} fleet={fleet} concluded={concluded} mine={me ? concluded.items : NONE} />
-      <GroupNotices key={`group ${turn}`} api={groupNoticesApi} on={me} rev={fleet.groupNoticesRev} />
-      <CredentialNotices key={`credential ${turn}`} api={credentialsApi ?? undefined} on={person} rev={fleet.credentialsRev} />
-      {children}
-    </ConcludedContext.Provider>
+    <SignInTurn.Provider value={turn}>
+      <ConcludedContext.Provider value={concluded}>
+        {/* Keyed by the sign-in, so what each holds (a confirmation, rows read, ones being acknowledged) goes with it. */}
+        <WallNotices key={`wall ${turn}`} fleet={fleet} concluded={concluded} mine={me ? concluded.items : NONE} />
+        <GroupNotices key={`group ${turn}`} api={groupNoticesApi} on={me} rev={fleet.groupNoticesRev} />
+        <CredentialNotices key={`credential ${turn}`} api={credentialsApi ?? undefined} on={person} rev={fleet.credentialsRev} />
+        {children}
+      </ConcludedContext.Provider>
+    </SignInTurn.Provider>
   );
 }
 

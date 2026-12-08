@@ -2,7 +2,7 @@
 .ch-split { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); flex: 1; grid-template-columns: clamp(300px, 30%, 360px) minmax(0, 1fr); min-height: 360px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
 /* Sidebar (#1234, mockup/podium-chat-redesign.html): today's type (13 px rows with an 11 px muted line), capital 12 px section titles that stick and fold,
    a hairline between sections, a "+" in a title, and a "..." button on every row, over the sidebar's own tone. */
-.ch-side { border-right: 1px solid var(--grid); min-width: 0; padding: 4px 0 8px; overflow-y: auto; background: var(--raised); }
+.ch-side { position: relative; border-right: 1px solid var(--grid); min-width: 0; padding: 4px 0 8px; overflow-y: auto; background: var(--raised); }
 .ch-sec { padding: 0; border-top: 1px solid var(--grid); }
 .ch-sec:first-child { border-top: 0; }
 .ch-sec > h2 { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; margin: 0; padding: 4px 8px 0 8px; background: var(--raised); font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--ink2); }

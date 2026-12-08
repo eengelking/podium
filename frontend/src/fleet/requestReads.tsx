@@ -9,6 +9,7 @@ import { ChEye } from "./components/ChatIcons";
 import { ADMIN } from "./people";
 import { RespondError, type RequestReadRecord } from "./respondApi";
 import { useDismissed } from "./sessionReads";
+import { useResetForSignIn, useSignInTurnNow } from "./signInTurn";
 import { useRespond } from "./useRespond";
 import { usePageVisible } from "./usePageVisible";
 
@@ -53,10 +54,17 @@ export function RequestReadsProvider({ rev, children }: { rev: number; children:
   const visible = usePageVisible();
   const missed = useRef(false);
   const sent = useRef(new Set<string>());
+  // By the console's sign-in count, which tells people apart by id: two accounts can have had one name.
+  const turn = useSignInTurnNow();
+  useResetForSignIn(turn, () => {
+    setRecords([]);
+    setAhead(0);
+    setTries(0);
+  });
   useEffect(() => {
     setRecords([]);
     sent.current.clear();
-  }, [person]);
+  }, [person, turn]);
   useEffect(() => {
     if (person === null || !api?.requestReads) return;
     let live = true;
@@ -78,7 +86,7 @@ export function RequestReadsProvider({ rev, children }: { rev: number; children:
     return () => {
       live = false;
     };
-  }, [person, api, rev, tick]);
+  }, [person, api, rev, tick, turn]);
   // The earliest live read's end moves the read on: its Admin's pings have extended it, or it really ended.
   useEffect(() => {
     const delay = tries > 0 ? RETRY_MS : ahead;

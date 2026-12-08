@@ -35,7 +35,7 @@ describe('FeatureFlags', () => {
     expect(FEATURES[FEATURES.length - 1]).toEqual({
       id: UPDATE_CHECK,
       name: 'Release check',
-      description: 'Asks GitHub once a day for the latest Podium release and says at the bottom of the wall when a newer one is out. Off, this server makes no request to GitHub.',
+      description: 'Asks GitHub once a day for the latest Podium release and shows a notice when a newer one is out. Off, this server makes no request to GitHub.',
       defaultOn: true,
     });
     expect(new FeatureFlags(openDb(':memory:')).featureOn(UPDATE_CHECK)).toBe(true);

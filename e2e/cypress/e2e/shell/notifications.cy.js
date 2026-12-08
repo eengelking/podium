@@ -126,7 +126,8 @@ describe('notifications: three notices of three severities', () => {
       listed().should('have.length', 3).and(($c) => expect(severities($c)).to.deep.eq(['crit', 'warn', 'info']));
       // The popup steps aside while the list shows the same notices.
       corner().should('not.exist');
-      cy.get('#podium-notice-list-h').should('have.focus');
+      // The heading takes the focus so the list is announced; it is not a control, so it draws no ring.
+      cy.get('#podium-notice-list-h').should('have.focus').and('have.css', 'outline-style', 'none');
       cy.closeNotices();
       cy.noticeBell().should('contain.text', '3 notices').and('have.focus');
       // A press outside the list closes it too.
