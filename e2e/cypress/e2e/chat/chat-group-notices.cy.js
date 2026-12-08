@@ -1,4 +1,5 @@
-// SPEC 13.3 and DECISIONS 88 rule 9 (#1488), the notices of a change to a group's channel: every current member is told in the lower-right corner, on any page, and the notice stays until it is dismissed.
+// SPEC 13.3 and DECISIONS 88 rule 9 (#1488, #1547), the notices of a change to a group's channel: every current member is told in the lower-right corner, on any page (History and Admin included), and the notice stays until it is dismissed.
+// The corner shows one notice at a time, so where a person is owed two the second is read in the list, and "gone" is read from the notifications area.
 // A member's notice has Acknowledge; the person who was removed is told in a critical notice that has only the X, naming who removed them and which group. A revoke is a warning and a restore an info,
 // and each writes a line in the channel ("revoked Kit's token", "restored Kit"). A named Admin who makes the change is not told of it, and the others are (the admin secret has no person, so it is never a member).
 // Not asserted here (unit and server tests): the reporter callouts (`server/src/fleet/groupNotices.test.ts`, each harness's tests), the Admin log rows (`server/src/admin/groupNoticesAdmin.test.ts`), and the archive, unarchive
@@ -73,12 +74,20 @@ describe('chat: the notices of a group channel', () => {
       cy.contains('button', 'Acknowledge').should('exist');
       cy.get('button.x').should('not.exist');
     });
-    notice('Sam was added to').contains('button', 'Acknowledge').click();
+    // The same notice is on History and on Admin, which show no group channel (#1547).
+    cy.visit('/#/history');
+    cy.get('table.htable').should('exist');
+    notice(`Sam was added to ${GROUP} by an Admin.`);
+    cy.visit('/#/admin');
+    cy.get('main[aria-label=Admin]').should('exist');
+    notice(`Sam was added to ${GROUP} by an Admin.`).contains('button', 'Acknowledge').click();
     cy.wait('@ack').its('response.statusCode').should('eq', 200);
-    cy.contains('.corner .cnote', 'Sam was added to').should('not.exist');
+    cy.noticeBell().should('have.text', 'No notices');
+    cy.get('.corner').should('not.exist');
     cy.reload();
     cy.wait('@read').its('response.body.notices').should((list) => expect(list.filter((n) => n.action === 'added' && n.personName === 'Sam')).to.have.length(0));
-    cy.contains('.corner .cnote', 'Sam was added to').should('not.exist');
+    cy.noticeBell().should('have.text', 'No notices');
+    cy.get('.corner').should('not.exist');
   });
 
   it('tells the person removed in a Critical notice that names who and which group and has only the X, and tells the members with a Warning to acknowledge', () => {
@@ -92,7 +101,8 @@ describe('chat: the notices of a group channel', () => {
     });
     notice('You were removed from').find('button.x').click();
     cy.wait('@ack').its('response.statusCode').should('eq', 200);
-    cy.contains('.corner .cnote', 'You were removed from').should('not.exist');
+    cy.noticeBell().should('have.text', 'No notices');
+    cy.get('.corner').should('not.exist');
     // The members are told too, as a Warning they acknowledge.
     cy.signInAs(maya);
     cy.openConsole('#/chat');
@@ -112,7 +122,11 @@ describe('chat: the notices of a group channel', () => {
     cy.get('#ch-members').should('not.contain.text', 'Kit');
     cy.get('#ch-members button[aria-label="Close members"]').click();
     cy.then(() => asSecret('POST', `/people/${ids.Kit}/rotate`));
-    notice(`Kit was restored by an Admin, so Kit is a member of ${GROUP} again and can read everything in it.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').contains('button', 'Acknowledge').should('exist');
+    // The revoke's Warning is still owed and stays in the popup; the restore's Info waits behind it, and both are in the list.
+    cy.noticeBell({ timeout: 20000 }).should('contain.text', '2 notices').and('contain.text', '1 warning').and('contain.text', '1 info');
+    notice('Kit was revoked by an Admin');
+    cy.openNotices().contains('.cnote', `Kit was restored by an Admin, so Kit is a member of ${GROUP} again and can read everything in it.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').contains('button', 'Acknowledge').should('exist');
+    cy.closeNotices();
     reopenChannel();
     cy.tid('chat-group-line').last().should('contain.text', 'An Admin restored Kit. Kit is a member again and can read everything in this channel.');
   });
@@ -130,7 +144,9 @@ describe('chat: the notices of a group channel', () => {
     cy.openConsole('#/chat');
     cy.chatRow('c:general').should('exist');
     cy.wait('@read').its('response.body.notices').should((list) => expect(list.filter((n) => n.action === 'added' && n.personName === 'Sam')).to.have.length(0));
-    cy.contains('.corner .cnote', 'Sam was added to').should('not.exist');
+    // Dana is owed nothing at all: the area counts none and the corner draws nothing.
+    cy.noticeBell().should('have.text', 'No notices');
+    cy.get('.corner').should('not.exist');
   });
 });
 

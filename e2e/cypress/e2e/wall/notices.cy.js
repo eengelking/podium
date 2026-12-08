@@ -1,4 +1,5 @@
-// SPEC 8.1 Wall notices (#114, #1506): in the lower-right corner with a severity word, an X, a confirmation that points to Admin > Settings; errors are never notices.
+// SPEC 8.1 Wall notices (#114, #1506, #1547): in the lower-right corner with a severity word, an X, a confirmation that points to Admin > Settings and survives following it;
+// a wall notice shows on every page, not only the wall; errors are never notices. The popup, the pager and the list are shell/notifications.cy.js.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
 describe('wall: notices', () => {
   before(() => cy.resetServer({ env: ['DETACHED_HIDE_AFTER_MS=1500'] }));
@@ -16,15 +17,30 @@ describe('wall: notices', () => {
     cy.card('api').should('not.exist');
   });
 
+  it('shows the wall notice away from the wall, on History and on Admin, in the popup and in the list', () => {
+    for (const hash of ['#/history', '#/admin']) {
+      cy.visit(`/${hash}`);
+      cy.noticeBell({ timeout: 20000 }).should('contain.text', '1 notice').and('contain.text', '1 info');
+      cy.get('.corner .cnote').should('contain.text', '1 background session hidden');
+      cy.openNotices().find('.cnote').should('have.length', 1).and('contain.text', '1 background session hidden');
+      cy.closeNotices();
+    }
+  });
+
   it('closes a notice with its X for everyone, confirms it, and points to Admin > Settings', () => {
     cy.openConsole('#/');
     cy.get('button[aria-label="Close notice: Background sessions"]', { timeout: 20000 }).click();
-    cy.get('.corner .cnote').should('have.length', 1).and('contain.text', 'Notice turned off').and('contain.text', 'will not show again').within(() => {
-      cy.contains('a', 'Open Admin > Settings').should('have.attr', 'href', '#/admin/settings');
-      cy.get('button[aria-label="Close this message"]').click();
-    });
+    cy.noticeBell().should('contain.text', '1 notice');
+    cy.get('.corner .cnote').should('have.length', 1).and('contain.text', 'Notice turned off').and('contain.text', 'will not show again');
+    // Following its link goes to Admin, and the confirmation is still there (#1547).
+    cy.get('.corner .cnote').contains('a', 'Open Admin > Settings').should('have.attr', 'href', '#/admin/settings').click();
+    cy.location('hash').should('eq', '#/admin/settings');
+    cy.get('main[aria-label=Admin]').should('exist');
+    cy.get('.corner .cnote').should('contain.text', 'Notice turned off').find('button[aria-label="Close this message"]').click();
     cy.get('.corner').should('not.exist');
+    cy.noticeBell().should('have.text', 'No notices');
     // It stays off after a reload, because the Admin setting changed for everyone.
+    cy.openConsole('#/');
     cy.reload();
     cy.cards().should('have.length', 11);
     cy.get('.corner').should('not.exist');

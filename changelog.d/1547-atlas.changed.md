@@ -1,0 +1,1 @@
+The atlas shows that the console holds one live stream and sign-in for every page and raises its notices there, with the notifications area and list, and that replaced-credential notices show on every page and no longer only on My reporters (#1547).

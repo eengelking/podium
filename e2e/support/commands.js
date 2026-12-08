@@ -211,6 +211,24 @@ Cypress.Commands.add('adminPage', (name) => {
 /** The on/off switch of a Settings row, by the row's id: feature-<flag>, notice-<id>, background, card-title-machine, forget-reporters. */
 Cypress.Commands.add('settingSwitch', (id) => cy.get(`[role=switch][aria-labelledby^="set-${id}-n"]`));
 
+// The notifications (#1547). The popup in the corner shows one notice at a time, so "it is there" and "it is gone" are read from the area's counts or from the
+// list, which hold every notice not yet dismissed.
+
+/** The line of the notifications area: "No notices", or the count and the count of each severity. */
+Cypress.Commands.add('noticeBell', (opts) => cy.tid('notice-bell', opts));
+
+/** Opens the list of every notice from the area and yields it. */
+Cypress.Commands.add('openNotices', () => {
+  cy.noticeBell().click();
+  return cy.get('#podium-notice-list').should('be.visible');
+});
+
+/** Closes the list with its X, which dismisses nothing. */
+Cypress.Commands.add('closeNotices', () => {
+  cy.get('#podium-notice-list button[aria-label="Close notifications"]').click();
+  cy.get('#podium-notice-list').should('not.exist');
+});
+
 /** Opens Admin on a page, already unlocked (by cookie, no typing). */
 Cypress.Commands.add('openAdmin', (page) => {
   cy.unlockAdmin();

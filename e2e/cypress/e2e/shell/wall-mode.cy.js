@@ -48,7 +48,8 @@ describe('wall mode', () => {
     cy.get('#podium-top').should('not.be.visible');
     cy.get('#podium-rail-body').should('not.be.visible');
     cy.get('#podium-side-body').should('not.be.visible');
-    cy.contains('Square color is the model').should('be.visible');
+    // The notifications area stays, where the legend was (#1547).
+    cy.tid('notice-dock').should('be.visible');
     cy.get('button[aria-label="Exit wall mode"]:visible').first().click();
     wallOff();
     cy.get('@exitFullscreen').should('have.been.called');
