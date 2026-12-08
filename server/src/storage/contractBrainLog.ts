@@ -1,0 +1,125 @@
+// Contract cases for the memory log (#1427, SPEC 13.13, DECISIONS 82): one entry for each touch of a memory with who, when, which memory and what act and never any text, written in one step,
+// read newest first for a project, a person and a memory, removed by nothing but the sweep that removes a memory's tombstone (and a session's load once it is as old as a tombstone is kept).
+// The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
+import { expect } from 'vitest';
+import { onEachAdapter, type Openers } from './contractSame.js';
+import { DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, type BrainActor, type MemoryView, type NewLogEntry } from './brainRows.js';
+import type { Storage } from './types.js';
+
+const T0 = 1_800_000_000_000;
+const ADMIN: BrainActor = { kind: 'person', id: '1', name: 'Root' };
+const AGENT: BrainActor = { kind: 'agent', id: '7', name: 'worker' };
+
+const entry = (over: Partial<NewLogEntry> = {}): NewLogEntry => ({
+  t: T0, act: 'open', memoryId: 'm1', ownerId: null, projectId: null, personId: 1, agentId: null, agentName: null, sessionId: null, loaded: null, ...over,
+});
+const memory = (s: Storage, ownerId: number): Promise<MemoryView> =>
+  s.brain.createMemory({ kind: 'personal', ownerId, projectId: null, content: { type: 'feedback', name: 'n', description: 'd', body: 'b', tags: [], resources: [] }, author: AGENT }, T0);
+
+export function brainLogCases(o: Openers): void {
+  onEachAdapter(o, 'an entry is who, when, the memory and the act and no text, read newest first for a project, a person and a memory, and in pages (#1427)', async (s) => {
+    expect(await s.brain.appendLog([])).toBe(0);
+    const written = await s.brain.appendLog([
+      entry({ t: T0, act: 'create', memoryId: 'a', ownerId: 5, projectId: 9, personId: 5, agentId: '7', agentName: 'worker', sessionId: 'sess-1' }),
+      entry({ t: T0 + 10, act: 'change', memoryId: 'a', ownerId: 5, projectId: 9, personId: 5 }),
+      entry({ t: T0 + 10, act: 'open', memoryId: 'b', ownerId: null, projectId: 9, personId: 6 }),
+      entry({ t: T0 + 20, act: 'flag', memoryId: 'c', ownerId: 6, projectId: null, personId: 6 }),
+      entry({ t: T0 + 30, act: 'session-load', memoryId: null, ownerId: 5, projectId: 9, personId: 5, sessionId: 'sess-2', loaded: ['a', 'b'] }),
+    ]);
+    expect(written).toBe(5);
+    const project = await s.brain.projectLog(9);
+    expect(project).toMatchObject({ total: 4, page: 1 });
+    // Newest first, and the later insertion first when the times are equal.
+    expect(project.rows.map((r) => [r.act, r.memoryId, r.t])).toEqual([['session-load', null, T0 + 30], ['open', 'b', T0 + 10], ['change', 'a', T0 + 10], ['create', 'a', T0]]);
+    const ids = project.rows.map((r) => r.id);
+    expect(ids.every((id) => Number.isSafeInteger(id))).toBe(true);
+    expect([...ids].sort((a, b) => b - a)).toEqual([ids[0], ids[1], ids[2], ids[3]]);
+    expect(new Set(ids).size).toBe(4);
+    expect(project.rows[3]).toEqual({ id: project.rows[3]!.id, t: T0, act: 'create', memoryId: 'a', ownerId: 5, projectId: 9, personId: 5, agentId: '7', agentName: 'worker', sessionId: 'sess-1', loaded: null });
+    expect(project.rows[0]!.loaded).toEqual(['a', 'b']);
+    // A person's log is what touched their own memories and the loads of their own sessions: not a project memory read by someone else.
+    expect((await s.brain.personLog(5)).rows.map((r) => [r.act, r.memoryId])).toEqual([['session-load', null], ['change', 'a'], ['create', 'a']]);
+    expect((await s.brain.personLog(6)).rows.map((r) => [r.act, r.memoryId])).toEqual([['flag', 'c']]);
+    expect((await s.brain.personLog(99)).total).toBe(0);
+    expect((await s.brain.memoryLog('a')).rows.map((r) => r.act)).toEqual(['change', 'create']);
+    expect((await s.brain.memoryLog('nope')).total).toBe(0);
+    // Pages.
+    const page2 = await s.brain.projectLog(9, { page: 2, pageSize: 3 });
+    expect(page2).toMatchObject({ total: 4, page: 2, pageSize: 3 });
+    expect(page2.rows.map((r) => r.act)).toEqual(['create']);
+    // An entry holds no text: these are all its fields.
+    expect(Object.keys(project.rows[0]!).sort((a, b) => a.localeCompare(b))).toEqual(['act', 'agentId', 'agentName', 'id', 'loaded', 'memoryId', 'ownerId', 'personId', 'projectId', 'sessionId', 't']);
+    await expect(s.brain.projectLog(0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.personLog(-1)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'a batch of entries is written in one step or not at all, every act is known, and a name is cut (#1427)', async (s) => {
+    const refusedBatch = async (bad: NewLogEntry): Promise<void> => {
+      await expect(s.brain.appendLog([entry({ memoryId: 'ok' }), bad])).rejects.toMatchObject({ code: 'invalid' });
+      expect((await s.brain.memoryLog('ok')).total).toBe(0);
+    };
+    await refusedBatch(entry({ act: 'peek' as never }));
+    await refusedBatch(entry({ t: 1.5 }));
+    await refusedBatch(entry({ act: 'session-load', memoryId: null }));
+    await refusedBatch(entry({ act: 'search', memoryId: null }));
+    await refusedBatch(entry({ act: 'open', loaded: ['a'] }));
+    await refusedBatch(entry({ act: 'session-load', memoryId: null, loaded: Array.from({ length: LOG_LOADED_MAX + 1 }, (_, i) => `m${i}`) }));
+    await refusedBatch(entry({ act: 'session-load', memoryId: null, loaded: [''] }));
+    // Every act is accepted, and a session that loaded nothing is still one entry.
+    const all = MEMORY_ACTS.map((act, i) => (act === 'session-load' || act === 'search' ? entry({ t: T0 + i, act, memoryId: null, projectId: 3, loaded: [] }) : entry({ t: T0 + i, act, memoryId: 'x', projectId: 3 })));
+    expect(await s.brain.appendLog(all)).toBe(MEMORY_ACTS.length);
+    expect((await s.brain.projectLog(3)).rows.map((r) => r.act).reverse()).toEqual([...MEMORY_ACTS]);
+    // The agent's name is for display and is cut, so it is no place to store text.
+    await s.brain.appendLog([entry({ memoryId: 'long', agentName: 'x'.repeat(500) })]);
+    expect((await s.brain.memoryLog('long')).rows[0]!.agentName).toBe('x'.repeat(120));
+  });
+
+  onEachAdapter(o, 'the log of a memory lasts through its trash and its tombstone and goes with the tombstone, and a session load goes when it is as old as a tombstone is kept (#1427)', async (s, name) => {
+    const adapter = o.adapters.find((a) => a.name === name)!;
+    const ed = await s.people.createPerson('ed', [], T0);
+    const m = await memory(s, ed.person.id);
+    const other = await memory(s, ed.person.id);
+    await s.brain.appendLog([
+      entry({ t: T0, act: 'create', memoryId: m.id, ownerId: ed.person.id }),
+      entry({ t: T0 + 1, act: 'delete', memoryId: m.id, ownerId: ed.person.id }),
+      entry({ t: T0 + 2, act: 'create', memoryId: other.id, ownerId: ed.person.id }),
+      entry({ t: T0 + 3, act: 'session-load', memoryId: null, ownerId: ed.person.id, projectId: 4, loaded: [m.id] }),
+      entry({ t: T0 + 2, act: 'search', memoryId: null, ownerId: ed.person.id, projectId: 4, loaded: [m.id, other.id] }),
+      entry({ t: T0 + 4 * DAY_MS, act: 'session-load', memoryId: null, ownerId: ed.person.id, projectId: 4, loaded: [] }),
+    ]);
+    await s.brain.trashMemory(m.id, ADMIN, T0);
+    const none = { trashed: 0, ownerless: 0, tombstones: 0, versions: 0, requests: 0, queries: 0, changes: 0, log: 0, more: false };
+    const swept = T0 + 30 * DAY_MS + 1;
+    expect(await s.brain.sweepBrain(swept)).toEqual({ ...none, trashed: 1 });
+    // The memory is a tombstone, and its log is still there.
+    expect((await s.brain.memoryLog(m.id)).total).toBe(2);
+    expect(await adapter.countWhere(s, 'brain_log', 'memory_id', m.id)).toBe(2);
+    // The first load and the search are as old as a tombstone is kept, the second load is not yet, and the tombstone's retention has not ended.
+    expect(await s.brain.sweepBrain(T0 + 180 * DAY_MS + 4)).toMatchObject({ log: 2, tombstones: 0 });
+    expect((await s.brain.projectLog(4)).rows.map((r) => r.loaded)).toEqual([[]]);
+    // The tombstone is removed after its retention, and its log with it; another memory's stays.
+    expect(await s.brain.sweepBrain(swept + 180 * DAY_MS + 1)).toMatchObject({ tombstones: 1, log: 3 });
+    expect((await s.brain.memoryLog(m.id)).total).toBe(0);
+    expect((await s.brain.memoryLog(other.id)).total).toBe(1);
+    expect((await s.brain.personLog(ed.person.id)).rows.map((r) => r.act)).toEqual(['create']);
+    // A run of bounded batches finishes what the first leaves.
+    await s.brain.appendLog([entry({ t: T0, act: 'session-load', memoryId: null, projectId: 4, loaded: [] }), entry({ t: T0, act: 'session-load', memoryId: null, projectId: 4, loaded: [] })]);
+    expect(await s.brain.sweepBrain(T0 + 181 * DAY_MS, { batch: 1, maxBatches: 1 })).toMatchObject({ log: 1, more: true });
+    expect(await s.brain.sweepBrain(T0 + 181 * DAY_MS, { batch: 1, maxBatches: 5 })).toMatchObject({ log: 1, more: false });
+  });
+
+  onEachAdapter(o, 'a memory is read without its text by its header, and an edge by its id (#1427)', async (s) => {
+    const ed = await s.people.createPerson('ed', [], T0);
+    const a = await memory(s, ed.person.id);
+    const b = await memory(s, ed.person.id);
+    expect(await s.brain.memoryHeader(a.id)).toMatchObject({ id: a.id, ownerId: ed.person.id, projectId: null, state: 'active' });
+    expect(await s.brain.memoryHeader(a.id)).not.toHaveProperty('current');
+    expect(await s.brain.memoryHeader('nope')).toBeUndefined();
+    const edge = await s.brain.addEdge({ kind: 'related', fromId: a.id, toId: b.id, by: ADMIN }, T0);
+    expect(await s.brain.edge(edge.id)).toEqual(edge);
+    expect(await s.brain.edge('nope')).toBeUndefined();
+    await s.brain.purgeExposedSecret(a.id, ADMIN, T0 + 1);
+    // A tombstone still has a header, and no text.
+    expect(await s.brain.memoryHeader(a.id)).toMatchObject({ state: 'deleted', ownerId: ed.person.id });
+  });
+}

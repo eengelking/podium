@@ -11,8 +11,11 @@ order: 13
 ## 13.13 The memory log
 
 Every touch of a memory writes one entry: create, change, request, approval, rejection, link, vote, flag, delete, purge and full
-open, and **one entry per session for what was loaded at its start**. An entry has the person, the agent, the time, the memory and
-the act, **never the text**.
+open, **one entry per memory search**, and **one entry per session for what was loaded at its start**. An entry has the person, the
+agent, the time, the memory and the act, **never the text**. A search is one entry whatever it returned: it names no memory, lists the ids
+it returned and never the query or a filter, and is written for a search that found nothing too. The ids are shown in the log of the
+person who searched, who may read every one of them. A project's log shows how many a search returned and not
+which, as it does for a session's load. A session load and a search name no one memory, so they last as long as a tombstone is kept.
 
 - Maintainers read a project's log. A person reads the log of their own memories.
 - No console action removes an entry. Entries last as long as the memory and its tombstone.

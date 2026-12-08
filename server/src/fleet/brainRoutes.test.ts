@@ -372,6 +372,24 @@ describe('the brain search and tags routes (#1399)', () => {
     expect((await tags(w, 's1')).body).toEqual({ ok: true, tags: [{ tag: 'style', count: 1 }] });
   });
 
+  it('leaves one search entry in the memory log for each search, with the ids it returned and never the query, in the searcher\'s own log only, and none for a refused search (#1427)', async () => {
+    const w = await ready();
+    expect((await search(w, 's1', { query: 'tabs' })).status).toBe(503);
+    await w.fleet.brainSearch.start();
+    const hit = await search(w, 's1', { query: 'tabs SECRETQUERY' });
+    expect(hit.status).toBe(200);
+    expect((await search(w, 's1', { query: 'zzzz nothing' })).body.items).toEqual([]);
+    expect((await search(w, 's1', { query: 'tabs', cursor: 'nonsense' })).status).toBe(400);
+    await w.fleet.flush();
+    const log = await w.storage.brain.personLog(w.ed.person.id);
+    expect(log.rows.map((e) => [e.act, e.memoryId, e.sessionId, e.personId, e.loaded])).toEqual([
+      ['search', null, 's1', w.ed.person.id, []],
+      ['search', null, 's1', w.ed.person.id, [hit.body.items[0].id]],
+    ]);
+    expect(JSON.stringify(log)).not.toContain('SECRETQUERY');
+    expect((await w.storage.brain.personLog(w.dana.person.id)).total).toBe(0);
+  });
+
   it('is refused like status is: brain-off, no-person, not found, and for the admin secret', async () => {
     const w = await ready();
     await w.fleet.brainSearch.start();

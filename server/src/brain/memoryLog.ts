@@ -1,0 +1,336 @@
+// The memory log's write path and the one door a route reaches a memory through (#1427, SPEC 13.13, DECISIONS 82). Anyone who touches a memory is on record: who, when, which memory and what act, never any text.
+//
+// Two parts. `MemoryLog` takes an entry in memory and writes entries in batches of one transaction, a moment later, so a session start that loads many memories never waits for the database queue and the queue
+// is never held for more than one batch. `auditedBrain` is the store a route is given: each of its methods that returns a memory's text or changes a memory notes the entry for it, so a route cannot touch a memory
+// and leave none. `BRAIN_METHODS` names, for every method of `BrainStore`, which of four things it is. It is typed by the store's own keys, so a method added to the store does not compile until someone says which it is,
+// and `memoryLog.test.ts` and `brainGuard.test.ts` fail a method or a route that reaches a memory another way (DoD of #1427).
+import { BrainError, LOG_LOADED_MAX, type MemoryAct, type MemoryRow, type NewLogEntry } from '../storage/brainRows.js';
+import type { BrainStore } from '../storage/types.js';
+import { silentLogger, type Logger } from '../logging/logger.js';
+
+/**
+ * What each method of the store is, to the log:
+ * - `logged`: it returns a memory's text (a full open, a version, the proposed text of a request) or changes a memory, a link or a request. The audited store notes an entry for it.
+ * - `metadata`: it returns no text of a memory (ids, states, counts, the log itself) and changes no memory. `readableSummaries` is `internal`: it is what a search is made of, which `Fleet.searchBrain` logs as one `search` entry.
+ * - `internal`: it feeds the search index or the log's own write, and only the server's own services call it. A route is not given it.
+ * - `system`: retention and a person's purge, which no person or agent does, so no one is on record for them (the tombstone says why it was made). A route is not given it.
+ */
+export type BrainMethodClass = 'logged' | 'metadata' | 'internal' | 'system';
+
+export const BRAIN_METHODS = {
+  createMemory: 'logged',
+  saveMemory: 'logged',
+  memoryView: 'logged',
+  listMemories: 'metadata',
+  memoryVersions: 'logged',
+  memoryVersion: 'logged',
+  trashMemory: 'logged',
+  restoreMemory: 'logged',
+  flagMemory: 'logged',
+  moveMemory: 'logged',
+  markUsed: 'metadata',
+  purgeExposedSecret: 'logged',
+  purgePerson: 'system',
+  sweepBrain: 'system',
+  projectMemoryCount: 'metadata',
+  changeKnown: 'metadata',
+  addEdge: 'logged',
+  removeEdge: 'logged',
+  edgesOf: 'metadata',
+  openRequest: 'logged',
+  requestsFor: 'logged',
+  decideRequest: 'logged',
+  recordQuery: 'metadata',
+  queryCount: 'metadata',
+  onChange: 'internal',
+  indexBatch: 'internal',
+  indexedMemory: 'internal',
+  indexRevs: 'internal',
+  supersedesEdges: 'internal',
+  readableSummaries: 'internal',
+  tagCounts: 'metadata',
+  memoryHeader: 'metadata',
+  edge: 'metadata',
+  appendLog: 'internal',
+  projectLog: 'metadata',
+  personLog: 'metadata',
+  memoryLog: 'metadata',
+} as const satisfies Record<keyof BrainStore, BrainMethodClass>;
+
+/** The names of the store's methods of one class. */
+export type Of<C extends BrainMethodClass> = { [K in keyof BrainStore]: (typeof BRAIN_METHODS)[K] extends C ? K : never }[keyof BrainStore];
+
+/** Who touches: the person (null for none), and the agent and session when an agent acts for them. */
+export interface Toucher {
+  personId: number | null;
+  agent?: { id: string; name: string } | null;
+  sessionId?: string | null;
+}
+
+/** What a route is given in place of the store: the methods that touch a memory, each writing its entry, and those that return no text. */
+export type AuditedBrain = Pick<BrainStore, Of<'logged'> | Of<'metadata'>> & {
+  /** The one entry of a session for what it was loaded with at its start: the ids, never the text. `ownerId` is the person whose session it was. */
+  sessionLoaded(a: { sessionId: string; ownerId: number; projectId: number | null; loaded: string[]; now: number }): void;
+  /**
+   * The one entry of a memory search: the ids it returned (the page, at most `LOG_LOADED_MAX`), never the query, a filter or any text. It is written for every search, with no hits too. `ownerId` is the searcher,
+   * whose own log holds the ids (a personal memory is only ever returned to its owner); a project's log gets the count and no ids. `Fleet.searchBrain` is the one door a route searches through.
+   */
+  searched(a: { sessionId: string | null; ownerId: number; projectId: number | null; returned: string[]; now: number }): void;
+};
+
+const DEFAULT_DELAY_MS = 250;
+const DEFAULT_BATCH = 200;
+/** The most entries held in memory while the database cannot be written. Past it the oldest are dropped, which is said in the log, because a server that cannot write must not also run out of memory. */
+const DEFAULT_MAX_HELD = 50_000;
+const RETRY_AFTER_MS = 5_000;
+/** A batch the database keeps refusing is dropped after this many tries in a row, so one entry it cannot take does not block the rest. */
+const MAX_ATTEMPTS = 5;
+
+export interface MemoryLogOptions {
+  /** How long an entry waits for others before it is written. */
+  delayMs?: number;
+  /** The most entries one transaction writes. */
+  batch?: number;
+  maxHeld?: number;
+}
+
+/** Entries are noted at once and written in batches, in the order they were noted. */
+export class MemoryLog {
+  private held: NewLogEntry[] = [];
+  private timer: NodeJS.Timeout | null = null;
+  /** The last flush that is running or waiting, which the next one follows; null when none is. A flush never rejects. */
+  private tail: Promise<void> | null = null;
+  /** Counts flushes, so the one that ends last can tell it is the last without comparing promises. */
+  private flushes = 0;
+  private stopped = false;
+  /** Set after a failed write until the wait ends, so that notes of a full batch do not try again at once. */
+  private backoff = false;
+  /** Failed attempts in a row at the batch at the front. */
+  private failures = 0;
+  private readonly delayMs: number;
+  private readonly batch: number;
+  private readonly maxHeld: number;
+
+  constructor(
+    private readonly store: Pick<BrainStore, 'appendLog'>,
+    private readonly logger: Logger = silentLogger,
+    readonly now: () => number = Date.now,
+    o: MemoryLogOptions = {},
+  ) {
+    this.delayMs = o.delayMs ?? DEFAULT_DELAY_MS;
+    this.batch = Math.max(1, o.batch ?? DEFAULT_BATCH);
+    this.maxHeld = Math.max(this.batch, o.maxHeld ?? DEFAULT_MAX_HELD);
+  }
+
+  /** Notes an entry. It never waits for the database and never throws. */
+  note(entry: NewLogEntry): void {
+    this.held.push(entry);
+    if (this.held.length > this.maxHeld) {
+      const dropped = this.held.length - this.maxHeld;
+      this.held.splice(0, dropped);
+      this.logger.error('brain.log_dropped', `podium: the memory log could not be written and held too many entries, so ${dropped} of the oldest were dropped`, { dropped });
+    }
+    // While a retry waits, the wait is kept: a database that just refused a write is not asked again for every entry.
+    if (!this.backoff) this.arm(this.held.length >= this.batch ? 0 : this.delayMs);
+  }
+
+  /** How many entries wait to be written. */
+  pending(): number {
+    return this.held.length;
+  }
+
+  /**
+   * Writes what is held and resolves when it is written, or when the database refused it (which is logged, and tried again later). It never rejects. A read of the log calls this first so that it sees what was just done.
+   * When no flush is running the first write is asked of the store before this returns.
+   */
+  flush(): Promise<void> {
+    const run = this.tail === null ? this.drain() : this.tail.then(() => this.drain());
+    const mine = ++this.flushes;
+    const tail = run.then(() => {
+      if (this.flushes === mine) this.tail = null;
+    });
+    this.tail = tail;
+    return tail;
+  }
+
+  /** Stops the timer and writes what is held, starting the write before it returns, so a caller that stops it and then closes the storage (which waits for what is queued) loses nothing. A write that fails after this is not tried again. */
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    void this.flush();
+  }
+
+  private arm(ms: number): void {
+    if (this.stopped || (this.timer && ms > 0)) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.backoff = false;
+      void this.flush();
+    }, ms);
+    this.timer.unref?.();
+  }
+
+  /** Never rejects: a failure is logged, kept for the next try, and dropped after `MAX_ATTEMPTS`. */
+  private async drain(): Promise<void> {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.backoff = false;
+    while (this.held.length > 0) {
+      const take = this.held.splice(0, this.batch);
+      try {
+        await this.store.appendLog(take);
+        this.failures = 0;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        const acts = [...new Set(take.map((e) => e.act))].join(',');
+        if (err instanceof BrainError) {
+          // An entry the store refuses is a bug in the one that made it, and trying it again would block every entry behind it. Entries hold no text, so the log line can say what they were.
+          this.logger.error('brain.log_refused', `podium: the memory log refused ${take.length} entries and dropped them: ${reason}`, { dropped: take.length, acts });
+          this.failures = 0;
+          continue;
+        }
+        this.failures += 1;
+        if (this.failures >= MAX_ATTEMPTS) {
+          this.logger.error('brain.log_dropped', `podium: the memory log could not write ${take.length} entries in ${this.failures} tries and dropped them: ${reason}`, { dropped: take.length, attempts: this.failures, acts });
+          this.failures = 0;
+          continue;
+        }
+        this.held.unshift(...take);
+        this.logger.error('brain.log_failed', `podium: the memory log could not be written, ${this.held.length} entries wait: ${reason}`, { held: this.held.length, reason });
+        if (!this.stopped) {
+          this.backoff = true;
+          this.arm(RETRY_AFTER_MS);
+        }
+        return;
+      }
+    }
+  }
+}
+
+/** The entry for a touch of a memory: personal memories show in their owner's log only, and a project's in the project's, so a project's maintainers never see that a person's own memory was touched. */
+function entryOf(who: Toucher, act: MemoryAct, t: number, memory: { id: string | null; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null }): NewLogEntry {
+  return {
+    t, act, memoryId: memory.id, ownerId: memory.kind === 'personal' ? memory.ownerId : null, projectId: memory.kind === 'project' ? memory.projectId : null,
+    personId: who.personId, agentId: who.agent?.id ?? null, agentName: who.agent?.name ?? null, sessionId: who.sessionId ?? null, loaded: null,
+  };
+}
+
+/** The entry of a `session-load` or a `search`: it names no one memory, and lists the ids in `loaded`. */
+function unscoped(who: Toucher, act: 'session-load' | 'search', t: number, ownerId: number, projectId: number | null, sessionId: string | null, ids: string[]): NewLogEntry {
+  return { t, act, memoryId: null, ownerId, projectId, personId: who.personId, agentId: who.agent?.id ?? null, agentName: who.agent?.name ?? null, sessionId, loaded: ids.slice(0, LOG_LOADED_MAX) };
+}
+
+/**
+ * The store a route is given (#1427). Every method of `BrainStore` that `BRAIN_METHODS` calls `logged` or `metadata` is here and the rest are not, so a route reaches a memory only through a method that
+ * leaves its entry. An entry is noted only when the call succeeded: a refused call touched nothing. A call that finds no memory leaves none.
+ */
+export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): AuditedBrain {
+  const note = (act: MemoryAct, t: number, memory: MemoryRow | undefined): void => {
+    if (memory) log.note(entryOf(who, act, t, memory));
+  };
+  /** The entry for a memory known by its id, which the call did not return. */
+  const noteById = async (act: MemoryAct, t: number, id: string): Promise<void> => note(act, t, await store.memoryHeader(id));
+  const logged: Pick<BrainStore, Of<'logged'>> = {
+    async createMemory(input, now, limits) {
+      const view = await store.createMemory(input, now, limits);
+      note('create', now, view);
+      return view;
+    },
+    async saveMemory(id, input, now, limits) {
+      const out = await store.saveMemory(id, input, now, limits);
+      if (out.changed) note('change', now, out.memory);
+      return out;
+    },
+    async memoryView(id) {
+      const view = await store.memoryView(id);
+      note('open', log.now(), view);
+      return view;
+    },
+    async memoryVersions(id) {
+      const versions = await store.memoryVersions(id);
+      if (versions.length > 0) await noteById('open', log.now(), id);
+      return versions;
+    },
+    async memoryVersion(versionId) {
+      const version = await store.memoryVersion(versionId);
+      if (version) await noteById('open', log.now(), version.memoryId);
+      return version;
+    },
+    async trashMemory(id, by, now) {
+      const row = await store.trashMemory(id, by, now);
+      note('delete', now, row);
+      return row;
+    },
+    async restoreMemory(id, now, limits) {
+      const row = await store.restoreMemory(id, now, limits);
+      note('change', now, row);
+      return row;
+    },
+    async flagMemory(id, flagged, now) {
+      const row = await store.flagMemory(id, flagged, now);
+      note('flag', now, row);
+      return row;
+    },
+    async moveMemory(id, projectId, now) {
+      const row = await store.moveMemory(id, projectId, now);
+      note('change', now, row);
+      return row;
+    },
+    async purgeExposedSecret(id, by, now) {
+      const out = await store.purgeExposedSecret(id, by, now);
+      await noteById('purge', now, id);
+      return out;
+    },
+    async addEdge(e, now) {
+      const edge = await store.addEdge(e, now);
+      await Promise.all([noteById('link', now, edge.fromId), noteById('link', now, edge.toId)]);
+      return edge;
+    },
+    async removeEdge(id) {
+      const edge = await store.edge(id);
+      const removed = await store.removeEdge(id);
+      if (removed && edge) await Promise.all([noteById('link', log.now(), edge.fromId), noteById('link', log.now(), edge.toId)]);
+      return removed;
+    },
+    async openRequest(input, now, limits) {
+      const request = await store.openRequest(input, now, limits);
+      const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
+      // A request to add names no memory yet: it shows in the project's log.
+      log.note(header ? entryOf(who, 'request', now, header) : entryOf(who, 'request', now, { id: null, kind: 'project', ownerId: null, projectId: request.projectId }));
+      return request;
+    },
+    async requestsFor(memoryId) {
+      const requests = await store.requestsFor(memoryId);
+      if (requests.length > 0) await noteById('open', log.now(), memoryId);
+      return requests;
+    },
+    async decideRequest(id, outcome, by, now) {
+      const request = await store.decideRequest(id, outcome, by, now);
+      // An approval that went stale approved nothing, and a withdrawal is the requester's own: the first is a rejection of the request, the second a request act.
+      const act: MemoryAct = request.state === 'approved' ? 'approval' : request.state === 'withdrawn' ? 'request' : 'rejection';
+      const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
+      log.note(header ? entryOf(who, act, now, header) : entryOf(who, act, now, { id: null, kind: 'project', ownerId: null, projectId: request.projectId }));
+      return request;
+    },
+  };
+  return {
+    ...logged,
+    listMemories: store.listMemories,
+    markUsed: store.markUsed,
+    projectMemoryCount: store.projectMemoryCount,
+    changeKnown: store.changeKnown,
+    edgesOf: store.edgesOf,
+    recordQuery: store.recordQuery,
+    queryCount: store.queryCount,
+    tagCounts: store.tagCounts,
+    memoryHeader: store.memoryHeader,
+    edge: store.edge,
+    projectLog: store.projectLog,
+    personLog: store.personLog,
+    memoryLog: store.memoryLog,
+    sessionLoaded: (a) => log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded)),
+    searched: (a) => log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned)),
+  };
+}

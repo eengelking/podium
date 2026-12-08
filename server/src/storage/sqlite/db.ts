@@ -1425,6 +1425,21 @@ CREATE TABLE brain_changes (
 CREATE INDEX brain_changes_t ON brain_changes(t, seq);
 CREATE INDEX brain_changes_memory ON brain_changes(memory_id, rev);`,
   },
+  {
+    version: 76,
+    // The memory log (#1427, SPEC 13.13, DECISIONS 82): one row for each touch of a memory, with who (`person_id`, and the agent and session when one acted), when, the memory and the act, and never any text.
+    // `owner_id` is the person whose log the row shows in (the owner of a personal memory, and for a `session-load` the person whose session it was) and `project_id` the project's log it shows in. A `session-load` names
+    // no memory and holds the JSON list of the ids it loaded in `loaded`. There is no foreign key: a row outlives the person and is removed by the store's sweep with the memory's tombstone, never by the memory's delete.
+    // The table is new, so no row is rewritten. The same step is PostgreSQL step 51 and MariaDB step 51.
+    sql: `
+CREATE TABLE brain_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, act TEXT NOT NULL, memory_id TEXT, owner_id INTEGER, project_id INTEGER, person_id INTEGER, agent_id TEXT, agent_name TEXT, session_id TEXT, loaded TEXT
+);
+CREATE INDEX brain_log_project ON brain_log(project_id, t, seq);
+CREATE INDEX brain_log_owner ON brain_log(owner_id, t, seq);
+CREATE INDEX brain_log_memory ON brain_log(memory_id, t, seq);
+CREATE INDEX brain_log_act ON brain_log(act, t, seq);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

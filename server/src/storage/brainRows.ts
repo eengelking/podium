@@ -250,6 +250,36 @@ export interface BrainRequest {
   decidedBy: string | null;
 }
 
+/** What a touch of a memory is, in the memory log (#1427, SPEC 13.13): `open` is a full open (the text was returned), `search` the one entry per memory search with the ids it returned and never its query, `session-load` the one entry per session for what was loaded at its start. */
+export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'delete', 'purge', 'open', 'search', 'session-load'] as const;
+export type MemoryAct = (typeof MEMORY_ACTS)[number];
+/** The most memory ids one `session-load` entry names: what a session start loads is bounded far below this (about 25 KB of summaries). */
+export const LOG_LOADED_MAX = 500;
+
+/**
+ * One entry of the memory log, as it is written: who, when, which memory and what act, and never any text of a memory. `ownerId` is the person the entry shows in the log of
+ * (the owner of a personal memory, and for a `session-load` the person whose session it was), `projectId` the project it shows in. `personId` is null for no one (the server itself).
+ * A `session-load` and a `search` name no memory and list the ids they loaded or returned in `loaded`; any other act names one memory, or none for a request to add.
+ */
+export interface NewLogEntry {
+  t: number;
+  act: MemoryAct;
+  memoryId: string | null;
+  ownerId: number | null;
+  projectId: number | null;
+  personId: number | null;
+  /** The agent's id, as the server gave it, and its name as it was then (for display only). */
+  agentId: string | null;
+  agentName: string | null;
+  sessionId: string | null;
+  loaded: string[] | null;
+}
+
+/** An entry as it is read, with its place in the log. */
+export interface LogEntry extends NewLogEntry {
+  id: number;
+}
+
 export interface BrainSweep {
   /** Trashed memories whose window ended and became tombstones. */
   trashed: number;
@@ -260,6 +290,8 @@ export interface BrainSweep {
   requests: number;
   queries: number;
   changes: number;
+  /** Memory log entries removed: those of a memory whose tombstone was removed, and `session-load` and `search` entries as old as a tombstone is kept. */
+  log: number;
   /** True when a limit on the batches stopped the run before everything was done, so the next run continues. */
   more: boolean;
 }

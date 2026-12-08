@@ -1,10 +1,11 @@
 // The queries of the memory store (#1397) on PostgreSQL: the same statements as SQLite's `brain.ts`, over `PgDb`. The logic is `brainStoreOver` in `../brainStore.ts`.
-import type { BrainDb, DbEdge, DbFilter, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbVersion } from '../brainStore.js';
+import type { BrainDb, DbEdge, DbFilter, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbVersion } from '../brainStore.js';
 import type { PgDb } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
+const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded';
 const REQUEST = 'id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by';
 
 type Arg = string | number | null;
@@ -136,5 +137,12 @@ export function pgBrainDb(db: PgDb): BrainDb {
         s.args,
       );
     },
+    insertLogRow: async (e) =>
+      void (await run(`INSERT INTO brain_log (${LOG_COLUMNS}) VALUES (${marks(10)})`, [e.t, e.act, e.memory_id, e.owner_id, e.project_id, e.person_id, e.agent_id, e.agent_name, e.session_id, e.loaded])),
+    logRows: (f, limit, offset) => db.all<DbLog>(`SELECT seq, ${LOG_COLUMNS} FROM brain_log WHERE ${f.by} = ? ORDER BY t DESC, seq DESC LIMIT ? OFFSET ?`, [f.value, limit, offset]),
+    countLogRows: async (f) => Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_log WHERE ${f.by} = ?`, [f.value]))?.n ?? 0),
+    deleteLogOf: (memoryId) => run('DELETE FROM brain_log WHERE memory_id = ?', [memoryId]),
+    logSeqsBefore: (act, before, limit) => db.all<{ seq: number; t: number }>('SELECT seq, t FROM brain_log WHERE act = ? AND t < ? ORDER BY t, seq LIMIT ?', [act, before, limit]),
+    deleteLogRows: async (seqs) => void (await run(`DELETE FROM brain_log WHERE seq IN (${marks(seqs.length)})`, seqs)),
   };
 }

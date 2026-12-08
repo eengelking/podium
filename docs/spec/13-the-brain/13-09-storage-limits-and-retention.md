@@ -178,7 +178,7 @@ These are fixed by DECISIONS 82 and 83 and are not settings.
 | An Admin read or delete in the Admin log | As the Admin log is kept, never with the text |
 | A vote, and the weight history | As long as the memory is |
 | A request and its outcome | 90 days, and its proposed text only while open |
-| The memory log | As long as the memory and its tombstone |
+| The memory log | As long as the memory and its tombstone. A session's load and a search name no one memory, so each is kept as long as a tombstone is (180 days) |
 | A query | 30 days |
 | Which project memories a session was shown | As long as anything of the session an Admin could read is kept |
 

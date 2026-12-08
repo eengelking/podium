@@ -3,9 +3,9 @@
 // the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
 import { pageIn } from './projectRows.js';
 import {
-  BrainError, DAY_MS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
+  BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
-  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewMemory,
+  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SweepOptions, type VersionRow,
 } from './brainRows.js';
 import type { Paged, PageIn } from './rows.js';
@@ -81,6 +81,22 @@ export interface DbFilter { kind?: string; owner_id?: number; project_id?: numbe
 /** The memories a reader may read, as a query holds it (SPEC 13.3): their own personal ones (those with no project or in `project_id` only, unless `console`) and the project memories of `member_of`. */
 export interface DbScope { person_id: number; project_id: number | null; console: boolean; member_of: number[] }
 interface DbSeq { seq: number }
+/** A row of the memory log (#1427). It holds no text of a memory: `loaded` is the JSON list of the ids a session was given. */
+export interface DbLog {
+  seq: number;
+  t: number;
+  act: string;
+  memory_id: string | null;
+  owner_id: number | null;
+  project_id: number | null;
+  person_id: number | null;
+  agent_id: string | null;
+  agent_name: string | null;
+  session_id: string | null;
+  loaded: string | null;
+}
+/** The one column a read of the log goes by: a project, the person whose log it is, or one memory. */
+interface DbLogFilter { by: 'project_id' | 'owner_id' | 'memory_id'; value: string | number }
 
 /** The queries the memory store needs. Each is one statement; the order of rows is the one named. A list of ids to delete is at most one batch long. */
 export interface BrainDb {
@@ -169,6 +185,15 @@ export interface BrainDb {
   referencesOfVersions(ids: string[]): Promise<DbReference[]>;
   /** Each tag among the current versions of the active and flagged memories in the scope, with how many carry it, by tag. */
   tagCountRows(scope: DbScope): Promise<{ tag: string; n: number }[]>;
+  insertLogRow(e: Omit<DbLog, 'seq'>): Promise<void>;
+  /** The entries of a filter, newest first, then the later insertion first. */
+  logRows(f: DbLogFilter, limit: number, offset: number): Promise<DbLog[]>;
+  countLogRows(f: DbLogFilter): Promise<number>;
+  /** Removes the entries of one memory. Resolves with how many. */
+  deleteLogOf(memoryId: string): Promise<number>;
+  /** The `seq` and time of the entries of one act made before the time, oldest first: served in order by the index on act and time. */
+  logSeqsBefore(act: string, before: number, limit: number): Promise<{ seq: number; t: number }[]>;
+  deleteLogRows(seqs: number[]): Promise<void>;
 }
 
 const LIVE: BrainState[] = ['active', 'flagged', 'trashed'];
@@ -201,6 +226,26 @@ const requestOf = (r: DbRequest): BrainRequest => ({
   id: r.id, action: r.action as BrainRequestAction, memoryId: r.memory_id, projectId: r.project_id, requesterId: r.requester_id, requesterName: r.requester_name, baseVersion: r.base_version,
   content: r.content_json === null ? null : (JSON.parse(r.content_json) as BrainContent), state: r.state as BrainRequestState, createdAt: r.created_at, decidedAt: r.decided_at, decidedBy: r.decided_by,
 });
+
+const logEntryOf = (r: DbLog): LogEntry => ({
+  id: Number(r.seq), t: Number(r.t), act: r.act as MemoryAct, memoryId: r.memory_id, ownerId: r.owner_id, projectId: r.project_id, personId: r.person_id, agentId: r.agent_id, agentName: r.agent_name,
+  sessionId: r.session_id, loaded: r.loaded === null ? null : (JSON.parse(r.loaded) as string[]),
+});
+
+/** A name in the log is for display and is cut here, so a long one is not a way to store text. */
+const LOG_NAME_MAX = 120;
+
+/** The row an entry is stored as, or the refusal that keeps the whole batch from being written. */
+function logRowOf(e: NewLogEntry): Omit<DbLog, 'seq'> {
+  if (!(MEMORY_ACTS as readonly string[]).includes(e.act)) throw new BrainError('invalid', 'A log entry is of a known act');
+  if (!Number.isSafeInteger(e.t)) throw new BrainError('invalid', 'A log entry has a time that is a whole number');
+  if ((e.act === 'session-load' || e.act === 'search') !== (e.loaded !== null)) throw new BrainError('invalid', 'Only a session-load or search entry lists the memories loaded or returned, and it always does');
+  if (e.loaded !== null && (e.loaded.length > LOG_LOADED_MAX || e.loaded.some((id) => typeof id !== 'string' || id === ''))) throw new BrainError('invalid', `A session-load or search entry lists at most ${LOG_LOADED_MAX} memory ids`);
+  return {
+    t: e.t, act: e.act, memory_id: e.memoryId, owner_id: e.ownerId, project_id: e.projectId, person_id: e.personId, agent_id: e.agentId, agent_name: e.agentName === null ? null : e.agentName.slice(0, LOG_NAME_MAX),
+    session_id: e.sessionId, loaded: e.loaded === null ? null : JSON.stringify(e.loaded),
+  };
+}
 
 const edgeOf = (e: DbEdge): BrainEdge => ({ id: e.id, kind: e.kind as BrainEdge['kind'], fromId: e.from_id, toId: e.to_id, createdAt: e.created_at, createdBy: e.created_by });
 
@@ -351,6 +396,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   const checkGlobal = (kind: string, projectId: number | null, type: BrainType): void => {
     if (kind === 'personal' && projectId === null && !GLOBAL_TYPES.includes(type)) throw new BrainError('invalid', 'A Global memory is of type user or feedback');
   };
+
+  /** One page of the log of a filter, newest first. */
+  async function logPage(f: DbLogFilter, page?: Partial<PageIn>): Promise<Paged<LogEntry>> {
+    const { page: n, pageSize } = pageIn(page ?? {});
+    const total = await db.countLogRows(f);
+    const rows = await db.logRows(f, pageSize, (n - 1) * pageSize);
+    return { total, page: n, pageSize, rows: rows.map(logEntryOf) };
+  }
 
   /** Runs `work` for up to `maxBatches` batches of the ids `select` gives, each batch its own transaction so the queue is released between them. Resolves with the total and whether it stopped early. */
   async function batches(select: (limit: number) => Promise<string[]>, work: (ids: string[]) => Promise<number>, o: { batch: number; maxBatches: number }): Promise<{ n: number; more: boolean }> {
@@ -558,16 +611,30 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const size = { batch: Math.max(1, o?.batch ?? 100), maxBatches: Math.max(1, o?.maxBatches ?? 50) };
       const trashed = await batches((n) => db.trashedIdsBefore(now - limits.trashDays * DAY_MS, n), (ids) => tombstoneAll(ids, 'expired', now), size);
       const ownerless = await batches((n) => db.orphanedPersonalIds(n), (ids) => tombstoneAll(ids, 'person', now), size);
+      let logged = 0;
       const tombstones = await batches(
         (n) => db.tombstoneIdsBefore(now - limits.tombstoneDays * DAY_MS, n),
         (ids) =>
           db.tx(async () => {
             for (const id of ids) {
               await db.deleteRequestsOf(id);
+              // The memory's log lasts as long as the memory and its tombstone (SPEC 13.13): it goes in the step that removes the tombstone.
+              logged += await db.deleteLogOf(id);
               await db.deleteMemoryRow(id);
             }
             return ids.length;
           }),
+        size,
+      );
+      // A session's load names no one memory, so it lasts as long as a tombstone is kept, the longest any memory's record outlives it.
+      const loads = await batches(
+        async (n) => {
+          // Each act is read in the order of its index and the oldest of both are kept, so no sort of the whole old set is needed.
+          const before = now - limits.tombstoneDays * DAY_MS;
+          const rows = (await Promise.all(['session-load', 'search'].map((act) => db.logSeqsBefore(act, before, n)))).flat();
+          return rows.sort((a, c) => a.t - c.t || a.seq - c.seq).slice(0, n).map((r) => String(r.seq));
+        },
+        (ids) => db.tx(async () => (await db.deleteLogRows(ids.map(Number)), ids.length)),
         size,
       );
       const versions = await batches(
@@ -590,8 +657,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const queries = await batches((n) => db.queryIdsBefore(now - QUERY_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteQueryRows(ids), ids.length)), size);
       const changes = await batches((n) => db.changeIdsBefore(now - limits.tombstoneDays * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteChangeRows(ids), ids.length)), size);
       return {
-        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, queries: queries.n, changes: changes.n,
-        more: [trashed, ownerless, tombstones, versions, requests, queries, changes].some((b) => b.more),
+        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, queries: queries.n, changes: changes.n, log: logged + loads.n,
+        more: [trashed, ownerless, tombstones, loads, versions, requests, queries, changes].some((b) => b.more),
       };
     },
 
@@ -747,6 +814,35 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         .sort((a, b) => b.count - a.count || byCodeUnit(a.tag, b.tag))
         .slice(0, Math.max(0, limit));
     },
+
+    async memoryHeader(id) {
+      const row = await db.memoryRow(id);
+      return row ? memoryRow(row) : undefined;
+    },
+
+    async edge(id) {
+      const row = await db.edgeById(id);
+      return row ? edgeOf(row) : undefined;
+    },
+
+    async appendLog(entries) {
+      const rows = entries.map(logRowOf);
+      if (rows.length === 0) return 0;
+      await db.tx(async () => {
+        for (const row of rows) await db.insertLogRow(row);
+      });
+      return rows.length;
+    },
+
+    async projectLog(projectId, page) {
+      checkId(projectId, 'A project');
+      return logPage({ by: 'project_id', value: projectId }, page);
+    },
+    async personLog(personId, page) {
+      checkId(personId, 'A person');
+      return logPage({ by: 'owner_id', value: personId }, page);
+    },
+    memoryLog: (memoryId, page) => logPage({ by: 'memory_id', value: memoryId }, page),
   };
 }
 

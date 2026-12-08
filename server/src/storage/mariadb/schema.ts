@@ -1130,6 +1130,19 @@ CREATE INDEX IF NOT EXISTS brain_changes_t ON brain_changes(t, seq);
 CREATE INDEX IF NOT EXISTS brain_changes_memory ON brain_changes(memory_id, rev);
 `),
   },
+  {
+    version: 51,
+    // The memory log (#1427): one row for each touch of a memory, never any text. See SQLite migration 76. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_log (
+  seq AUTO_ID, t INT NOT NULL, act K(16) NOT NULL, memory_id K(36), owner_id INT, project_id INT, person_id INT, agent_id TXT, agent_name TXT, session_id TXT, loaded TXT
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_log_project ON brain_log(project_id, t, seq);
+CREATE INDEX IF NOT EXISTS brain_log_owner ON brain_log(owner_id, t, seq);
+CREATE INDEX IF NOT EXISTS brain_log_memory ON brain_log(memory_id, t, seq);
+CREATE INDEX IF NOT EXISTS brain_log_act ON brain_log(act, t, seq);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

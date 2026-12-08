@@ -172,6 +172,7 @@ export const NOT_A_READ: Record<string, string> = {
   versionsByIds: 'inside the adapters, for the memory store; no route calls the store directly (#1399)',
   resourcesOfVersions: 'inside the adapters, for the memory store; no route calls the store directly (#1399)',
   search: "the reader's own search of the brain through a person's certificate and their live session; a result is a summary under the access rules and carries no body, and the admin secret is refused (#1399)",
+  searchBrain: "the reader's own search, `search` with its one memory log entry (#1427); it is the one door the brain search route goes through, and carries summaries with no body, with the admin secret refused",
   matching: 'inside the in-process index: it returns ids and scores, and the service checks each page through the store before anything is shown (#1399)',
 };
 
