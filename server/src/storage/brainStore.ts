@@ -1,0 +1,600 @@
+// The logic of the memory store (#1397, SPEC 13.2 and 13.9), once for every adapter. An adapter writes `BrainDb`, one plain query for each method below, and `brainStoreOver`
+// builds the store from it. Nothing here names a database or holds a statement: the rules (what a memory may hold, which states it moves between, what a sweep keeps and removes),
+// the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
+import { pageIn } from './projectRows.js';
+import {
+  BrainError, DAY_MS, QUERY_KEEP_DAYS, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, randomId, referencesOf, trashEndsAt,
+  type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
+  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type MemoryFilter, type MemoryRow, type MemoryView, type NewMemory, type SaveMemory,
+  type SweepOptions, type VersionRow,
+} from './brainRows.js';
+import type { Paged, PageIn } from './rows.js';
+import type { BrainStore } from './types.js';
+
+export interface DbMemory {
+  id: string;
+  kind: string;
+  owner_id: number | null;
+  project_id: number | null;
+  type: string;
+  state: string;
+  version_id: string | null;
+  written_by: string;
+  written_by_name: string;
+  approved_by: string | null;
+  approved_at: number | null;
+  source_memory: string | null;
+  source_version: string | null;
+  created_at: number;
+  updated_at: number;
+  last_used: number | null;
+  trashed_at: number | null;
+  trashed_by: string | null;
+  trashed_by_name: string | null;
+  trashed_from: string | null;
+  deleted_at: number | null;
+  deleted_by: string | null;
+  deleted_by_name: string | null;
+  delete_reason: string | null;
+  rev: number;
+  last_change: string;
+  versions_checked_at: number;
+}
+export interface DbVersion {
+  id: string;
+  memory_id: string;
+  parent_id: string | null;
+  parent2_id: string | null;
+  author_kind: string;
+  author_id: string;
+  author_name: string;
+  asked_by: string | null;
+  approved_by: string | null;
+  t: number;
+  hash: string;
+  type: string;
+  name: string;
+  description: string;
+  body: string;
+}
+export interface DbResource { version_id: string; id: string; name: string; description: string; content: string; pos: number }
+export interface DbReference { version_id: string; pos: number; kind: string; value: string }
+export interface DbRequest {
+  id: string;
+  action: string;
+  memory_id: string | null;
+  project_id: number;
+  requester_id: number;
+  requester_name: string;
+  base_version: string | null;
+  content_json: string | null;
+  state: string;
+  created_at: number;
+  decided_at: number | null;
+  decided_by: string | null;
+}
+export interface DbEdge { id: string; kind: string; from_id: string; to_id: string; created_at: number; created_by: string }
+interface DbQuery { id: string; owner_id: number; t: number; session_id: string; project_id: number | null; text: string; result_ids: string; ms: number }
+interface DbChange { id: string; memory_id: string; t: number; kind: string; rev: number }
+/** A filter of memories. `states` is never empty. */
+export interface DbFilter { kind?: string; owner_id?: number; project_id?: number; states: string[] }
+
+/** The queries the memory store needs. Each is one statement; the order of rows is the one named. A list of ids to delete is at most one batch long. */
+export interface BrainDb {
+  /** One transaction; a call made inside one that is open joins it. */
+  tx<T>(fn: () => Promise<T>): Promise<T>;
+  insertMemoryRow(m: DbMemory): Promise<void>;
+  /** Writes every column of the row but its id. */
+  updateMemoryRow(m: DbMemory): Promise<void>;
+  /** Sets when an agent last opened the body; nothing for a tombstone. */
+  setLastUsed(id: string, at: number): Promise<void>;
+  deleteMemoryRow(id: string): Promise<void>;
+  memoryRow(id: string): Promise<DbMemory | undefined>;
+  /** By when each was last changed, newest first, then the later insertion first. */
+  memoryRows(f: DbFilter, limit: number, offset: number): Promise<DbMemory[]>;
+  countMemoryRows(f: DbFilter): Promise<number>;
+  insertVersionRow(v: DbVersion): Promise<void>;
+  insertTagRow(versionId: string, tag: string): Promise<void>;
+  insertReferenceRow(r: DbReference): Promise<void>;
+  insertResourceRow(r: DbResource): Promise<void>;
+  versionRow(id: string): Promise<DbVersion | undefined>;
+  /** Every version of a memory, newest first, then the later insertion first. */
+  versionRows(memoryId: string): Promise<DbVersion[]>;
+  /** The id and time of every version of a memory, newest first, then the later insertion first. */
+  versionTimes(memoryId: string): Promise<{ id: string; t: number }[]>;
+  versionTags(versionId: string): Promise<string[]>;
+  versionReferences(versionId: string): Promise<DbReference[]>;
+  versionResources(versionId: string): Promise<DbResource[]>;
+  /** Deletes these versions, and their tags, references and resources with them. */
+  deleteVersionRows(ids: string[]): Promise<void>;
+  /** Deletes every version of a memory and what hangs on them. Resolves with how many. */
+  deleteVersionsOf(memoryId: string): Promise<number>;
+  insertRequestRow(r: DbRequest): Promise<void>;
+  updateRequestRow(r: DbRequest): Promise<void>;
+  requestRow(id: string): Promise<DbRequest | undefined>;
+  /** The requests about one memory, oldest first. */
+  requestRows(memoryId: string): Promise<DbRequest[]>;
+  countOpenRequests(requesterId: number): Promise<number>;
+  /** Removes the proposed text of every request about a memory, open or not. Resolves with how many held some. */
+  blankRequestsOf(memoryId: string): Promise<number>;
+  deleteRequestsOf(memoryId: string): Promise<void>;
+  /** Requests decided before the time, oldest first. */
+  decidedRequestIds(before: number, limit: number): Promise<string[]>;
+  deleteRequestRows(ids: string[]): Promise<void>;
+  insertEdgeRow(e: DbEdge): Promise<void>;
+  edgeRow(kind: string, fromId: string, toId: string): Promise<DbEdge | undefined>;
+  /** The edges that have the memory at either end, whose other end is active or flagged: oldest first. */
+  edgeRows(memoryId: string): Promise<DbEdge[]>;
+  deleteEdgeRow(id: string): Promise<boolean>;
+  deleteEdgesOf(memoryId: string): Promise<void>;
+  insertQueryRow(q: DbQuery): Promise<void>;
+  countQueryRows(ownerId: number): Promise<number>;
+  /** Stored queries from before the time, oldest first. */
+  queryIdsBefore(before: number, limit: number): Promise<string[]>;
+  deleteQueryRows(ids: string[]): Promise<void>;
+  insertChangeRow(c: DbChange): Promise<void>;
+  changeRow(id: string): Promise<boolean>;
+  changeIdsBefore(before: number, limit: number): Promise<string[]>;
+  deleteChangeRows(ids: string[]): Promise<void>;
+  /** Trashed memories trashed before the time, oldest first. */
+  trashedIdsBefore(before: number, limit: number): Promise<string[]>;
+  /** Tombstones made before the time, oldest first. */
+  tombstoneIdsBefore(before: number, limit: number): Promise<string[]>;
+  /** Personal memories that are not tombstones, one person's, by id. */
+  personalIdsOf(ownerId: number, limit: number): Promise<string[]>;
+  /** Personal memories that are not tombstones whose person no longer exists, by id. */
+  orphanedPersonalIds(limit: number): Promise<string[]>;
+  /** Memories with more than one version whose versions were last looked at before the time, by when they were looked at, then id. */
+  versionCheckIds(before: number, limit: number): Promise<string[]>;
+}
+
+const LIVE: BrainState[] = ['active', 'flagged', 'trashed'];
+const checkTime = (t: number): void => {
+  if (!Number.isSafeInteger(t)) throw new RangeError('A time must be a whole number');
+};
+const checkId = (n: number, what: string): void => {
+  if (!Number.isSafeInteger(n) || n < 1) throw new BrainError('invalid', `${what} is a person or project id`);
+};
+const GLOBAL_TYPES: BrainType[] = ['user', 'feedback'];
+const REQUEST_ACTIONS: BrainRequestAction[] = ['add', 'update', 'remove', 'link'];
+const EDGE_KINDS = ['related', 'supersedes'];
+/** The most returned ids a stored query keeps. */
+const QUERY_RESULTS_MAX = 50;
+
+const memoryRow = (r: DbMemory): MemoryRow => ({
+  id: r.id, kind: r.kind as BrainKind, ownerId: r.owner_id, projectId: r.project_id, type: r.type as BrainType, state: r.state as BrainState, versionId: r.version_id,
+  writtenBy: r.written_by, writtenByName: r.written_by_name, approvedBy: r.approved_by, approvedAt: r.approved_at, sourceMemory: r.source_memory, sourceVersion: r.source_version,
+  createdAt: r.created_at, updatedAt: r.updated_at, lastUsed: r.last_used, trashedAt: r.trashed_at, trashedBy: r.trashed_by, trashedByName: r.trashed_by_name, deletedAt: r.deleted_at,
+  deletedBy: r.deleted_by, deletedByName: r.deleted_by_name, deleteReason: r.delete_reason as BrainDeleteReason | null, rev: r.rev, lastChange: r.last_change,
+});
+
+const requestOf = (r: DbRequest): BrainRequest => ({
+  id: r.id, action: r.action as BrainRequestAction, memoryId: r.memory_id, projectId: r.project_id, requesterId: r.requester_id, requesterName: r.requester_name, baseVersion: r.base_version,
+  content: r.content_json === null ? null : (JSON.parse(r.content_json) as BrainContent), state: r.state as BrainRequestState, createdAt: r.created_at, decidedAt: r.decided_at, decidedBy: r.decided_by,
+});
+
+const edgeOf = (e: DbEdge): BrainEdge => ({ id: e.id, kind: e.kind as BrainEdge['kind'], fromId: e.from_id, toId: e.to_id, createdAt: e.created_at, createdBy: e.created_by });
+
+export function brainStoreOver(db: BrainDb): BrainStore {
+  const notFound = (): BrainError => new BrainError('not-found', 'No such memory');
+
+  /** A version as the app reads it: its content with the tags, resources and references stored for it. */
+  async function loadVersion(v: DbVersion): Promise<VersionRow> {
+    const [tags, resources, refs] = await Promise.all([db.versionTags(v.id), db.versionResources(v.id), db.versionReferences(v.id)]);
+    return {
+      id: v.id, memoryId: v.memory_id, parentId: v.parent_id, parent2Id: v.parent2_id, authorKind: v.author_kind as BrainActorKind, authorId: v.author_id, authorName: v.author_name,
+      askedBy: v.asked_by, approvedBy: v.approved_by, t: v.t, hash: v.hash,
+      content: { type: v.type as BrainType, name: v.name, description: v.description, body: v.body, tags, resources: resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })) },
+      references: refs.map((r) => ({ kind: r.kind as BrainReferenceKind, value: r.value })),
+    };
+  }
+
+  async function viewOf(r: DbMemory): Promise<MemoryView> {
+    const v = r.version_id === null ? undefined : await db.versionRow(r.version_id);
+    return { ...memoryRow(r), current: v ? await loadVersion(v) : null };
+  }
+
+  /** Stores a version with its tags, resources and references, the references derived from its text. */
+  async function insertVersion(v: DbVersion, content: BrainContent): Promise<void> {
+    await db.insertVersionRow(v);
+    for (const tag of [...content.tags].sort()) await db.insertTagRow(v.id, tag);
+    for (const [pos, r] of content.resources.entries()) await db.insertResourceRow({ version_id: v.id, id: r.id, name: r.name, description: r.description, content: r.content, pos });
+    for (const [pos, r] of referencesOf(content).entries()) await db.insertReferenceRow({ version_id: v.id, pos, kind: r.kind, value: r.value });
+  }
+
+  /** Writes a change of the memory: a random id, the change counter, and the time. The caller is inside the transaction that makes the change. */
+  async function change(row: DbMemory, kind: string, now: number): Promise<void> {
+    const id = randomId();
+    row.rev += 1;
+    row.last_change = id;
+    row.updated_at = now;
+    await db.insertChangeRow({ id, memory_id: row.id, t: now, kind, rev: row.rev });
+    await db.updateMemoryRow(row);
+  }
+
+  /**
+   * Removes the versions a memory no longer keeps: it keeps the current one, the newest 20 and every one of the last 30 days, up to the cap, and the rest go with their text.
+   * A version a mirror names as its base is kept as well while the mirror lasts; the sync that makes mirrors adds its test here (#1400). Resolves with how many it removed.
+   */
+  async function trimVersions(memoryId: string, currentId: string | null, now: number, limits: BrainLimits): Promise<number> {
+    const all = await db.versionTimes(memoryId);
+    const cutoff = now - VERSION_KEEP_DAYS * DAY_MS;
+    let kept = all.filter((v, i) => v.id === currentId || i < VERSIONS_KEEP_RECENT || v.t >= cutoff);
+    if (kept.length > limits.versionsPerMemory) {
+      const current = kept.filter((v) => v.id === currentId);
+      kept = [...current, ...kept.filter((v) => v.id !== currentId).slice(0, Math.max(0, limits.versionsPerMemory - current.length))];
+    }
+    const keep = new Set(kept.map((v) => v.id));
+    const drop = all.filter((v) => !keep.has(v.id)).map((v) => v.id);
+    if (drop.length > 0) await db.deleteVersionRows(drop);
+    return drop.length;
+  }
+
+  /** Makes a memory a tombstone in the step that removes its text, every old version, the proposed text of its requests and its edges. */
+  async function tombstone(row: DbMemory, reason: BrainDeleteReason, by: BrainActor | null, now: number): Promise<{ versions: number; requests: number }> {
+    const versions = await db.deleteVersionsOf(row.id);
+    const requests = await db.blankRequestsOf(row.id);
+    await db.deleteEdgesOf(row.id);
+    row.state = 'deleted';
+    row.version_id = null;
+    row.deleted_at = now;
+    row.deleted_by = by ? actorRef(by) : null;
+    row.deleted_by_name = by ? by.name : null;
+    row.delete_reason = reason;
+    await change(row, 'purge', now);
+    return { versions, requests };
+  }
+
+  /** Makes each of these memories a tombstone, in one transaction. */
+  const tombstoneAll = (ids: string[], reason: BrainDeleteReason, now: number): Promise<number> =>
+    db.tx(async () => {
+      let n = 0;
+      for (const id of ids) {
+        const row = await db.memoryRow(id);
+        if (row && row.state !== 'deleted') {
+          await tombstone(row, reason, null, now);
+          n++;
+        }
+      }
+      return n;
+    });
+
+  /** The row of a memory that is not a tombstone, or `not-found`. */
+  async function livingRow(id: string): Promise<DbMemory> {
+    const row = await db.memoryRow(id);
+    if (!row || row.state === 'deleted') throw notFound();
+    return row;
+  }
+
+  const checkGlobal = (kind: string, projectId: number | null, type: BrainType): void => {
+    if (kind === 'personal' && projectId === null && !GLOBAL_TYPES.includes(type)) throw new BrainError('invalid', 'A Global memory is of type user or feedback');
+  };
+
+  /** Runs `work` for up to `maxBatches` batches of the ids `select` gives, each batch its own transaction so the queue is released between them. Resolves with the total and whether it stopped early. */
+  async function batches(select: (limit: number) => Promise<string[]>, work: (ids: string[]) => Promise<number>, o: { batch: number; maxBatches: number }): Promise<{ n: number; more: boolean }> {
+    let n = 0;
+    for (let i = 0; i < o.maxBatches; i++) {
+      const ids = await select(o.batch);
+      if (ids.length === 0) return { n, more: false };
+      n += await work(ids);
+      if (ids.length < o.batch) return { n, more: false };
+    }
+    return { n, more: true };
+  }
+
+  return {
+    async createMemory(input: NewMemory, now, o) {
+      checkTime(now);
+      const limits = limitsOf(o);
+      const content = checkedContent(input.content, limits);
+      const projectId = input.projectId ?? null;
+      let ownerId: number | null = null;
+      if (input.kind === 'personal') {
+        if (input.ownerId === undefined) throw new BrainError('invalid', 'A personal memory has an owner');
+        checkId(input.ownerId, 'An owner');
+        ownerId = input.ownerId;
+        if (projectId !== null) checkId(projectId, 'A project');
+        checkGlobal('personal', projectId, content.type);
+      } else {
+        if (input.kind !== 'project' || input.ownerId !== undefined) throw new BrainError('invalid', 'A project memory has no owner');
+        if (projectId === null) throw new BrainError('invalid', 'A project memory belongs to a project');
+        checkId(projectId, 'A project');
+      }
+      return db.tx(async () => {
+        const held = ownerId !== null ? await db.countMemoryRows({ kind: 'personal', owner_id: ownerId, states: LIVE }) : await db.countMemoryRows({ kind: 'project', project_id: projectId!, states: LIVE });
+        if (ownerId !== null && held >= limits.perPerson) throw new BrainError('over-limit', `A person has at most ${limits.perPerson} memories`, 'perPerson');
+        if (ownerId === null && held >= limits.perProject) throw new BrainError('over-limit', `A project has at most ${limits.perProject} memories`, 'perProject');
+        const id = randomId();
+        const versionId = randomId();
+        const approved = input.approvedBy ? actorRef(input.approvedBy) : null;
+        const row: DbMemory = {
+          id, kind: input.kind, owner_id: ownerId, project_id: projectId, type: content.type, state: 'active', version_id: versionId, written_by: actorRef(input.author), written_by_name: input.author.name,
+          approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
+          last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
+          versions_checked_at: now,
+        };
+        await db.insertMemoryRow(row);
+        await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
+        await change(row, 'create', now);
+        return viewOf(row);
+      });
+    },
+
+    async saveMemory(id, input: SaveMemory, now, o) {
+      checkTime(now);
+      const limits = limitsOf(o);
+      return db.tx(async () => {
+        const row = await db.memoryRow(id);
+        if (!row || row.state === 'deleted') throw notFound();
+        if (row.state === 'trashed') throw new BrainError('invalid', 'A trashed memory is restored before it is changed');
+        if (input.version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
+        const current = await loadVersion((await db.versionRow(row.version_id!))!);
+        const content = checkedContent(input.content, limits, current.content);
+        const hash = contentHash(content);
+        if (hash === current.hash) return { memory: await viewOf(row), changed: false };
+        checkGlobal(row.kind, row.project_id, content.type);
+        if (input.mergedFrom !== undefined && (await db.versionRow(input.mergedFrom))?.memory_id !== id) throw new BrainError('invalid', 'A merge names a version of the same memory');
+        const versionId = randomId();
+        const approved = input.approvedBy ? actorRef(input.approvedBy) : null;
+        await insertVersion(versionOf(versionId, id, current.id, input.mergedFrom ?? null, input.author, input.asked ?? null, approved, now, content), content);
+        row.version_id = versionId;
+        row.type = content.type;
+        if (approved) {
+          row.approved_by = approved;
+          row.approved_at = now;
+        }
+        await change(row, 'save', now);
+        await trimVersions(id, versionId, now, limits);
+        return { memory: await viewOf(row), changed: true };
+      });
+    },
+
+    async memoryView(id) {
+      const row = await db.memoryRow(id);
+      return row ? viewOf(row) : undefined;
+    },
+
+    async listMemories(f: MemoryFilter, page?: Partial<PageIn>): Promise<Paged<MemoryRow>> {
+      const { page: n, pageSize } = pageIn(page ?? {});
+      const filter: DbFilter = { states: f.states && f.states.length > 0 ? f.states : [...LIVE] };
+      if (f.kind !== undefined) filter.kind = f.kind;
+      if (f.ownerId !== undefined) filter.owner_id = f.ownerId;
+      if (f.projectId !== undefined) filter.project_id = f.projectId;
+      const total = await db.countMemoryRows(filter);
+      const rows = await db.memoryRows(filter, pageSize, (n - 1) * pageSize);
+      return { total, page: n, pageSize, rows: rows.map(memoryRow) };
+    },
+
+    async memoryVersions(id) {
+      return Promise.all((await db.versionRows(id)).map(loadVersion));
+    },
+
+    async memoryVersion(versionId) {
+      const v = await db.versionRow(versionId);
+      return v ? loadVersion(v) : undefined;
+    },
+
+    trashMemory: async (id, by, now) => {
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await livingRow(id);
+        if (row.state === 'trashed') return memoryRow(row);
+        row.trashed_from = row.state;
+        row.state = 'trashed';
+        row.trashed_at = now;
+        row.trashed_by = actorRef(by);
+        row.trashed_by_name = by.name;
+        await change(row, 'trash', now);
+        return memoryRow(row);
+      });
+    },
+
+    restoreMemory: async (id, now, o) => {
+      checkTime(now);
+      const limits = limitsOf(o);
+      return db.tx(async () => {
+        const row = await livingRow(id);
+        if (row.state !== 'trashed' || trashEndsAt(row.trashed_at!, limits) <= now) throw new BrainError('not-found', 'No such memory in the trash');
+        row.state = row.trashed_from === 'flagged' ? 'flagged' : 'active';
+        row.trashed_at = null;
+        row.trashed_by = null;
+        row.trashed_by_name = null;
+        row.trashed_from = null;
+        await change(row, 'restore', now);
+        return memoryRow(row);
+      });
+    },
+
+    flagMemory: async (id, flagged, now) => {
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await livingRow(id);
+        if (row.state === 'trashed') throw notFound();
+        const state = flagged ? 'flagged' : 'active';
+        if (row.state !== state) {
+          row.state = state;
+          await change(row, flagged ? 'flag' : 'unflag', now);
+        }
+        return memoryRow(row);
+      });
+    },
+
+    moveMemory: async (id, projectId, now) => {
+      checkTime(now);
+      if (projectId !== null) checkId(projectId, 'A project');
+      return db.tx(async () => {
+        const row = await livingRow(id);
+        if (row.kind !== 'personal') throw new BrainError('invalid', 'Only a personal memory changes its project');
+        checkGlobal('personal', projectId, row.type as BrainType);
+        if (row.project_id !== projectId) {
+          row.project_id = projectId;
+          await change(row, 'move', now);
+        }
+        return memoryRow(row);
+      });
+    },
+
+    markUsed: async (id, at) => {
+      checkTime(at);
+      return db.setLastUsed(id, at);
+    },
+
+    purgeExposedSecret: async (id, by, now) => {
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await db.memoryRow(id);
+        if (!row) throw notFound();
+        // A tombstone has no text left, and a purge of one is the same answer.
+        return row.state === 'deleted' ? { versions: 0, requests: 0 } : tombstone(row, 'secret', by, now);
+      });
+    },
+
+    async purgePerson(personId, now, o) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const { n } = await batches((limit) => db.personalIdsOf(personId, limit), (ids) => tombstoneAll(ids, 'person', now), { batch: o?.batch ?? 100, maxBatches: Number.MAX_SAFE_INTEGER });
+      return n;
+    },
+
+    async sweepBrain(now, o?: SweepOptions): Promise<BrainSweep> {
+      checkTime(now);
+      const limits = limitsOf(o?.limits);
+      const size = { batch: Math.max(1, o?.batch ?? 100), maxBatches: Math.max(1, o?.maxBatches ?? 50) };
+      const trashed = await batches((n) => db.trashedIdsBefore(now - limits.trashDays * DAY_MS, n), (ids) => tombstoneAll(ids, 'expired', now), size);
+      const ownerless = await batches((n) => db.orphanedPersonalIds(n), (ids) => tombstoneAll(ids, 'person', now), size);
+      const tombstones = await batches(
+        (n) => db.tombstoneIdsBefore(now - limits.tombstoneDays * DAY_MS, n),
+        (ids) =>
+          db.tx(async () => {
+            for (const id of ids) {
+              await db.deleteRequestsOf(id);
+              await db.deleteMemoryRow(id);
+            }
+            return ids.length;
+          }),
+        size,
+      );
+      const versions = await batches(
+        (n) => db.versionCheckIds(now - DAY_MS, n),
+        (ids) =>
+          db.tx(async () => {
+            let dropped = 0;
+            for (const id of ids) {
+              const row = await db.memoryRow(id);
+              if (!row) continue;
+              dropped += await trimVersions(id, row.version_id, now, limits);
+              row.versions_checked_at = now;
+              await db.updateMemoryRow(row);
+            }
+            return dropped;
+          }),
+        size,
+      );
+      const requests = await batches((n) => db.decidedRequestIds(now - REQUEST_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteRequestRows(ids), ids.length)), size);
+      const queries = await batches((n) => db.queryIdsBefore(now - QUERY_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteQueryRows(ids), ids.length)), size);
+      const changes = await batches((n) => db.changeIdsBefore(now - limits.tombstoneDays * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteChangeRows(ids), ids.length)), size);
+      return {
+        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, queries: queries.n, changes: changes.n,
+        more: [trashed, ownerless, tombstones, versions, requests, queries, changes].some((b) => b.more),
+      };
+    },
+
+    projectMemoryCount: (projectId) => db.countMemoryRows({ project_id: projectId, states: LIVE }),
+
+    changeKnown: (id) => db.changeRow(id),
+
+    addEdge: async (e, now) => {
+      checkTime(now);
+      if (!EDGE_KINDS.includes(e.kind) || e.fromId === e.toId) throw new BrainError('invalid', 'An edge is related or supersedes, between two memories');
+      return db.tx(async () => {
+        await livingRow(e.fromId);
+        await livingRow(e.toId);
+        const was = await db.edgeRow(e.kind, e.fromId, e.toId);
+        if (was) return edgeOf(was);
+        const row: DbEdge = { id: randomId(), kind: e.kind, from_id: e.fromId, to_id: e.toId, created_at: now, created_by: actorRef(e.by) };
+        await db.insertEdgeRow(row);
+        return edgeOf(row);
+      });
+    },
+
+    removeEdge: (id) => db.deleteEdgeRow(id),
+
+    async edgesOf(memoryId) {
+      return (await db.edgeRows(memoryId)).map(edgeOf);
+    },
+
+    async openRequest(input, now, o) {
+      checkTime(now);
+      const limits = limitsOf(o);
+      if (!REQUEST_ACTIONS.includes(input.action)) throw new BrainError('invalid', 'A request is to add, update, remove or link');
+      checkId(input.projectId, 'A project');
+      checkId(input.requesterId, 'A person');
+      if ((input.action === 'add') !== (input.memoryId === null)) throw new BrainError('invalid', 'A request to add names no memory, and any other names one');
+      if ((input.action === 'add' || input.action === 'update') && !input.content) throw new BrainError('invalid', 'A request to add or update proposes content');
+      return db.tx(async () => {
+        let base: string | null = null;
+        let current: BrainContent | undefined;
+        if (input.memoryId !== null) {
+          const row = await livingRow(input.memoryId);
+          if (row.kind !== 'project' || row.project_id !== input.projectId || row.state === 'trashed') throw notFound();
+          base = row.version_id;
+          current = (await loadVersion((await db.versionRow(row.version_id!))!)).content;
+        }
+        const content = input.content ? checkedContent(input.content, limits, current) : null;
+        if ((await db.countOpenRequests(input.requesterId)) >= limits.openRequestsPerPerson) throw new BrainError('over-limit', `A person has at most ${limits.openRequestsPerPerson} open requests`, 'openRequestsPerPerson');
+        const row: DbRequest = {
+          id: randomId(), action: input.action, memory_id: input.memoryId, project_id: input.projectId, requester_id: input.requesterId, requester_name: input.requesterName, base_version: base,
+          content_json: content ? JSON.stringify(content) : null, state: 'open', created_at: now, decided_at: null, decided_by: null,
+        };
+        await db.insertRequestRow(row);
+        return requestOf(row);
+      });
+    },
+
+    async requestsFor(memoryId) {
+      return (await db.requestRows(memoryId)).map(requestOf);
+    },
+
+    decideRequest: async (id, outcome, by, now) => {
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await db.requestRow(id);
+        if (!row) throw new BrainError('not-found', 'No such request');
+        if (row.state !== 'open') throw new BrainError('invalid', 'The request is decided already');
+        let state: BrainRequestState = outcome;
+        if (outcome === 'approved' && row.memory_id !== null) {
+          // An approval of a request made from a version that is no longer current is refused: the request ends `stale` and the caller says so.
+          const memory = await db.memoryRow(row.memory_id);
+          if (!memory || memory.version_id !== row.base_version) state = 'stale';
+        }
+        row.state = state;
+        row.decided_at = now;
+        row.decided_by = by;
+        row.content_json = null;
+        await db.updateRequestRow(row);
+        return requestOf(row);
+      });
+    },
+
+    async recordQuery(q) {
+      checkTime(q.t);
+      checkId(q.ownerId, 'A person');
+      const row: DbQuery = {
+        id: randomId(), owner_id: q.ownerId, t: q.t, session_id: q.sessionId, project_id: q.projectId, text: cleanText(q.text).slice(0, QUERY_TEXT_MAX), result_ids: JSON.stringify(q.resultIds.slice(0, QUERY_RESULTS_MAX)), ms: Math.max(0, Math.trunc(q.ms)),
+      };
+      await db.insertQueryRow(row);
+      return row.id;
+    },
+
+    queryCount: (ownerId) => db.countQueryRows(ownerId),
+  };
+}
+
+/** A version row for a content, with its hash. */
+function versionOf(id: string, memoryId: string, parentId: string | null, parent2Id: string | null, author: BrainActor, asked: string | null, approved: string | null, t: number, c: BrainContent): DbVersion {
+  return {
+    id, memory_id: memoryId, parent_id: parentId, parent2_id: parent2Id, author_kind: author.kind, author_id: author.id, author_name: author.name, asked_by: asked, approved_by: approved, t, hash: contentHash(c),
+    type: c.type, name: c.name, description: c.description, body: c.body,
+  };
+}
+

@@ -84,6 +84,23 @@ export async function forgetReporters(storage: Pick<Storage, 'people' | 'reporte
   if (done) logger.info('reporters.forgotten', `podium: ${done.detail}`, { count: done.removed, days: done.days });
 }
 
+/**
+ * Applies the memory store's retention (#1397: the trash, the tombstones, old versions, decided requests, stored queries, change ids and the
+ * memories of a person who is gone), in bounded batches. The log line holds counts only, never a memory's text, and there is none when nothing went.
+ */
+export async function sweepBrainMemory(storage: Pick<Storage, 'brain'>, logger: Logger, now: number): Promise<void> {
+  const out = await storage.brain.sweepBrain(now);
+  const { more, ...counts } = out;
+  if (!more && Object.values(counts).every((n) => n === 0)) return;
+  logger.info('brain.sweep', `podium: memory retention ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(', ')}${more ? ' (more to do)' : ''}`, { ...counts, more });
+}
+
+/** The retention run: forgotten reporters and the memory store's, each on its own so a failure of one never skips the other (#1397). */
+export async function retainStored(storage: Pick<Storage, 'people' | 'reporters' | 'tx' | 'brain'>, logger: Logger, now: number): Promise<void> {
+  const results = await Promise.allSettled([forgetReporters(storage, logger, now), sweepBrainMemory(storage, logger, now)]);
+  for (const r of results) if (r.status === 'rejected') throw r.reason;
+}
+
 /** `log` is the server's logger, or a plain line sink as before the logger existed (#140). */
 export function startSweeper(fleet: Fleet, intervals: SweeperIntervals = DEFAULT_INTERVALS, log: Logger | ((line: string) => void) = createLogger(), onRetention?: () => void | Promise<void>, onActivityPurge?: () => void | Promise<void>): () => void {
   const logger = typeof log === 'function' ? loggerFromLine(log) : log;

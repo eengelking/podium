@@ -1366,6 +1366,65 @@ CREATE TABLE channel_delete_answers (
 );
 CREATE INDEX channel_delete_answers_person ON channel_delete_answers(person_id, group_id);`,
   },
+  {
+    version: 75,
+    // The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82). `brain_memories` holds a memory without its text: personal (`owner_id` is a `people.id`) or the project's (no owner), its state, its current version, the change counter
+    // (`rev`) and the random id of its last change. `owner_id` has no foreign key, so a project memory and every history outlive a person; a deleted person's personal memories are purged by the store. `brain_versions` holds each version with its
+    // content, and `brain_version_tags`, `brain_version_refs` and `brain_resources` hold what hangs on it, all by the version's random id and none with a foreign key to a person; they go with their version. `brain_edges` links two memories.
+    // `brain_requests` holds a request bound to the version it was made from, and its proposed text only while it is open. `brain_queries` holds what a person searched for, for them alone, and goes with them (a foreign key). `brain_changes`
+    // holds the random id of each change, for the tombstone retention. `seq` is the database's own insertion order, which every list ends on. All are new, so no row is rewritten. The same step is PostgreSQL step 50 and MariaDB step 50.
+    sql: `
+CREATE TABLE brain_memories (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, owner_id INTEGER, project_id INTEGER, type TEXT NOT NULL, state TEXT NOT NULL, version_id TEXT,
+  written_by TEXT NOT NULL, written_by_name TEXT NOT NULL, approved_by TEXT, approved_at INTEGER, source_memory TEXT, source_version TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  last_used INTEGER, trashed_at INTEGER, trashed_by TEXT, trashed_by_name TEXT, trashed_from TEXT, deleted_at INTEGER, deleted_by TEXT, deleted_by_name TEXT, delete_reason TEXT,
+  rev INTEGER NOT NULL, last_change TEXT NOT NULL, versions_checked_at INTEGER NOT NULL
+);
+CREATE INDEX brain_memories_owner ON brain_memories(owner_id, state, updated_at, seq);
+CREATE INDEX brain_memories_project ON brain_memories(project_id, state, updated_at, seq);
+CREATE INDEX brain_memories_trashed ON brain_memories(state, trashed_at);
+CREATE INDEX brain_memories_deleted ON brain_memories(state, deleted_at);
+CREATE INDEX brain_memories_checked ON brain_memories(versions_checked_at, id);
+CREATE TABLE brain_versions (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, parent_id TEXT, parent2_id TEXT,
+  author_kind TEXT NOT NULL, author_id TEXT NOT NULL, author_name TEXT NOT NULL, asked_by TEXT, approved_by TEXT, t INTEGER NOT NULL, hash TEXT NOT NULL,
+  type TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX brain_versions_memory ON brain_versions(memory_id, t, seq);
+CREATE TABLE brain_version_tags (
+  version_id TEXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY (version_id, tag)
+);
+CREATE TABLE brain_version_refs (
+  version_id TEXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, pos INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (version_id, pos)
+);
+CREATE TABLE brain_resources (
+  version_id TEXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, id TEXT NOT NULL, pos INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, content TEXT NOT NULL,
+  PRIMARY KEY (version_id, id)
+);
+CREATE TABLE brain_edges (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, from_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  to_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, created_by TEXT NOT NULL, UNIQUE (kind, from_id, to_id)
+);
+CREATE INDEX brain_edges_to ON brain_edges(to_id, seq);
+CREATE TABLE brain_requests (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, action TEXT NOT NULL, memory_id TEXT, project_id INTEGER NOT NULL, requester_id INTEGER NOT NULL, requester_name TEXT NOT NULL,
+  base_version TEXT, content_json TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT
+);
+CREATE INDEX brain_requests_memory ON brain_requests(memory_id, created_at, seq);
+CREATE INDEX brain_requests_requester ON brain_requests(requester_id, state);
+CREATE INDEX brain_requests_decided ON brain_requests(decided_at, seq);
+CREATE TABLE brain_queries (
+  id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INTEGER NOT NULL, session_id TEXT NOT NULL, project_id INTEGER, text TEXT NOT NULL,
+  result_ids TEXT NOT NULL, ms INTEGER NOT NULL
+);
+CREATE INDEX brain_queries_owner ON brain_queries(owner_id, t);
+CREATE INDEX brain_queries_t ON brain_queries(t, id);
+CREATE TABLE brain_changes (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, memory_id TEXT NOT NULL, t INTEGER NOT NULL, kind TEXT NOT NULL, rev INTEGER NOT NULL
+);
+CREATE INDEX brain_changes_t ON brain_changes(t, seq);
+CREATE INDEX brain_changes_memory ON brain_changes(memory_id, rev);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

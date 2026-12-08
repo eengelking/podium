@@ -1,0 +1,353 @@
+// The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82): what the three adapters and the app share about a memory, its versions, requests and stored queries.
+// The rules that need no database live here: the limits and their defaults, how a text is cleaned before it is hashed or stored, the hash, the references a text holds and the refusals.
+// Nothing in this file touches a database. `brainStore.ts` holds the store over a small set of queries each adapter writes.
+import { createHash, randomUUID } from 'node:crypto';
+
+const BRAIN_KINDS = ['personal', 'project'] as const;
+export type BrainKind = (typeof BRAIN_KINDS)[number];
+const BRAIN_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
+export type BrainType = (typeof BRAIN_TYPES)[number];
+/** A memory is `active`, `flagged` (still returned), `trashed` (kept with its text for the trash window) or `deleted` (a tombstone, no text). */
+const BRAIN_STATES = ['active', 'flagged', 'trashed', 'deleted'] as const;
+export type BrainState = (typeof BRAIN_STATES)[number];
+/** Why a memory became a tombstone: the trash window ended, its person was deleted, or an Admin purged an exposed secret. The kind of reason, never free text. */
+export type BrainDeleteReason = 'expired' | 'person' | 'secret';
+/** Who or what made a version or a change: a person, an agent (its server-given id), an approved request or a review proposal. */
+export type BrainActorKind = 'person' | 'agent' | 'request' | 'review';
+export type BrainRequestAction = 'add' | 'update' | 'remove' | 'link';
+export type BrainRequestState = 'open' | 'approved' | 'rejected' | 'withdrawn' | 'stale';
+export type BrainReferenceKind = 'path' | 'issue' | 'url';
+
+export type BrainErrorCode = 'invalid' | 'not-found' | 'version-mismatch' | 'over-limit';
+
+/** A refusal of a brain call. For `over-limit` the message names the limit, and `limit` is its name. */
+export class BrainError extends Error {
+  constructor(readonly code: BrainErrorCode, message: string, readonly limit?: keyof BrainLimits) {
+    super(message);
+  }
+}
+
+/** The limits the Admin can change and their defaults (SPEC 13.9). A limit lowered below what exists keeps what exists: only a write over it is refused. */
+export interface BrainLimits {
+  body: number;
+  resources: number;
+  resource: number;
+  name: number;
+  description: number;
+  tags: number;
+  perPerson: number;
+  perProject: number;
+  openRequestsPerPerson: number;
+  /** How many versions of one memory are kept at most, whatever their age. */
+  versionsPerMemory: number;
+  /** Days a trashed memory keeps its text. */
+  trashDays: number;
+  /** Days a tombstone, and the change ids of the memory, are kept. */
+  tombstoneDays: number;
+}
+
+const DEFAULT_BRAIN_LIMITS: BrainLimits = {
+  body: 10_000, resources: 10, resource: 8_000, name: 120, description: 300, tags: 10, perPerson: 5_000, perProject: 20_000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180,
+};
+
+/** Fixed by DECISIONS 82 and not settings: an older version is kept this many days and the newest ones this many, a request this long once decided, a stored query this long. */
+export const VERSION_KEEP_DAYS = 30;
+export const VERSIONS_KEEP_RECENT = 20;
+export const REQUEST_KEEP_DAYS = 90;
+export const QUERY_KEEP_DAYS = 30;
+export const DAY_MS = 86_400_000;
+/** The longest stored query text. A query is what a person typed, kept for them, and a longer one is cut here and not refused. */
+export const QUERY_TEXT_MAX = 4_000;
+/** The most references a version keeps and the longest one. */
+const REFERENCES_MAX = 50;
+const REFERENCE_MAX = 500;
+const TAG = /^[a-z0-9-]{1,40}$/;
+
+export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT_BRAIN_LIMITS, ...o });
+
+/** A character that is a control: C0 and C1 controls, the line and paragraph separators and the direction controls (which can reorder what a person reads). A tab and a line feed are not, for text that has lines. */
+function isControl(cp: number): boolean {
+  return cp <= 8 || cp === 11 || cp === 12 || (cp >= 14 && cp <= 31) || (cp >= 127 && cp <= 159) || cp === 0x2028 || cp === 0x2029 || cp === 0x200e || cp === 0x200f || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
+}
+
+/** A text with its controls removed and its line ends made `\n`; a tab and a line feed stay. For a body or a resource's content. */
+export function cleanText(s: string): string {
+  let out = '';
+  for (const ch of s.replaceAll('\r\n', '\n').replaceAll('\r', '\n')) if (!isControl(ch.codePointAt(0)!)) out += ch;
+  return out;
+}
+
+/** A text for a field that is one line: controls removed, and every line end or tab a space, then trimmed. */
+function cleanLine(s: string): string {
+  let out = '';
+  for (const ch of s) out += ch === '\n' || ch === '\r' || ch === '\t' ? ' ' : isControl(ch.codePointAt(0)!) ? '' : ch;
+  return out.trim();
+}
+
+/** What a person or an agent writes for a memory: the part that makes a version. */
+export interface BrainContent {
+  type: BrainType;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  resources: BrainResource[];
+}
+interface BrainResource {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+}
+/** A resource as written: with no id it is a new one, with an id of a resource of the current version it is that one, renamed or changed. */
+interface BrainResourceIn {
+  id?: string;
+  name: string;
+  description: string;
+  content: string;
+}
+export interface BrainContentIn {
+  type: BrainType;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  resources: BrainResourceIn[];
+}
+
+export interface BrainActor {
+  kind: BrainActorKind;
+  /** A person's `people.id`, an agent's id, or the id of the request or proposal, as text. */
+  id: string;
+  /** For display only, as it was then. */
+  name: string;
+}
+
+export interface BrainReference {
+  kind: BrainReferenceKind;
+  value: string;
+}
+
+export interface MemoryRow {
+  id: string;
+  kind: BrainKind;
+  /** A person's `people.id` for a personal memory, and null for a project's. There is no foreign key to it. */
+  ownerId: number | null;
+  /** The project, and null for a Global memory (personal, of type user or feedback). */
+  projectId: number | null;
+  type: BrainType;
+  state: BrainState;
+  /** The current version, and null for a tombstone. */
+  versionId: string | null;
+  writtenBy: string;
+  writtenByName: string;
+  approvedBy: string | null;
+  approvedAt: number | null;
+  /** For a copy: the memory and the version it came from. */
+  sourceMemory: string | null;
+  sourceVersion: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** When an agent last opened the body, and null for never. */
+  lastUsed: number | null;
+  trashedAt: number | null;
+  /** Who trashed it, as `kind:id`, and the name they had then. */
+  trashedBy: string | null;
+  trashedByName: string | null;
+  deletedAt: number | null;
+  /** Who purged it, as `kind:id`, and the name they had then; none when the trash window or a person's delete ended it. */
+  deletedBy: string | null;
+  deletedByName: string | null;
+  deleteReason: BrainDeleteReason | null;
+  /** The change counter: how many changes the memory has had. */
+  rev: number;
+  /** The random id of the last change. */
+  lastChange: string;
+}
+
+export interface VersionRow {
+  id: string;
+  memoryId: string;
+  parentId: string | null;
+  /** The second parent of a merge. */
+  parent2Id: string | null;
+  authorKind: BrainActorKind;
+  authorId: string;
+  authorName: string;
+  /** For an approved request: who asked and who approved. */
+  askedBy: string | null;
+  approvedBy: string | null;
+  t: number;
+  hash: string;
+  content: BrainContent;
+  references: BrainReference[];
+}
+
+/** A memory with its current version, and none for a tombstone. */
+export interface MemoryView extends MemoryRow {
+  current: VersionRow | null;
+}
+
+export interface NewMemory {
+  kind: BrainKind;
+  /** The person, for a personal memory; none for a project's. */
+  ownerId?: number;
+  /** Required for a project memory; for a personal one it is the project or none for a Global memory. */
+  projectId?: number | null;
+  content: BrainContentIn;
+  author: BrainActor;
+  asked?: string;
+  approvedBy?: BrainActor;
+  source?: { memoryId: string; versionId: string };
+}
+
+export interface SaveMemory {
+  /** The version the writer saw. A save over a version that is no longer current is refused with `version-mismatch`. */
+  version: string;
+  content: BrainContentIn;
+  author: BrainActor;
+  asked?: string;
+  approvedBy?: BrainActor;
+  /** A second parent, for a merge. */
+  mergedFrom?: string;
+}
+
+export interface MemoryFilter {
+  kind?: BrainKind;
+  ownerId?: number;
+  projectId?: number;
+  /** The states to list; every state but `deleted` when it is empty. */
+  states?: BrainState[];
+}
+
+export interface BrainEdge {
+  id: string;
+  kind: 'related' | 'supersedes';
+  fromId: string;
+  toId: string;
+  createdAt: number;
+  createdBy: string;
+}
+
+export interface BrainRequest {
+  id: string;
+  action: BrainRequestAction;
+  /** The memory, and null for a request to add one. */
+  memoryId: string | null;
+  projectId: number;
+  requesterId: number;
+  requesterName: string;
+  /** The version the request was made from: an approval is refused when it is no longer current (#1404). */
+  baseVersion: string | null;
+  /** The proposed content; present while the request is open, and gone once it is decided. */
+  content: BrainContent | null;
+  state: BrainRequestState;
+  createdAt: number;
+  decidedAt: number | null;
+  decidedBy: string | null;
+}
+
+export interface BrainSweep {
+  /** Trashed memories whose window ended and became tombstones. */
+  trashed: number;
+  /** Memories of a deleted person that became tombstones. */
+  ownerless: number;
+  tombstones: number;
+  versions: number;
+  requests: number;
+  queries: number;
+  changes: number;
+  /** True when a limit on the batches stopped the run before everything was done, so the next run continues. */
+  more: boolean;
+}
+
+/** What a sweep reads: the limits and the size of a batch. */
+export interface SweepOptions {
+  limits?: Partial<BrainLimits>;
+  /** Rows a batch holds, which is one transaction. */
+  batch?: number;
+  /** Batches of one kind a run does at most. */
+  maxBatches?: number;
+}
+
+export const randomId = (): string => randomUUID();
+
+/** The text that stands for an actor in a column: its kind and id. */
+export const actorRef = (a: BrainActor): string => `${a.kind}:${a.id}`;
+
+/** The hash of a content, over its fields in one fixed order with the tags sorted, so equal content has one hash whoever wrote it. */
+export function contentHash(c: BrainContent): string {
+  const text = JSON.stringify([c.type, c.name, c.description, c.body, [...c.tags].sort(), c.resources.map((r) => [r.id, r.name, r.description, r.content])]);
+  return createHash('sha256').update(text).digest('hex');
+}
+
+const limitWords = (what: string, max: number, name: keyof BrainLimits): BrainError => new BrainError('over-limit', `${what} is longer than the limit of ${max} characters`, name);
+
+/**
+ * The content as it is stored: every text cleaned of controls, the one-line fields on one line, the tags lowercased and each checked, and each resource given an id.
+ * A field is checked against its limit only when it differs from `current`'s, so a memory that is over a limit lowered since is kept working: only a write that changes the field is refused (SPEC 13.9).
+ */
+export function checkedContent(input: BrainContentIn, limits: BrainLimits, current?: BrainContent): BrainContent {
+  if (!(BRAIN_TYPES as readonly string[]).includes(input.type)) throw new BrainError('invalid', 'A type is user, feedback, project or reference');
+  const name = cleanLine(input.name);
+  if (name === '') throw new BrainError('invalid', 'A memory needs a name');
+  const description = cleanLine(input.description);
+  const body = cleanText(input.body);
+  if (name !== current?.name && name.length > limits.name) throw limitWords('The name', limits.name, 'name');
+  if (description !== current?.description && description.length > limits.description) throw limitWords('The description', limits.description, 'description');
+  if (body !== current?.body && body.length > limits.body) throw limitWords('The body', limits.body, 'body');
+  const tags = [...new Set(input.tags.map((t) => cleanLine(t).toLowerCase()))];
+  for (const t of tags) if (!TAG.test(t)) throw new BrainError('invalid', 'A tag is 1 to 40 characters of a to z, 0 to 9 and hyphens');
+  if (tags.length > limits.tags && tags.join(' ') !== (current?.tags ?? []).join(' ')) throw new BrainError('over-limit', `A memory has at most ${limits.tags} tags`, 'tags');
+  const known = new Map((current?.resources ?? []).map((r) => [r.id, r]));
+  const resources: BrainResource[] = input.resources.map((r) => {
+    if (r.id !== undefined && !known.has(r.id)) throw new BrainError('invalid', 'A resource id is one of the memory\'s current resources');
+    const was = r.id === undefined ? undefined : known.get(r.id);
+    const out: BrainResource = { id: r.id ?? randomId(), name: cleanLine(r.name), description: cleanLine(r.description), content: cleanText(r.content) };
+    if (out.name === '') throw new BrainError('invalid', 'A resource needs a name');
+    if (out.name !== was?.name && out.name.length > limits.name) throw limitWords('A resource name', limits.name, 'name');
+    if (out.description !== was?.description && out.description.length > limits.description) throw limitWords('A resource description', limits.description, 'description');
+    if (out.content !== was?.content && out.content.length > limits.resource) throw limitWords('A resource', limits.resource, 'resource');
+    return out;
+  });
+  if (new Set(resources.map((r) => r.name)).size !== resources.length) throw new BrainError('invalid', 'A resource name is unique within the memory');
+  if (resources.length > limits.resources && resources.length > (current?.resources.length ?? 0)) throw new BrainError('over-limit', `A memory has at most ${limits.resources} resources`, 'resources');
+  return { type: input.type, name, description, body, tags, resources };
+}
+
+/** The punctuation a reference is not written with at its start and its end. */
+const LEAD = new Set(['(', '[', '<', '"', "'", '`']);
+const TRAIL = new Set([')', ']', '>', '"', "'", '`', '.', ',', ';', ':', '!', '?']);
+
+function trimmed(token: string): string {
+  let a = 0;
+  let b = token.length;
+  while (a < b && LEAD.has(token[a]!)) a++;
+  while (b > a && TRAIL.has(token[b - 1]!)) b--;
+  return token.slice(a, b);
+}
+
+const PATH = /^[\w.@~-]+(?:\/[\w.@~-]+)+\.[A-Za-z0-9]{1,8}$/;
+const ISSUE = /^#\d{1,7}$/;
+
+/**
+ * The references a content holds, derived from its text: file paths, issue and pull request numbers and addresses. An agent does not assert them. Each once, in the order
+ * first met, at most 50, none longer than 500 characters. It reads word by word, so its time grows with the length of the text.
+ */
+export function referencesOf(c: BrainContent): BrainReference[] {
+  const seen = new Set<string>();
+  const out: BrainReference[] = [];
+  const text = [c.description, c.body, ...c.resources.flatMap((r) => [r.description, r.content])].join('\n');
+  for (const raw of text.split(/\s+/)) {
+    const token = trimmed(raw);
+    if (token === '' || token.length > REFERENCE_MAX) continue;
+    const kind: BrainReferenceKind | null = token.startsWith('http://') || token.startsWith('https://') ? 'url' : ISSUE.test(token) ? 'issue' : PATH.test(token) ? 'path' : null;
+    if (kind === null || seen.has(`${kind} ${token}`)) continue;
+    seen.add(`${kind} ${token}`);
+    out.push({ kind, value: kind === 'issue' ? token.slice(1) : token });
+    if (out.length >= REFERENCES_MAX) break;
+  }
+  return out;
+}
+
+export const trashEndsAt = (trashedAt: number, limits: BrainLimits): number => trashedAt + limits.trashDays * DAY_MS;

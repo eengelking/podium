@@ -153,6 +153,19 @@ export const NOT_A_READ: Record<string, string> = {
   openMessageRequest: 'a write: opens the request for a message being sent and answers it to the sender\'s path',
   openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView`, a read of its own, and through `adminView`, which leaves the words behind (an Admin reads them with `requestWords`)',
   getRequest: 'one request by id, read inside the adapters while a request is answered; no route calls it',
+  createMemory: 'a write: answers the writer the memory just made; no route calls it yet, and the route issue that does adds a read entry here (#1397)',
+  saveMemory: 'a write: answers the writer the memory just saved; no route calls it yet, and the route issue that does adds a read entry here (#1397)',
+  memoryView: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
+  memoryVersions: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
+  memoryVersion: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
+  openRequest: 'a write: answers the requester the request just made; no route calls it yet (#1397)',
+  requestsFor: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
+  decideRequest: 'a write: answers the maintainer the request just decided, whose text it clears; no route calls it yet (#1397)',
+  versionRow: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
+  versionRows: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
+  versionResources: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
+  requestRow: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
+  requestRows: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
 };
 
 /** A content field of one type that holds nothing a person wrote, so the scan does not count it. Keyed `Type.field`. */

@@ -22,7 +22,7 @@ import { parseCompression } from "./compress.js";
 import { serveSpa } from "./spa.js";
 import { readTestTimings } from "./testTimings.js";
 import { createRespondBridge } from "./fleet/respondBridge.js";
-import { forgetReporters, purgeStored, startSweeper } from "./fleet/sweeper.js";
+import { purgeStored, retainStored, startSweeper } from "./fleet/sweeper.js";
 import { REPORTER_SUPPORT } from "./fleet/compat.js";
 import { createServerLogging } from "./logging/setup.js";
 import { requestLog } from "./logging/requestLog.js";
@@ -89,7 +89,7 @@ const stopSweeper = startSweeper(
   fleet,
   undefined,
   logger,
-  () => forgetReporters(storage, logger, Date.now()),
+  () => retainStored(storage, logger, Date.now()),
   // The same 5-minute run purges session recordings (#353), each on its own so one failing does not stop the other.
   () => purgeStored(fleet.activityHistory, fleet.recordings, people, logger, Date.now()),
 );

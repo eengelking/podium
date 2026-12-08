@@ -348,6 +348,9 @@ CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fing
 CREATE TABLE credential_replacement_told (replacement_id TEXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
   PRIMARY KEY (replacement_id, person_id));
 CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
+-- 75 (#1397, PostgreSQL and MariaDB step 50): the memory of the brain (SPEC 13.2, 13.9). All nine tables are new, so no row is rewritten. owner_id has no foreign key; versions, resources and edges use random ids
+-- and none has a foreign key to people. brain_queries goes with its person. The tables and indexes are in server/src/storage/sqlite/db.ts, postgres/schema.ts and mariadb/schema.ts
+-- brain_memories, brain_versions, brain_version_tags, brain_version_refs, brain_resources, brain_edges, brain_requests, brain_queries (owner_id REFERENCES people(id) ON DELETE CASCADE), brain_changes
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);

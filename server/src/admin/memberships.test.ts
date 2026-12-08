@@ -25,7 +25,7 @@ async function setup() {
   const agent = request.agent(app);
   await agent.post(`${A}/unlock`).set(H).send({ name: 'Admin', token: SECRET }).expect(200);
   const logged = async () => (await people.listLog({ pageSize: 100 })).rows.filter((r) => r.kind !== 'unlock').map((r) => [r.kind, r.detail]).reverse();
-  return { app, agent, people, admins, logged };
+  return { app, agent, people, admins, logged, storage };
 }
 
 describe('creating a person in groups', () => {
@@ -105,6 +105,18 @@ describe('adding and removing a membership', () => {
     expect((await agent.post(`${A}/people/delete`).set(H).send({ ids: [person.id] })).status).toBe(200);
     expect((await people.membershipChanges({})).rows[0]).toMatchObject({ action: 'removed', personId: person.id, groupId: web.id, groupName: 'web', byName: 'Admin', t: 5000 });
     expect(await logged()).toEqual([['person_deleted', 'Deleted Jo']]);
+  });
+
+  it('purges a deleted person\'s personal memories at once and leaves a project\'s alone (#1397)', async () => {
+    const { agent, people, storage } = await setup();
+    const { person } = await people.createPerson('Jo');
+    const by = { kind: 'agent' as const, id: '1', name: 'w' };
+    const content = { type: 'feedback' as const, name: 'n', description: '', body: 'b', tags: [], resources: [] };
+    const mine = await storage.brain.createMemory({ kind: 'personal', ownerId: person.id, content, author: by }, 1);
+    const project = await storage.brain.createMemory({ kind: 'project', projectId: (await storage.projects.create('alpha', 1)).id, content: { ...content, type: 'project' }, author: by }, 1);
+    expect((await agent.post(`${A}/people/delete`).set(H).send({ ids: [person.id] })).status).toBe(200);
+    expect(await storage.brain.memoryView(mine.id)).toMatchObject({ state: 'deleted', deleteReason: 'person', current: null });
+    expect(await storage.brain.memoryView(project.id)).toMatchObject({ state: 'active' });
   });
 
   it('logs a deleted group and then each person taken out of it', async () => {
