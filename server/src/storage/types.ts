@@ -18,7 +18,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainRequest, BrainRequestAction, BrainSweep, MemoryFilter, MemoryRow, MemoryView, NewMemory, SaveMemory, SweepOptions, VersionRow,
+  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainReader, BrainRequest, BrainRequestAction, BrainSweep, IndexedMemory, IndexPage, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewMemory, SaveMemory, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1388,7 +1388,8 @@ export interface CredentialHistoryApi {
  * The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82). A memory is personal, with an owner, or a project's, with none; its text is in versions, and a version carries its
  * tags, resources and references. Every method that changes a memory writes the change, a random change id and the memory's change counter in one transaction. A refusal is a `BrainError`.
  * Times are the server's clock and are passed in. `limits` are the Admin's limits where they differ from the defaults: a write over one is refused, and what is there is kept.
- * Not here yet: votes and weight (#1400), the requests' workflow (#1404), the search index (#1399) and the offers, proposals and import uploads, whose purge hooks come with their tables.
+ * Not here yet: votes and weight (#1400), the requests' workflow (#1404) and the offers, proposals and import uploads, whose purge hooks come with their tables. The search index (#1399) is fed through `onChange` and the
+ * methods that read for it, and `readableSummaries` and `tagCounts` apply the access rules of SPEC 13.3 to what a search returns.
  */
 export interface BrainStore {
   /** Makes a memory and its first version. A Global memory (personal, no project) is of type user or feedback only. Rejects with `over-limit` for a person or a project at its limit. */
@@ -1440,6 +1441,27 @@ export interface BrainStore {
   /** Stores what a person searched for, for them alone, for 30 days or until the person is deleted. Resolves with its id. */
   recordQuery(q: { ownerId: number; t: number; sessionId: string; projectId: number | null; text: string; resultIds: string[]; ms: number }): Promise<string>;
   queryCount(ownerId: number): Promise<number>;
+  /**
+   * Calls `listener` with the ids of the memories a write changed, after its transaction committed and before the write resolves (SPEC 13.4: the search index is updated in the request that wrote).
+   * It covers every write that changes what is matched, filtered or ranked: a create, a new version, a state change, a move, a purge, a person's purge, a sweep that made tombstones, and an edge at either end.
+   * A listener that throws or rejects never fails the write, which is done. Resolves with a function that removes the listener.
+   */
+  onChange(listener: (ids: string[]) => void | Promise<void>): () => void;
+  /** The memories that are active or flagged, with the text of their current versions, in the order they were made, `limit` at most, starting after the position `after` (0 for the first page). For the index's build. */
+  indexBatch(after: number, limit: number): Promise<IndexPage<IndexedMemory>>;
+  /** One memory as the index holds it, re-read by id; null when it is a tombstone, in the trash or not there, so the index drops it. */
+  indexedMemory(id: string): Promise<IndexedMemory | null>;
+  /** The change counter of every memory that is active or flagged, in the order they were made, for the index's check. */
+  indexRevs(after: number, limit: number): Promise<IndexPage<{ id: string; rev: number }>>;
+  /** The `supersedes` edges whose two ends are active or flagged, in the order they were made. */
+  supersedesEdges(after: number, limit: number): Promise<IndexPage<{ fromId: string; toId: string }>>;
+  /**
+   * The summaries of the memories among `ids` that `reader` may read under SPEC 13.3, in the order of `ids`. A memory the reader may not read, one in the trash, a tombstone and an id that is no memory are left out and
+   * indistinguishable, so no one learns that one exists. At most 200 ids.
+   */
+  readableSummaries(reader: BrainReader, ids: string[]): Promise<MemorySummary[]>;
+  /** The tags of the memories `reader` may read, each with how many of them carry it, most first and then by tag, `limit` at most (500 when it is not given). */
+  tagCounts(reader: BrainReader, limit?: number): Promise<TagCount[]>;
 }
 
 /** All the stores over one backing database. */

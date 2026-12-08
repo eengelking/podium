@@ -31,6 +31,7 @@ function quietInText(event: string): boolean {
     event.startsWith('admin.') ||
     (event.startsWith('tls.') && !PRINTED_TLS.has(event)) || // below warn; a refusal at warn or error is folded instead
     event === 'sweep.removed' ||
+    event === 'brain.index_built' ||
     event === 'report.conflict' ||
     event === 'report.accepted' ||
     event === 'http.request' ||

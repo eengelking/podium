@@ -342,3 +342,126 @@ describe('the stream tells every console that the brain changed, with a counter 
     expect(await drain()).toEqual([]);
   });
 });
+
+describe('the brain search and tags routes (#1399)', () => {
+  const search = (w: W, sid: string, body: unknown, token: string = w.ed.token) => request(w.app).post(`/api/fleet/sessions/${sid}/brain/search`).set('X-Podium-Token', token).send(body as object);
+  const tags = (w: W, sid: string, token: string = w.ed.token) => request(w.app).get(`/api/fleet/sessions/${sid}/brain/tags`).set('X-Podium-Token', token);
+  const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
+
+  async function ready() {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    await setMode(w, 'memory');
+    await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: { type: 'user', name: 'Prefers tabs', description: 'editing', body: 'Use tabs always. SECRETBODY', tags: ['style'], resources: [] }, author: AGENT }, NOW);
+    await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.dana.person.id, projectId: null, content: { type: 'user', name: 'Danas tabs', description: 'x', body: 'tabs', tags: ['danas'], resources: [] }, author: AGENT }, NOW);
+    return w;
+  }
+
+  it('says indexing with Retry-After until the index is built, then finds the person\'s own memory and no one else\'s, with a summary and no body', async () => {
+    const w = await ready();
+    const waiting = await search(w, 's1', { query: 'tabs' });
+    expect(waiting.status).toBe(503);
+    expect(waiting.headers['retry-after']).toBe('5');
+    expect(waiting.body).toMatchObject({ ok: false, code: 'indexing' });
+    await w.fleet.brainSearch.start();
+    const out = await search(w, 's1', { query: 'tabs' });
+    expect(out.status).toBe(200);
+    expect(out.body.items.map((i: { name: string }) => i.name)).toEqual(['Prefers tabs']);
+    expect(out.body).toMatchObject({ ok: true, more: false, cursor: null });
+    expect(JSON.stringify(out.body)).not.toContain('SECRETBODY');
+    expect((await tags(w, 's1')).body).toEqual({ ok: true, tags: [{ tag: 'style', count: 1 }] });
+  });
+
+  it('is refused like status is: brain-off, no-person, not found, and for the admin secret', async () => {
+    const w = await ready();
+    await w.fleet.brainSearch.start();
+    await setMode(w, 'off');
+    expect(await search(w, 's1', { query: 'tabs' })).toMatchObject({ status: 403, body: { code: 'brain-off' } });
+    expect((await tags(w, 's1')).body.code).toBe('brain-off');
+    await setMode(w, 'memory');
+    expect((await search(w, 'nope', { query: 'tabs' })).status).toBe(404);
+    expect((await search(w, 's1', { query: 'tabs' }, w.dana.token)).status).toBe(404);
+    expect((await tags(w, 's1', w.dana.token)).status).toBe(404);
+    // The admin secret has no person behind it, so it reads nothing of anyone's.
+    expect((await search(w, 's1', { query: 'tabs' }, SECRET)).status).toBeGreaterThanOrEqual(401);
+    expect((await tags(w, 's1', SECRET)).status).toBeGreaterThanOrEqual(401);
+  });
+
+  it('refuses input it does not take with invalid, and a cursor it did not give', async () => {
+    const w = await ready();
+    await w.fleet.brainSearch.start();
+    for (const body of [{}, { query: 5 }, { query: 'x', type: 'bogus' }, { query: 'x', kind: 'both' }, { query: 'x', tags: 'a' }, { query: 'x', tags: [1] }, { query: 'x', exclude: [1] }, { query: 'x', limit: 'ten' }]) {
+      expect(await search(w, 's1', body), JSON.stringify(body)).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    }
+    expect(await search(w, 's1', { query: 'tabs', cursor: 'nonsense' })).toMatchObject({ status: 400, body: { code: 'invalid' } });
+  });
+
+  it('takes every filter and pages with the cursor it gave', async () => {
+    const w = await ready();
+    for (let i = 0; i < 3; i++) await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: { type: 'user', name: `Note ${i}`, description: '', body: 'pagetext', tags: ['p'], resources: [] }, author: AGENT }, NOW + i + 1);
+    await w.fleet.brainSearch.start();
+    const first = await search(w, 's1', { query: 'pagetext', limit: 2, type: 'user', kind: 'personal', globalOnly: true, tags: ['p'], exclude: ['x'] });
+    expect(first.body.items).toHaveLength(2);
+    expect(first.body.more).toBe(true);
+    const second = await search(w, 's1', { query: 'pagetext', limit: 2, type: 'user', kind: 'personal', globalOnly: true, tags: ['p'], cursor: first.body.cursor });
+    expect(second.body.items).toHaveLength(1);
+    expect(second.body.more).toBe(false);
+  });
+
+  it('refuses the admin secret, with no read of anyone\'s memory to tell about', async () => {
+    const w = await ready();
+    await w.fleet.brainSearch.start();
+    expect((await search(w, 's1', { query: 'tabs' }, SECRET)).status).toBe(401);
+    expect((await search(w, 's1', { query: 'tabs', reference: 'server/src/x.ts' })).body.items).toEqual([]);
+  });
+});
+
+describe('the brain search routes fail as the server does (#1399)', () => {
+  it('answers 500 for a failure that is not the index waiting or an input it refuses, and says indexing again after a build that failed', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    await setMode(w, 'memory');
+    const call = () => request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'x' });
+    const boom = vi.spyOn(w.fleet.brainSearch, 'search').mockRejectedValue(new Error('the index broke'));
+    expect((await call()).status).toBe(500);
+    boom.mockRestore();
+    // A build that failed leaves the index waiting, and the route says so with Retry-After.
+    vi.spyOn(w.storage.brain, 'indexBatch').mockRejectedValue(new Error('the store went away'));
+    await expect(w.fleet.brainSearch.start()).rejects.toThrow('the store went away');
+    const waiting = await call();
+    expect(waiting.status).toBe(503);
+    expect(waiting.headers['retry-after']).toBe('5');
+    expect(waiting.body.code).toBe('indexing');
+    w.fleet.brainSearch.stop();
+  });
+});
+
+describe('an agent reads only the project its session is in (SPEC 13.3, #1399)', () => {
+  it('gives a person who is a member of two projects, in a session of one of them, nothing of the other: search, tags and the store check', async () => {
+    const w = await setup();
+    const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
+    const r = report('s1', 'memory');
+    r.session.originRepo = 'alpha';
+    await post(w, w.ed.token, r);
+    await setMode(w, 'memory');
+    const alpha = (await w.storage.projects.projectOfSession('s1'))!.projectId!;
+    const beta = (await w.storage.projects.resolveName('beta', NOW)).project.id;
+    const crew = w.crew.id;
+    await w.storage.projects.assignGroup(alpha, crew, NOW);
+    await w.storage.projects.assignGroup(beta, crew, NOW);
+    const mem = (projectId: number, kind: 'project' | 'personal', name: string, tag: string) =>
+      w.storage.brain.createMemory({ kind, ...(kind === 'personal' ? { ownerId: w.ed.person.id } : {}), projectId, content: { type: kind === 'project' ? 'project' : 'feedback', name, description: '', body: 'sharedword', tags: [tag], resources: [] }, author: AGENT } as never, NOW);
+    const inAlpha = await mem(alpha, 'project', 'alpha fact', 'alphatag');
+    const inBeta = await mem(beta, 'project', 'beta fact', 'betatag');
+    const mineBeta = await mem(beta, 'personal', 'beta mine', 'betamine');
+    await w.fleet.brainSearch.start();
+    const found = await request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'sharedword', limit: 50 });
+    expect(found.body.items.map((i: { name: string }) => i.name)).toEqual(['alpha fact']);
+    const tags = await request(w.app).get('/api/fleet/sessions/s1/brain/tags').set('X-Podium-Token', w.ed.token);
+    expect(tags.body.tags).toEqual([{ tag: 'alphatag', count: 1 }]);
+    // The same reader at the store: nothing of the other project, even asked for by id.
+    const reader = { personId: w.ed.person.id, projectId: alpha, memberOf: [alpha] };
+    expect((await w.storage.brain.readableSummaries(reader, [inAlpha.id, inBeta.id, mineBeta.id])).map((s) => s.name)).toEqual(['alpha fact']);
+    w.fleet.brainSearch.stop();
+  });
+});

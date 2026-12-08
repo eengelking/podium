@@ -72,6 +72,8 @@ const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger
   await fleet.init();
   return { storage, fleet };
 });
+// The brain's search index is built from the store in steps that give the event loop back (#1399); a search says `indexing` until it is done.
+void fleet.brainSearch.start().catch(() => undefined);
 const people = storage.people;
 const tlsSettings = new LiveTlsSettings(storage.tlsSettings, storage.tx);
 // The TLS settings are read synchronously (by the renewer and the issuer); load them before anything listens.

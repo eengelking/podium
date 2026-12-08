@@ -77,9 +77,8 @@ small search server. An adversarial review compared three options.
 
 ## Checked against the library (#1387)
 
-Checked with **MiniSearch 7.2.0**, the current release on 2026-11-30, on Node 24. `scripts/minisearch-check.mjs` asserts the
-behavior below against an installed copy, `scripts/brain-ranking.mjs` is the ranking it checks (a proof, not the `MemoryIndex` of
-#1399), and `scripts/brain-ranking-bench.mjs` measures it. The library is not a dependency of the repository until #1399.
+Checked with **MiniSearch 7.2.0**, the current release on 2026-11-30, on Node 24. The proof scripts of #1387 were removed when `MemoryIndex` was built (#1399): `server/src/brain/indexContract.ts` asserts the
+behavior below against the index, and `scripts/brain-index-measure.ts` measures it. The library is a dependency of the server.
 
 **License, dependencies and size.** MIT. No runtime dependency. 827 kB installed, most of it source maps, types and sources. The
 whole ES module is 78 kB (18 kB gzipped); `SearchableMap`, the part used, is 19 kB (5 kB gzipped), unminified.

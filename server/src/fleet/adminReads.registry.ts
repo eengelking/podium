@@ -166,6 +166,13 @@ export const NOT_A_READ: Record<string, string> = {
   versionResources: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
   requestRow: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
   requestRows: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
+  indexBatch: 'inside the brain search service, which builds the index from it at start; no route returns the rows, only ids ranked and summaries re-checked through the access rules (#1399)',
+  indexedMemory: 'inside the brain search service, which reads one memory again to update the index after a write; no route returns the row (#1399)',
+  readableSummaries: "the summaries of the memories a reader may read, under the access rules of SPEC 13.3, for the reader's own search through a person's certificate and live session; the admin secret is refused (#1399)",
+  versionsByIds: 'inside the adapters, for the memory store; no route calls the store directly (#1399)',
+  resourcesOfVersions: 'inside the adapters, for the memory store; no route calls the store directly (#1399)',
+  search: "the reader's own search of the brain through a person's certificate and their live session; a result is a summary under the access rules and carries no body, and the admin secret is refused (#1399)",
+  matching: 'inside the in-process index: it returns ids and scores, and the service checks each page through the store before anything is shown (#1399)',
 };
 
 /** A content field of one type that holds nothing a person wrote, so the scan does not count it. Keyed `Type.field`. */

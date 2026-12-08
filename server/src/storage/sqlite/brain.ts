@@ -2,7 +2,7 @@
 // transaction that holds the lock for its callback as `Storage.tx` does. A list of ids to delete is at most one batch long, so its placeholders are bounded.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { BrainDb, DbEdge, DbFilter, DbMemory, DbReference, DbRequest, DbResource, DbVersion } from '../brainStore.js';
+import type { BrainDb, DbEdge, DbFilter, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbVersion } from '../brainStore.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at`;
@@ -20,6 +20,15 @@ function where(f: DbFilter): { sql: string; args: SQLInputValue[] } {
 }
 
 const marks = (n: number): string => Array.from({ length: n }, () => '?').join(', ');
+
+/** The WHERE of the memories a reader may read (SPEC 13.3), on `brain_memories` as `m`, and the values it binds: their own personal ones, and the project memories of the projects they are a member of. */
+function scopeWhere(s: DbScope): { sql: string; args: SQLInputValue[] } {
+  const own = s.console ? "(m.kind = 'personal' AND m.owner_id = ?)" : `(m.kind = 'personal' AND m.owner_id = ? AND (m.project_id IS NULL${s.project_id === null ? '' : ' OR m.project_id = ?'}))`;
+  const args: SQLInputValue[] = [s.person_id];
+  if (!s.console && s.project_id !== null) args.push(s.project_id);
+  if (s.member_of.length === 0) return { sql: own, args };
+  return { sql: `(${own} OR (m.kind = 'project' AND m.project_id IN (${marks(s.member_of.length)})))`, args: [...args, ...s.member_of] };
+}
 
 export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
   const get = <T>(sql: string, ...args: SQLInputValue[]): Promise<T | undefined> => lock.run(() => db.prepare(sql).get(...args) as unknown as T | undefined);
@@ -142,5 +151,40 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
               .all(before, limit) as unknown as { id: string }[],
         ),
       ),
+    memoryRowsByIds: (ids) => lock.run(() => db.prepare(`SELECT ${MEMORY} FROM brain_memories WHERE id IN (${marks(ids.length)}) ORDER BY seq`).all(...ids) as unknown as DbMemory[]),
+    indexMemoryRows: (after, limit) =>
+      lock.run(() => db.prepare(`SELECT ${MEMORY}, seq FROM brain_memories WHERE state IN ('active', 'flagged') AND seq > ? ORDER BY seq LIMIT ?`).all(after, limit) as unknown as (DbMemory & { seq: number })[]),
+    indexRevRows: (after, limit) =>
+      lock.run(() => db.prepare("SELECT id, rev, seq FROM brain_memories WHERE state IN ('active', 'flagged') AND seq > ? ORDER BY seq LIMIT ?").all(after, limit) as unknown as { id: string; rev: number; seq: number }[]),
+    supersedesRows: (after, limit) =>
+      lock.run(
+        () =>
+          db
+            .prepare(
+              `SELECT e.from_id AS from_id, e.to_id AS to_id, e.seq AS seq FROM brain_edges e
+               JOIN brain_memories a ON a.id = e.from_id JOIN brain_memories b ON b.id = e.to_id
+               WHERE e.kind = 'supersedes' AND a.state IN ('active', 'flagged') AND b.state IN ('active', 'flagged') AND e.seq > ? ORDER BY e.seq LIMIT ?`,
+            )
+            .all(after, limit) as unknown as { from_id: string; to_id: string; seq: number }[],
+      ),
+    edgeById: (id) => get<DbEdge>('SELECT id, kind, from_id, to_id, created_at, created_by FROM brain_edges WHERE id = ?', id),
+    versionsByIds: (ids) => lock.run(() => db.prepare(`SELECT ${VERSION} FROM brain_versions WHERE id IN (${marks(ids.length)}) ORDER BY seq`).all(...ids) as unknown as DbVersion[]),
+    tagsOfVersions: (ids) =>
+      lock.run(() => db.prepare(`SELECT version_id, tag FROM brain_version_tags WHERE version_id IN (${marks(ids.length)}) ORDER BY version_id, tag`).all(...ids) as unknown as { version_id: string; tag: string }[]),
+    resourcesOfVersions: (ids) =>
+      lock.run(() => db.prepare(`SELECT version_id, id, pos, name, description, content FROM brain_resources WHERE version_id IN (${marks(ids.length)}) ORDER BY version_id, pos`).all(...ids) as unknown as DbResource[]),
+    referencesOfVersions: (ids) =>
+      lock.run(() => db.prepare(`SELECT version_id, pos, kind, value FROM brain_version_refs WHERE version_id IN (${marks(ids.length)}) ORDER BY version_id, pos`).all(...ids) as unknown as DbReference[]),
+    tagCountRows: (scope) => {
+      const s = scopeWhere(scope);
+      return lock.run(
+        () =>
+          db
+            .prepare(
+              `SELECT t.tag AS tag, COUNT(*) AS n FROM brain_memories m JOIN brain_version_tags t ON t.version_id = m.version_id WHERE m.state IN ('active', 'flagged') AND ${s.sql} GROUP BY t.tag ORDER BY t.tag`,
+            )
+            .all(...s.args) as unknown as { tag: string; n: number }[],
+      );
+    },
   };
 }

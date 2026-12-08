@@ -9,6 +9,8 @@ export const REPORTER_ROUTES = [
   ['POST', '/api/fleet/hook'],
   ['GET', '/api/fleet/sessions/:id/peers'],
   ['GET', '/api/fleet/sessions/:id/brain/status'],
+  ['POST', '/api/fleet/sessions/:id/brain/search'],
+  ['GET', '/api/fleet/sessions/:id/brain/tags'],
   ['POST', '/api/fleet/sessions/:id/peers/messages'],
   ['POST', '/api/fleet/sessions/:id/peers/access'],
   ['POST', '/api/fleet/sessions/:id/peers/requests/:id'],
