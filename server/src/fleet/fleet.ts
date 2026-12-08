@@ -21,6 +21,7 @@ import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
 import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
+import { expireDue } from './channelDelete.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
@@ -1229,6 +1230,16 @@ export class Fleet {
       this.logger.error('retention.rollups_failed', `podium: could not write the daily rollups: ${(err as Error).message}`, { reason: (err as Error).message });
     }
     const out = await this.db.retain(this.now(), this.cfg.retention);
+    // A request to delete an archived channel that passed its seven days lapses here too (#1496): every Admin is told, and the Admin log records it as the server.
+    try {
+      const people = this.storage.people;
+      await expireDue(
+        { storage: this.storage, people, now: this.now, changed: () => { this.groupNotices.changed(); void this.groupsChanged(); } },
+        (kind, detail, _fields, actor) => people.log(kind, detail, 'podium', this.now(), actor ?? 'Podium'),
+      );
+    } catch (err) {
+      this.logger.error('retention.channel_delete_failed', `podium: could not lapse the requests to delete archived channels: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
     // A session's retention ends its activity history too, whatever the policy: the shorter wins (#432). The rows go in
     // chunks in the background, so the hourly retention never waits for them; a failure is logged.
     // Each asks the fleet store whether a session is still there, again just before it removes that session's rows.

@@ -11,7 +11,7 @@ import { PAGE_INFO } from "../pageInfo";
 import { useTheme } from "../useTheme";
 import { useShortcuts } from "../useShortcuts";
 import type { UseFleetOptions } from "../useFleet";
-import type { PeersApi, RespondApi } from "../respondApi";
+import type { GroupNoticesApi, PeersApi, RespondApi } from "../respondApi";
 import { useHeartbeat } from "../useHeartbeat";
 import { usePageVisible } from "../usePageVisible";
 import { SignedInPerson, useAnotherPerson } from "../signInTurn";
@@ -122,9 +122,9 @@ const GROUP_ICON: Record<GroupIconName, ReactNode> = {
   activity: <path d="M1.5 8h3l2-5 3 10 2-5h3" />,
 };
 
-/** The pages a link elsewhere in the console can open: `#/admin/settings`, `#/admin/certificates` and `#/admin/harness`. */
+/** The pages a link elsewhere in the console can open: `#/admin/settings`, `#/admin/certificates`, `#/admin/harness` and `#/admin/archived-channels` (a request to delete one for good, #1496). */
 function tabForHash(hash: string): TabId | null {
-  return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : null;
+  return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : hash === "#/admin/archived-channels" ? "archived" : null;
 }
 
 interface AdminViewProps {
@@ -132,11 +132,12 @@ interface AdminViewProps {
   fleetOptions?: UseFleetOptions;
   respondApi?: RespondApi;
   peersApi?: PeersApi;
+  groupNoticesApi?: GroupNoticesApi;
 }
 
 export function AdminView(props: AdminViewProps) {
   return (
-    <Console fleetOptions={props.fleetOptions} respondApi={props.respondApi}>
+    <Console fleetOptions={props.fleetOptions} respondApi={props.respondApi} groupNoticesApi={props.groupNoticesApi}>
       <AdminPageView {...props} />
     </Console>
   );

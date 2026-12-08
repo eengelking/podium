@@ -13,7 +13,7 @@ import { Cost, CostSourceNote, ModelChip } from "./components/Chips";
 import { FocusView } from "./components/FocusView";
 import { StreamTopBar } from "./components/StreamTopBar";
 import type { UseFleetOptions } from "./useFleet";
-import type { PeersApi, RespondApi } from "./respondApi";
+import type { GroupNoticesApi, PeersApi, RespondApi } from "./respondApi";
 import { PageBanner } from "./components/PageBanner";
 import { PAGE_INFO } from "./pageInfo";
 import { PAGE_SIZES, Pager } from "./admin/Pager";
@@ -86,12 +86,13 @@ export interface HistoryViewProps {
   /** For tests: the sign-in the top bar reads, and My reporters' API. */
   respondApi?: RespondApi;
   peersApi?: PeersApi;
+  groupNoticesApi?: GroupNoticesApi;
 }
 
 export function HistoryView(props: HistoryViewProps) {
   const base = props.base ?? "/api/fleet";
   return (
-    <Console fleetOptions={{ base, ...props.fleetOptions }} respondApi={props.respondApi}>
+    <Console fleetOptions={{ base, ...props.fleetOptions }} respondApi={props.respondApi} groupNoticesApi={props.groupNoticesApi}>
       <HistoryPage {...props} />
     </Console>
   );

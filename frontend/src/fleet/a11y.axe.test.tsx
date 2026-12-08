@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import axe from "axe-core";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { NoticeDock } from "./components/NoticeDock";
@@ -197,14 +197,41 @@ describe("axe on the console's pages (#636)", () => {
   it("Admin > Archived channels, with its list, the unarchive dialog and its refusal (#1511)", async () => {
     const s = fakeServer({ unlocked: true, people: 0 });
     s.groups.push({ id: 1, name: "Administrators", builtIn: true }, { id: 9, name: "crew" });
-    s.archived = [{ id: 2, name: "crew-1800000000002", group: "crew", archivedAt: 1_800_000_000_002, archivedById: 5, archivedByName: "Dana", people: 3, messages: 12 }];
+    s.archived = [{ id: 2, name: "crew-1800000000002", group: "crew", archivedAt: 1_800_000_000_002, archivedById: 5, archivedByName: "Dana", people: 3, messages: 12, request: null }];
     const { container, findByRole, getByRole } = render(<AdminView />);
     fireEvent.click(await findByRole("button", { name: /^Archived channels/ }));
     await findByRole("table", { name: "Archived channels" });
     expect(await violations(container, [])).toEqual([]);
-    fireEvent.click(getByRole("button", { name: "Unarchive crew-1800000000002" }));
+    fireEvent.click(getByRole("menuitem", { name: "Unarchive" }));
     fireEvent.click(within(getByRole("dialog")).getByRole("button", { name: "Unarchive channel" }));
     await findByRole("alert");
+    expect(await violations(document.body, [])).toEqual([]);
+  });
+
+  it("Admin > Archived channels, with a request open, the Actions menu's reasons and the permanent-delete question (#1496)", async () => {
+    const s = fakeServer({ unlocked: true, people: 3 });
+    s.groups.push({ id: 1, name: "Administrators", builtIn: true });
+    for (const p of s.people) p.groupIds = [1];
+    s.me = 2;
+    const open = { state: "open" as const, requestedAt: Date.now() - 86_400_000, requestedById: 1, requestedByName: "person-000", expiresAt: Date.now() + 6 * 86_400_000, endedAt: null, endedById: null, endedByName: null, adminsAtStart: 3, approved: [{ id: 1, name: "person-000" }], pending: [{ id: 2, name: "person-001" }, { id: 3, name: "person-002" }] };
+    const ended = { ...open, state: "refused" as const, endedAt: Date.now(), endedById: 3, endedByName: "person-002", pending: [] };
+    s.archived = [
+      { id: 2, name: "crew-1800000000002", group: "crew", archivedAt: 1_800_000_000_002, archivedById: 5, archivedByName: "Dana", people: 3, messages: 12, request: open },
+      { id: 3, name: "docs-1800000000003", group: "docs", archivedAt: 1_800_000_000_003, archivedById: 5, archivedByName: "Dana", people: 2, messages: 4, request: ended },
+    ];
+    const { container, findByRole, findByText, getAllByRole } = render(<AdminView />);
+    fireEvent.click(await findByRole("button", { name: /^Archived channels/ }));
+    await findByRole("table", { name: "Archived channels" });
+    await findByText("Pending");
+    await findByText("Refused");
+    expect(await violations(container, [])).toEqual([]);
+    // The last approval's question, opened from a request one Admin short.
+    s.archived[0]!.request!.pending = [{ id: 2, name: "person-001" }];
+    s.archived[0]!.request!.approved = [{ id: 1, name: "person-000" }, { id: 3, name: "person-002" }];
+    fireEvent.click(await findByRole("button", { name: "Group" }));
+    await waitFor(() => expect(getAllByRole("menuitem", { name: "Approve", hidden: true }).some((b) => !(b as HTMLButtonElement).disabled)).toBe(true));
+    fireEvent.click(getAllByRole("menuitem", { name: "Approve", hidden: true }).find((b) => !(b as HTMLButtonElement).disabled)!);
+    await findByRole("dialog");
     expect(await violations(document.body, [])).toEqual([]);
   });
 

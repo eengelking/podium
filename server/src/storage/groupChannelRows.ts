@@ -3,7 +3,7 @@
 // `group_*` (My group's name) and none of them a row of `public_messages` or a conversation table.
 import { BAD_CURSOR } from './peerText.js';
 import { toChannelMessage, type DbChannelRow } from './chatRows.js';
-import type { ARCHIVED_CHANNEL_SORTS, ArchivedChannelRow, GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
+import type { ARCHIVED_CHANNEL_SORTS, ArchivedChannelRow, ChannelDeleteDetail, ChannelDeleteRequest, GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
 
 /** The key of a group channel's read counts and flags: `gch:<group id>`. The id is the group's, which never changes, so a rename, an archive or an unarchive never moves it. */
@@ -19,7 +19,17 @@ export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'revoked', 'restored', 
 export type NoticeAction = GroupNotice['action'];
 
 /** The severity of a notice: the person who was removed is told at `critical`, a person added or restored at `info`, and anything else (someone removed or revoked, an archive, an unarchive) at `warning`. */
-export const noticeSeverity = (action: NoticeAction, kind: NoticeKind): NoticeSeverity => (kind === 'removed' ? 'critical' : action === 'added' || action === 'restored' ? 'info' : 'warning');
+export const noticeSeverity = (action: NoticeAction, kind: NoticeKind): NoticeSeverity => {
+  if (kind === 'removed' || action === 'deleted') return 'critical';
+  return action === 'added' || action === 'restored' || action === 'delete_approved' || action === 'delete_expired' ? 'info' : 'warning';
+};
+
+/**
+ * The `group_changes` actions of a permanent delete (#1496): a request, an approval, a refusal, a lapse and the delete itself. They are events for the Admins, never lines of a channel, so they are not in `CHANNEL_LINE_ACTIONS`
+ * and the delete leaves them. Each may carry a `detail` of counts.
+ */
+const CHANNEL_DELETE_ACTIONS = ['delete_requested', 'delete_approved', 'delete_refused', 'delete_expired', 'deleted'] as const;
+export const isDeleteAction = (action: NoticeAction): boolean => (CHANNEL_DELETE_ACTIONS as readonly string[]).includes(action);
 
 /** One person told of one change, and why. */
 export interface Told {
@@ -35,6 +45,11 @@ export interface Told {
 export function toldFor(x: { action: NoticeAction; subject: number | null; by: number | null; gone: boolean; members: readonly number[]; admins: readonly number[] }): Told[] {
   const skip = (id: number): boolean => id === x.by || (x.gone && id === x.subject);
   const told = new Map<number, NoticeKind>();
+  // A permanent delete tells every Admin and no member of the channel (#1496): the person who acted knows, and the people who were in it are not told.
+  if (isDeleteAction(x.action)) {
+    for (const id of x.admins) if (!skip(id)) told.set(id, 'admin');
+    return [...told].map(([personId, kind]) => ({ personId, kind })).sort((a, b) => a.personId - b.personId);
+  }
   for (const id of x.members) if (!skip(id)) told.set(id, 'member');
   if ((x.action === 'removed' || x.action === 'revoked') && x.subject !== null && !skip(x.subject)) told.set(x.subject, 'removed');
   if (x.action === 'archived' || x.action === 'unarchived') for (const id of x.admins) if (!skip(id) && !told.has(id)) told.set(id, 'admin');
@@ -53,6 +68,8 @@ export interface DbNotice {
   by_name: string;
   t: number;
   kind: string;
+  /** The JSON counts of a permanent delete's line (#1496); null for every other line. */
+  detail: string | null;
 }
 
 export const toGroupNotice = (r: DbNotice): GroupNotice => {
@@ -62,6 +79,7 @@ export const toGroupNotice = (r: DbNotice): GroupNotice => {
     changeId: Number(r.change_id), groupId: Number(r.group_id), groupName: r.group_name, action,
     personId: Number(r.person_id) === NO_PERSON ? null : Number(r.person_id), personName: r.person_name,
     byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name, t: Number(r.t), kind, severity: noticeSeverity(action, kind),
+    ...(r.detail == null ? {} : { detail: JSON.parse(r.detail) as ChannelDeleteDetail }),
   };
 };
 
@@ -105,9 +123,10 @@ export interface DbArchivedChannel {
   n_messages: number;
 }
 
-export const toArchivedChannel = (r: DbArchivedChannel): ArchivedChannelRow => ({
+/** The row of one archived channel; the request to delete it is read apart (`request`), because the adapter reads it with its own queries. */
+export const toArchivedChannel = (r: DbArchivedChannel, request: ChannelDeleteRequest | null = null): ArchivedChannelRow => ({
   id: Number(r.id), name: r.name, group: r.grp, archivedAt: Number(r.archived_at), archivedById: r.by_id == null ? null : Number(r.by_id), archivedByName: r.by_name ?? '',
-  people: Number(r.n_people), messages: Number(r.n_messages),
+  people: Number(r.n_people), messages: Number(r.n_messages), request,
 });
 
 export interface DbGroupChannelAgent {

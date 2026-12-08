@@ -7,7 +7,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { jsonBody } from '../jsonBody.js';
 import type { AdminActs } from '../fleet/adminActs.js';
 import type { CredentialReplacements } from '../fleet/credentialReplacements.js';
-import { MAX_PAGE_SIZE, PEOPLE_SORTS, GROUP_SORTS, ARCHIVED_CHANNEL_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
+import { MAX_PAGE_SIZE, PEOPLE_SORTS, GROUP_SORTS, ARCHIVED_CHANNEL_SORTS, MACHINE_SORTS, MEMBER_SORTS, MAX_GROUP_IDS, type ListIn, type PersonMembership, type GroupSummary, ADMIN_SECRET_ACTOR, PeopleError, type ChannelDeleteResult, NOTICES,isNoticeId, REPORTER_STATES, FEATURES, isFeatureId, RESPOND, type PersonRow, type ForgetSetting, type IgnoreKind, type ReporterState } from '../storage/rows.js';
 import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
@@ -37,6 +37,7 @@ import { capWords, countWords, policyWords } from '../fleet/activityHistoryWords
 import { ACTIVITY_LOG_KINDS, type ActivityHistoryState, type StoredDeleteBody, type StoredDeleteResult, type StoredFilter } from '../fleet/activityHistoryTypes.js';
 import { parseDeleteBody, parseFilter, parsePaging, parseSettings } from '../fleet/activityHistoryInput.js';
 import type { RecordingState } from '../fleet/protocol.js';
+import { answerDelete, cancelDelete, expireDue, requestDelete, type ChannelDeleteDeps, type DeleteLog } from '../fleet/channelDelete.js';
 import { createLogger, loggerFromLine, type Fields, type Logger } from '../logging/logger.js';
 
 /** How long the stopped-features count is kept before the report is read again (#724). */
@@ -752,7 +753,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
-  const RENAME_CODES: Record<PeopleError['code'], string> = { duplicate: 'name-taken', invalid: 'invalid', not_found: 'not-found', archived: 'archived' };
+  // The codes of the permanent delete (#1496) are not a rename's, so a rename never meets them and they read as `invalid` here.
+  const RENAME_CODES: Partial<Record<PeopleError['code'], string>> = { duplicate: 'name-taken', invalid: 'invalid', not_found: 'not-found', archived: 'archived' };
 
   /** The people who are in a group now, a revoked person not among them, every page of them. */
   async function currentMembers(groupId: number): Promise<{ id: number; name: string }[]> {
@@ -785,7 +787,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       res.json({ ok: true, id, name: done.group.name, was: done.was });
     } catch (err) {
       // A refusal of the rename carries a code as well as the reason (docs/PATTERNS.md), which a form can show as it stands.
-      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'archived' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] });
+      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'archived' ? 409 : err.code === 'not_found' ? 404 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] ?? 'invalid' });
       fail(res, err);
     }
   }));
@@ -820,7 +822,50 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   /** The archived group channels: counts, names and times, never a message. Searched by either name, sorted and paged. */
   router.get('/archived-channels', asyncHandler(async (req, res) => {
     const query = listQuery(req, res, ARCHIVED_CHANNEL_SORTS);
-    if (query) res.json(await people.listArchivedChannels(query));
+    if (!query) return;
+    // A request past its seven days is ended before it is listed (#1496).
+    await expireDue(deleteDeps, deleteLog(req));
+    res.json(await people.listArchivedChannels(query));
+  }));
+
+  // The permanent delete of an archived channel (#1496). The logic is in fleet/channelDelete.ts; these routes only gate, map the store's refusals to a status and a code, and tell the consoles.
+  const deleteDeps: ChannelDeleteDeps = {
+    storage,
+    people,
+    now,
+    changed: (deleted) => {
+      if (deleted) opts.onBrainAccessChanged?.();
+      opts.onGroupsChanged?.();
+      opts.onGroupNoticesChanged?.();
+    },
+  };
+  const deleteLog = (req: Request): DeleteLog => (kind, detail, fields, actor) => audit(req, kind, detail, fields, actor);
+  const DELETE_REFUSALS: Partial<Record<PeopleError['code'], [number, string]>> = {
+    not_found: [404, 'not-found'], not_archived: [404, 'not-archived'], deleted: [404, 'deleted'],
+    already_open: [409, 'already-open'], not_open: [409, 'not-open'], already_answered: [409, 'already-answered'], delete_pending: [409, 'delete-pending'],
+    not_requester: [403, 'not-requester'], no_named_admin: [403, 'named-admin'],
+  };
+  /** Runs one step of a delete for a NAMED Admin: the admin secret is refused, because every approval is a person's own. */
+  const deleteStep = (step: (id: number, personId: number, log: DeleteLog) => Promise<unknown>) => asyncHandler(async (req: Request, res: Response) => {
+    const id = idParam(typeof req.params.id === 'string' ? req.params.id : '');
+    if (id === null) return void res.status(400).json({ ok: false, error: 'bad id', code: 'invalid' });
+    const by = await adminRef(req);
+    if (by.id === null) return void res.status(403).json({ ok: false, error: 'Sign in with your own name and token: the admin secret cannot ask for or answer a permanent delete', code: 'named-admin' });
+    try {
+      res.json({ ok: true, ...((await step(id, by.id, deleteLog(req))) as object) });
+    } catch (err) {
+      if (!(err instanceof PeopleError)) return fail(res, err);
+      const [status, code] = DELETE_REFUSALS[err.code] ?? [400, 'invalid'];
+      res.status(status).json({ ok: false, error: err.message, code });
+    }
+  });
+  const outcome = (r: ChannelDeleteResult) => ({ state: r.state, approved: r.approved, of: r.of });
+  router.post('/archived-channels/:id/delete-request', deleteStep(async (id, who, log) => outcome(await requestDelete(deleteDeps, log, id, who))));
+  router.post('/archived-channels/:id/delete-request/approve', deleteStep(async (id, who, log) => outcome(await answerDelete(deleteDeps, log, id, who, 'approve'))));
+  router.post('/archived-channels/:id/delete-request/refuse', deleteStep(async (id, who, log) => outcome(await answerDelete(deleteDeps, log, id, who, 'refuse'))));
+  router.post('/archived-channels/:id/delete-request/cancel', deleteStep(async (id, who, log) => {
+    await cancelDelete(deleteDeps, log, id, who);
+    return {};
   }));
 
   /** Unarchives a group channel under its own id, after the Admin confirmed. Refused, changing nothing, while its original name is used by another group or channel. */
@@ -829,6 +874,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (id === null) return void res.status(400).json({ ok: false, error: 'bad id', code: 'invalid' });
     try {
       const by = await adminRef(req);
+      await expireDue(deleteDeps, deleteLog(req)); // a lapsed request must not block the unarchive (#1496)
       const back = await storage.tx(() => people.unarchiveGroup(id, now(), by));
       if (!back) return void res.status(404).json({ ok: false, error: 'That channel is not archived', code: 'not-found' });
       // The people of the group reach its projects again (#1396), open consoles read the groups again, and the notice stored with the unarchive is sent to every Admin and every member, in the console and in their reporter (#1488).
@@ -838,7 +884,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       await audit(req, 'channel_unarchived', `Unarchived the channel ${back.name}`, { group_id: id });
       res.json({ ok: true, id, name: back.name });
     } catch (err) {
-      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' ? 409 : 400).json({ ok: false, error: err.message, code: RENAME_CODES[err.code] });
+      if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'delete_pending' ? 409 : 400).json({ ok: false, error: err.message, code: err.code === 'delete_pending' ? 'delete-pending' : (RENAME_CODES[err.code] ?? 'invalid') });
       fail(res, err);
     }
   }));

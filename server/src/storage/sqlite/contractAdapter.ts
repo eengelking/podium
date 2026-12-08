@@ -73,6 +73,7 @@ export function sqliteContractAdapter(): ContractAdapter {
       dirs.push(dir);
       return storage;
     },
+    countWhere: async (s, table, column, value) => Number(((s as unknown as { sqliteHandle: DatabaseSync }).sqliteHandle.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`).get(value) as { n: number }).n),
     schema: async () => {
       const s = openSqliteStorage(':memory:', 0) as unknown as { sqliteHandle: DatabaseSync; activityHandle(): DatabaseSync; close(): Promise<void> };
       const out: SchemaNames = { tables: {}, indexes: [] };

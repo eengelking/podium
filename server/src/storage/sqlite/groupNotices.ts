@@ -1,7 +1,7 @@
 // Who is told of a change to a group's channel, and who has acknowledged it, on SQLite (#1488, DECISIONS 88 rule 9). The rows are written in the step that writes the `group_changes` line, by the group's
 // and the person's id and never a name. Which person is told is worked out by `toldFor`, which every adapter shares; this file only reads the current members and the Admins and writes the rows.
 import type { DatabaseSync } from 'node:sqlite';
-import { toGroupNotice, toldFor, type DbNotice, type NoticeAction } from '../groupChannelRows.js';
+import { isDeleteAction, toGroupNotice, toldFor, type DbNotice, type NoticeAction } from '../groupChannelRows.js';
 import type { GroupNotice } from '../rows.js';
 
 /** What a change is, for who is told of it. `subject` is the person added, removed, revoked or restored (null for an archive and an unarchive), `by` the person who acted (null for the server and the admin secret). */
@@ -20,7 +20,9 @@ export interface ToldOf {
  * Admin, and are only written when the group had a channel. Must run in the step that wrote the line.
  */
 export function recordTold(db: DatabaseSync, x: ToldOf): void {
-  const archiving = x.action === 'archived' || x.action === 'unarchived';
+  // An archive and an unarchive tell the Admins too, and so does every event of a permanent delete (#1496), which is about an archived group and is told to no member.
+  const deleting = isDeleteAction(x.action);
+  const archiving = x.action === 'archived' || x.action === 'unarchived' || deleting;
   if (!archiving && db.prepare('SELECT 1 AS x FROM gchannels WHERE id = ? AND archived_at IS NULL').get(x.groupId) === undefined) return;
   const ids = (rows: unknown): number[] => (rows as { id: number }[]).map((r) => Number(r.id));
   const members = ids(db.prepare('SELECT pg.person_id AS id FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id').all(x.groupId));
@@ -34,7 +36,7 @@ export function recordTold(db: DatabaseSync, x: ToldOf): void {
 export function noticesOwed(db: DatabaseSync, personId: number): GroupNotice[] {
   const rows = db.prepare(
     `SELECT t.change_id AS change_id, t.group_id AS group_id, c.group_name AS group_name, c.action AS action, c.person_id AS person_id, (SELECT p.name FROM people p WHERE p.id = c.person_id) AS person_name,
-       c.by_id AS by_id, c.by_name AS by_name, c.t AS t, t.kind AS kind
+       c.by_id AS by_id, c.by_name AS by_name, c.t AS t, t.kind AS kind, c.detail AS detail
      FROM group_change_told t JOIN group_changes c ON c.id = t.change_id WHERE t.person_id = ? AND t.acked_at IS NULL ORDER BY c.t, c.id`,
   ).all(personId) as unknown as DbNotice[];
   return rows.map(toGroupNotice);

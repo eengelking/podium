@@ -44,6 +44,25 @@ describe("the words of a notice", () => {
     expect(t(n(5, { action: "archived", personName: null, kind: "admin" }))).toBe("The group platform-team was archived by Dana Whitlock (an Admin). Its channel is archived with it.");
     expect(t(n(6, { action: "unarchived", personName: null }))).toBe("The group platform-team was unarchived by Dana Whitlock (an Admin). Its channel is back, with its messages and membership lines.");
   });
+  it("says each step of a permanent delete, with who did it, the counts and the lapse day (#1496)", () => {
+    const g = { group: "design-1796385600000", personName: null, kind: "admin" as const };
+    const d = (approved: number, of: number, admins = of) => ({ approved, of, admins, expiresAt: Date.UTC(2026, 11, 12, 12) });
+    expect(t(n(1, { ...g, action: "delete_requested", severity: "warning", detail: d(1, 3), link: "Admin > Archived channels" }))).toBe(
+      "Dana Whitlock (an Admin) asked to permanently delete design-1796385600000. Your answer is needed: 1 of 3 Admins has approved. The request lapses on Dec 12.",
+    );
+    expect(t(n(2, { ...g, action: "delete_approved", detail: d(2, 3) }))).toBe("Dana Whitlock (an Admin) approved deleting design-1796385600000. 2 of 3 Admins have approved.");
+    expect(t(n(3, { ...g, action: "delete_refused", severity: "warning" }))).toBe("Dana Whitlock (an Admin) refused to delete design-1796385600000. The request ended and nothing was deleted.");
+    expect(t(n(4, { ...g, action: "delete_expired", byName: "Podium", byAdmin: false }))).toBe("The request to delete design-1796385600000 lapsed after 7 days with no answer. Nothing was deleted. An Admin can ask again.");
+    expect(t(n(5, { ...g, action: "deleted", severity: "critical", detail: d(3, 3) }))).toBe(
+      "design-1796385600000 was permanently deleted. All 3 Admins approved. Its messages, membership lines, acknowledgements and memberships are gone. Its id and its spend history stay.",
+    );
+    expect(t(n(6, { ...g, action: "deleted", detail: d(1, 1) }))).toContain("The only Admin approved.");
+    // The admin secret and a missing detail fall back to words that are still true.
+    expect(t(n(7, { ...g, action: "delete_refused", byName: "Admin" }))).toBe("An Admin refused to delete design-1796385600000. The request ended and nothing was deleted.");
+    expect(t(n(8, { ...g, action: "delete_requested", byName: "Podium", byAdmin: false }))).toContain("Podium asked to permanently delete design-1796385600000. Your answer is needed: 1 of 1 Admins has approved. The request lapses on ");
+    expect(t(n(9, { ...g, action: "delete_approved" }))).toContain("0 of 0 Admins have approved.");
+    expect(t(n(10, { ...g, action: "deleted" }))).toContain("The only Admin approved.");
+  });
   it("says it to the person removed, in the second person", () => {
     expect(t(n(1, { action: "removed", kind: "removed", closeOnly: true, severity: "critical" }))).toBe("You were removed from platform-team by Dana Whitlock (an Admin). You can no longer read its channel. What you wrote stays in it.");
     expect(t(n(2, { action: "revoked", kind: "removed", closeOnly: true, severity: "critical" }))).toBe("Dana Whitlock (an Admin) revoked your token, which removed you from platform-team. You can no longer read its channel. What you wrote stays in it.");
@@ -66,6 +85,19 @@ describe("the notices on any page", () => {
     expect(all[0]!.querySelector("time")).toHaveAttribute("datetime", new Date(n(3).at).toISOString());
     expect(all.map((x) => x.getAttribute("data-severity"))).toEqual(["crit", "warn", "info"]);
     expect(all[0]).toHaveAccessibleName(/^Critical: You were removed from platform-team/);
+  });
+
+  it("give a request to delete a Review the request link to Admin > Archived channels, a name in bold, and Acknowledge (#1496)", async () => {
+    const req = n(1, { group: "design-1796385600000", action: "delete_requested", personName: null, kind: "admin", severity: "warning", detail: { approved: 1, of: 3, admins: 3, expiresAt: Date.UTC(2026, 11, 12) }, link: "Admin > Archived channels" });
+    render(<Page a={api([req, n(2, { action: "delete_refused", personName: null, kind: "admin", severity: "warning", detail: { approved: 1, of: 3, admins: 3, expiresAt: 0 } })])} />);
+    // The popup shows one; the list shows both.
+    await screen.findByTestId("group-notice");
+    act(() => setListOpen(true));
+    const [first, second] = within(screen.getByRole("dialog", { name: "Notifications" })).getAllByTestId("group-notice");
+    expect(within(first!).getByRole("link", { name: "Review the request" })).toHaveAttribute("href", "#/admin/archived-channels");
+    expect(within(first!).getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+    expect(first!.querySelector("b")).toHaveTextContent("Dana Whitlock");
+    expect(within(second!).queryByRole("link")).toBeNull();
   });
 
   it("stay until dismissed: no timer clears one", async () => {

@@ -182,6 +182,44 @@ describe("Admin, when the server has ended its session because another person si
   });
 });
 
+describe("Admin > Archived channels, when Admin changes hands (#1496, #1547)", () => {
+  const NAME = "crew-1800000000002";
+  /** The question before a permanent delete, open on the one archived channel. */
+  async function asking(s: ReturnType<typeof server>) {
+    s.groups.push({ id: 1, name: "Administrators", builtIn: true });
+    s.archived = [{ id: 2, name: NAME, group: "crew", archivedAt: 1_800_000_000_002, archivedById: 5, archivedByName: "Dana", people: 3, messages: 12, request: null }];
+    await opened(s);
+    fireEvent.click(await screen.findByRole("button", { name: /^Archived channels/ }));
+    await screen.findByRole("table", { name: "Archived channels" });
+    const ask = () => screen.getAllByRole("menuitem", { hidden: true }).find((b) => /permanent|Delete permanently/i.test(b.textContent!))!;
+    await waitFor(() => expect(ask()).not.toBeDisabled());
+    fireEvent.click(ask());
+    await screen.findByRole("dialog");
+  }
+  const deletes = (s: ReturnType<typeof server>) => s.calls.filter((c) => c.includes("/delete-request")).length;
+
+  it("takes the delete question off the page when another person signs in to the console, and sends nothing", async () => {
+    const s = server();
+    await asking(s);
+    s.unlocked = false;
+    s.endedByAnother = true;
+    await signIn(PAT);
+    await screen.findByRole("button", { name: "Unlock Admin" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(NAME)).toBeNull();
+    expect(deletes(s)).toBe(0);
+  });
+
+  it("takes it off when another Administrator opens Admin in this browser", async () => {
+    const s = server();
+    await asking(s);
+    s.me = 2;
+    await lookAgain();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(deletes(s)).toBe(0);
+  });
+});
+
 describe("Admin, when another Administrator opens it in this browser", () => {
   it("takes the token and the words of the one before off the page", async () => {
     const s = server();

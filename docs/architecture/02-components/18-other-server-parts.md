@@ -13,7 +13,7 @@ order: 18
   Admin > Model prices reaches every cost figure (DECISIONS 23).
 - **Wall notices.** `wallSettings.ts` defines the notices (today, `background-sessions`) and the setting behind
   them. `POST /api/fleet/notices/:id/close` and `PUT /api/fleet/wall/background-sessions` change only how the
-  wall looks, so they take no token. `Console.tsx` raises them on every page and `components/NoticeCorner.tsx` draws them in the console's lower-right corner, with the other notices (#1506, #1547, DECISIONS 22).
+  wall looks, so they take no token. `Console.tsx` raises them on every page and `components/NoticeCorner.tsx` draws them in the console's lower-right corner, with the other notices (#1506, #1547, DECISIONS 22). The same corner carries the notices of a group channel (`GroupNotices.tsx`, which `Console.tsx` mounts once, over `groupNoticeRoutes.ts` and `groupNotices.ts`): a membership change, an archive or unarchive, and the request to delete an archived channel permanently. They run at the severities `info`, `warning` and `critical`. A member's has **Acknowledge** and no X, the notice to the person removed has only the X, and each stays until the person dismisses it.
 - **Release check.** `updateCheck.ts` asks GitHub for the latest release once a day (`startUpdateCheck`, started in
   `index.ts`) and keeps the answer in memory. `Fleet.wallView()` adds it to `StateBody.wall.update` unless it is not
   newer than the server, the `update-check` flag is off, or the notice was closed for that release

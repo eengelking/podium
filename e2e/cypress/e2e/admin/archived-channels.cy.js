@@ -18,6 +18,12 @@ const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.requ
 const personId = (name) => cy.request({ url: '/api/admin/people?pageSize=100', log: false }).its('body.rows', { log: false }).then((rows) => rows.find((r) => r.name === name).id);
 const dialog = () => cy.get('[role=dialog]');
 const archivedTable = () => cy.get('table[aria-label="Archived channels"]');
+// The row's Actions menu closes when the page scrolls, and Cypress scrolls to an element before it clicks, so the summary is scrolled to first, the menu is checked open, and the item is clicked with force (#1496).
+const chooseFor = (group, label) => {
+  archivedTable().contains('tbody tr', group).find('summary').scrollIntoView().click();
+  archivedTable().contains('tbody tr', group).find('details').should('have.attr', 'open');
+  cy.contains('details[open] .mi', label).click({ force: true });
+};
 /** Acknowledges what the signed-in person is owed, so a test reads only the notices it makes. */
 const clearNotices = () => cy.request({ url: '/api/fleet/respond/group-notices', headers: H, log: false }).its('body.notices', { log: false }).each((n) => cy.request({ method: 'POST', url: `/api/fleet/respond/group-notices/${n.id}/acknowledge`, headers: H, log: false }));
 
@@ -51,7 +57,7 @@ describe('admin: archived channels', () => {
     cy.adminPage('Archived channels');
     archivedTable().contains('tbody tr', new RegExp(`^${GROUP}-\\d+`)).within(() => {
       cy.get('td').eq(1).should('have.text', GROUP);
-      cy.get('td').eq(2).should('contain.text', ' by Admin');
+      cy.get('td').eq(2).should('contain.text', 'by Admin');
       cy.get('td').eq(3).should('have.text', '2');
       cy.get('td').eq(4).should('have.text', '1');
     });
@@ -78,7 +84,7 @@ describe('admin: archived channels', () => {
     unlock();
     admin('POST', '/groups', { name: GROUP }).its('status').should('eq', 201);
     cy.openAdmin('Archived channels');
-    archivedTable().contains('tbody tr', GROUP).contains('button', 'Unarchive').click();
+    chooseFor(GROUP, 'Unarchive');
     dialog().contains('button', 'Unarchive channel').click();
     dialog().find('[role=alert]').should('contain.text', `Cannot unarchive. The name ${GROUP} is used by another group or channel. Rename that group in Admin > Groups`);
     dialog().contains('button', 'Unarchive channel').should('have.attr', 'aria-disabled', 'true');
@@ -96,7 +102,7 @@ describe('admin: archived channels', () => {
     cy.signInAs(ann);
     clearNotices();
     cy.openAdmin('Archived channels');
-    archivedTable().contains('tbody tr', GROUP).contains('button', 'Unarchive').click();
+    chooseFor(GROUP, 'Unarchive');
     dialog().should('contain.text', 'All Admins and the 2 people who were in it when it was archived');
     dialog().contains('button', 'Unarchive channel').click();
     dialog().should('not.exist');

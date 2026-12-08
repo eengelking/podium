@@ -17,10 +17,12 @@ const target = (td: TestDatabase): string => td.url.replace(/^postgres:\/\//, ''
 
 export function postgresContractAdapter(): ContractAdapter {
   const open: { td: TestDatabase; storage: Storage }[] = [];
+  /** The URL of the database a storage this adapter opened uses, which `countWhere` reads. It is a plain property, so the wrapper that notes calls passes it through. */
+  const urlOf = (s: Storage): string => (s as unknown as { testDatabaseUrl: string }).testDatabaseUrl;
   const track = (td: TestDatabase, storage: Storage): Storage => {
     const entry = { td, storage };
     open.push(entry);
-    return {
+    const tracked: Storage = {
       ...storage,
       close: async () => {
         await storage.close();
@@ -28,6 +30,7 @@ export function postgresContractAdapter(): ContractAdapter {
         open.splice(open.indexOf(entry), 1);
       },
     };
+    return Object.assign(tracked, { testDatabaseUrl: td.url });
   };
   /** A fresh database with every table made, the Activity ones too (they are built on demand), read through a connection by `read` and dropped. */
   const onFresh = async <T>(read: (c: pg.Client) => Promise<T>): Promise<T> => {
@@ -55,6 +58,15 @@ export function postgresContractAdapter(): ContractAdapter {
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
       const { storage, td } = await openUpgradedPostgres(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);
       return track(td, storage);
+    },
+    countWhere: async (s, table, column, value) => {
+      const c = new pg.Client({ connectionString: urlOf(s) });
+      await c.connect();
+      try {
+        return Number(((await c.query(`SELECT COUNT(*) AS n FROM podium."${table}" WHERE "${column}" = $1`, [value])).rows[0] as { n: string }).n);
+      } finally {
+        await c.end();
+      }
     },
     layouts: () =>
       onFresh(async (c) => {

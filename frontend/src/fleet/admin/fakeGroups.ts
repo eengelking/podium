@@ -29,10 +29,14 @@ export interface FakeMemberships {
   membershipError: { status: number; error: string } | null;
   /** While set, every list under a person or a group fails with a 500. */
   listsFail: boolean;
+  /** While set, the groups list fails with a 500 (the page cannot count the Admins). */
+  groupsFail: boolean;
   /** While set, deleting or creating a group fails with this status and message. */
   groupError: { status: number; error: string } | null;
   /** The groups the upgrade renamed to the channel format (#1504), as `GET /groups/renamed` lists them. */
   renames: { seq: number; t: number; groupId: number; from: string; to: string }[];
+  /** While set, an approve or refuse finds the open request already lapsed and answers state "expired". */
+  lapsed: boolean;
   /** The archived group channels (#1511), as `GET /archived-channels` lists them. */
   archived: ArchivedChannelRow[];
 }
@@ -142,6 +146,50 @@ function underGroup(s: FakeMemberships, url: URL, method: string, m: RegExpExecA
   return [200, { group: summary(s, g), ...listed(url, members, { token: (x) => (x.revokedAt === null ? 0 : 1) }) }];
 }
 
+const refused = (status: number, code: string, error: string): Reply => [status, { ok: false, error, code }];
+
+/** The permanent delete of an archived channel (#1496), as the server answers it: a named Admin only, every Admin approves, one refusal ends it, and the only Admin's own approval deletes at once. */
+function deleteRoute(s: FakeMemberships, id: number, step: string): Reply {
+  if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
+  if (s.me === null) return refused(403, "named-admin", "Sign in with your own name and token: the admin secret cannot ask for or answer a permanent delete");
+  const row = s.archived.find((x) => x.id === id);
+  if (!row) return refused(404, "not-found", "That channel is not archived");
+  const r = row.request;
+  const open = r?.state === "open" ? r : null;
+  const gone = (approved: number, of: number): Reply => {
+    s.archived = s.archived.filter((x) => x !== row);
+    return [200, { ok: true, state: "deleted", approved, of }];
+  };
+  if (step === "request") {
+    if (open) return refused(409, "already-open", "A request to delete this channel is already open");
+    const admins = activeAdmins(s);
+    if (admins.length <= 1) return gone(1, 1);
+    const asker = admins.find((p) => p.id === s.me)!;
+    row.request = { state: "open", requestedAt: Date.now(), requestedById: asker.id, requestedByName: asker.name, expiresAt: Date.now() + 7 * 86_400_000, endedAt: null, endedById: null, endedByName: null, adminsAtStart: admins.length, approved: [{ id: asker.id, name: asker.name }], pending: admins.filter((p) => p !== asker).map((p) => ({ id: p.id, name: p.name })) };
+    return [200, { ok: true, state: "open", approved: 1, of: admins.length }];
+  }
+  if (!open) return refused(409, "not-open", "No request to delete this channel is open");
+  if (step === "cancel") {
+    if (open.requestedById !== s.me) return refused(403, "not-requester", "Only the Admin who asked can cancel the request");
+    row.request = null;
+    return [200, { ok: true }];
+  }
+  const mine = open.pending.find((a) => a.id === s.me);
+  if (!mine) return refused(409, "already-answered", "That Admin has already answered this request");
+  const of = open.approved.length + open.pending.length;
+  if (s.lapsed) {
+    row.request = { ...open, state: "expired", endedAt: Date.now(), pending: [] };
+    return [200, { ok: true, state: "expired", approved: open.approved.length, of }];
+  }
+  if (step === "refuse") {
+    row.request = { ...open, state: "refused", endedAt: Date.now(), endedById: mine.id, endedByName: mine.name, pending: [] };
+    return [200, { ok: true, state: "refused", approved: open.approved.length, of }];
+  }
+  open.approved.push(mine);
+  open.pending = open.pending.filter((a) => a !== mine);
+  return open.pending.length === 0 ? gone(of, of) : [200, { ok: true, state: "open", approved: open.approved.length, of }];
+}
+
 /** The reply to a group route, or null when the path is none of them. */
 export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: string, body: () => unknown): Reply | null {
   if (path === "/people/pick") {
@@ -167,10 +215,13 @@ export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: 
     const pageSize = Number(url.searchParams.get("pageSize") ?? 50);
     return [200, { total: found.length, page, pageSize, rows: found.slice((page - 1) * pageSize, page * pageSize) }];
   }
+  const del = /^\/archived-channels\/(\d+)\/delete-request(?:\/(approve|refuse|cancel))?$/.exec(path);
+  if (del && method === "POST") return deleteRoute(s, Number(del[1]), del[2] ?? "request");
   const unarchive = /^\/archived-channels\/(\d+)\/unarchive$/.exec(path);
   if (unarchive && method === "POST") {
     const row = s.archived.find((x) => x.id === Number(unarchive[1]));
     if (!row) return [404, { ok: false, error: "That channel is not archived", code: "not-found" }];
+    if (row.request?.state === "open") return [409, { ok: false, error: "A request to delete this channel for good is open", code: "delete-pending" }];
     if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
     // As the server refuses: another group has the original name.
     if (s.groups.some((g) => g.name.toLowerCase() === row.group)) return [409, { ok: false, error: "That group already exists", code: "name-taken" }];
@@ -178,7 +229,7 @@ export function groupRoutes(s: FakeMemberships, url: URL, path: string, method: 
     s.groups.push({ id: row.id, name: row.group, channel: true });
     return [200, { ok: true, id: row.id, name: row.group }];
   }
-  if (path === "/groups" && method === "GET") return [200, listed(url, s.groups.map((g) => groupRow(s, g)), { count: (x) => x.memberCount })];
+  if (path === "/groups" && method === "GET") return s.groupsFail ? broken : [200, listed(url, s.groups.map((g) => groupRow(s, g)), { count: (x) => x.memberCount })];
   if (path === "/groups" && method === "POST") {
     if (s.groupError) return [s.groupError.status, { ok: false, error: s.groupError.error }];
     // The server folds the name and refuses one outside the channel format, with the reason it gives here.

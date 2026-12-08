@@ -165,3 +165,21 @@ describe('the stream', () => {
     expect(seen).toEqual([{ rev: 1 }, { rev: 2 }]);
   });
 });
+
+describe('GET /respond/group-notices, a permanent delete (#1496)', () => {
+  it('carries the counts and the lapse time, and for a request where to answer it, to an Admin who is not the one who asked', async () => {
+    const w = await setup();
+    const admins = (await w.people.administratorsGroupId())!;
+    const eve = await w.people.createPerson('Eve', [admins], NOW);
+    const fay = await w.people.createPerson('Fay', [admins], NOW);
+    await w.people.deleteGroup(w.crew.id, NOW + 2, { name: 'Admin', id: null });
+    await w.people.requestChannelDelete(w.crew.id, eve.person.id, NOW + 3);
+    w.fleet.groupNotices.changed();
+    const notices = (await (await w.signIn('Fay', fay.token)).get(URL).set(H)).body.notices as { action: string; kind: string; severity: string; detail?: unknown; link?: string }[];
+    const asked = notices.find((n) => n.action === 'delete_requested')!;
+    expect([asked.kind, asked.severity, asked.link]).toEqual(['admin', 'warning', 'Admin > Archived channels']);
+    expect(asked.detail).toEqual({ approved: 1, of: 2, admins: 2, expiresAt: NOW + 3 + 7 * 86_400_000 });
+    expect(notices.find((n) => n.action === 'archived')).not.toHaveProperty('detail');
+    expect((await (await w.signIn('Eve', eve.token)).get(URL).set(H)).body.notices.map((n: { action: string }) => n.action)).not.toContain('delete_requested');
+  });
+});

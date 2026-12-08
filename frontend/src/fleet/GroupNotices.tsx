@@ -18,6 +18,15 @@ function byOf(n: GroupNoticeView): string {
 /** A piece of a notice: plain text, or a name in bold. */
 type Part = string | { b: string };
 
+const ADMIN_SUFFIX = " (an Admin)";
+/** The start of a sentence about who did it: a named Admin's name in bold and "(an Admin)" after it, else the words capitalised ("An Admin", "Podium"). */
+function lead(by: string): Part[] {
+  return by.endsWith(ADMIN_SUFFIX) ? [{ b: by.slice(0, -ADMIN_SUFFIX.length) }, ADMIN_SUFFIX] : [by.charAt(0).toUpperCase() + by.slice(1)];
+}
+
+/** "Dec 12": the day a request lapses, the way the server's reporter callout says it (UTC). */
+const lapseDay = (t: number): string => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
 /** What a notice says, in pieces, so the same words draw as text and name the X. */
 function partsOf(n: GroupNoticeView): Part[] {
   const by = byOf(n);
@@ -28,6 +37,12 @@ function partsOf(n: GroupNoticeView): Part[] {
   }
   if (n.action === "archived") return ["The group ", g, " was archived by ", by, ". Its channel is archived with it."];
   if (n.action === "unarchived") return ["The group ", g, " was unarchived by ", by, ". Its channel is back, with its messages and membership lines."];
+  const d = n.detail;
+  if (n.action === "delete_requested") return [...lead(by), " asked to permanently delete ", g, `. Your answer is needed: ${d?.approved ?? 1} of ${d?.of ?? 1} Admins has approved. The request lapses on ${lapseDay(d?.expiresAt ?? n.at)}.`];
+  if (n.action === "delete_approved") return [...lead(by), " approved deleting ", g, `. ${d?.approved ?? 0} of ${d?.of ?? 0} Admins have approved.`];
+  if (n.action === "delete_refused") return [...lead(by), " refused to delete ", g, ". The request ended and nothing was deleted."];
+  if (n.action === "delete_expired") return ["The request to delete ", g, " lapsed after 7 days with no answer. Nothing was deleted. An Admin can ask again."];
+  if (n.action === "deleted") return [g, ` was permanently deleted. ${d && d.of > 1 ? `All ${d.of} Admins approved.` : "The only Admin approved."} Its messages, membership lines, acknowledgements and memberships are gone. Its id and its spend history stay.`];
   const p = n.personName ?? "A person since deleted";
   if (n.action === "added") return [{ b: p }, " was added to ", g, " by ", by, `. ${p} can read everything in the channel.`];
   if (n.action === "removed") return [{ b: p }, " was removed from ", g, " by ", by, `. What ${p} wrote stays.`];
@@ -103,6 +118,8 @@ export function GroupNotices({ api, on, rev }: { api: GroupNoticesApi; on: boole
         name: plain(n),
         testId: "group-notice",
         body: groupNoticeWords(n),
+        // A request says where to answer it. Admin follows this hash to Archived channels.
+        ...(n.link ? { actions: <a href="#/admin/archived-channels">Review the request</a> } : {}),
         ...(n.closeOnly ? { onClose: () => void acknowledge(n.id) } : { onAck: () => void acknowledge(n.id) }),
       })),
     [rows, acknowledge],

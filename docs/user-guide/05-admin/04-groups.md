@@ -34,6 +34,19 @@ Under **Create group**, make groups such as frontend or devops. A person can be 
 - Reading an unarchived channel works as it does for any group channel: a named Admin, after a warning, with its people told.
 - Retention never removes an archived channel. After an unarchive its messages go only once they are older than the days kept and the channel has been unarchived for as long.
 
+### Delete an archived channel permanently
+
+Unarchive is for a delete by mistake. When a group and its channel are really finished with, an Admin can delete them for good, and every Admin has to agree. It works only on an archived group, with or without a channel, and it cannot be undone.
+
+- **What is removed.** The channel's messages, its membership lines and their acknowledgements, the group's memberships and project assignments, and the group's original name, from everywhere except the Admin-only notices and the Admin log. **What stays.** The group's id, with its spend history under it, shown as `(deleted group <id>)`. It is in no list and cannot be unarchived.
+- **Ask.** Open the row's **Actions** menu and choose **Request permanent delete**. Your request counts as your approval. Only a named Admin can ask or answer, a person in the Administrators group. The admin secret cannot, and the menu says so.
+- **Approve or refuse.** Every Admin who was named when the request was made must approve, from the same menu. **Refuse** ends the request at once and nothing is deleted. The approval that completes the set asks you to confirm first, and then the channel is deleted. A refusal needs no confirmation.
+- **Only one Admin.** The menu says **Delete permanently**, your own approval is enough and the delete happens when you confirm. The Admin log notes that no other Admin existed.
+- **Cancel.** The Admin who asked can choose **Cancel request**. It clears the request, tells nobody and is logged.
+- **Seven days.** A request that is not fully approved within 7 days lapses and deletes nothing. It can be asked again. If every Admin who had not yet approved is revoked or deleted, nothing can finish it and it lapses the same way.
+- **On the row.** A request shows as a badge: **Pending**, **Refused** or **Expired**, with who asked, who has approved and who has not, and when it lapses. A refused or expired request stays on the row until a new one replaces it. While one is pending, **Unarchive** is off. A menu item that does not apply is greyed out and its tooltip says why.
+- **Who is told.** Every Admin except the one who acted, in the lower-right notice in the console and in `podium-reporter` (never sent to the model). A delete is a red Critical notice, a request or a refusal a Warning, and an approval or a lapse is Info. The people who were in the channel are not told. The Admin log records the request, each answer, a cancel, a lapse and the delete, with who and when, never any text.
+
 <!-- nav:start -->
 ---
 

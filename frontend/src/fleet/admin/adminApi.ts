@@ -66,7 +66,42 @@ export interface ArchivedChannelRow {
   /** The people in it whose token is not revoked: those who get access again. */
   people: number;
   messages: number;
+  /** The request to delete it for good, open or ended, or null when none was made (#1496). Ids, names, counts and times, never a message. */
+  request: ChannelDeleteRequest | null;
 }
+/** An Admin asked to answer a request to delete a channel for good, by id and by the name they had when asked. */
+export interface ChannelDeleteAdmin {
+  id: number;
+  name: string;
+}
+/** A request to permanently delete an archived channel (#1496). An ended one (`refused`, `expired`) stays on its row until a new request replaces it. */
+interface ChannelDeleteRequest {
+  state: "open" | "refused" | "expired";
+  requestedAt: number;
+  requestedById: number;
+  requestedByName: string;
+  /** When it lapses: seven days after it was asked. */
+  expiresAt: number;
+  endedAt: number | null;
+  endedById: number | null;
+  endedByName: string | null;
+  /** How many Admins were asked when it was made, the asker included. */
+  adminsAtStart: number;
+  approved: ChannelDeleteAdmin[];
+  pending: ChannelDeleteAdmin[];
+}
+/** What a step of a permanent delete did: `deleted` when it ran the delete, `open` while Admins have yet to answer. */
+export interface ChannelDeleteOutcome {
+  ok: true;
+  state: "open" | "refused" | "expired" | "deleted";
+  approved: number;
+  of: number;
+}
+/** The four steps of a permanent delete. `request` asks, and asking is the Admin's own approval. */
+export type DeleteStep = "request" | "approve" | "refuse" | "cancel";
+/** One step of a permanent delete of an archived channel. A named Admin only: the admin secret is refused (403, `named-admin`). */
+export const deleteStep = (api: AdminApi, id: number, step: DeleteStep) =>
+  api<ChannelDeleteOutcome | { ok: true }>("POST", `/archived-channels/${id}/delete-request${step === "request" ? "" : `/${step}`}`);
 /** A group the upgrade to the channel naming format renamed (#1504). */
 export interface GroupRename {
   seq: number;
