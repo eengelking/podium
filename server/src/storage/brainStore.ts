@@ -3,7 +3,7 @@
 // the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
 import { pageIn } from './projectRows.js';
 import {
-  BrainError, DAY_MS, QUERY_KEEP_DAYS, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, randomId, referencesOf, trashEndsAt,
+  BrainError, DAY_MS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, randomId, referencesOf, trashEndsAt,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type MemoryFilter, type MemoryRow, type MemoryView, type NewMemory, type SaveMemory,
   type SweepOptions, type VersionRow,
@@ -197,7 +197,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   /** Stores a version with its tags, resources and references, the references derived from its text. */
   async function insertVersion(v: DbVersion, content: BrainContent): Promise<void> {
     await db.insertVersionRow(v);
-    for (const tag of [...content.tags].sort()) await db.insertTagRow(v.id, tag);
+    for (const tag of [...content.tags].sort(byCodeUnit)) await db.insertTagRow(v.id, tag);
     for (const [pos, r] of content.resources.entries()) await db.insertResourceRow({ version_id: v.id, id: r.id, name: r.name, description: r.description, content: r.content, pos });
     for (const [pos, r] of referencesOf(content).entries()) await db.insertReferenceRow({ version_id: v.id, pos, kind: r.kind, value: r.value });
   }

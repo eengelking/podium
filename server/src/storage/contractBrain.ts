@@ -116,7 +116,7 @@ export function brainCases(o: Openers): void {
   onEachAdapter(o, 'control characters are stripped from every text field before it is hashed or stored (#1397)', async (s) => {
     const ed = await person(s, 'ed');
     const dirty = await personal(s, ed.id, {
-      content: text({ name: 'Na\u0000me‮ x\n', description: 'de\tsc\r\nmore', body: 'a\u0007b\r\nc\u0085d e\tf', tags: ['t\u0000g'], resources: [{ name: 'r\u0001', description: 'x\u0000', content: 'x\u001by' }] }),
+      content: text({ name: 'Na\u0000me\u202e x\n', description: 'de\tsc\r\nmore', body: 'a\u0007b\r\nc\u0085d e\tf', tags: ['t\u0000g'], resources: [{ name: 'r\u0001', description: 'x\u0000', content: 'x\u001by' }] }),
     });
     expect(dirty.current!.content).toMatchObject({ name: 'Name x', description: 'de sc  more', body: 'ab\ncde\tf', tags: ['tg'] });
     expect(dirty.current!.content.resources).toMatchObject([{ name: 'r', description: 'x', content: 'xy' }]);

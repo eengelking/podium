@@ -65,6 +65,9 @@ const TAG = /^[a-z0-9-]{1,40}$/;
 
 export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT_BRAIN_LIMITS, ...o });
 
+/** Orders text by code unit, the same on every machine and every adapter (a locale compare would not be). */
+export const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** A character that is a control: C0 and C1 controls, the line and paragraph separators and the direction controls (which can reorder what a person reads). A tab and a line feed are not, for text that has lines. */
 function isControl(cp: number): boolean {
   return cp <= 8 || cp === 11 || cp === 12 || (cp >= 14 && cp <= 31) || (cp >= 127 && cp <= 159) || cp === 0x2028 || cp === 0x2029 || cp === 0x200e || cp === 0x200f || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
@@ -277,7 +280,7 @@ export const actorRef = (a: BrainActor): string => `${a.kind}:${a.id}`;
 
 /** The hash of a content, over its fields in one fixed order with the tags sorted, so equal content has one hash whoever wrote it. */
 export function contentHash(c: BrainContent): string {
-  const text = JSON.stringify([c.type, c.name, c.description, c.body, [...c.tags].sort(), c.resources.map((r) => [r.id, r.name, r.description, r.content])]);
+  const text = JSON.stringify([c.type, c.name, c.description, c.body, [...c.tags].sort(byCodeUnit), c.resources.map((r) => [r.id, r.name, r.description, r.content])]);
   return createHash('sha256').update(text).digest('hex');
 }
 
