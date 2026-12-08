@@ -16,6 +16,7 @@ const pager = () => cy.tid('notice-pager');
 const pagerButton = (name) => pager().contains('button', name);
 const list = () => cy.get('#podium-notice-list');
 const listed = () => cy.get('#podium-notice-list .cnote');
+const closeX = () => cy.get('#podium-notice-list button[aria-label="Close notifications"]');
 const area = () => cy.tid('notice-dock');
 const tab = (name) => cy.get(`button.edge-tab-bottom[aria-label="${name} notifications"]`);
 const noPageScroll = () => cy.document().should((doc) => expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').to.be.at.most(doc.documentElement.clientWidth));
@@ -43,6 +44,7 @@ describe('notifications: the area is on every page', () => {
       area().should('have.length', 1).and('be.visible').and('have.attr', 'aria-label', 'Notifications area');
       cy.noticeBell().should('have.text', 'No notices');
       tab('Show').should('have.attr', 'aria-expanded', 'false');
+      cy.noticeBell().should('have.attr', 'aria-expanded', 'false').and('have.attr', 'aria-controls', 'podium-notice-list');
       corner().should('not.exist');
       cy.get('body').should('not.contain.text', 'Square color is the model').and('not.contain.text', 'subagent (blank slate)').and('not.contain.text', 'fork (keeps context)');
       cy.openNotices().should('have.attr', 'role', 'dialog').and('have.attr', 'aria-modal', 'true').and('contain.text', 'No notices. New ones appear here and in the lower-right corner.');
@@ -126,8 +128,9 @@ describe('notifications: three notices of three severities', () => {
       listed().should('have.length', 3).and(($c) => expect(severities($c)).to.deep.eq(['crit', 'warn', 'info']));
       // The popup steps aside while the list shows the same notices.
       corner().should('not.exist');
-      // The heading takes the focus so the list is announced; it is not a control, so it draws no ring.
-      cy.get('#podium-notice-list-h').should('have.focus').and('have.css', 'outline-style', 'none');
+      // As a modal does, it opens with the focus on its X (docs/standards/accessibility.html#dialogs).
+      closeX().should('have.focus');
+      cy.noticeBell().should('have.attr', 'aria-expanded', 'true');
       cy.closeNotices();
       cy.noticeBell().should('contain.text', '3 notices').and('have.focus');
       // A press outside the list closes it too.
@@ -194,7 +197,7 @@ describe('notifications: three notices of three severities', () => {
     cy.get('.podium.wall-on').should('exist');
     area().should('be.visible');
     cy.openNotices();
-    cy.get('#podium-notice-list-h').should('have.focus').type('{esc}');
+    closeX().should('have.focus').type('{esc}');
     list().should('not.exist');
     cy.get('.podium.wall-on').should('exist');
     cy.noticeBell().should('have.focus');
@@ -202,7 +205,7 @@ describe('notifications: three notices of three severities', () => {
     tab('Show').click();
     list().should('be.visible');
     cy.get('button.edge-tab-bottom[aria-label="Hide notifications"]').should('have.attr', 'aria-expanded', 'true').and('have.attr', 'aria-controls', 'podium-notice-list');
-    cy.get('#podium-notice-list-h').should('have.focus').type('{esc}');
+    closeX().should('have.focus').type('{esc}');
     list().should('not.exist');
     tab('Show').should('have.focus').and('have.attr', 'aria-expanded', 'false');
     cy.get('.podium.wall-on').should('exist');

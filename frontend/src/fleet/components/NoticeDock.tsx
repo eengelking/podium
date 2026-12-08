@@ -20,7 +20,7 @@ export function NoticeDock() {
   return (
     <section className="cdock" aria-label="Notifications area" data-testid="notice-dock">
       <EdgeTab place="bottom" name={`${open ? "Hide" : "Show"} notifications`} points={open ? "down" : "up"} controls={LIST_ID} expanded={open} onToggle={toggle} />
-      <button type="button" className="cbell" aria-haspopup="dialog" onClick={toggle} data-testid="notice-bell">
+      <button type="button" className="cbell" aria-haspopup="dialog" aria-expanded={open} aria-controls={LIST_ID} onClick={toggle} data-testid="notice-bell">
         <IconBell />
         {entries.length ? (
           <>

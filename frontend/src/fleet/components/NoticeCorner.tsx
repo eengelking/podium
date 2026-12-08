@@ -169,7 +169,8 @@ const FOCUSABLE = "button:not([disabled]), a[href]";
 /** Every notice not yet dismissed, above any dialog, with the page behind it blurred. Focus stays inside and goes back to what opened it. */
 function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (key: string, held: boolean) => void }) {
   const dialog = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  // A modal's focus goes to its X: when it opens, and whenever the focus would otherwise be lost or leave it.
+  const closeBtn = useRef<HTMLButtonElement>(null);
   // Following a link in the list goes to another page, and the focus is that page's to place.
   const leaving = useRef(false);
   const top = useRef<() => boolean>(() => true);
@@ -180,7 +181,7 @@ function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (k
     top.current = layer.isTop;
     const release = holdBodyClass("notices-open");
     leaving.current = false;
-    heading.current?.focus();
+    closeBtn.current?.focus();
     // While the list is on top the page behind gets no keys, so Esc neither leaves wall mode nor closes a dialog under it.
     const onKey = (e: KeyboardEvent) => {
       if (!layer.isTop()) return;
@@ -203,7 +204,7 @@ function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (k
       }
     };
     const onFocus = (e: FocusEvent) => {
-      if (e.target instanceof Node && !dialog.current?.contains(e.target)) heading.current?.focus();
+      if (e.target instanceof Node && !dialog.current?.contains(e.target)) closeBtn.current?.focus();
     };
     const onNav = () => {
       leaving.current = true;
@@ -225,7 +226,7 @@ function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (k
 
   // A notice dismissed from the list takes its button with it: the focus stays in the list.
   useEffect(() => {
-    if (top.current() && !dialog.current?.contains(document.activeElement)) heading.current?.focus();
+    if (top.current() && !dialog.current?.contains(document.activeElement)) closeBtn.current?.focus();
   });
 
   const onFollow = (e: MouseEvent) => {
@@ -249,11 +250,9 @@ function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (k
       >
         <div className="nlist" id={LIST_ID} role="dialog" aria-modal="true" aria-labelledby={`${LIST_ID}-h`} ref={dialog}>
           <div className="nlist-h">
-            <h2 id={`${LIST_ID}-h`} tabIndex={-1} ref={heading}>
-              Notifications
-            </h2>
+            <h2 id={`${LIST_ID}-h`}>Notifications</h2>
             <span>{entries.length ? `${entries.length}, most severe first` : ""}</span>
-            <button type="button" className="x" aria-label="Close notifications" onClick={() => setListOpen(false)}>
+            <button type="button" className="x" ref={closeBtn} aria-label="Close notifications" onClick={() => setListOpen(false)}>
               <svg viewBox="0 0 12 12" aria-hidden="true">
                 <path d="M2 2l8 8M10 2l-8 8" />
               </svg>

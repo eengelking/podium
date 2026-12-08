@@ -64,7 +64,7 @@ html.nc-embedded .nc-stage { height: 100vh; border: 0; }
 /* ---------- the popup: the app's .corner and .cnote, one notice, plus the NEW pager ---------- */
 .nc-stage .podium .corner { bottom: 66px; max-height: calc(100% - 140px); gap: 0; }
 .nc-stage .podium.nc-alt .corner { bottom: 14px; }
-.podium .nc-pager { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.podium .nc-pager { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; box-shadow: 0 6px 24px var(--grid); }
 .podium .nc-pager .nc-pos { font-variant-numeric: tabular-nums; min-width: 7ch; text-align: center; }
 .podium .nc-pager .nc-hide { margin-left: auto; }
 .podium .nc-stage-btn[disabled], .podium .nc-pager .btn[disabled] { opacity: .45; cursor: default; }
@@ -72,7 +72,7 @@ html.nc-embedded .nc-stage { height: 100vh; border: 0; }
 /* ---------- NEW: the list over a blurred page ---------- */
 .podium .nc-scrim { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 16px 16px 52px; background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .podium .nc-scrim.nc-side { justify-content: flex-start; align-items: flex-end; padding-bottom: 16px; }
-.podium .nc-list { width: min(480px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, .35); overflow: hidden; }
+.podium .nc-list { width: min(480px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; box-shadow: 0 24px 60px var(--grid); overflow: hidden; }
 .podium .nc-side .nc-list { height: 100%; }
 .podium .nc-lh { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
 .podium .nc-lh h2 { margin: 0; font-size: 14px; }
@@ -127,7 +127,7 @@ html.nc-embedded .nc-stage { height: 100vh; border: 0; }
     <li><b>X and Acknowledge do what they do today.</b> A wall notice's X still turns it off for everyone, with the confirmation that points to Admin &gt; Settings. A group notice is still acknowledged and recorded.</li>
     <li><b>Hide</b> puts the popup away and keeps every notice in the list. A new notice brings it back.</li>
     <li><b>Arrivals.</b> A new notice raises the count and leaves the one you are reading in place. A new critical notice is shown at once.</li>
-    <li><b>The list</b> holds every notice not yet dismissed, in the popup's order, above any dialog, with the page behind it blurred. Esc, the X, the tab or a click outside closes it and returns focus. Closing dismisses nothing.</li>
+    <li><b>The list</b> holds every notice not yet dismissed, in the popup's order, above any dialog, with the page behind it blurred. It opens with the focus on its X, as a modal does. Esc, the X, the tab or a click outside closes it and returns focus. Closing dismisses nothing.</li>
     <li><b>No "Dismiss all".</b> Some X buttons act for everyone, so each notice is closed on its own.</li>
     <li><b>The 9 second confirmation</b> shows in the popup and the list, and expires from both. It now survives following its own link to Admin &gt; Settings.</li>
     <li><b>Notices page instead of stacking.</b> This replaces the stack of three and "Show all N". Three cleared runners are one window of three.</li>
@@ -254,7 +254,7 @@ html.nc-embedded .nc-stage { height: 100vh; border: 0; }
   };
 
   const list = () => !open ? "" : `<div class="nc-scrim${S.side === "right" ? " nc-side" : ""}" data-do="scrim"><div class="nc-list" role="dialog" aria-modal="true" aria-labelledby="nc-h">
-    <div class="nc-lh"><h2 id="nc-h" tabindex="-1">Notifications</h2><span>${items.length ? items.length + ", most severe first" : ""}</span><button type="button" class="x" data-do="list" aria-label="Close notifications">${X}</button></div>
+    <div class="nc-lh"><h2 id="nc-h">Notifications</h2><span>${items.length ? items.length + ", most severe first" : ""}</span><button type="button" class="x" data-do="list" aria-label="Close notifications">${X}</button></div>
     <div class="nc-lb">${items.length ? items.map(note).join("") : '<p class="nc-empty">No notices. New ones appear here and in the lower-right corner.</p>'}</div></div></div>`;
 
   const modal = () => S.page !== "modal" ? "" : `<div class="scrim nc-under"><div class="modal"><div class="mh"><div class="ttl"><h2>payments-api asks to run a command</h2></div></div><div class="mb"><p>A dialog that was already open. The list opens above it and blurs it with the page.</p></div></div></div>`;
@@ -277,7 +277,7 @@ html.nc-embedded .nc-stage { height: 100vh; border: 0; }
     if (focus) stage.querySelector(focus)?.focus({ preventScroll: true });
   };
 
-  const toggle = () => { open = !open; draw(open ? "#nc-h" : S.entry === "top" ? ".nc-top-bell" : ".edge-tab-bottom"); };
+  const toggle = () => { open = !open; draw(open ? ".nc-lh .x" :S.entry === "top" ? ".nc-top-bell" : ".edge-tab-bottom"); };
   document.addEventListener("change", (e) => {
     const k = e.target.dataset.k;
     if (!k) return;
@@ -297,7 +297,7 @@ html.nc-embedded .nc-stage { height: 100vh; border: 0; }
     if (d === "close") items = items.filter((i) => i.id !== b.dataset.id);
     if (d === "reset") reset();
     if (d === "arrive" && !items.some((i) => i.id === "j")) { items = [...items, sample1433].sort((a, c) => RANK[a.sev] - RANK[c.sev] || (a.id === "j" ? -1 : c.id === "j" ? 1 : 0)); at = 0; hidden = false; }
-    draw(d === "next" || d === "back" ? `[data-do="${d}"]` : null);
+    draw(d === "next" || d === "back" ? `[data-do="${d}"]` : open ? ".nc-lh .x" : null);
   });
   document.addEventListener("keydown", (e) => {
     if (!open) return;

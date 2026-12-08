@@ -336,8 +336,11 @@ describe("the notifications area", () => {
 
   it("opens and closes the list from its line and its edge tab", () => {
     show([note("a")]);
+    expect(bell()).toHaveAttribute("aria-expanded", "false");
+    expect(bell()).toHaveAttribute("aria-controls", "podium-notice-list");
     openList();
-    expect(list()).not.toBeNull();
+    expect(bell()).toHaveAttribute("aria-expanded", "true");
+    expect(list()).toHaveAttribute("id", "podium-notice-list");
     expect(button("Hide notifications")).toHaveAttribute("aria-expanded", "true");
     openList();
     expect(list()).toBeNull();
@@ -357,7 +360,7 @@ describe("the list", () => {
     expect(list()).toHaveTextContent("2, most severe first");
     expect(popup()).toBeNull();
     expect(document.body).toHaveClass("notices-open");
-    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+    expect(button("Close notifications")).toHaveFocus();
     fireEvent.click(button("Close notifications"));
     expect(list()).toBeNull();
     expect(document.body).not.toHaveClass("notices-open");
@@ -405,13 +408,14 @@ describe("the list", () => {
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
     expect(last).toHaveFocus();
-    screen.getByRole("heading", { name: "Notifications" }).focus();
-    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    // A press on the list's own words leaves nothing focused.
+    last.blur();
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
     expect(last).toHaveFocus();
     fireEvent.keyDown(last, { key: "x" });
     expect(last).toHaveFocus();
     outside.focus();
-    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+    expect(first).toHaveFocus();
     outside.remove();
   });
 
@@ -420,7 +424,7 @@ describe("the list", () => {
     openList();
     button("Close notice: Note a").focus();
     draw([note("b")]);
-    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+    expect(button("Close notifications")).toHaveFocus();
   });
 
   it("closes when a link in it is followed or the page changes, and stays for a link that opens a new tab", () => {
