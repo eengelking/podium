@@ -55,6 +55,7 @@ Contents:
 | `brainAccessStore.ts`, `contractBrainAccess.ts` | What a person decides about the brain for each reporter (#1395, [below](#the-brains-switches-1395)): the store's rules once for every adapter (`brainAccessStoreOver`, built from a small `BrainAccessDb` each adapter's `brainAccess.ts` writes), and the contract cases |
 | `credentialHistoryStore.ts`, `contractCredentialHistory.ts` | The record of replaced credentials (#1434, [below](#replaced-credentials-1434)): the store's rules once for every adapter (`credentialHistoryStoreOver`, built from a small `CredentialHistoryDb` each adapter's `credentialHistory.ts` writes), and the contract cases |
 | `projectRows.ts`, `projectStore.ts`, `contractProjects.ts` | The projects of the brain (#1396, [below](#projects-of-the-brain-1396)): the row types, the name rules and the project error in `projectRows.ts` (no database), the store's rules once for every adapter in `projectStore.ts` (`projectStoreOver`, built from a small `ProjectDb` of plain queries each adapter writes in its own `projects.ts`), and the contract cases |
+| `brainRows.ts`, `brainStore.ts`, `contractBrain.ts` | The memory of the brain (#1397, [below](#the-memory-of-the-brain-1397)): the row, limit and error types, the text rules (control characters, hashing, references) in `brainRows.ts` (no database), the store's rules once for every adapter in `brainStore.ts` (`brainStoreOver`, built from a `BrainDb` of plain queries each adapter writes in its own `brain.ts`), and the cases every adapter runs. |
 | `adapters.test.ts` | The one test every adapter passes (#1008): the contract, the upgrade cases, the differential test, and the guards (a method with no case, a table, column or index in one adapter and not another, a registered adapter with no CI job or e2e run). It loops over the kinds registered in `index.ts`, so a new adapter is added in one place |
 | `contractAdapter.ts`, `sqlite/contractAdapter.ts`, `postgres/contractAdapter.ts`, `mariadb/contractAdapter.ts` | What the tests need from an adapter: open a fresh storage, open one at the oldest schema, read its table, column and index names, read which of its tables are laid out another way than the database's default (`layouts`), declare those (`physical`, see [Physical layout](#physical-layout)), and the defects another issue owns (`known`). Each adapter folder has one; `index.ts` registers it as the kind's `testing` entry |
 | `contract.ts` | The checks a store must pass on every adapter, with the expected values written out: the type of every field of the main rows, how names compare, and the order lists come back in |
@@ -210,6 +211,21 @@ database's collation decides them.
 report's `originRepo`, else the project named by the person's directory rule for that folder on that machine, else none. A repository name no project has makes one. A group's delete and a
 person's delete take their assignments and appointments with them (the foreign keys cascade), and a project's delete is refused while it holds memories. `project_changes` has no foreign key and
 holds the names at the time, so a record of who gave or took access outlives the group, the person and the project. `contractProjects.ts` holds the cases.
+
+## The memory of the brain (#1397)
+
+`Storage.brain` (`BrainStore`) keeps the memories of the brain ([SPEC 13.2 and 13.9](../../spec/13-the-brain/), SQLite migration 75, PostgreSQL and MariaDB step 50) in nine tables: `brain_memories` (a memory
+without its text: personal with an `owner_id`, or the project's with none; its state, current version, change counter `rev` and the random id of its last change), `brain_versions` with
+`brain_version_tags`, `brain_version_refs` and `brain_resources` hanging on each version, `brain_edges`, `brain_requests`, `brain_queries` and `brain_changes`. Versions, resources and edges
+use random ids and have no foreign key to `people.id`, so a project memory and every history outlive a person; only `brain_queries` is the person's own and goes with them. The rules live once, in
+`brainStoreOver` (`brainStore.ts`), over a `BrainDb` that each adapter's `brain.ts` writes as plain queries.
+
+Each change to a memory is one transaction that bumps the counter, writes a new random change id and a `brain_changes` row. Text is cleaned of control characters before it is hashed or stored, and a
+field over its limit is refused naming the limit, but a field a lowered limit leaves over is kept while it is unchanged. A version is kept while it is among the newest 20 or under 30 days old, up to a cap
+per memory. The trash holds a memory's text for 30 days, then it becomes a tombstone with no text, removed after 180 days; the exposed-secret purge removes every version, request text and edge at once and
+outranks retention. `sweepBrain` applies all of it in bounded batches on the retention timer (`retainStored` in `fleet/sweeper.ts`) and logs counts only; a deleted person's personal memories are purged
+by `purgePerson` from the Admin delete and by the sweep for any it misses. Not in this store yet: offers, proposals and import uploads have no table here, so the secret purge names them as hooks for the
+issues that add them, and an offline copy's removal of a purged memory is the reporter's. `contractBrain.ts` holds the cases.
 
 ## The brain's switches (#1395)
 

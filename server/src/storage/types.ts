@@ -18,6 +18,9 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
+  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainRequest, BrainRequestAction, BrainSweep, MemoryFilter, MemoryRow, MemoryView, NewMemory, SaveMemory, SweepOptions, VersionRow,
+} from './brainRows.js';
+import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
   ProjectRow, RULE_SORTS, SessionProject, SessionStart,
 } from './projectRows.js';
@@ -1381,6 +1384,64 @@ export interface CredentialHistoryApi {
   replacedCert(fingerprint: string): Promise<CredentialReplacement | undefined>;
 }
 
+/**
+ * The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82). A memory is personal, with an owner, or a project's, with none; its text is in versions, and a version carries its
+ * tags, resources and references. Every method that changes a memory writes the change, a random change id and the memory's change counter in one transaction. A refusal is a `BrainError`.
+ * Times are the server's clock and are passed in. `limits` are the Admin's limits where they differ from the defaults: a write over one is refused, and what is there is kept.
+ * Not here yet: votes and weight (#1400), the requests' workflow (#1404), the search index (#1399) and the offers, proposals and import uploads, whose purge hooks come with their tables.
+ */
+export interface BrainStore {
+  /** Makes a memory and its first version. A Global memory (personal, no project) is of type user or feedback only. Rejects with `over-limit` for a person or a project at its limit. */
+  createMemory(input: NewMemory, now: number, limits?: Partial<BrainLimits>): Promise<MemoryView>;
+  /** Saves a new version when the content differs, over the version the writer saw (`version-mismatch` when it is no longer current). `changed` is false for the same content. */
+  saveMemory(id: string, input: SaveMemory, now: number, limits?: Partial<BrainLimits>): Promise<{ memory: MemoryView; changed: boolean }>;
+  /** A memory with its current version: a trashed one with its text, a tombstone with none. */
+  memoryView(id: string): Promise<MemoryView | undefined>;
+  /** The memories of a person or a project by when each last changed, newest first, without their text. Every state but `deleted` unless `states` says. */
+  listMemories(filter: MemoryFilter, page?: Partial<PageIn>): Promise<Paged<MemoryRow>>;
+  /** The versions of a memory, newest first. */
+  memoryVersions(id: string): Promise<VersionRow[]>;
+  memoryVersion(versionId: string): Promise<VersionRow | undefined>;
+  /** Moves an active or flagged memory to the trash, with its text, for the trash window. */
+  trashMemory(id: string, by: BrainActor, now: number): Promise<MemoryRow>;
+  /** Brings a trashed memory back, to the state it had, within the trash window. Rejects with `not-found` after it. */
+  restoreMemory(id: string, now: number, limits?: Partial<BrainLimits>): Promise<MemoryRow>;
+  /** Marks a memory flagged or clears the mark. */
+  flagMemory(id: string, flagged: boolean, now: number): Promise<MemoryRow>;
+  /** Changes the project of a personal memory, or none for a Global one. It is a change but not a version. */
+  moveMemory(id: string, projectId: number | null, now: number): Promise<MemoryRow>;
+  /** Sets when an agent last opened the body. It is not a change. */
+  markUsed(id: string, at: number): Promise<void>;
+  /** At once and whatever the retention, removes every version, the proposed text of every request and every edge of a memory, and leaves a tombstone. Offers, proposals, import uploads and the index are purged by their own stores. */
+  purgeExposedSecret(id: string, by: BrainActor, now: number): Promise<{ versions: number; requests: number }>;
+  /** Makes tombstones of a deleted person's personal memories, a batch at a time; project memories are not touched. Resolves with how many. */
+  purgePerson(personId: number, now: number, o?: { batch?: number }): Promise<number>;
+  /** Applies the retention of SPEC 13.9 in bounded batches and resolves with the counts it removed, never a memory. */
+  sweepBrain(now: number, o?: SweepOptions): Promise<BrainSweep>;
+  /** The memories a project holds that are not tombstones, Recently deleted included. */
+  projectMemoryCount(projectId: number): Promise<number>;
+  /** Whether the server knows a change id, so that it can tell whether it knows the last one a mirror saw. */
+  changeKnown(id: string): Promise<boolean>;
+  /** Links two memories that are not tombstones. The same link again is the one that exists. */
+  addEdge(e: { kind: 'related' | 'supersedes'; fromId: string; toId: string; by: BrainActor }, now: number): Promise<BrainEdge>;
+  removeEdge(id: string): Promise<boolean>;
+  /** The edges at either end of a memory whose other end is active or flagged, oldest first. */
+  edgesOf(memoryId: string): Promise<BrainEdge[]>;
+  /** Opens a request, bound to the version of the memory it was made from. Rejects with `over-limit` for a person with too many open. */
+  openRequest(
+    input: { action: BrainRequestAction; memoryId: string | null; projectId: number; requesterId: number; requesterName: string; content?: BrainContentIn },
+    now: number,
+    limits?: Partial<BrainLimits>,
+  ): Promise<BrainRequest>;
+  /** The requests about one memory, oldest first. */
+  requestsFor(memoryId: string): Promise<BrainRequest[]>;
+  /** Ends an open request and removes its proposed text. An approval of a request whose version is no longer current ends it `stale`, not `approved`. */
+  decideRequest(id: string, outcome: 'approved' | 'rejected' | 'withdrawn', by: string, now: number): Promise<BrainRequest>;
+  /** Stores what a person searched for, for them alone, for 30 days or until the person is deleted. Resolves with its id. */
+  recordQuery(q: { ownerId: number; t: number; sessionId: string; projectId: number | null; text: string; resultIds: string[]; ms: number }): Promise<string>;
+  queryCount(ownerId: number): Promise<number>;
+}
+
 /** All the stores over one backing database. */
 export interface Storage {
   readonly fleet: FleetStore;
@@ -1401,6 +1462,7 @@ export interface Storage {
   readonly projects: ProjectStoreApi;
   readonly brainAccess: BrainAccessApi;
   readonly credentialHistory: CredentialHistoryApi;
+  readonly brain: BrainStore;
   /**
    * The Activity store: the Activity history, the session recordings and the loops. It is kept apart from the main store so a
    * slow write there does not hold up reports, and an adapter decides where it lives. It has its own lock and transactions;
