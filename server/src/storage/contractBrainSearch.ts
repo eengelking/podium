@@ -41,6 +41,8 @@ export function brainSearchStoreCases(o: Openers): void {
     expect(first.items[0]).toEqual({
       id: a.id, kind: 'personal', ownerId: ed.id, projectId: alpha.id, type: 'feedback', state: 'active', rev: 1, updatedAt: T0 + 1, name: 'First', description: 'd1', body: 'b1 see server/src/x.ts', tags: ['t1', 't2'],
       references: [{ kind: 'path', value: 'server/src/x.ts' }], resources: [{ name: 'r1', description: 'rd', content: 'rc' }],
+      // A memory nobody has used or voted on has no weight, and the index reads it from here (#1400).
+      weight: { use: 0, vote: 0, at: 0 },
     });
     expect(first.items[1]).toMatchObject({ id: b.id, kind: 'project', ownerId: null, projectId: alpha.id, type: 'project', tags: [], references: [], resources: [] });
     const all = await s.brain.indexBatch(0, 100);

@@ -173,6 +173,11 @@ export const NOT_A_READ: Record<string, string> = {
   resourcesOfVersions: 'inside the adapters, for the memory store; no route calls the store directly (#1399)',
   search: "the reader's own search of the brain through a person's certificate and their live session; a result is a summary under the access rules and carries no body, and the admin secret is refused (#1399)",
   searchBrain: "the reader's own search, `search` with its one memory log entry (#1427); it is the one door the brain search route goes through, and carries summaries with no body, with the admin secret refused",
+  voteRow: "inside the adapters, for the store's vote: a person's one vote on a memory (its reason and amount), read to change or withdraw it; no route returns it (#1400)",
+  staleVoteRows: 'inside the adapters, for the half-life change that fades the stored votes in batches; no route returns the rows (#1400)',
+  voteEventRows: 'inside the adapters, for the weight history, which holds no person; no route returns the rows (#1400)',
+  weightHistory: 'the weight history of a memory (vote events and daily counts) holds no voter and no reader, so there is no one to tell; no route calls it yet, and the console issue that does adds a read entry here if it ever carries a person (#1400)',
+  voteOf: "a person's own vote on a memory, for that person alone; no route calls it, and a reason is shown to the owner or the maintainers of a project memory by the console issue, which adds its read entry here (#1400)",
   matching: 'inside the in-process index: it returns ids and scores, and the service checks each page through the store before anything is shown (#1399)',
 };
 

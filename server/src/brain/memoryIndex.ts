@@ -160,6 +160,8 @@ export class SearchableMapIndex implements MemoryIndex {
   constructor(private readonly limits: IndexLimits = DEFAULT_LIMITS, private rule: WeightRule = DEFAULT_RULE) {}
 
   put(m: IndexedMemory, o?: { force?: boolean }): boolean {
+    // The weight is kept beside the words and is set whatever the counter says: it is read again from the store with the text, and the store's value is the latest one.
+    if (m.weight) this.weights.set(m.id, { ...m.weight });
     const was = this.entries.get(m.id);
     if (was && !o?.force && m.rev <= was.rev) return false;
     if (was) this.drop(was);

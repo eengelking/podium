@@ -1,0 +1,312 @@
+// Contract cases for the weight of a memory, its votes and flags (#1400, SPEC 13.4, DECISIONS 82): a use or a vote moves a weight that fades lazily by a half-life, a use counts once for one person, memory and UTC day,
+// a vote is one for each person and memory and takes back only what is left of it when it is changed or withdrawn, an unsafe vote flags the memory, the amounts and the half-life are the Admin's settings and a new half-life
+// fades the stored weights in bounded batches, the history holds no person, and a purge removes every row of weight, votes and history. The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
+import { expect } from 'vitest';
+import { onEachAdapter, type Openers } from './contractSame.js';
+import { DAY_MS, type BrainActor, type MemoryView, type NewMemory } from './brainRows.js';
+import type { VoteReason, WeightChange } from './brainWeight.js';
+import type { Storage } from './types.js';
+
+const T0 = 1_800_000_000_000;
+const AGENT: BrainActor = { kind: 'agent', id: '7', name: 'worker' };
+const ADMIN: BrainActor = { kind: 'person', id: '1', name: 'Root' };
+
+const person = async (s: Storage, name: string) => (await s.people.createPerson(name, [], T0)).person;
+const memory = (s: Storage, ownerId: number, over: Partial<NewMemory> = {}): Promise<MemoryView> =>
+  s.brain.createMemory({ kind: 'personal', ownerId, projectId: null, content: { type: 'feedback', name: 'Prefer tabs', description: 'When editing', body: 'Use tabs.', tags: [], resources: [] }, author: AGENT, ...over }, T0);
+const use = (s: Storage, m: MemoryView, personId: number, now: number, kind: 'use' | 'not-relevant' = 'use') => s.brain.recordUse({ memoryId: m.id, personId, kind }, now);
+const vote = (s: Storage, m: MemoryView, personId: number, reason: VoteReason, now: number, agentId: string | null = null) =>
+  s.brain.castVote({ memoryId: m.id, personId, agent: agentId === null ? null : { id: agentId }, reason }, now);
+/** The weight of a memory at a time: asking for the vote it already has again changes nothing and answers the weight faded to then. */
+const weightAt = async (s: Storage, m: MemoryView, personId: number, reason: VoteReason, now: number): Promise<number> => (await vote(s, m, personId, reason, now)).weight;
+const near = (got: number, want: number): void => expect(got).toBeCloseTo(want, 6);
+
+export function brainWeightCases(o: Openers): void {
+  onEachAdapter(o, 'a use adds 1 once for one person, memory and UTC day, "not relevant" counts on its own, the use part is capped when it is written, and a weight fades by its half-life (#1400)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const m = await memory(s, ed.id);
+    expect(await use(s, m, ed.id, T0)).toMatchObject({ counted: true });
+    near((await use(s, m, ed.id, T0)).weight, 1);
+    // Many sessions of one person in one day count once; another person's use counts.
+    for (let i = 1; i <= 5; i++) expect(await use(s, m, ed.id, T0 + i * 1000)).toMatchObject({ counted: false });
+    expect(await use(s, m, bo.id, T0 + 10)).toMatchObject({ counted: true });
+    expect((await use(s, m, bo.id, T0 + 20)).counted).toBe(false);
+    near((await use(s, m, bo.id, T0 + 20)).weight, 2);
+    // "Not relevant" after opening it is a count of its own on the same day, -1, and once as well.
+    near((await use(s, m, ed.id, T0 + 30, 'not-relevant')).weight, 1);
+    expect((await use(s, m, ed.id, T0 + 40, 'not-relevant')).counted).toBe(false);
+    // The next UTC day counts again.
+    expect((await use(s, m, ed.id, T0 + DAY_MS)).counted).toBe(true);
+    // The part is stored as of the last event: 1 (ed), 2 (bo), 1 (ed's "not relevant"), and ed's use of the next day adds 1 to what is left of that after a day.
+    const w0 = (await s.brain.weightsOf([m.id]))[0]!.weight!;
+    expect(w0.at).toBe(T0 + DAY_MS);
+    near(w0.use, 1 + Math.pow(0.5, 1 / 90));
+    expect((await s.brain.memoryView(m.id))!.state).toBe('active');
+    // Uses alone add at most 10, capped when written: fifteen days of use stay at 10, and a downvote still moves the memory.
+    const busy = await memory(s, ed.id);
+    let last = 0;
+    for (let d = 0; d < 15; d++) last = (await use(s, busy, ed.id, T0 + d * DAY_MS)).weight;
+    expect(last).toBe(10);
+    expect((await s.brain.weightsOf([busy.id]))[0]!.weight!.use).toBe(10);
+    expect((await vote(s, busy, bo.id, 'wrong', T0 + 14 * DAY_MS)).weight).toBe(6);
+    // After the half-life, both parts are half of what they were, and nothing is deleted for a low weight.
+    near(await weightAt(s, busy, bo.id, 'wrong', T0 + 104 * DAY_MS), 3);
+    // A use is of a memory that is read, and of a person.
+    await expect(s.brain.recordUse({ memoryId: 'nope', personId: ed.id, kind: 'use' }, T0)).rejects.toMatchObject({ code: 'not-found' });
+    await expect(s.brain.recordUse({ memoryId: m.id, personId: 0, kind: 'use' }, T0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.recordUse({ memoryId: m.id, personId: ed.id, kind: 'bogus' as 'use' }, T0)).rejects.toMatchObject({ code: 'invalid' });
+    await s.brain.trashMemory(m.id, ADMIN, T0 + 5);
+    await expect(use(s, m, ed.id, T0 + 6)).rejects.toMatchObject({ code: 'not-found' });
+    await expect(s.brain.recordUse({ memoryId: m.id, personId: ed.id, kind: 'use' }, 1.5)).rejects.toThrow(RangeError);
+    // A use is not a change of the memory: its counter and time stay.
+    expect(await s.brain.memoryHeader(busy.id)).toMatchObject({ rev: 1, updatedAt: T0 });
+  });
+
+  onEachAdapter(o, 'a vote is one for each person and memory, fifty sessions of one person count once, and a changed or withdrawn vote takes back only what is left of it (#1400)', async (s, name) => {
+    const adapter = o.adapters.find((a) => a.name === name)!;
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const m = await memory(s, ed.id);
+    expect(await vote(s, m, ed.id, 'up', T0, '7')).toMatchObject({ event: 'cast', flagged: false });
+    near((await vote(s, m, ed.id, 'up', T0 + 1)).weight, 3);
+    for (let i = 0; i < 50; i++) expect(await vote(s, m, ed.id, 'up', T0 + 2 + i, `agent-${i}`)).toMatchObject({ event: 'unchanged' });
+    expect(await adapter.countWhere(s, 'brain_votes', 'memory_id', m.id)).toBe(1);
+    expect(await s.brain.voteOf(m.id, ed.id)).toEqual({ reason: 'up', amount: 3, t: T0, agentId: '7' });
+    expect(await s.brain.voteOf(m.id, bo.id)).toBeUndefined();
+    // Another person's vote adds.
+    expect(await vote(s, m, bo.id, 'outdated', T0 + 100)).toMatchObject({ event: 'cast', flagged: false });
+    near((await vote(s, m, bo.id, 'outdated', T0 + 100)).weight, -1);
+    // A vote changed after one half-life: 1.5 is left of the +3 and is taken back, then -4 is added, so the weight is -4 and not -4 + 1.5 - 3.
+    const changed = await vote(s, m, ed.id, 'wrong', T0 + 90 * DAY_MS);
+    expect(changed).toMatchObject({ event: 'changed', flagged: false });
+    // ed's part is -4 now and bo's -4 * 0.5 after the same time: -4 + -2.
+    near(changed.weight, -4 + -2);
+    expect(await s.brain.voteOf(m.id, ed.id)).toMatchObject({ reason: 'wrong', amount: -4, t: T0 + 90 * DAY_MS, agentId: '' });
+    expect(await adapter.countWhere(s, 'brain_votes', 'memory_id', m.id)).toBe(2);
+    // Withdrawn after another half-life: what is left of -4 is -2, and it is taken back, which leaves bo's -4 * 0.25 = -1.
+    const gone = await s.brain.withdrawVote(m.id, ed.id, T0 + 180 * DAY_MS);
+    expect(gone.withdrawn).toBe(true);
+    near(gone.weight, -1);
+    expect(await s.brain.voteOf(m.id, ed.id)).toBeUndefined();
+    expect(await s.brain.withdrawVote(m.id, ed.id, T0 + 181 * DAY_MS)).toMatchObject({ withdrawn: false });
+    // Voting, waiting and withdrawing cannot drive a memory down: it ends where one that was never voted on ends.
+    const voted = await memory(s, ed.id);
+    const untouched = await memory(s, ed.id);
+    for (const x of [voted, untouched]) await use(s, x, ed.id, T0);
+    await vote(s, voted, bo.id, 'wrong', T0 + 1000);
+    await s.brain.withdrawVote(voted.id, bo.id, T0 + 40 * DAY_MS);
+    const at = T0 + 50 * DAY_MS;
+    near(await weightAt(s, voted, ed.id, 'up', at), await weightAt(s, untouched, ed.id, 'up', at));
+    // Refused: a memory that is not read, a reason that is not one, a person that is none.
+    await expect(vote(s, m, ed.id, 'meh' as VoteReason, T0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.castVote({ memoryId: m.id, personId: 0, agent: null, reason: 'up' }, T0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.castVote({ memoryId: 'nope', personId: ed.id, agent: null, reason: 'up' }, T0)).rejects.toMatchObject({ code: 'not-found' });
+    await s.brain.trashMemory(m.id, ADMIN, T0 + 200 * DAY_MS);
+    await expect(vote(s, m, ed.id, 'up', T0 + 200 * DAY_MS)).rejects.toMatchObject({ code: 'not-found' });
+    // A vote is not a change of the memory.
+    expect(await s.brain.memoryHeader(voted.id)).toMatchObject({ rev: 1, updatedAt: T0 });
+  });
+
+  onEachAdapter(o, 'an unsafe vote also flags the memory in the same step, and withdrawing it leaves the flag (#1400)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const m = await memory(s, ed.id);
+    const seen: string[][] = [];
+    s.brain.onChange((ids) => void seen.push(ids));
+    const out = await vote(s, m, ed.id, 'unsafe', T0 + 5);
+    expect(out).toMatchObject({ event: 'cast', flagged: true });
+    near(out.weight, -4);
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'flagged', rev: 2, updatedAt: T0 + 5 });
+    // The index is told the memory changed, since a flag is a change of it.
+    expect(seen).toEqual([[m.id]]);
+    // A second unsafe vote by another person is no new flag, and the same person's again is nothing.
+    expect(await vote(s, m, bo.id, 'unsafe', T0 + 6)).toMatchObject({ event: 'cast', flagged: false });
+    expect(await vote(s, m, ed.id, 'unsafe', T0 + 7)).toMatchObject({ event: 'unchanged' });
+    // Changed to wrong, or withdrawn, it stays flagged until it is cleared.
+    await vote(s, m, ed.id, 'wrong', T0 + 8);
+    await s.brain.withdrawVote(m.id, ed.id, T0 + 9);
+    await s.brain.withdrawVote(m.id, bo.id, T0 + 9);
+    expect((await s.brain.memoryHeader(m.id))!.state).toBe('flagged');
+    expect(await s.brain.flagMemory(m.id, false, T0 + 10)).toMatchObject({ state: 'active' });
+    // A flagged memory can be voted on, and a vote of another reason does not flag one.
+    expect(await vote(s, m, ed.id, 'wrong', T0 + 11)).toMatchObject({ flagged: false });
+    expect((await s.brain.memoryHeader(m.id))!.state).toBe('active');
+  });
+
+  onEachAdapter(o, 'the weight history holds every vote event and the daily counts, and no voter or reader (#1400)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const m = await memory(s, ed.id);
+    await vote(s, m, ed.id, 'up', T0);
+    await vote(s, m, ed.id, 'outdated', T0 + 10);
+    await s.brain.withdrawVote(m.id, ed.id, T0 + 20);
+    await vote(s, m, ed.id, 'up', T0 + 30);
+    await use(s, m, ed.id, T0);
+    await use(s, m, bo.id, T0 + 1);
+    await use(s, m, bo.id, T0 + 2);
+    await use(s, m, bo.id, T0 + 3, 'not-relevant');
+    await use(s, m, bo.id, T0 + DAY_MS);
+    const h = await s.brain.weightHistory(m.id);
+    expect(h.events.map((e) => [e.event, e.reason, e.amount, e.t])).toEqual([['cast', 'up', 3, T0], ['changed', 'outdated', -4, T0 + 10], ['withdrawn', 'outdated', -4, T0 + 20], ['cast', 'up', 3, T0 + 30]]);
+    // The vote id pairs a withdrawal with its vote and a re-vote has its own; it leads to no person.
+    expect(h.events[0]!.voteId).toBe(h.events[1]!.voteId);
+    expect(h.events[1]!.voteId).toBe(h.events[2]!.voteId);
+    expect(h.events[3]!.voteId).not.toBe(h.events[0]!.voteId);
+    expect(h.events[0]!.voteId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(Object.keys(h.events[0]!).sort((a, b) => a.localeCompare(b))).toEqual(['amount', 'event', 'reason', 't', 'voteId']);
+    // Two persons used it on the first day, and one of them again on the next; the count is of uses, with no one named.
+    const day = Math.floor(T0 / DAY_MS);
+    expect(h.days).toEqual([{ day, kind: 'not-relevant', n: 1 }, { day, kind: 'use', n: 2 }, { day: day + 1, kind: 'use', n: 1 }]);
+    expect(Object.keys(h.days[0]!).sort((a, b) => a.localeCompare(b))).toEqual(['day', 'kind', 'n']);
+    expect(await s.brain.weightHistory('nope')).toEqual({ events: [], days: [] });
+  });
+
+  onEachAdapter(o, 'the amounts and the half-life are settings, each checked, and a change applies from then on (#1400)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    expect(await s.brain.weightSettings()).toEqual({ use: 1, up: 3, notRelevant: -1, down: -4, useCap: 10, halfLifeDays: 90 });
+    const m = await memory(s, ed.id);
+    near((await vote(s, m, ed.id, 'up', T0)).weight, 3);
+    const out = await s.brain.setWeightSettings({ up: 5, down: -2, use: 2, useCap: 3 }, T0 + 10);
+    expect(out).toEqual({ ok: true, before: { use: 1, up: 3, notRelevant: -1, down: -4, useCap: 10, halfLifeDays: 90 }, settings: { use: 2, up: 5, notRelevant: -1, down: -2, useCap: 3, halfLifeDays: 90 }, more: false });
+    expect(await s.brain.weightSettings()).toEqual(out.ok ? out.settings : null);
+    // Weights already stored are not scored again: the first vote is still +3 and the new amounts apply to what happens next.
+    near((await vote(s, m, ed.id, 'up', T0 + 20)).weight, 3);
+    near((await vote(s, m, bo.id, 'up', T0 + 30)).weight, 8);
+    near((await use(s, m, ed.id, T0 + 40)).weight, 8 + 2);
+    // The cap is the use part's, written as it is: more uses on other days stop at 3.
+    for (let d = 1; d <= 4; d++) await use(s, m, ed.id, T0 + d * DAY_MS);
+    expect((await s.brain.weightsOf([m.id]))[0]!.weight!.use).toBe(3);
+    // A value out of range, an unknown setting and an empty change are refused, and nothing of a change that has one is kept.
+    for (const bad of [{ up: -1 }, { up: 21 }, { down: 1 }, { use: 1.5 }, { useCap: 0 }, { halfLifeDays: 0 }, { halfLifeDays: 3651 }, { halfLifeDays: '90' }, { up: null }]) {
+      const refused = await s.brain.setWeightSettings(bad, T0 + 50);
+      expect(refused.ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(await s.brain.setWeightSettings({}, T0)).toEqual({ ok: false, error: 'nothing to change' });
+    expect(await s.brain.setWeightSettings({ nope: 1 }, T0)).toEqual({ ok: false, error: 'unknown setting: nope' });
+    expect(await s.brain.setWeightSettings({ up: 7, down: 3 }, T0)).toMatchObject({ ok: false });
+    expect(await s.brain.weightSettings()).toMatchObject({ up: 5, down: -2 });
+  });
+
+  onEachAdapter(o, 'a new half-life fades every stored weight and vote to that moment under the old one, a batch at a time, and a sweep goes on with what a limit stopped (#1400)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const ms: MemoryView[] = [];
+    for (let i = 0; i < 4; i++) {
+      const m = await memory(s, ed.id);
+      await use(s, m, ed.id, T0);
+      await vote(s, m, bo.id, 'up', T0);
+      ms.push(m);
+    }
+    const seen: WeightChange[] = [];
+    s.brain.onWeight((c) => void seen.push(c));
+    // At 90 days the weights are 4 * 0.5 = 2. The half-life becomes 30 days then, so at 120 days they are 2 * 0.5 = 1, not 4 * 0.5^(120/30).
+    const change = T0 + 90 * DAY_MS;
+    const out = await s.brain.setWeightSettings({ halfLifeDays: 30 }, change, { batch: 1, maxBatches: 2 });
+    expect(out).toMatchObject({ ok: true, settings: { halfLifeDays: 30 }, more: true });
+    expect(seen[0]).toMatchObject({ ids: [], settings: { halfLifeDays: 30 } });
+    // Two batches of one memory (its weight and its vote) were done, and the rest is read as if they were: the index is told the same weights.
+    const settled = (await s.brain.weightsOf(ms.map((m) => m.id))).map((w) => w.weight!);
+    for (const w of settled) {
+      expect(w.at).toBe(change);
+      near(w.use, 0.5);
+      near(w.vote, 1.5);
+    }
+    // A sweep finishes it, in batches of the size it is given.
+    const done = await s.brain.sweepBrain(change + 1, { batch: 1, maxBatches: 1 });
+    expect(done.faded).toBeGreaterThan(0);
+    expect(done.more).toBe(true);
+    let more = true;
+    let faded = done.faded;
+    for (let i = 0; more && i < 20; i++) {
+      const r = await s.brain.sweepBrain(change + 2, { batch: 1, maxBatches: 3 });
+      faded += r.faded;
+      more = r.more;
+    }
+    expect(more).toBe(false);
+    // 4 memories' weights and 4 votes in all, those the first call did not do.
+    expect(faded).toBeGreaterThan(0);
+    expect((await s.brain.sweepBrain(change + 3)).faded).toBe(0);
+    // At 120 days: 2 * 0.5^(30/30) = 1 for each memory, from a weight of 1 + 3 at the start, and a withdrawn vote takes back its own faded share (0.75), whichever way it is read.
+    const at = T0 + 120 * DAY_MS;
+    for (const m of ms) near(await weightAt(s, m, bo.id, 'up', at), 1);
+    const gone = await s.brain.withdrawVote(ms[0]!.id, bo.id, at);
+    near(gone.weight, 0.25);
+    // A second change, made with the default batch, gives the weights the formula gives.
+    const one = await memory(s, ed.id);
+    await s.brain.setWeightSettings({ halfLifeDays: 90 }, at + 1);
+    await use(s, one, ed.id, at + 1);
+    await vote(s, one, bo.id, 'up', at + 1);
+    await s.brain.setWeightSettings({ halfLifeDays: 45 }, at + 90 * DAY_MS + 1);
+    near(await weightAt(s, one, bo.id, 'up', at + 90 * DAY_MS + 1 + 45 * DAY_MS), (1 + 3) * 0.5 * 0.5);
+  });
+
+  onEachAdapter(o, 'a mark that a use was counted is removed once its day is two days old, and the memory counts a use again (#1400)', async (s, name) => {
+    const adapter = o.adapters.find((a) => a.name === name)!;
+    const ed = await person(s, 'ed');
+    const m = await memory(s, ed.id);
+    await use(s, m, ed.id, T0);
+    await use(s, m, ed.id, T0 + DAY_MS);
+    expect(await adapter.countWhere(s, 'brain_use_marks', 'memory_id', m.id)).toBe(2);
+    expect(await s.brain.sweepBrain(T0 + DAY_MS)).toMatchObject({ marks: 0 });
+    expect(await s.brain.sweepBrain(T0 + 2 * DAY_MS)).toMatchObject({ marks: 1 });
+    expect(await adapter.countWhere(s, 'brain_use_marks', 'memory_id', m.id)).toBe(1);
+    expect(await s.brain.sweepBrain(T0 + 3 * DAY_MS, { batch: 2, maxBatches: 1 })).toMatchObject({ marks: 1, more: false });
+    // The daily counts, which hold no person, stay with the memory.
+    expect((await s.brain.weightHistory(m.id)).days).toHaveLength(2);
+  });
+
+  onEachAdapter(o, 'a purge removes the weight, votes, vote events, daily counts and marks of a memory in every way a memory is purged, and a person leaving takes their votes and marks (#1400)', async (s, name) => {
+    const adapter = o.adapters.find((a) => a.name === name)!;
+    const rows = async (id: string): Promise<number[]> =>
+      Promise.all(['brain_votes', 'brain_vote_events', 'brain_use_days', 'brain_use_marks'].map((t) => adapter.countWhere(s, t, 'memory_id', id)));
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const cy = await person(s, 'cy');
+    const fill = async (m: MemoryView): Promise<void> => {
+      await use(s, m, ed.id, T0);
+      await vote(s, m, ed.id, 'up', T0);
+      await vote(s, m, bo.id, 'wrong', T0 + 1);
+      await s.brain.withdrawVote(m.id, bo.id, T0 + 2);
+    };
+    // A trashed memory keeps its weight and history while it can be restored.
+    const kept = await memory(s, ed.id);
+    await fill(kept);
+    await s.brain.trashMemory(kept.id, ADMIN, T0 + 3);
+    expect(await rows(kept.id)).toEqual([1, 3, 1, 1]);
+    expect((await s.brain.weightsOf([kept.id]))[0]!.weight).not.toBeNull();
+    // An exposed secret is purged at once.
+    const secret = await memory(s, ed.id);
+    await fill(secret);
+    expect(await rows(secret.id)).toEqual([1, 3, 1, 1]);
+    const told: WeightChange[] = [];
+    s.brain.onWeight((c) => void told.push(c));
+    await s.brain.purgeExposedSecret(secret.id, ADMIN, T0 + 4);
+    expect(await rows(secret.id)).toEqual([0, 0, 0, 0]);
+    expect(await s.brain.weightsOf([secret.id, kept.id, 'nope'])).toEqual([{ id: secret.id, weight: null }, { id: kept.id, weight: expect.objectContaining({ at: expect.any(Number) }) }, { id: 'nope', weight: null }]);
+    expect(await s.brain.weightHistory(secret.id)).toEqual({ events: [], days: [] });
+    expect(await s.brain.voteOf(secret.id, ed.id)).toBeUndefined();
+    expect(told).toEqual([{ ids: [secret.id] }]);
+    // The purge of a memory a trash window ended.
+    expect((await s.brain.sweepBrain(T0 + 3 + 30 * DAY_MS + 1)).trashed).toBe(1);
+    expect(await rows(kept.id)).toEqual([0, 0, 0, 0]);
+    // A person deleted: their personal memories are purged with it, and a project memory loses their votes and marks and keeps its weight.
+    const mine = await memory(s, cy.id);
+    await fill(mine);
+    await use(s, mine, cy.id, T0);
+    const shared = await memory(s, ed.id, { kind: 'project', ownerId: undefined, projectId: 9 } as Partial<NewMemory>);
+    await use(s, shared, cy.id, T0);
+    await vote(s, shared, cy.id, 'up', T0);
+    await vote(s, shared, ed.id, 'up', T0);
+    const before = (await s.brain.weightsOf([shared.id]))[0]!.weight!;
+    expect(await rows(shared.id)).toEqual([2, 2, 1, 1]);
+    await s.people.deleteMany([cy.id], T0 + 10);
+    await s.brain.purgePerson(cy.id, T0 + 10);
+    expect(await rows(mine.id)).toEqual([0, 0, 0, 0]);
+    expect(await adapter.countWhere(s, 'brain_votes', 'person_id', cy.id)).toBe(0);
+    expect(await adapter.countWhere(s, 'brain_use_marks', 'person_id', cy.id)).toBe(0);
+    expect(await rows(shared.id)).toEqual([1, 2, 1, 0]);
+    expect((await s.brain.weightsOf([shared.id]))[0]!.weight).toEqual(before);
+  });
+}

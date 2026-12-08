@@ -481,3 +481,37 @@ describe('review fixes (#1399)', () => {
     }
   });
 });
+
+describe('weights (#1400)', () => {
+  it('ranks a memory that was voted up first without reading its text again, and by the amounts the Admin set, and a vote made while it builds counts when it is done', async () => {
+    const t = await setup();
+    const a = await t.personal('tabs alpha', { body: 'tabs' });
+    const b = await t.personal('tabs beta', { body: 'tabs' });
+    const during = t.personal('tabs gamma', { body: 'tabs' });
+    await t.search.start();
+    await during;
+    expect((await t.names(t.member, 'tabs'))[0]).toBe('tabs gamma');
+    const reads = vi.spyOn(t.storage.brain, 'indexedMemory');
+    await t.storage.brain.castVote({ memoryId: b.id, personId: t.ed.id, agent: null, reason: 'up' }, t.tick());
+    expect((await t.names(t.member, 'tabs'))[0]).toBe('tabs beta');
+    expect(reads).not.toHaveBeenCalled();
+    // A bigger downvote, set by the Admin, sinks it below the others.
+    await t.storage.brain.castVote({ memoryId: b.id, personId: t.ed.id, agent: null, reason: 'wrong' }, t.tick());
+    expect((await t.names(t.member, 'tabs')).at(-1)).toBe('tabs beta');
+    expect((await t.storage.brain.setWeightSettings({ up: 10 }, t.tick())).ok).toBe(true);
+    await t.storage.brain.castVote({ memoryId: a.id, personId: t.ed.id, agent: null, reason: 'up' }, t.tick());
+    expect((await t.names(t.member, 'tabs'))[0]).toBe('tabs alpha');
+    t.search.stop();
+  });
+
+  it('notes a vote that comes while the index builds, and reads it again when the build is done', async () => {
+    const t = await setup();
+    const a = await t.personal('tabs alpha', { body: 'tabs' });
+    await t.personal('tabs beta', { body: 'tabs' });
+    const started = t.search.start();
+    await t.storage.brain.castVote({ memoryId: a.id, personId: t.ed.id, agent: null, reason: 'up' }, t.tick());
+    await started;
+    expect((await t.names(t.member, 'tabs'))[0]).toBe('tabs alpha');
+    t.search.stop();
+  });
+});

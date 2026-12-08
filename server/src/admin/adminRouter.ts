@@ -1203,6 +1203,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       ...(chat ? { chat: await chat.get() } : {}),
       ...(history ? { activityHistory: await activityState(history) } : {}),
       ...(rec ? { recording: await recordingState(rec) } : {}),
+      ...(storage.brain ? { brainWeights: await storage.brain.weightSettings() } : {}),
     });
   }));
 
@@ -1253,6 +1254,16 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       await audit(req, ACTIVITY_LOG_KINDS.changed, `Activity history set to ${policyWords(out.settings)}, ${capWords(out.settings)}`, { ...out.settings });
       opts.onActivityHistoryChanged?.();
       return void res.json({ ok: true, activityHistory: await activityState(history) });
+    }
+    // The brain's weight: what a use, a vote and a flag add, the cap on uses and the half-life (#1400, SPEC 13.4). A change applies from then on, and a new half-life fades what is stored in bounded batches.
+    if ('brainWeights' in body) {
+      const p = body.brainWeights;
+      if (!storage.brain || !p || typeof p !== 'object' || Array.isArray(p)) return void res.status(400).json({ ok: false, error: 'brainWeights must give the amounts to change' });
+      const out = await storage.brain.setWeightSettings(p as Record<string, unknown>, now());
+      if (!out.ok) return void res.status(400).json({ ok: false, error: out.error });
+      const changed = (Object.keys(out.settings) as (keyof typeof out.settings)[]).filter((k) => out.settings[k] !== out.before[k]);
+      await audit(req, 'brain_weights_changed', `Brain weight settings changed: ${changed.length > 0 ? changed.map((k) => `${k} ${out.before[k]} to ${out.settings[k]}`).join(', ') : 'none'}`, { changed: changed.join(',') });
+      return void res.json({ ok: true, brainWeights: out.settings, more: out.more });
     }
     if ('recording' in body) {
       const p = body.recording;

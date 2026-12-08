@@ -1440,6 +1440,37 @@ CREATE INDEX brain_log_owner ON brain_log(owner_id, t, seq);
 CREATE INDEX brain_log_memory ON brain_log(memory_id, t, seq);
 CREATE INDEX brain_log_act ON brain_log(act, t, seq);`,
   },
+  {
+    version: 77,
+    // Weight, votes and flags (#1400, SPEC 13.4 and 13.9, DECISIONS 82). `brain_memories` gets the use part, the vote part and when both were last faded to (`weight_at`); a memory that exists has 0 and 0, which is no weight, so no row is
+    // rewritten and no upgrade case is needed. `brain_votes` holds one current vote for each person and memory: the key holds the person's id and neither part of it can be NULL, because a NULL in a unique key lets duplicates through on
+    // all three databases. `brain_vote_events` and `brain_use_days` are the weight history and hold no person at all (a vote id pairs a withdrawal with its vote and leads to none). `brain_use_marks` says a person's use of a memory
+    // was counted on a UTC day, so a second one is not, and is removed once the day is two days old. A person's votes and marks go with the person; every row goes with its memory. The same step is PostgreSQL step 52 and MariaDB step 52.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN weight_use REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN weight_vote REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN weight_at INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX brain_memories_weight ON brain_memories(weight_at, id);
+CREATE TABLE brain_votes (
+  memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, vote_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+  reason TEXT NOT NULL, amount REAL NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_votes_person ON brain_votes(person_id);
+CREATE INDEX brain_votes_t ON brain_votes(t, memory_id, person_id);
+CREATE TABLE brain_vote_events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, vote_id TEXT NOT NULL, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, event TEXT NOT NULL, reason TEXT NOT NULL, amount REAL NOT NULL, t INTEGER NOT NULL
+);
+CREATE INDEX brain_vote_events_memory ON brain_vote_events(memory_id, seq);
+CREATE TABLE brain_use_days (
+  memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, day INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (memory_id, day, kind)
+);
+CREATE TABLE brain_use_marks (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, day INTEGER NOT NULL, kind TEXT NOT NULL,
+  UNIQUE (memory_id, person_id, day, kind)
+);
+CREATE INDEX brain_use_marks_day ON brain_use_marks(day, seq);
+CREATE INDEX brain_use_marks_person ON brain_use_marks(person_id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

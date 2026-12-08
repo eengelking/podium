@@ -8,6 +8,10 @@ import {
   type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SweepOptions, type VersionRow,
 } from './brainRows.js';
+import {
+  addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
+  type StoredWeight, type UseKind, type UseResult, type VoteEvent, type VoteReason, type VoteResult, type WeightChange, type WeightHistory, type WeightSettings, type WeightSettingsResult, type WeightState,
+} from './brainWeight.js';
 import type { Paged, PageIn } from './rows.js';
 import type { BrainStore } from './types.js';
 
@@ -81,6 +85,15 @@ export interface DbFilter { kind?: string; owner_id?: number; project_id?: numbe
 /** The memories a reader may read, as a query holds it (SPEC 13.3): their own personal ones (those with no project or in `project_id` only, unless `console`) and the project memories of `member_of`. */
 export interface DbScope { person_id: number; project_id: number | null; console: boolean; member_of: number[] }
 interface DbSeq { seq: number }
+/** The weight columns of a memory (#1400): the use part, the vote part, and when both were last faded to. */
+export interface DbWeight { id: string; state: string; weight_use: number; weight_vote: number; weight_at: number }
+/** A person's one current vote on a memory. `agent_id` is '' for a vote the person cast themselves, and the key is the memory and the person (neither is null). */
+export interface DbVote { memory_id: string; person_id: number; vote_id: string; agent_id: string; reason: string; amount: number; t: number }
+/** A row of the weight history: it holds no person, and its vote id leads to none. */
+export interface DbVoteEvent { vote_id: string; memory_id: string; event: string; reason: string; amount: number; t: number }
+export interface DbUseDay { memory_id: string; day: number; kind: string; n: number }
+/** Says a person's use of a memory of one kind was counted on a day. `seq` is the database's own insertion order, which the sweep removes by. */
+export interface DbUseMark { memory_id: string; person_id: number; day: number; kind: string }
 /** A row of the memory log (#1427). It holds no text of a memory: `loaded` is the JSON list of the ids a session was given. */
 export interface DbLog {
   seq: number;
@@ -194,6 +207,34 @@ export interface BrainDb {
   /** The `seq` and time of the entries of one act made before the time, oldest first: served in order by the index on act and time. */
   logSeqsBefore(act: string, before: number, limit: number): Promise<{ seq: number; t: number }[]>;
   deleteLogRows(seqs: number[]): Promise<void>;
+  /** The saved weight settings as JSON, and undefined when none were saved. */
+  weightSettingsRow(): Promise<string | undefined>;
+  saveWeightSettingsRow(json: string): Promise<void>;
+  /** The weight columns of these memories, in no order the caller relies on. At most one batch of ids. */
+  weightRows(ids: string[]): Promise<DbWeight[]>;
+  /** Sets the weight columns of a memory. It is not a change of the memory, so its change counter and time stay. */
+  setWeightRow(id: string, use: number, vote: number, at: number): Promise<void>;
+  /** The memories with a weight, last faded before the time, by when they were, then id. */
+  staleWeightIds(before: number, limit: number): Promise<string[]>;
+  voteRow(memoryId: string, personId: number): Promise<DbVote | undefined>;
+  /** Inserts the vote, or replaces the person's vote on the memory. */
+  upsertVoteRow(v: DbVote): Promise<void>;
+  deleteVoteRow(memoryId: string, personId: number): Promise<void>;
+  /** The votes made before the time, by when, then memory and person. */
+  staleVoteRows(before: number, limit: number): Promise<DbVote[]>;
+  insertVoteEventRow(e: DbVoteEvent): Promise<void>;
+  /** The history of a memory: its vote events in the order they were made, and its daily counts by day and then kind. */
+  voteEventRows(memoryId: string): Promise<DbVoteEvent[]>;
+  useDayRows(memoryId: string): Promise<DbUseDay[]>;
+  /** Counts one more use of the kind on the day. */
+  addUseDay(memoryId: string, day: number, kind: string): Promise<void>;
+  useMarkExists(m: DbUseMark): Promise<boolean>;
+  insertUseMark(m: DbUseMark): Promise<void>;
+  /** The `seq` of the marks of days before `day`, oldest first. */
+  useMarkSeqsBefore(day: number, limit: number): Promise<number[]>;
+  deleteUseMarkRows(seqs: number[]): Promise<void>;
+  /** At once, removes the weight of a memory, its votes, vote events, daily counts and marks, and sets the weight to 0. */
+  purgeWeightOf(memoryId: string): Promise<void>;
 }
 
 const LIVE: BrainState[] = ['active', 'flagged', 'trashed'];
@@ -264,6 +305,38 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     }
   }
 
+  const weightListeners = new Set<(c: WeightChange) => void | Promise<void>>();
+  /** Tells the weight listeners a committed write set these memories' weights, or changed the settings. Like `changed`, a listener that fails does not fail the write. */
+  async function weightChanged(c: WeightChange): Promise<void> {
+    for (const listener of [...weightListeners]) {
+      try {
+        await listener(c);
+      } catch {
+        // The index's own handler records an error and checks itself again.
+      }
+    }
+  }
+
+  const weightStateRow = async (): Promise<WeightState> => {
+    const json = await db.weightSettingsRow();
+    let saved: unknown = null;
+    try {
+      saved = json === undefined ? null : JSON.parse(json);
+    } catch {
+      saved = null;
+    }
+    return weightStateOf(saved);
+  };
+  const storedOf = (r: DbWeight): StoredWeight => ({ use: Number(r.weight_use), vote: Number(r.weight_vote), at: Number(r.weight_at) });
+  const voteRowOf = (v: DbVote): DbVote => ({ ...v, person_id: Number(v.person_id), amount: Number(v.amount), t: Number(v.t) });
+
+  /** The weights of these rows, as the index holds them: a half-life change still being applied is taken in, so the index fades from the moment of the change under the new half-life. */
+  async function weightsFor(rows: { id: string }[]): Promise<Map<string, StoredWeight>> {
+    if (rows.length === 0) return new Map();
+    const state = await weightStateRow();
+    return new Map((await db.weightRows(rows.map((r) => r.id))).map((w) => [w.id, settledWeight(storedOf(w), state)]));
+  }
+
   /** The text of these rows' current versions, in the order of the rows. A row that is not active or flagged is left out. */
   async function textOf(rows: DbMemory[]): Promise<{ row: DbMemory; version: DbVersion; tags: string[]; resources: DbResource[] }[]> {
     const live = rows.filter((r) => (r.state === 'active' || r.state === 'flagged') && r.version_id !== null);
@@ -286,7 +359,9 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     const refs = text.length === 0 ? [] : await db.referencesOfVersions(text.map((t) => t.version.id));
     const refsOf = new Map<string, DbReference[]>();
     for (const r of refs) refsOf.set(r.version_id, [...(refsOf.get(r.version_id) ?? []), r]);
+    const weights = await weightsFor(text.map((t) => t.row));
     return text.map(({ row, version, tags, resources }) => ({
+      weight: weights.get(row.id) ?? { use: 0, vote: 0, at: 0 },
       id: row.id, kind: row.kind as BrainKind, ownerId: row.owner_id, projectId: row.project_id, type: version.type as BrainType, state: row.state as 'active' | 'flagged', rev: row.rev, updatedAt: row.updated_at,
       name: version.name, description: version.description, body: version.body, tags,
       references: (refsOf.get(version.id) ?? []).map((r) => ({ kind: r.kind as BrainReferenceKind, value: r.value })),
@@ -359,6 +434,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     const versions = await db.deleteVersionsOf(row.id);
     const requests = await db.blankRequestsOf(row.id);
     await db.deleteEdgesOf(row.id);
+    // The memory's weight, votes, vote events, daily counts and marks go with its text, whatever the retention (SPEC 13.4: the history is purged with the memory).
+    await db.purgeWeightOf(row.id);
     row.state = 'deleted';
     row.version_id = null;
     row.deleted_at = now;
@@ -383,6 +460,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return n;
     });
     await changed(ids);
+    await weightChanged({ ids });
     return n;
   };
 
@@ -415,6 +493,62 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       if (ids.length < o.batch) return { n, more: false };
     }
     return { n, more: true };
+  }
+
+  /** Settings changes one after another, so that the half-life of one is applied to the weights before the next is read. */
+  let settingsQueue: Promise<unknown> = Promise.resolve();
+  const serialSettings = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = settingsQueue.then(work, work);
+    settingsQueue = run.catch(() => undefined);
+    return run;
+  };
+
+  /**
+   * Applies a change of the half-life that is still being applied: every stored weight and vote last faded before the moment of the change is faded to it under the old half-life, a batch at a time (SPEC 13.9),
+   * each batch its own transaction, and the memories of each are told to the index. When none is left the change is done and its mark is removed. Resolves with how many it faded and whether a limit stopped it.
+   */
+  async function finishFade(batch: number, maxBatches: number): Promise<{ n: number; more: boolean }> {
+    let n = 0;
+    for (let i = 0; i < maxBatches; i++) {
+      const state = await weightStateRow();
+      if (!state.fade) return { n, more: false };
+      const until = state.fade.until;
+      const ids = await db.staleWeightIds(until, batch);
+      const votes = (await db.staleVoteRows(until, batch)).map(voteRowOf);
+      if (ids.length === 0 && votes.length === 0) {
+        await db.tx(async () => {
+          const now = await weightStateRow();
+          if (now.fade?.until === until) await db.saveWeightSettingsRow(JSON.stringify({ ...settingsOf(now), fade: null }));
+        });
+        return { n, more: false };
+      }
+      await db.tx(async () => {
+        for (const w of await db.weightRows(ids)) {
+          const settled = settledWeight(storedOf(w), state);
+          await db.setWeightRow(w.id, settled.use, settled.vote, settled.at);
+        }
+        for (const stale of votes) {
+          // Read again inside the transaction: a vote changed or withdrawn since the batch was listed is not overwritten, and a withdrawn one does not come back.
+          const v = await db.voteRow(stale.memory_id, stale.person_id);
+          if (v && Number(v.t) < until) await db.upsertVoteRow({ ...voteRowOf(v), amount: fadeTo(Number(v.amount), Number(v.t), until, state), t: until });
+        }
+      });
+      n += ids.length + votes.length;
+      if (ids.length > 0) await weightChanged({ ids });
+    }
+    return { n, more: true };
+  }
+
+  /** The weight of a memory as stored, 0 for one with none. */
+  const weightOfRow = async (id: string): Promise<StoredWeight> => {
+    const r = (await db.weightRows([id]))[0];
+    return r ? storedOf(r) : { use: 0, vote: 0, at: 0 };
+  };
+  /** A memory that is searched and read: active or flagged. A trashed memory is opened and voted on by no one. */
+  async function readableRow(id: string): Promise<DbMemory> {
+    const row = await livingRow(id);
+    if (row.state !== 'active' && row.state !== 'flagged') throw notFound();
+    return row;
   }
 
   return {
@@ -595,6 +729,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         return row.state === 'deleted' ? { versions: 0, requests: 0 } : tombstone(row, 'secret', by, now);
       });
       await changed([id]);
+      await weightChanged({ ids: [id] });
       return out;
     },
 
@@ -609,6 +744,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkTime(now);
       const limits = limitsOf(o?.limits);
       const size = { batch: Math.max(1, o?.batch ?? 100), maxBatches: Math.max(1, o?.maxBatches ?? 50) };
+      // A change of the half-life that did not finish (the server stopped) goes on here.
+      const faded = await finishFade(size.batch, size.maxBatches);
       const trashed = await batches((n) => db.trashedIdsBefore(now - limits.trashDays * DAY_MS, n), (ids) => tombstoneAll(ids, 'expired', now), size);
       const ownerless = await batches((n) => db.orphanedPersonalIds(n), (ids) => tombstoneAll(ids, 'person', now), size);
       let logged = 0;
@@ -653,12 +790,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           }),
         size,
       );
+      // A mark that a person's use of a memory was counted on a day lasts two days, which is longer than the day it keeps a second count out.
+      const marks = await batches(async (n) => (await db.useMarkSeqsBefore(dayOf(now) - 1, n)).map(String), (ids) => db.tx(async () => (await db.deleteUseMarkRows(ids.map(Number)), ids.length)), size);
       const requests = await batches((n) => db.decidedRequestIds(now - REQUEST_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteRequestRows(ids), ids.length)), size);
       const queries = await batches((n) => db.queryIdsBefore(now - QUERY_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteQueryRows(ids), ids.length)), size);
       const changes = await batches((n) => db.changeIdsBefore(now - limits.tombstoneDays * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteChangeRows(ids), ids.length)), size);
       return {
-        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, queries: queries.n, changes: changes.n, log: logged + loads.n,
-        more: [trashed, ownerless, tombstones, loads, versions, requests, queries, changes].some((b) => b.more),
+        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, queries: queries.n, changes: changes.n, log: logged + loads.n, marks: marks.n, faded: faded.n,
+        more: [faded, trashed, ownerless, tombstones, loads, versions, requests, marks, queries, changes].some((b) => b.more),
       };
     },
 
@@ -843,6 +982,147 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return logPage({ by: 'owner_id', value: personId }, page);
     },
     memoryLog: (memoryId, page) => logPage({ by: 'memory_id', value: memoryId }, page),
+
+    onWeight(listener) {
+      weightListeners.add(listener);
+      return () => void weightListeners.delete(listener);
+    },
+
+    async weightsOf(ids) {
+      if (ids.length > SUMMARIES_MAX) throw new BrainError('invalid', `At most ${SUMMARIES_MAX} memories are asked for at once`);
+      const wanted = [...new Set(ids)];
+      if (wanted.length === 0) return [];
+      const state = await weightStateRow();
+      const rows = new Map((await db.weightRows(wanted)).map((r) => [r.id, r]));
+      // A tombstone, and an id that is no memory, have no weight: the index drops what it holds for them.
+      return wanted.map((id) => {
+        const r = rows.get(id);
+        return { id, weight: r && r.state !== 'deleted' ? settledWeight(storedOf(r), state) : null };
+      });
+    },
+
+    async recordUse(a, now) {
+      checkTime(now);
+      checkId(a.personId, 'A person');
+      if (!(USE_KINDS as readonly string[]).includes(a.kind)) throw new BrainError('invalid', 'A use is a use or a not relevant');
+      const out = await db.tx(async (): Promise<UseResult> => {
+        const row = await readableRow(a.memoryId);
+        const state = await weightStateRow();
+        const w = await weightOfRow(row.id);
+        const mark = { memory_id: row.id, person_id: a.personId, day: dayOf(now), kind: a.kind };
+        // One for one person, one memory and one UTC day, whatever the number of agents or sessions: the first counts and the rest are answered as counted already.
+        if (await db.useMarkExists(mark)) return { counted: false, weight: weightAt(w, now, state) };
+        await db.insertUseMark(mark);
+        await db.addUseDay(row.id, mark.day, a.kind);
+        const next = addToWeight(w, 'use', useAmount(settingsOf(state), a.kind), 0, now, state);
+        await db.setWeightRow(row.id, next.use, next.vote, next.at);
+        return { counted: true, weight: weightAt(next, now, state) };
+      });
+      if (out.counted) await weightChanged({ ids: [a.memoryId] });
+      return out;
+    },
+
+    async castVote(a, now) {
+      checkTime(now);
+      checkId(a.personId, 'A person');
+      if (!(VOTE_REASONS as readonly string[]).includes(a.reason)) throw new BrainError('invalid', 'A vote is up, wrong, outdated or unsafe');
+      const out = await db.tx(async (): Promise<VoteResult> => {
+        const row = await readableRow(a.memoryId);
+        const state = await weightStateRow();
+        const w = await weightOfRow(row.id);
+        const prev = await db.voteRow(row.id, a.personId);
+        // One vote for one person and memory: the same vote again, from this agent or another, changes nothing.
+        if (prev && prev.reason === a.reason) return { event: 'unchanged', flagged: false, weight: weightAt(w, now, state) };
+        const amount = voteAmount(settingsOf(state), a.reason);
+        // A vote that is changed takes back what is left of it, not what it was, so voting, waiting and changing cannot drive a memory down.
+        const takeBack = prev ? fadeTo(Number(prev.amount), Number(prev.t), now, state) : 0;
+        const next = addToWeight(w, 'vote', amount, takeBack, now, state);
+        await db.setWeightRow(row.id, next.use, next.vote, next.at);
+        const voteId = prev?.vote_id ?? randomId();
+        const event: VoteEvent = prev ? 'changed' : 'cast';
+        await db.upsertVoteRow({ memory_id: row.id, person_id: a.personId, vote_id: voteId, agent_id: a.agent?.id ?? '', reason: a.reason, amount, t: now });
+        await db.insertVoteEventRow({ vote_id: voteId, memory_id: row.id, event, reason: a.reason, amount, t: now });
+        let flagged = false;
+        // An unsafe vote also flags the memory, through the same state a flag sets, in the same transaction.
+        if (a.reason === 'unsafe' && row.state === 'active') {
+          row.state = 'flagged';
+          await change(row, 'flag', now);
+          flagged = true;
+        }
+        return { event, flagged, weight: weightAt(next, now, state) };
+      });
+      if (out.event !== 'unchanged') await weightChanged({ ids: [a.memoryId] });
+      if (out.flagged) await changed([a.memoryId]);
+      return out;
+    },
+
+    async withdrawVote(memoryId, personId, now) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const out = await db.tx(async () => {
+        const row = await livingRow(memoryId);
+        const state = await weightStateRow();
+        const w = await weightOfRow(row.id);
+        const prev = await db.voteRow(row.id, personId);
+        if (!prev) return { withdrawn: false, weight: weightAt(w, now, state) };
+        // What is left of the vote is taken back, and no more.
+        const next = addToWeight(w, 'vote', 0, fadeTo(Number(prev.amount), Number(prev.t), now, state), now, state);
+        await db.setWeightRow(row.id, next.use, next.vote, next.at);
+        await db.deleteVoteRow(row.id, personId);
+        await db.insertVoteEventRow({ vote_id: prev.vote_id, memory_id: row.id, event: 'withdrawn', reason: prev.reason, amount: Number(prev.amount), t: now });
+        return { withdrawn: true, weight: weightAt(next, now, state) };
+      });
+      if (out.withdrawn) await weightChanged({ ids: [memoryId] });
+      return out;
+    },
+
+    async voteOf(memoryId, personId) {
+      const v = await db.voteRow(memoryId, personId);
+      return v ? { reason: v.reason as VoteReason, amount: Number(v.amount), t: Number(v.t), agentId: v.agent_id } : undefined;
+    },
+
+    async weightHistory(memoryId): Promise<WeightHistory> {
+      const [events, days] = await Promise.all([db.voteEventRows(memoryId), db.useDayRows(memoryId)]);
+      return {
+        events: events.map((e) => ({ voteId: e.vote_id, event: e.event as VoteEvent, reason: e.reason as VoteReason, amount: Number(e.amount), t: Number(e.t) })),
+        days: days.map((d) => ({ day: Number(d.day), kind: d.kind as UseKind, n: Number(d.n) })),
+      };
+    },
+
+    async weightSettings() {
+      return settingsOf(await weightStateRow());
+    },
+
+    async setWeightSettings(patch, now, o): Promise<WeightSettingsResult> {
+      checkTime(now);
+      const keys = Object.keys(patch);
+      if (keys.length === 0) return { ok: false, error: 'nothing to change' };
+      const next: Partial<WeightSettings> = {};
+      for (const k of keys) {
+        if (!(WEIGHT_KEYS as readonly string[]).includes(k)) return { ok: false, error: `unknown setting: ${k}` };
+        const err = weightSettingError(k as keyof WeightSettings, patch[k]);
+        if (err) return { ok: false, error: err };
+        next[k as keyof WeightSettings] = patch[k] as number;
+      }
+      const size = Math.max(1, o?.batch ?? 100);
+      return serialSettings(async () => {
+        // A change still being applied is finished before the next is made, so a weight is never behind two of them.
+        await finishFade(size, Number.MAX_SAFE_INTEGER);
+        let before!: WeightSettings;
+        let after!: WeightSettings;
+        let fading = false;
+        await db.tx(async () => {
+          before = settingsOf(await weightStateRow());
+          after = { ...before, ...next };
+          // A new half-life applies from now: the weights are faded to this moment under the old one, in batches, and `fade` says so until the last is done.
+          fading = after.halfLifeDays !== before.halfLifeDays;
+          await db.saveWeightSettingsRow(JSON.stringify({ ...after, fade: fading ? { until: now, halfLifeDays: before.halfLifeDays } : null }));
+        });
+        await weightChanged({ ids: [], settings: after });
+        const rest = fading ? await finishFade(size, Math.max(1, o?.maxBatches ?? Number.MAX_SAFE_INTEGER)) : { more: false };
+        return { ok: true, before, settings: after, more: rest.more };
+      });
+    },
   };
 }
 

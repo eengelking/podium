@@ -11,8 +11,16 @@ import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import { BrainError, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
 import type { Paged } from '../storage/rows.js';
 import { IndexingError } from '../brain/brainSearch.js';
+import { AGENT_REASONS, PERSON_REASONS, type AgentReason } from '../brain/brainWeights.js';
+import type { VoteReason } from '../storage/brainWeight.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
+
+/** The status of each refusal of the brain's own (SPEC 13.11). */
+const CODE_STATUS = { invalid: 400, 'not-found': 404, 'version-mismatch': 409, 'over-limit': 422 } as const;
+
+/** A memory id as a path gives it: the store's ids are UUIDs, and anything else is no memory. */
+const MEMORY_ID = /^[0-9a-fA-F-]{8,64}$/;
 
 /** The shared words of a refusal that is not one of the brain's own codes. */
 const NOT_FOUND = { ok: false, error: 'No such session.', code: 'not-found' } as const;
@@ -67,7 +75,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   /** A search or a tag list that the index is not ready for, or a refusal of its input, as the code of SPEC 13.11. Anything else is the server's own failure. */
   const failed = (req: Request, res: Response, err: unknown): void => {
     if (err instanceof IndexingError) return void res.set('Retry-After', String(err.retryAfter)).status(503).json({ ok: false, error: err.message, code: 'indexing' });
-    if (err instanceof BrainError) return refuse(req, res, 400, err.message, { code: err.code });
+    if (err instanceof BrainError) return refuse(req, res, CODE_STATUS[err.code], err.message, { code: err.code });
     throw err;
   };
 
@@ -89,6 +97,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     const exclude = body.exclude as string[] | undefined;
     const reference = str(body.reference);
     const cursor = str(body.cursor);
+    // What this session rejected stays out of its searches, whatever it sends (SPEC 13.4); the server remembers it, in memory, until the session ends.
+    const excluded = new Set([...(exclude?.slice(0, 200) ?? []), ...fleet.brainSessions.rejectedOf(String(req.params.id))]);
     try {
       // The search is logged as one entry (the ids it returned, never the query) by `searchBrain`; a route never searches through `brainSearch` directly (`brainGuard.test.ts`).
       const page = await fleet.searchBrain({ personId: who.personId }, { id: String(req.params.id), ownerId: who.personId }, who, {
@@ -98,11 +108,52 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
         ...(body.globalOnly === true ? { globalOnly: true } : {}),
         ...(tags ? { tags } : {}),
         ...(reference !== undefined ? { reference } : {}),
-        ...(exclude ? { exclude: new Set(exclude.slice(0, 200)) } : {}),
+        ...(excluded.size > 0 ? { exclude: excluded } : {}),
         ...(typeof body.limit === 'number' ? { limit: body.limit } : {}),
         ...(cursor !== undefined ? { cursor } : {}),
       });
       res.set('Cache-Control', 'no-store').json({ ok: true, ...page });
+    } catch (err) {
+      failed(req, res, err);
+    }
+  }));
+
+  /** The memory a path names, or a 404 already sent: an id that is not one is the same answer as one that is not there. */
+  const memoryOf = (req: Request, res: Response): string | null => {
+    const id = String(req.params.memoryId);
+    if (MEMORY_ID.test(id)) return id;
+    res.status(404).json({ ok: false, error: 'No such memory', code: 'not-found' });
+    return null;
+  };
+
+  // A vote on a memory, by an agent for its person (#1400, SPEC 13.4): one for the person and memory whatever the number of sessions, and only after this session opened the memory. `not-relevant` from a summary only keeps
+  // the memory out of this session's later searches. Who voted is in the memory log; the weight history holds no one.
+  router.post('/sessions/:id/brain/memories/:memoryId/vote', d.requireCertificate, jsonBody({ limit: '4kb' }), asyncHandler(async (req, res) => {
+    const who = await reader(req, res);
+    if (!who) return;
+    const memoryId = memoryOf(req, res);
+    if (memoryId === null) return;
+    const reason = ((req.body ?? {}) as Record<string, unknown>).reason;
+    if (!(AGENT_REASONS as readonly unknown[]).includes(reason)) return refuse(req, res, 400, 'reason is up, not-relevant, wrong, outdated or unsafe', { code: 'invalid' });
+    const session = String(req.params.id);
+    try {
+      const out = await fleet.brainWeights.agentVote({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, session, memoryId, reason as AgentReason);
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
+    } catch (err) {
+      failed(req, res, err);
+    }
+  }));
+
+  // A flag, by an agent for its person: the memory is still returned, marked flagged. A flag on a project memory is on the project's log for its maintainers.
+  router.post('/sessions/:id/brain/memories/:memoryId/flag', d.requireCertificate, asyncHandler(async (req, res) => {
+    const who = await reader(req, res);
+    if (!who) return;
+    const memoryId = memoryOf(req, res);
+    if (memoryId === null) return;
+    const session = String(req.params.id);
+    try {
+      const row = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: row.state });
     } catch (err) {
       failed(req, res, err);
     }
@@ -237,6 +288,77 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!allowed) return notYours(res, me, 'not-found');
     await fleet.memoryLog.flush();
     send(res, await brain.memoryLog(memory.id, pageOf(req)), memory.kind === 'personal');
+  }));
+
+  // Votes and flags in the console (#1400, SPEC 13.4 and 13.11): on what the person may read, which is their own memories and those of a project they are a member of. An Admin who is neither is told it is not found,
+  // and sees nothing of the memory. Who voted is in the memory log, which the owner or the maintainers read.
+  /** A person as a reader of the console: their own memories and those of the projects they are a member of. */
+  const readerOf = async (personId: number): Promise<{ who: { personId: number }; reader: BrainReader }> => {
+    const memberOf = (await fleet.storage.projects.projectsOf(personId)).map((p) => p.id);
+    return { who: { personId }, reader: { personId, projectId: null, memberOf, console: true } };
+  };
+  const memoryId = (req: Request, res: Response): string | null => {
+    const id = String(req.params.id);
+    if (MEMORY_ID.test(id)) return id;
+    res.status(404).json({ ok: false, error: 'No such memory', code: 'not-found' });
+    return null;
+  };
+  const refused = (res: Response, err: unknown): void => {
+    if (!(err instanceof BrainError)) throw err;
+    res.status(CODE_STATUS[err.code]).json({ ok: false, error: err.message, code: err.code });
+  };
+
+  browser.post('/brain/memories/:id/vote', asyncHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    const me = v && (await readerOf(v.id));
+    const id = me && memoryId(req, res);
+    if (!me || id === null || id === undefined) return;
+    const reason = ((req.body ?? {}) as { reason?: unknown }).reason;
+    if (!(PERSON_REASONS as readonly unknown[]).includes(reason)) return void res.status(400).json({ ok: false, error: 'reason is up, wrong, outdated or unsafe', code: 'invalid', path: '$.reason' });
+    try {
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...(await fleet.brainWeights.personVote(me.who, me.reader, id, reason as VoteReason)) });
+    } catch (err) {
+      refused(res, err);
+    }
+  }));
+
+  browser.delete('/brain/memories/:id/vote', asyncHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    const me = v && (await readerOf(v.id));
+    const id = me && memoryId(req, res);
+    if (!me || id === null || id === undefined) return;
+    try {
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...(await fleet.brainWeights.withdrawVote(me.who, id)) });
+    } catch (err) {
+      refused(res, err);
+    }
+  }));
+
+  browser.post('/brain/memories/:id/flag', asyncHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    const me = v && (await readerOf(v.id));
+    const id = me && memoryId(req, res);
+    if (!me || id === null || id === undefined) return;
+    try {
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: (await fleet.brainWeights.flag(me.who, me.reader, id)).state });
+    } catch (err) {
+      refused(res, err);
+    }
+  }));
+
+  // A flag is cleared by the owner of a personal memory or a maintainer of the project.
+  browser.delete('/brain/memories/:id/flag', asyncHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    const me = v && (await readerOf(v.id));
+    const id = me && memoryId(req, res);
+    if (!me || id === null || id === undefined) return;
+    try {
+      const out = await fleet.brainWeights.clearFlag(me.who, me.reader, id);
+      if ('refused' in out) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: out.refused });
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
+    } catch (err) {
+      refused(res, err);
+    }
   }));
 
   browser.put('/brain/access/:reporterKey', asyncHandler(async (req, res) => {

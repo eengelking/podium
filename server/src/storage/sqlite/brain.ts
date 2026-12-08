@@ -2,12 +2,14 @@
 // transaction that holds the lock for its callback as `Storage.tx` does. A list of ids to delete is at most one batch long, so its placeholders are bounded.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { BrainDb, DbEdge, DbFilter, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbVersion } from '../brainStore.js';
+import type { BrainDb, DbEdge, DbFilter, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
 const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded';
+const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
+const WEIGHT_SETTINGS_KEY = 'brain_weight';
 const REQUEST = 'id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by';
 
 /** The WHERE of a filter of memories and the values it binds. */
@@ -196,5 +198,32 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
     logSeqsBefore: (act, before, limit) =>
       lock.run(() => db.prepare('SELECT seq, t FROM brain_log WHERE act = ? AND t < ? ORDER BY t, seq LIMIT ?').all(act, before, limit) as unknown as { seq: number; t: number }[]),
     deleteLogRows: async (seqs) => void (await run(`DELETE FROM brain_log WHERE seq IN (${marks(seqs.length)})`, ...seqs)),
+    weightSettingsRow: async () => (await get<{ value: string }>('SELECT value FROM settings WHERE key = ?', WEIGHT_SETTINGS_KEY))?.value,
+    saveWeightSettingsRow: async (json) => void (await run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', WEIGHT_SETTINGS_KEY, json)),
+    // order-insensitive: the weights are read into a map by id.
+    weightRows: (ids) => lock.run(() => db.prepare(`SELECT id, state, weight_use, weight_vote, weight_at FROM brain_memories WHERE id IN (${marks(ids.length)})`).all(...ids) as unknown as DbWeight[]),
+    setWeightRow: async (id, use, vote, at) => void (await run('UPDATE brain_memories SET weight_use = ?, weight_vote = ?, weight_at = ? WHERE id = ?', use, vote, at, id)),
+    staleWeightIds: async (before, limit) =>
+      idList(await lock.run(() => db.prepare("SELECT id FROM brain_memories WHERE weight_at < ? AND state <> 'deleted' AND (weight_use <> 0 OR weight_vote <> 0) ORDER BY weight_at, id LIMIT ?").all(before, limit) as unknown as { id: string }[])),
+    voteRow: (memoryId, personId) => get<DbVote>(`SELECT ${VOTE} FROM brain_votes WHERE memory_id = ? AND person_id = ?`, memoryId, personId),
+    upsertVoteRow: async (v) =>
+      void (await run(
+        `INSERT INTO brain_votes (${VOTE}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(memory_id, person_id) DO UPDATE SET vote_id = excluded.vote_id, agent_id = excluded.agent_id, reason = excluded.reason, amount = excluded.amount, t = excluded.t`,
+        v.memory_id, v.person_id, v.vote_id, v.agent_id, v.reason, v.amount, v.t,
+      )),
+    deleteVoteRow: async (memoryId, personId) => void (await run('DELETE FROM brain_votes WHERE memory_id = ? AND person_id = ?', memoryId, personId)),
+    staleVoteRows: (before, limit) => lock.run(() => db.prepare(`SELECT ${VOTE} FROM brain_votes WHERE t < ? ORDER BY t, memory_id, person_id LIMIT ?`).all(before, limit) as unknown as DbVote[]),
+    insertVoteEventRow: async (e) => void (await run('INSERT INTO brain_vote_events (vote_id, memory_id, event, reason, amount, t) VALUES (?, ?, ?, ?, ?, ?)', e.vote_id, e.memory_id, e.event, e.reason, e.amount, e.t)),
+    voteEventRows: (memoryId) => lock.run(() => db.prepare('SELECT vote_id, memory_id, event, reason, amount, t FROM brain_vote_events WHERE memory_id = ? ORDER BY seq').all(memoryId) as unknown as DbVoteEvent[]),
+    useDayRows: (memoryId) => lock.run(() => db.prepare('SELECT memory_id, day, kind, n FROM brain_use_days WHERE memory_id = ? ORDER BY day, kind').all(memoryId) as unknown as DbUseDay[]),
+    addUseDay: async (memoryId, day, kind) => void (await run('INSERT INTO brain_use_days (memory_id, day, kind, n) VALUES (?, ?, ?, 1) ON CONFLICT(memory_id, day, kind) DO UPDATE SET n = n + 1', memoryId, day, kind)),
+    useMarkExists: async (m) => (await get('SELECT 1 AS x FROM brain_use_marks WHERE memory_id = ? AND person_id = ? AND day = ? AND kind = ?', m.memory_id, m.person_id, m.day, m.kind)) !== undefined,
+    insertUseMark: async (m) => void (await run('INSERT INTO brain_use_marks (memory_id, person_id, day, kind) VALUES (?, ?, ?, ?)', m.memory_id, m.person_id, m.day, m.kind)),
+    useMarkSeqsBefore: async (day, limit) => (await lock.run(() => db.prepare('SELECT seq FROM brain_use_marks WHERE day < ? ORDER BY day, seq LIMIT ?').all(day, limit) as unknown as { seq: number }[])).map((r) => Number(r.seq)),
+    deleteUseMarkRows: async (seqs) => void (await run(`DELETE FROM brain_use_marks WHERE seq IN (${marks(seqs.length)})`, ...seqs)),
+    purgeWeightOf: async (memoryId) => {
+      for (const t of ['brain_votes', 'brain_vote_events', 'brain_use_days', 'brain_use_marks']) await run(`DELETE FROM ${t} WHERE memory_id = ?`, memoryId);
+      await run('UPDATE brain_memories SET weight_use = 0, weight_vote = 0, weight_at = 0 WHERE id = ?', memoryId);
+    },
   };
 }

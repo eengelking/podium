@@ -19,6 +19,8 @@ import { ActivityStore } from './activity.js';
 import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
+import { BrainSessionState } from '../brain/sessionState.js';
+import { BrainWeights } from '../brain/brainWeights.js';
 import { BrainSearch, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
 import type { BrainReader } from '../storage/brainRows.js';
 import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
@@ -167,6 +169,10 @@ export class Fleet {
   readonly brain: BrainSwitches;
   /** The brain's search (#1399): an in-process index fed from the store. Built and kept up to date once `start()` is called (the server does it at boot). */
   readonly brainSearch: BrainSearch;
+  /** What a session opened and rejected in the brain (#1400), in memory and gone when the session ends. */
+  readonly brainSessions = new BrainSessionState();
+  /** Who may vote on and flag a memory, and what that does (#1400). A route reaches a memory's weight only through it. */
+  readonly brainWeights: BrainWeights;
   /** The memory log's write path (#1427): entries are noted in memory and written in batches. A route reaches a memory only through `brainFor`, which notes them. */
   readonly memoryLog: MemoryLog;
   /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
@@ -248,6 +254,7 @@ export class Fleet {
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
     this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
+    this.brainWeights = new BrainWeights(storage.brain, (who) => this.brainFor(who), this.brainSessions, now, (projectId, personId) => storage.projects.maintainerOf(projectId, personId), this.logger);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     this.groupNotices = new GroupNotices(storage, now, () => this.groupNoticesChanged());
     const authOn = history.authOn ?? true;
@@ -1072,6 +1079,7 @@ export class Fleet {
     // Its recording goes with it, in chunks after this returns; a failure is logged.
     this.recordings.removeSession(id).catch((err: Error) => this.logger.error('recording.delete_failed', `podium: could not remove the recording of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
     this.brain.forget(id);
+    this.brainSessions.forget(id);
     this.diffs.drop(id);
     this.respond.dropSession(id);
     // `person:<name>` is how Chat names a person's end, never a session; deleting by it would wipe that person's conversations (#1051).
@@ -1119,6 +1127,7 @@ export class Fleet {
     this.activityHistory.forgetSession(row.id);
     this.recordings.forgetSession(row.id);
     this.brain.forget(row.id);
+    this.brainSessions.forget(row.id);
     this.diffs.drop(row.id);
     this.respond.endSession(row.id);
     this.respond.dropSession(row.id);

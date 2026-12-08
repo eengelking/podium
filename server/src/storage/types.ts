@@ -7,6 +7,7 @@ import type { ActivityEntryView } from '../fleet/activity.js';
 import type { ActivityHistoryNote, ActivityHistoryPreview, ActivityHistorySettings, LastPurge, StoredActivityList, StoredDeleteBody, StoredDeleteResult, StoredFilter, StoredTotals } from '../fleet/activityHistoryTypes.js';
 import type { ModelPrice, Pricing, PriceOverrides } from '../fleet/pricing.js';
 import type { BrainMode } from '../../../plugin/core/protocol.js';
+import type { OwnVote, StoredWeight, UseKind, UseResult, VoteReason, VoteResult, WeightChange, WeightHistory, WeightSettings, WeightSettingsResult } from './brainWeight.js';
 import type { ServingSettings } from '../tlsRenew.js';
 import type { ReporterSettings } from '../tlsReporterRenew.js';
 import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
@@ -1388,7 +1389,7 @@ export interface CredentialHistoryApi {
  * The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82). A memory is personal, with an owner, or a project's, with none; its text is in versions, and a version carries its
  * tags, resources and references. Every method that changes a memory writes the change, a random change id and the memory's change counter in one transaction. A refusal is a `BrainError`.
  * Times are the server's clock and are passed in. `limits` are the Admin's limits where they differ from the defaults: a write over one is refused, and what is there is kept.
- * Not here yet: votes and weight (#1400), the requests' workflow (#1404) and the offers, proposals and import uploads, whose purge hooks come with their tables. The search index (#1399) is fed through `onChange` and the
+ * Not here yet: the requests' workflow (#1404) and the offers, proposals and import uploads, whose purge hooks come with their tables. The search index (#1399) is fed through `onChange` and the
  * methods that read for it, and `readableSummaries` and `tagCounts` apply the access rules of SPEC 13.3 to what a search returns.
  */
 export interface BrainStore {
@@ -1478,6 +1479,36 @@ export interface BrainStore {
   personLog(personId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   /** The log of one memory, newest first. */
   memoryLog(memoryId: string, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
+  // Weight, votes and flags (#1400, SPEC 13.4). A memory keeps a use part, a vote part and when both were last faded to; both fade by the half-life, lazily, when an event happens, in the transaction of the event.
+  // None of the methods below is a change of the memory (but the flag an unsafe vote sets), so none moves its change counter or its time, and none reads its text again: a listener of `onWeight` sets the weight in the index beside the words.
+  // Calls on a memory that is not active or flagged are `not-found`, and the vote and use of a person who may not read the memory are refused by the caller before they get here.
+  /**
+   * Counts a person's use of a memory, or their finding it not relevant after opening it: once for one person, one memory, one kind and one UTC day, whatever the number of agents or sessions.
+   * `counted` is false for the second and later. The use part is capped when it is written. Writes a daily count and a mark that the day was counted, and no person in any history.
+   */
+  recordUse(a: { memoryId: string; personId: number; kind: UseKind }, now: number): Promise<UseResult>;
+  /**
+   * A person's vote, one for each person and memory: a new one, or another reason, which takes back what is left of the first and adds the new amount, or the same reason again, which changes nothing (`unchanged`).
+   * `agent` is the agent that cast it for them. `unsafe` also flags the memory, in the same transaction.
+   */
+  castVote(a: { memoryId: string; personId: number; agent: { id: string } | null; reason: VoteReason }, now: number): Promise<VoteResult>;
+  /** Withdraws a person's vote, taking back only what is left of it. `withdrawn` is false when they had none. A withdrawn `unsafe` vote does not clear the flag. */
+  withdrawVote(memoryId: string, personId: number, now: number): Promise<{ withdrawn: boolean; weight: number }>;
+  /** A person's own vote on a memory. */
+  voteOf(memoryId: string, personId: number): Promise<OwnVote | undefined>;
+  /** The history of a memory's weight: its vote events and the daily counts. It holds no voter and no reader. */
+  weightHistory(memoryId: string): Promise<WeightHistory>;
+  /** The weights of these memories as the index holds them; `weight` is null for a tombstone and for an id that is no memory. At most 200 ids. */
+  weightsOf(ids: string[]): Promise<{ id: string; weight: StoredWeight | null }[]>;
+  /** Calls `listener` with the memories whose weight a committed write set, and with the settings when they changed. A listener that fails never fails the write. Resolves with a function that removes it. */
+  onWeight(listener: (change: WeightChange) => void | Promise<void>): () => void;
+  /** The Admin's amounts and half-life; a field never saved takes its default. */
+  weightSettings(): Promise<WeightSettings>;
+  /**
+   * Saves the given fields, each checked first, and nothing is saved when one fails. A change applies from then on. A new half-life fades every stored weight and vote to this moment under the old one, a batch of `batch`
+   * (100 by default) at a time, each its own transaction, and the answer comes when the last is done, or after `maxBatches` with `more: true`; `sweepBrain` finishes one that was stopped.
+   */
+  setWeightSettings(patch: Record<string, unknown>, now: number, o?: { batch?: number; maxBatches?: number }): Promise<WeightSettingsResult>;
 }
 
 /** All the stores over one backing database. */

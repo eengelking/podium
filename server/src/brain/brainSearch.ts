@@ -1,8 +1,9 @@
 // The brain's search (#1399, SPEC 13.4, DECISIONS 81): the index, fed from `Storage`, and every page it ranks re-checked through `Storage`. The index is derived data. It is built from the store at start, in steps that give the event loop
 // back, and while it builds a search is told to wait (`indexing`, 503). Every write that changes what is matched, filtered or ranked tells it through the store's `onChange`, in the request that wrote and before the reply, and a check every
 // 10 minutes compares what it holds with the store. It never decides access: it returns ranked ids, and the store says which of them the reader may read. Query text is never logged, and nothing here logs a memory.
-import { BrainError, type BrainReader, type BrainType, type IndexedMemory, type MemorySummary, type TagCount } from '../storage/brainRows.js';
+import { BrainError, DAY_MS, type BrainReader, type BrainType, type IndexedMemory, type MemorySummary, type TagCount } from '../storage/brainRows.js';
 import type { BrainStore } from '../storage/types.js';
+import type { WeightChange, WeightSettings } from '../storage/brainWeight.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 import type { Candidate, MemoryIndex } from './indexTypes.js';
 import { SearchableMapIndex } from './memoryIndex.js';
@@ -31,6 +32,8 @@ const SLICE_MS = 25;
 /** A check that finds more mismatches than this rebuilds the index, with the banner, instead of reading them one by one. */
 const REBUILD_AT = 500;
 const CURSOR_MAX = 300;
+/** Weights read from the store in one step: the store takes at most 200 ids at once. */
+const WEIGHT_BATCH = 200;
 
 /** A search while the index builds: the route answers 503 `indexing` with `Retry-After`. */
 export class IndexingError extends Error {
@@ -105,6 +108,7 @@ const edgeKey = (e: { fromId: string; toId: string }): string => `${e.fromId}\n$
 export class BrainSearch {
   private state: IndexState = 'idle';
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeWeight: (() => void) | null = null;
   private timer: NodeJS.Timeout | null = null;
   /** The memories a write changed while the index was building, read again when it is done. */
   private readonly dirty = new Set<string>();
@@ -127,6 +131,7 @@ export class BrainSearch {
   start(): Promise<void> {
     this.stopped = false;
     this.unsubscribe ??= this.store.onChange((ids) => this.changed(ids));
+    this.unsubscribeWeight ??= this.store.onWeight((c) => this.weightChanged(c));
     this.timer ??= setInterval(() => void this.check().catch(() => undefined), CHECK_EVERY_MS);
     this.timer.unref?.();
     return this.rebuild();
@@ -137,6 +142,8 @@ export class BrainSearch {
     this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeWeight?.();
+    this.unsubscribeWeight = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.retry) clearTimeout(this.retry);
@@ -166,6 +173,7 @@ export class BrainSearch {
       sliceStart = Date.now();
     };
     try {
+      this.applyRule(await this.store.weightSettings());
       for (let after = 0; ; ) {
         const page = await this.store.indexBatch(after, BATCH);
         if (this.stopped) return;
@@ -218,6 +226,35 @@ export class BrainSearch {
       return Promise.resolve();
     }
     return this.serial(() => this.refresh(ids, false));
+  }
+
+  private applyRule(s: WeightSettings): void {
+    this.index.setWeightRule({ halfLifeMs: s.halfLifeDays * DAY_MS, useCap: s.useCap });
+  }
+
+  /**
+   * The store's weight listener (SPEC 13.4): a use or a vote set these memories' weights, or the Admin changed the amounts. Only the weight is read again, never the text, so a use or a vote does not index the text again.
+   * While the index builds, the memories named are read again when it is done, with their text, as any write is.
+   */
+  private weightChanged(c: WeightChange): Promise<void> {
+    if (c.settings) this.applyRule(c.settings);
+    if (this.state !== 'ready') {
+      // A memory the build has put already holds the weight it read then: it is read again when the build is done.
+      for (const id of c.ids) this.dirty.add(id);
+      return Promise.resolve();
+    }
+    return this.serial(async () => {
+      for (let i = 0; i < c.ids.length; i += WEIGHT_BATCH) {
+        for (const w of await this.store.weightsOf(c.ids.slice(i, i + WEIGHT_BATCH))) {
+          if (w.weight) this.index.setWeight(w.id, w.weight);
+          else this.index.forgetWeight(w.id);
+        }
+      }
+    }).catch((err) => {
+      // The index's weights are not trusted: read every one again, which the check does through the rev of each memory only when its text changed, so a rebuild is the sure way.
+      this.logger.error('brain.index_weight_failed', `podium: the search index could not set a weight: ${(err as Error).message}`, { reason: (err as Error).message });
+      void this.rebuild().catch(() => undefined);
+    });
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
