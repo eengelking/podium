@@ -401,9 +401,9 @@ describe('admin: people and groups', () => {
       groupRow('site-team').should('contain.text', 'Private channel of the same name');
       cy.get('button[aria-label="Delete the group crew"]').should('not.exist');
       // The channel keeps one permanent line of it, who and from what to what, which a member reads from the same page the channel is read from.
+      // Ed reads it from outside the browser: his sign-in in this browser would end the Admin session the rest of the test uses (#1547).
       groupId('site-team').then((id) => {
-        cy.request({ method: 'POST', url: '/api/fleet/respond/sign-in', headers: { 'X-Podium-Respond': '1' }, body: { name: 'Ed', token: seeded().people.Ed.token }, log: false }).its('status', { log: false }).should('eq', 200);
-        cy.request(`/api/fleet/respond/chat/group-channels/${id}/messages`).its('body.items').then((items) => {
+        cy.task('respond:as', { as: 'Ed', method: 'GET', path: `/chat/group-channels/${id}/messages` }, { log: false }).its('body.items').then((items) => {
           const renamed = items.filter((i) => i.kind === 'line' && i.line.action === 'renamed').map((i) => i.line);
           expect(renamed).to.have.length(1);
           expect(renamed[0]).to.include({ by: 'Admin', from: 'crew', to: 'site-team' });

@@ -147,6 +147,41 @@ describe("Admin, when the console's sign-in moves to another person", () => {
   });
 });
 
+describe("Admin, when the server has ended its session because another person signed in (#1547)", () => {
+  const LOCKED = "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue.";
+  /** What the server does at another person's sign-in. The newcomer may be an Administrator: the open page still stops at the lock screen. */
+  const ended = (s: ReturnType<typeof server>) => {
+    s.unlocked = false;
+    s.endedByAnother = true;
+    s.respondAdmin = true;
+  };
+  const onLockScreen = async (s: ReturnType<typeof server>) => {
+    await screen.findByRole("button", { name: "Unlock Admin" });
+    expect(screen.getByText(LOCKED)).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin sections" })).toBeNull();
+    expect(screen.queryByText(TOKEN)).toBeNull();
+    expect(s.calls).not.toContain("POST /unlock/from-respond");
+  };
+
+  it("goes to the lock screen as soon as the console's person changes, with nothing left on it", async () => {
+    const s = server();
+    await opened(s);
+    await createDana();
+    ended(s);
+    await signIn(PAT);
+    await onLockScreen(s);
+  });
+
+  it("says the same, and reopens nothing, when the next thing the page asks is what finds the session gone", async () => {
+    const s = server();
+    await opened(s);
+    await createDana();
+    ended(s);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Admin sections" })).getByRole("button", { name: /^Groups/ }));
+    await onLockScreen(s);
+  });
+});
+
 describe("Admin, when another Administrator opens it in this browser", () => {
   it("takes the token and the words of the one before off the page", async () => {
     const s = server();

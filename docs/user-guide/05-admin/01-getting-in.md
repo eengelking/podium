@@ -18,6 +18,10 @@ backup way in; it is not a person and does not use `podium-reporter`. Make the f
 - Admin locks again after 10 minutes without activity. Activity is what you do, such as opening a page, turning a
   page or saving. A page that updates by itself does not count, so Admin locks even while one is open. An
   Administrator who is still signed in to the console is let straight back in.
+- Admin also locks when someone else signs in to the console in the same browser, so they do not get your Admin session. Signing out alone does not
+  lock it, and signing in again as yourself keeps it. If you opened Admin with the admin secret, any person signing in to the console locks it,
+  yourself included; signing in as **Admin** with the secret keeps it. Copy a new token or reporter config before someone else signs in: it is
+  shown once.
 - Five wrong names or tokens lock it for 15 minutes.
 - A server started without a token has no Admin, because there would be nothing to protect it.
 

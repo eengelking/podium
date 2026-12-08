@@ -287,8 +287,8 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   in the built-in **Administrators** group with that person's name (case-insensitive), or the admin secret with
   the name `Admin`. A missing name or token is a `400`.
 - It starts an in-memory session whose id is in an `HttpOnly; SameSite=Strict` cookie scoped to `/api/admin`.
-  The session ends after 10 idle minutes, on lock, and on restart, so rotating the admin secret (which needs a
-  restart) ends every session.
+  The session ends after 10 idle minutes, on lock, when another person signs in to the console in that browser (below), and on restart, so rotating
+  the admin secret (which needs a restart) ends every session.
 - Idle means that no one did anything. What a page asks again by itself (the Reporters list and a reporter's page
   every 10 seconds; About, Data, Stored activity and the recordings table every 30 seconds) carries the header
   `X-Podium-Background`, and such a request is answered like any other but is not activity (#1389). The header can
@@ -317,6 +317,20 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   sign-in.
 - Hiding the button is not the check: every Admin route except `GET session` and the two unlocks needs an
   open session.
+
+**Another person signing in ends it (#1547)**
+- A successful `POST /respond/sign-in` ends the Admin session the same browser holds, unless it is the same person's, so the newcomer never has the
+  powers of the one before. "The same person" is the same `people.id`, never the name. The server does it at the sign-in, so calling the route
+  directly changes nothing.
+- A session opened with the admin secret has no person. A sign-in with the admin secret keeps it; any person's sign-in ends it, an Administrator's
+  too, because they cannot be shown to be whoever typed the secret. The admin secret signing in ends a person's session.
+- A sign-out alone ends nothing, so an Administrator who replaces their own token, and with it their own sign-in, keeps the page that shows the new
+  one. A sign-out and then another person's sign-in ends it. A sign-in that fails changes nothing.
+- The sign-in request does not carry the Admin cookie, which is scoped to `/api/admin`. Each unlock therefore sets a second cookie,
+  `podium_admin_ref` (`HttpOnly; SameSite=Strict; Path=/`), holding a separate random value that names the session and opens nothing. Its path is `/`
+  because a route matches in any letter case and a cookie path does not. Lock Admin clears it.
+- `GET session` for a browser whose session was ended this way answers `unlocked: false` with `ended: "another-sign-in"`.
+- It writes no Admin log entry, as no end of an Admin session does; the sign-in is logged as `respond_sign_in`.
 
 **Administrators (#172)**
 - Migration 14 creates the group on every server (a group already of that name is adopted). It is named `administrators` since #1504, and is found by its `built_in` flag and never by its name.

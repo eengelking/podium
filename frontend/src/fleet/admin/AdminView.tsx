@@ -2,7 +2,7 @@
 // Opened with a name and a token: an Administrator's own, or the name Admin with the admin secret (#215). A browser already
 // signed in to respond as an Administrator opens without typing them. The token is typed into a password field, sent once,
 // and dropped; the session is an HttpOnly cookie this page cannot read. A newly made token is held in state only until the owner says it is saved.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import "../fleet.css";
 import "./admin.css";
 import { StreamTopBar } from "../components/StreamTopBar";
@@ -14,7 +14,7 @@ import type { UseFleetOptions } from "../useFleet";
 import type { PeersApi, RespondApi } from "../respondApi";
 import { useHeartbeat } from "../useHeartbeat";
 import { usePageVisible } from "../usePageVisible";
-import { useAnotherPerson } from "../signInTurn";
+import { SignedInPerson, useAnotherPerson } from "../signInTurn";
 import { APP_NAME } from "../types";
 import { AdminError, makeApi } from "./adminApi";
 import { CertificatesTab } from "./CertificatesTab";
@@ -45,6 +45,16 @@ import { NoticeDock, StatusLine } from "../components/NoticeDock";
 import { dropNotice } from "../components/noticeStore";
 import { STOPPED_NOTICE_ID } from "./ReporterRequests";
 import { WithoutRespond } from "../useRespond";
+
+/** Why Admin locked, when the server ended the session because another person signed in to the console (#1547). */
+const ENDED_BY_ANOTHER = "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue.";
+
+/** What GET /session says of this page's session. `ended` is there only on a locked one that another sign-in ended. */
+interface SessionNow {
+  unlocked: boolean;
+  personId?: number | null;
+  ended?: "another-sign-in";
+}
 
 type Status = "checking" | "locked" | "open" | "disabled";
 type TabId = "people" | "groups" | "archived" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects";
@@ -176,32 +186,6 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
   useEffect(() => {
     if (anotherAtConsole) setCreated(null);
   }, [anotherAtConsole]);
-  // Another Administrator can open Admin in this browser, from another tab, and this page would go on under their session. Looked for when it opens and each time the
-  // tab is shown, without counting as activity; what was on screen for the one before then goes.
-  const holder = useRef<number | null | undefined>(undefined);
-  const [hands, setHands] = useState(0);
-  useEffect(() => {
-    if (status !== "open") {
-      holder.current = undefined;
-      return;
-    }
-    if (!visible) return;
-    let live = true;
-    api<{ unlocked: boolean; personId?: number | null }>("GET", "/session", undefined, { background: true })
-      .then((s) => {
-        if (!live || !s.unlocked || s.personId === undefined) return;
-        if (holder.current !== undefined && holder.current !== s.personId) {
-          setCreated(null);
-          dropNotice(STOPPED_NOTICE_ID);
-          setHands((n) => n + 1);
-        }
-        holder.current = s.personId;
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [api, status, visible]);
 
   // The title names the section once Admin is open (#636); the lock screen has no section, so it stays "Podium admin".
   const sectionName = status === "open" ? PAGES[tab].name : null;
@@ -267,6 +251,40 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
     dropNotice(STOPPED_NOTICE_ID);
     setStatus("locked");
   }, []);
+  // Another person signing in to the console ends this session on the server (#1547): the page stops at the lock screen, and does not reopen as the newcomer.
+  const endedByAnother = useCallback(() => {
+    shut.current = true;
+    lockedOut(ENDED_BY_ANOTHER);
+  }, [lockedOut]);
+  // Another Administrator can also open Admin in this browser, from another tab, and this page would go on under their session. Both are looked for when the page
+  // opens, when the console's person changes and each time the tab is shown, without counting as activity; what was on screen for the one before then goes.
+  const atConsole = useContext(SignedInPerson);
+  const holder = useRef<number | null | undefined>(undefined);
+  const [hands, setHands] = useState(0);
+  useEffect(() => {
+    if (status !== "open") {
+      holder.current = undefined;
+      return;
+    }
+    if (!visible) return;
+    let live = true;
+    api<SessionNow>("GET", "/session", undefined, { background: true })
+      .then((s) => {
+        if (!live) return;
+        if (s.ended) return endedByAnother();
+        if (!s.unlocked || s.personId === undefined) return;
+        if (holder.current !== undefined && holder.current !== s.personId) {
+          setCreated(null);
+          dropNotice(STOPPED_NOTICE_ID);
+          setHands((n) => n + 1);
+        }
+        holder.current = s.personId;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, status, visible, atConsole, endedByAnother]);
   // An Admin who takes themselves out of Administrators goes straight to the sign-in: their session is over (#1390).
   const onRemovedSelf = useCallback(() => {
     shut.current = true;
@@ -280,13 +298,17 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
     if (wordsOpen.current) wordsDropped.current = true;
     setCreated(null);
     setStatus("checking");
-    void openFromRespond().then((ok) => {
-      if (!ok) return lockedOut();
-      wordsDropped.current = false;
-      shut.current = false;
-      setStatus("open");
-    });
-  }, [lockedOut, openFromRespond]);
+    // A session another sign-in ended is not reopened from that sign-in. When the server cannot say, the idle lock's way is taken.
+    void api<SessionNow>("GET", "/session", undefined, { background: true })
+      .catch(() => null)
+      .then(async (s) => {
+        if (s?.ended) return endedByAnother();
+        if (!(await openFromRespond())) return lockedOut();
+        wordsDropped.current = false;
+        shut.current = false;
+        setStatus("open");
+      });
+  }, [api, endedByAnother, lockedOut, openFromRespond]);
   const lockNow = () => {
     shut.current = true;
     wordsDropped.current = wordsOpen.current;

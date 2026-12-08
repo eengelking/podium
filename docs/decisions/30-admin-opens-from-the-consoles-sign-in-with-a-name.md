@@ -47,6 +47,15 @@ stands, so the person can still answer sessions, and the idle lock still lets a 
 in. Alternative not taken: ending the respond sign-in on Lock Admin, which would also stop the person
 answering sessions' prompts, something the button's name does not suggest.
 
+**Update (#1547).** Another person signing in to the console ends the Admin session that browser holds, decided by the maintainer: a newcomer must
+not get the powers of the one before. The same person is the same `people.id`. A session opened with the admin secret is kept only by a sign-in with
+the secret, since nothing can show that a person is whoever typed it. The Admin cookie is scoped to `/api/admin` and does not reach the sign-in, so a
+second cookie, which names the session and opens nothing, is sent everywhere. Alternatives not taken: widening the Admin cookie to `/api`, which sends
+the credential to every route and, because routes match in any letter case and cookie paths do not, could still be stepped around (a `/` path would
+send the credential with every page and file); ending it on the next Admin request that carries a different console sign-in, which a sign-out
+afterwards would defeat and which would break unlocking Admin as someone other than the console's person; and only clearing the page, which leaves
+the server session open. The cost: someone who opens Admin with the secret and then signs in to the console as themselves has to unlock again.
+
 <!-- nav:start -->
 ---
 
