@@ -263,8 +263,12 @@ export function ReplayPage({ id, session, now }: { id: string; session: SessionV
       })
       .catch((e: unknown) => {
         if (!live) return;
-        if (e instanceof RespondError) setLoad({ state: "error", status: e.status, message: e.message, owner: typeof e.body.owner === "string" ? e.body.owner : null });
-        else setLoad({ state: "error", status: null, message: "could not reach the server", owner: null });
+        const failed: Load =
+          e instanceof RespondError
+            ? { state: "error", status: e.status, message: e.message, owner: typeof e.body.owner === "string" ? e.body.owner : null }
+            : { state: "error", status: null, message: "could not reach the server", owner: null };
+        // Nor is its refusal: shown, it would read the recording again by itself at the next sign-in.
+        setLoad((l) => (l.state === "left" ? l : failed));
       });
     return () => {
       live = false;

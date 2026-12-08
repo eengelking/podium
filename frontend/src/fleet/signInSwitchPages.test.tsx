@@ -155,6 +155,22 @@ describe("the orchestrator page, when another person signs in directly", () => {
     await gone(/sam-stored-words/);
   });
 
+  it("reads none for another who signs in after the one before signed out", async () => {
+    open("#/?open=s1");
+    await press(/Map call sites/);
+    await shows(/sam-stored-words/);
+    await signInDirectly(NOBODY);
+    await gone(/sam-stored-words/);
+    const reads = made(/activity-history/);
+    const asks = made(/\/activity\?/);
+    await signInDirectly(PAT);
+    // The live feed has been asked again as the newcomer, which is when stored pages would be read.
+    await vi.waitFor(() => expect(made(/\/activity\?/)).toBeGreaterThan(asks), SLOW);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(made(/activity-history/)).toBe(reads);
+    expect(document.body.textContent).not.toMatch(/pat-stored-words/);
+  });
+
   it("closes an agent's full task prompt", async () => {
     open("#/?open=s1");
     await press(/Map call sites/);
@@ -192,6 +208,28 @@ describe("a replay, when another person signs in directly", () => {
     await press("Open recording");
     await shows(/pat-recorded-words/);
     expect(made(/\/recording$/)).toBe(reads + 1);
+  });
+
+  it("opens it for nobody by itself when a read still out at the sign-out is refused", async () => {
+    let refuse: (r: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).endsWith("/sessions/s1/recording") || made(/\/recording$/)) return server(input, init);
+        calls.push(`GET ${String(input)}`);
+        return new Promise<Response>((r) => (refuse = r));
+      }),
+    );
+    open("#/?open=s1&replay");
+    await vi.waitFor(() => expect(made(/\/recording$/)).toBe(1), SLOW);
+    // The page knows who is signed in before they leave.
+    await vi.waitFor(() => expect(screen.queryAllByText("Sam").length).toBeGreaterThan(0), SLOW);
+    await signInDirectly(NOBODY);
+    await shows(/Open this recording again/);
+    await act(async () => refuse(answer({ ok: false, error: "sign in" }, 401)));
+    await signInDirectly(PAT);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(made(/\/recording$/)).toBe(1);
   });
 });
 

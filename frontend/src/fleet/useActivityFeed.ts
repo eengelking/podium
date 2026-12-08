@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTIVITY_HISTORY_PAGE } from "../../../server/src/fleet/activityHistoryTypes";
 import { respondApi, RespondError } from "./respondApi";
-import { usePersonLeft } from "./signInTurn";
+import { SignedInPerson, usePersonLeft } from "./signInTurn";
 import { readJson, writeJson } from "./storage";
 import type { ActivityEntryView, ActivityHistoryNote, ActivityHistoryPage, ActivityReply, BackgroundItem } from "./types";
 import { usePageVisible } from "./usePageVisible";
@@ -183,6 +183,15 @@ export function useActivityFeed(opts: {
     setStore(null);
   }, [sessionId, loop]);
 
+  // Who this loop was opened for: the first person signed in while it was open. A sign-out between two people does not make the second one the opener.
+  const person = useContext(SignedInPerson);
+  const opened = useRef({ sessionId, loop, person });
+  if (opened.current.sessionId !== sessionId || opened.current.loop !== loop) opened.current = { sessionId, loop, person };
+  opened.current.person ??= person;
+  const notTheOpener = useRef(false);
+  // "Nobody" is not the opener either: the server can know of the next sign-in before the page does.
+  notTheOpener.current = person !== opened.current.person;
+
   // The person it was read for left (#1547): drop what is shown. Another who signed in is given the stored pages only by opening it again, so no read of them is made, recorded or told that nobody asked for.
   const [left, setLeft] = useState({ n: 0, another: false });
   usePersonLeft((another) => {
@@ -219,7 +228,7 @@ export function useActivityFeed(opts: {
         setStore((st) => (st ? { ...st, note: h } : st));
         return;
       }
-      if (loaded.current === "loading") return;
+      if (loaded.current === "loading" || notTheOpener.current) return;
       loaded.current = "loading";
       const mine = epoch.current;
       try {
