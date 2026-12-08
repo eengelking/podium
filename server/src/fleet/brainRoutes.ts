@@ -8,7 +8,8 @@ import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
 import { NO_PERSON_WORDS, type BrainRefusal } from '../brain/switches.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
-import { BrainError, type BrainReader, type BrainType } from '../storage/brainRows.js';
+import { BrainError, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
+import type { Paged } from '../storage/rows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
@@ -89,7 +90,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     const reference = str(body.reference);
     const cursor = str(body.cursor);
     try {
-      const page = await fleet.brainSearch.search(who, {
+      // The search is logged as one entry (the ids it returned, never the query) by `searchBrain`; a route never searches through `brainSearch` directly (`brainGuard.test.ts`).
+      const page = await fleet.searchBrain({ personId: who.personId }, { id: String(req.params.id), ownerId: who.personId }, who, {
         query: body.query,
         ...(type ? { type } : {}),
         ...(kind ? { kind } : {}),
@@ -167,6 +169,74 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
       // Only where the person is still a maintainer: leaving the project ends the permission (SPEC 13.3).
       agents: grants.filter((g) => maintained.some((p) => p.id === g.projectId)).map((g) => ({ reporterKey: g.reporterKey, projectId: g.projectId })),
     });
+  }));
+
+  // The memory log (#1427, SPEC 13.11 and 13.13): who touched which memory and how, never any text. A project's log and the log of a project memory are read by its maintainers (an Admin who is a member is one), the
+  // log of a person's own memory by that person, and `GET /brain/log` is everything done to a person's own memories. An Admin who is not a maintainer, or who is not the owner, would be a told read, and the notice
+  // to the maintainers or the person (in the console and in `podium-reporter`) is not built yet (#1433): until it is, such a read is refused, never made quietly. No route here removes an entry.
+  const READ_NEEDS_NOTICE = 'an Admin who is not a maintainer of the project, or the owner of the memory, reads its log only once the maintainers or the person are told, and that notice is not built yet';
+  type Reader = { personId: number; admin: boolean };
+
+  /** The signed-in person who asks; the admin secret has no memories or projects of its own. Otherwise answers and returns null. */
+  const logReader = async (req: Request, res: Response): Promise<Reader | null> => {
+    const v = await h.viewerOf(req);
+    if (!v) {
+      res.status(401).json({ ok: false, error: 'sign in to read the memory log' });
+      return null;
+    }
+    if (v.personId === null) {
+      res.status(403).json({ ok: false, error: 'the admin secret has no memories or projects of its own', code: 'admin-read-needs-notice' });
+      return null;
+    }
+    return { personId: v.personId, admin: v.admin };
+  };
+
+  /** Refuses an Admin who would read what is not theirs (told reads are not built), or hides it from anyone else. */
+  const notYours = (res: Response, who: Reader, hide: 'not-found' | 'not-a-maintainer'): void => {
+    if (who.admin) return void res.status(403).json({ ok: false, error: READ_NEEDS_NOTICE, code: 'admin-read-needs-notice' });
+    if (hide === 'not-found') return void res.status(404).json({ ok: false, error: 'no such memory', code: 'not-found' });
+    res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
+  };
+
+  const pageOf = (req: Request): Partial<{ page: number; pageSize: number }> => ({ page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
+  /** An entry as the console gets it. A project's log gives how many memories a session was loaded with and not which, since some may be a person's own. */
+  const shown = (e: LogEntry, ids: boolean) => {
+    const { loaded, ...rest } = e;
+    return ids ? { ...rest, loaded } : { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length };
+  };
+  const send = (res: Response, log: Paged<LogEntry>, ids: boolean): void => {
+    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids)) });
+  };
+
+  browser.get('/brain/log', asyncHandler(async (req, res) => {
+    const me = await logReader(req, res);
+    if (!me) return;
+    await fleet.memoryLog.flush();
+    send(res, await fleet.brainFor({ personId: me.personId }).personLog(me.personId, pageOf(req)), true);
+  }));
+
+  browser.get('/brain/projects/:projectId/log', asyncHandler(async (req, res) => {
+    const me = await logReader(req, res);
+    if (!me) return;
+    const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
+    if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
+    if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId))) return notYours(res, me, 'not-a-maintainer');
+    await fleet.memoryLog.flush();
+    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false);
+  }));
+
+  browser.get('/brain/memories/:id/log', asyncHandler(async (req, res) => {
+    const me = await logReader(req, res);
+    if (!me) return;
+    const brain = fleet.brainFor({ personId: me.personId });
+    const memory = await brain.memoryHeader(String(req.params.id));
+    if (!memory) return void res.status(404).json({ ok: false, error: 'no such memory', code: 'not-found' });
+    const allowed = memory.kind === 'personal' ? memory.ownerId === me.personId : memory.projectId !== null && (await fleet.storage.projects.maintainerOf(memory.projectId, me.personId));
+    // A personal memory that is not yours is not found, whoever asks and whether or not it exists, so an Admin's answer tells nothing; the told read of one is #1433's.
+    if (!allowed && memory.kind === 'personal') return void res.status(404).json({ ok: false, error: 'no such memory', code: 'not-found' });
+    if (!allowed) return notYours(res, me, 'not-found');
+    await fleet.memoryLog.flush();
+    send(res, await brain.memoryLog(memory.id, pageOf(req)), memory.kind === 'personal');
   }));
 
   browser.put('/brain/access/:reporterKey', asyncHandler(async (req, res) => {

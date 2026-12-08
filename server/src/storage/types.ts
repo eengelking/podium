@@ -18,7 +18,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainReader, BrainRequest, BrainRequestAction, BrainSweep, IndexedMemory, IndexPage, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewMemory, SaveMemory, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainReader, BrainRequest, BrainRequestAction, BrainSweep, IndexedMemory, IndexPage, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, SaveMemory, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1462,6 +1462,22 @@ export interface BrainStore {
   readableSummaries(reader: BrainReader, ids: string[]): Promise<MemorySummary[]>;
   /** The tags of the memories `reader` may read, each with how many of them carry it, most first and then by tag, `limit` at most (500 when it is not given). */
   tagCounts(reader: BrainReader, limit?: number): Promise<TagCount[]>;
+  /** A memory without its text, a tombstone included; undefined for an id that is no memory. */
+  memoryHeader(id: string): Promise<MemoryRow | undefined>;
+  /** One edge by its id; undefined when there is none. */
+  edge(id: string): Promise<BrainEdge | undefined>;
+  /**
+   * The memory log (#1427, SPEC 13.13): writes these entries in one transaction and resolves with how many. An entry holds who, when, which memory and what act, never any text. Rejects with a
+   * `BrainError` (`invalid`) for an entry with an act that is not one, a time that is not a whole number, a `session-load` or `search` with no list of ids (an empty one is fine) or another act that has one, or more ids loaded than `LOG_LOADED_MAX`, and then writes none. There is no method that removes an entry:
+   * `sweepBrain` removes those of a memory whose tombstone it removes, and a session's load or search once it is as old as a tombstone is kept.
+   */
+  appendLog(entries: NewLogEntry[]): Promise<number>;
+  /** The log of a project, newest first: every touch of its memories and the loads of its sessions. */
+  projectLog(projectId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
+  /** The log of a person's own memories, newest first: each touch of a memory of theirs, by anyone, and the loads of their own sessions. */
+  personLog(personId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
+  /** The log of one memory, newest first. */
+  memoryLog(memoryId: string, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
 }
 
 /** All the stores over one backing database. */

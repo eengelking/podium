@@ -19,7 +19,9 @@ import { ActivityStore } from './activity.js';
 import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
-import { BrainSearch } from '../brain/brainSearch.js';
+import { BrainSearch, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
+import type { BrainReader } from '../storage/brainRows.js';
+import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
 import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
 import { expireDue } from './channelDelete.js';
@@ -165,6 +167,8 @@ export class Fleet {
   readonly brain: BrainSwitches;
   /** The brain's search (#1399): an in-process index fed from the store. Built and kept up to date once `start()` is called (the server does it at boot). */
   readonly brainSearch: BrainSearch;
+  /** The memory log's write path (#1427): entries are noted in memory and written in batches. A route reaches a memory only through `brainFor`, which notes them. */
+  readonly memoryLog: MemoryLog;
   /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
   readonly credentials: CredentialReplacements;
   /** The notices of a group channel's membership lines (#1488): what a person is owed and the callouts of their reporter sessions. */
@@ -243,6 +247,7 @@ export class Fleet {
     });
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
+    this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     this.groupNotices = new GroupNotices(storage, now, () => this.groupNoticesChanged());
     const authOn = history.authOn ?? true;
@@ -424,8 +429,27 @@ export class Fleet {
     return this.enqueue(async () => this.hub.add(sink, [await this.settled(() => this.snapshotMessage())])).then((id) => id ?? null);
   }
 
-  /** Resolves when every message asked for so far has been sent. */
+  /**
+   * The brain's store for a route (#1427): each call that returns a memory's text or changes a memory writes its entry in the memory log for `who`. A route never reaches the raw store, and
+   * `brainGuard.test.ts` fails one that does, so a new route cannot touch a memory and leave none.
+   */
+  brainFor(who: Toucher): AuditedBrain {
+    return auditedBrain(this.storage.brain, this.memoryLog, who);
+  }
+
+  /**
+   * A memory search for a route (#1427): the index's page, and one `search` entry in the memory log with the ids it returned and never the query. A route searches through this and never through `brainSearch`,
+   * and `brainGuard.test.ts` fails one that does. A search that is refused (the index is building, a bad cursor) touched nothing and leaves none.
+   */
+  async searchBrain(who: Toucher, session: { id: string; ownerId: number }, reader: BrainReader, req: SearchRequest): Promise<SearchPage> {
+    const page = await this.brainSearch.search(reader, req);
+    this.brainFor(who).searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: page.items.map((i) => i.id), now: this.now() });
+    return page;
+  }
+
+  /** Resolves when every message asked for so far has been sent, and the memory log's entries written. */
   async flush(): Promise<void> {
+    await this.memoryLog.flush();
     await this.historyTail;
     let seen: Promise<void>;
     do {
@@ -1263,6 +1287,7 @@ export class Fleet {
     for (const t of this.pending.values()) clearTimeout(t);
     this.pending.clear();
     this.brainSearch.stop();
+    this.memoryLog.stop();
     this.hub.closeAll();
   }
 }

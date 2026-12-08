@@ -1077,6 +1077,19 @@ CREATE INDEX brain_changes_t ON brain_changes(t, seq);
 CREATE INDEX brain_changes_memory ON brain_changes(memory_id, rev);
 `),
   },
+  {
+    version: 51,
+    // The memory log (#1427): one row for each touch of a memory, never any text. See SQLite migration 76.
+    sql: typed(`
+CREATE TABLE brain_log (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, act TXT NOT NULL, memory_id TXT, owner_id INT, project_id INT, person_id INT, agent_id TXT, agent_name TXT, session_id TXT, loaded TXT
+);
+CREATE INDEX brain_log_project ON brain_log(project_id, t, seq);
+CREATE INDEX brain_log_owner ON brain_log(owner_id, t, seq);
+CREATE INDEX brain_log_memory ON brain_log(memory_id, t, seq);
+CREATE INDEX brain_log_act ON brain_log(act, t, seq);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

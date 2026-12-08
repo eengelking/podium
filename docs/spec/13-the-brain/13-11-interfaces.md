@@ -47,7 +47,7 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 | `POST /memories/search` | The list's search, with its words, filters and cursor in the body (a `POST`, so that no query term is in a URL or a log). It sends the header every `POST` here sends and changes nothing. What it covers is in [13.8](13-08-the-console.md) |
 | `POST /memories/:id/restore`, `/checked`, `/pin`, `/vote`, `/copy`, `/submit` | The actions of 13.8. Each edit or delete sends the version seen |
 | `GET /requests`, `POST /requests`, `POST /requests/:id/decide` | Requests; a decision names the request's version |
-| `GET /memories/:id/log`, `GET /projects/:id/log` | The memory log |
+| `GET /memories/:id/log`, `GET /projects/:id/log`, `GET /log` | The memory log of a memory, of a project, and of the signed-in person's own memories, newest first and paged (`page`, `pageSize`) (#1427). A project's log gives how many memories a session was loaded with or a search returned, and not which; that count can include personal memories of the reader, which is accepted because it is a count only. An Admin who is not a maintainer of the project or the owner of the memory is refused with `admin-read-needs-notice` until the told read exists (#1433) |
 | `GET /queries` | The person's own queries. Refused to an Admin |
 | `POST /memories/:id/offers` | Offer a memory to one member |
 | `GET /trash` | Recently deleted |
@@ -96,6 +96,7 @@ The `code` of a refusal, with its status:
 |---|---|---|
 | `brain-off` | 403 | The Admin flag, the machine's option or the console mode is off (#1395). A session whose option this server has not heard since it started is refused too, until its next report |
 | `not-a-maintainer` | 403 | A maintainer's act by someone who is not one, or an agent without permission |
+| `admin-read-needs-notice` | 403 | An Admin's read of what a person or a project's maintainers are owed a notice of, before that notice is built (the memory log of a project or a person's memory, #1427); the admin secret is refused the same way |
 | `own-request` | 403 | An agent deciding a request from its own person |
 | `stale-request` | 409 | A request whose version is no longer current |
 | `no-project` | 422 | A save that needs a project, from a directory that has none |

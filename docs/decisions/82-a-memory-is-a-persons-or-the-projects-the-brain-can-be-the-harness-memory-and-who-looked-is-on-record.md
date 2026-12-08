@@ -12,6 +12,8 @@ order: 82
 
 *Amends 79 (ownership, sharing, approval, the Admin, and putting memories into a session), 80 (what is mirrored) and 81 (one index). Builds on 63 (the Admin read registry), 69 (owed notices) and 77 (binding by id). Relies on the certificate-only reporter of #683 and #684.*
 
+*Amended by #1427: a memory search is a touch too, written as one `search` entry with the ids it returned and never the query (SPEC 13.13).*
+
 *Amended by [83](83-the-brains-console-as-settled-with-the-mockups.md) (#1388): an access change is also told to the person it is about, the join, read and leave alert shows for 30 days, and the version window starts at 1.8. The text below is what was decided on 2026-11-29.*
 
 *Amended by [81](81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387) (#1387): the index is cut into one part per project, one per person and project, and one per person's Global memories.*
