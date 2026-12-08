@@ -7,6 +7,7 @@ import { replayLine, fmtWhen, leaveReplay, sizeWords } from "../recording";
 import { bashCommand, bashResult, buildItems, COLLAPSE_AT, firstLine, nextFailure, tailLines, type ReplayItem } from "../replayItems";
 import type { RecordingGrant, RecordingLoopInfo, RecordingPage, RecordingRow, SessionView } from "../types";
 import { nameKey } from "../respond";
+import { usePersonLeft } from "../signInTurn";
 import { useRespond } from "../useRespond";
 import { feedTime, ICON_REASONING, ICON_TEXT, ICON_TOOL, ICON_YOU, Redacted } from "./ActivityFeed";
 import { Blank } from "./Blank";
@@ -26,6 +27,8 @@ const PING_MS = 15_000;
 
 type Load =
   | { state: "loading" }
+  /** The person it was read for left (#1547): nothing of it is held, and only a press reads it again. */
+  | { state: "left" }
   | { state: "error"; status: number | null; message: string; owner: string | null; unavailable?: true }
   | { state: "ok"; rows: RecordingRow[]; olderBefore: number | null; total: number; grant: RecordingGrant; owner: string | null; ownerId: number | null };
 
@@ -255,7 +258,8 @@ export function ReplayPage({ id, session, now }: { id: string; session: SessionV
       .then((p: RecordingPage) => {
         if (!live) return;
         setLoops(p.loops);
-        setLoad({ state: "ok", rows: p.entries, olderBefore: p.olderBefore, total: p.total, grant: p.grant, owner: p.owner, ownerId: p.ownerId ?? null });
+        // An answer for a person who has since left is not drawn.
+        setLoad((l) => (l.state === "left" ? l : { state: "ok", rows: p.entries, olderBefore: p.olderBefore, total: p.total, grant: p.grant, owner: p.owner, ownerId: p.ownerId ?? null }));
       })
       .catch((e: unknown) => {
         if (!live) return;
@@ -292,6 +296,11 @@ export function ReplayPage({ id, session, now }: { id: string; session: SessionV
     return () => clearInterval(t);
   }, [admin, ping, id]);
 
+  usePersonLeft(() => {
+    setAsking(false);
+    setLoad((l) => (l.state === "ok" || l.state === "loading" ? { state: "left" } : l));
+  });
+
   const rows = load.state === "ok" ? load.rows : null;
   const items = useMemo(() => buildItems(rows ?? []), [rows]);
   const names = useMemo(() => new Map(loops.map((l) => [l.loop, l.name])), [loops]);
@@ -309,7 +318,7 @@ export function ReplayPage({ id, session, now }: { id: string; session: SessionV
       const p = await fetchPage(id, { before: load.olderBefore, loop: filter || null });
       if (epoch.current !== mine) return;
       const before = buildItems(load.rows).length;
-      setLoad({ ...load, rows: [...p.entries, ...load.rows], olderBefore: p.olderBefore, total: p.total });
+      setLoad((l) => (l.state === "left" ? l : { ...load, rows: [...p.entries, ...load.rows], olderBefore: p.olderBefore, total: p.total }));
       // Rows added above push the one the slider is on down by as many places as they add.
       const added = buildItems([...p.entries, ...load.rows]).length - before;
       setCur((c) => c + added);
@@ -354,6 +363,20 @@ export function ReplayPage({ id, session, now }: { id: string; session: SessionV
       <div className="replay">
         {back}
         {refusal}
+      </div>
+    );
+  }
+
+  if (load.state === "left") {
+    return (
+      <div className="replay">
+        {back}
+        <Blank title="Open this recording again">Who is signed in changed, so the recording was taken off the page.</Blank>
+        <div className="formacts">
+          <button type="button" className="btn pri" onClick={() => setTries((n) => n + 1)}>
+            Open recording
+          </button>
+        </div>
       </div>
     );
   }

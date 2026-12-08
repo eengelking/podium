@@ -44,7 +44,7 @@ import type { RailPeople } from "./components/Rail";
 import { APP_NAME, type ActivityView } from "./types";
 import { reportersLive, type FleetState } from "./store";
 import { useRespond } from "./useRespond";
-import { useSignInTurnNow } from "./signInTurn";
+import { useAnotherPerson, useSignInTurnNow } from "./signInTurn";
 import { ReplayReadsProvider } from "./replayReads";
 import { brainApi, brainSwitchesApi, credentialsApi, peersApi, type BrainApi, type BrainSwitchesApi, type CredentialsApi, type GroupNoticesApi, type PeersApi, type RespondApi } from "./respondApi";
 import { useRefusedReporters } from "./useRefusedReporters";
@@ -80,7 +80,12 @@ function RespondHost(props: { sessions: Record<string, SessionView>; now: number
   const leave = useRef(ctx?.close);
   leave.current = ctx?.close;
   useEffect(() => () => leave.current?.(), []);
-  return s ? <RespondModal s={s} now={props.now} adminFeedOn={props.adminFeedOn} /> : null;
+  // Another person signed in while it was open (#1547): it closes without being drawn for them, so nothing read for or typed by the one before is shown, and nothing is read for the next.
+  const another = useAnotherPerson(!!ctx?.openFor);
+  useEffect(() => {
+    if (another) leave.current?.();
+  }, [another]);
+  return s && !another ? <RespondModal s={s} now={props.now} adminFeedOn={props.adminFeedOn} /> : null;
 }
 
 /** Marks ids that appeared after the first render, for one second, so they play the enter animation. */
@@ -590,7 +595,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
             {chat ? (
               <ChatPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} sessions={state.sessions} rev={state.chatRev} api={chatApiProp ?? chatApi} now={chatNow} concluded={concluded} openWith={chatWith(window.location.hash)} />
             ) : myUsage ? (
-              <MyUsagePage me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
+              <MyUsagePage key={signInTurn} me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
             ) : myReporters ? (
               <MyReportersPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice ?? noticeFailed} sessions={all} />
             ) : (

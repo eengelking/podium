@@ -14,6 +14,7 @@ import type { UseFleetOptions } from "../useFleet";
 import type { PeersApi, RespondApi } from "../respondApi";
 import { useHeartbeat } from "../useHeartbeat";
 import { usePageVisible } from "../usePageVisible";
+import { useAnotherPerson } from "../signInTurn";
 import { APP_NAME } from "../types";
 import { AdminError, makeApi } from "./adminApi";
 import { CertificatesTab } from "./CertificatesTab";
@@ -137,7 +138,8 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
   const [shortcuts, setShortcuts] = useShortcuts();
   // The reporters pill's dot pulses on the fleet page's shared beat, which this root carries as data-beat.
   const root = useRef<HTMLDivElement>(null);
-  useHeartbeat(root, usePageVisible());
+  const visible = usePageVisible();
+  useHeartbeat(root, visible);
   const api = useMemo(() => makeApi(base), [base]);
   const client = useMemo(() => makeReportsClient(base, api), [base, api]);
   const [status, setStatus] = useState<Status>("checking");
@@ -168,6 +170,38 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
     reporters: { page: 1, pageSize: 50, q: "", state: "", sort: "last", dir: -1 } as ReporterPaging,
     log: { page: 1, pageSize: 50 },
   });
+
+  // The token shown once goes when another person signs in to the console (#1547). A sign-out alone keeps it: replacing your own token ends your own sign-in.
+  const anotherAtConsole = useAnotherPerson(created !== null);
+  useEffect(() => {
+    if (anotherAtConsole) setCreated(null);
+  }, [anotherAtConsole]);
+  // Another Administrator can open Admin in this browser, from another tab, and this page would go on under their session. Looked for when it opens and each time the
+  // tab is shown, without counting as activity; what was on screen for the one before then goes.
+  const holder = useRef<number | null | undefined>(undefined);
+  const [hands, setHands] = useState(0);
+  useEffect(() => {
+    if (status !== "open") {
+      holder.current = undefined;
+      return;
+    }
+    if (!visible) return;
+    let live = true;
+    api<{ unlocked: boolean; personId?: number | null }>("GET", "/session", undefined, { background: true })
+      .then((s) => {
+        if (!live || !s.unlocked || s.personId === undefined) return;
+        if (holder.current !== undefined && holder.current !== s.personId) {
+          setCreated(null);
+          dropNotice(STOPPED_NOTICE_ID);
+          setHands((n) => n + 1);
+        }
+        holder.current = s.personId;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, status, visible]);
 
   // The title names the section once Admin is open (#636); the lock screen has no section, so it stays "Podium admin".
   const sectionName = status === "open" ? PAGES[tab].name : null;
@@ -316,7 +350,7 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
             </div>
           )}
           {status === "open" && (
-            <div className="shell">
+            <div className="shell" key={hands}>
               <nav className="nav" aria-label="Admin sections">
                 <div className="navin">
                   {NAV.map((g) => (
@@ -346,7 +380,7 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
               </nav>
               <div className="apage" ref={pageRef}>
                 <div className="apage-in">
-                  {created && <OnceBox c={created} onDone={() => setCreated(null)} />}
+                  {created && !anotherAtConsole && <OnceBox c={created} onDone={() => setCreated(null)} />}
                   {!OWN_HEADER.has(tab) && <PageHeader title={page.name} lead={page.lead} />}
                   {tab === "people" && <PeopleTab api={api} base={base} {...paging.people} onPaging={onPeoplePaging} onCreated={setCreated} onCount={onCountPeople} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}
                   {tab === "groups" && <GroupsTab api={api} {...paging.groups} onPaging={onGroupPaging} onCount={onCountGroups} onLocked={onLocked} onRemovedSelf={onRemovedSelf} />}

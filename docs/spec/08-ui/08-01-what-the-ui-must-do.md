@@ -908,7 +908,8 @@ becomes a standard in the release-prep PR, not in the feature PR.
   a Reasoning row that reads "Thinking: text is not available" ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).
 - States: loading ("Loading…"), a failed load (the error box with Try again), nothing recorded yet, a delete asking
   first, a stopped recording, a recording that reached its limit, and a viewer who is not the owner (the empty-state
-  box with a plain refusal). A loop name too long for its row is cut with its full name as a title.
+  box with a plain refusal). When the person it was read for signs out or another signs in (#1547), the rows leave the page and "Open this recording
+  again" stands in their place with **Open recording**; nothing is read until it is pressed. A loop name too long for its row is cut with its full name as a title.
 - Confirmations: in Admin, the warning-bordered box with a button for each answer. Everywhere else, the Respond
   modal's confirmation box: a bold question, Cancel, and the critical-colored action button. Stop, Delete and Delete
   this recording all ask first and say what stays and what goes.
@@ -917,6 +918,8 @@ becomes a standard in the release-prep PR, not in the feature PR.
 
 The lower-right notice (#1506, `mockup/podium-group-channels.html`; #1547, `mockup/podium-notification-center.html`): every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
 among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #1391). The places that raise them are mounted once, above the page switch (`Console.tsx`), so a notice shows on every page whether or not the page it concerns was ever opened. When who is signed in changes (a sign-out, an ended sign-in, another person, or a sign-in on a tab that had none), every notice raised or read before is dropped, with the confirmation of a closed one and the status line, the list closes, and what is owed is read again.
+
+**What a page has open goes with the person it was read for (#1547).** My reporters, My usage and Chat start again for the new person. A full task prompt or answer and a file diff close, and so do the stored and live Activity entries; another person who signed in gets the stored entries by opening the page again. The Respond window closes when a different person signs in (the same person signing in again finds it as it was). In Admin, a person's words are cleared, the token shown once goes when a different person signs in to the console, and both go when another Administrator opens Admin in the same browser. No read is made again by itself, so none is recorded or told that nobody asked for; a read already made stays recorded.
 
 - **Severity.** There are three, each a shape, a word and a color, so none is shown by color alone: **Info** (a circle with an i, the ordinary notice), **Warning** (a triangle, the warning color) and **Critical**
   (a circle with a cross, the critical color, announced as an alert). Each card is the severity's color on a 4 px edge, with the word and a time: the server's time where it gives one (group, credential and concluded notices), else when the console first saw it, with the day added when it is not today.
@@ -1201,7 +1204,7 @@ like the rest of Admin.
   after the read stops. **Stop reading** is in the notice and again under the words. Stopping says "Stopped reading" and gives the focus back to the row's
   control. One read is open at a time, and the row being read stays in view if newer requests push it to the next page.
 - The page pings every 15 seconds, hidden or not, and again when the tab comes back. A read ends, and the words leave the page, on Stop reading, a change of page
-  or page size, leaving the reporter's page, closing the tab, Admin locking, and a second read. A ping answered "orchestrator messaging is off" clears the words,
+  or page size, leaving the reporter's page, closing the tab, Admin locking, a second read, and the console's signed-in person signing out or another signing in (#1547), which says in a plain note why. A ping answered "orchestrator messaging is off" clears the words,
   takes messaging off the page and says so in a plain note; one answered "no longer waiting" says the request was answered or removed; one refused as too late
   (409), or 30 seconds with no ping the server took, says "The read ended because Podium did not hear from this page for more than 30 seconds, so the words were
   cleared. It stays recorded, and <person> still gets the line saying you read it."

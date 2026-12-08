@@ -2,7 +2,8 @@
 // Reading one is a separate, confirmed act: the person is told, the Admin sees a red notice while the words are on screen, and a ping every 15 seconds keeps
 // the person's notice up. The words live only in this component's state, so whatever takes it off the page (leaving, the Admin lock) drops them. Every word a
 // session wrote is a text node.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { usePersonLeft } from "../signInTurn";
 import "../chat.css";
 import { AdminError, type AdminApi, type Paged } from "./adminApi";
 import { Pager } from "./Pager";
@@ -91,6 +92,9 @@ function RowWords({ r, when }: { r: AdminRequestRow; when: string }) {
     </>
   );
 }
+
+const CHANGED_OWN = "Who is signed in changed, so the words were cleared.";
+const changed = (owner: string) => `Who is signed in changed, so the words were cleared and the read has ended. It stays recorded, and ${owner} still gets the line saying they were read.`;
 
 /** The words on screen: the row they came from (it can leave the page of the list while it is read), and whether they are the Admin's own. */
 interface Open {
@@ -182,6 +186,19 @@ export function ReporterRequests(props: RequestsProps) {
       setBusy(false);
     }
   };
+
+  // The console's signed-in person left (#1547): whoever is at the page now did not ask for the words. They go as "Stop reading" takes them, the record of the
+  // read stays, nothing is read again, and an answer still out is not drawn.
+  const [left, setLeft] = useState(0);
+  usePersonLeft(() => {
+    setAsking(null);
+    setOpen(null);
+    if (open) setNote(open.own ? CHANGED_OWN : changed(owner));
+    setLeft((n) => n + 1);
+  });
+  useLayoutEffect(() => {
+    if (left) turn.current++;
+  }, [left]);
 
   // While someone else's words are on screen the page says so every 15 seconds. It also says so when the tab comes back, and ends the read itself when the
   // server has not heard it for 30 seconds: by then the person's notice has cleared, so the words must not stay.
