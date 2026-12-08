@@ -19,6 +19,7 @@ import { ActivityStore } from './activity.js';
 import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
+import { BrainSearch } from '../brain/brainSearch.js';
 import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
 import { expireDue } from './channelDelete.js';
@@ -162,6 +163,8 @@ export class Fleet {
   readonly features: LiveFeatureFlags;
   /** The brain's switches (#1395): whether a session has the brain, from the Admin's flag, its machine's option and its person's mode. */
   readonly brain: BrainSwitches;
+  /** The brain's search (#1399): an in-process index fed from the store. Built and kept up to date once `start()` is called (the server does it at boot). */
+  readonly brainSearch: BrainSearch;
   /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
   readonly credentials: CredentialReplacements;
   /** The notices of a group channel's membership lines (#1488): what a person is owed and the callouts of their reporter sessions. */
@@ -239,6 +242,7 @@ export class Fleet {
       void this.broadcastSnapshot();
     });
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
+    this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     this.groupNotices = new GroupNotices(storage, now, () => this.groupNoticesChanged());
     const authOn = history.authOn ?? true;
@@ -1258,6 +1262,7 @@ export class Fleet {
   close(): void {
     for (const t of this.pending.values()) clearTimeout(t);
     this.pending.clear();
+    this.brainSearch.stop();
     this.hub.closeAll();
   }
 }

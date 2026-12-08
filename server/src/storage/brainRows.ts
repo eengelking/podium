@@ -355,3 +355,70 @@ export function referencesOf(c: BrainContent): BrainReference[] {
 }
 
 export const trashEndsAt = (trashedAt: number, limits: BrainLimits): number => trashedAt + limits.trashDays * DAY_MS;
+
+/**
+ * Who reads, for the access rules of SPEC 13.3 (#1399). The route decides it from the credential and the session, never from an argument, and the store applies it to each memory it is asked about.
+ * An agent reads the project its session started in, if its person is a member, and its person's own memories of that project and their Global ones. The console reads the person's own memories of every
+ * project, their Global ones, and every project they are a member of.
+ */
+export interface BrainReader {
+  personId: number;
+  /** The project the session works in, and null for none and for the console. */
+  projectId: number | null;
+  /** The projects the reader is a member of: an agent's is its own project or none, the console's is every one. */
+  memberOf: number[];
+  /** The console reads the person's own memories of every project. */
+  console?: boolean;
+}
+
+/** The access rules of SPEC 13.3 for a memory that is not a tombstone or in the trash: a project memory by membership, a personal one by its owner, in the project the session works in or Global. */
+export function mayRead(r: BrainReader, m: { kind: string; ownerId: number | null; projectId: number | null; state: string }): boolean {
+  if (m.state !== 'active' && m.state !== 'flagged') return false;
+  if (m.kind === 'project') return m.projectId !== null && r.memberOf.includes(m.projectId);
+  return m.ownerId === r.personId && (r.console === true || m.projectId === null || m.projectId === r.projectId);
+}
+
+/** What the index holds of a memory that is active or flagged: the words of its current version, and what filters and ranks it. */
+export interface IndexedMemory {
+  id: string;
+  kind: BrainKind;
+  ownerId: number | null;
+  projectId: number | null;
+  type: BrainType;
+  state: 'active' | 'flagged';
+  /** The change counter the text was read at. */
+  rev: number;
+  updatedAt: number;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  references: BrainReference[];
+  resources: { name: string; description: string; content: string }[];
+}
+
+/** A page of rows read in the order they were made: `next` is where the following page starts, and null when this was the last. */
+export interface IndexPage<T> {
+  items: T[];
+  next: number | null;
+}
+
+/** What a search returns of a memory: its summary and never its body or a resource's content (SPEC 13.4). */
+export interface MemorySummary {
+  id: string;
+  kind: BrainKind;
+  projectId: number | null;
+  type: BrainType;
+  state: 'active' | 'flagged';
+  name: string;
+  description: string;
+  tags: string[];
+  /** The names and one-line descriptions of its resources. */
+  resources: { name: string; description: string }[];
+  updatedAt: number;
+}
+
+export interface TagCount {
+  tag: string;
+  count: number;
+}

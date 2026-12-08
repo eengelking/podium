@@ -63,10 +63,7 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
   Code backend inside OpenCode (#1431). The rest, the file questions included, is recorded in
   [13.5](13-05-sync-with-local-memory-files.md).
 - The certificate helper on every surface (#685), since the brain is reached only through it.
-- The index's size at the limits with worst-case text, measured by #1399. A synthetic test during the review suggested about 1.4 GB
-  for one person. #1387 found that one project and one person at the limits, resources included, would need several gigabytes
-  ([DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387)),
-  so the cap on indexed resource text and the server's budget have to be set. #1399 verifies whether the limits fit that budget.
+- The index's size at the limits with worst-case text was measured by #1399 ([13.9](13-09-storage-limits-and-retention.md#139-the-measured-size-of-the-index)): the limits do not fit a memory budget on their own, the cap (20,000 characters) and the budget (6,000,000 postings) bound it at about 3.3 GB in the worst case, and whether that is acceptable is the maintainer's decision.
 
 ## Related
 

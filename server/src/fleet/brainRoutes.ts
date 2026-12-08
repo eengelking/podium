@@ -4,9 +4,14 @@
 import type { Request, Response, Router } from 'express';
 import { BRAIN_MODES, brainModeOf, type BrainMode } from '../../../plugin/core/protocol.js';
 import { asyncHandler } from './asyncHandler.js';
+import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
 import { NO_PERSON_WORDS, type BrainRefusal } from '../brain/switches.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
+import { BrainError, type BrainReader, type BrainType } from '../storage/brainRows.js';
+import { IndexingError } from '../brain/brainSearch.js';
+
+const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
 
 /** The shared words of a refusal that is not one of the brain's own codes. */
 const NOT_FOUND = { ok: false, error: 'No such session.', code: 'not-found' } as const;
@@ -32,6 +37,79 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     const out = await fleet.brain.decide(row.id, row.owner_id);
     if (!out.ok) return void no(out);
     res.json({ ok: true, mode: out.mode });
+  }));
+
+  /**
+   * The gate of the brain's own calls (#1399): a person's certificate, a live session of theirs, and the brain on for it (`decide`). Answers and returns null otherwise. On success it
+   * gives the reader the access rules of SPEC 13.3 apply to: the session's project (none when it has none) and the projects its person is a member of.
+   */
+  const reader = async (req: Request, res: Response): Promise<BrainReader | null> => {
+    const row = await fleet.db.getSession(String(req.params.id));
+    const id = d.identityOf(res);
+    const no = (out: BrainRefusal): null => {
+      refuse(req, res, out.status, out.error, { code: out.code });
+      return null;
+    };
+    if (id.kind !== 'person') return no(NO_PERSON);
+    if (!row || !fleet.isLive(row.id) || (row.owner_id !== null && row.owner_id !== id.person.id)) {
+      res.status(404).json(NOT_FOUND);
+      return null;
+    }
+    const out = await fleet.brain.decide(row.id, row.owner_id);
+    if (!out.ok) return no(out);
+    const [project, member] = await Promise.all([fleet.storage.projects.projectOfSession(row.id), fleet.storage.projects.projectsOf(id.person.id)]);
+    // An agent reads the project its session started in, if its person is a member of it, and no other (SPEC 13.3): the reader's list is that one project or none, so the store's own check and the tag list hold the rule too.
+    const projectId = project?.projectId ?? null;
+    return { personId: id.person.id, projectId, memberOf: projectId !== null && member.some((p) => p.id === projectId) ? [projectId] : [] };
+  };
+
+  /** A search or a tag list that the index is not ready for, or a refusal of its input, as the code of SPEC 13.11. Anything else is the server's own failure. */
+  const failed = (req: Request, res: Response, err: unknown): void => {
+    if (err instanceof IndexingError) return void res.set('Retry-After', String(err.retryAfter)).status(503).json({ ok: false, error: err.message, code: 'indexing' });
+    if (err instanceof BrainError) return refuse(req, res, 400, err.message, { code: err.code });
+    throw err;
+  };
+
+  router.post('/sessions/:id/brain/search', d.requireCertificate, jsonBody({ limit: '64kb' }), asyncHandler(async (req, res) => {
+    const who = await reader(req, res);
+    if (!who) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+    const bad = (why: string): void => refuse(req, res, 400, why, { code: 'invalid' });
+    if (typeof body.query !== 'string') return bad('query must be text');
+    if (body.type !== undefined && !(BRAIN_TYPE_NAMES as readonly unknown[]).includes(body.type)) return bad('type is user, feedback, project or reference');
+    if (body.kind !== undefined && body.kind !== 'personal' && body.kind !== 'project') return bad('kind is personal or project');
+    if (body.tags !== undefined && (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== 'string'))) return bad('tags is a list of text');
+    if (body.exclude !== undefined && (!Array.isArray(body.exclude) || body.exclude.some((t) => typeof t !== 'string'))) return bad('exclude is a list of ids');
+    if (body.limit !== undefined && (typeof body.limit !== 'number' || !Number.isFinite(body.limit))) return bad('limit is a number');
+    const type = body.type as BrainType | undefined;
+    const kind = body.kind as 'personal' | 'project' | undefined;
+    const tags = body.tags as string[] | undefined;
+    const exclude = body.exclude as string[] | undefined;
+    const reference = str(body.reference);
+    const cursor = str(body.cursor);
+    try {
+      const page = await fleet.brainSearch.search(who, {
+        query: body.query,
+        ...(type ? { type } : {}),
+        ...(kind ? { kind } : {}),
+        ...(body.globalOnly === true ? { globalOnly: true } : {}),
+        ...(tags ? { tags } : {}),
+        ...(reference !== undefined ? { reference } : {}),
+        ...(exclude ? { exclude: new Set(exclude.slice(0, 200)) } : {}),
+        ...(typeof body.limit === 'number' ? { limit: body.limit } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...page });
+    } catch (err) {
+      failed(req, res, err);
+    }
+  }));
+
+  router.get('/sessions/:id/brain/tags', d.requireCertificate, asyncHandler(async (req, res) => {
+    const who = await reader(req, res);
+    if (!who) return;
+    res.set('Cache-Control', 'no-store').json({ ok: true, tags: await fleet.brainSearch.tags(who) });
   }));
 }
 

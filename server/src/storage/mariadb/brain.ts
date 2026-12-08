@@ -1,5 +1,5 @@
 // The queries of the memory store (#1397) on MariaDB: the same statements as SQLite's `brain.ts`, over `MariaDbConn`. The logic is `brainStoreOver` in `../brainStore.ts`.
-import type { BrainDb, DbEdge, DbFilter, DbMemory, DbReference, DbRequest, DbResource, DbVersion } from '../brainStore.js';
+import type { BrainDb, DbEdge, DbFilter, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbVersion } from '../brainStore.js';
 import type { MariaDbConn } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
@@ -20,6 +20,15 @@ function where(f: DbFilter): { sql: string; args: Arg[] } {
 }
 
 const marks = (n: number): string => Array.from({ length: n }, () => '?').join(', ');
+
+/** The WHERE of the memories a reader may read (SPEC 13.3), on `brain_memories` as `m`, and the values it binds: their own personal ones, and the project memories of the projects they are a member of. */
+function scopeWhere(s: DbScope): { sql: string; args: Arg[] } {
+  const own = s.console ? "(m.kind = 'personal' AND m.owner_id = ?)" : `(m.kind = 'personal' AND m.owner_id = ? AND (m.project_id IS NULL${s.project_id === null ? '' : ' OR m.project_id = ?'}))`;
+  const args: Arg[] = [s.person_id];
+  if (!s.console && s.project_id !== null) args.push(s.project_id);
+  if (s.member_of.length === 0) return { sql: own, args };
+  return { sql: `(${own} OR (m.kind = 'project' AND m.project_id IN (${marks(s.member_of.length)})))`, args: [...args, ...s.member_of] };
+}
 
 export function mariaBrainDb(db: MariaDbConn): BrainDb {
   const run = (sql: string, params: Arg[]): Promise<number> => db.run(sql, params);
@@ -105,5 +114,27 @@ export function mariaBrainDb(db: MariaDbConn): BrainDb {
       idList(await db.all<{ id: string }>("SELECT m.id AS id FROM brain_memories m WHERE m.kind = 'personal' AND m.state <> 'deleted' AND NOT EXISTS (SELECT 1 FROM people p WHERE p.id = m.owner_id) ORDER BY m.seq LIMIT ?", [limit])),
     versionCheckIds: async (before, limit) =>
       idList(await db.all<{ id: string }>("SELECT m.id AS id FROM brain_memories m WHERE m.state <> 'deleted' AND m.versions_checked_at < ? AND (SELECT COUNT(*) FROM brain_versions v WHERE v.memory_id = m.id) > 1 ORDER BY m.versions_checked_at, m.id LIMIT ?", [before, limit])),
+    memoryRowsByIds: (ids) => db.all<DbMemory>(`SELECT ${MEMORY} FROM brain_memories WHERE id IN (${marks(ids.length)}) ORDER BY seq`, ids),
+    indexMemoryRows: (after, limit) => db.all<DbMemory & { seq: number }>(`SELECT ${MEMORY}, seq FROM brain_memories WHERE state IN ('active', 'flagged') AND seq > ? ORDER BY seq LIMIT ?`, [after, limit]),
+    indexRevRows: (after, limit) => db.all<{ id: string; rev: number; seq: number }>("SELECT id, rev, seq FROM brain_memories WHERE state IN ('active', 'flagged') AND seq > ? ORDER BY seq LIMIT ?", [after, limit]),
+    supersedesRows: (after, limit) =>
+      db.all<{ from_id: string; to_id: string; seq: number }>(
+        `SELECT e.from_id AS from_id, e.to_id AS to_id, e.seq AS seq FROM brain_edges e
+         JOIN brain_memories a ON a.id = e.from_id JOIN brain_memories b ON b.id = e.to_id
+         WHERE e.kind = 'supersedes' AND a.state IN ('active', 'flagged') AND b.state IN ('active', 'flagged') AND e.seq > ? ORDER BY e.seq LIMIT ?`,
+        [after, limit],
+      ),
+    edgeById: (id) => db.get<DbEdge>('SELECT id, kind, from_id, to_id, created_at, created_by FROM brain_edges WHERE id = ?', [id]),
+    versionsByIds: (ids) => db.all<DbVersion>(`SELECT ${VERSION} FROM brain_versions WHERE id IN (${marks(ids.length)}) ORDER BY seq`, ids),
+    tagsOfVersions: (ids) => db.all<{ version_id: string; tag: string }>(`SELECT version_id, tag FROM brain_version_tags WHERE version_id IN (${marks(ids.length)}) ORDER BY version_id, tag`, ids),
+    resourcesOfVersions: (ids) => db.all<DbResource>(`SELECT version_id, id, pos, name, description, content FROM brain_resources WHERE version_id IN (${marks(ids.length)}) ORDER BY version_id, pos`, ids),
+    referencesOfVersions: (ids) => db.all<DbReference>(`SELECT version_id, pos, kind, value FROM brain_version_refs WHERE version_id IN (${marks(ids.length)}) ORDER BY version_id, pos`, ids),
+    tagCountRows: (scope) => {
+      const s = scopeWhere(scope);
+      return db.all<{ tag: string; n: number }>(
+        `SELECT t.tag AS tag, COUNT(*) AS n FROM brain_memories m JOIN brain_version_tags t ON t.version_id = m.version_id WHERE m.state IN ('active', 'flagged') AND ${s.sql} GROUP BY t.tag ORDER BY t.tag`,
+        s.args,
+      );
+    },
   };
 }

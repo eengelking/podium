@@ -3,10 +3,10 @@
 // the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
 import { pageIn } from './projectRows.js';
 import {
-  BrainError, DAY_MS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, randomId, referencesOf, trashEndsAt,
+  BrainError, DAY_MS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
-  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type MemoryFilter, type MemoryRow, type MemoryView, type NewMemory, type SaveMemory,
-  type SweepOptions, type VersionRow,
+  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewMemory,
+  type SaveMemory, type SweepOptions, type VersionRow,
 } from './brainRows.js';
 import type { Paged, PageIn } from './rows.js';
 import type { BrainStore } from './types.js';
@@ -78,6 +78,9 @@ interface DbQuery { id: string; owner_id: number; t: number; session_id: string;
 interface DbChange { id: string; memory_id: string; t: number; kind: string; rev: number }
 /** A filter of memories. `states` is never empty. */
 export interface DbFilter { kind?: string; owner_id?: number; project_id?: number; states: string[] }
+/** The memories a reader may read, as a query holds it (SPEC 13.3): their own personal ones (those with no project or in `project_id` only, unless `console`) and the project memories of `member_of`. */
+export interface DbScope { person_id: number; project_id: number | null; console: boolean; member_of: number[] }
+interface DbSeq { seq: number }
 
 /** The queries the memory store needs. Each is one statement; the order of rows is the one named. A list of ids to delete is at most one batch long. */
 export interface BrainDb {
@@ -146,6 +149,26 @@ export interface BrainDb {
   orphanedPersonalIds(limit: number): Promise<string[]>;
   /** Memories with more than one version whose versions were last looked at before the time, by when they were looked at, then id. */
   versionCheckIds(before: number, limit: number): Promise<string[]>;
+  /** The rows of these memories, in no order the caller relies on. At most one batch of ids. */
+  memoryRowsByIds(ids: string[]): Promise<DbMemory[]>;
+  /** The memories that are active or flagged whose `seq` is above `after`, by `seq`. */
+  indexMemoryRows(after: number, limit: number): Promise<(DbMemory & DbSeq)[]>;
+  /** The id and change counter of the memories that are active or flagged whose `seq` is above `after`, by `seq`. */
+  indexRevRows(after: number, limit: number): Promise<({ id: string; rev: number } & DbSeq)[]>;
+  /** The `supersedes` edges whose two ends are active or flagged and whose `seq` is above `after`, by `seq`. */
+  supersedesRows(after: number, limit: number): Promise<({ from_id: string; to_id: string } & DbSeq)[]>;
+  /** The edge with this id. */
+  edgeById(id: string): Promise<DbEdge | undefined>;
+  /** These versions, by version id. At most one batch of ids. */
+  versionsByIds(ids: string[]): Promise<DbVersion[]>;
+  /** The tags of these versions, by version id and then tag. */
+  tagsOfVersions(ids: string[]): Promise<{ version_id: string; tag: string }[]>;
+  /** The resources of these versions, by version id and then position. */
+  resourcesOfVersions(ids: string[]): Promise<DbResource[]>;
+  /** The references of these versions, by version id and then position. */
+  referencesOfVersions(ids: string[]): Promise<DbReference[]>;
+  /** Each tag among the current versions of the active and flagged memories in the scope, with how many carry it, by tag. */
+  tagCountRows(scope: DbScope): Promise<{ tag: string; n: number }[]>;
 }
 
 const LIVE: BrainState[] = ['active', 'flagged', 'trashed'];
@@ -160,6 +183,12 @@ const REQUEST_ACTIONS: BrainRequestAction[] = ['add', 'update', 'remove', 'link'
 const EDGE_KINDS = ['related', 'supersedes'];
 /** The most returned ids a stored query keeps. */
 const QUERY_RESULTS_MAX = 50;
+/** The most memories one batch of the index's walk reads: their text is in it, so it is bounded. */
+const INDEX_BATCH_MAX = 200;
+/** The most memories a page of search results is checked and summarized for at once. */
+const SUMMARIES_MAX = 200;
+/** The most tags a list returns. */
+const TAGS_MAX = 500;
 
 const memoryRow = (r: DbMemory): MemoryRow => ({
   id: r.id, kind: r.kind as BrainKind, ownerId: r.owner_id, projectId: r.project_id, type: r.type as BrainType, state: r.state as BrainState, versionId: r.version_id,
@@ -177,6 +206,56 @@ const edgeOf = (e: DbEdge): BrainEdge => ({ id: e.id, kind: e.kind as BrainEdge[
 
 export function brainStoreOver(db: BrainDb): BrainStore {
   const notFound = (): BrainError => new BrainError('not-found', 'No such memory');
+
+  const listeners = new Set<(ids: string[]) => void | Promise<void>>();
+  /** Tells the listeners which memories a committed write changed. A listener that fails does not fail the write, which is done: it owns its own failure. */
+  async function changed(ids: string[]): Promise<void> {
+    for (const listener of [...listeners]) {
+      try {
+        await listener(ids);
+      } catch {
+        // The index's own handler records an error and checks itself again; the store has nothing to add and must not undo a write that committed.
+      }
+    }
+  }
+
+  /** The text of these rows' current versions, in the order of the rows. A row that is not active or flagged is left out. */
+  async function textOf(rows: DbMemory[]): Promise<{ row: DbMemory; version: DbVersion; tags: string[]; resources: DbResource[] }[]> {
+    const live = rows.filter((r) => (r.state === 'active' || r.state === 'flagged') && r.version_id !== null);
+    if (live.length === 0) return [];
+    const versionIds = live.map((r) => r.version_id!);
+    const [versions, tags, resources] = await Promise.all([db.versionsByIds(versionIds), db.tagsOfVersions(versionIds), db.resourcesOfVersions(versionIds)]);
+    const byVersion = new Map(versions.map((v) => [v.id, v]));
+    const tagsOf = new Map<string, string[]>();
+    for (const t of tags) tagsOf.set(t.version_id, [...(tagsOf.get(t.version_id) ?? []), t.tag]);
+    const resourcesOf = new Map<string, DbResource[]>();
+    for (const r of resources) resourcesOf.set(r.version_id, [...(resourcesOf.get(r.version_id) ?? []), r]);
+    return live.flatMap((row) => {
+      const version = byVersion.get(row.version_id!);
+      return version ? [{ row, version, tags: (tagsOf.get(version.id) ?? []).sort(byCodeUnit), resources: resourcesOf.get(version.id) ?? [] }] : [];
+    });
+  }
+
+  async function indexedOf(rows: DbMemory[]): Promise<IndexedMemory[]> {
+    const text = await textOf(rows);
+    const refs = text.length === 0 ? [] : await db.referencesOfVersions(text.map((t) => t.version.id));
+    const refsOf = new Map<string, DbReference[]>();
+    for (const r of refs) refsOf.set(r.version_id, [...(refsOf.get(r.version_id) ?? []), r]);
+    return text.map(({ row, version, tags, resources }) => ({
+      id: row.id, kind: row.kind as BrainKind, ownerId: row.owner_id, projectId: row.project_id, type: version.type as BrainType, state: row.state as 'active' | 'flagged', rev: row.rev, updatedAt: row.updated_at,
+      name: version.name, description: version.description, body: version.body, tags,
+      references: (refsOf.get(version.id) ?? []).map((r) => ({ kind: r.kind as BrainReferenceKind, value: r.value })),
+      resources: resources.map((r) => ({ name: r.name, description: r.description, content: r.content })),
+    }));
+  }
+
+  /** Where the page after one read by `seq` starts: null when the page was short, which ends the walk. */
+  const nextOf = (rows: DbSeq[], limit: number): number | null => (rows.length >= limit ? rows[rows.length - 1]!.seq : null);
+  /** A bound on a batch a caller asks for, so a query's placeholders and a page's text stay bounded. */
+  const batchSize = (n: number, max: number, what: string): number => {
+    if (!Number.isSafeInteger(n) || n < 1) throw new BrainError('invalid', `${what} is a whole number of at least 1`);
+    return Math.min(n, max);
+  };
 
   /** A version as the app reads it: its content with the tags, resources and references stored for it. */
   async function loadVersion(v: DbVersion): Promise<VersionRow> {
@@ -246,8 +325,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   }
 
   /** Makes each of these memories a tombstone, in one transaction. */
-  const tombstoneAll = (ids: string[], reason: BrainDeleteReason, now: number): Promise<number> =>
-    db.tx(async () => {
+  const tombstoneAll = async (ids: string[], reason: BrainDeleteReason, now: number): Promise<number> => {
+    const n = await db.tx(async () => {
       let n = 0;
       for (const id of ids) {
         const row = await db.memoryRow(id);
@@ -258,6 +337,9 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       }
       return n;
     });
+    await changed(ids);
+    return n;
+  };
 
   /** The row of a memory that is not a tombstone, or `not-found`. */
   async function livingRow(id: string): Promise<DbMemory> {
@@ -300,7 +382,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         if (projectId === null) throw new BrainError('invalid', 'A project memory belongs to a project');
         checkId(projectId, 'A project');
       }
-      return db.tx(async () => {
+      const view = await db.tx(async () => {
         const held = ownerId !== null ? await db.countMemoryRows({ kind: 'personal', owner_id: ownerId, states: LIVE }) : await db.countMemoryRows({ kind: 'project', project_id: projectId!, states: LIVE });
         if (ownerId !== null && held >= limits.perPerson) throw new BrainError('over-limit', `A person has at most ${limits.perPerson} memories`, 'perPerson');
         if (ownerId === null && held >= limits.perProject) throw new BrainError('over-limit', `A project has at most ${limits.perProject} memories`, 'perProject');
@@ -318,12 +400,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         await change(row, 'create', now);
         return viewOf(row);
       });
+      await changed([view.id]);
+      return view;
     },
 
     async saveMemory(id, input: SaveMemory, now, o) {
       checkTime(now);
       const limits = limitsOf(o);
-      return db.tx(async () => {
+      const saved = await db.tx(async () => {
         const row = await db.memoryRow(id);
         if (!row || row.state === 'deleted') throw notFound();
         if (row.state === 'trashed') throw new BrainError('invalid', 'A trashed memory is restored before it is changed');
@@ -347,6 +431,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         await trimVersions(id, versionId, now, limits);
         return { memory: await viewOf(row), changed: true };
       });
+      if (saved.changed) await changed([id]);
+      return saved;
     },
 
     async memoryView(id) {
@@ -376,7 +462,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     trashMemory: async (id, by, now) => {
       checkTime(now);
-      return db.tx(async () => {
+      const out = await db.tx(async () => {
         const row = await livingRow(id);
         if (row.state === 'trashed') return memoryRow(row);
         row.trashed_from = row.state;
@@ -387,12 +473,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         await change(row, 'trash', now);
         return memoryRow(row);
       });
+      await changed([id]);
+      return out;
     },
 
     restoreMemory: async (id, now, o) => {
       checkTime(now);
       const limits = limitsOf(o);
-      return db.tx(async () => {
+      const out = await db.tx(async () => {
         const row = await livingRow(id);
         if (row.state !== 'trashed' || trashEndsAt(row.trashed_at!, limits) <= now) throw new BrainError('not-found', 'No such memory in the trash');
         row.state = row.trashed_from === 'flagged' ? 'flagged' : 'active';
@@ -403,11 +491,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         await change(row, 'restore', now);
         return memoryRow(row);
       });
+      await changed([id]);
+      return out;
     },
 
     flagMemory: async (id, flagged, now) => {
       checkTime(now);
-      return db.tx(async () => {
+      const out = await db.tx(async () => {
         const row = await livingRow(id);
         if (row.state === 'trashed') throw notFound();
         const state = flagged ? 'flagged' : 'active';
@@ -417,12 +507,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         }
         return memoryRow(row);
       });
+      await changed([id]);
+      return out;
     },
 
     moveMemory: async (id, projectId, now) => {
       checkTime(now);
       if (projectId !== null) checkId(projectId, 'A project');
-      return db.tx(async () => {
+      const out = await db.tx(async () => {
         const row = await livingRow(id);
         if (row.kind !== 'personal') throw new BrainError('invalid', 'Only a personal memory changes its project');
         checkGlobal('personal', projectId, row.type as BrainType);
@@ -432,6 +524,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         }
         return memoryRow(row);
       });
+      await changed([id]);
+      return out;
     },
 
     markUsed: async (id, at) => {
@@ -441,12 +535,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     purgeExposedSecret: async (id, by, now) => {
       checkTime(now);
-      return db.tx(async () => {
+      const out = await db.tx(async () => {
         const row = await db.memoryRow(id);
         if (!row) throw notFound();
         // A tombstone has no text left, and a purge of one is the same answer.
         return row.state === 'deleted' ? { versions: 0, requests: 0 } : tombstone(row, 'secret', by, now);
       });
+      await changed([id]);
+      return out;
     },
 
     async purgePerson(personId, now, o) {
@@ -506,18 +602,25 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     addEdge: async (e, now) => {
       checkTime(now);
       if (!EDGE_KINDS.includes(e.kind) || e.fromId === e.toId) throw new BrainError('invalid', 'An edge is related or supersedes, between two memories');
-      return db.tx(async () => {
+      const { edge, made } = await db.tx(async () => {
         await livingRow(e.fromId);
         await livingRow(e.toId);
         const was = await db.edgeRow(e.kind, e.fromId, e.toId);
-        if (was) return edgeOf(was);
+        if (was) return { edge: edgeOf(was), made: false };
         const row: DbEdge = { id: randomId(), kind: e.kind, from_id: e.fromId, to_id: e.toId, created_at: now, created_by: actorRef(e.by) };
         await db.insertEdgeRow(row);
-        return edgeOf(row);
+        return { edge: edgeOf(row), made: true };
       });
+      if (made) await changed([e.fromId, e.toId]);
+      return edge;
     },
 
-    removeEdge: (id) => db.deleteEdgeRow(id),
+    removeEdge: async (id) => {
+      const was = await db.edgeById(id);
+      const removed = await db.deleteEdgeRow(id);
+      if (removed && was) await changed([was.from_id, was.to_id]);
+      return removed;
+    },
 
     async edgesOf(memoryId) {
       return (await db.edgeRows(memoryId)).map(edgeOf);
@@ -587,6 +690,63 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     },
 
     queryCount: (ownerId) => db.countQueryRows(ownerId),
+
+    onChange(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+
+    async indexBatch(after, limit) {
+      const size = batchSize(limit, INDEX_BATCH_MAX, 'A batch');
+      const rows = await db.indexMemoryRows(after, size);
+      return { items: await indexedOf(rows), next: nextOf(rows, size) };
+    },
+
+    async indexedMemory(id) {
+      const row = await db.memoryRow(id);
+      return row ? ((await indexedOf([row]))[0] ?? null) : null;
+    },
+
+    async indexRevs(after, limit) {
+      const size = batchSize(limit, INDEX_BATCH_MAX * 10, 'A batch');
+      const rows = await db.indexRevRows(after, size);
+      return { items: rows.map((r) => ({ id: r.id, rev: r.rev })), next: nextOf(rows, size) };
+    },
+
+    async supersedesEdges(after, limit) {
+      const size = batchSize(limit, INDEX_BATCH_MAX * 10, 'A batch');
+      const rows = await db.supersedesRows(after, size);
+      return { items: rows.map((r) => ({ fromId: r.from_id, toId: r.to_id })), next: nextOf(rows, size) };
+    },
+
+    async readableSummaries(reader, ids) {
+      if (ids.length > SUMMARIES_MAX) throw new BrainError('invalid', `At most ${SUMMARIES_MAX} memories are asked for at once`);
+      const wanted = [...new Set(ids)];
+      if (wanted.length === 0) return [];
+      const rows = new Map((await db.memoryRowsByIds(wanted)).map((r) => [r.id, r]));
+      const readable = wanted.flatMap((id) => {
+        const row = rows.get(id);
+        return row && mayRead(reader, memoryRow(row)) ? [row] : [];
+      });
+      const text = new Map((await textOf(readable)).map((t) => [t.row.id, t]));
+      return readable.flatMap((r): MemorySummary[] => {
+        const t = text.get(r.id);
+        if (!t) return [];
+        return [{
+          id: r.id, kind: r.kind as BrainKind, projectId: r.project_id, type: t.version.type as BrainType, state: r.state as 'active' | 'flagged', name: t.version.name, description: t.version.description, tags: t.tags,
+          resources: t.resources.map((x) => ({ name: x.name, description: x.description })), updatedAt: r.updated_at,
+        }];
+      });
+    },
+
+    async tagCounts(reader, limit = TAGS_MAX) {
+      const rows = await db.tagCountRows({ person_id: reader.personId, project_id: reader.projectId, console: reader.console === true, member_of: [...new Set(reader.memberOf)] });
+      // The database counts; the order is made here, so that a tag with the same count sorts the same on every database.
+      return rows
+        .map((r) => ({ tag: r.tag, count: Number(r.n) }))
+        .sort((a, b) => b.count - a.count || byCodeUnit(a.tag, b.tag))
+        .slice(0, Math.max(0, limit));
+    },
   };
 }
 

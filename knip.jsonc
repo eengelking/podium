@@ -38,10 +38,7 @@
         // The server's drivers, which scripts/throwaway-db.mjs loads for a throwaway database. They are the server workspace's
         // dependencies, installed in the root node_modules.
         "pg",
-        "mariadb",
-        // The brain's search library (#1387). scripts/brain-ranking.mjs loads a copy installed outside the repository, because it
-        // is not a dependency until the index is built (#1399), which removes this line.
-        "minisearch"
+        "mariadb"
       ],
       // openssl is the system's, which the TLS tests run to make certificates.
       "ignoreBinaries": ["openssl", "tsx"]

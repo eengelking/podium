@@ -81,7 +81,20 @@ a new method that shares a listed name passes (DECISIONS 63).
 The measurement at the limits (#1412) runs once the store, the index, sync and `memory` mode exist: the time and size of a rebuild,
 a first import of 300 files, a session-start load and sync, per-prompt search, the offline copy and how long reporters wait.
 Every adapter runs transactions one at a time per process, so a long write blocks the rest; imports and purges are batched. The
-numbers go in this page, and a limit changes only on a measurement. #1399 measures the index's size before it closes.
+numbers go in this page, and a limit changes only on a measurement. #1399 measured the index's size (below).
+
+## 13.9 The measured size of the index
+
+`scripts/brain-index-measure.ts` builds the real index from generated text on a laptop (Node 24), with no database. Heap after a collection:
+
+| Memories | Text | Postings | Heap | Per memory | Build | Search (median / 95th) |
+|---|---|---|---|---|---|---|
+| 25,000 | typical: 1,500-character body | 4.9 M | 460 MB | 18 kB | 5.2 s | 0.3 / 1.7 ms |
+| 5,000 | every field at its limit, no resources | 5.2 M | 463 MB | 93 kB | 4.1 s | 0.2 / 1.2 ms |
+| 1,000 | the above and 10 resources of 8,000 characters (cut at the 20,000-character cap) | 2.9 M | 341 MB | 341 kB | 2.0 s | 0.1 / 0.8 ms |
+| 1,000 | the same, with words no other memory holds | 3.3 M | 1.77 GB | 1.77 MB | 2.6 s | 0.7 / 3.8 ms |
+
+About 95 bytes of heap for a posting of ordinary text and about 540 for a word nobody else holds. **Verdict: the limits of this page do not fit a memory budget on their own.** 25,000 memories with a body and 10 resources at their limits, uncapped, would be about 8 to 44 GB. With the cap of 20,000 indexed characters and the budget of 6,000,000 postings the index is bounded by about 0.6 GB of ordinary text and 3.3 GB of the worst case, whatever is stored, and a memory over the budget is searchable by its short text. No limit changes now. Whether 3.3 GB is acceptable on the smallest server the maintainer supports is a decision for the maintainer: if not, the budget (one constant) is lowered, or a later issue shortens the resource limits.
 
 ## 13.9 Rules for the schema and the store
 

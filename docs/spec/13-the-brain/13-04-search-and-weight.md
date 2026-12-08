@@ -76,7 +76,7 @@ can be rebuilt at any time from `Storage`.
 A search is the query's terms (at most 12, chosen as [The query words](#134-the-query-words) says), the reader, and optionally a type, a kind (`personal` or `project`), Global only (a personal memory with no project),
 **required tags** and a **required reference**. **A search takes no project.** An agent's search covers the project the session works in and the person's Global memories,
 and nothing else ([13.3](13-03-who-can-read-and-write.md)). A memory is returned only if it carries every required tag, so a person or an agent can keep unrelated memories out. `podium_brain_tags`
-lists the tags the reader can see, with counts, so an agent chooses real ones instead of guessing. The list and its counts come
+lists the tags the reader can see (the same memories a search reads: the session's project, when its person is a member of it, never another project they belong to, and their Global memories), with counts, so an agent chooses real ones instead of guessing. The list and its counts come
 from a store method under the access rules, never from the index. Tags are the only categories; `type` is the one fixed one.
 
 1. **Match.** Text is normalized with Unicode NFKC, lowercased, and split into words on anything that is not a letter, a digit or
@@ -120,8 +120,9 @@ own name returns the memories that hold it. Only when more remain are they chose
 1. Words that more than half of those memories hold are passed over, when other words remain.
 2. Of the rest, the 12 held by the fewest memories are taken, and a tie goes to the earlier word.
 
-So a long query whose words are all common still searches 12 of them. A memory holds a word here when it has that very word, so
-the choice costs no prefix lookup per memory.
+So a long query whose words are all common still searches 12 of them. A memory holds a word here when it has that very word, or, for a word of 3 or more characters that
+is only the beginning of the words the parts hold, one of the longest words it is a prefix of (the 64 of [Cost bounds](#134-cost-bounds)). A word that only some longer word holds is therefore not counted as the rarest: it is
+counted by the memories its prefix matches. At most 256 distinct words of a longer query are weighed, the first ones, so a prompt of thousands of words costs a bounded amount (#1399).
 
 ## 13.4 The score
 
@@ -161,9 +162,9 @@ are from #1387, on a laptop, with 25,000 memories unless it says otherwise
 - **At most 12 query words,** chosen as [The query words](#134-the-query-words) says.
 - **The indexed text of one memory is capped,** within the server's budget for the whole index. Per memory the index took about
   11 kB for a typical one, 58 kB with every field at its limit and no resources, 280 kB with all resources at their limits, and
-  770 kB for text in which no word comes twice. Neither the cap nor the budget has a value yet.
+  770 kB for text in which no word comes twice. The cap is **20,000 characters** of a memory's body and resource content together (the body first, then the resources in order; what is past it is not found, and the name, description, tags and resource names and descriptions are always indexed), and the server's budget is **6,000,000 postings** (one for each word in each memory). A memory that would take the index past the budget is indexed by its short text only, and the count of such memories is logged and shown by the index's status. The measurement is in [13.9](13-09-storage-limits-and-retention.md#139-the-measured-size-of-the-index).
 - **The build yields to the event loop,** so the server keeps answering and a search can be told `503`. Building 25,000 memories
-  took 4 s for typical ones and 30 to 40 s with every field at its limit.
+  took 4 s for typical ones and 30 to 40 s with every field at its limit; the index of #1399 built 25,000 typical memories in 5 s, in steps of at most 25 ms that give the event loop back. A search while it builds is answered `503` with the code `indexing` and `Retry-After`.
 - **The weight is outside the text index,** so a use or a vote does not index the text again.
 - **The superseded halving comes from edges the index holds,** applied before the sort ([Candidates and pages](#134-candidates-and-pages)).
 
@@ -235,6 +236,13 @@ store removes the vote's faded remainder and adds the new amount, so voting, wai
 - A person's vote and an agent's vote carry the same amount, and each records which it was. This is revisited if it becomes a problem.
 - A vote on a personal or Global memory is the owner's. Members vote on a project memory. A reason is visible to the owner, or
   to the maintainers of a project memory.
+
+## 13.4 Keeping it true
+
+- **A write reaches the index in the request that made it.** The store tells its listeners which memories a write changed (a new memory, a saved version, a move, a flag, a trash or restore, a purge for an exposed secret, a tombstone, an edge made or removed), after the write committed and before the reply, and the index reads each one again by id through `Storage`. A purge for an exposed secret therefore removes the memory from the index, from every part it was in, in the same request; nothing of it is left in a search result, the tags list or an index part.
+- **Every page is re-checked through `Storage`.** A candidate page is checked with the access rules of [13.3](13-03-who-can-read-and-write.md) and what the reader may not read is left out, as if it did not exist; up to 3 pages are read to fill one. A refusal is counted and logged, never named.
+- **A check every 10 minutes** compares each memory's change counter and each `supersedes` edge the index holds with the store, puts right a difference (a defect, logged with counts), and rebuilds when there are more than 500.
+- **Query text is never logged,** and neither is a memory: only counts.
 
 ## 13.4 What the server holds
 

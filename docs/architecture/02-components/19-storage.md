@@ -227,6 +227,10 @@ outranks retention. `sweepBrain` applies all of it in bounded batches on the ret
 by `purgePerson` from the Admin delete and by the sweep for any it misses. Not in this store yet: offers, proposals and import uploads have no table here, so the secret purge names them as hooks for the
 issues that add them, and an offline copy's removal of a purged memory is the reporter's. `contractBrain.ts` holds the cases.
 
+### What the search index reads (#1399)
+
+The in-process search index (`server/src/brain/`, [SPEC 13.4](../../spec/13-the-brain/13-04-search-and-weight.md)) reads the store only through `BrainStore` methods, the same on every adapter: `indexBatch` (the active and flagged memories with their current text, by order of creation, in bounded pages), `indexedMemory` (one by id), `indexRevs` and `supersedesEdges` (what the 10-minute check compares), `readableSummaries` (the re-check of a candidate page under the access rules of 13.3, summaries only) and `tagCounts` (the tags a reader can see, counted over the memories they may read). `onChange` is the store's notice of a write: after the write committed and before it replies, each listener is told the ids it changed (a new memory, a save that changed the text, a move, a flag, a trash or restore, the exposed-secret purge, a tombstone, an edge made or removed), and a listener that fails is ignored. There is no table or column for the index: it is derived data, rebuilt from these reads. `contractBrainSearch.ts` holds the cases of the methods and `server/src/brain/searchContract.ts` the differential case, which loads the same memories through each adapter and requires the same results.
+
 ## The brain's switches (#1395)
 
 `Storage.brainAccess` (`BrainAccessApi`) keeps two tables ([SPEC 7.2](../../spec/07-server/07-02-database.md), SQLite migration 67, PostgreSQL and MariaDB step 42): `brain_reporters`, the mode a person chose for one of
