@@ -1063,6 +1063,73 @@ CREATE TABLE IF NOT EXISTS channel_delete_answers (
 CREATE INDEX IF NOT EXISTS channel_delete_answers_person ON channel_delete_answers(person_id, group_id);
 `),
   },
+  {
+    version: 50,
+    // The memory of the brain (#1397): the memories without their text, their versions with the tags, references and resources that hang on each, the edges, the requests, a person's stored queries and the change ids. See SQLite migration 75. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_memories (
+  seq AUTO_ID, id K(36) NOT NULL, kind K(16) NOT NULL, owner_id INT, project_id INT, type K(16) NOT NULL, state K(16) NOT NULL, version_id K(36),
+  written_by TXT NOT NULL, written_by_name TXT NOT NULL, approved_by TXT, approved_at INT, source_memory K(36), source_version K(36), created_at INT NOT NULL, updated_at INT NOT NULL,
+  last_used INT, trashed_at INT, trashed_by TXT, trashed_by_name TXT, trashed_from K(16), deleted_at INT, deleted_by TXT, deleted_by_name TXT, delete_reason K(16),
+  rev INT NOT NULL, last_change K(36) NOT NULL, versions_checked_at INT NOT NULL,
+  CONSTRAINT uq_brain_memories_id UNIQUE (id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_memories_owner ON brain_memories(owner_id, state, updated_at, seq);
+CREATE INDEX IF NOT EXISTS brain_memories_project ON brain_memories(project_id, state, updated_at, seq);
+CREATE INDEX IF NOT EXISTS brain_memories_trashed ON brain_memories(state, trashed_at);
+CREATE INDEX IF NOT EXISTS brain_memories_deleted ON brain_memories(state, deleted_at);
+CREATE INDEX IF NOT EXISTS brain_memories_checked ON brain_memories(versions_checked_at, id);
+CREATE TABLE IF NOT EXISTS brain_versions (
+  seq AUTO_ID, id K(36) NOT NULL, memory_id K(36) NOT NULL, parent_id K(36), parent2_id K(36),
+  author_kind K(16) NOT NULL, author_id K(255) NOT NULL, author_name TXT NOT NULL, asked_by TXT, approved_by TXT, t INT NOT NULL, hash K(64) NOT NULL,
+  type K(16) NOT NULL, name TXT NOT NULL, description TXT NOT NULL, body TXT NOT NULL,
+  CONSTRAINT uq_brain_versions_id UNIQUE (id),
+  CONSTRAINT fk_brain_versions_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_versions_memory ON brain_versions(memory_id, t, seq);
+CREATE TABLE IF NOT EXISTS brain_version_tags (
+  version_id K(36) NOT NULL, tag K(40) NOT NULL, PRIMARY KEY (version_id, tag),
+  CONSTRAINT fk_brain_version_tags_version FOREIGN KEY (version_id) REFERENCES brain_versions(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_version_refs (
+  version_id K(36) NOT NULL, pos INT NOT NULL, kind K(16) NOT NULL, value TXT NOT NULL, PRIMARY KEY (version_id, pos),
+  CONSTRAINT fk_brain_version_refs_version FOREIGN KEY (version_id) REFERENCES brain_versions(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_resources (
+  version_id K(36) NOT NULL, id K(36) NOT NULL, pos INT NOT NULL, name TXT NOT NULL, description TXT NOT NULL, content TXT NOT NULL,
+  PRIMARY KEY (version_id, id),
+  CONSTRAINT fk_brain_resources_version FOREIGN KEY (version_id) REFERENCES brain_versions(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_edges (
+  seq AUTO_ID, id K(36) NOT NULL, kind K(16) NOT NULL, from_id K(36) NOT NULL, to_id K(36) NOT NULL, created_at INT NOT NULL, created_by TXT NOT NULL,
+  CONSTRAINT uq_brain_edges_id UNIQUE (id),
+  CONSTRAINT uq_brain_edges_link UNIQUE (kind, from_id, to_id),
+  CONSTRAINT fk_brain_edges_from FOREIGN KEY (from_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_edges_to FOREIGN KEY (to_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_edges_to ON brain_edges(to_id, seq);
+CREATE TABLE IF NOT EXISTS brain_requests (
+  seq AUTO_ID, id K(36) NOT NULL, action K(16) NOT NULL, memory_id K(36), project_id INT NOT NULL, requester_id INT NOT NULL, requester_name TXT NOT NULL,
+  base_version K(36), content_json TXT, state K(16) NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by TXT,
+  CONSTRAINT uq_brain_requests_id UNIQUE (id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_requests_memory ON brain_requests(memory_id, created_at, seq);
+CREATE INDEX IF NOT EXISTS brain_requests_requester ON brain_requests(requester_id, state);
+CREATE INDEX IF NOT EXISTS brain_requests_decided ON brain_requests(decided_at, seq);
+CREATE TABLE IF NOT EXISTS brain_queries (
+  id K(36) PRIMARY KEY, owner_id INT NOT NULL, t INT NOT NULL, session_id TXT NOT NULL, project_id INT, text TXT NOT NULL, result_ids TXT NOT NULL, ms INT NOT NULL,
+  CONSTRAINT fk_brain_queries_owner FOREIGN KEY (owner_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_queries_owner ON brain_queries(owner_id, t);
+CREATE INDEX IF NOT EXISTS brain_queries_t ON brain_queries(t, id);
+CREATE TABLE IF NOT EXISTS brain_changes (
+  seq AUTO_ID, id K(36) NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL, kind K(16) NOT NULL, rev INT NOT NULL,
+  CONSTRAINT uq_brain_changes_id UNIQUE (id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_changes_t ON brain_changes(t, seq);
+CREATE INDEX IF NOT EXISTS brain_changes_memory ON brain_changes(memory_id, rev);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

@@ -1021,6 +1021,62 @@ CREATE TABLE channel_delete_answers (
 CREATE INDEX channel_delete_answers_person ON channel_delete_answers(person_id, group_id);
 `),
   },
+  {
+    version: 50,
+    // The memory of the brain (#1397): the memories without their text, their versions with the tags, references and resources that hang on each, the edges, the requests, a person's stored queries and the change ids. See SQLite migration 75.
+    sql: typed(`
+CREATE TABLE brain_memories (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, kind TXT NOT NULL, owner_id INT, project_id INT, type TXT NOT NULL, state TXT NOT NULL, version_id TXT,
+  written_by TXT NOT NULL, written_by_name TXT NOT NULL, approved_by TXT, approved_at INT, source_memory TXT, source_version TXT, created_at INT NOT NULL, updated_at INT NOT NULL,
+  last_used INT, trashed_at INT, trashed_by TXT, trashed_by_name TXT, trashed_from TXT, deleted_at INT, deleted_by TXT, deleted_by_name TXT, delete_reason TXT,
+  rev INT NOT NULL, last_change TXT NOT NULL, versions_checked_at INT NOT NULL
+);
+CREATE INDEX brain_memories_owner ON brain_memories(owner_id, state, updated_at, seq);
+CREATE INDEX brain_memories_project ON brain_memories(project_id, state, updated_at, seq);
+CREATE INDEX brain_memories_trashed ON brain_memories(state, trashed_at);
+CREATE INDEX brain_memories_deleted ON brain_memories(state, deleted_at);
+CREATE INDEX brain_memories_checked ON brain_memories(versions_checked_at, id);
+CREATE TABLE brain_versions (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, parent_id TXT, parent2_id TXT,
+  author_kind TXT NOT NULL, author_id TXT NOT NULL, author_name TXT NOT NULL, asked_by TXT, approved_by TXT, t INT NOT NULL, hash TXT NOT NULL,
+  type TXT NOT NULL, name TXT NOT NULL, description TXT NOT NULL, body TXT NOT NULL
+);
+CREATE INDEX brain_versions_memory ON brain_versions(memory_id, t, seq);
+CREATE TABLE brain_version_tags (
+  version_id TXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, tag TXT NOT NULL, PRIMARY KEY (version_id, tag)
+);
+CREATE TABLE brain_version_refs (
+  version_id TXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, pos INT NOT NULL, kind TXT NOT NULL, value TXT NOT NULL, PRIMARY KEY (version_id, pos)
+);
+CREATE TABLE brain_resources (
+  version_id TXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, id TXT NOT NULL, pos INT NOT NULL, name TXT NOT NULL, description TXT NOT NULL, content TXT NOT NULL,
+  PRIMARY KEY (version_id, id)
+);
+CREATE TABLE brain_edges (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, kind TXT NOT NULL, from_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  to_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, created_at INT NOT NULL, created_by TXT NOT NULL, UNIQUE (kind, from_id, to_id)
+);
+CREATE INDEX brain_edges_to ON brain_edges(to_id, seq);
+CREATE TABLE brain_requests (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, action TXT NOT NULL, memory_id TXT, project_id INT NOT NULL, requester_id INT NOT NULL, requester_name TXT NOT NULL,
+  base_version TXT, content_json TXT, state TXT NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by TXT
+);
+CREATE INDEX brain_requests_memory ON brain_requests(memory_id, created_at, seq);
+CREATE INDEX brain_requests_requester ON brain_requests(requester_id, state);
+CREATE INDEX brain_requests_decided ON brain_requests(decided_at, seq);
+CREATE TABLE brain_queries (
+  id TXT PRIMARY KEY, owner_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INT NOT NULL, session_id TXT NOT NULL, project_id INT, text TXT NOT NULL,
+  result_ids TXT NOT NULL, ms INT NOT NULL
+);
+CREATE INDEX brain_queries_owner ON brain_queries(owner_id, t);
+CREATE INDEX brain_queries_t ON brain_queries(t, id);
+CREATE TABLE brain_changes (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, memory_id TXT NOT NULL, t INT NOT NULL, kind TXT NOT NULL, rev INT NOT NULL
+);
+CREATE INDEX brain_changes_t ON brain_changes(t, seq);
+CREATE INDEX brain_changes_memory ON brain_changes(memory_id, rev);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

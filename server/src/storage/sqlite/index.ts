@@ -15,6 +15,8 @@ import { brainAccessStoreOver } from '../brainAccessStore.js';
 import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
 import { sqliteCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
+import { brainStoreOver } from '../brainStore.js';
+import { sqliteBrainDb } from './brain.js';
 import { sqliteBrainAccessDb } from './brainAccess.js';
 import { sqliteProjectDb } from './projects.js';
 import { SqliteReportQueries } from './reportQueries.js';
@@ -82,6 +84,7 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
   // spans the two files.
   let activityConn: ActivityConnection | null = null;
   const activityOf = (): ActivityConnection => (activityConn ??= new ActivityConnection(openActivityDb(activityDbPath(file))));
+  const brain = brainStoreOver(sqliteBrainDb(db, lock));
   return {
     sqliteHandle: db,
     activityHandle: () => activityOf().db,
@@ -98,7 +101,8 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
     chat: (opts) => chatStoreOver(db, lock, opts),
     tlsSettings: wrap(new TlsSettingsStore(db), lock),
     personCerts: wrap(new PersonCertStore(db), lock),
-    projects: projectStoreOver(sqliteProjectDb(db, lock)),
+    projects: projectStoreOver(sqliteProjectDb(db, lock), { memoryCount: (id) => brain.projectMemoryCount(id) }),
+    brain,
     brainAccess: brainAccessStoreOver(sqliteBrainAccessDb(db, lock)),
     credentialHistory: credentialHistoryStoreOver(sqliteCredentialHistoryDb(db, lock)),
     tx: (fn) =>
