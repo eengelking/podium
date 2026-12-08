@@ -553,6 +553,103 @@ export function lowerBrainMode(a: BrainMode, b: BrainMode): BrainMode {
   return BRAIN_MODES.indexOf(a) <= BRAIN_MODES.indexOf(b) ? a : b;
 }
 
+// ---- The brain's reporter routes: read and save (#1398, SPEC 13.11) ------------------------------
+
+/** What an answer says of a memory beside its text: the reporter's frame names who wrote it, and says first when it is doubted (SPEC 13.7). */
+export interface BrainAbout {
+  kind: 'personal' | 'project';
+  /** The project it belongs to, and null for a Global memory. */
+  project: { id: number; name: string } | null;
+  flagged: boolean;
+  /** Who wrote the current version. The name is for display. */
+  writtenBy: { kind: 'person' | 'agent' | 'request' | 'review'; name: string };
+  weight: number;
+}
+
+type BrainMemoryType = 'user' | 'feedback' | 'project' | 'reference';
+type BrainLinkKind = 'related' | 'supersedes';
+
+/** `GET .../brain/memories/:memoryId` answers `{ ok: true, memory }`. A resource's content is not in it: it is read one at a time. */
+export interface BrainMemory extends BrainAbout {
+  id: string;
+  type: BrainMemoryType;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  /** `size` is the length of the content in characters. */
+  resources: { id: string; name: string; description: string; size: number }[];
+  /** The current version, which a change names. */
+  version: string;
+  updatedAt: number;
+  /** The linked memories the reader may read. `to` is a link this memory makes, `from` one made to it: `supersedes` `from` means the other replaces this one. */
+  links: { kind: BrainLinkKind; direction: 'to' | 'from'; id: string; name: string; description: string }[];
+  /** The memories that supersede this one. */
+  supersededBy: string[];
+}
+
+/** `GET .../brain/memories/:memoryId/resources/:resourceId`: one resource of the current version. */
+export interface BrainResourceAnswer extends BrainAbout {
+  ok: true;
+  memoryId: string;
+  version: string;
+  resource: { id: string; name: string; description: string; content: string };
+}
+
+/** A resource as a save writes it: with no `id` a new one; with the `id` of a current one, that one, and what is left out is kept. */
+export interface BrainResourceInput {
+  id?: string;
+  name?: string;
+  description?: string;
+  content?: string;
+}
+
+/** A link a save makes from the memory saved to another of the person's own. */
+export interface BrainLinkInput {
+  kind: BrainLinkKind;
+  id: string;
+}
+
+/** `POST .../brain/memories`: a new memory of the person's, in the session's project unless `global` is true. `anyway` creates it although similar ones exist. */
+export interface BrainCreateRequest {
+  type: BrainMemoryType;
+  name: string;
+  description: string;
+  body: string;
+  tags?: string[];
+  resources?: BrainResourceInput[];
+  links?: BrainLinkInput[];
+  global?: boolean;
+  anyway?: boolean;
+}
+
+/** `PUT .../brain/memories/:memoryId`: a change made from `version`. A field that is left out is kept; `resources`, when named, is the whole list. */
+export interface BrainSaveRequest {
+  version: string;
+  type?: BrainMemoryType;
+  name?: string;
+  description?: string;
+  body?: string;
+  tags?: string[];
+  resources?: BrainResourceInput[];
+  links?: BrainLinkInput[];
+}
+
+export interface BrainSimilar {
+  id: string;
+  type: BrainMemoryType;
+  name: string;
+  description: string;
+  tags: string[];
+  global: boolean;
+  flagged: boolean;
+}
+
+/** What a save answers: it was saved (`unlinked` names a link that could not be made), or a create was held back and nothing was written, with the memories the new one looks like. */
+export type BrainSaveAnswer =
+  | { ok: true; created: boolean; id: string; version: string; changed?: boolean; unlinked?: string[] }
+  | { ok: true; created: false; similar: BrainSimilar[] };
+
 // ---- Responding (#206, SPEC 5.3, 6.2, 7.1) --------------------------------------------------
 
 /** The reporter's `respond` option: what this session accepts from Podium. */

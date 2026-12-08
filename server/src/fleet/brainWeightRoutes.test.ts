@@ -10,6 +10,7 @@ import { createRespondBridge } from './respondBridge.js';
 import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 import { BRAIN } from '../storage/features.js';
+import { RELEASE_LINES } from './releaseLines.js';
 import type { BrainContentIn } from '../storage/brainRows.js';
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -113,6 +114,8 @@ describe("an agent's vote and flag for its person", () => {
     const r = fixtureReport();
     r.session = { ...r.session, id: 's1', name: 's1', status: 'running', waitReason: null, brain: 'memory' };
     r.userName = 'Ed';
+    // Inside the brain's three-version window (SPEC 13.7), which refuses the fixture's own older version.
+    r.reporter = { ...r.reporter, version: `${RELEASE_LINES[RELEASE_LINES.length - 1]}.0` };
     r.machine = { name: 'ed-mbp', id: 'macmacmac001', os: 'macOS 27.0.1' };
     return r;
   };

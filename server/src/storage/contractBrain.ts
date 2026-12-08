@@ -482,4 +482,27 @@ export function brainCases(o: Openers): void {
     // The tombstones stay with the project's id, and nothing held them back.
     expect(await s.brain.memoryView(pm.id)).toMatchObject({ state: 'deleted', projectId: alpha.id });
   });
+
+  onEachAdapter(o, 'a resource read follows the current version: a change shows through the same id, a removed one is gone, and an older version keeps its own (#1398)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id, { content: text({ resources: [{ name: 'kept', description: 'k', content: 'one' }, { name: 'dropped', description: 'd', content: 'gone soon' }] }) });
+    const [kept] = m.current!.content.resources;
+    const read = async () => (await s.brain.memoryView(m.id))!.current!.content.resources;
+    const saved = await s.brain.saveMemory(m.id, { version: at(m), content: text({ resources: [{ id: kept!.id, name: 'renamed', description: 'k2', content: 'two' }] }), author: AGENT }, T0 + 1);
+    expect(await read()).toEqual([{ id: kept!.id, name: 'renamed', description: 'k2', content: 'two' }]);
+    expect((await s.brain.memoryVersion(at(m)))!.content.resources.map((r) => r.content)).toEqual(['one', 'gone soon']);
+    // A save from the version that is no longer current changes nothing the read shows.
+    await refused(s.brain.saveMemory(m.id, { version: at(m), content: text({ resources: [] }), author: AGENT }, T0 + 2), 'version-mismatch');
+    expect(await read()).toEqual(saved.memory.current!.content.resources);
+  });
+
+  onEachAdapter(o, 'a repeated delete changes nothing: the first delete is the one on record, and a tombstone is not found (#1398)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id);
+    const first = await s.brain.trashMemory(m.id, AGENT, T0 + 1);
+    expect(await s.brain.trashMemory(m.id, ADMIN, T0 + 2)).toEqual(first);
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'trashed', trashedAt: T0 + 1, trashedBy: 'agent:7', trashedByName: 'worker', rev: first.rev, lastChange: first.lastChange });
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 3);
+    await refused(s.brain.trashMemory(m.id, ADMIN, T0 + 4), 'not-found');
+  });
 }

@@ -26,8 +26,17 @@ order: 18
   and the report reply; the mod finds its own with `plugin/core/build.ts` and sends them as `reporter.build` and `reporter.nightly` (SPEC 6.8, Builds). `plugin/core/versionLabel.ts` puts a version, a build and a day together into the one label a person is shown (DECISIONS 84).
 - **The brain's version window.** `brainWindow.ts` judges a reporter's version against `releaseLines.ts`, the ordered list
   of release lines, which starts at 1.8, the floor (SPEC 13.7, DECISIONS 84). It is a pure function that returns the refusal a
-  brain route answers with, or null. No route calls it yet: the brain's routes are their own issue. `checkReporter` and
-  `REPORTER_SUPPORT` are separate and still only warn. `scripts/versions.test.ts` holds the list's shape and that it ends at
+  brain route answers with, or null. The gate of the reporter's brain routes calls it with the version the session last
+  reported (`brainRoutes.ts`, #1398). `checkReporter` and `REPORTER_SUPPORT` are separate and still only warn.
+- **The brain's reporter routes (#1398).** `brainRoutes.ts` holds the gate (the person's certificate, their live session,
+  the switches, the version window and 60 calls a minute per session) with `status`, `search` and `tags`, and mounts
+  `brainMemoryRoutes.ts` behind it: `GET .../brain/memories/:memoryId`, `GET .../resources/:resourceId`, `POST` and
+  `PUT .../brain/memories` ([SPEC 13.11](../../spec/13-the-brain/13-11-interfaces.md)). A memory's header is checked
+  against the access rules before its text is read, so a refused id answers as a missing one and leaves no `open`. A save
+  is checked on the server (limits, control characters, tags, then the secret patterns over the text as it will be
+  stored) and writes only the person's own memories. A create first searches for similar ones and holds back until told to
+  create anyway. Rate limits are sliding windows in memory (`brain/rateLimit.ts`), and `brainCall.ts` logs one
+  `brain.call` event for each tool call, with ids and the outcome and never text. `scripts/versions.test.ts` holds the list's shape and that it ends at
   the line of `package.json`'s version.
 - **The stream.** `sse.ts` sends `snapshot` (on every connect), `session`, `activity`, `removed`, `tick` (every
   2 s), `wall`, `chat`, `reads`, `replay`, `brain-access` and `credentials`, and accepts at most 100 clients.

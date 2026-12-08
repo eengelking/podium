@@ -216,6 +216,20 @@ async function fixture(): Promise<Fixture> {
 }
 
 describe('the audited store', () => {
+  it('a change built from the current version writes one change and no open; a build that throws, or a memory that is not there, writes nothing (#1398)', async () => {
+    const f = await fixture();
+    const m = await f.a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback' }), author: AGENT }, T0);
+    const out = await f.a.changeMemory(m.id, (current) => ({ version: current.id, content: { ...current.content, body: 'new' }, author: AGENT }), T0 + 1);
+    expect(out.changed).toBe(true);
+    await expect(f.a.changeMemory(m.id, () => {
+      throw new Error('refused');
+    }, T0 + 2)).rejects.toThrow('refused');
+    await expect(f.a.changeMemory('00000000-0000-4000-8000-000000000000', () => {
+      throw new Error('never built');
+    }, T0 + 3)).rejects.toThrow('No such memory');
+    expect((await f.entries()).map((e) => e.act).sort()).toEqual(['change', 'create']);
+  });
+
   it('a create writes one entry with the person, the agent and its session, the memory and the act, and no text', async () => {
     const f = await fixture();
     const m = await f.a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback', body: 'a secret body' }), author: AGENT }, T0);
@@ -295,7 +309,7 @@ describe('the audited store', () => {
   it('is given only the methods that return no text or leave an entry', async () => {
     const f = await fixture();
     const given = Object.keys(f.a).sort();
-    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched'].sort();
+    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory'].sort();
     expect(given).toEqual(expected);
     for (const [name, c] of Object.entries(BRAIN_METHODS)) if (c === 'internal' || c === 'system') expect(given, `${name} is for the server's own services`).not.toContain(name);
   });

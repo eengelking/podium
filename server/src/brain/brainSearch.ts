@@ -391,6 +391,11 @@ export class BrainSearch {
     return items;
   }
 
+  /** The summaries of these memories that the reader may read, for the links of a memory that was opened (#1398, SPEC 13.2). From a store method under the access rules, the first 50 at most. */
+  summaries(reader: BrainReader, ids: string[]): Promise<MemorySummary[]> {
+    return this.store.readableSummaries(reader, ids.slice(0, PAGE_MAX));
+  }
+
   /** The tags the reader can see, with how many memories carry each. From a store method under the access rules, never from the index. */
   tags(reader: BrainReader): Promise<TagCount[]> {
     return this.store.tagCounts(reader);
