@@ -266,10 +266,12 @@ Limits found so far:
 - **Narrow terminals.** Below 60 columns both windows use short labels (`Respond`, `Peers`). An OpenCode dialog cuts a long line rather
   than wrapping it. At 50 columns Claude Code draws the pane as a bottom pane of about 14 rows that does not scroll, so the last rows and the
   footer are cut off; `/plugin configure podium-reporter` shows them all.
-- **Environment variables in Claude Code.** Of the settings, Claude Code takes only `PODIUM_USER` from the environment, at a
-  session's first start, where it wins over `userName` (see
-  [more than one login](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). Its pane marks a row only when managed settings decide
-  it ("set by managed settings"). OpenCode marks a row a `PODIUM_*` variable decides.
+- **Environment variables in Claude Code.** Of the plugin's [options](#options), Claude Code takes only `userName` from the environment, as
+  `PODIUM_USER`, at a session's first start, where it wins over the option (see
+  [more than one login](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). It also reads three variables that are not options:
+  `PODIUM_REPORTER_CONFIG` and `PODIUM_REPORTER_CONTEXT` pick the reporter config file (see [Over TLS](#over-tls)), and `PODIUM_NODE` is the
+  path of the `node` it connects with. Its pane marks a row only when managed settings decide it ("set by managed settings"). OpenCode marks a
+  row a `PODIUM_*` variable decides.
 
 ## Options
 
