@@ -29,16 +29,19 @@ const fill = (index: MemoryIndex, ...lists: IndexedMemory[][]): MemoryIndex => {
 };
 const before = (list: string[], a: string, b: string): boolean => list.includes(a) && list.indexOf(a) < (list.includes(b) ? list.indexOf(b) : Infinity);
 
+/** The ids in these cases are plain ASCII words, so a locale compare orders them the way a byte compare would. */
+const byId = (x: string, y: string): number => x.localeCompare(y);
+
 export function indexContract(name: string, make: () => MemoryIndex): void {
   describe(`the memory index contract: ${name}`, () => {
     it('matches a word, and a longer word it begins from three characters, and nothing shorter', () => {
       const index = fill(make(), fillers(10), [mem('a', { name: 'deploy' }), mem('b', { body: 'the deployment is slow' }), mem('c', { name: 'dependency' })]);
-      expect(ids(index, 'deploy').sort()).toEqual(['a', 'b']);
+      expect(ids(index, 'deploy').sort(byId)).toEqual(['a', 'b']);
       expect(ids(index, 'deployment')).toEqual(['b']);
-      expect(ids(index, 'dep').sort()).toEqual(['a', 'b', 'c']);
+      expect(ids(index, 'dep').sort(byId)).toEqual(['a', 'b', 'c']);
       // Two characters match that word only: no word of the memories is exactly `de`.
       expect(ids(index, 'de')).toEqual([]);
-      expect(ids(index, 'DEPLOY!').sort()).toEqual(['a', 'b']);
+      expect(ids(index, 'DEPLOY!').sort(byId)).toEqual(['a', 'b']);
       expect(ids(index, 'nothing here')).toEqual([]);
     });
 
@@ -52,9 +55,9 @@ export function indexContract(name: string, make: () => MemoryIndex): void {
 
     it('returns every readable memory for an empty query, and only those with every required tag when it has none but tags', () => {
       const index = fill(make(), [mem('a', { tags: ['x', 'y'] }), mem('b', { tags: ['x'] }), mine('c', { tags: ['x', 'y', 'z'] }), global('d')]);
-      expect(ids(index, '').sort()).toEqual(['a', 'b', 'c', 'd']);
-      expect(ids(index, '   ').sort()).toEqual(['a', 'b', 'c', 'd']);
-      expect(ids(index, '', { tags: ['x', 'y'] }).sort()).toEqual(['a', 'c']);
+      expect(ids(index, '').sort(byId)).toEqual(['a', 'b', 'c', 'd']);
+      expect(ids(index, '   ').sort(byId)).toEqual(['a', 'b', 'c', 'd']);
+      expect(ids(index, '', { tags: ['x', 'y'] }).sort(byId)).toEqual(['a', 'c']);
       expect(ids(index, '', { tags: ['q'] })).toEqual([]);
     });
 
@@ -65,13 +68,13 @@ export function indexContract(name: string, make: () => MemoryIndex): void {
         global('g', { name: 'topic', type: 'user' }),
       ]);
       const all = scores(index, 'topic');
-      expect([...all.keys()].sort()).toEqual(['g', 'm', 'p']);
+      expect([...all.keys()].sort(byId)).toEqual(['g', 'm', 'p']);
       expect(ids(index, 'topic', { type: 'user' })).toEqual(['g']);
       expect(ids(index, 'topic', { kind: 'project' })).toEqual(['p']);
-      expect(ids(index, 'topic', { kind: 'personal' }).sort()).toEqual(['g', 'm']);
+      expect(ids(index, 'topic', { kind: 'personal' }).sort(byId)).toEqual(['g', 'm']);
       expect(ids(index, 'topic', { globalOnly: true })).toEqual(['g']);
       expect(ids(index, 'topic', { reference: 'a/b.ts' })).toEqual(['p']);
-      expect(ids(index, 'topic', { exclude: new Set(['m']) }).sort()).toEqual(['g', 'p']);
+      expect(ids(index, 'topic', { exclude: new Set(['m']) }).sort(byId)).toEqual(['g', 'p']);
       // What a filter leaves keeps the score it had without it.
       const only = scores(index, 'topic', { exclude: new Set(['m', 'g']) });
       expect(only.get('p')).toBe(all.get('p'));
@@ -100,7 +103,7 @@ export function indexContract(name: string, make: () => MemoryIndex): void {
     it('ranks an exact word above a longer word it begins in the same field', () => {
       const index = fill(make(), fillers(10), [mem('exact', { name: 'stat' }), mem('longer', { name: 'state' })]);
       expect(before(ids(index, 'stat'), 'exact', 'longer')).toBe(true);
-      expect(ids(index, 'stat').sort()).toEqual(['exact', 'longer']);
+      expect(ids(index, 'stat').sort(byId)).toEqual(['exact', 'longer']);
     });
 
     it('scores the same memory the same in two parts, and a memory the search may not return changes no score', () => {
@@ -278,7 +281,7 @@ export function indexContract(name: string, make: () => MemoryIndex): void {
         mem('theirs-here', { name: 'shared', kind: 'personal', ownerId: 2, projectId: P }),
         mem('theirs-global', { name: 'shared', kind: 'personal', ownerId: 2, projectId: null }),
       ]);
-      const read = (reader: BrainReader): string[] => ids(index, 'shared', { reader }).sort();
+      const read = (reader: BrainReader): string[] => ids(index, 'shared', { reader }).sort(byId);
       // A member's agent: the project's, the person's own of that project, their Global.
       expect(read({ personId: 1, projectId: P, memberOf: [P] })).toEqual(['mine-global', 'mine-here', 'project']);
       // Not a member, or no longer one: the person's own of that project, their Global.
