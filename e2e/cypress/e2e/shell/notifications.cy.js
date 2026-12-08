@@ -123,6 +123,8 @@ describe('notifications: three notices of three severities', () => {
   it('opens the list over a blurred page from History, Chat and Admin, and closing it dismisses nothing', () => {
     for (const hash of ['#/history', '#/chat', '#/admin']) {
       asEd(hash, 3);
+      // Admin's lock screen takes the focus to its Name field when it arrives, which would take it back from the area afterwards: wait for it first.
+      if (hash === '#/admin') cy.get('#admin-name').should('have.focus');
       cy.openNotices().should('contain.text', '3, most severe first');
       cy.tid('notice-scrim').should(($s) => expect($s.css('backdrop-filter') || $s.css('-webkit-backdrop-filter')).to.contain('blur('));
       listed().should('have.length', 3).and(($c) => expect(severities($c)).to.deep.eq(['crit', 'warn', 'info']));
