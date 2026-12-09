@@ -653,7 +653,7 @@ export type BrainSaveAnswer =
   | { ok: true; created: false; similar: BrainSimilar[] };
 
 /**
- * `DELETE .../brain/memories/:memoryId?version=<id>`: the memory goes to the trash, from the version named. Its person restores it in the console. Deleting one already there changes nothing and answers the same,
+ * `DELETE .../brain/memories/:memoryId?version=<id>`: the memory goes to the trash, from the version named. Restoring it is its person's, in the console (#1402). Deleting one already there changes nothing and answers the same,
  * with the time of the first delete.
  */
 export interface BrainDeleteAnswer {

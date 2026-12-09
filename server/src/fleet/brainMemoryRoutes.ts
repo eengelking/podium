@@ -351,7 +351,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     return header;
   };
 
-  // A delete moves the memory to the trash, where its person restores it in the console for 30 days (SPEC 13.2). The version is in the query, as an id and never text.
+  // A delete moves the memory to the trash for 30 days (SPEC 13.2); its person restores it in the console once that is built (#1402). The version is in the query, as an id and never text.
   router.delete('/sessions/:id/brain/memories/:memoryId', toolCall(logger, 'podium_brain_delete'), d.requireCertificate, handle(async (req, res, who) => {
     if (!maySave(req, res, who)) return;
     const header = await deletable(who, req.params.memoryId!);
