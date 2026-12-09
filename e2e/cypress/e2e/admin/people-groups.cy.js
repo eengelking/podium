@@ -427,9 +427,10 @@ describe('admin: people and groups', () => {
       groupId('site-team').then((id) => cy.request({ method: 'DELETE', url: `/api/admin/groups/${id}`, headers: H_ADMIN }).its('status').should('eq', 200));
     });
 
-    it('says how many people leave a deleted group and are then in none', () => {
+    it('says that deleting a group archives it, who stays in it and how many are then in no group (#1433)', () => {
       cy.get('button[aria-label="Delete the group platform"]').click();
-      dialog().should('contain.text', '1 person leaves it. They are then in no group.').and('contain.text', 'Each removal is recorded in the Admin log.');
+      dialog().should('contain.text', 'Deleting it archives it. Its 1 person stays in it.').and('contain.text', 'While it is archived it gives them no access to its projects, and they are in no group.').and('contain.text', 'The archive is one entry in the Admin log.');
+      dialog().should('not.contain.text', 'leaves it').and('not.contain.text', 'Each removal is recorded');
       dialog().contains('button', 'Cancel').click();
       groupRow('platform').should('exist');
     });
