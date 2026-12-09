@@ -172,7 +172,7 @@ export function accessNoticeCases(o: Openers): void {
     const sam = await person(s, 'sam', [w.kitchen.id]);
     const cy = await person(s, 'cy', [w.kitchen.id]);
     await s.people.deleteMany([sam.id, cy.id], T0 + 30, w.BY);
-    expect((await owed(s, w.ed)).slice(-2).sort()).toEqual(['person-deleted:shop:cy:maintainer:warning', 'person-deleted:shop:sam:maintainer:warning']);
+    expect((await owed(s, w.ed)).slice(-2).sort((x, y) => x.localeCompare(y))).toEqual(['person-deleted:shop:cy:maintainer:warning', 'person-deleted:shop:sam:maintainer:warning']);
     expect(await s.accessNotices.owedTo(sam.id, T0 + 31)).toEqual([]);
     expect(await s.accessNotices.owedTo(cy.id, T0 + 31)).toEqual([]);
   });

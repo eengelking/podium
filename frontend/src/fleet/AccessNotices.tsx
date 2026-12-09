@@ -78,7 +78,8 @@ function useOwed(api: AccessNoticesApi, on: boolean, rev: number) {
     }
     let current = true;
     // The two reads are apart, so a failure of one leaves the other's notices up. A failed read is not a notice; the next signal reads again.
-    Promise.allSettled([api.read(), api.channelReads()]).then(([a, c]) => {
+    // `allSettled` never rejects, so nothing is left unhandled: the result is the whole of what is done with the two reads.
+    void Promise.allSettled([api.read(), api.channelReads()]).then(([a, c]) => {
       if (!current || !alive.current) return;
       setHeld((h) => ({
         notices: a.status === "fulfilled" ? a.value.notices ?? [] : h.notices,
