@@ -6,7 +6,7 @@ export const ACCESS_NOTICE_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
 export const ACCESS_NOTICE_OWED_MAX = 200;
 
 /** What changed: a person put in a group (`person-added`), taken out of one (`person-removed`) or made in one (`person-created`), a project assigned to a group (`group-assigned`) or taken off one (`group-removed`), a maintainer appointed or removed. */
-export const ACCESS_NOTICE_ACTIONS = ['person-added', 'person-removed', 'person-created', 'group-assigned', 'group-removed', 'maintainer-appointed', 'maintainer-removed'] as const;
+const ACCESS_NOTICE_ACTIONS = ['person-added', 'person-removed', 'person-created', 'group-assigned', 'group-removed', 'maintainer-appointed', 'maintainer-removed'] as const;
 export type AccessNoticeAction = (typeof ACCESS_NOTICE_ACTIONS)[number];
 
 /** Why a person is told: it is their own access (`person`), or they are a `maintainer` of the project, or, when it has none, a `member` or an `admin` in the maintainers' place. A person who is several is told once, as the first. */

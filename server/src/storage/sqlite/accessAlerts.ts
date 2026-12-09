@@ -10,9 +10,8 @@ const READ_ACTS = ACCESS_READ_ACTS.map((a) => `'${a}'`).join(', ');
 
 export function sqliteAccessAlertDb(db: DatabaseSync, lock: AsyncLock): AccessAlertDb {
   const get = <T>(sql: string, ...args: SQLInputValue[]): Promise<T | undefined> => lock.run(() => db.prepare(sql).get(...args) as unknown as T | undefined);
-  const all = <T>(sql: string, ...args: SQLInputValue[]): Promise<T[]> => lock.run(() => db.prepare(sql).all(...args) as unknown as T[]);
   const run = (sql: string, ...args: SQLInputValue[]): Promise<number> => lock.run(() => Number(db.prepare(sql).run(...args).changes));
-  const ids = async (sql: string, ...args: SQLInputValue[]): Promise<number[]> => (await all<{ id: number }>(sql, ...args)).map((r) => Number(r.id));
+  const idsOf = (rows: { id: number }[]): number[] => rows.map((r) => Number(r.id));
   return {
     tx: (fn) =>
       lock.inside()
@@ -41,10 +40,10 @@ export function sqliteAccessAlertDb(db: DatabaseSync, lock: AsyncLock): AccessAl
     },
     personName: async (personId) => (await get<{ name: string }>('SELECT name FROM people WHERE id = ?', personId))?.name,
     projectName: async (projectId) => (await get<{ name: string }>('SELECT name FROM projects WHERE id = ?', projectId))?.name,
-    adminIds: () => ids('SELECT DISTINCT pg.person_id AS id FROM person_groups pg JOIN groups g ON g.id = pg.group_id JOIN people p ON p.id = pg.person_id WHERE g.built_in = 1 AND p.revoked_at IS NULL ORDER BY pg.person_id'),
-    maintainerIds: (projectId) => ids('SELECT DISTINCT pm.person_id AS id FROM project_maintainers pm JOIN people p ON p.id = pm.person_id WHERE pm.project_id = ? AND p.revoked_at IS NULL ORDER BY pm.person_id', projectId),
+    adminIds: () => lock.run(() => idsOf(db.prepare('SELECT DISTINCT pg.person_id AS id FROM person_groups pg JOIN groups g ON g.id = pg.group_id JOIN people p ON p.id = pg.person_id WHERE g.built_in = 1 AND p.revoked_at IS NULL ORDER BY pg.person_id').all() as unknown as { id: number }[])),
+    maintainerIds: (projectId) => lock.run(() => idsOf(db.prepare('SELECT DISTINCT pm.person_id AS id FROM project_maintainers pm JOIN people p ON p.id = pm.person_id WHERE pm.project_id = ? AND p.revoked_at IS NULL ORDER BY pm.person_id').all(projectId) as unknown as { id: number }[])),
     memberIds: (projectId) =>
-      ids('SELECT DISTINCT pg.person_id AS id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL JOIN people p ON p.id = pg.person_id WHERE pr.project_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id', projectId),
+      lock.run(() => idsOf(db.prepare('SELECT DISTINCT pg.person_id AS id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL JOIN people p ON p.id = pg.person_id WHERE pr.project_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id').all(projectId) as unknown as { id: number }[])),
     insertAlert: (a) =>
       lock.run(() =>
         Number(
@@ -55,11 +54,11 @@ export function sqliteAccessAlertDb(db: DatabaseSync, lock: AsyncLock): AccessAl
       ),
     insertTold: async (alertSeq, personId, kind) => void (await run('INSERT INTO access_alert_told (alert_seq, person_id, kind) VALUES (?, ?, ?)', alertSeq, personId, kind)),
     toldSince: (personId, since, limit) =>
-      all<DbAlertOwed>(`SELECT ${COLUMNS}, w.kind AS kind FROM access_alert_told w JOIN access_alerts a ON a.seq = w.alert_seq WHERE w.person_id = ? AND a.t > ? ORDER BY a.t DESC, a.seq DESC LIMIT ?`, personId, since, limit),
+      lock.run(() => db.prepare(`SELECT ${COLUMNS}, w.kind AS kind FROM access_alert_told w JOIN access_alerts a ON a.seq = w.alert_seq WHERE w.person_id = ? AND a.t > ? ORDER BY a.t DESC, a.seq DESC LIMIT ?`).all(personId, since, limit) as unknown as DbAlertOwed[]),
     page: (projectId, limit, offset) =>
       projectId === null
-        ? all<DbAccessAlert>(`SELECT ${COLUMNS} FROM access_alerts a ORDER BY a.t DESC, a.seq DESC LIMIT ? OFFSET ?`, limit, offset)
-        : all<DbAccessAlert>(`SELECT ${COLUMNS} FROM access_alerts a WHERE a.project_id = ? ORDER BY a.t DESC, a.seq DESC LIMIT ? OFFSET ?`, projectId, limit, offset),
+        ? lock.run(() => db.prepare(`SELECT ${COLUMNS} FROM access_alerts a ORDER BY a.t DESC, a.seq DESC LIMIT ? OFFSET ?`).all(limit, offset) as unknown as DbAccessAlert[])
+        : lock.run(() => db.prepare(`SELECT ${COLUMNS} FROM access_alerts a WHERE a.project_id = ? ORDER BY a.t DESC, a.seq DESC LIMIT ? OFFSET ?`).all(projectId, limit, offset) as unknown as DbAccessAlert[]),
     count: async (projectId) =>
       Number((projectId === null ? await get<{ n: number }>('SELECT COUNT(*) AS n FROM access_alerts') : await get<{ n: number }>('SELECT COUNT(*) AS n FROM access_alerts WHERE project_id = ?', projectId))?.n ?? 0),
     deleteWindowsBefore: (t) => run('DELETE FROM access_windows WHERE gained_at < ?', t),

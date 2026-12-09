@@ -8,7 +8,7 @@ const READ_ACTS = ACCESS_READ_ACTS.map((a) => `'${a}'`).join(', ');
 
 export function pgAccessAlertDb(db: PgDb): AccessAlertDb {
   const run = (sql: string, params: (string | number | null)[]): Promise<number> => db.run(sql, params);
-  const ids = async (sql: string, params: (string | number | null)[] = []): Promise<number[]> => (await db.all<{ id: number }>(sql, params)).map((r) => Number(r.id));
+  const idsOf = (rows: { id: number }[]): number[] => rows.map((r) => Number(r.id));
   return {
     tx: (fn) => db.tx(fn),
     window: (personId, projectId) => db.get<DbAccessWindow>('SELECT person_id, project_id, via, group_id, group_name, by_id, by_name, gained_at FROM access_windows WHERE person_id = ? AND project_id = ?', [personId, projectId]),
@@ -24,10 +24,10 @@ export function pgAccessAlertDb(db: PgDb): AccessAlertDb {
     },
     personName: async (personId) => (await db.get<{ name: string }>('SELECT name FROM people WHERE id = ?', [personId]))?.name,
     projectName: async (projectId) => (await db.get<{ name: string }>('SELECT name FROM projects WHERE id = ?', [projectId]))?.name,
-    adminIds: () => ids('SELECT DISTINCT pg.person_id AS id FROM person_groups pg JOIN groups g ON g.id = pg.group_id JOIN people p ON p.id = pg.person_id WHERE g.built_in = 1 AND p.revoked_at IS NULL ORDER BY pg.person_id'),
-    maintainerIds: (projectId) => ids('SELECT DISTINCT pm.person_id AS id FROM project_maintainers pm JOIN people p ON p.id = pm.person_id WHERE pm.project_id = ? AND p.revoked_at IS NULL ORDER BY pm.person_id', [projectId]),
+    adminIds: () => db.all<{ id: number }>('SELECT DISTINCT pg.person_id AS id FROM person_groups pg JOIN groups g ON g.id = pg.group_id JOIN people p ON p.id = pg.person_id WHERE g.built_in = 1 AND p.revoked_at IS NULL ORDER BY pg.person_id').then(idsOf),
+    maintainerIds: (projectId) => db.all<{ id: number }>('SELECT DISTINCT pm.person_id AS id FROM project_maintainers pm JOIN people p ON p.id = pm.person_id WHERE pm.project_id = ? AND p.revoked_at IS NULL ORDER BY pm.person_id', [projectId]).then(idsOf),
     memberIds: (projectId) =>
-      ids('SELECT DISTINCT pg.person_id AS id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL JOIN people p ON p.id = pg.person_id WHERE pr.project_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id', [projectId]),
+      db.all<{ id: number }>('SELECT DISTINCT pg.person_id AS id FROM project_groups pr JOIN person_groups pg ON pg.group_id = pr.group_id JOIN groups lg ON lg.id = pg.group_id AND lg.archived_at IS NULL JOIN people p ON p.id = pg.person_id WHERE pr.project_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id', [projectId]).then(idsOf),
     insertAlert: async (a) =>
       Number(
         (await db.get<{ seq: number }>(
