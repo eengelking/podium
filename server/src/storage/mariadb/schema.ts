@@ -1143,6 +1143,41 @@ CREATE INDEX IF NOT EXISTS brain_log_memory ON brain_log(memory_id, t, seq);
 CREATE INDEX IF NOT EXISTS brain_log_act ON brain_log(act, t, seq);
 `),
   },
+  {
+    version: 52,
+    // Weight, votes and flags (#1400): the weight columns of a memory, the votes, the weight history and the marks of a counted use. See SQLite migration 77. A step that stopped half way runs again: each column, table and index is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS weight_use REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS weight_vote REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS weight_at INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS brain_memories_weight ON brain_memories(weight_at, id);
+CREATE TABLE IF NOT EXISTS brain_votes (
+  memory_id K(36) NOT NULL, person_id INT NOT NULL, vote_id K(36) NOT NULL, agent_id TXT NOT NULL, reason K(16) NOT NULL, amount REAL NOT NULL, t INT NOT NULL,
+  PRIMARY KEY (memory_id, person_id),
+  CONSTRAINT fk_brain_votes_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_votes_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_votes_person ON brain_votes(person_id);
+CREATE INDEX IF NOT EXISTS brain_votes_t ON brain_votes(t, memory_id, person_id);
+CREATE TABLE IF NOT EXISTS brain_vote_events (
+  seq AUTO_ID, vote_id K(36) NOT NULL, memory_id K(36) NOT NULL, event K(16) NOT NULL, reason K(16) NOT NULL, amount REAL NOT NULL, t INT NOT NULL,
+  CONSTRAINT fk_brain_vote_events_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_vote_events_memory ON brain_vote_events(memory_id, seq);
+CREATE TABLE IF NOT EXISTS brain_use_days (
+  memory_id K(36) NOT NULL, day INT NOT NULL, kind K(16) NOT NULL, n INT NOT NULL, PRIMARY KEY (memory_id, day, kind),
+  CONSTRAINT fk_brain_use_days_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_use_marks (
+  seq AUTO_ID, memory_id K(36) NOT NULL, person_id INT NOT NULL, day INT NOT NULL, kind K(16) NOT NULL,
+  CONSTRAINT uq_brain_use_marks UNIQUE (memory_id, person_id, day, kind),
+  CONSTRAINT fk_brain_use_marks_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_use_marks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_use_marks_day ON brain_use_marks(day, seq);
+CREATE INDEX IF NOT EXISTS brain_use_marks_person ON brain_use_marks(person_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

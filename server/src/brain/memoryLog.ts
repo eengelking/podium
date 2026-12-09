@@ -55,6 +55,15 @@ export const BRAIN_METHODS = {
   projectLog: 'metadata',
   personLog: 'metadata',
   memoryLog: 'metadata',
+  recordUse: 'logged',
+  castVote: 'logged',
+  withdrawVote: 'logged',
+  voteOf: 'metadata',
+  weightHistory: 'metadata',
+  weightsOf: 'internal',
+  onWeight: 'internal',
+  weightSettings: 'system',
+  setWeightSettings: 'system',
 } as const satisfies Record<keyof BrainStore, BrainMethodClass>;
 
 /** The names of the store's methods of one class. */
@@ -294,6 +303,24 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (removed && edge) await Promise.all([noteById('link', log.now(), edge.fromId), noteById('link', log.now(), edge.toId)]);
       return removed;
     },
+    async recordUse(a, now) {
+      const out = await store.recordUse(a, now);
+      // A use is the open that made it, which has its entry. A person finding a memory not relevant is a vote of its own, and one that was counted is on record.
+      if (out.counted && a.kind === 'not-relevant') await noteById('vote', now, a.memoryId);
+      return out;
+    },
+    async castVote(a, now) {
+      const out = await store.castVote(a, now);
+      // A vote that changed nothing touched nothing. One that flagged the memory is two acts, a vote and a flag: who voted is in the memory log and in no other table.
+      if (out.event !== 'unchanged') await noteById('vote', now, a.memoryId);
+      if (out.flagged) await noteById('flag', now, a.memoryId);
+      return out;
+    },
+    async withdrawVote(memoryId, personId, now) {
+      const out = await store.withdrawVote(memoryId, personId, now);
+      if (out.withdrawn) await noteById('vote', now, memoryId);
+      return out;
+    },
     async openRequest(input, now, limits) {
       const request = await store.openRequest(input, now, limits);
       const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
@@ -319,6 +346,8 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     ...logged,
     listMemories: store.listMemories,
     markUsed: store.markUsed,
+    voteOf: store.voteOf,
+    weightHistory: store.weightHistory,
     projectMemoryCount: store.projectMemoryCount,
     changeKnown: store.changeKnown,
     edgesOf: store.edgesOf,

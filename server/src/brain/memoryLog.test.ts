@@ -316,6 +316,16 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   purgeExposedSecret: { acts: ['purge'], run: async (f) => f.a.purgeExposedSecret((await f.shared()).id, ADMIN, T0 + 1) },
   addEdge: { acts: ['link', 'link'], run: async (f) => f.a.addEdge({ kind: 'related', fromId: (await f.shared()).id, toId: (await f.shared()).id, by: ADMIN }, T0 + 1) },
   removeEdge: { acts: ['link', 'link'], run: async (f) => { const e = await f.storage.brain.addEdge({ kind: 'related', fromId: (await f.shared()).id, toId: (await f.shared()).id, by: ADMIN }, T0); return f.a.removeEdge(e.id); } },
+  recordUse: { acts: ['vote'], run: async (f) => f.a.recordUse({ memoryId: (await f.shared()).id, personId: f.ed, kind: 'not-relevant' }, T0 + 1) },
+  castVote: { acts: ['vote'], run: async (f) => f.a.castVote({ memoryId: (await f.shared()).id, personId: f.ed, agent: { id: '7' }, reason: 'up' }, T0 + 1) },
+  withdrawVote: {
+    acts: ['vote'],
+    run: async (f) => {
+      const m = await f.shared();
+      await f.storage.brain.castVote({ memoryId: m.id, personId: f.ed, agent: null, reason: 'up' }, T0);
+      return f.a.withdrawVote(m.id, f.ed, T0 + 1);
+    },
+  },
   openRequest: { acts: ['request'], run: async (f) => f.a.openRequest({ action: 'remove', memoryId: (await f.shared()).id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0 + 1) },
   requestsFor: { acts: ['open'], run: async (f) => { const m = await f.shared(); await f.storage.brain.openRequest({ action: 'remove', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0); return f.a.requestsFor(m.id); } },
   decideRequest: {

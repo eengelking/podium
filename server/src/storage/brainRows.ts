@@ -2,6 +2,7 @@
 // The rules that need no database live here: the limits and their defaults, how a text is cleaned before it is hashed or stored, the hash, the references a text holds and the refusals.
 // Nothing in this file touches a database. `brainStore.ts` holds the store over a small set of queries each adapter writes.
 import { createHash, randomUUID } from 'node:crypto';
+import type { StoredWeight } from './brainWeight.js';
 
 const BRAIN_KINDS = ['personal', 'project'] as const;
 export type BrainKind = (typeof BRAIN_KINDS)[number];
@@ -292,6 +293,10 @@ export interface BrainSweep {
   changes: number;
   /** Memory log entries removed: those of a memory whose tombstone was removed, and `session-load` and `search` entries as old as a tombstone is kept. */
   log: number;
+  /** Rows that say a person's use of a memory was counted on a day (#1400), removed once the day is two days old. */
+  marks: number;
+  /** Stored weights and votes faded to the moment the Admin changed the half-life, when that change was still being applied (#1400). */
+  faded: number;
   /** True when a limit on the batches stopped the run before everything was done, so the next run continues. */
   more: boolean;
 }
@@ -427,6 +432,8 @@ export interface IndexedMemory {
   tags: string[];
   references: BrainReference[];
   resources: { name: string; description: string; content: string }[];
+  /** The weight as the store keeps it (#1400). The index holds it beside the words, and a use or a vote sets it again without reading the text. */
+  weight?: StoredWeight;
 }
 
 /** A page of rows read in the order they were made: `next` is where the following page starts, and null when this was the last. */

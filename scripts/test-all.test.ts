@@ -18,10 +18,16 @@ afterAll(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })))
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), "test-all-test-")); made.push(d); return d; };
 
 describe("suites", () => {
-  it("runs the server suite first and e2e last, with every harness between", () => {
-    expect(names[0]).toBe("server");
+  it("runs knip first, then the server suite, and e2e last, with every harness between", () => {
+    expect(names.slice(0, 2)).toEqual(["knip", "server"]);
     expect(names.at(-1)).toBe("e2e");
     expect(names).toEqual(expect.arrayContaining(["frontend", "core", "mod:opencode", "mod:claudecode"]));
+  });
+  it("runs knip through the npm script CI runs, with no database option", () => {
+    const k = list.find((x) => x.name === "knip")!;
+    expect(k.steps).toEqual([["run", "knip"]]);
+    expect(k.takes).toEqual([]);
+    expect(pkg.knip).toBe("knip");
   });
   it("runs a harness's test script and then its typecheck", () => {
     const s = list.find((x) => x.name === "mod:opencode")!;
@@ -147,6 +153,10 @@ describe("countsOf", () => {
   });
   it("reads claude plugin test's Ran line", () => {
     expect(countsOf("mod:claudecode", "0 fail\nRan 1313 tests across 55 files. [13.60s]\n> x")).toBe("Ran 1313 tests across 55 files. [13.60s]");
+  });
+  it("reads knip's findings heading, and says it is clean when knip printed nothing", () => {
+    expect(countsOf("knip", "> knip\n\nUnused exported types (1)\nDbUseMark  interface  a.ts:1:2")).toBe("Unused exported types (1)");
+    expect(countsOf("knip", "> podium@1.8.0 knip\n> knip\n")).toBe("no unused file, dependency or export");
   });
   it("reads the e2e line and returns undefined when there is nothing", () => {
     expect(countsOf("e2e", "E2E RESULT: sqlite=PASS")).toBe("E2E RESULT: sqlite=PASS");
