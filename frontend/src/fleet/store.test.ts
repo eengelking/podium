@@ -34,6 +34,15 @@ describe("fleetReducer", () => {
     expect(fleetReducer(one, { type: "credentials" }).groupNoticesRev).toBe(1);
   });
 
+  it("counts an access-notices signal, a group-notices signal and every snapshot, so the corner reads the access notices and the Admin reads of a group channel again (#1433)", () => {
+    const one = fleetReducer(initialState, { type: "accessNotices" });
+    expect(one.accessNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "groupNotices" }).accessNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).accessNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).accessNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "credentials" }).accessNoticesRev).toBe(1);
+  });
+
   it("counts a replay signal, and every snapshot, so the owner reads again who is replaying their recordings (#1075)", () => {
     const one = fleetReducer(initialState, { type: "replay" });
     expect(one.replayRev).toBe(1);

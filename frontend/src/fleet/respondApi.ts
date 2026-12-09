@@ -309,3 +309,121 @@ export const groupNoticesApi = {
 };
 
 export type GroupNoticesApi = typeof groupNoticesApi;
+
+/** One change to who can read a project that the signed-in person is told of (#1433, SPEC 13.13). Words and names only, never a memory. */
+export interface AccessNoticeView {
+  /** The notice's own id. A combined notice has the first of its ids. */
+  id: number;
+  /** Every access notice this one stands for: a removal from a group that gave several projects is one notice. */
+  ids: number[];
+  at: number;
+  action: string;
+  /** Why the person is told: their own access, or they maintain the project, or they are a member or an Admin of one with no maintainer. */
+  kind: "person" | "maintainer" | "member" | "admin";
+  severity: "info" | "warning" | "critical";
+  projectId: number;
+  project: string;
+  groupId: number | null;
+  group: string | null;
+  person: string | null;
+  by: string;
+  byAdmin: boolean;
+  affected: number;
+  kept: number;
+  keepsName: string | null;
+  /** The notice in words, without the time. */
+  text: string;
+  /** For a removal from a group that has a channel: the group notice that closing this one acknowledges. */
+  acknowledge: number | null;
+}
+
+/** The join, read and leave alert (#1433): Critical, with a `stays` line, and nobody dismisses it. `head` is the bold part and `rest` the plain part of `text`. */
+export interface AccessAlertView {
+  id: number;
+  at: number;
+  kind: string;
+  severity: "critical";
+  project: string;
+  projectId: number;
+  /** The Admin the alert is about. */
+  person: string;
+  by: string;
+  via: string;
+  group: string | null;
+  gainedAt: number;
+  reads: number;
+  memories: number;
+  head: string;
+  rest: string;
+  text: string;
+  stays: string;
+  dismissible: false;
+  /** When it stops being shown as an alert: its record line stays. */
+  until: number;
+}
+
+export interface AccessNoticesRead {
+  ok: true;
+  serverTime: number;
+  notices: AccessNoticeView[];
+  alerts: AccessAlertView[];
+}
+
+/** An Admin reads a group channel the person is in now (Critical until `until` unless the Admin reads on). */
+export interface GroupChannelReadLive {
+  groupId: number;
+  group: string;
+  admin: string;
+  since: number;
+  until: number;
+  severity: "critical";
+  text: string;
+}
+
+/** A read that ended and the person has not closed: Info. */
+export interface GroupChannelReadEnded {
+  groupId: number;
+  group: string;
+  admin: string;
+  startedAt: number;
+  endedAt: number;
+  severity: "info";
+  text: string;
+}
+
+export interface GroupChannelReadsRead {
+  ok: true;
+  serverTime: number;
+  live: GroupChannelReadLive[];
+  ended: GroupChannelReadEnded[];
+}
+
+/** One line of a project's record for its maintainers (#1433): names, counts and times, never a memory's text. */
+export type ProjectRecordLine =
+  | { source: "membership"; seq: number; t: number; action: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
+  | { source: "memory"; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null }
+  | { source: "access"; seq: number; t: number; kind: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
+  | { source: "alert"; seq: number; t: number; via: string; groupId: number | null; groupName: string | null; personId: number; personName: string; byId: number | null; byName: string; gainedAt: number; reads: number; memories: number; head: string; rest: string; text: string; active: boolean };
+
+export interface ProjectRecordRead {
+  ok: true;
+  serverTime: number;
+  project: string;
+  total: number;
+  page: number;
+  pageSize: number;
+  rows: ProjectRecordLine[];
+}
+
+export const accessNoticesApi = {
+  read: () => callRespond<AccessNoticesRead>("GET", "/access-notices"),
+  channelReads: () => callRespond<GroupChannelReadsRead>("GET", "/group-channel-reads"),
+  /** The person closed the notice of a read that ended: it is not told again. */
+  seen: (r: { groupId: number; admin: string; startedAt: number }) => callRespond<{ ok: true }>("POST", "/group-channel-reads/seen", r),
+  /** Closes the group notice a combined removal notice stands for. */
+  acknowledge: (id: number) => callRespond<{ ok: true }>("POST", `/group-notices/${id}/acknowledge`),
+  /** The record of one project, for its maintainers (403 `not-a-maintainer` for anyone else). */
+  record: (projectId: number, page: number, pageSize: number) => callRespond<ProjectRecordRead>("GET", `/brain/projects/${projectId}/record?page=${page}&pageSize=${pageSize}`),
+};
+
+export type AccessNoticesApi = typeof accessNoticesApi;

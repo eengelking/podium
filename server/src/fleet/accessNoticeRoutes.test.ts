@@ -96,6 +96,7 @@ describe('GET /respond/access-notices', () => {
       ok: true,
       serverTime: w.clock.t,
       alerts: [],
+      projectReads: { live: [], ended: [] },
       notices: [expect.objectContaining({ action: 'person-added', kind: 'person', severity: 'info', project: 'shop', group: 'crew', by: 'Dana', byAdmin: true, acknowledge: null, text: 'Dana (an Admin) added you to the crew group. You can now read shop’s memories.' })],
     });
     const sam = await (await w.signIn('Sam', w.sam.token)).get(`${R}/access-notices`).set(H);

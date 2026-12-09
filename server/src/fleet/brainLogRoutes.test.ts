@@ -1,5 +1,5 @@
 // The memory log's read routes (#1427, SPEC 13.11 and 13.13): a project's maintainers read its log, a person reads the log of their own memories, an Admin who is a member is a maintainer, and an Admin who is not
-// would be a told read, whose notice is not built yet (#1433), so it is refused and never made quietly. No entry holds text, and no route removes one.
+// is a told read (#1433): it is recorded and the maintainers are told. The admin secret is refused. No entry holds text, and no route removes one.
 import { afterEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -83,15 +83,14 @@ describe('the log of a project', () => {
     expect((await w.as.ed.get(`${LOG}/projects/0/log`)).status).toBe(400);
   });
 
-  it('is read by an Admin who is a member, as a maintainer, and an Admin who is not is refused with the reason, because the told read is not built (#1433)', async () => {
+  it('is read by an Admin who is a member, as a maintainer, and by an Admin who is not as a told read, which the maintainers are told of (#1433)', async () => {
     const w = await setup();
     const url = `${LOG}/projects/${w.shop.id}/log`;
     expect((await w.as.rita.get(url)).status).toBe(200);
     const root = await w.as.root.get(url);
-    expect(root.status).toBe(403);
-    expect(root.body).toMatchObject({ ok: false, code: 'admin-read-needs-notice' });
-    expect(root.body.error).toContain('not built yet');
-    expect(root.body).not.toHaveProperty('entries');
+    expect(root.status).toBe(200);
+    expect(root.body.entries).toHaveLength(2);
+    expect((await w.as.root.get(`${LOG}/projects/9999/log`)).status).toBe(404);
   });
 
   it('needs a sign-in, and is paged', async () => {
@@ -146,7 +145,8 @@ describe('the log of one memory', () => {
     expect((await w.as.ed.get(url)).body.entries.map((e: { act: string }) => e.act)).toEqual(['create']);
     expect((await w.as.rita.get(url)).status).toBe(200);
     expect((await w.as.dana.get(url)).status).toBe(404);
-    expect((await w.as.root.get(url)).body).toMatchObject({ code: 'admin-read-needs-notice' });
+    // An Admin who is not a maintainer reads the log of a project memory as a told read.
+    expect((await w.as.root.get(url)).status).toBe(200);
   });
 });
 

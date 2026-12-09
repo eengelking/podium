@@ -176,6 +176,7 @@ export class AdminReads {
    */
   async note(viewer: ChatViewer, s: ReadSubject, ping = false): Promise<void> {
     if (s.scope === 'session') throw new Error('a session read is noted with noteSession');
+    if (s.scope === 'pmem') throw new Error('a read of a project is noted with noteProject');
     const got = await this.store.touch(s.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, s.people);
     this.changed();
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
