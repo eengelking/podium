@@ -7,6 +7,11 @@ import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.j
 import { ACCESS_ALERT_WITHIN_MS } from '../storage/accessAlertRows.js';
 import type { NewLogEntry } from '../storage/brainRows.js';
 import { createAdminRouter } from './adminRouter.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ensureTls, serverNames } from '../tlsCa.js';
+import { LiveTlsSettings } from '../tlsLive.js';
 
 const SECRET = 'the-admin-secret-0123456789';
 const H = { 'X-Podium-Admin': '1' };
@@ -15,8 +20,10 @@ const T0 = 1_800_000_000_000;
 const MIN = 60_000;
 
 const opened: SqliteStorage[] = [];
+const dirs: string[] = [];
 afterEach(async () => {
   while (opened.length) await opened.pop()!.close();
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
 async function setup() {
@@ -25,7 +32,15 @@ async function setup() {
   const clock = { t: T0 };
   const onAccessNoticesChanged = vi.fn();
   const app = express();
-  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, projects: storage.projects, now: () => clock.t, idleMs: 1e13, log: () => undefined, onAccessNoticesChanged }));
+  // The certificates of people, so that Revoke all can be reached (#583).
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-accessalerts-'));
+  dirs.push(root);
+  const dir = path.join(root, 'tls');
+  const material = await ensureTls({ dir, names: serverNames('127.0.0.1', []) });
+  const tls = new LiveTlsSettings(storage.tlsSettings, storage.tx);
+  await tls.load();
+  const certificates = { settings: tls, renewer: () => ({}) as never, people: { store: storage.personCerts, issuer: () => ({ dir, port: 8443, caCerts: () => [material.caCert] }) } };
+  app.use(A, createAdminRouter({ certificates: certificates as never, secret: SECRET, storage, people: storage.people, projects: storage.projects, now: () => clock.t, idleMs: 1e13, log: () => undefined, onAccessNoticesChanged }));
   const { people, projects } = storage;
   const admins = (await people.administratorsGroupId())!;
   const dana = (await people.createPerson('Dana', [admins], T0)).person;
@@ -232,6 +247,16 @@ describe('a group archived and unarchived', () => {
 });
 
 describe('a person revoked while an Admin holds a window', () => {
+  it('closes the window of an Admin whose token and certificate are revoked together', async () => {
+    const w = await setup();
+    await join(w, w.priya.id, w.crew.id).expect(200);
+    await w.read(w.priya.id, w.shop.id, ['m1']);
+    w.clock.t += MIN;
+    expect((await w.named.post(`${A}/people/${w.priya.id}/revoke-all`).set(H).expect(200)).body).toMatchObject({ tokenRevoked: true });
+    expect((await w.alerts()).rows.map((a) => [a.personName, a.byName])).toEqual([['Priya', 'Dana']]);
+  });
+
+
   it('closes the window of an Admin who is revoked, by another Admin', async () => {
     const w = await setup();
     await join(w, w.priya.id, w.crew.id).expect(200);
