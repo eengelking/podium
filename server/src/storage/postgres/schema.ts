@@ -1119,6 +1119,15 @@ CREATE INDEX brain_use_marks_day ON brain_use_marks(day, seq);
 CREATE INDEX brain_use_marks_person ON brain_use_marks(person_id);
 `),
   },
+  {
+    version: 53,
+    // The checked mark of a memory (#1398): three nullable columns. See SQLite migration 78.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN checked_at INT;
+ALTER TABLE brain_memories ADD COLUMN checked_by TXT;
+ALTER TABLE brain_memories ADD COLUMN checked_by_name TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

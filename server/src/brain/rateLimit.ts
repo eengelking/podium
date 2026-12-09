@@ -13,6 +13,8 @@ export const SAVE_RATES: readonly Rate[] = [
   { max: 20, ms: 60_000 },
   { max: 200, ms: 3_600_000 },
 ];
+/** Flags per person, a day (any 24 hours). An agent's `unsafe` vote flags the memory, so it is one of them. */
+export const FLAG_RATES: readonly Rate[] = [{ max: 20, ms: 86_400_000 }];
 
 /** The most keys held, so a flood of sessions cannot grow the map without end; the one used longest ago is forgotten first. */
 const MAX_KEYS = 5000;

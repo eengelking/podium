@@ -300,6 +300,8 @@ var REPORTER_ROUTES = [
   ["GET", "/api/fleet/sessions/:id/brain/memories/:id/resources/:id"],
   ["POST", "/api/fleet/sessions/:id/brain/memories"],
   ["PUT", "/api/fleet/sessions/:id/brain/memories/:id"],
+  ["DELETE", "/api/fleet/sessions/:id/brain/memories/:id"],
+  ["POST", "/api/fleet/sessions/:id/brain/memories/:id/checked"],
   ["POST", "/api/fleet/sessions/:id/brain/memories/:id/vote"],
   ["POST", "/api/fleet/sessions/:id/brain/memories/:id/flag"],
   ["POST", "/api/fleet/sessions/:id/peers/messages"],

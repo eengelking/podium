@@ -1471,6 +1471,15 @@ CREATE TABLE brain_use_marks (
 CREATE INDEX brain_use_marks_day ON brain_use_marks(day, seq);
 CREATE INDEX brain_use_marks_person ON brain_use_marks(person_id);`,
   },
+  {
+    version: 78,
+    // The checked mark of a memory (#1398, SPEC 13.2): when someone last confirmed it is still true, and who (`kind:id`, with the name as it was then). It is part of no version. A memory that exists was never checked, which is
+    // NULL, so no row is rewritten and no upgrade case is needed. (`versions_checked_at` is another thing: when the sweep last looked at a memory's old versions.) The same step is PostgreSQL step 53 and MariaDB step 53.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN checked_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN checked_by TEXT;
+ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

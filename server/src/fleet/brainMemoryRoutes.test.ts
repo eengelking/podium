@@ -89,6 +89,10 @@ async function setup() {
     resource: (sid: string, id: string, rid: string) => request(app).get(url(sid, `memories/${id}/resources/${rid}`)).set('X-Podium-Token', token),
     create: (sid: string, body: unknown) => request(app).post(url(sid, 'memories')).set('X-Podium-Token', token).send(body as object),
     change: (sid: string, id: string, body: unknown) => request(app).put(url(sid, `memories/${id}`)).set('X-Podium-Token', token).send(body as object),
+    remove: (sid: string, id: string, version?: string | null) => request(app).delete(url(sid, `memories/${id}`)).query(version ? { version } : {}).set('X-Podium-Token', token),
+    checked: (sid: string, id: string) => request(app).post(url(sid, `memories/${id}/checked`)).set('X-Podium-Token', token),
+    vote: (sid: string, id: string, reason: string) => request(app).post(url(sid, `memories/${id}/vote`)).set('X-Podium-Token', token).send({ reason }),
+    flag: (sid: string, id: string) => request(app).post(url(sid, `memories/${id}/flag`)).set('X-Podium-Token', token),
   });
   const mine = (ownerId: number, projectId: number | null, name: string, over: Partial<BrainContentIn> = {}) => storage.brain.createMemory({ kind: 'personal', ownerId, projectId, content: content(name, over), author: AGENT }, now);
   const shared = (projectId: number, name: string, over: Partial<BrainContentIn> = {}) => storage.brain.createMemory({ kind: 'project', projectId, content: content(name, { type: 'project', ...over }), author: AGENT }, now);
@@ -191,6 +195,186 @@ describe('podium_brain_resource', () => {
     expect(changed.status).toBe(200);
     expect((await w.ed_.resource('s1', m.id, a!.id)).body.resource).toEqual({ id: a!.id, name: 'a', description: 'da', content: 'changed' });
     expect(await w.ed_.resource('s1', m.id, b!.id)).toMatchObject({ status: 404, body: { code: 'not-found' } });
+  });
+});
+
+describe('what an open counts as', () => {
+  it('is one use for the person that day, moves last_used each time and lets the session vote; a resource read is none of these', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs', { resources: [{ name: 'r', description: '', content: 'c' }] });
+    const use = async () => (await w.storage.brain.weightsOf([m.id]))[0]!.weight!.use;
+    const lastUsed = async () => (await w.storage.brain.memoryHeader(m.id))!.lastUsed;
+    expect((await w.ed_.resource('s1', m.id, m.current!.content.resources[0]!.id)).status).toBe(200);
+    expect([await use(), await lastUsed()]).toEqual([0, null]);
+    expect(await w.ed_.vote('s1', m.id, 'up')).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect((await w.ed_.get('s1', m.id)).body.memory.weight).toBe(0);
+    expect([await use(), await lastUsed()]).toEqual([1, NOW]);
+    w.tick(1000);
+    expect((await w.ed_.get('s3', m.id)).status).toBe(200);
+    // A second open the same day adds no use, and the time of the last open moves.
+    expect([await use(), await lastUsed()]).toEqual([1, NOW + 1000]);
+    expect((await w.ed_.vote('s1', m.id, 'up')).status).toBe(200);
+  });
+
+  it('counts nothing for an open that is refused', async () => {
+    const w = await setup();
+    const danas = await w.mine(w.dana.person.id, null, 'danas');
+    expect((await w.ed_.get('s1', danas.id)).status).toBe(404);
+    expect((await w.storage.brain.memoryHeader(danas.id))!.lastUsed).toBeNull();
+    expect(w.fleet.brainSessions.hasOpened('s1', danas.id)).toBe(false);
+  });
+});
+
+describe('podium_brain_checked', () => {
+  it("records that the person's memory is still true, by the session's agent, which get and search then say, and a new body does not set it", async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, w.alpha.id, 'zebra rule');
+    expect((await w.ed_.get('s1', m.id)).body.memory.checkedAt).toBeNull();
+    const changed = await w.ed_.change('s1', m.id, { version: m.versionId, body: 'new body' });
+    expect((await w.storage.brain.memoryHeader(m.id))!.checkedAt).toBeNull();
+    w.tick(1000);
+    const out = await w.ed_.checked('s1', m.id);
+    expect(out.status).toBe(200);
+    expect(out.headers['cache-control']).toBe('no-store');
+    expect(out.body).toEqual({ ok: true, id: m.id, checkedAt: NOW + 1000 });
+    const agentId = String(w.fleet.peers.messages.live('s1')!.agentId);
+    expect((await w.storage.brain.memoryHeader(m.id))!).toMatchObject({ checkedAt: NOW + 1000, checkedBy: `agent:${agentId}`, checkedByName: 's1', versionId: changed.body.version });
+    expect((await w.ed_.get('s1', m.id)).body.memory.checkedAt).toBe(NOW + 1000);
+    const found = await request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'zebra' });
+    expect(found.body.items).toMatchObject([{ id: m.id, checkedAt: NOW + 1000 }]);
+    expect((await w.log(w.ed.person.id)).filter((e) => e.act === 'change').map((e) => [e.memoryId, e.agentId, e.sessionId])).toEqual([[m.id, agentId, 's1'], [m.id, agentId, 's1']]);
+    expect(w.lines.filter((l) => l.event === 'brain.call' && l.tool === 'podium_brain_checked')).toMatchObject([{ outcome: 'ok', memory_ids: m.id, person_id: w.ed.person.id }]);
+  });
+
+  it('is refused for a project memory, a maintainer included, and answers one the reader may not read as one that is not there', async () => {
+    const w = await setup();
+    await w.storage.projects.appoint(w.alpha.id, w.ed.person.id, NOW);
+    const shared = await w.shared(w.alpha.id, 'shared');
+    expect(await w.ed_.checked('s1', shared.id)).toMatchObject({ status: 403, body: { code: 'not-a-maintainer' } });
+    const danas = await w.mine(w.dana.person.id, w.alpha.id, 'danas');
+    const elsewhere = await w.mine(w.ed.person.id, w.beta.id, 'beta mine');
+    const trashed = await w.mine(w.ed.person.id, null, 'trashed');
+    await w.storage.brain.trashMemory(trashed.id, AGENT, NOW);
+    for (const id of [danas.id, elsewhere.id, trashed.id, GONE, 'not-an-id']) {
+      const out = await w.ed_.checked('s1', id);
+      expect([out.status, out.body], id).toEqual([404, NO_MEMORY]);
+    }
+    for (const id of [shared.id, danas.id, elsewhere.id, trashed.id]) expect((await w.storage.brain.memoryHeader(id))!.checkedAt).toBeNull();
+  });
+});
+
+describe('podium_brain_delete', () => {
+  it("moves the person's memory to the trash from the current version, restorable, out of search and get, and on record as the agent's", async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, w.alpha.id, 'zebra rule');
+    const out = await w.ed_.remove('s1', m.id, m.versionId);
+    expect(out.status).toBe(200);
+    expect(out.headers['cache-control']).toBe('no-store');
+    expect(out.body).toEqual({ ok: true, id: m.id, trashedAt: NOW });
+    const agentId = String(w.fleet.peers.messages.live('s1')!.agentId);
+    // The trash, not a purge: the text is still there for a restore.
+    expect((await w.storage.brain.memoryView(m.id))!).toMatchObject({ state: 'trashed', trashedBy: `agent:${agentId}`, trashedByName: 's1', current: { content: { name: 'zebra rule' } } });
+    expect((await w.ed_.get('s1', m.id)).body).toEqual(NO_MEMORY);
+    const found = await request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'zebra' });
+    expect(found.body.items).toEqual([]);
+    expect(await w.storage.brain.restoreMemory(m.id, NOW + 1)).toMatchObject({ state: 'active' });
+    expect((await w.log(w.ed.person.id)).filter((e) => e.act === 'delete').map((e) => [e.memoryId, e.agentId, e.sessionId])).toEqual([[m.id, agentId, 's1']]);
+  });
+
+  it('answers a repeated delete as the first, changing and recording nothing more', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs');
+    const first = await w.ed_.remove('s1', m.id, m.versionId);
+    const held = await w.storage.brain.memoryHeader(m.id);
+    w.tick(1000);
+    const again = await w.ed_.remove('s1', m.id, m.versionId);
+    expect([again.status, again.body]).toEqual([200, first.body]);
+    expect(await w.storage.brain.memoryHeader(m.id)).toEqual(held);
+    expect((await w.log(w.ed.person.id)).map((e) => e.act)).toEqual(['delete']);
+    // From another version it is refused, and once it is a tombstone it is not found.
+    expect(await w.ed_.remove('s1', m.id, GONE)).toMatchObject({ status: 409, body: { code: 'version-mismatch' } });
+    await w.storage.brain.purgeExposedSecret(m.id, AGENT, NOW);
+    expect((await w.ed_.remove('s1', m.id, m.versionId)).body).toEqual(NO_MEMORY);
+  });
+
+  it('names the version it was made from, and is refused without one or from an old one', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs');
+    const changed = await w.ed_.change('s1', m.id, { version: m.versionId, body: 'newer' });
+    expect(await w.ed_.remove('s1', m.id, null)).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect(await w.ed_.remove('s1', m.id, m.versionId)).toMatchObject({ status: 409, body: { code: 'version-mismatch' } });
+    expect((await w.storage.brain.memoryHeader(m.id))!.state).toBe('active');
+    expect((await w.ed_.remove('s1', m.id, changed.body.version)).status).toBe(200);
+  });
+
+  it('deletes no project memory, a maintainer included, and answers one the reader may not read as one that is not there', async () => {
+    const w = await setup();
+    await w.storage.projects.appoint(w.alpha.id, w.ed.person.id, NOW);
+    const shared = await w.shared(w.alpha.id, 'shared');
+    expect(await w.ed_.remove('s1', shared.id, shared.versionId)).toMatchObject({ status: 403, body: { code: 'not-a-maintainer' } });
+    const goneShared = await w.shared(w.alpha.id, 'gone shared');
+    await w.storage.brain.trashMemory(goneShared.id, AGENT, NOW);
+    const danas = await w.mine(w.dana.person.id, w.alpha.id, 'danas');
+    const danasGone = await w.mine(w.dana.person.id, null, 'danas gone');
+    await w.storage.brain.trashMemory(danasGone.id, AGENT, NOW);
+    const elsewhere = await w.mine(w.ed.person.id, w.beta.id, 'beta mine');
+    const elsewhereGone = await w.mine(w.ed.person.id, w.beta.id, 'beta gone');
+    await w.storage.brain.trashMemory(elsewhereGone.id, AGENT, NOW);
+    for (const m of [goneShared, danas, danasGone, elsewhere, elsewhereGone, { id: GONE, versionId: GONE }, { id: 'not-an-id', versionId: GONE }]) {
+      const out = await w.ed_.remove('s1', m.id, m.versionId);
+      expect([out.status, out.body], m.id).toEqual([404, NO_MEMORY]);
+    }
+    // The same without a version: a refused id says nothing about what is wrong with the call.
+    expect((await w.ed_.remove('s1', danas.id, null)).body).toEqual(NO_MEMORY);
+    for (const id of [shared.id, danas.id, elsewhere.id]) expect((await w.storage.brain.memoryHeader(id))!.state).toBe('active');
+  });
+
+  it('spends the save rate of the session, as a save does', async () => {
+    const w = await setup();
+    for (let i = 0; i < 20; i++) expect((await w.ed_.remove('s1', GONE, GONE)).status).toBe(404);
+    const over = await w.ed_.remove('s1', GONE, GONE);
+    expect(over).toMatchObject({ status: 429, body: { code: 'rate-limited' } });
+    expect(over.headers['retry-after']).toBe('60');
+    expect((await w.ed_.create('s1', fresh('x', { anyway: true }))).status).toBe(429);
+  });
+});
+
+describe('vote and flag as tool calls', () => {
+  it('count against the 60 calls a minute and are logged with the tool, ids and outcome', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs');
+    await w.ed_.vote('s1', m.id, 'not-relevant');
+    await w.ed_.flag('s1', m.id);
+    await w.ed_.flag('s1', GONE);
+    expect(w.lines.filter((l) => l.event === 'brain.call').map((c) => [c.tool, c.outcome, c.memory_ids])).toEqual([
+      ['podium_brain_vote', 'ok', m.id],
+      ['podium_brain_flag', 'ok', m.id],
+      ['podium_brain_flag', 'not-found', GONE],
+    ]);
+    for (let i = 0; i < 57; i++) await w.ed_.get('s1', GONE);
+    expect(await w.ed_.vote('s1', m.id, 'not-relevant')).toMatchObject({ status: 429, body: { code: 'rate-limited' } });
+    expect(await w.ed_.flag('s1', m.id)).toMatchObject({ status: 429, body: { code: 'rate-limited' } });
+    expect(await w.ed_.checked('s1', m.id)).toMatchObject({ status: 429, body: { code: 'rate-limited' } });
+  });
+
+  it('holds a person to 20 flags a day over all their sessions, an unsafe vote among them, and leaves other votes alone', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs');
+    expect((await w.ed_.get('s1', m.id)).status).toBe(200);
+    for (let i = 0; i < 10; i++) expect((await w.ed_.flag('s1', m.id)).status).toBe(200);
+    for (let i = 0; i < 9; i++) expect((await w.ed_.flag('s3', m.id)).status).toBe(200);
+    expect((await w.ed_.vote('s1', m.id, 'unsafe')).status).toBe(200);
+    const over = await w.ed_.flag('s3', m.id);
+    expect(over).toMatchObject({ status: 429, body: { code: 'rate-limited' } });
+    expect(over.headers['retry-after']).toBe('86400');
+    expect(await w.ed_.vote('s1', m.id, 'unsafe')).toMatchObject({ status: 429, body: { code: 'rate-limited' } });
+    expect((await w.ed_.vote('s1', m.id, 'outdated')).status).toBe(200);
+    // Another person has their own twenty, and a day later Ed has them again.
+    const roots = await w.mine(w.root.person.id, null, 'roots');
+    expect((await w.as(w.root.token).flag('r1', roots.id)).status).toBe(200);
+    w.tick(86_400_000);
+    await w.report('s1', 'alpha', w.edAt);
+    expect((await w.ed_.flag('s1', m.id)).status).toBe(200);
   });
 });
 
@@ -438,10 +622,15 @@ describe('rate limits, the version window and the log of a call', () => {
 
   it('is a reporter route: the helper forwards each one and the HTTP listener refuses it', () => {
     const base = '/api/fleet/sessions/s1/brain/memories';
-    for (const [method, path] of [['GET', `${base}/${GONE}`], ['GET', `${base}/${GONE}/resources/${GONE}`], ['POST', base], ['PUT', `${base}/${GONE}`]]) {
+    for (const [method, path] of [
+      ['GET', `${base}/${GONE}`], ['GET', `${base}/${GONE}/resources/${GONE}`], ['POST', base], ['PUT', `${base}/${GONE}`], ['DELETE', `${base}/${GONE}`], ['POST', `${base}/${GONE}/checked`], ['POST', `${base}/${GONE}/vote`], ['POST', `${base}/${GONE}/flag`],
+    ]) {
       expect(reporterTarget(method!, path!), `${method} ${path}`).toEqual({ method, path });
       expect(isReporterRoute(method!, path!), `${method} ${path}`).toBe(true);
     }
-    expect(reporterTarget('DELETE', `${base}/${GONE}`)).toBeNull();
+    // The version of a delete travels in the query, which the helper passes on. There is no route that empties a list or restores.
+    expect(reporterTarget('DELETE', `${base}/${GONE}?version=${GONE}`)).toEqual({ method: 'DELETE', path: `${base}/${GONE}?version=${GONE}` });
+    expect(reporterTarget('DELETE', base)).toBeNull();
+    expect(reporterTarget('POST', `${base}/${GONE}/restore`)).toBeNull();
   });
 });

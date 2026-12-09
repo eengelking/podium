@@ -167,6 +167,11 @@ export interface MemoryRow {
   rev: number;
   /** The random id of the last change. */
   lastChange: string;
+  /** When someone last confirmed the memory is still true, and null for never. A change to the text does not set it, and a check is not a change of the memory (SPEC 13.2). */
+  checkedAt: number | null;
+  /** Who confirmed it, as `kind:id`, and the name they had then. */
+  checkedBy: string | null;
+  checkedByName: string | null;
 }
 
 export interface VersionRow {
@@ -455,6 +460,8 @@ export interface MemorySummary {
   /** The names and one-line descriptions of its resources. */
   resources: { name: string; description: string }[];
   updatedAt: number;
+  /** When someone last confirmed it is still true, and null for never. */
+  checkedAt: number | null;
 }
 
 export interface TagCount {

@@ -26,6 +26,7 @@ that has a person behind it. Every route is listed in `plugin/core/tls/routes.mj
 | `GET /memories/:memoryId` | `podium_brain_get` |
 | `GET /memories/:memoryId/resources/:resourceId` | `podium_brain_resource` |
 | `POST /memories` and `PUT /memories/:memoryId` | `podium_brain_save` |
+| `DELETE /memories/:memoryId?version=` | `podium_brain_delete`: moves the memory to the trash, from the version named. Deleting one already there answers as the first delete did |
 | `POST /memories/:memoryId/checked` | `podium_brain_checked` |
 | `POST /memories/:memoryId/vote` | `podium_brain_vote` |
 | `POST /memories/:memoryId/flag` | `podium_brain_flag` |
@@ -108,7 +109,7 @@ The `code` of a refusal, with its status:
 | `no-person` | 403 | The session has no person behind it |
 | `reporter-too-old`, `server-too-old` | 403 | The reporter is outside the three-version window, below it or above it |
 | `not-found` | 404 | No such memory, or one the reader may not read; also no such group or archived channel (Admin groups and channels, #1487, #1511) |
-| `version-mismatch` | 409 | A save or push whose version is not the current one |
+| `version-mismatch` | 409 | A save, delete or push whose version is not the current one |
 | `no-run` | 403 | A review tool with no run for this session |
 | `secret-found` | 422 | Any part of a memory matched a secret pattern, named without its text |
 | `over-limit` | 422 | A write over a limit, which is named |

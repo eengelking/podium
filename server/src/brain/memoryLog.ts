@@ -25,6 +25,7 @@ export const BRAIN_METHODS = {
   memoryVersions: 'logged',
   memoryVersion: 'logged',
   trashMemory: 'logged',
+  markChecked: 'logged',
   restoreMemory: 'logged',
   flagMemory: 'logged',
   moveMemory: 'logged',
@@ -272,9 +273,17 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (version) await noteById('open', log.now(), version.memoryId);
       return version;
     },
-    async trashMemory(id, by, now) {
-      const row = await store.trashMemory(id, by, now);
-      note('delete', now, row);
+    async trashMemory(id, by, now, version) {
+      const was = await store.memoryHeader(id);
+      const row = await store.trashMemory(id, by, now, version);
+      // Trashing what is in the trash changes nothing: the first delete is the one on record.
+      if (was?.state !== 'trashed') note('delete', now, row);
+      return row;
+    },
+    async markChecked(id, by, now) {
+      const row = await store.markChecked(id, by, now);
+      // The acts of SPEC 13.13 have none for a check: it changes what the memory says about itself, so it is a `change`.
+      note('change', now, row);
       return row;
     },
     async restoreMemory(id, now, limits) {

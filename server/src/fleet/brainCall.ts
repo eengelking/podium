@@ -3,6 +3,8 @@
 import type { Request, RequestHandler, Response } from 'express';
 import type { Logger } from '../logging/logger.js';
 import type { NamedParams } from './asyncHandler.js';
+import type { refuser } from './routeGate.js';
+import type { Rate, RateWindows } from '../brain/rateLimit.js';
 
 /** A memory or resource id as a path or a body gives it: the store's ids are UUIDs, and anything else is no memory, and is not written to a log. */
 export const MEMORY_ID = /^[0-9a-fA-F-]{8,64}$/;
@@ -10,7 +12,25 @@ export const MEMORY_ID = /^[0-9a-fA-F-]{8,64}$/;
 /** The status of each refusal of the brain's own (SPEC 13.11). */
 export const CODE_STATUS = { invalid: 400, 'not-found': 404, 'version-mismatch': 409, 'over-limit': 422 } as const;
 
-export type BrainTool = 'podium_brain_search' | 'podium_brain_tags' | 'podium_brain_get' | 'podium_brain_resource' | 'podium_brain_save';
+export type BrainTool =
+  | 'podium_brain_search'
+  | 'podium_brain_tags'
+  | 'podium_brain_get'
+  | 'podium_brain_resource'
+  | 'podium_brain_save'
+  | 'podium_brain_delete'
+  | 'podium_brain_checked'
+  | 'podium_brain_vote'
+  | 'podium_brain_flag';
+
+/** Counts one call of `key` against its rate limit (SPEC 13.7). Over it, answers `429` with `Retry-After`, counts nothing and returns false. `what` names what there were too many of. */
+export function withinRate(limits: RateWindows, key: string, rates: readonly Rate[], what: string, refuse: ReturnType<typeof refuser>, req: Request, res: Response): boolean {
+  const wait = limits.take(key, rates);
+  if (wait === 0) return true;
+  res.set('Retry-After', String(wait));
+  refuse(req, res, 429, `Too many ${what}: wait ${wait} seconds and try again.`, { code: 'rate-limited' });
+  return false;
+}
 
 /** What the handler fills in as it learns it. */
 interface BrainCall {

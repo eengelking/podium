@@ -263,7 +263,12 @@ describe('the audited store', () => {
     await expect(f.a.trashMemory('nope', ADMIN, T0)).rejects.toMatchObject({ code: 'not-found' });
     await expect(f.a.saveMemory(m.id, { version: 'stale', content: text('x'), author: AGENT }, T0)).rejects.toMatchObject({ code: 'version-mismatch' });
     expect(await f.a.removeEdge('nope')).toBe(false);
+    await expect(f.a.markChecked('nope', ADMIN, T0)).rejects.toMatchObject({ code: 'not-found' });
     expect(await f.entries()).toEqual([]);
+    // Trashing a memory that is in the trash changes nothing, so only the first delete is on record.
+    await f.a.trashMemory(m.id, ADMIN, T0 + 2);
+    await f.a.trashMemory(m.id, ADMIN, T0 + 3);
+    expect((await f.entries()).map((e) => [e.act, e.t])).toEqual([['delete', T0 + 2]]);
   });
 
   it('a request to add names no memory and shows in the project, a decision names the request outcome as the act', async () => {
@@ -324,6 +329,7 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   memoryVersions: { acts: ['open'], run: async (f) => f.a.memoryVersions((await f.shared()).id) },
   memoryVersion: { acts: ['open'], run: async (f) => f.a.memoryVersion((await f.shared()).versionId!) },
   trashMemory: { acts: ['delete'], run: async (f) => f.a.trashMemory((await f.shared()).id, ADMIN, T0 + 1) },
+  markChecked: { acts: ['change'], run: async (f) => f.a.markChecked((await f.shared()).id, ADMIN, T0 + 1) },
   restoreMemory: { acts: ['change'], run: async (f) => { const m = await f.shared(); await f.storage.brain.trashMemory(m.id, ADMIN, T0); return f.a.restoreMemory(m.id, T0 + 1); } },
   flagMemory: { acts: ['flag'], run: async (f) => f.a.flagMemory((await f.shared()).id, true, T0 + 1) },
   moveMemory: { acts: ['change'], run: async (f) => f.a.moveMemory((await f.personal()).id, f.project, T0 + 1) },

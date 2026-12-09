@@ -43,6 +43,10 @@ export interface DbMemory {
   rev: number;
   last_change: string;
   versions_checked_at: number;
+  /** The checked mark (SPEC 13.2): when, and who as `kind:id` with their name then. */
+  checked_at: number | null;
+  checked_by: string | null;
+  checked_by_name: string | null;
 }
 export interface DbVersion {
   id: string;
@@ -261,6 +265,7 @@ const memoryRow = (r: DbMemory): MemoryRow => ({
   writtenBy: r.written_by, writtenByName: r.written_by_name, approvedBy: r.approved_by, approvedAt: r.approved_at, sourceMemory: r.source_memory, sourceVersion: r.source_version,
   createdAt: r.created_at, updatedAt: r.updated_at, lastUsed: r.last_used, trashedAt: r.trashed_at, trashedBy: r.trashed_by, trashedByName: r.trashed_by_name, deletedAt: r.deleted_at,
   deletedBy: r.deleted_by, deletedByName: r.deleted_by_name, deleteReason: r.delete_reason as BrainDeleteReason | null, rev: r.rev, lastChange: r.last_change,
+  checkedAt: r.checked_at, checkedBy: r.checked_by, checkedByName: r.checked_by_name,
 });
 
 const requestOf = (r: DbRequest): BrainRequest => ({
@@ -442,6 +447,10 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     row.deleted_by = by ? actorRef(by) : null;
     row.deleted_by_name = by ? by.name : null;
     row.delete_reason = reason;
+    // A tombstone keeps only what 13.2 lists, so who last checked the text goes with the text.
+    row.checked_at = null;
+    row.checked_by = null;
+    row.checked_by_name = null;
     await change(row, 'purge', now);
     return { versions, requests };
   }
@@ -580,7 +589,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           id, kind: input.kind, owner_id: ownerId, project_id: projectId, type: content.type, state: 'active', version_id: versionId, written_by: actorRef(input.author), written_by_name: input.author.name,
           approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
           last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
-          versions_checked_at: now,
+          versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null,
         };
         await db.insertMemoryRow(row);
         await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
@@ -647,10 +656,25 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return v ? loadVersion(v) : undefined;
     },
 
-    trashMemory: async (id, by, now) => {
+    markChecked: async (id, by, now) => {
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await readableRow(id);
+        row.checked_at = now;
+        row.checked_by = actorRef(by);
+        row.checked_by_name = by.name;
+        // Not a change of the memory: no change id, no change counter and no new `updated_at`, so a check never reorders a list or a search.
+        await db.updateMemoryRow(row);
+        return memoryRow(row);
+      });
+    },
+
+    trashMemory: async (id, by, now, version) => {
       checkTime(now);
       const out = await db.tx(async () => {
         const row = await livingRow(id);
+        // In the transaction that trashes, so a save between the check and the delete cannot slip by.
+        if (version !== undefined && version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
         if (row.state === 'trashed') return memoryRow(row);
         row.trashed_from = row.state;
         row.state = 'trashed';
@@ -940,7 +964,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         if (!t) return [];
         return [{
           id: r.id, kind: r.kind as BrainKind, projectId: r.project_id, type: t.version.type as BrainType, state: r.state as 'active' | 'flagged', name: t.version.name, description: t.version.description, tags: t.tags,
-          resources: t.resources.map((x) => ({ name: x.name, description: x.description })), updatedAt: r.updated_at,
+          resources: t.resources.map((x) => ({ name: x.name, description: x.description })), updatedAt: r.updated_at, checkedAt: r.checked_at,
         }];
       });
     },

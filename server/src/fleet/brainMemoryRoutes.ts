@@ -1,13 +1,14 @@
-// The reporter's routes that read and save a memory (#1398, SPEC 13.3, 13.7 and 13.11): `podium_brain_get`, `podium_brain_resource` and `podium_brain_save`, on the reporter port with the person's certificate.
+// The reporter's routes that read, save, delete and check a memory (#1398, SPEC 13.3, 13.7 and 13.11): `podium_brain_get`, `podium_brain_resource`, `podium_brain_save`, `podium_brain_delete` and `podium_brain_checked`,
+// on the reporter port with the person's certificate.
 // `brainRoutes.ts` mounts them behind its gate (the person, their live session, the switches, the version window and the call rate), so no argument names a person, an agent or a project. Every memory is reached
 // through `fleet.brainFor`, which writes the memory log. A memory the reader may not read is answered exactly as one that is not there, and its header is checked before its text is read, so a refusal leaves no `open`.
-// Saving makes and changes the person's own memories only: a change to a project memory is a request (#1404).
+// Saving, deleting and checking are for the person's own memories only: a change to a project memory is a request (#1404). A delete trashes (SPEC 13.2); no tool purges or restores.
 import type { Request, Response, Router } from 'express';
-import type { BrainAbout, BrainLinkInput, BrainMemory, BrainResourceAnswer, BrainResourceInput, BrainSaveAnswer, BrainSaveRequest, BrainSimilar } from '../../../plugin/core/protocol.js';
+import type { BrainAbout, BrainCheckedAnswer, BrainDeleteAnswer, BrainLinkInput, BrainMemory, BrainResourceAnswer, BrainResourceInput, BrainSaveAnswer, BrainSaveRequest, BrainSimilar } from '../../../plugin/core/protocol.js';
 import { asyncHandler, type NamedParams } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
-import { CODE_STATUS, MEMORY_ID, callOf, toolCall } from './brainCall.js';
+import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
 import { secretPatternNames } from './secretPatterns.js';
 import { SAVE_RATES, type RateWindows } from '../brain/rateLimit.js';
 import { IndexingError } from '../brain/brainSearch.js';
@@ -29,7 +30,7 @@ const SAVE_BODY_LIMIT = '1mb';
 
 const BRAIN_TYPE_NAMES: readonly unknown[] = ['user', 'feedback', 'project', 'reference'];
 const LINK_KINDS: readonly unknown[] = ['related', 'supersedes'];
-const PROJECT_MEMORY_WORDS = "This is a project memory, which saving does not change: only your person's own memories are saved. A change to a project memory is a request to its maintainers.";
+const PROJECT_MEMORY_WORDS = "This is a project memory: only your person's own memories are saved, checked or deleted here. A change to a project memory is a request to its maintainers.";
 
 /** A refusal found while a request is read or checked, answered with its status and `code` (SPEC 13.11). */
 class Refused extends Error {
@@ -223,8 +224,11 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     const memory: BrainMemory = {
       id: m.id, ...(await aboutOf(m)), type: c.type, name: c.name, description: c.description, body: c.body, tags: c.tags,
       resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, size: r.content.length })),
-      version: m.current.id, updatedAt: m.updatedAt, ...(await linksOf(who, m)),
+      version: m.current.id, updatedAt: m.updatedAt, checkedAt: m.checkedAt, ...(await linksOf(who, m)),
     };
+    // The body is about to go to an agent (SPEC 13.4 and 13.2): the session may now vote on it, it counts as one use for the person that day, and `last_used` moves. No other route does either. The weight answered is the one before this use.
+    await fleet.brainWeights.opened(who.toucher, who.sessionId, m.id);
+    await who.brain.markUsed(m.id, fleet.now());
     res.json({ ok: true, memory });
   }));
 
@@ -237,14 +241,8 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     res.json(answer);
   }));
 
-  /** The save rate of the session. Answers 429 and returns false when it is spent. */
-  const maySave = (req: Request, res: Response, who: Caller): boolean => {
-    const wait = limits.take(`saves:${who.sessionId}`, SAVE_RATES);
-    if (wait === 0) return true;
-    res.set('Retry-After', String(wait));
-    refuse(req, res, 429, `Too many saves from this session: wait ${wait} seconds and try again.`, { code: 'rate-limited' });
-    return false;
-  };
+  /** The save rate of the session, which a save and a delete both spend. Answers 429 and returns false when it is spent. */
+  const maySave = (req: Request, res: Response, who: Caller): boolean => withinRate(limits, `saves:${who.sessionId}`, SAVE_RATES, 'saves and deletes from this session', refuse, req, res);
 
   /** Checks every memory a save links to before anything is written: one the reader may not read is not found, and only a person's own memories are linked here (SPEC 13.2, "Edges"). */
   const checkLinks = async (who: Caller, links: BrainLinkInput[], from: string | null): Promise<void> => {
@@ -331,5 +329,36 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
       return { version, content, author: who.author };
     }, fleet.now());
     res.json({ ok: true, created: false, id, version: out.memory.versionId!, changed: out.changed, ...(await addLinks(who, f.links, id)) } satisfies BrainSaveAnswer);
+  }));
+
+  /**
+   * The header of a memory a delete may name: one the reader may read, or one of the person's own that is already in the trash and that they could read but for that, so that a repeated delete is answered as the first was.
+   * Anything else is `not-found`, and a project memory that is readable is refused as a save is.
+   */
+  const deletable = async (who: Caller, id: string) => {
+    const header = MEMORY_ID.test(id) ? await who.brain.memoryHeader(id) : undefined;
+    const state = header?.kind === 'personal' && header.state === 'trashed' ? 'active' : header?.state;
+    if (!header || !mayRead(who.reader, { ...header, state: state! })) throw noMemory();
+    if (header.kind !== 'personal') throw new Refused(403, 'not-a-maintainer', PROJECT_MEMORY_WORDS);
+    return header;
+  };
+
+  // A delete moves the memory to the trash, where its person restores it in the console for 30 days (SPEC 13.2). The version is in the query, as an id and never text.
+  router.delete('/sessions/:id/brain/memories/:memoryId', toolCall(logger, 'podium_brain_delete'), d.requireCertificate, handle(async (req, res, who) => {
+    if (!maySave(req, res, who)) return;
+    const header = await deletable(who, req.params.memoryId!);
+    const version = req.query.version;
+    if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
+    // The store checks the version in the transaction that trashes, and changes nothing for a memory already there.
+    const row = await who.brain.trashMemory(header.id, who.author, fleet.now(), version);
+    res.json({ ok: true, id: row.id, trashedAt: row.trashedAt! } satisfies BrainDeleteAnswer);
+  }));
+
+  // The agent checked a memory of its person's and it is still true (SPEC 13.2 and 13.7). A change of the text does not set the mark; only this does.
+  router.post('/sessions/:id/brain/memories/:memoryId/checked', toolCall(logger, 'podium_brain_checked'), d.requireCertificate, handle(async (req, res, who) => {
+    const header = await readableHeader(who, req.params.memoryId!);
+    if (header.kind !== 'personal') throw new Refused(403, 'not-a-maintainer', PROJECT_MEMORY_WORDS);
+    const row = await who.brain.markChecked(header.id, who.author, fleet.now());
+    res.json({ ok: true, id: row.id, checkedAt: row.checkedAt! } satisfies BrainCheckedAnswer);
   }));
 }

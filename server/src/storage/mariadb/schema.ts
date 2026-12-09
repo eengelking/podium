@@ -1178,6 +1178,15 @@ CREATE INDEX IF NOT EXISTS brain_use_marks_day ON brain_use_marks(day, seq);
 CREATE INDEX IF NOT EXISTS brain_use_marks_person ON brain_use_marks(person_id);
 `),
   },
+  {
+    version: 53,
+    // The checked mark of a memory (#1398): three nullable columns. See SQLite migration 78. A step that stopped half way runs again: each column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_at INT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_by TXT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_by_name TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

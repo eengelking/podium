@@ -582,6 +582,8 @@ export interface BrainMemory extends BrainAbout {
   /** The current version, which a change names. */
   version: string;
   updatedAt: number;
+  /** When someone last confirmed it is still true, and null for never (SPEC 13.2). */
+  checkedAt: number | null;
   /** The linked memories the reader may read. `to` is a link this memory makes, `from` one made to it: `supersedes` `from` means the other replaces this one. */
   links: { kind: BrainLinkKind; direction: 'to' | 'from'; id: string; name: string; description: string }[];
   /** The memories that supersede this one. */
@@ -649,6 +651,23 @@ export interface BrainSimilar {
 export type BrainSaveAnswer =
   | { ok: true; created: boolean; id: string; version: string; changed?: boolean; unlinked?: string[] }
   | { ok: true; created: false; similar: BrainSimilar[] };
+
+/**
+ * `DELETE .../brain/memories/:memoryId?version=<id>`: the memory goes to the trash, from the version named. Its person restores it in the console. Deleting one already there changes nothing and answers the same,
+ * with the time of the first delete.
+ */
+export interface BrainDeleteAnswer {
+  ok: true;
+  id: string;
+  trashedAt: number;
+}
+
+/** `POST .../brain/memories/:memoryId/checked`, with no body: a memory of the person's is recorded as still true. */
+export interface BrainCheckedAnswer {
+  ok: true;
+  id: string;
+  checkedAt: number;
+}
 
 // ---- Responding (#206, SPEC 5.3, 6.2, 7.1) --------------------------------------------------
 

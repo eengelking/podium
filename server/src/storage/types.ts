@@ -1404,8 +1404,13 @@ export interface BrainStore {
   /** The versions of a memory, newest first. */
   memoryVersions(id: string): Promise<VersionRow[]>;
   memoryVersion(versionId: string): Promise<VersionRow | undefined>;
-  /** Moves an active or flagged memory to the trash, with its text, for the trash window. */
-  trashMemory(id: string, by: BrainActor, now: number): Promise<MemoryRow>;
+  /**
+   * Moves an active or flagged memory to the trash, with its text, for the trash window. Trashing a trashed one changes nothing. With `version`, the one the caller saw, it rejects with `version-mismatch` when that is no longer
+   * the current one, checked in the same transaction.
+   */
+  trashMemory(id: string, by: BrainActor, now: number, version?: string): Promise<MemoryRow>;
+  /** Records that an active or flagged memory was confirmed to be still true, by whom and when (SPEC 13.2). It is not a change: no version, change id or `updatedAt`. Rejects with `not-found` for any other memory. */
+  markChecked(id: string, by: BrainActor, now: number): Promise<MemoryRow>;
   /** Brings a trashed memory back, to the state it had, within the trash window. Rejects with `not-found` after it. */
   restoreMemory(id: string, now: number, limits?: Partial<BrainLimits>): Promise<MemoryRow>;
   /** Marks a memory flagged or clears the mark. */
