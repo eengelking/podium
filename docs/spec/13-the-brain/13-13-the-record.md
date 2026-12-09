@@ -47,7 +47,7 @@ from after it. A person who loses one way into a project and keeps another is to
 **An Admin who gains access, reads and gives it up within 24 hours raises a second alert,** shown to the maintainers and the other
 Admins, which that Admin cannot dismiss:
 
-> Dana, an Admin, added themselves to the Platform group, read 4 memories in podium, and left 11 minutes later. This sequence
+> Dana (an Admin) added themselves to the platform group, read 4 memories in podium, and left 11 minutes later. This sequence
 > avoids the normal read notice.
 
 Nobody dismisses it. It shows for 30 days and then leaves the page, and its permanent record line stays. Neither the 24 hours

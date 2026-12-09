@@ -147,8 +147,11 @@ export class AccessNoticeCore {
     for (const t of [...side(b.maintainers, b.members), ...side(maintainersAfter, membersAfter)]) if (t.id !== x.by.id && !told.has(t.id)) told.set(t.id, { kind: t.kind, keeps: null });
     // The person is told once, worded to them, whatever else they are; a person who made the change to themselves is not told it.
     for (const s of changed) if (s !== x.by.id && x.gone !== true) told.set(s, { kind: 'person', keeps: keepable ? (nowVia.get(s) ?? null) : null });
-    // A person who is deleted is told nothing, and is not in the rows of who is told.
-    if (x.gone === true) for (const s of x.subjects) told.delete(s);
+    // A person who is deleted is told nothing, and is not in the rows of who is told. Nor is anyone deleted in the same call (several people are deleted at once): who was told is read from before the change.
+    if (x.gone === true) {
+      for (const s of x.subjects) told.delete(s);
+      for (const id of [...told.keys()]) if ((await this.db.personName(id)) === undefined) told.delete(id);
+    }
     for (const [personId, t] of [...told].sort((a, c) => a[0] - c[0])) await this.db.insertTold(seq, personId, t.kind, t.keeps);
   }
 

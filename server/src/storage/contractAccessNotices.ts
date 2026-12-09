@@ -167,6 +167,16 @@ export function accessNoticeCases(o: Openers): void {
     ]);
   });
 
+  onEachAdapter(o, 'deleting two people of one project in one call tells the maintainer of each and writes no row for a person who is gone too (#1433)', async (s) => {
+    const w = await world(s);
+    const sam = await person(s, 'sam', [w.kitchen.id]);
+    const cy = await person(s, 'cy', [w.kitchen.id]);
+    await s.people.deleteMany([sam.id, cy.id], T0 + 30, w.BY);
+    expect((await owed(s, w.ed)).slice(-2).sort()).toEqual(['person-deleted:shop:cy:maintainer:warning', 'person-deleted:shop:sam:maintainer:warning']);
+    expect(await s.accessNotices.owedTo(sam.id, T0 + 31)).toEqual([]);
+    expect(await s.accessNotices.owedTo(cy.id, T0 + 31)).toEqual([]);
+  });
+
   onEachAdapter(o, 'an archive and an unarchive of a group leave a line in the record of each project it gives, with the group\'s id and its name then, and no one is told by it twice (#1433)', async (s) => {
     const w = await world(s);
     const solo = await s.people.createGroup('solo', T0);

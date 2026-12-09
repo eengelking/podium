@@ -635,10 +635,13 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     try {
       const by = await adminRef(req);
       const reached = await watch?.reach(ids as number[]);
-      const gone = await people.deleteMany(ids as number[], now(), by);
+      // The alert is judged before the people go, in the same step: a deleted person's window goes with them, and so do the reads it counts (#1433). A refusal rolls the step back, so it leaves no alert.
+      const gone = await storage.tx(async () => {
+        if (reached) await watch?.lostAll(reached);
+        return people.deleteMany(ids as number[], now(), by);
+      });
       if (gone.length === 0) return void res.status(404).json({ ok: false, error: 'unknown person' });
       opts.onGroupNoticesChanged?.();
-      if (reached) await watch?.lostAll(new Map(gone.flatMap((p) => (reached.has(p.id) ? [[p.id, reached.get(p.id)!] as const] : []))));
       opts.onAccessNoticesChanged?.();
       // A deleted person's personal memories are purged now (#1397); the sweep takes any this misses. A project's memories are not theirs.
       for (const p of gone) {
