@@ -99,8 +99,8 @@ export function mountGroupNoticeBrowserRoutes(browser: Router, d: PeerDeps, h: B
     res.json({
       ok: true,
       serverTime: fleet.now(),
-      live: got.live.map((r) => ({ groupId: r.groupId, group: r.group, admin: r.admin, since: r.since, until: r.until, severity: 'critical', text: `${adminWho(r.admin)} is reading the group channel ${cut(r.group)}.` })),
-      ended: got.ended.map((r) => ({ groupId: r.groupId, group: r.group, admin: r.admin, startedAt: r.startedAt, endedAt: r.lastSeenAt, severity: 'info', text: `${adminWho(r.admin)} read the group channel ${cut(r.group)}.` })),
+      live: got.live.map((r) => ({ groupId: r.groupId, group: r.group, admin: r.admin, since: r.since, until: r.until, severity: 'critical', text: `${adminWho(r.admin)} is reading the channel ${cut(r.group)}.` })),
+      ended: got.ended.map((r) => ({ groupId: r.groupId, group: r.group, admin: r.admin, startedAt: r.startedAt, endedAt: r.lastSeenAt, severity: 'info', text: `${adminWho(r.admin)} read the channel ${cut(r.group)}.` })),
     });
   }));
 

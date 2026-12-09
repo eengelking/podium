@@ -12,7 +12,7 @@ import { createRespondBridge } from './respondBridge.js';
 import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 import { LIVE_MS } from './chatAdminReads.js';
-import { parseProjectThread, projectPhrase, projectThread } from './projectReadWords.js';
+import { parseProjectThread, projectPhrase, projectThread, readerWho } from './projectReadWords.js';
 import type { BrainContentIn, NewLogEntry } from '../storage/brainRows.js';
 import type { ChatViewer } from './chatTypes.js';
 
@@ -205,6 +205,12 @@ describe('the words of these reads', () => {
     expect(parseProjectThread('pm:7:s:nope:x')).toBeNull();
     expect(parseProjectThread('pm:x:log')).toBeNull();
     expect(parseProjectThread('gch:7')).toBeNull();
+  });
+
+  it('names the Admin as every notice does, and the admin secret as Admin', () => {
+    expect(readerWho('Dana')).toBe('Dana (an Admin, not a member)');
+    expect(readerWho('Admin')).toBe('Admin (not a member)');
+    expect(readerWho('x'.repeat(60))).toBe(`${'x'.repeat(39)}… (an Admin, not a member)`);
   });
 
   it('refuses a bad body to close a notice, and a thread that is not one of these reads', async () => {

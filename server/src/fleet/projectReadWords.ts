@@ -1,7 +1,14 @@
 // What an Admin who is not a member of a project reads of it, and how that is told (#1433, SPEC 13.13, DECISIONS 82): the thread each read is recorded under, and its words. An Admin who is not a member reads a project's
 // memories, its log, or a session that was shown them, and the project's maintainers (with none, its members and the other Admins) are told in the console and in `podium-reporter`. Words only: a project, an Admin, a session's
 // name and its owner, and a count. Never a memory or any text.
+import { adminWho } from './credentialReplacements.js';
 import type { SessionReadKind } from './sessionReads.js';
+
+/** How a notice names an Admin who reads a project they are not a member of: "Dana (an Admin, not a member)", and the admin secret, which every other notice calls "Admin", as "Admin (not a member)". */
+export function readerWho(name: string): string {
+  const who = adminWho(name);
+  return who.endsWith(' (an Admin)') ? `${who.slice(0, -1)}, not a member)` : `${who} (not a member)`;
+}
 
 /** The threads of these reads start with this, then the project's id. */
 export const PROJECT_READ_PREFIX = 'pm:';

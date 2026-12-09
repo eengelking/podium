@@ -5,7 +5,7 @@ import { readSubject } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
 import type { Storage } from '../storage/types.js';
-import { parseProjectThread, projectPhrase, projectThread, type ProjectWhat, type ProjectWords } from './projectReadWords.js';
+import { parseProjectThread, projectPhrase, readerWho, projectThread, type ProjectWhat, type ProjectWords } from './projectReadWords.js';
 import type { SessionReadKind } from './sessionReads.js';
 
 /** How long one look at which projects a session was shown is reused, so a read's ping does not scan the memory log again. */
@@ -145,7 +145,7 @@ export class ProjectReads {
       if (!p || !words) return [];
       return [{
         thread: r.thread, projectId: p.projectId, project: words.project, admin: r.admin, startedAt: r.startedAt, until: r.lastSeenAt + 30_000, endedAt: r.lastSeenAt, severity: live ? 'critical' : 'info',
-        text: `${r.admin} (an Admin, not a member) ${projectPhrase(p.what, words, live)}.`,
+        text: `${readerWho(r.admin)} ${projectPhrase(p.what, words, live)}.`,
       }];
     };
     return { live: (await Promise.all(got.live.map((r) => view(r, true)))).flat(), ended: (await Promise.all(got.ended.map((r) => view(r, false)))).flat() };

@@ -206,14 +206,14 @@ describe('the Admin\'s read of a group channel, as a notice of its members', () 
     const live = await ann.get(`${R}/group-channel-reads`).set(H);
     expect(live.body).toEqual({
       ok: true, serverTime: T0, ended: [],
-      live: [{ groupId: w.crew.id, group: 'crew', admin: 'Priya', since: T0, until: T0 + LIVE_MS, severity: 'critical', text: 'Priya (an Admin) is reading the group channel crew.' }],
+      live: [{ groupId: w.crew.id, group: 'crew', admin: 'Priya', since: T0, until: T0 + LIVE_MS, severity: 'critical', text: 'Priya (an Admin) is reading the channel crew.' }],
     });
     // Not a member: nothing. The Admin who reads is not told of their own read.
     expect((await (await w.signIn('Sam', w.sam.token)).get(`${R}/group-channel-reads`).set(H)).body).toMatchObject({ live: [], ended: [] });
     w.clock.t = T0 + LIVE_MS + 1;
     const ended = (await ann.get(`${R}/group-channel-reads`).set(H)).body;
     expect(ended.live).toEqual([]);
-    expect(ended.ended).toEqual([{ groupId: w.crew.id, group: 'crew', admin: 'Priya', startedAt: T0, endedAt: T0, severity: 'info', text: 'Priya (an Admin) read the group channel crew.' }]);
+    expect(ended.ended).toEqual([{ groupId: w.crew.id, group: 'crew', admin: 'Priya', startedAt: T0, endedAt: T0, severity: 'info', text: 'Priya (an Admin) read the channel crew.' }]);
     // The person closes it: it is gone, for good, and closing it again is no such notice.
     const body = { groupId: w.crew.id, admin: 'Priya', startedAt: T0 };
     expect((await ann.post(`${R}/group-channel-reads/seen`).set(H).send(body)).status).toBe(200);

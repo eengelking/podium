@@ -8,7 +8,7 @@ import { nameKey } from '../storage/rows.js';
 import { LOOP_ID, parseSessionThread, readNeedsLoop, sessionPhrase, sessionSubject, sessionThreadPrefix, type ParsedSessionThread, type SessionReadKind } from './sessionReads.js';
 import type { ChatCore } from './chatCore.js';
 import { REQUEST_PREFIX, codeOf, encodeSubject, requestNotices, requestPrefix, requestRecord, requestThread, type RequestReadRecord, type RequestSubject } from './requestReads.js';
-import { PROJECT_READ_PREFIX } from './projectReadWords.js';
+import { PROJECT_READ_PREFIX, readerWho } from './projectReadWords.js';
 import { groupChannelOfThread, groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
 
 /** Reads of one thread by one Admin this close together are one reading session. */
@@ -317,7 +317,7 @@ export class AdminReads {
         out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${empty.phrase}.` });
         continue;
       }
-      out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${r.thread.startsWith(PROJECT_READ_PREFIX) ? `${r.admin} (an Admin, not a member)` : this.whoIs(r.admin)} ${subject.phrase}.` });
+      out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${r.thread.startsWith(PROJECT_READ_PREFIX) ? readerWho(r.admin) : this.whoIs(r.admin)} ${subject.phrase}.` });
     }
     const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
     // The reads of requests take the room the others leave of REPLY_LINES, and still name one Admin (with a count of the rest) when they leave none, so a read is
