@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `npm run test:all` (#1295): every test suite from one command, with one database lock and one result line.
-// It adds no new way to run a suite: each one is the command that already runs it (npm run test:db, npm test -w frontend, npm run test:core,
+// It adds no new way to run a suite: each one is the command that already runs it (npm run knip, npm run test:db, npm test -w frontend, npm run test:core,
 // test:mod:<harness> then typecheck:mod:<harness>, npm run e2e:fast). The harness suites are read from package.json, not listed here.
 // Usage: node scripts/test-all.mjs [--suite "NAME [NAME...]"] [--db "KIND [KIND...]"] [--shards N] [--out DIR] [--fail-fast] [-- <arguments>]
 // Exit code: 0 every selected suite passed, 1 one failed, 2 for bad arguments or a setup error.
@@ -19,8 +19,9 @@ const HELP = `Usage: node scripts/test-all.mjs [--suite "NAME [NAME...]"] [--db 
        npm run test:all -- [options]
 
 Runs every test suite, one after another (never side by side), each through the command that already runs it:
+  knip             npm run knip (an unused file, dependency or export fails it, as it does in CI)
   server           npm run test:db
-  frontend         npm test -w frontend
+  frontend        npm test -w frontend
   core             npm run test:core
   mod:<harness>    npm run test:mod:<harness>, then npm run typecheck:mod:<harness> (one suite per harness found in package.json)
   e2e              npm run e2e:fast
@@ -36,7 +37,7 @@ Options:
   -- <arguments>            Passed to the suite, only when exactly one suite is named (one list cannot mean the same to vitest, Cypress and the mod runners).
   -h, --help                Show this help.
 
-Ends with one "TEST ALL RESULT:" line, one entry per suite: server=PASS frontend=PASS core=PASS mod:opencode=PASS mod:claudecode=NOT RUN e2e=PASS,
+Ends with one "TEST ALL RESULT:" line, one entry per suite: knip=PASS server=PASS frontend=PASS core=PASS mod:opencode=PASS mod:claudecode=NOT RUN e2e=PASS,
 and each suite's counts. A suite that cannot run on this machine (mod:claudecode without the Claude Code CLI, e2e without a running container
 engine) is NOT RUN with the reason. A run that leaves anything out (--suite, --db, a NOT RUN suite) says LIMITED and is not a pass for a pull
 request or a release. An agent does not use --suite or --db to get a green run unless the person asked for that in the session.
@@ -59,6 +60,8 @@ export function harnessSuites(scripts, folders = harnesses(join(ROOT, "plugin"))
  */
 export function suites(scripts, folders) {
   const list = [
+    // First: it takes seconds and CI fails on it, so an unused export is found before a half-hour run.
+    { name: "knip", takes: [], steps: [["run", "knip"]] },
     { name: "server", takes: ["db", "shards"], steps: [["run", "test:db"]] },
     { name: "frontend", takes: [], steps: [["test", "-w", "frontend"]] },
     { name: "core", takes: [], steps: [["run", "test:core"]] },
@@ -168,6 +171,8 @@ export function countsOf(name, text) {
     return at < 0 ? undefined : lines.slice(at + 1).filter((l) => /^ {2}\S+: \d+ files/.test(l)).map((l) => l.trim()).join("; ") || undefined;
   }
   if (name === "e2e") return last(/E2E RESULT:/);
+  // knip prints nothing when it is clean, and lists each finding under a heading ("Unused exports (2)") when it is not.
+  if (name === "knip") return last(/^Unused .+ \(\d+\)$/) ?? "no unused file, dependency or export";
   const ran = last(/^Ran \d+ tests across \d+ files/); // claude plugin test
   return last(/^\s*Tests\s+\d+/) ?? ran ?? last(/\b\d+ (passed|failed)\b/);
 }
