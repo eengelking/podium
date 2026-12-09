@@ -120,21 +120,21 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     openAs(maya);
     cy.wait('@reads');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
-    inList(`Dana (an Admin) is reading the group channel ${CREW}.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'Everyone in it is told while an Admin reads.')
+    inList(`Dana (an Admin) is reading the channel ${CREW}.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'Everyone in it is told while an Admin reads.')
       .and('contain.text', 'The notice clears about 30 seconds after Dana stops.').and('contain.text', 'It cannot be dismissed while the read is live.').within(() => {
         cy.get('button.x').should('not.exist');
         cy.contains('a', 'Open the channel').should('have.attr', 'href', '#/chat');
       });
     cy.closeNotices();
     // Dana does not read on, so about 30 seconds later it is over: the live notice and the tag go, and an Info notice that has an X takes its place.
-    cy.contains('.cnote', 'is reading the group channel', { timeout: 60000 }).should('not.exist');
+    cy.contains('.cnote', 'is reading the channel', { timeout: 60000 }).should('not.exist');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('not.exist');
-    inList(`Dana (an Admin) read the group channel ${CREW}.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').find('button.x').click();
+    inList(`Dana (an Admin) read the channel ${CREW}.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').find('button.x').click();
     cy.wait('@seen').its('response.statusCode').should('eq', 200);
     cy.reload();
     cy.wait('@reads');
     cy.chatRow('c:general').should('exist');
-    cy.openNotices().should('not.contain.text', 'read the group channel');
+    cy.openNotices().should('not.contain.text', 'read the channel');
     cy.request({ url: `${R}/group-channel-reads`, headers: H, log: false }).its('body').should((b) => {
       expect(b.live).to.have.length(0);
       expect(b.ended).to.have.length(0);
