@@ -376,6 +376,29 @@ describe('vote and flag as tool calls', () => {
     await w.report('s1', 'alpha', w.edAt);
     expect((await w.ed_.flag('s1', m.id)).status).toBe(200);
   });
+
+  it("does not take one of the day's flags for a flag or an unsafe vote that was refused", async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs');
+    for (let i = 0; i < 15; i++) expect((await w.ed_.flag('s1', GONE)).status).toBe(404);
+    // Not opened in this session, so the vote is refused.
+    for (let i = 0; i < 15; i++) expect((await w.ed_.vote('s1', m.id, 'unsafe')).status).toBe(400);
+    expect((await w.ed_.flag('s1', m.id)).status).toBe(200);
+  });
+});
+
+describe('links of an opened memory', () => {
+  it('still names what supersedes it when it has more links than are listed', async () => {
+    const w = await setup();
+    const old = await w.mine(w.ed.person.id, null, 'old');
+    for (let i = 0; i < 50; i++) {
+      const other = await w.mine(w.ed.person.id, null, `other ${i}`);
+      await w.storage.brain.addEdge({ kind: 'related', fromId: old.id, toId: other.id, by: AGENT }, NOW);
+    }
+    const newer = await w.mine(w.ed.person.id, null, 'newer');
+    await w.storage.brain.addEdge({ kind: 'supersedes', fromId: newer.id, toId: old.id, by: AGENT }, NOW + 1);
+    expect((await w.ed_.get('s1', old.id)).body.memory.supersededBy).toEqual([newer.id]);
+  });
 });
 
 describe('podium_brain_save: a new memory', () => {
@@ -456,6 +479,17 @@ describe('podium_brain_save: a new memory', () => {
     expect((await w.storage.brain.listMemories({ ownerId: w.ed.person.id })).total).toBe(0);
     expect(await w.log(w.ed.person.id)).toEqual([]);
     expect(JSON.stringify(w.lines)).not.toContain(KEY.slice(4));
+  });
+
+  it('refuses a list of tags far longer than a memory holds, however the entries repeat', async () => {
+    const w = await setup();
+    expect(await w.ed_.create('s1', fresh('x', { tags: Array.from({ length: 101 }, () => 'a') }))).toMatchObject({ status: 400, body: { code: 'invalid' } });
+  });
+
+  it('refuses a Global memory of a type that cannot be Global before it lists similar ones', async () => {
+    const w = await setup();
+    await w.mine(w.ed.person.id, w.alpha.id, 'Deploy to staging');
+    expect(await w.ed_.create('s1', fresh('Deploy to staging', { global: true, type: 'reference' }))).toMatchObject({ status: 400, body: { code: 'invalid' } });
   });
 
   it('checks the lengths, control characters and tags on the server, naming the limit', async () => {

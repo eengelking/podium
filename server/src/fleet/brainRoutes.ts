@@ -145,7 +145,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   };
 
   /** One of the person's flags of the day (SPEC 13.7), which a flag and an `unsafe` vote, that flags too, each take. Answers 429 and returns false when they are spent. */
-  const mayFlag = (req: Request, res: Response, who: BrainReader): boolean => withinRate(limits, `flags:${who.personId}`, FLAG_RATES, 'flags from you today', refuse, req, res);
+  const flagsOf = (who: BrainReader): string => `flags:${who.personId}`;
+  const mayFlag = (req: Request, res: Response, who: BrainReader): boolean => withinRate(limits, flagsOf(who), FLAG_RATES, 'flags from you today', refuse, req, res);
 
   // A vote on a memory, by an agent for its person (#1400, SPEC 13.4): one for the person and memory whatever the number of sessions, and only after this session opened the memory. `not-relevant` from a summary only keeps
   // the memory out of this session's later searches. Who voted is in the memory log; the weight history holds no one.
@@ -162,6 +163,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
       const out = await fleet.brainWeights.agentVote({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, session, memoryId, reason as AgentReason);
       res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
     } catch (err) {
+      // A refused vote flagged nothing, so it is not one of the day's flags.
+      if (reason === 'unsafe') limits.giveBack(flagsOf(who));
       failed(req, res, err);
     }
   }));
@@ -177,6 +180,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
       const row = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: row.state });
     } catch (err) {
+      limits.giveBack(flagsOf(who));
       failed(req, res, err);
     }
   }));

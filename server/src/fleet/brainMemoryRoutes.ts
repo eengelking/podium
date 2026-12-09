@@ -22,6 +22,8 @@ import type { PeerDeps } from './peerRoutes.js';
 
 /** The most links one save makes. */
 const LINKS_PER_SAVE = 10;
+/** The most entries a list of a save is read with, far over any limit of a memory, so that repeated entries cannot make the checks run without end. */
+const LIST_MAX = 100;
 /** The similar memories a held-back create lists at most, and how many the search is asked for to choose them from. */
 const SIMILAR_SHOWN = 5;
 const SIMILAR_ASKED = 20;
@@ -72,6 +74,7 @@ function listField<T>(body: Record<string, unknown>, name: string, item: (v: unk
   const v = body[name];
   if (v === undefined) return undefined;
   if (!Array.isArray(v)) throw invalid(`${name} must be a list`);
+  if (v.length > LIST_MAX) throw invalid(`${name} has at most ${LIST_MAX} entries`);
   return v.map(item);
 }
 
@@ -206,7 +209,10 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
   const linksOf = async (who: Caller, m: Opened): Promise<Pick<BrainMemory, 'links' | 'supersededBy'>> => {
     const edges = await who.brain.edgesOf(m.id);
     const otherOf = (e: { fromId: string; toId: string }): string => (e.fromId === m.id ? e.toId : e.fromId);
-    const linked = new Map((await fleet.brainSearch.summaries(who.reader, [...new Set(edges.map(otherOf))])).map((s) => [s.id, s]));
+    // Only so many linked memories are read, so those that supersede this one are asked for first and are never the ones left out.
+    const supersedes = (e: { kind: string; toId: string }): number => Number(e.kind === 'supersedes' && e.toId === m.id);
+    const wanted = [...edges].sort((a, b) => supersedes(b) - supersedes(a)).map(otherOf);
+    const linked = new Map((await fleet.brainSearch.summaries(who.reader, [...new Set(wanted)])).map((s) => [s.id, s]));
     const links = edges.flatMap((e) => {
       const s = linked.get(otherOf(e));
       return s ? [{ kind: e.kind, direction: e.fromId === m.id ? ('to' as const) : ('from' as const), id: s.id, name: s.name, description: s.description }] : [];
@@ -294,6 +300,8 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     // The project is the session's own, never an argument (SPEC 13.3).
     const projectId = global ? null : who.reader.projectId;
     if (!global && projectId === null) throw new Refused(422, 'no-project', 'This directory has no project, so only a Global memory (of type user or feedback) can be saved here.');
+    // The store refuses this too; said here so that no list of similar memories comes first for a save that cannot be made.
+    if (global && type !== 'user' && type !== 'feedback') throw invalid('A Global memory is of type user or feedback');
     const content = mergedContent(f, { type, name, description, body: text, tags: [], resources: [] });
     checkContent(content);
     await checkLinks(who, f.links, null);

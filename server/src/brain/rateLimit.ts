@@ -44,4 +44,9 @@ export class RateWindows {
     if (this.hits.size > this.maxKeys) this.hits.delete(this.hits.keys().next().value as string);
     return Math.ceil(waitMs / 1000);
   }
+
+  /** Takes back the newest call counted for `key`, for one that was let in and then did nothing of what the limit counts. */
+  giveBack(key: string): void {
+    this.hits.get(key)?.pop();
+  }
 }

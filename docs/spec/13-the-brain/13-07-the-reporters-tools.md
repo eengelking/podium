@@ -81,8 +81,9 @@ The reporter sends the tool call with its credential and the session's id. The s
 - **The machine's option** `brain` ([13.1](13-01-what-the-brain-is.md)) is sent in each report. The server applies the lower of the
   option and the console mode.
 - **Rate limits** apply per session and per person: per session 60 calls a minute, 20 saves a minute and 200 saves an hour, where a
-  delete counts as a save; per person 20 flags a day, where an agent's `unsafe` vote counts as a flag. The Admin can lower them. A
-  call over a limit answers `429` with `Retry-After`.
+  delete counts as a save; per person 20 flags a day, where an agent's `unsafe` vote counts as a flag and a refused flag or vote
+  does not. The Admin can lower them. A call over a limit answers `429` with `Retry-After`. A list in a save holds at most 100
+  entries.
 - **Every tool call is logged** as an event with the tool, the person, the session, the project, the memory ids, the outcome and the duration, never the text and **never
   the query's text** (PATTERNS, "Logging takes named fields, never a body"). Brain tool inputs and results, and the summaries the reporter loads or attaches, are left out of the Activity feed, stored
   activity and recordings.

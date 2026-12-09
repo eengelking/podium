@@ -30,6 +30,16 @@ describe('RateWindows', () => {
     expect(w.take('s', SAVE_RATES)).toBe(0);
   });
 
+  it('gives back a counted call, and does nothing for a key it does not hold', () => {
+    const w = new RateWindows(() => 0);
+    const one = [{ max: 1, ms: 1000 }];
+    expect(w.take('a', one)).toBe(0);
+    w.giveBack('a');
+    w.giveBack('never');
+    expect(w.take('a', one)).toBe(0);
+    expect(w.take('a', one)).toBe(1);
+  });
+
   it('forgets the key used longest ago when it holds too many', () => {
     const w = new RateWindows(() => 0, 2);
     const one = [{ max: 1, ms: 1000 }];
