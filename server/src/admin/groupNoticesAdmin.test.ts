@@ -176,8 +176,6 @@ describe('a membership change and the archive of a group', () => {
     expect(await w.owed(w.dana.id)).toEqual(['archived:crew:-:Admin:admin:warning']);
     expect((await w.logged()).filter((r) => r[0] === 'group_deleted' || r[0] === 'group_member_removed')).toEqual([
       ['group_deleted', 'Deleted the group crew'],
-      ['group_member_removed', 'Ann removed from crew (the group was deleted)'],
-      ['group_member_removed', 'Bob removed from crew (the group was deleted)'],
     ]);
     expect(w.onGroupNoticesChanged).toHaveBeenCalledTimes(1);
   });

@@ -224,7 +224,7 @@ describe('groups and settings', () => {
     expect((await agent.delete(`/api/admin/groups/${g.body.id}`).set(H)).body).toEqual({ ok: true, removed: 1 });
     expect((await agent.get('/api/admin/people').set(H)).body.rows[0]).toMatchObject({ name: 'Dana', groupCount: 0 });
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).toEqual(
-      expect.arrayContaining(['group_created', 'group_member_added', 'group_deleted', 'group_member_removed']),
+      expect.arrayContaining(['group_created', 'group_member_added', 'group_deleted']),
     );
   });
 

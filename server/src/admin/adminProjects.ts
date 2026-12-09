@@ -4,8 +4,11 @@ import type { Request, Response, Router } from 'express';
 import { asyncHandler } from '../fleet/asyncHandler.js';
 import { ProjectError, PROJECT_SORTS, PROJECT_GROUP_SORTS, MAINTAINER_SORTS, PROJECT_CHANGE_KINDS } from '../storage/projectRows.js';
 import type { ListIn } from '../storage/rows.js';
-import type { PeopleStoreApi, ProjectStoreApi } from '../storage/types.js';
+import type { AccessAlertApi, PeopleStoreApi, ProjectStoreApi } from '../storage/types.js';
 import type { Fields } from '../logging/logger.js';
+import type { AccessWatch } from './accessWatch.js';
+import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
+import { alertWords } from '../fleet/accessNotices.js';
 
 const PROJECT_STATUS: Record<ProjectError['code'], number> = {
   invalid: 400, 'over-limit': 422, 'not-found': 404, 'name-taken': 409, 'last-name': 409, 'holds-memories': 409, 'not-a-member': 403, 'admin-maintainer': 409,
@@ -30,10 +33,16 @@ export interface ProjectRoutesDeps {
   fail: (res: Response, err: unknown) => void;
   /** Tells open consoles that who is a member or a maintainer of a project changed, so My reporters reads its switches again (#1395). Carries nothing. */
   onBrainAccessChanged?: () => void;
+  /** Tells open consoles that a notice of an access change was written (#1433), so they read their notices again. */
+  onAccessNoticesChanged?: () => void;
+  /** The join, read and leave alert's watch (#1433). Without it no window is opened or closed. */
+  watch?: AccessWatch;
+  /** The join, read and leave alerts' record (#1433), which an Admin reads in Memory record. Without it the route is not mounted. */
+  accessAlerts?: AccessAlertApi;
 }
 
 export function mountProjectRoutes(d: ProjectRoutesDeps): void {
-  const { router, projects, people, now, audit, adminRef, listQuery, idParam, onBrainAccessChanged } = d;
+  const { router, projects, people, now, audit, adminRef, listQuery, idParam, onBrainAccessChanged, onAccessNoticesChanged, watch, accessAlerts } = d;
   /** The projects the signed-in Admin is a member of: none when the Admin session is not a person's. */
   const memberIds = async (req: Request): Promise<Set<number>> => {
     const me = (await adminRef(req)).id;
@@ -64,6 +73,19 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     const mine = await memberIds(req);
     res.json({ ...page, rows: page.rows.map((r) => ({ ...r, viewerMember: mine.has(r.id) })) });
   }));
+
+  // The record line of every join, read and leave alert, newest first, of one project (`?project=<id>`) or of all (#1433, SPEC 13.13). The alert shows for 30 days (`active`) and its line stays for good. It holds names,
+  // counts and times, never a memory or its text: what an Admin reads here is what the alert already told the Admins.
+  if (accessAlerts) {
+    router.get('/brain/access-alerts', asyncHandler(async (req, res) => {
+      const raw = req.query.project;
+      const project = raw === undefined ? null : idParam(text(raw));
+      if (project === null && raw !== undefined) return void res.status(400).json({ ok: false, error: 'project must be a project id' });
+      const got = await accessAlerts.list(project, { page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
+      const at = now();
+      res.json({ ...got, serverTime: at, rows: got.rows.map((a) => ({ ...a, ...alertWords(a), active: at - a.t < ACCESS_ALERT_SHOWN_MS })) });
+    }));
+  }
 
   router.get('/brain/projects/pick', asyncHandler(async (req, res) => {
     const exclude = req.query.exclude === undefined ? undefined : idParam(text(req.query.exclude));
@@ -178,8 +200,12 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     if (groupId === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     try {
       const by = await adminRef(req);
+      // The Admins in the group reach the project once it is assigned and do not once it is taken off (#1433).
+      const reached = watch ? await watch.reach(await watch.adminsOf(groupId)) : undefined;
       const r = assign ? await projects.assignGroup(id, groupId, now(), by) : await projects.unassignGroup(id, groupId, now(), by);
       if (r.changed) onBrainAccessChanged?.();
+      if (r.changed) onAccessNoticesChanged?.();
+      if (r.changed && reached) await watch?.settle(reached, { by, via: 'assign', group: { id: groupId, name: r.groupName } });
       if (r.changed) await audit(req, assign ? 'project_group_assigned' : 'project_group_removed', assign ? `Assigned the project ${r.projectName} to the group ${r.groupName}` : `Took the project ${r.projectName} off the group ${r.groupName}`, { project_id: id, group_id: groupId });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {
@@ -216,6 +242,7 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
       const by = await adminRef(req);
       const r = appoint ? await projects.appoint(id, personId, now(), by) : await projects.unappoint(id, personId, now(), by);
       if (r.changed) onBrainAccessChanged?.();
+      if (r.changed) onAccessNoticesChanged?.();
       if (r.changed) await audit(req, appoint ? 'project_maintainer_appointed' : 'project_maintainer_removed', appoint ? `Appointed ${r.personName} a maintainer of the project ${r.projectName}` : `Ended ${r.personName}'s appointment as a maintainer of the project ${r.projectName}`, { project_id: id, person_id: personId });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {

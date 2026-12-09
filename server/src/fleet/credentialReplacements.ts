@@ -24,7 +24,7 @@ const PAGE = 100;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** `Nov 26 at 2:02 PM UTC`: the server does not know the person's time zone, so it tells the time in UTC and names the zone. */
-function utcStamp(at: number): string {
+export function utcStamp(at: number): string {
   const d = new Date(at);
   const h = d.getUTCHours();
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} at ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} UTC`;

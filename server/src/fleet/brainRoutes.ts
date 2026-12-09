@@ -18,6 +18,8 @@ import { brainRefusal } from './brainWindow.js';
 import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import type { SessionRow } from '../storage/rows.js';
+import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
+import { recordAlertWords } from './accessNotices.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
 
@@ -303,6 +305,23 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId))) return notYours(res, me, 'not-a-maintainer');
     await fleet.memoryLog.flush();
     send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false);
+  }));
+
+  // The record of one project for its maintainers (#1433, SPEC 13.13): its access changes, the touches of its project memories (never a memory's text, never a person's own memory or a memory search) and its
+  // join, read and leave alerts, newest first, paged. The alert's line stays for good; `active` says whether it is still shown as an alert (30 days from `t`), and `text` is its words. Maintainers only: an Admin who is not
+  // a maintainer reads the alerts and the changes in Admin, which hold no touch of a memory. A project with no maintainer has no log (its members are told, and read nothing here).
+  browser.get('/brain/projects/:projectId/record', asyncHandler(async (req, res) => {
+    const me = await logReader(req, res);
+    if (!me) return;
+    const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
+    if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
+    if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId))) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
+    await fleet.memoryLog.flush();
+    const name = (await fleet.storage.projects.get(projectId))?.name ?? '';
+    const now = fleet.now();
+    const got = await fleet.storage.projects.record(projectId, pageOf(req));
+    const rows = got.rows.map((r) => (r.source === 'alert' ? { ...r, ...recordAlertWords(r, name, projectId), active: now - r.t < ACCESS_ALERT_SHOWN_MS } : r));
+    res.set('Cache-Control', 'no-store').json({ ok: true, serverTime: now, project: name, total: got.total, page: got.page, pageSize: got.pageSize, rows });
   }));
 
   browser.get('/brain/memories/:id/log', asyncHandler(async (req, res) => {

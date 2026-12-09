@@ -18,13 +18,13 @@ const NAME_CUT = 40;
 /** The name the server gives a change it made itself: not an Admin. */
 const SERVER_NAME = 'Podium';
 
-const cut = (name: string): string => (name.length > NAME_CUT ? `${name.slice(0, NAME_CUT - 1)}…` : name);
+export const cut = (name: string): string => (name.length > NAME_CUT ? `${name.slice(0, NAME_CUT - 1)}…` : name);
 
 /** A notice a person is owed, with what the console needs to word it: whether an Admin made the change, and whether closing it is all the person can do (the person removed: no acknowledgement is counted). */
 export type OwedGroupNotice = GroupNotice & { byAdmin: boolean; closeOnly: boolean };
 
 /** An Admin made the change: the admin secret (by name 'Admin') or a named Admin (who has an id). A change the server made ('Podium', no id) is not. */
-const byAdminOf = (n: Pick<GroupNotice, 'byId' | 'byName'>): boolean => n.byId !== null || (n.byName !== SERVER_NAME && n.byName.trim().toLowerCase() === 'admin');
+export const byAdminOf = (n: Pick<GroupNotice, 'byId' | 'byName'>): boolean => n.byId !== null || (n.byName !== SERVER_NAME && n.byName.trim().toLowerCase() === 'admin');
 
 /** "Dec 12": the day a request lapses, in UTC like the rest of the server's dates in words. */
 const lapseDay = (t: number): string => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

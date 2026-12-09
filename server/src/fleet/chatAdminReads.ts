@@ -505,6 +505,13 @@ export class AdminReads {
     return this.store.unseenFor(personId);
   }
 
+  /** The person has seen one record (#1433): the notice of an Admin's read of a group channel, closed. The thread's other records stay owed. Returns how many it marked. */
+  async seenRecord(personId: number, thread: string, admin: string, startedAt: number): Promise<number> {
+    const n = await this.store.seenRecord(thread, admin, startedAt, personId);
+    if (n) this.changed();
+    return n;
+  }
+
   /** The thread's records, oldest first. */
   list(thread: string): Promise<AdminReadRecord[]> {
     return this.store.list(thread);

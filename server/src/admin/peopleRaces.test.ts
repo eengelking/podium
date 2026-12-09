@@ -149,7 +149,7 @@ describe('Admin changes that read, decide and write', () => {
     expect(await active()).toBe(1);
   });
 
-  it('names the group in a deletion\'s entries when two deletes of it arrive at once', async () => {
+  it('writes one entry for a group deleted twice at once, and none for its people', async () => {
     const { storage, app } = setup();
     const g = await storage.people.createGroup('backend');
     await storage.people.createPerson('Priya', g.id);
@@ -157,7 +157,8 @@ describe('Admin changes that read, decide and write', () => {
     const res = await Promise.all([1, 2].map(() => agent.delete(`/api/admin/groups/${g.id}`).set(H)));
     expect(res.map((r) => r.status).sort()).toEqual([200, 404]);
     const entries = (await storage.people.listLog({})).rows.filter((r) => r.kind === 'group_member_removed');
-    expect(entries.map((r) => r.detail)).toEqual(['Priya removed from backend (the group was deleted)']);
+    expect(entries).toEqual([]);
+    expect((await storage.people.listLog({})).rows.filter((r) => r.kind === 'group_deleted').map((r) => r.detail)).toEqual(['Deleted the group backend']);
   });
 
   it('counts what each of two added ignore rules took off the list, not the other rule too (naive: fails)', async () => {
