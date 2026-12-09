@@ -93,7 +93,7 @@ export interface DbVote { memory_id: string; person_id: number; vote_id: string;
 export interface DbVoteEvent { vote_id: string; memory_id: string; event: string; reason: string; amount: number; t: number }
 export interface DbUseDay { memory_id: string; day: number; kind: string; n: number }
 /** Says a person's use of a memory of one kind was counted on a day. `seq` is the database's own insertion order, which the sweep removes by. */
-export interface DbUseMark { memory_id: string; person_id: number; day: number; kind: string }
+interface DbUseMark { memory_id: string; person_id: number; day: number; kind: string }
 /** A row of the memory log (#1427). It holds no text of a memory: `loaded` is the JSON list of the ids a session was given. */
 export interface DbLog {
   seq: number;
