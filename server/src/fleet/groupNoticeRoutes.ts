@@ -50,6 +50,7 @@ export function mountGroupNoticeBrowserRoutes(browser: Router, d: PeerDeps, h: B
         kind: n.kind,
         severity: n.severity,
         closeOnly: n.closeOnly,
+        hasChannel: n.hasChannel,
         // A permanent delete (#1496) carries counts and the lapse time, never a name or text; the request also says where to answer it.
         ...(n.detail ? { detail: n.detail, ...(n.action === 'delete_requested' ? { link: 'Admin > Archived channels' } : {}) } : {}),
       })),

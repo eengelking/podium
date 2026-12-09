@@ -712,11 +712,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
         opts.onBrainAccessChanged?.();
         opts.onGroupsChanged?.();
         opts.onGroupNoticesChanged?.();
-        // An Admin who puts themselves in a group is the first way in the alert is for; another Admin putting them in is the second (#1433).
-        if (reached) await watch?.settle(reached, { by, via: by.id === id ? 'self' : 'group', group: { id: groupId, name: out.groupName } });
-        opts.onAccessNoticesChanged?.();
         const words = op === 'add' ? `${out.personName} added to ${out.groupName}` : `${out.personName} removed from ${out.groupName}`;
         await audit(req, op === 'add' ? 'group_member_added' : 'group_member_removed', words, { person_id: id, group_id: groupId });
+        // An Admin who puts themselves in a group is the first way in the alert is for; another Admin putting them in is the second (#1433). The change is on record before the alert's own write, which must not lose its line.
+        if (reached) await watch?.settle(reached, { by, via: by.id === id ? 'self' : 'group', group: { id: groupId, name: out.groupName } });
+        opts.onAccessNoticesChanged?.();
       }
       // True when the Admin has just removed their own right to be here: the next request is answered "locked".
       const locked = me === id && !(await people.isAdministrator(id));
@@ -842,9 +842,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       opts.onBrainAccessChanged?.();
       opts.onGroupsChanged?.();
       opts.onGroupNoticesChanged?.();
+      await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id, people: gone.members.length });
       if (reached) await watch?.settle(reached, { by, via: 'group', group: { id, name: gone.name } });
       opts.onAccessNoticesChanged?.();
-      await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id, people: gone.members.length });
       res.json({ ok: true, removed: gone.members.length });
     } catch (err) {
       fail(res, err);
@@ -917,9 +917,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       opts.onBrainAccessChanged?.();
       opts.onGroupsChanged?.();
       opts.onGroupNoticesChanged?.();
+      await audit(req, 'channel_unarchived', `Unarchived the channel ${back.name}`, { group_id: id });
       if (reached) await watch?.settle(reached, { by, via: 'unarchive', group: { id, name: back.name } });
       opts.onAccessNoticesChanged?.();
-      await audit(req, 'channel_unarchived', `Unarchived the channel ${back.name}`, { group_id: id });
       res.json({ ok: true, id, name: back.name });
     } catch (err) {
       if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'delete_pending' ? 409 : 400).json({ ok: false, error: err.message, code: err.code === 'delete_pending' ? 'delete-pending' : (RENAME_CODES[err.code] ?? 'invalid') });

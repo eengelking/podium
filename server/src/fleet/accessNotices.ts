@@ -42,21 +42,22 @@ export function accessWords(n: AccessNoticeOwed): string {
   const group = n.groupName === null ? 'a' : `the ${cut(n.groupName)}`;
   const grp = `${group} group`;
   const who = n.personName === null ? 'someone' : cut(n.personName);
+  const Who = who.charAt(0).toUpperCase() + who.slice(1);
   const keeps = n.keepsName === null ? null : cut(n.keepsName);
   const self = n.byId !== null && n.byId === n.personId;
   switch (n.action) {
     case 'person-added':
       if (you) return `${by} added you to ${grp}. You can now read ${p}.`;
-      return self ? `${by} added themselves to ${grp}. ${who} can now read ${p} and is a maintainer of it.` : `${by} added ${who} to ${grp}. ${who} can now read ${p}.`;
+      return self ? `${by} added themselves to ${grp}. ${Who} can now read ${p} and is a maintainer of it.` : `${by} added ${who} to ${grp}. ${Who} can now read ${p}.`;
     case 'person-removed':
       if (you) return keeps === null ? `${by} removed you from ${grp}. You can no longer read ${p}.` : `${by} removed you from ${grp}. You still have access to ${p} through the ${keeps} group.`;
-      return keeps === null ? `${by} removed ${who} from ${grp}. ${who} can no longer read ${p}.` : `${by} removed ${who} from ${grp}. ${who} still has access to ${p} through the ${keeps} group.`;
+      return keeps === null ? `${by} removed ${who} from ${grp}. ${Who} can no longer read ${p}.` : `${by} removed ${who} from ${grp}. ${Who} still has access to ${p} through the ${keeps} group.`;
     case 'person-created':
-      return you ? `${by} created you in ${grp}. You can now read ${p}.` : `${by} created the person ${who} in ${grp}. ${who} can now read ${p}.`;
+      return you ? `${by} created you in ${grp}. You can now read ${p}.` : `${by} created the person ${who} in ${grp}. ${Who} can now read ${p}.`;
     case 'person-revoked':
-      return you ? `${by} revoked your Podium access. You can no longer read ${p}.` : `${by} revoked ${who}’s access. ${who} can no longer read ${p}.`;
+      return you ? `${by} revoked your Podium access. You can no longer read ${p}.` : `${by} revoked ${who}’s access. ${Who} can no longer read ${p}.`;
     case 'person-restored':
-      return you ? `${by} restored your Podium access. You can now read ${p}.` : `${by} restored ${who}’s access. ${who} can now read ${p}.`;
+      return you ? `${by} restored your Podium access. You can now read ${p}.` : `${by} restored ${who}’s access. ${Who} can now read ${p}.`;
     case 'person-deleted':
       return `${by} deleted the person ${who}, who could read ${p}.`;
     case 'group-assigned':
@@ -64,12 +65,12 @@ export function accessWords(n: AccessNoticeOwed): string {
     case 'group-removed': {
       if (you) return keeps === null ? `${by} removed ${proj} from ${grp}, which you are in. You can no longer read its memories.` : `${by} removed ${proj} from ${grp}, which you are in. You still have access to its memories through the ${keeps} group.`;
       const left = `${by} removed ${proj} from ${grp}. ${people(n.affected)} can no longer read ${p}.`;
-      return keeps === null || n.personName === null ? left : `${left} ${who} still has access through the ${keeps} group.`;
+      return keeps === null || n.personName === null ? left : `${left} ${Who} still has access through the ${keeps} group.`;
     }
     case 'maintainer-appointed':
-      return you ? `${by} appointed you a maintainer of ${proj}. You can now change its memories and decide requests.` : `${by} appointed ${who} a maintainer of ${proj}. ${who} can now change its memories and decide requests.`;
+      return you ? `${by} appointed you a maintainer of ${proj}. You can now change its memories and decide requests.` : `${by} appointed ${who} a maintainer of ${proj}. ${Who} can now change its memories and decide requests.`;
     case 'maintainer-removed':
-      return you ? `${by} removed you as a maintainer of ${proj}. You can still read its memories and send requests.` : `${by} removed ${who} as a maintainer of ${proj}. ${who} can still read its memories and send requests.`;
+      return you ? `${by} removed you as a maintainer of ${proj}. You can still read its memories and send requests.` : `${by} removed ${who} as a maintainer of ${proj}. ${Who} can still read its memories and send requests.`;
     default:
       // An archive and an unarchive of a group keep a line in the record of each project it gives. They tell nobody here: the group's own notice does.
       return `${by} changed who can read ${p}.`;
@@ -197,9 +198,11 @@ function combinedWords(g: OwedGroupNotice, rows: readonly AccessNoticeOwed[]): s
   const lost = rows.filter((r) => r.keepsName === null).map((r) => r.projectName);
   const kept = rows.filter((r) => r.keepsName !== null);
   const by = whoDid(g);
-  const reads = lost.length === 0 ? 'its channel' : `its channel or ${lost.length === 1 ? memoriesOf(lost[0]!) : `the memories of ${projectList(lost)}`}`;
+  const memories = lost.length === 1 ? memoriesOf(lost[0]!) : `the memories of ${projectList(lost)}`;
+  // A group of fewer than two people has no channel, and its notice does not speak of one (#1433).
+  const reads = g.hasChannel ? ` You can no longer read ${lost.length === 0 ? 'its channel' : `its channel or ${memories}`}.` : lost.length === 0 ? '' : ` You can no longer read ${memories}.`;
   const keeps = kept.map((r) => ` You still have access to ${memoriesOf(r.projectName)} through the ${cut(r.keepsName!)} group.`).join('');
-  return `You were removed from ${cut(g.groupName)} by ${by}. You can no longer read ${reads}.${keeps} What you wrote stays in the channel.`;
+  return `You were removed from ${cut(g.groupName)} by ${by}.${reads}${keeps}${g.hasChannel ? ' What you wrote stays in the channel.' : ''}`;
 }
 
 export class AccessNotices {
@@ -214,14 +217,18 @@ export class AccessNotices {
     private readonly cap = MAX_TRACKED,
   ) {}
 
+  /** Counts every drop of the cache, so a read that began before a drop is never stored after it (it may hold what the change has since replaced). */
+  private generation = 0;
+
   /** What was cached is dropped, because a group notice it merges with changed. */
   drop(): void {
+    this.generation++;
     this.owed.clear();
   }
 
   /** What was cached is dropped and the open consoles are told. Called once the step that wrote the change has committed, never before. */
   changed(): void {
-    this.owed.clear();
+    this.drop();
     this.onChanged();
   }
 
@@ -237,6 +244,7 @@ export class AccessNotices {
     const now = this.now();
     const hit = this.owed.get(personId);
     if (hit && now >= hit.at && now - hit.at < CACHE_MS) return hit;
+    const started = this.generation;
     const [rows, alerts, channel] = await Promise.all([this.storage.accessNotices.owedTo(personId, now), this.storage.accessAlerts.owedTo(personId, now), this.groups.owedTo(personId)]);
     const byChange = new Map(channel.filter((g) => g.kind === 'removed' && g.action === 'removed').map((g) => [g.changeId, g]));
     const notices: AccessNoticeView[] = [];
@@ -261,8 +269,10 @@ export class AccessNotices {
         head: w.head, rest: w.rest, text: w.text, stays: ALERT_STAYS, dismissible: false, until: a.t + ACCESS_ALERT_SHOWN_MS,
       };
     });
-    if (!this.owed.has(personId) && this.owed.size >= this.cap) this.owed.delete(this.owed.keys().next().value as number);
     const got = { at: now, got: { notices, alerts: views, merged } };
+    // A change that committed while this read was in flight dropped the cache: what was read may be from before it, so it is answered but not kept.
+    if (this.generation !== started) return got;
+    if (!this.owed.has(personId) && this.owed.size >= this.cap) this.owed.delete(this.owed.keys().next().value as number);
     this.owed.set(personId, got);
     return got;
   }

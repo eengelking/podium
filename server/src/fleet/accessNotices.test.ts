@@ -1,7 +1,8 @@
 // The words of the notices of a change to who can read a project and of the join, read and leave alert (#1433, SPEC 13.13): each action told to the person whose access changed and to the others, and each way in
 // of the alert. The sentences are the ones the accepted mockup draws. No time is in them: the console draws it from the notice's time, and a reporter's callout adds it.
 import { describe, expect, it } from 'vitest';
-import { accessWords, alertWords, laterWords } from './accessNotices.js';
+import { AccessNotices, accessWords, alertWords, laterWords } from './accessNotices.js';
+import type { GroupNotices } from './groupNotices.js';
 import type { AccessAlertOwed } from '../storage/accessAlertRows.js';
 import type { AccessNoticeOwed } from '../storage/accessNoticeRows.js';
 
@@ -52,7 +53,7 @@ describe('accessWords', () => {
     expect(accessWords(own({ action: 'maintainer-appointed' }))).toBe('Dana (an Admin) appointed you a maintainer of podium. You can now change its memories and decide requests.');
     expect(accessWords(notice({ action: 'maintainer-removed' }))).toBe('Dana (an Admin) removed Sam as a maintainer of podium. Sam can still read its memories and send requests.');
     expect(accessWords(own({ action: 'maintainer-removed' }))).toBe('Dana (an Admin) removed you as a maintainer of podium. You can still read its memories and send requests.');
-    expect(accessWords(notice({ personId: null, personName: null }))).toBe('Dana (an Admin) added someone to the platform group. someone can now read podium’s memories.');
+    expect(accessWords(notice({ personId: null, personName: null }))).toBe('Dana (an Admin) added someone to the platform group. Someone can now read podium’s memories.');
     expect(accessWords(notice({ action: 'group-archived', groupName: null }))).toBe('Dana (an Admin) changed who can read podium’s memories.');
   });
 
@@ -101,5 +102,31 @@ describe('alertWords', () => {
   it('says searched when only searches and loads were made, and names the admin secret as Admin', () => {
     expect(alertWords(alert({ memories: 0 })).head).toBe('Dana (an Admin) added themselves to the platform group, searched podium’s memories, and left 11 minutes later.');
     expect(alertWords(alert({ byId: null, byName: 'Admin', personId: 3, via: 'group' })).head).toBe('Dana (an Admin) was added to the platform group by Admin, read 4 memories in podium, and was removed 11 minutes later.');
+  });
+});
+
+describe('AccessNotices cache', () => {
+  it('does not keep a read that began before a change committed, so the console that reads again sees the change', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const storage = {
+      accessNotices: {
+        owedTo: async (): Promise<AccessNoticeOwed[]> => {
+          calls++;
+          // The first read is held open while the change commits; the second is the console's read after it.
+          if (calls === 1) await gate;
+          return calls === 1 ? [] : [notice({ id: 9, t: 1 })];
+        },
+      },
+      accessAlerts: { owedTo: async () => [] },
+    } as unknown as ConstructorParameters<typeof AccessNotices>[0];
+    const groups = { owedTo: async () => [] } as unknown as GroupNotices;
+    const owed = new AccessNotices(storage, groups, () => 1000);
+    const first = owed.owedTo(1);
+    owed.changed();
+    release();
+    expect((await first).notices).toEqual([]);
+    expect((await owed.owedTo(1)).notices.map((n) => n.id)).toEqual([9]);
   });
 });

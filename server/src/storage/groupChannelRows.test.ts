@@ -53,7 +53,7 @@ describe('toldFor (#1488)', () => {
 describe('toGroupNotice (#1488)', () => {
   it('reads a row as numbers, with no person for 0 and the severity worked out from the action and the kind', () => {
     const row = { change_id: '5', group_id: '2', group_name: 'crew', action: 'archived', person_id: '0', person_name: null, by_id: null, by_name: 'Podium', t: '10', kind: 'admin' } as never;
-    expect(toGroupNotice(row)).toEqual({ changeId: 5, groupId: 2, groupName: 'crew', action: 'archived', personId: null, personName: null, byId: null, byName: 'Podium', t: 10, kind: 'admin', severity: 'warning' });
+    expect(toGroupNotice(row)).toEqual({ changeId: 5, groupId: 2, groupName: 'crew', action: 'archived', personId: null, personName: null, byId: null, byName: 'Podium', t: 10, kind: 'admin', severity: 'warning', hasChannel: false });
     const person = { change_id: 6, group_id: 2, group_name: 'crew', action: 'removed', person_id: 4, person_name: 'cy', by_id: 1, by_name: 'Root', t: 11, kind: 'removed' } as never;
     expect(toGroupNotice(person)).toMatchObject({ personId: 4, personName: 'cy', byId: 1, severity: 'critical' });
   });

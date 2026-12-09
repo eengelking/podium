@@ -61,6 +61,25 @@ export function accessAlertCases(o: Openers): void {
     expect((await s.accessAlerts.list(null)).rows).toEqual(raised);
   });
 
+  onEachAdapter(o, 'an appointed person who has lost every group of the project is not a maintainer, so is not told, and the members are told in their place (#1433)', async (s) => {
+    const admins = (await s.people.administratorsGroupId())!;
+    const dana = await person(s, 'dana', [admins]);
+    const crew = await s.people.createGroup('crew', T0);
+    const jo = await person(s, 'jo', [crew.id]);
+    const sam = await person(s, 'sam', [crew.id]);
+    const ann = await person(s, 'ann', [crew.id]);
+    const shop = await s.projects.create('shop', T0);
+    await s.projects.assignGroup(shop.id, crew.id, T0);
+    await s.projects.appoint(shop.id, sam.id, T0);
+    // Sam is appointed and then leaves every group of the project: the appointment stays, the membership does not, and a maintainer is a member.
+    await s.people.removeFromGroup(sam.id, crew.id, T0 + 1);
+    await s.accessAlerts.gained([gain(jo.id, shop.id, { id: dana.id, name: 'Dana' })], T0 + 10);
+    await s.brain.appendLog([read(jo.id, shop.id, T0 + 11)]);
+    expect(await s.accessAlerts.lost([{ personId: jo.id, projectId: shop.id }], T0 + 20)).toHaveLength(1);
+    expect(await s.accessAlerts.owedTo(sam.id, T0 + 20)).toEqual([]);
+    expect((await s.accessAlerts.owedTo(ann.id, T0 + 20)).map((x) => x.kind)).toEqual(['member']);
+  });
+
   onEachAdapter(o, 'a project with no maintainer tells its members and the other Admins, and the record is the same whoever it names (#1433)', async (s) => {
     const admins = (await s.people.administratorsGroupId())!;
     const dana = await person(s, 'dana', [admins]);
@@ -93,7 +112,8 @@ export function accessAlertCases(o: Openers): void {
     await s.brain.appendLog([read(jo.id, shop.id, T0 + 51)]);
     await s.accessAlerts.lost([{ personId: jo.id, projectId: shop.id }], T0 + 60);
     expect(await s.accessAlerts.owedTo(ann.id, T0 + 60)).toHaveLength(1);
-    expect((await s.accessAlerts.owedTo(priya.id, T0 + 60)).map((a) => a.kind)).toEqual(['admin', 'admin', 'admin']);
+    // Told as a maintainer of the project once she is a member of it, and as an Admin before (newest first).
+    expect((await s.accessAlerts.owedTo(priya.id, T0 + 60)).map((a) => a.kind)).toEqual(['maintainer', 'admin', 'admin']);
   });
 
   onEachAdapter(o, 'no alert is raised after more than 24 hours, with no read between, or for a window nobody opened, and a closed window is gone (#1433)', async (s) => {

@@ -38,7 +38,7 @@ export async function recordTold(db: PgDb, x: ToldOf): Promise<void> {
 export async function noticesOwed(db: PgDb, personId: number): Promise<GroupNotice[]> {
   const rows = await db.all<DbNotice>(
     `SELECT t.change_id AS change_id, t.group_id AS group_id, c.group_name AS group_name, c.action AS action, c.person_id AS person_id, (SELECT p.name FROM people p WHERE p.id = c.person_id) AS person_name,
-       c.by_id AS by_id, c.by_name AS by_name, c.t AS t, t.kind AS kind, c.detail AS detail
+       c.by_id AS by_id, c.by_name AS by_name, c.t AS t, t.kind AS kind, c.detail AS detail, (SELECT COUNT(*) FROM gchannels g WHERE g.id = t.group_id) AS has_channel
      FROM group_change_told t JOIN group_changes c ON c.id = t.change_id WHERE t.person_id = ? AND t.acked_at IS NULL ORDER BY c.t, c.id`,
     [personId],
   );

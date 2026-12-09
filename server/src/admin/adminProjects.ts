@@ -205,8 +205,9 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
       const r = assign ? await projects.assignGroup(id, groupId, now(), by) : await projects.unassignGroup(id, groupId, now(), by);
       if (r.changed) onBrainAccessChanged?.();
       if (r.changed) onAccessNoticesChanged?.();
-      if (r.changed && reached) await watch?.settle(reached, { by, via: 'assign', group: { id: groupId, name: r.groupName } });
       if (r.changed) await audit(req, assign ? 'project_group_assigned' : 'project_group_removed', assign ? `Assigned the project ${r.projectName} to the group ${r.groupName}` : `Took the project ${r.projectName} off the group ${r.groupName}`, { project_id: id, group_id: groupId });
+      // The change is on record before the alert's own write, which must not lose its line (#1433).
+      if (r.changed && reached) await watch?.settle(reached, { by, via: 'assign', group: { id: groupId, name: r.groupName } });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {
       fail(res, err);

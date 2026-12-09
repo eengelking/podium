@@ -15,6 +15,7 @@ import { LIVE_MS } from './chatAdminReads.js';
 import { parseProjectThread, projectPhrase, projectThread, readerWho } from './projectReadWords.js';
 import type { BrainContentIn, NewLogEntry } from '../storage/brainRows.js';
 import type { ChatViewer } from './chatTypes.js';
+import { ProjectReads } from './projectReads.js';
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -220,5 +221,29 @@ describe('the words of these reads', () => {
     }
     expect((await w.as.ed.post(`${R}/project-reads/seen`).set(H).send({ thread: 'gch:1', admin: 'a', startedAt: 1 })).status).toBe(404);
     expect((await request(w.app).post(`${R}/project-reads/seen`).set(H).send({})).status).toBe(401);
+  });
+});
+
+describe('the memory of member reads already logged', () => {
+  it('holds a bounded number, so a long-running server does not grow it, and writes a dropped one again', async () => {
+    const lines: string[] = [];
+    const reads = {} as unknown as ConstructorParameters<typeof ProjectReads>[0]['reads'];
+    const reader = new ProjectReads({
+      storage: { projects: { get: async () => ({ id: 1, name: 'shop' }), memberOf: async () => true } } as unknown as ConstructorParameters<typeof ProjectReads>[0]['storage'],
+      shown: async () => [],
+      sessionOf: async () => undefined,
+      reads,
+      now: () => T0,
+      changed: () => {},
+      log: async (_kind, detail) => void lines.push(detail),
+    });
+    const as = (id: number): ChatViewer => ({ name: `P${id}`, actor: `P${id}`, admin: true, personId: id });
+    for (let id = 1; id <= 1001; id++) await reader.note(as(id), 1, { kind: 'log' });
+    expect(lines).toHaveLength(1001);
+    // The newest is still remembered and the oldest was dropped.
+    await reader.note(as(1001), 1, { kind: 'log' });
+    expect(lines).toHaveLength(1001);
+    await reader.note(as(1), 1, { kind: 'log' });
+    expect(lines).toHaveLength(1002);
   });
 });

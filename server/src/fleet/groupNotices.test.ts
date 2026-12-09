@@ -100,7 +100,7 @@ describe('the callouts of a person\'s reporter sessions', () => {
   it('keep a long name short', async () => {
     const w = await setup();
     const long = 'x'.repeat(100);
-    const c = GroupNotices.callout({ changeId: 1, groupId: 1, groupName: long, action: 'archived', personId: null, personName: null, byId: 1, byName: long, t: NOW, kind: 'admin', severity: 'warning' })!;
+    const c = GroupNotices.callout({ changeId: 1, groupId: 1, groupName: long, action: 'archived', personId: null, personName: null, byId: 1, byName: long, t: NOW, kind: 'admin', severity: 'warning', hasChannel: true })!;
     expect(c.text.length).toBeLessThan(300);
     expect(c.text).toContain('…');
     expect(w.gn).toBeDefined();

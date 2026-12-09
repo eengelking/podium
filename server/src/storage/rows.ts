@@ -206,6 +206,8 @@ export interface GroupNotice {
   t: number;
   kind: NoticeKind;
   severity: NoticeSeverity;
+  /** Whether the group has a channel: a group of fewer than two people has none, and its notice does not speak of one (#1433). */
+  hasChannel: boolean;
   /** Only on the notices of a permanent delete (#1496): counts and the lapse date, never a name or any text. */
   detail?: ChannelDeleteDetail;
 }

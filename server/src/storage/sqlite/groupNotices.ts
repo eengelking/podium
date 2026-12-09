@@ -42,7 +42,7 @@ export function recordTold(db: DatabaseSync, x: ToldOf): void {
 export function noticesOwed(db: DatabaseSync, personId: number): GroupNotice[] {
   const rows = db.prepare(
     `SELECT t.change_id AS change_id, t.group_id AS group_id, c.group_name AS group_name, c.action AS action, c.person_id AS person_id, (SELECT p.name FROM people p WHERE p.id = c.person_id) AS person_name,
-       c.by_id AS by_id, c.by_name AS by_name, c.t AS t, t.kind AS kind, c.detail AS detail
+       c.by_id AS by_id, c.by_name AS by_name, c.t AS t, t.kind AS kind, c.detail AS detail, (SELECT COUNT(*) FROM gchannels g WHERE g.id = t.group_id) AS has_channel
      FROM group_change_told t JOIN group_changes c ON c.id = t.change_id WHERE t.person_id = ? AND t.acked_at IS NULL ORDER BY c.t, c.id`,
   ).all(personId) as unknown as DbNotice[];
   return rows.map(toGroupNotice);

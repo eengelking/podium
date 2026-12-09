@@ -139,6 +139,18 @@ describe('GET /respond/access-notices', () => {
     expect((await ann.post(`${R}/group-notices/${res.body.notices[0].acknowledge}/acknowledge`).set(H)).status).toBe(200);
   });
 
+  it('does not speak of a channel when the group has none', async () => {
+    const w = await setup();
+    const solo = await w.people.createGroup('solo', T0);
+    const cy = await w.people.createPerson('Cy', [solo.id], T0);
+    await w.storage.projects.assignGroup(w.shop.id, solo.id, T0);
+    await w.people.removeFromGroup(cy.person.id, solo.id, T0 + 10, w.BY);
+    const me = await w.signIn('Cy', cy.token);
+    const notices = fresh<{ at: number; text: string; severity: string; acknowledge: number | null }>((await me.get(`${R}/access-notices`).set(H)).body.notices);
+    expect(notices.map((n) => [n.severity, n.text, n.acknowledge !== null])).toEqual([['critical', 'You were removed from solo by Dana (an Admin). You can no longer read shop’s memories.', true]]);
+    expect((await me.get(`${R}/group-notices`).set(H)).body.notices).toEqual([]);
+  });
+
   it('says what the person keeps, and names every project of a group that gave several', async () => {
     const w = await setup();
     const docs = await w.storage.projects.create('docs', T0);

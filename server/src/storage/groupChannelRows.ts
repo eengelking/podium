@@ -75,6 +75,8 @@ export interface DbNotice {
   kind: string;
   /** The JSON counts of a permanent delete's line (#1496); null for every other line. */
   detail: string | null;
+  /** How many channels the group has (0 or 1): a group of fewer than two people has none (#1433). */
+  has_channel: number;
 }
 
 export const toGroupNotice = (r: DbNotice): GroupNotice => {
@@ -83,7 +85,7 @@ export const toGroupNotice = (r: DbNotice): GroupNotice => {
   return {
     changeId: Number(r.change_id), groupId: Number(r.group_id), groupName: r.group_name, action,
     personId: Number(r.person_id) === NO_PERSON ? null : Number(r.person_id), personName: r.person_name,
-    byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name, t: Number(r.t), kind, severity: noticeSeverity(action, kind),
+    byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name, t: Number(r.t), kind, severity: noticeSeverity(action, kind), hasChannel: Number(r.has_channel) > 0,
     ...(r.detail == null ? {} : { detail: JSON.parse(r.detail) as ChannelDeleteDetail }),
   };
 };

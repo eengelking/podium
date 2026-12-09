@@ -292,6 +292,8 @@ export interface GroupNoticeView {
   kind: "member" | "removed" | "admin";
   severity: "info" | "warning" | "critical";
   closeOnly: boolean;
+  /** Whether the group has a channel: one of fewer than two people has none, and its words do not speak of one (#1433). Absent from an older server, which means it has. */
+  hasChannel?: boolean;
 }
 
 export interface GroupNoticesRead {

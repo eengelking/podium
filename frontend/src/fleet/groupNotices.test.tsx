@@ -65,6 +65,10 @@ describe("the words of a notice", () => {
   });
   it("says it to the person removed, in the second person", () => {
     expect(t(n(1, { action: "removed", kind: "removed", closeOnly: true, severity: "critical" }))).toBe("You were removed from platform-team by Dana Whitlock (an Admin). You can no longer read its channel. What you wrote stays in it.");
+    expect(t(n(3, { action: "removed", kind: "removed", closeOnly: true, severity: "critical", hasChannel: false }))).toBe("You were removed from platform-team by Dana Whitlock (an Admin).");
+    expect(t(n(4, { action: "revoked", kind: "removed", closeOnly: true, severity: "critical", hasChannel: false }))).toBe("Dana Whitlock (an Admin) revoked your token, which removed you from platform-team.");
+    expect(t(n(5, { action: "archived", kind: "admin", severity: "warning", hasChannel: false }))).toBe("The group platform-team was archived by Dana Whitlock (an Admin).");
+    expect(t(n(6, { action: "unarchived", kind: "admin", severity: "warning", hasChannel: false }))).toBe("The group platform-team was unarchived by Dana Whitlock (an Admin).");
     expect(t(n(2, { action: "revoked", kind: "removed", closeOnly: true, severity: "critical" }))).toBe("Dana Whitlock (an Admin) revoked your token, which removed you from platform-team. You can no longer read its channel. What you wrote stays in it.");
   });
   it("names the admin secret and a change the server made without calling either an Admin by name", () => {

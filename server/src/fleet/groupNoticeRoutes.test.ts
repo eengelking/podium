@@ -65,7 +65,7 @@ describe('GET /respond/group-notices', () => {
       ok: true,
       serverTime: NOW,
       total: 1,
-      notices: [{ id: expect.any(Number), groupId: w.crew.id, group: 'crew', action: 'added', personName: 'Bob', byName: 'Dana', byAdmin: true, at: NOW + 1, kind: 'member', severity: 'info', closeOnly: false }],
+      notices: [{ id: expect.any(Number), groupId: w.crew.id, group: 'crew', action: 'added', personName: 'Bob', byName: 'Dana', byAdmin: true, at: NOW + 1, kind: 'member', severity: 'info', closeOnly: false, hasChannel: true }],
     });
     // The Admin who made the change is not told, and the person removed is told as such.
     expect((await (await w.signIn('Dana', w.dana.token)).get(URL).set(H)).body.notices).toEqual([]);

@@ -32,7 +32,7 @@ export function groupNoticeCases(o: Openers): void {
     expect(await owedOf(s, root)).toEqual([]);
     const bobAdded = await lastChangeId(s);
     expect(await s.people.groupNoticesOwed(ann.id)).toEqual([
-      { changeId: bobAdded, groupId: g.id, groupName: 'crew', action: 'added', personId: bob.id, personName: 'bob', byId: root.id, byName: 'Root', t: T0 + 3, kind: 'member', severity: 'info' },
+      { changeId: bobAdded, groupId: g.id, groupName: 'crew', action: 'added', personId: bob.id, personName: 'bob', byId: root.id, byName: 'Root', t: T0 + 3, kind: 'member', severity: 'info', hasChannel: true },
     ]);
     // Acknowledging is by the change and the person: once, never for someone who was not told, never for a change that is not there.
     expect(await s.people.acknowledgeGroupNotice(bobAdded, ann.id, T0 + 4)).toBe(true);
@@ -232,5 +232,7 @@ export function groupNoticeCases(o: Openers): void {
     expect((await own(ann)).slice(2)).toEqual(['removed:ann:solo:removed:critical']);
     expect(await own(adm2)).toHaveLength(2);
     expect((await s.people.groupNoticesOwed(ann.id)).at(-1)).toMatchObject({ byId: root.id, byName: 'Root', kind: 'removed' });
+    // The notice says the group has no channel, so its words do not speak of one.
+    expect((await s.people.groupNoticesOwed(ann.id)).map((n) => n.hasChannel)).toEqual([false, false, false]);
   });
 }
