@@ -15,6 +15,35 @@ const SEVERITY: Record<AccessNoticeView["severity"], Severity> = { info: "info",
 /** How long after an Admin stops reading the live notice clears: the server's window, said as the mockup words it. */
 const CLEARS = "The notice clears about 30 seconds after";
 
+/** One read of a thing (a channel or a project) by one Admin, as the server words it: "Dana (an Admin) is reading …". */
+interface LiveRead {
+  admin: string;
+  text: string;
+  since: number;
+}
+
+/**
+ * The reads of one thing at once, as one: "Dana (an Admin) and Priya (an Admin) are reading …" and "the last stops" for two or more, the server's sentence and "Dana stops" for one. The Admins'
+ * labels and the rest of the sentence are the server's own words, cut at the first " is "; a sentence that has none is left as the server said it.
+ */
+export function combineReads(reads: readonly { admin: string; text: string }[]): { text: string; stops: string } {
+  const seen = new Set<string>();
+  const each = reads.filter((r) => !seen.has(r.admin) && seen.add(r.admin));
+  const first = each[0]!;
+  const cut = first.text.indexOf(" is ");
+  if (each.length < 2 || cut < 0) return { text: first.text, stops: each.length < 2 ? `${readerName(first.admin)} stops` : "the last stops" };
+  const labels = each.map((r) => r.text.slice(0, Math.max(0, r.text.indexOf(" is "))) || r.admin);
+  const names = labels.length === 2 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+  return { text: `${names} are${first.text.slice(cut + 3)}`, stops: "the last stops" };
+}
+
+/** Groups live reads by what they read, newest read first as given, each with the words for all its readers and when the first began. */
+function liveGroups<T extends LiveRead>(reads: readonly T[], keyOf: (r: T) => string): { reads: T[]; text: string; stops: string; since: number }[] {
+  const by = new Map<string, T[]>();
+  for (const r of reads) by.set(keyOf(r), [...(by.get(keyOf(r)) ?? []), r]);
+  return [...by.values()].map((rs) => ({ reads: rs, ...combineReads(rs), since: Math.min(...rs.map((r) => r.since)) }));
+}
+
 /** The reader's name for the "stops" sentence: the admin secret has none. */
 const readerName = (admin: string): string => (admin.toLowerCase() === "admin" ? "the Admin" : admin);
 
@@ -132,19 +161,20 @@ export function AccessNotices({ api, on, rev }: { api: AccessNoticesApi; on: boo
         </>
       ) });
     }
-    for (const r of held.live) {
-      if (r.until <= now) continue;
+    // Admins who read the same channel at once are one notice (mockup, Lots): the server words each Admin's read, and the sentence for them all is made here from those words.
+    for (const g of liveGroups(held.live.filter((r) => r.until > now), (r) => String(r.groupId))) {
+      const first = g.reads[0]!;
       out.push({
-        id: `group-read|${r.groupId}|${r.admin}`,
-        at: r.since,
+        id: `group-read|${first.groupId}`,
+        at: g.since,
         severity: "crit",
-        name: r.text,
+        name: g.text,
         testId: "group-read-live",
         stays: "It cannot be dismissed while the read is live.",
         actions: <a href="#/chat">Open the channel</a>,
         body: (
           <>
-            <b>{r.text}</b> Everyone in it is told while an Admin reads. {CLEARS} {readerName(r.admin)} stops.
+            <b>{g.text}</b> Everyone in it is told while an Admin reads. {CLEARS} {g.stops}.
           </>
         ),
       });
@@ -166,18 +196,17 @@ export function AccessNotices({ api, on, rev }: { api: AccessNoticesApi; on: boo
         },
       });
     }
-    for (const r of held.projectLive) {
-      if (r.until <= now) continue;
+    for (const g of liveGroups(held.projectLive.filter((r) => r.until > now).map((r) => ({ ...r, since: r.startedAt })), (r) => r.thread)) {
       out.push({
-        id: `project-read|${r.thread}|${r.admin}`,
-        at: r.startedAt,
+        id: `project-read|${g.reads[0]!.thread}`,
+        at: g.since,
         severity: "crit",
-        name: r.text,
+        name: g.text,
         testId: "project-read-live",
         stays: "It cannot be dismissed while the read is live.",
         body: (
           <>
-            <b>{r.text}</b> {CLEARS} {readerName(r.admin)} stops.
+            <b>{g.text}</b> {CLEARS} {g.stops}.
           </>
         ),
       });

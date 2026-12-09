@@ -510,12 +510,12 @@ code. A function's line number is on the page, not here, because it moves.
 | Console | `BackgroundPane` | The Background tab of the Activity modal. In `frontend/src/fleet/components/BackgroundList.tsx`. |
 | Console | `RespondModal` | Answer a question, plan or permission prompt. In `frontend/src/fleet/components/Respond.tsx`. |
 | Console | `ownsSession` | A session is mine when its ownerId is the signed-in person's id, never when its owner name matches. In `frontend/src/fleet/respond.ts`. |
-| Console | `MemoryRecordTab` | Admin > Memories > Memory record, the join, read and leave alerts of every project, names, counts and times only. In `frontend/src/fleet/admin/MemoryRecordTab.tsx`. |
+| Console | `MemoryRecordTab` | Admin > Memories > Memory record, which lists the join, read and leave alerts of every project for now, names, counts and times only. In `frontend/src/fleet/admin/MemoryRecordTab.tsx`. |
 | Console | `SessionsPage` | Admin > Reporting > Sessions, with the time, reason, agents, depth, answers and answer wait breakdowns. In `frontend/src/fleet/admin/TimePages.tsx`. |
 | Console | `UsagePage` | Admin > Reporting > Usage, with the person and hour (busiest hours) breakdowns. In `frontend/src/fleet/admin/TimePages.tsx`. |
 | Console | `ReporterRequests` | Admin > Reporters' open requests without their words, the confirmation, and the words of one read while it is pinged. In `frontend/src/fleet/admin/ReporterRequests.tsx`. |
 | Console | `AccessNotices` | The notices of a change to who can read a project, the join, read and leave alert and the Admin reads of a person's channels and projects, in the lower-right corner on any page, mounted in Console. In `frontend/src/fleet/AccessNotices.tsx`. |
-| Console | `ProjectLogPage` | A project's log for its maintainers, its access changes, the touches of its project memories and its alerts. In `frontend/src/fleet/ProjectLog.tsx`. |
+| Console | `ProjectLogPage` | A project's log for its maintainers, its access changes, the touches of its project memories and its alerts; built and tested but not yet mounted, it goes on the project page of My memories, which does not exist yet. In `frontend/src/fleet/ProjectLog.tsx`. |
 | Console | `GroupNotices` | The notices of changes to a group's channel, in the lower-right corner on any page until dismissed, mounted in Console. In `frontend/src/fleet/GroupNotices.tsx`. |
 | Console | `ChatPage` | Channels, Direct Messages and a thread. In `frontend/src/fleet/Chat.tsx`. |
 | Console | `useConcluded` | What was concluded for the signed-in person, read again on the chat event; the console reads it once, for the notice on any page and Chat's banner. In `frontend/src/fleet/useConcluded.ts`. |

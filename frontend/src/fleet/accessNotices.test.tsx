@@ -2,7 +2,7 @@
 // the server's words drawn as text, the severity it chose, the X that hides one in this browser only, no X on the alert or on a live read, and each ending at its deadline.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { AccessNotices } from "./AccessNotices";
+import { AccessNotices, combineReads } from "./AccessNotices";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { resetNoticeBoard, setListOpen } from "./components/noticeStore";
 import { accessNoticesApi, type AccessAlertView, type AccessNoticeView, type AccessNoticesApi, type GroupChannelReadEnded, type GroupChannelReadLive, type ProjectReadView } from "./respondApi";
@@ -28,8 +28,8 @@ const alert = (id: number, over: Partial<AccessAlertView> = {}): AccessAlertView
   id, at: AT, kind: "maintainer", severity: "critical", project: "podium", projectId: 3, person: "Dana", by: "Dana", via: "self", group: "platform", gainedAt: AT - 660_000, reads: 1, memories: 4,
   head: "Dana (an Admin) added themselves to the platform group, read 4 memories, and left 11 minutes later.", rest: "This sequence avoids the normal read notice.", text: "x", stays: "Stays for 30 days. It cannot be dismissed.", dismissible: false, until: AT + 30 * 86_400_000, ...over,
 });
-const live = (over: Partial<GroupChannelReadLive> = {}): GroupChannelReadLive => ({ groupId: 4, group: "platform", admin: "Dana", since: AT - 60_000, until: AT + 30_000, severity: "critical", text: "Dana (an Admin) is reading the group channel platform.", ...over });
-const ended = (over: Partial<GroupChannelReadEnded> = {}): GroupChannelReadEnded => ({ groupId: 4, group: "platform", admin: "Dana", startedAt: AT - 600_000, endedAt: AT - 300_000, severity: "info", text: "Dana (an Admin) read the group channel platform.", ...over });
+const live = (over: Partial<GroupChannelReadLive> = {}): GroupChannelReadLive => ({ groupId: 4, group: "platform", admin: "Dana", since: AT - 60_000, until: AT + 30_000, severity: "critical", text: "Dana (an Admin) is reading the channel platform.", ...over });
+const ended = (over: Partial<GroupChannelReadEnded> = {}): GroupChannelReadEnded => ({ groupId: 4, group: "platform", admin: "Dana", startedAt: AT - 600_000, endedAt: AT - 300_000, severity: "info", text: "Dana (an Admin) read the channel platform on Dec 9 at 2:02 PM.", ...over });
 
 const pread = (over: Partial<ProjectReadView> = {}): ProjectReadView => ({ thread: "pmem:3:log", projectId: 3, project: "shop", admin: "Root", startedAt: AT - 60_000, until: AT + 30_000, endedAt: AT - 30_000, severity: "critical", text: "Root (an Admin, not a member) is reading shop’s memory log.", ...over });
 
@@ -183,7 +183,7 @@ describe("an Admin's read of a group channel (#1433, decision B1)", () => {
     await open(api({ live: [live()] }));
     const n = list().getByTestId("group-read-live");
     expect(n).toHaveAttribute("data-severity", "crit");
-    expect(within(n).getByText("Dana (an Admin) is reading the group channel platform.").tagName).toBe("B");
+    expect(within(n).getByText("Dana (an Admin) is reading the channel platform.").tagName).toBe("B");
     expect(n).toHaveTextContent("Everyone in it is told while an Admin reads. The notice clears about 30 seconds after Dana stops.");
     expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
     expect(within(n).getByRole("link", { name: "Open the channel" })).toHaveAttribute("href", "#/chat");
@@ -195,13 +195,13 @@ describe("an Admin's read of a group channel (#1433, decision B1)", () => {
     await open(a);
     expect(screen.getByTestId("group-read-live")).toHaveTextContent("30 seconds after the Admin stops.");
     a.held.live = [];
-    a.held.ended = [ended({ admin: "Admin", text: "An Admin read the group channel platform." })];
+    a.held.ended = [ended({ admin: "Admin", text: "Admin read the channel platform on Dec 9 at 2:02 PM." })];
     await act(async () => {
       vi.setSystemTime(AT + 31_000);
       vi.advanceTimersByTime(31_000);
     });
     expect(screen.queryByTestId("group-read-live")).toBeNull();
-    expect(screen.getByTestId("group-read-ended")).toHaveTextContent("An Admin read the group channel platform.");
+    expect(screen.getByTestId("group-read-ended")).toHaveTextContent("Admin read the channel platform on Dec 9 at 2:02 PM.");
   });
 
   it("is an Info notice with an X once the read has ended, and the X tells the server and hides it in this browser", async () => {
@@ -229,6 +229,47 @@ describe("an Admin's read of a group channel (#1433, decision B1)", () => {
     fireEvent.click(list().getByRole("button", { name: /Close notice/ }));
     await flush();
     expect(list().queryByTestId("group-read-ended")).toBeNull();
+  });
+});
+
+describe("Admins who read one thing at once are one notice (#1433, mockup Lots)", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }));
+
+  it("combines the words: two Admins are reading, the last stops, and it clears when the last read lapses", async () => {
+    const a = api({ live: [live(), live({ admin: "Priya", text: "Priya (an Admin) is reading the channel platform.", since: AT - 90_000, until: AT + 120_000 }), live({ groupId: 9, group: "docs", admin: "Sam", text: "Sam (an Admin) is reading the channel docs." })] });
+    await open(a);
+    const all = list().getAllByTestId("group-read-live");
+    expect(all).toHaveLength(2);
+    const both = all.find((n) => /Priya/.test(n.textContent ?? ""))!;
+    expect(within(both).getByText("Dana (an Admin) and Priya (an Admin) are reading the channel platform.").tagName).toBe("B");
+    expect(both).toHaveTextContent("The notice clears about 30 seconds after the last stops.");
+    expect(all.find((n) => /Sam/.test(n.textContent ?? ""))).toHaveTextContent("30 seconds after Sam stops.");
+    // Dana's read lapses first: the notice stays for Priya, and names her alone.
+    a.held.live = [live({ admin: "Priya", text: "Priya (an Admin) is reading the channel platform.", until: AT + 120_000 }), live({ groupId: 9, group: "docs", admin: "Sam", text: "Sam (an Admin) is reading the channel docs." })];
+    await act(async () => {
+      vi.setSystemTime(AT + 31_000);
+      vi.advanceTimersByTime(31_000);
+    });
+    await flush();
+    expect(list().getAllByTestId("group-read-live").find((n) => /Priya/.test(n.textContent ?? ""))).toHaveTextContent("Priya (an Admin) is reading the channel platform.");
+  });
+
+  it("combines the Admins who read one project, and leaves another project's own", async () => {
+    await open(api({ plive: [pread(), pread({ admin: "Dana", text: "Dana (an Admin, not a member) is reading shop’s memory log." }), pread({ thread: "pmem:4:log", text: "Sam (an Admin, not a member) is reading garden’s memory log." })] }));
+    const all = list().getAllByTestId("project-read-live");
+    expect(all).toHaveLength(2);
+    expect(all.find((n) => /Dana/.test(n.textContent ?? ""))).toHaveTextContent("Root (an Admin, not a member) and Dana (an Admin, not a member) are reading shop’s memory log. The notice clears about 30 seconds after the last stops.");
+  });
+
+  it("words one, two and three or more Admins, counts an Admin once, and leaves a sentence it cannot cut as the server said it", () => {
+    const r = (admin: string, text = `${admin} (an Admin) is reading the channel platform.`) => ({ admin, text });
+    expect(combineReads([r("Dana")])).toEqual({ text: "Dana (an Admin) is reading the channel platform.", stops: "Dana stops" });
+    expect(combineReads([r("Admin", "Admin is reading the channel platform.")]).stops).toBe("the Admin stops");
+    expect(combineReads([r("Dana"), r("Dana")]).stops).toBe("Dana stops");
+    expect(combineReads([r("Dana"), r("Priya")])).toEqual({ text: "Dana (an Admin) and Priya (an Admin) are reading the channel platform.", stops: "the last stops" });
+    expect(combineReads([r("Dana"), r("Priya"), r("Sam")]).text).toBe("Dana (an Admin), Priya (an Admin) and Sam (an Admin) are reading the channel platform.");
+    expect(combineReads([r("Dana", "Reading."), r("Priya", "Also reading.")])).toEqual({ text: "Reading.", stops: "the last stops" });
+    expect(combineReads([r("Dana"), r("Priya", "Priya reads")]).text).toBe("Dana (an Admin) and Priya are reading the channel platform.");
   });
 });
 
