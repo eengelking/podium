@@ -180,8 +180,11 @@ export interface MembershipChangeRow {
   byName: string;
 }
 
-/** Why a person is told of a change to a group's channel: a current `member`, the person who was `removed` (or revoked), or an `admin` who is not a member told of an archive or unarchive (#1488). */
-export type NoticeKind = 'member' | 'removed' | 'admin';
+/**
+ * Why a person is told of a change to a group's channel: a current `member`, the person who was `removed` (or revoked), an appointed `maintainer` of a project the group is assigned to who is not a member, or an
+ * `admin` who is neither, told of an archive or unarchive (#1488, #1433). A person who is several is told once, in this order.
+ */
+export type NoticeKind = 'member' | 'removed' | 'maintainer' | 'admin';
 
 /** How loud a notice is: `info` for a person added or restored, `warning` for someone else removed or revoked and for an archive or unarchive, `critical` for the person removed. */
 export type NoticeSeverity = 'info' | 'warning' | 'critical';

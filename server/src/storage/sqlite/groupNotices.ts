@@ -23,11 +23,17 @@ export function recordTold(db: DatabaseSync, x: ToldOf): void {
   // An archive and an unarchive tell the Admins too, and so does every event of a permanent delete (#1496), which is about an archived group and is told to no member.
   const deleting = isDeleteAction(x.action);
   const archiving = x.action === 'archived' || x.action === 'unarchived' || deleting;
-  if (!archiving && db.prepare('SELECT 1 AS x FROM gchannels WHERE id = ? AND archived_at IS NULL').get(x.groupId) === undefined) return;
+  // A group with no channel has no members to tell (#1433): a change to it tells the person taken out of it, and an archive or an unarchive tells the maintainers and the Admins.
+  const channel = db.prepare('SELECT archived_at AS archived_at FROM gchannels WHERE id = ?').get(x.groupId) as { archived_at: number | null } | undefined;
+  const hasMembers = channel !== undefined && (archiving || channel.archived_at === null);
   const ids = (rows: unknown): number[] => (rows as { id: number }[]).map((r) => Number(r.id));
-  const members = ids(db.prepare('SELECT pg.person_id AS id FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id').all(x.groupId));
+  const members = !hasMembers ? [] : ids(db.prepare('SELECT pg.person_id AS id FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id').all(x.groupId));
   const admins = archiving ? ids(db.prepare('SELECT pg.person_id AS id FROM person_groups pg JOIN groups g ON g.id = pg.group_id JOIN people p ON p.id = pg.person_id WHERE g.built_in = 1 AND p.revoked_at IS NULL ORDER BY pg.person_id').all()) : [];
-  const told = toldFor({ action: x.action, subject: x.subject, by: x.by, gone: x.gone === true, members, admins });
+  // The people appointed maintainers of a project the group is assigned to (#1433). A group's archive takes its project away from its members, so the maintainers are told as well.
+  const maintainers = x.action === 'archived' || x.action === 'unarchived'
+    ? ids(db.prepare('SELECT DISTINCT pm.person_id AS id FROM project_maintainers pm JOIN project_groups pg ON pg.project_id = pm.project_id JOIN people p ON p.id = pm.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL ORDER BY pm.person_id').all(x.groupId))
+    : [];
+  const told = toldFor({ action: x.action, subject: x.subject, by: x.by, gone: x.gone === true, members, admins, maintainers });
   const insert = db.prepare('INSERT INTO group_change_told (change_id, group_id, person_id, kind) VALUES (?, ?, ?, ?)');
   for (const t of told) insert.run(x.changeId, x.groupId, t.personId, t.kind);
 }

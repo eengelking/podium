@@ -16,6 +16,7 @@ import {
   type LogRow, type Paged, type PageIn,
 } from '../rows.js';
 import { ARCHIVED_BY, ARCHIVED_COLS, ARCHIVED_FROM, ARCHIVED_WHERE, NO_PERSON, renameNames, toArchivedChannel, type DbArchivedChannel, type NoticeAction } from '../groupChannelRows.js';
+import { nameBeforeArchive } from '../channelDeleteRows.js';
 import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
 import { answerChannelDelete, cancelChannelDelete, clearForUnarchive, expireChannelDeletes, getChannelDelete, requestChannelDelete, requestsOf } from './channelDelete.js';
 import type { PeopleStoreApi } from '../types.js';
@@ -581,9 +582,9 @@ class PgPeopleStore implements PeopleStoreApi {
       const members = await this.db.all<{ id: number; name: string }>('SELECT p.id AS id, p.name AS name FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? ORDER BY p.name_lower, p.id', [id]);
       const archivedName = `${group.name}-${now}`;
       await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = ? WHERE id = ?', [archivedName, archivedName, now, id]);
-      // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it has no line and nothing to unarchive.
-      const channel = await this.db.run('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL', [now, by.id, by.name.slice(0, 80), id]);
-      if (channel > 0) await this.announce(NO_PERSON, group, 'archived', now, by);
+      // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it is unarchived and listed like any other, and its maintainers and the Admins are told (#1433).
+      await this.db.run('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL', [now, by.id, by.name.slice(0, 80), id]);
+      await this.announce(NO_PERSON, group, 'archived', now, by);
       return members.map((p) => ({ id: p.id, name: p.name }));
     });
   }
@@ -591,15 +592,22 @@ class PgPeopleStore implements PeopleStoreApi {
   async unarchiveGroup(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<{ id: number; name: string } | null> {
     checkTime(now, 'An unarchive time');
     return await this.db.tx(async () => {
-      const c = await this.db.get<{ name: string }>('SELECT c.name AS name FROM gchannels c JOIN groups g ON g.id = c.id WHERE c.id = ? AND c.archived_at IS NOT NULL AND g.archived_at IS NOT NULL', [id]);
-      if (!c) return null;
+      // Any archived group, a group with no channel (fewer than two people) included (#1433): the name to restore is its channel's, or the one the archive put a time after.
+      const g = await this.db.get<{ name: string; archived_at: number; channel: string | null; channel_id: number | null }>(
+        `SELECT g.name AS name, g.archived_at AS archived_at, c.name AS channel, c.id AS channel_id FROM ${ARCHIVED_FROM} WHERE g.id = ? AND ${ARCHIVED_WHERE}`, [id],
+      );
+      if (!g) return null;
+      const name = g.channel ?? nameBeforeArchive(g.name, Number(g.archived_at));
       // An open request to delete the group for good blocks it (#1496); an ended one goes.
       await clearForUnarchive(this.db, id, now);
-      await this.assertNameFree(c.name, id);
-      await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = NULL WHERE id = ?', [c.name, c.name, id]);
-      await this.db.run('UPDATE gchannels SET archived_at = NULL, archived_by_id = NULL, archived_by_name = NULL, unarchived_at = ?, unarchived_by_id = ?, unarchived_by_name = ? WHERE id = ?', [now, by.id, by.name.slice(0, 80), id]);
-      await this.announce(NO_PERSON, { id, name: c.name }, 'unarchived', now, by);
-      return { id, name: c.name };
+      await this.assertNameFree(name, id);
+      await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = NULL WHERE id = ?', [name, name, id]);
+      // A group with no channel has no channel to change, and its maintainers and the Admins are told all the same (#1433).
+      if (g.channel_id !== null) {
+        await this.db.run('UPDATE gchannels SET archived_at = NULL, archived_by_id = NULL, archived_by_name = NULL, unarchived_at = ?, unarchived_by_id = ?, unarchived_by_name = ? WHERE id = ?', [now, by.id, by.name.slice(0, 80), id]);
+      }
+      await this.announce(NO_PERSON, { id, name }, 'unarchived', now, by);
+      return { id, name };
     });
   }
 
@@ -611,7 +619,7 @@ class PgPeopleStore implements PeopleStoreApi {
     const total = (await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${ARCHIVED_FROM} WHERE ${where}`, params))!.n;
     const by = ARCHIVED_BY[sortOf(ARCHIVED_CHANNEL_SORTS, opts.sort)];
     const rows = await this.db.all<DbArchivedChannel>(
-      `SELECT ${ARCHIVED_COLS}, ${by} AS sort_key FROM ${ARCHIVED_FROM} WHERE ${where} ORDER BY sort_key ${direction(opts.dir)}, g.name_lower, c.id LIMIT :limit OFFSET :offset`,
+      `SELECT ${ARCHIVED_COLS}, ${by} AS sort_key FROM ${ARCHIVED_FROM} WHERE ${where} ORDER BY sort_key ${direction(opts.dir)}, g.name_lower, g.id LIMIT :limit OFFSET :offset`,
       { ...params, limit: pageSize, offset: (page - 1) * pageSize },
     );
     const requests = await requestsOf(this.db, rows.map((r) => Number(r.id)));

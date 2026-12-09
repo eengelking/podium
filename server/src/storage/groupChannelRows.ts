@@ -3,6 +3,7 @@
 // `group_*` (My group's name) and none of them a row of `public_messages` or a conversation table.
 import { BAD_CURSOR } from './peerText.js';
 import { toChannelMessage, type DbChannelRow } from './chatRows.js';
+import { nameBeforeArchive } from './channelDeleteRows.js';
 import type { ARCHIVED_CHANNEL_SORTS, ArchivedChannelRow, ChannelDeleteDetail, ChannelDeleteRequest, GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
 
@@ -42,7 +43,7 @@ export interface Told {
  * acted is never told. The person removed or revoked is told as `removed` when they are not the one acting; a person who is `gone` (deleted) is told nothing and is not counted among the members. An archive and
  * an unarchive tell every member and, as `admin`, every Admin who is not a member. A member is listed once. The result is in person id order, so every adapter writes the same rows in the same order.
  */
-export function toldFor(x: { action: NoticeAction; subject: number | null; by: number | null; gone: boolean; members: readonly number[]; admins: readonly number[] }): Told[] {
+export function toldFor(x: { action: NoticeAction; subject: number | null; by: number | null; gone: boolean; members: readonly number[]; admins: readonly number[]; maintainers?: readonly number[] }): Told[] {
   const skip = (id: number): boolean => id === x.by || (x.gone && id === x.subject);
   const told = new Map<number, NoticeKind>();
   // A permanent delete tells every Admin and no member of the channel (#1496): the person who acted knows, and the people who were in it are not told.
@@ -52,7 +53,11 @@ export function toldFor(x: { action: NoticeAction; subject: number | null; by: n
   }
   for (const id of x.members) if (!skip(id)) told.set(id, 'member');
   if ((x.action === 'removed' || x.action === 'revoked') && x.subject !== null && !skip(x.subject)) told.set(x.subject, 'removed');
-  if (x.action === 'archived' || x.action === 'unarchived') for (const id of x.admins) if (!skip(id) && !told.has(id)) told.set(id, 'admin');
+  // An archive and an unarchive also tell the maintainers of the projects the group gives access to (#1433), then every Admin; a person who is a member and a maintainer and an Admin is told once, as the first.
+  if (x.action === 'archived' || x.action === 'unarchived') {
+    for (const id of x.maintainers ?? []) if (!skip(id) && !told.has(id)) told.set(id, 'maintainer');
+    for (const id of x.admins) if (!skip(id) && !told.has(id)) told.set(id, 'admin');
+  }
   return [...told].map(([personId, kind]) => ({ personId, kind })).sort((a, b) => a.personId - b.personId);
 }
 
@@ -96,18 +101,21 @@ export interface DbGroupChannel {
 export const toGroupChannel = (r: DbGroupChannel): GroupChannel => ({ id: Number(r.id), name: r.name, createdAt: Number(r.created_at), unarchivedAt: r.unarchived_at == null ? null : Number(r.unarchived_at) });
 
 /** The people of an archived channel who get access again (a token not revoked), and its messages not deleted by their author, for the channel `c`. */
-const ARCHIVED_PEOPLE = '(SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = c.id AND p.revoked_at IS NULL)';
-const ARCHIVED_MESSAGES = '(SELECT COUNT(*) FROM gchannel_messages m WHERE m.channel_id = c.id AND m.deleted_at IS NULL)';
+const ARCHIVED_PEOPLE = '(SELECT COUNT(*) FROM person_groups a JOIN people p ON p.id = a.person_id WHERE a.group_id = g.id AND p.revoked_at IS NULL)';
+const ARCHIVED_MESSAGES = '(SELECT COUNT(*) FROM gchannel_messages m WHERE m.channel_id = g.id AND m.deleted_at IS NULL)';
 /** The columns of an `ArchivedChannelRow` (#1511), from `ARCHIVED_FROM`. */
-export const ARCHIVED_COLS = `c.id AS id, g.name AS name, c.name AS grp, c.archived_at AS archived_at, c.archived_by_id AS by_id, c.archived_by_name AS by_name, ${ARCHIVED_PEOPLE} AS n_people, ${ARCHIVED_MESSAGES} AS n_messages`;
-/** An archived channel and its archived group, which share one id. */
-export const ARCHIVED_FROM = 'gchannels c JOIN groups g ON g.id = c.id';
-export const ARCHIVED_WHERE = 'c.archived_at IS NOT NULL AND g.archived_at IS NOT NULL';
+export const ARCHIVED_COLS = `g.id AS id, g.name AS name, c.name AS grp, COALESCE(c.archived_at, g.archived_at) AS archived_at, c.archived_by_id AS by_id, c.archived_by_name AS by_name, ${ARCHIVED_PEOPLE} AS n_people, ${ARCHIVED_MESSAGES} AS n_messages`;
+/**
+ * An archived group, with its archived channel when it has one (#1433): a group of fewer than two people has no channel, is archived all the same and is listed and unarchived like the others. A group
+ * deleted for good (`deleted_at`) is not listed; its channel is gone.
+ */
+export const ARCHIVED_FROM = 'groups g LEFT JOIN gchannels c ON c.id = g.id';
+export const ARCHIVED_WHERE = 'g.archived_at IS NOT NULL AND g.deleted_at IS NULL AND (c.id IS NULL OR c.archived_at IS NOT NULL)';
 /** What each sort orders on; the rows then follow in the archived name and the id, so every adapter answers in one order. */
 export const ARCHIVED_BY: Record<(typeof ARCHIVED_CHANNEL_SORTS)[number], string> = {
-  at: 'c.archived_at',
+  at: 'COALESCE(c.archived_at, g.archived_at)',
   name: 'g.name_lower',
-  group: 'c.name',
+  group: 'COALESCE(c.name, g.name)',
   people: ARCHIVED_PEOPLE,
   messages: ARCHIVED_MESSAGES,
 };
@@ -115,7 +123,8 @@ export const ARCHIVED_BY: Record<(typeof ARCHIVED_CHANNEL_SORTS)[number], string
 export interface DbArchivedChannel {
   id: number;
   name: string;
-  grp: string;
+  /** The channel's own name, which is the group's name to restore; null for a group with no channel. */
+  grp: string | null;
   archived_at: number;
   by_id: number | null;
   by_name: string | null;
@@ -123,9 +132,9 @@ export interface DbArchivedChannel {
   n_messages: number;
 }
 
-/** The row of one archived channel; the request to delete it is read apart (`request`), because the adapter reads it with its own queries. */
+/** The row of one archived channel; the request to delete it is read apart (`request`), because the adapter reads it with its own queries. A group with no channel has no recorded archiver, so its archiver is none and its messages 0. */
 export const toArchivedChannel = (r: DbArchivedChannel, request: ChannelDeleteRequest | null = null): ArchivedChannelRow => ({
-  id: Number(r.id), name: r.name, group: r.grp, archivedAt: Number(r.archived_at), archivedById: r.by_id == null ? null : Number(r.by_id), archivedByName: r.by_name ?? '',
+  id: Number(r.id), name: r.name, group: r.grp ?? nameBeforeArchive(r.name, Number(r.archived_at)), archivedAt: Number(r.archived_at), archivedById: r.by_id == null ? null : Number(r.by_id), archivedByName: r.by_name ?? '',
   people: Number(r.n_people), messages: Number(r.n_messages), request,
 });
 

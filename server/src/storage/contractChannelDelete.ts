@@ -294,9 +294,11 @@ export function channelDeleteCases(o: Openers): void {
     await s.fleet.insertUsage([{ day: '2026-10-02', ownerId: 0, owner: 'cy', groupId: solo.id, group: 'solo', model: 'm', project: 'acme', sessions: 1, agents: 0, costUsd: 3, unpricedSessions: 0, tokIn: 1, tokOut: 1, tokCr: 1, tokCw: 1 }]);
     expect(await adapter.countWhere(s, 'gchannels', 'id', solo.id)).toBe(0);
     await s.people.deleteGroup(solo.id, T0 + 3);
-    expect((await s.people.listArchivedChannels({})).total).toBe(0);
+    // It is listed as archived like any other, with no channel, and then it is deleted for good and is listed no more.
+    expect((await s.people.listArchivedChannels({})).rows.map((r) => r.id)).toEqual([solo.id]);
     expect(await s.people.requestChannelDelete(solo.id, a.id, T0 + 4)).toEqual({ state: 'deleted', approved: 1, of: 1, name: 'solo' });
     expect([await adapter.countWhere(s, 'person_groups', 'group_id', solo.id), await adapter.countWhere(s, 'groups', 'name', `(deleted group ${solo.id})`), await adapter.countWhere(s, 'usage_daily', 'group_id', solo.id)]).toEqual([0, 1, 1]);
+    expect((await s.people.listArchivedChannels({})).total).toBe(0);
     await rejects(s.people.requestChannelDelete(solo.id, a.id, T0 + 5), 'deleted');
     expect((await s.people.createGroup('solo', T0 + 6)).id).toBeGreaterThan(solo.id);
   });

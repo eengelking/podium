@@ -83,7 +83,8 @@ export function groupNoticeCases(o: Openers): void {
     expect(await s.people.revoke(bob.id, T0 + 10, BY)).toBe(true);
     expect(await s.people.revoke(bob.id, T0 + 11, BY)).toBe(false);
     expect(await owedOf(s, ann)).toEqual(['added:bob:crew:member:info', 'added:bob:pack:member:info', 'added:cy:crew:member:info', 'revoked:bob:crew:member:warning', 'revoked:bob:pack:member:warning']);
-    expect((await owedOf(s, bob)).slice(3)).toEqual(['revoked:bob:crew:removed:critical', 'revoked:bob:pack:removed:critical']);
+    // The group of one has no channel, and the person revoked is told of it all the same (#1433).
+    expect((await owedOf(s, bob)).slice(3)).toEqual(['revoked:bob:crew:removed:critical', 'revoked:bob:pack:removed:critical', 'revoked:bob:solo:removed:critical']);
     expect((await owedOf(s, cy)).slice(1)).toEqual(['revoked:bob:crew:member:warning']);
     expect(await owedOf(s, root)).toEqual([]);
     // The Admin's history is the memberships added and removed, and no more.
@@ -91,12 +92,12 @@ export function groupNoticeCases(o: Openers): void {
     // A revoked person is not a member: not told of what others do, and not counted.
     const dee = await person(s, 'dee', [], T0 + 12);
     await s.people.addToGroup(dee.id, crew.id, T0 + 13, { name: 'ann', id: ann.id });
-    expect((await owedOf(s, bob)).length).toBe(5);
+    expect((await owedOf(s, bob)).length).toBe(6);
     expect(await owedOf(s, dee)).toEqual(['added:dee:crew:member:info']);
     // Restored (a certificate reissued): a line in every live group, told as an add is, the person included.
     expect(await s.people.restore(bob.id, T0 + 20, BY)).toBe(true);
     expect(await s.people.restore(bob.id, T0 + 21, BY)).toBe(false);
-    expect((await owedOf(s, bob)).slice(5)).toEqual(['restored:bob:crew:member:info', 'restored:bob:pack:member:info']);
+    expect((await owedOf(s, bob)).slice(6)).toEqual(['restored:bob:crew:member:info', 'restored:bob:pack:member:info']);
     expect((await owedOf(s, dee)).slice(1)).toEqual(['restored:bob:crew:member:info']);
     // A new token restores too, and writes the same; a rotate of a person who was not revoked writes nothing.
     await s.people.revoke(bob.id, T0 + 30, BY);
@@ -127,16 +128,16 @@ export function groupNoticeCases(o: Openers): void {
     const ann = await person(s, 'ann', [crew.id, solo.id], T0 + 1);
     const bob = await person(s, 'bob', [crew.id], T0 + 2);
     const cy = await person(s, 'cy', [crew.id], T0 + 3);
-    // The group of one is archived with no line and no notice; the Admin is told of nothing.
+    // The group of one has no channel, so there is no member to tell, but its archive tells every Admin all the same (#1433).
     await s.people.deleteGroup(solo.id, T0 + 5, BY);
-    expect(await owedOf(s, adm2)).toEqual([]);
+    expect(await owedOf(s, adm2)).toEqual(['archived:-:solo:admin:warning']);
     expect(await owedOf(s, ann)).toEqual(['added:bob:crew:member:info', 'added:cy:crew:member:info']);
     // The archive: every member (one notice each) and every Admin who is not a member, but not the Admin who archived it.
     await s.people.deleteGroup(crew.id, T0 + 10, BY);
-    expect(await owedOf(s, adm2)).toEqual(['archived:-:crew:admin:warning']);
+    expect(await owedOf(s, adm2)).toEqual(['archived:-:solo:admin:warning', 'archived:-:crew:admin:warning']);
     expect(await owedOf(s, root)).toEqual([]);
     expect((await owedOf(s, ann)).slice(2)).toEqual(['archived:-:crew:member:warning']);
-    expect((await s.people.groupNoticesOwed(adm2.id)).find((n) => n.action === 'archived')).toMatchObject({ personId: null, personName: null, byId: root.id, byName: 'Root', t: T0 + 10 });
+    expect((await s.people.groupNoticesOwed(adm2.id)).find((n) => n.action === 'archived' && n.groupName === 'crew')).toMatchObject({ personId: null, personName: null, byId: root.id, byName: 'Root', t: T0 + 10 });
     // While it is archived a change of any kind writes no line, no notice and no acknowledgement.
     expect(await s.people.removeFromGroup(ann.id, crew.id, T0 + 11, BY)).toBeNull();
     await s.people.revoke(cy.id, T0 + 12, BY);
@@ -147,12 +148,12 @@ export function groupNoticeCases(o: Openers): void {
     await s.people.unarchiveGroup(crew.id, T0 + 20, BY);
     expect((await owedOf(s, ann)).slice(3)).toEqual(['unarchived:-:crew:member:warning']);
     expect((await owedOf(s, bob)).slice(-1)).toEqual(['unarchived:-:crew:member:warning']);
-    expect(await owedOf(s, adm2)).toEqual(['archived:-:crew:admin:warning', 'unarchived:-:crew:admin:warning']);
+    expect(await owedOf(s, adm2)).toEqual(['archived:-:solo:admin:warning', 'archived:-:crew:admin:warning', 'unarchived:-:crew:admin:warning']);
     expect(await owedOf(s, cy)).toEqual(['added:cy:crew:member:info', 'archived:-:crew:member:warning']);
     // An Admin who is also a member is told once, as a member.
     await s.people.addToGroup(adm2.id, crew.id, T0 + 21, BY);
     await s.people.deleteGroup(crew.id, T0 + 22, BY);
-    expect((await owedOf(s, adm2)).slice(2)).toEqual(['added:adm2:crew:member:info', 'archived:-:crew:member:warning']);
+    expect((await owedOf(s, adm2)).slice(3)).toEqual(['added:adm2:crew:member:info', 'archived:-:crew:member:warning']);
     await s.people.unarchiveGroup(crew.id, T0 + 23, BY);
     // A deleted person keeps no notice, none can be acknowledged for them, and the others keep theirs, with the line.
     const bobNotice = (await s.people.groupNoticesOwed(bob.id))[0]!;
@@ -161,5 +162,75 @@ export function groupNoticeCases(o: Openers): void {
     expect(await s.people.acknowledgeGroupNotice(bobNotice.changeId, bob.id, T0 + 31)).toBe(false);
     expect((await owedOf(s, ann)).slice(-1)).toEqual(['removed:-:crew:member:warning']);
     expect(lines(await s.chat({ now: () => T0 + 1000 }).groupChannels.page(crew.id, 'admin', { limit: 50 }))?.slice(-1)).toEqual(['removed:-:Root']);
+  });
+  onEachAdapter(o, 'tells the maintainers of the projects a group is assigned to of its archive and unarchive, once each and after the members, and never a revoked one or the Admin who acted (#1433)', async (s) => {
+    const admins = (await s.people.administratorsGroupId())!;
+    const root = await person(s, 'root', [admins]);
+    const adm2 = await person(s, 'adm2', [admins]);
+    const BY = { name: 'Root', id: root.id };
+    const crew = await s.people.createGroup('crew', T0);
+    const kitchen = await s.people.createGroup('kitchen', T0);
+    const ann = await person(s, 'ann', [crew.id], T0 + 1);
+    const bob = await person(s, 'bob', [crew.id], T0 + 2);
+    const mia = await person(s, 'mia', [kitchen.id], T0 + 3);
+    const lee = await person(s, 'lee', [kitchen.id], T0 + 4);
+    const shop = await s.projects.create('shop', T0 + 5);
+    await s.projects.assignGroup(shop.id, crew.id, T0 + 6, BY);
+    await s.projects.assignGroup(shop.id, kitchen.id, T0 + 7, BY);
+    // ann is a member of crew and a maintainer; mia and lee are maintainers through another group, and lee is then revoked.
+    await s.projects.appoint(shop.id, ann.id, T0 + 8, BY);
+    await s.projects.appoint(shop.id, mia.id, T0 + 9, BY);
+    await s.projects.appoint(shop.id, lee.id, T0 + 10, BY);
+    await s.people.revoke(lee.id, T0 + 11, BY);
+    const own = async (p: PersonRow): Promise<string[]> => (await owedOf(s, p)).filter((n) => n.startsWith('archived') || n.startsWith('unarchived'));
+    await s.people.deleteGroup(crew.id, T0 + 20, BY);
+    // A member who is also a maintainer is told once, as a member; the maintainer of another group is told as a maintainer, and an Admin as an Admin.
+    expect(await own(ann)).toEqual(['archived:-:crew:member:warning']);
+    expect(await own(bob)).toEqual(['archived:-:crew:member:warning']);
+    expect(await own(mia)).toEqual(['archived:-:crew:maintainer:warning']);
+    expect(await own(adm2)).toEqual(['archived:-:crew:admin:warning']);
+    // The Admin who acted and a revoked maintainer are not told.
+    expect(await own(root)).toEqual([]);
+    expect(await own(lee)).toEqual([]);
+    await s.people.unarchiveGroup(crew.id, T0 + 30, BY);
+    expect(await own(mia)).toEqual(['archived:-:crew:maintainer:warning', 'unarchived:-:crew:maintainer:warning']);
+    expect(await own(ann)).toEqual(['archived:-:crew:member:warning', 'unarchived:-:crew:member:warning']);
+    expect(await own(adm2)).toEqual(['archived:-:crew:admin:warning', 'unarchived:-:crew:admin:warning']);
+    // A group that gives no project tells no maintainer.
+    const lone = await s.people.createGroup('lone', T0 + 40);
+    await person(s, 'cy', [lone.id], T0 + 41);
+    await person(s, 'dee', [lone.id], T0 + 42);
+    await s.people.deleteGroup(lone.id, T0 + 43, BY);
+    expect(await own(mia)).toHaveLength(2);
+    expect((await s.people.groupNoticesOwed(mia.id)).find((n) => n.action === 'archived')).toMatchObject({ kind: 'maintainer', severity: 'warning', personId: null, byId: root.id });
+  });
+  onEachAdapter(o, 'a group with no channel tells the person taken out of it, and tells its maintainers and the Admins of an archive and an unarchive and nobody else (#1433)', async (s) => {
+    const admins = (await s.people.administratorsGroupId())!;
+    const root = await person(s, 'root', [admins]);
+    const adm2 = await person(s, 'adm2', [admins]);
+    const BY = { name: 'Root', id: root.id };
+    const solo = await s.people.createGroup('solo', T0);
+    const ann = await person(s, 'ann', [solo.id], T0 + 1);
+    const mia = await person(s, 'mia', [], T0 + 2);
+    const other = await s.people.createGroup('other', T0);
+    await person(s, 'lee', [other.id], T0 + 3);
+    await s.people.addToGroup(mia.id, other.id, T0 + 3);
+    const shop = await s.projects.create('shop', T0 + 4);
+    await s.projects.assignGroup(shop.id, solo.id, T0 + 5, BY);
+    await s.projects.assignGroup(shop.id, other.id, T0 + 5, BY);
+    await s.projects.appoint(shop.id, mia.id, T0 + 6, BY);
+    const own = async (p: PersonRow): Promise<string[]> => (await owedOf(s, p)).filter((n) => n.includes(':solo:'));
+    // No channel, so no line: the archive and unarchive tell the maintainer and the other Admin, and not the one member, who has no channel to be told in.
+    await s.people.deleteGroup(solo.id, T0 + 10, BY);
+    await s.people.unarchiveGroup(solo.id, T0 + 11, BY);
+    expect(await own(mia)).toEqual(['archived:-:solo:maintainer:warning', 'unarchived:-:solo:maintainer:warning']);
+    expect(await own(adm2)).toEqual(['archived:-:solo:admin:warning', 'unarchived:-:solo:admin:warning']);
+    expect(await own(ann)).toEqual([]);
+    expect(await own(root)).toEqual([]);
+    // The person taken out of a group with no channel is told, with who did it, and nobody else is.
+    await s.people.removeFromGroup(ann.id, solo.id, T0 + 20, BY);
+    expect(await own(ann)).toEqual(['removed:ann:solo:removed:critical']);
+    expect(await own(adm2)).toHaveLength(2);
+    expect((await s.people.groupNoticesOwed(ann.id)).at(-1)).toMatchObject({ byId: root.id, byName: 'Root', kind: 'removed' });
   });
 }
