@@ -5,8 +5,13 @@ export const ACCESS_NOTICE_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
 /** The most notices one person is owed at once. */
 export const ACCESS_NOTICE_OWED_MAX = 200;
 
-/** What changed: a person put in a group (`person-added`), taken out of one (`person-removed`) or made in one (`person-created`), a project assigned to a group (`group-assigned`) or taken off one (`group-removed`), a maintainer appointed or removed. */
-const ACCESS_NOTICE_ACTIONS = ['person-added', 'person-removed', 'person-created', 'group-assigned', 'group-removed', 'maintainer-appointed', 'maintainer-removed'] as const;
+/**
+ * What changed: a person put in a group (`person-added`), taken out of one (`person-removed`) or made in one (`person-created`), a person whose token was revoked, restored or who was deleted, a project assigned to a group (`group-assigned`) or
+ * taken off one (`group-removed`), a maintainer appointed or removed, and a group archived or unarchived (`group-archived`, `group-unarchived`), which only keeps a line in the record of each project the group gives: those who are told of it are told through the group's own notice.
+ */
+const ACCESS_NOTICE_ACTIONS = [
+  'person-added', 'person-removed', 'person-created', 'person-revoked', 'person-restored', 'person-deleted', 'group-assigned', 'group-removed', 'group-archived', 'group-unarchived', 'maintainer-appointed', 'maintainer-removed',
+] as const;
 export type AccessNoticeAction = (typeof ACCESS_NOTICE_ACTIONS)[number];
 
 /** Why a person is told: it is their own access (`person`), or they are a `maintainer` of the project, or, when it has none, a `member` or an `admin` in the maintainers' place. A person who is several is told once, as the first. */
@@ -42,7 +47,7 @@ export type AccessNoticeOwed = AccessNoticeRow & { kind: AccessNoticeKind; sever
 
 /** The severity: Info when access is given or kept, Warning when it is taken from others, Critical for the person's own loss. */
 export function accessNoticeSeverity(action: AccessNoticeAction, kind: AccessNoticeKind, keeps: boolean): AccessNoticeSeverity {
-  const gives = action === 'person-added' || action === 'person-created' || action === 'group-assigned' || action === 'maintainer-appointed';
+  const gives = action === 'person-added' || action === 'person-created' || action === 'person-restored' || action === 'group-assigned' || action === 'maintainer-appointed';
   if (gives || keeps) return 'info';
   if (kind === 'person' && action !== 'maintainer-removed') return 'critical';
   return 'warning';

@@ -7,6 +7,7 @@ export function pgAccessNoticeDb(db: PgDb): AccessNoticeDb {
   const idsOf = (rows: { id: number }[]): number[] => rows.map((r) => Number(r.id));
   return {
     projectsOfGroup: async (groupId) => (await db.all<{ id: number; name: string }>('SELECT p.id AS id, p.name AS name FROM project_groups pg JOIN projects p ON p.id = pg.project_id WHERE pg.group_id = ? ORDER BY p.id', [groupId])).map((r) => ({ id: Number(r.id), name: r.name })),
+    projectsOfPerson: async (personId) => (await db.all<{ id: number; name: string }>('SELECT DISTINCT p.id AS id, p.name AS name FROM person_groups pg JOIN project_groups pr ON pr.group_id = pg.group_id JOIN projects p ON p.id = pr.project_id JOIN groups g ON g.id = pg.group_id AND g.archived_at IS NULL WHERE pg.person_id = ? ORDER BY p.id', [personId])).map((r) => ({ id: Number(r.id), name: r.name })),
     projectName: async (id) => (await db.get<{ name: string }>('SELECT name FROM projects WHERE id = ?', [id]))?.name,
     groupName: async (id) => (await db.get<{ name: string }>('SELECT name FROM groups WHERE id = ?', [id]))?.name,
     personName: async (id) => (await db.get<{ name: string }>('SELECT name FROM people WHERE id = ?', [id]))?.name,

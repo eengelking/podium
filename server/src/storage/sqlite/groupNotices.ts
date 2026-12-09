@@ -23,9 +23,9 @@ export function recordTold(db: DatabaseSync, x: ToldOf): void {
   // An archive and an unarchive tell the Admins too, and so does every event of a permanent delete (#1496), which is about an archived group and is told to no member.
   const deleting = isDeleteAction(x.action);
   const archiving = x.action === 'archived' || x.action === 'unarchived' || deleting;
-  // A group with no channel has no members to tell (#1433): a change to it tells the person taken out of it, and an archive or an unarchive tells the maintainers and the Admins.
+  // An archive or an unarchive takes the project from the group's people and gives it back, channel or not, so it tells them as well as the maintainers and the Admins (#1433). Any other change to a group with no channel tells only the person taken out of it.
   const channel = db.prepare('SELECT archived_at AS archived_at FROM gchannels WHERE id = ?').get(x.groupId) as { archived_at: number | null } | undefined;
-  const hasMembers = channel !== undefined && (archiving || channel.archived_at === null);
+  const hasMembers = x.action === 'archived' || x.action === 'unarchived' || (channel !== undefined && (archiving || channel.archived_at === null));
   const ids = (rows: unknown): number[] => (rows as { id: number }[]).map((r) => Number(r.id));
   const members = !hasMembers ? [] : ids(db.prepare('SELECT pg.person_id AS id FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? AND p.revoked_at IS NULL ORDER BY pg.person_id').all(x.groupId));
   const admins = archiving ? ids(db.prepare('SELECT pg.person_id AS id FROM person_groups pg JOIN groups g ON g.id = pg.group_id JOIN people p ON p.id = pg.person_id WHERE g.built_in = 1 AND p.revoked_at IS NULL ORDER BY pg.person_id').all()) : [];

@@ -10,6 +10,7 @@ export function sqliteAccessNoticeDb(db: DatabaseSync, lock: AsyncLock): AccessN
   const idsOf = (rows: { id: number }[]): number[] => rows.map((r) => Number(r.id));
   return {
     projectsOfGroup: async (groupId) => (await lock.run(() => db.prepare('SELECT p.id AS id, p.name AS name FROM project_groups pg JOIN projects p ON p.id = pg.project_id WHERE pg.group_id = ? ORDER BY p.id').all(groupId) as unknown as { id: number; name: string }[])).map((r) => ({ id: Number(r.id), name: r.name })),
+    projectsOfPerson: async (personId) => (await lock.run(() => db.prepare('SELECT DISTINCT p.id AS id, p.name AS name FROM person_groups pg JOIN project_groups pr ON pr.group_id = pg.group_id JOIN projects p ON p.id = pr.project_id JOIN groups g ON g.id = pg.group_id AND g.archived_at IS NULL WHERE pg.person_id = ? ORDER BY p.id').all(personId) as unknown as { id: number; name: string }[])).map((r) => ({ id: Number(r.id), name: r.name })),
     projectName: async (id) => (await get<{ name: string }>('SELECT name FROM projects WHERE id = ?', id))?.name,
     groupName: async (id) => (await get<{ name: string }>('SELECT name FROM groups WHERE id = ?', id))?.name,
     personName: async (id) => (await get<{ name: string }>('SELECT name FROM people WHERE id = ?', id))?.name,

@@ -141,4 +141,50 @@ export function accessNoticeCases(o: Openers): void {
     await expect(s.accessNotices.owedTo(1, Number.NaN)).rejects.toBeInstanceOf(RangeError);
     await expect(s.accessNotices.sweep(Number.NaN)).rejects.toBeInstanceOf(RangeError);
   });
+  onEachAdapter(o, 'a person revoked, restored by a reissue or a new token, or deleted loses or regains the projects of their groups and is told once, the maintainers are told, and a deleted person is not (#1433)', async (s) => {
+    const w = await world(s);
+    const sam = await person(s, 'sam', [w.kitchen.id]);
+    const cy = await person(s, 'cy', [w.kitchen.id]);
+    // Revoked: the person loses the project (Critical), the maintainer is told (Warning), the Admin who acted is not.
+    await s.people.revoke(sam.id, T0 + 10, w.BY);
+    expect(await owed(s, sam)).toEqual(['person-revoked:shop:sam:person:critical']);
+    expect(await owed(s, w.ed)).toEqual(['person-revoked:shop:sam:maintainer:warning']);
+    expect(await owed(s, w.dana)).toEqual([]);
+    // Restored, by a reissue (restore) and by a new token (rotate): the person gets it back, and a rotate of a person who is not revoked changes nothing.
+    await s.people.restore(sam.id, T0 + 20, w.BY);
+    expect((await owed(s, sam)).slice(1)).toEqual(['person-restored:shop:sam:person:info']);
+    await s.people.rotate(sam.id, T0 + 21, w.BY);
+    expect(await owed(s, sam)).toHaveLength(2);
+    await s.people.revoke(sam.id, T0 + 22, w.BY);
+    await s.people.rotate(sam.id, T0 + 23, w.BY);
+    expect((await owed(s, sam)).slice(2)).toEqual(['person-revoked:shop:sam:person:critical', 'person-restored:shop:sam:person:info']);
+    // Deleted: the maintainer is told, the person has nothing to be told in, and the record names them as they were.
+    await s.people.deleteMany([cy.id], T0 + 30, w.BY);
+    expect((await owed(s, w.ed)).slice(-1)).toEqual(['person-deleted:shop:cy:maintainer:warning']);
+    expect(await s.accessNotices.owedTo(cy.id, T0 + 31)).toEqual([]);
+    expect((await s.projects.record(w.shop.id, { pageSize: 100 })).rows.filter((r) => r.source === 'membership').map((r) => (r.source === 'membership' ? `${r.action}:${r.personName}` : ''))).toEqual([
+      'person-deleted:cy', 'person-restored:sam', 'person-revoked:sam', 'person-restored:sam', 'person-revoked:sam', 'person-created:cy', 'person-created:sam',
+    ]);
+  });
+
+  onEachAdapter(o, 'an archive and an unarchive of a group leave a line in the record of each project it gives, with the group\'s id and its name then, and no one is told by it twice (#1433)', async (s) => {
+    const w = await world(s);
+    const solo = await s.people.createGroup('solo', T0);
+    const ann = await person(s, 'ann', [solo.id]);
+    const docs = await s.projects.create('docs', T0 + 1);
+    await s.projects.assignGroup(w.shop.id, solo.id, T0 + 2, w.BY);
+    await s.projects.assignGroup(docs.id, solo.id, T0 + 2, w.BY);
+    await s.people.deleteGroup(solo.id, T0 + 10, w.BY);
+    await s.people.unarchiveGroup(solo.id, T0 + 11, w.BY);
+    const lines = async (id: number) =>
+      (await s.projects.record(id, { pageSize: 100 })).rows.flatMap((r) => (r.source === 'membership' && r.action.startsWith('group-') ? [`${r.action}:${r.groupName}:${r.groupId === solo.id}:${r.byName}`] : []));
+    expect(await lines(w.shop.id)).toEqual(['group-unarchived:solo:true:Dana', 'group-archived:solo:true:Dana']);
+    expect(await lines(docs.id)).toEqual(['group-unarchived:solo:true:Dana', 'group-archived:solo:true:Dana']);
+    // The line tells nobody itself: the one member is owed the group's own notices, and the access notices hold only the assignment.
+    expect((await s.accessNotices.owedTo(ann.id, T0 + 1000)).filter((n) => n.t >= T0 + 10)).toEqual([]);
+    expect((await s.people.groupNoticesOwed(ann.id)).filter((n) => n.action === 'archived' || n.action === 'unarchived').map((n) => n.action)).toEqual(['archived', 'unarchived']);
+    // The name is the one it had then: renamed later, an old line keeps it.
+    await s.people.renameGroup(solo.id, 'duo', T0 + 20, w.BY);
+    expect((await lines(w.shop.id))[1]).toBe('group-archived:solo:true:Dana');
+  });
 }

@@ -13,6 +13,8 @@ import { ACCESS_NOTICE_OWED_MAX, ACCESS_NOTICE_SHOWN_MS, accessNoticeSeverity, t
 export interface AccessNoticeDb {
   /** The projects a group is assigned to (the group need not be live), by id, with their names. */
   projectsOfGroup(groupId: number): Promise<{ id: number; name: string }[]>;
+  /** The projects a person reaches through a group that is not archived, whether or not their token is revoked, by id. */
+  projectsOfPerson(personId: number): Promise<{ id: number; name: string }[]>;
   projectName(projectId: number): Promise<string | undefined>;
   groupName(groupId: number): Promise<string | undefined>;
   personName(personId: number): Promise<string | undefined>;
@@ -90,6 +92,27 @@ export class AccessNoticeCore {
     return out;
   }
 
+  /** The projects a person reaches, read before their token is revoked or restored or they are deleted. */
+  async snapshotPerson(personId: number): Promise<Before[]> {
+    const out: Before[] = [];
+    for (const p of await this.db.projectsOfPerson(personId)) out.push(await this.before(p.id, p.name, [personId]));
+    return out;
+  }
+
+  /** The projects a group is assigned to, to keep a line in the record of each (an archive and an unarchive). */
+  projectsOfGroup(groupId: number): Promise<{ id: number; name: string }[]> {
+    return this.db.projectsOfGroup(groupId);
+  }
+
+  /** A line in a project's record that tells nobody (the group's own notice does): the group's id and its name at the time, who did it, and how many people it reaches. */
+  async line(p: { id: number; name: string }, x: { action: 'group-archived' | 'group-unarchived'; group: { id: number; name: string }; by: ChangeBy; now: number; people: number }): Promise<void> {
+    checkTime(x.now);
+    await this.db.insertNotice({
+      t: x.now, action: x.action, project_id: p.id, project_name: p.name, group_id: x.group.id, group_name: x.group.name, person_id: null, person_name: null, by_id: x.by.id, by_name: x.by.name.slice(0, 80),
+      affected: x.people, kept: 0, keeps_name: null, change_id: (await this.db.lastGroupChange(x.group.id, 0, x.action === 'group-archived' ? 'archived' : 'unarchived')) ?? null,
+    });
+  }
+
   async snapshotProject(projectId: number, people: readonly number[]): Promise<Before[]> {
     const name = await this.db.projectName(projectId);
     return name === undefined ? [] : [await this.before(projectId, name, people)];
@@ -99,7 +122,7 @@ export class AccessNoticeCore {
    * Writes one notice for a project and who is told of it, from what was read before and what is read now. `subjects` are the people whose access changed (they are told, worded to them); `gained` is true when the change
    * gives access and false when it takes it. A change that left every subject as they were (they had access before, or have none now) writes nothing.
    */
-  async record(b: Before, x: { action: AccessNoticeAction; gained: boolean; subjects: readonly number[]; group: { id: number; name: string } | null; person: number | null; by: ChangeBy; now: number; changeId?: number | null }): Promise<void> {
+  async record(b: Before, x: { action: AccessNoticeAction; gained: boolean; subjects: readonly number[]; group: { id: number; name: string } | null; person: number | null; by: ChangeBy; now: number; changeId?: number | null; gone?: boolean; personName?: string }): Promise<void> {
     checkTime(x.now);
     // The people whose access really changed: a person who had it and has it, or had none and has none, is not one, except that a person who lost one way and kept another is told so.
     const nowVia = new Map<number, string | undefined>();
@@ -112,7 +135,7 @@ export class AccessNoticeCore {
     const keepable = !x.gained && !roleOnly;
     const kept = !keepable ? [] : changed.filter((s) => nowVia.get(s) !== undefined);
     const single = x.person ?? (changed.length === 1 ? changed[0]! : null);
-    const subjectName = single === null ? null : ((await this.db.personName(single)) ?? null);
+    const subjectName = single === null ? null : (x.personName ?? (await this.db.personName(single)) ?? null);
     const seq = await this.db.insertNotice({
       t: x.now, action: x.action, project_id: b.projectId, project_name: b.projectName, group_id: x.group?.id ?? null, group_name: x.group?.name ?? null, person_id: single, person_name: subjectName,
       by_id: x.by.id, by_name: x.by.name.slice(0, 80), affected: changed.length - kept.length, kept: kept.length, keeps_name: single !== null && keepable ? (nowVia.get(single) ?? null) : null, change_id: x.changeId ?? null,
@@ -123,7 +146,9 @@ export class AccessNoticeCore {
     const told = new Map<number, { kind: AccessNoticeKind; keeps: string | null }>();
     for (const t of [...side(b.maintainers, b.members), ...side(maintainersAfter, membersAfter)]) if (t.id !== x.by.id && !told.has(t.id)) told.set(t.id, { kind: t.kind, keeps: null });
     // The person is told once, worded to them, whatever else they are; a person who made the change to themselves is not told it.
-    for (const s of changed) if (s !== x.by.id) told.set(s, { kind: 'person', keeps: keepable ? (nowVia.get(s) ?? null) : null });
+    for (const s of changed) if (s !== x.by.id && x.gone !== true) told.set(s, { kind: 'person', keeps: keepable ? (nowVia.get(s) ?? null) : null });
+    // A person who is deleted is told nothing, and is not in the rows of who is told.
+    if (x.gone === true) for (const s of x.subjects) told.delete(s);
     for (const [personId, t] of [...told].sort((a, c) => a[0] - c[0])) await this.db.insertTold(seq, personId, t.kind, t.keeps);
   }
 
@@ -137,6 +162,10 @@ export class AccessNoticeCore {
 
   groupMembers(groupId: number): Promise<number[]> {
     return this.db.groupMemberIds(groupId);
+  }
+
+  async personName(personId: number): Promise<string | undefined> {
+    return this.db.personName(personId);
   }
 
   async maintainers(projectId: number): Promise<number[]> {
@@ -164,6 +193,7 @@ const asArray = (groups: number | readonly number[] | null | undefined): number[
  * `tx` is the storage's transaction, which a call inside one joins.
  */
 export function peopleWithAccessNotices(people: PeopleStoreApi, core: AccessNoticeCore, tx: Tx): PeopleStoreApi {
+  const SERVER: ChangeBy = { name: 'Podium', id: null };
   return overriding(people, {
     createPerson: (rawName, groups, now, by) =>
       tx(async () => {
@@ -190,6 +220,56 @@ export function peopleWithAccessNotices(people: PeopleStoreApi, core: AccessNoti
           const change = await core.lastChange(groupId, personId, 'added');
           for (const b of before) await core.record(b, { action: 'person-added', gained: true, subjects: [personId], group: { id: groupId, name: out.groupName }, person: personId, by: by ?? { name: 'Podium', id: null }, now: now ?? Date.now(), changeId: change });
         }
+        return out;
+      }),
+    revoke: (id, now, by) =>
+      tx(async () => {
+        const before = await core.snapshotPerson(id);
+        const out = await people.revoke(id, now, by);
+        if (out) for (const b of before) await core.record(b, { action: 'person-revoked', gained: false, subjects: [id], group: null, person: id, by: by ?? SERVER, now: now ?? Date.now() });
+        return out;
+      }),
+    restore: (id, now, by) =>
+      tx(async () => {
+        const before = await core.snapshotPerson(id);
+        const out = await people.restore(id, now, by);
+        if (out) for (const b of before) await core.record(b, { action: 'person-restored', gained: true, subjects: [id], group: null, person: id, by: by ?? SERVER, now: now ?? Date.now() });
+        return out;
+      }),
+    rotate: (id, now, by) =>
+      tx(async () => {
+        const was = await people.getPerson(id);
+        const before = was?.revokedAt != null ? await core.snapshotPerson(id) : [];
+        const out = await people.rotate(id, now, by);
+        // A new token restores a person whose token was revoked.
+        if (out) for (const b of before) await core.record(b, { action: 'person-restored', gained: true, subjects: [id], group: null, person: id, by: by ?? SERVER, now: now ?? Date.now() });
+        return out;
+      }),
+    deleteMany: (ids, now, by) =>
+      tx(async () => {
+        const names = new Map<number, string>();
+        const before = new Map<number, Awaited<ReturnType<AccessNoticeCore['snapshotPerson']>>>();
+        for (const id of ids) {
+          const name = await core.personName(id);
+          if (name !== undefined) names.set(id, name);
+          before.set(id, await core.snapshotPerson(id));
+        }
+        const out = await people.deleteMany(ids, now, by);
+        for (const p of out) for (const b of before.get(p.id) ?? []) await core.record(b, { action: 'person-deleted', gained: false, subjects: [p.id], group: null, person: p.id, by: by ?? SERVER, now: now ?? Date.now(), gone: true, personName: names.get(p.id) ?? p.name });
+        return out;
+      }),
+    deleteGroup: (id, now, by) =>
+      tx(async () => {
+        const name = await core.groupName(id);
+        const projects = await core.projectsOfGroup(id);
+        const out = await people.deleteGroup(id, now, by);
+        if (out && name !== undefined) for (const p of projects) await core.line(p, { action: 'group-archived', group: { id, name }, by: by ?? SERVER, now: now ?? Date.now(), people: out.length });
+        return out;
+      }),
+    unarchiveGroup: (id, now, by) =>
+      tx(async () => {
+        const out = await people.unarchiveGroup(id, now, by);
+        if (out) for (const p of await core.projectsOfGroup(id)) await core.line(p, { action: 'group-unarchived', group: out, by: by ?? SERVER, now: now ?? Date.now(), people: (await core.groupMembers(id)).length });
         return out;
       }),
     removeFromGroup: (personId, groupId, now, by) =>

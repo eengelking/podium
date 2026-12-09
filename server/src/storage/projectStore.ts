@@ -6,7 +6,7 @@ import {
   DIRECTORIES_OFFERED, DIRECTORY_MAX, DIRECTORY_RULES_MAX, LAST_NAME_WORDS, MAINTAINER_SORTS, PROJECT_GROUP_SORTS, PROJECT_SORTS, REPO_NAME_WORDS, RULE_SORTS, TYPED_NAME_WORDS,
   ProjectError, compareText, found, holdsMemoriesWords, isRepoName, isTypedName, pageIn, pagedOf, repoKey, repoNameOf,
   type DirectoryRuleRow, type MemberProject, type ProjectChangeKind, type ProjectChangeRow, type ProjectDetail, type ProjectGroupRow, type ProjectListRow, type ProjectMaintainerRow,
-  type ProjectPick, type ProjectRecordRow, type ProjectRow, type SessionProject, type SessionStart,
+  type MembershipAction, type ProjectPick, type ProjectRecordRow, type ProjectRow, type SessionProject, type SessionStart,
 } from './projectRows.js';
 import { toAccessAlert, type DbAccessAlert } from './accessAlertRows.js';
 import type { DbAccessNotice } from './accessNoticeRows.js';
@@ -432,7 +432,7 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
       const [total, access, membership, touches, alerts] = await Promise.all([db.recordCount(id), db.recordAccess(id, reach), db.recordMembership(id, reach), db.recordTouches(id, reach), db.recordAlerts(id, reach)]);
       const lines: ProjectRecordRow[] = [
         ...access.map((r): ProjectRecordRow => ({ source: 'access', seq: Number(r.id), t: Number(r.t), kind: r.kind as ProjectChangeKind, groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
-        ...membership.map((r): ProjectRecordRow => ({ source: 'membership', seq: Number(r.seq), t: Number(r.t), action: r.action as 'person-added' | 'person-removed' | 'person-created', groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
+        ...membership.map((r): ProjectRecordRow => ({ source: 'membership', seq: Number(r.seq), t: Number(r.t), action: r.action as MembershipAction, groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
         ...touches.map((r): ProjectRecordRow => ({ source: 'memory', seq: Number(r.seq), t: Number(r.t), act: r.act, memoryId: r.memory_id, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, agentName: r.agent_name })),
         ...alerts.map((r): ProjectRecordRow => {
           const a = toAccessAlert(r);
