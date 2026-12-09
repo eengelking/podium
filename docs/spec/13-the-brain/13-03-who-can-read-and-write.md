@@ -48,8 +48,8 @@ reads the project's memories. What they contributed stays.
 | Reader | Personal memory | Project memory | Global memory |
 |---|---|---|---|
 | The owner, in the console | Reads, edits, votes, deletes, restores | (has no owner) | Reads, edits, votes, deletes, restores |
-| The owner's agent, in that project | Reads, votes, writes, links | (has no owner) | Reads, votes, writes |
-| The owner's agent, in another project | Never | Never | Reads, votes, writes |
+| The owner's agent, in that project | Reads, votes, writes, links, deletes | (has no owner) | Reads, votes, writes, deletes |
+| The owner's agent, in another project | Never | Never | Reads, votes, writes, deletes |
 | A maintainer | Never another person's | Reads, adds, updates, removes, links, approves | Never another person's |
 | A maintainer's permitted agent | Never another person's | As the maintainer, except on a request from its own person | Never another person's |
 | A member, or their agent | Never another's, except a copy offered and accepted | Reads, votes, flags, submits requests | Never another's |
@@ -61,8 +61,9 @@ a memory the reader may not read answers `404`, as one that does not exist.
 
 ## 13.3 Writing and requests
 
-- **An agent writes its owner's personal memories** with `readwrite`. In a directory with no project only a Global memory can be
-  saved.
+- **An agent adds, changes and removes its owner's personal memories** with `readwrite`. A removal moves the memory to Recently
+  deleted ([13.2](13-02-the-memory.md)), and no tool restores or purges one. In a directory with no project only a Global memory
+  can be saved.
 - **A change to a project memory by anyone but a maintainer is a request:** add, update, remove or link. A request names the
   version it was made from. A maintainer approves or rejects it with a diff. **A request whose version is no longer current
   cannot be approved.**

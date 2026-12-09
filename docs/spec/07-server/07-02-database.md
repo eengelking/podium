@@ -353,6 +353,10 @@ CREATE INDEX credential_replacement_told_person ON credential_replacement_told(p
 -- brain_memories, brain_versions, brain_version_tags, brain_version_refs, brain_resources, brain_edges, brain_requests, brain_queries (owner_id REFERENCES people(id) ON DELETE CASCADE), brain_changes
 -- 76 (#1427, PostgreSQL and MariaDB step 51): the memory log (SPEC 13.13). One row for each touch of a memory, never any text; no foreign key. The table and indexes are in server/src/storage/sqlite/db.ts, postgres/schema.ts and mariadb/schema.ts
 -- brain_log (acts include search, one row per memory search with the returned ids and never the query) (seq, t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded)
+-- 78 (#1398, PostgreSQL and MariaDB step 53): the checked mark of a memory (SPEC 13.2). Three nullable columns, so no row is rewritten: a memory that exists was never checked
+ALTER TABLE brain_memories ADD COLUMN checked_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN checked_by TEXT;
+ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);

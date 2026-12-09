@@ -216,6 +216,20 @@ async function fixture(): Promise<Fixture> {
 }
 
 describe('the audited store', () => {
+  it('a change built from the current version writes one change and no open; a build that throws, or a memory that is not there, writes nothing (#1398)', async () => {
+    const f = await fixture();
+    const m = await f.a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback' }), author: AGENT }, T0);
+    const out = await f.a.changeMemory(m.id, (current) => ({ version: current.id, content: { ...current.content, body: 'new' }, author: AGENT }), T0 + 1);
+    expect(out.changed).toBe(true);
+    await expect(f.a.changeMemory(m.id, () => {
+      throw new Error('refused');
+    }, T0 + 2)).rejects.toThrow('refused');
+    await expect(f.a.changeMemory('00000000-0000-4000-8000-000000000000', () => {
+      throw new Error('never built');
+    }, T0 + 3)).rejects.toThrow('No such memory');
+    expect((await f.entries()).map((e) => e.act).sort()).toEqual(['change', 'create']);
+  });
+
   it('a create writes one entry with the person, the agent and its session, the memory and the act, and no text', async () => {
     const f = await fixture();
     const m = await f.a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback', body: 'a secret body' }), author: AGENT }, T0);
@@ -249,7 +263,12 @@ describe('the audited store', () => {
     await expect(f.a.trashMemory('nope', ADMIN, T0)).rejects.toMatchObject({ code: 'not-found' });
     await expect(f.a.saveMemory(m.id, { version: 'stale', content: text('x'), author: AGENT }, T0)).rejects.toMatchObject({ code: 'version-mismatch' });
     expect(await f.a.removeEdge('nope')).toBe(false);
+    await expect(f.a.markChecked('nope', ADMIN, T0)).rejects.toMatchObject({ code: 'not-found' });
     expect(await f.entries()).toEqual([]);
+    // Trashing a memory that is in the trash changes nothing, so only the first delete is on record.
+    await f.a.trashMemory(m.id, ADMIN, T0 + 2);
+    await f.a.trashMemory(m.id, ADMIN, T0 + 3);
+    expect((await f.entries()).map((e) => [e.act, e.t])).toEqual([['delete', T0 + 2]]);
   });
 
   it('a request to add names no memory and shows in the project, a decision names the request outcome as the act', async () => {
@@ -295,7 +314,7 @@ describe('the audited store', () => {
   it('is given only the methods that return no text or leave an entry', async () => {
     const f = await fixture();
     const given = Object.keys(f.a).sort();
-    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched'].sort();
+    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory'].sort();
     expect(given).toEqual(expected);
     for (const [name, c] of Object.entries(BRAIN_METHODS)) if (c === 'internal' || c === 'system') expect(given, `${name} is for the server's own services`).not.toContain(name);
   });
@@ -310,6 +329,7 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   memoryVersions: { acts: ['open'], run: async (f) => f.a.memoryVersions((await f.shared()).id) },
   memoryVersion: { acts: ['open'], run: async (f) => f.a.memoryVersion((await f.shared()).versionId!) },
   trashMemory: { acts: ['delete'], run: async (f) => f.a.trashMemory((await f.shared()).id, ADMIN, T0 + 1) },
+  markChecked: { acts: ['change'], run: async (f) => f.a.markChecked((await f.shared()).id, ADMIN, T0 + 1) },
   restoreMemory: { acts: ['change'], run: async (f) => { const m = await f.shared(); await f.storage.brain.trashMemory(m.id, ADMIN, T0); return f.a.restoreMemory(m.id, T0 + 1); } },
   flagMemory: { acts: ['flag'], run: async (f) => f.a.flagMemory((await f.shared()).id, true, T0 + 1) },
   moveMemory: { acts: ['change'], run: async (f) => f.a.moveMemory((await f.personal()).id, f.project, T0 + 1) },

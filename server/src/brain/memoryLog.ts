@@ -4,7 +4,7 @@
 // is never held for more than one batch. `auditedBrain` is the store a route is given: each of its methods that returns a memory's text or changes a memory notes the entry for it, so a route cannot touch a memory
 // and leave none. `BRAIN_METHODS` names, for every method of `BrainStore`, which of four things it is. It is typed by the store's own keys, so a method added to the store does not compile until someone says which it is,
 // and `memoryLog.test.ts` and `brainGuard.test.ts` fail a method or a route that reaches a memory another way (DoD of #1427).
-import { BrainError, LOG_LOADED_MAX, type MemoryAct, type MemoryRow, type NewLogEntry } from '../storage/brainRows.js';
+import { BrainError, LOG_LOADED_MAX, type MemoryAct, type MemoryRow, type NewLogEntry, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
 import type { BrainStore } from '../storage/types.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 
@@ -25,6 +25,7 @@ export const BRAIN_METHODS = {
   memoryVersions: 'logged',
   memoryVersion: 'logged',
   trashMemory: 'logged',
+  markChecked: 'logged',
   restoreMemory: 'logged',
   flagMemory: 'logged',
   moveMemory: 'logged',
@@ -85,6 +86,11 @@ export type AuditedBrain = Pick<BrainStore, Of<'logged'> | Of<'metadata'>> & {
    * whose own log holds the ids (a personal memory is only ever returned to its owner); a project's log gets the count and no ids. `Fleet.searchBrain` is the one door a route searches through.
    */
   searched(a: { sessionId: string | null; ownerId: number; projectId: number | null; returned: string[]; now: number }): void;
+  /**
+   * A save that keeps what it does not name (#1398): `build` is given the current version to make the save from, and what it returns is saved. One touch, so one `change` entry and no `open`:
+   * the current text is for building the save and is never answered to anyone. A `build` that throws saves and records nothing.
+   */
+  changeMemory(id: string, build: (current: VersionRow) => SaveMemory, now: number): ReturnType<BrainStore['saveMemory']>;
 };
 
 const DEFAULT_DELAY_MS = 250;
@@ -267,9 +273,17 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (version) await noteById('open', log.now(), version.memoryId);
       return version;
     },
-    async trashMemory(id, by, now) {
-      const row = await store.trashMemory(id, by, now);
-      note('delete', now, row);
+    async trashMemory(id, by, now, version) {
+      const was = await store.memoryHeader(id);
+      const row = await store.trashMemory(id, by, now, version);
+      // Trashing what is in the trash changes nothing: the first delete is the one on record.
+      if (was?.state !== 'trashed') note('delete', now, row);
+      return row;
+    },
+    async markChecked(id, by, now) {
+      const row = await store.markChecked(id, by, now);
+      // The acts of SPEC 13.13 have none for a check: it changes what the memory says about itself, so it is a `change`.
+      note('change', now, row);
       return row;
     },
     async restoreMemory(id, now, limits) {
@@ -361,5 +375,10 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     memoryLog: store.memoryLog,
     sessionLoaded: (a) => log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded)),
     searched: (a) => log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned)),
+    async changeMemory(id, build, now) {
+      const current = (await store.memoryView(id))?.current;
+      if (!current) throw new BrainError('not-found', 'No such memory');
+      return logged.saveMemory(id, build(current), now);
+    },
   };
 }

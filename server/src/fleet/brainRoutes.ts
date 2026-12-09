@@ -13,14 +13,13 @@ import type { Paged } from '../storage/rows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 import { AGENT_REASONS, PERSON_REASONS, type AgentReason } from '../brain/brainWeights.js';
 import type { VoteReason } from '../storage/brainWeight.js';
+import { CALL_RATES, FLAG_RATES, RateWindows } from '../brain/rateLimit.js';
+import { brainRefusal } from './brainWindow.js';
+import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
+import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
+import type { SessionRow } from '../storage/rows.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
-
-/** The status of each refusal of the brain's own (SPEC 13.11). */
-const CODE_STATUS = { invalid: 400, 'not-found': 404, 'version-mismatch': 409, 'over-limit': 422 } as const;
-
-/** A memory id as a path gives it: the store's ids are UUIDs, and anything else is no memory. */
-const MEMORY_ID = /^[0-9a-fA-F-]{8,64}$/;
 
 /** The shared words of a refusal that is not one of the brain's own codes. */
 const NOT_FOUND = { ok: false, error: 'No such session.', code: 'not-found' } as const;
@@ -31,6 +30,14 @@ const NO_PERSON: BrainRefusal = { ok: false, status: 403, code: 'no-person', err
 export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   const { fleet, logger } = d;
   const refuse = refuser(logger, 'brain.refused', { session: true });
+  const limits = new RateWindows(fleet.now);
+
+  /** The three-version window (SPEC 13.7): every brain call is judged by the version the session's reporter sent. The reporter's name only chooses the words that say how to update. */
+  const outdated = async (row: SessionRow, personId: number, reporterKey: string) => {
+    if (!brainRefusal({ version: row.reporter_version })) return null;
+    const name = (await fleet.peers.reporters.ofOwner(personId)).find((r) => r.key === reporterKey)?.reporterName;
+    return brainRefusal({ name, version: row.reporter_version });
+  };
 
   router.get('/sessions/:id/brain/status', d.requireCertificate, asyncHandler(async (req, res) => {
     const row = await fleet.db.getSession(req.params.id!);
@@ -45,11 +52,13 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (row.owner_id !== null && row.owner_id !== id.person.id) return void res.status(404).json(NOT_FOUND);
     const out = await fleet.brain.decide(row.id, row.owner_id);
     if (!out.ok) return void no(out);
+    const old = await outdated(row, out.personId, out.reporterKey);
+    if (old) return void refuse(req, res, old.status, old.error, { code: old.code });
     res.json({ ok: true, mode: out.mode });
   }));
 
   /**
-   * The gate of the brain's own calls (#1399): a person's certificate, a live session of theirs, and the brain on for it (`decide`). Answers and returns null otherwise. On success it
+   * The gate of the brain's own calls (#1399, #1398): a person's certificate, a live session of theirs, the brain on for it (`decide`), a reporter inside the version window and the session's call rate. Answers and returns null otherwise. On success it
    * gives the reader the access rules of SPEC 13.3 apply to: the session's project (none when it has none) and the projects its person is a member of.
    */
   const reader = async (req: Request, res: Response): Promise<BrainReader | null> => {
@@ -60,15 +69,23 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
       return null;
     };
     if (id.kind !== 'person') return no(NO_PERSON);
+    callOf(res).personId = id.person.id;
     if (!row || !fleet.isLive(row.id) || (row.owner_id !== null && row.owner_id !== id.person.id)) {
       res.status(404).json(NOT_FOUND);
       return null;
     }
     const out = await fleet.brain.decide(row.id, row.owner_id);
     if (!out.ok) return no(out);
+    const old = await outdated(row, out.personId, out.reporterKey);
+    if (old) {
+      refuse(req, res, old.status, old.error, { code: old.code });
+      return null;
+    }
+    if (!withinRate(limits, `calls:${row.id}`, CALL_RATES, 'brain calls from this session', refuse, req, res)) return null;
     const [project, member] = await Promise.all([fleet.storage.projects.projectOfSession(row.id), fleet.storage.projects.projectsOf(id.person.id)]);
     // An agent reads the project its session started in, if its person is a member of it, and no other (SPEC 13.3): the reader's list is that one project or none, so the store's own check and the tag list hold the rule too.
     const projectId = project?.projectId ?? null;
+    callOf(res).projectId = projectId;
     return { personId: id.person.id, projectId, memberOf: projectId !== null && member.some((p) => p.id === projectId) ? [projectId] : [] };
   };
 
@@ -79,7 +96,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     throw err;
   };
 
-  router.post('/sessions/:id/brain/search', d.requireCertificate, jsonBody({ limit: '64kb' }), asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/brain/search', toolCall(logger, 'podium_brain_search'), d.requireCertificate, jsonBody({ limit: '64kb' }), asyncHandler(async (req, res) => {
     const who = await reader(req, res);
     if (!who) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -112,6 +129,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
         ...(typeof body.limit === 'number' ? { limit: body.limit } : {}),
         ...(cursor !== undefined ? { cursor } : {}),
       });
+      callOf(res).memoryIds.push(...page.items.map((i) => i.id));
       res.set('Cache-Control', 'no-store').json({ ok: true, ...page });
     } catch (err) {
       failed(req, res, err);
@@ -126,44 +144,55 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     return null;
   };
 
+  /** One of the person's flags of the day (SPEC 13.7), which a flag and an `unsafe` vote, that flags too, each take. Answers 429 and returns false when they are spent. */
+  const flagsOf = (who: BrainReader): string => `flags:${who.personId}`;
+  const mayFlag = (req: Request, res: Response, who: BrainReader): boolean => withinRate(limits, flagsOf(who), FLAG_RATES, 'flags from you today', refuse, req, res);
+
   // A vote on a memory, by an agent for its person (#1400, SPEC 13.4): one for the person and memory whatever the number of sessions, and only after this session opened the memory. `not-relevant` from a summary only keeps
   // the memory out of this session's later searches. Who voted is in the memory log; the weight history holds no one.
-  router.post('/sessions/:id/brain/memories/:memoryId/vote', d.requireCertificate, jsonBody({ limit: '4kb' }), asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/brain/memories/:memoryId/vote', toolCall(logger, 'podium_brain_vote'), d.requireCertificate, jsonBody({ limit: '4kb' }), asyncHandler(async (req, res) => {
     const who = await reader(req, res);
     if (!who) return;
     const memoryId = memoryOf(req, res);
     if (memoryId === null) return;
     const reason = ((req.body ?? {}) as Record<string, unknown>).reason;
     if (!(AGENT_REASONS as readonly unknown[]).includes(reason)) return refuse(req, res, 400, 'reason is up, not-relevant, wrong, outdated or unsafe', { code: 'invalid' });
+    if (reason === 'unsafe' && !mayFlag(req, res, who)) return;
     const session = String(req.params.id);
     try {
       const out = await fleet.brainWeights.agentVote({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, session, memoryId, reason as AgentReason);
       res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
     } catch (err) {
+      // A refused vote flagged nothing, so it is not one of the day's flags.
+      if (reason === 'unsafe') limits.giveBack(flagsOf(who));
       failed(req, res, err);
     }
   }));
 
   // A flag, by an agent for its person: the memory is still returned, marked flagged. A flag on a project memory is on the project's log for its maintainers.
-  router.post('/sessions/:id/brain/memories/:memoryId/flag', d.requireCertificate, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/brain/memories/:memoryId/flag', toolCall(logger, 'podium_brain_flag'), d.requireCertificate, asyncHandler(async (req, res) => {
     const who = await reader(req, res);
     if (!who) return;
     const memoryId = memoryOf(req, res);
-    if (memoryId === null) return;
+    if (memoryId === null || !mayFlag(req, res, who)) return;
     const session = String(req.params.id);
     try {
       const row = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: row.state });
     } catch (err) {
+      limits.giveBack(flagsOf(who));
       failed(req, res, err);
     }
   }));
 
-  router.get('/sessions/:id/brain/tags', d.requireCertificate, asyncHandler(async (req, res) => {
+  router.get('/sessions/:id/brain/tags', toolCall(logger, 'podium_brain_tags'), d.requireCertificate, asyncHandler(async (req, res) => {
     const who = await reader(req, res);
     if (!who) return;
     res.set('Cache-Control', 'no-store').json({ ok: true, tags: await fleet.brainSearch.tags(who) });
   }));
+
+  // The routes that read, save, delete and check a memory (#1398) are behind the same gate.
+  mountBrainMemoryRoutes(router, d, reader, limits);
 }
 
 export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {

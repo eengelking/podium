@@ -482,4 +482,65 @@ export function brainCases(o: Openers): void {
     // The tombstones stay with the project's id, and nothing held them back.
     expect(await s.brain.memoryView(pm.id)).toMatchObject({ state: 'deleted', projectId: alpha.id });
   });
+
+  onEachAdapter(o, 'a resource read follows the current version: a change shows through the same id, a removed one is gone, and an older version keeps its own (#1398)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id, { content: text({ resources: [{ name: 'kept', description: 'k', content: 'one' }, { name: 'dropped', description: 'd', content: 'gone soon' }] }) });
+    const [kept] = m.current!.content.resources;
+    const read = async () => (await s.brain.memoryView(m.id))!.current!.content.resources;
+    const saved = await s.brain.saveMemory(m.id, { version: at(m), content: text({ resources: [{ id: kept!.id, name: 'renamed', description: 'k2', content: 'two' }] }), author: AGENT }, T0 + 1);
+    expect(await read()).toEqual([{ id: kept!.id, name: 'renamed', description: 'k2', content: 'two' }]);
+    expect((await s.brain.memoryVersion(at(m)))!.content.resources.map((r) => r.content)).toEqual(['one', 'gone soon']);
+    // A save from the version that is no longer current changes nothing the read shows.
+    await refused(s.brain.saveMemory(m.id, { version: at(m), content: text({ resources: [] }), author: AGENT }, T0 + 2), 'version-mismatch');
+    expect(await read()).toEqual(saved.memory.current!.content.resources);
+  });
+
+  onEachAdapter(o, 'a repeated delete changes nothing: the first delete is the one on record, and a tombstone is not found (#1398)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id);
+    const first = await s.brain.trashMemory(m.id, AGENT, T0 + 1);
+    expect(await s.brain.trashMemory(m.id, ADMIN, T0 + 2)).toEqual(first);
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'trashed', trashedAt: T0 + 1, trashedBy: 'agent:7', trashedByName: 'worker', rev: first.rev, lastChange: first.lastChange });
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 3);
+    await refused(s.brain.trashMemory(m.id, ADMIN, T0 + 4), 'not-found');
+  });
+
+  onEachAdapter(o, 'a delete that names the version it was made from is refused when that is not the current one, and trashes from the current one (#1398)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id);
+    const next = (await edit(s, m, 'newer', T0 + 1)).memory;
+    await refused(s.brain.trashMemory(m.id, AGENT, T0 + 2, at(m)), 'version-mismatch');
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'active', trashedAt: null, rev: next.rev });
+    const gone = await s.brain.trashMemory(m.id, AGENT, T0 + 3, at(next));
+    expect(gone).toMatchObject({ state: 'trashed', trashedAt: T0 + 3, versionId: at(next) });
+    // Again from the same version changes nothing; from another it is refused still.
+    expect(await s.brain.trashMemory(m.id, ADMIN, T0 + 4, at(next))).toEqual(gone);
+    await refused(s.brain.trashMemory(m.id, ADMIN, T0 + 5, at(m)), 'version-mismatch');
+  });
+
+  onEachAdapter(o, 'a checked mark says when and who without changing the memory, a new body does not set or clear it, and a tombstone holds none (#1398)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id);
+    expect(m).toMatchObject({ checkedAt: null, checkedBy: null, checkedByName: null });
+    const checked = await s.brain.markChecked(m.id, AGENT, T0 + 5);
+    expect(checked).toMatchObject({ checkedAt: T0 + 5, checkedBy: 'agent:7', checkedByName: 'worker', rev: m.rev, lastChange: m.lastChange, updatedAt: m.updatedAt, versionId: m.versionId });
+    expect(await s.brain.memoryHeader(m.id)).toEqual(checked);
+    const reader = { personId: ed.id, projectId: null, memberOf: [] };
+    expect((await s.brain.readableSummaries(reader, [m.id]))[0]).toMatchObject({ checkedAt: T0 + 5 });
+    // A change of the body is not a check, and a later check replaces who and when.
+    const next = (await edit(s, m, 'newer', T0 + 6)).memory;
+    expect(next).toMatchObject({ checkedAt: T0 + 5, checkedBy: 'agent:7' });
+    expect(await s.brain.markChecked(m.id, ADMIN, T0 + 7)).toMatchObject({ checkedAt: T0 + 7, checkedBy: 'person:1', checkedByName: 'Root' });
+    // A flagged memory is still read and checked; one in the trash, a tombstone and an id that is no memory are not.
+    await s.brain.flagMemory(m.id, true, T0 + 8);
+    expect(await s.brain.markChecked(m.id, AGENT, T0 + 9)).toMatchObject({ state: 'flagged', checkedAt: T0 + 9 });
+    await s.brain.trashMemory(m.id, ADMIN, T0 + 10);
+    await refused(s.brain.markChecked(m.id, AGENT, T0 + 11), 'not-found');
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ checkedAt: T0 + 9 });
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 12);
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'deleted', checkedAt: null, checkedBy: null, checkedByName: null });
+    await refused(s.brain.markChecked(m.id, AGENT, T0 + 13), 'not-found');
+    await refused(s.brain.markChecked('nope', AGENT, T0 + 13), 'not-found');
+  });
 }

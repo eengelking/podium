@@ -39,6 +39,9 @@ Also on 2026-11-30, with the check of the search library (#1387): a person's sea
 ([13.8](13-08-the-console.md)). Whether the size limits of [13.9](13-09-storage-limits-and-retention.md) fit a memory budget is
 verified as part of #1399, and a limit that must change is changed in a later issue. No limit changes now.
 
+On 2026-12-08, with the reporter routes (#1398): an agent adds, updates and removes its person's own memories. A removal moves the
+memory to the trash with `podium_brain_delete` ([13.7](13-07-the-reporters-tools.md)).
+
 ## 13.10 Assumed, and stands unless changed
 
 Filled in while writing the pages, and not yet confirmed by the maintainer:

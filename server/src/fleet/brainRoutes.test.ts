@@ -11,6 +11,7 @@ import { createRespondBridge } from './respondBridge.js';
 import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 import { BRAIN } from '../storage/features.js';
+import { RELEASE_LINES } from './releaseLines.js';
 import type { Report } from './protocol.js';
 import type { BrainMode } from '../../../plugin/core/protocol.js';
 
@@ -23,6 +24,7 @@ const SECRET = 'admin-secret';
 const NOW = 1_800_000_000_000;
 const H = { 'X-Podium-Respond': '1' };
 const MAC = { name: 'ed-mbp', id: 'macmacmac001' };
+const CURRENT = `${RELEASE_LINES[RELEASE_LINES.length - 1]}.0`;
 
 async function setup() {
   const storage = openSqliteStorage(':memory:', NOW);
@@ -53,6 +55,8 @@ function report(sid: string, option: BrainMode | undefined, machine = MAC): Repo
   if (option === undefined) delete r.session.brain;
   else r.session.brain = option;
   r.userName = 'Ed';
+  // Inside the brain's three-version window (SPEC 13.7); the shared fixture's version is older than the brain.
+  r.reporter = { ...r.reporter, version: CURRENT };
   r.machine = { ...machine, os: 'macOS 27.0.1' };
   return r;
 }

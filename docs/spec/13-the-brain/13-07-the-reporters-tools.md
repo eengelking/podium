@@ -22,6 +22,7 @@ and a harness that cannot offer a tool says so in its live-test reference.
 | `podium_brain_get` | Returns one memory's body, its linked memories and its resource list, and counts as a use | Same |
 | `podium_brain_resource` | Returns one resource's content. Not a use | Same |
 | `podium_brain_save` | Makes or changes a personal memory of the person's, and links their personal memories. A change needs the `version` read | `readwrite` |
+| `podium_brain_delete` | Removes a personal memory of the person's: it goes to Recently deleted ([13.2](13-02-the-memory.md)), never purged. Needs the `version` read. Removing a project memory is a request | `readwrite` |
 | `podium_brain_request` | Submits a request to add, update, remove or link a project memory. For an agent with its maintainer's permission, the change applies at once as a maintainer's act, logged with agent and person | `readwrite` and membership |
 | `podium_brain_requests` | Lists a project's pending requests | `readwrite` and the maintainer's permission |
 | `podium_brain_approve` | Approves or rejects a request, never one from the agent's own person | `readwrite` and the maintainer's permission |
@@ -79,8 +80,10 @@ The reporter sends the tool call with its credential and the session's id. The s
   rules. The reporter's own check is a courtesy.
 - **The machine's option** `brain` ([13.1](13-01-what-the-brain-is.md)) is sent in each report. The server applies the lower of the
   option and the console mode.
-- **Rate limits** apply per session and per person: per session 60 calls a minute, 20 saves a minute and 200 saves an hour; per
-  person 20 flags a day. The Admin can lower them. A call over a limit answers `429` with `Retry-After`.
+- **Rate limits** apply per session and per person: per session 60 calls a minute, 20 saves a minute and 200 saves an hour, where a
+  delete counts as a save; per person 20 flags a day, where an agent's `unsafe` vote counts as a flag and a refused flag or vote
+  does not. The Admin can lower them. A call over a limit answers `429` with `Retry-After`. A list in a save holds at most 100
+  entries.
 - **Every tool call is logged** as an event with the tool, the person, the session, the project, the memory ids, the outcome and the duration, never the text and **never
   the query's text** (PATTERNS, "Logging takes named fields, never a body"). Brain tool inputs and results, and the summaries the reporter loads or attaches, are left out of the Activity feed, stored
   activity and recordings.
