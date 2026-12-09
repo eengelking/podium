@@ -182,12 +182,12 @@ describe('a membership change and the archive of a group', () => {
     expect(w.onGroupNoticesChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('deleting a group of one member tells nobody new, as it has no channel', async () => {
+  it('deleting a group of one member tells the Admins and no member, as it has no channel to tell them in (#1433)', async () => {
     const w = await setup();
     const solo = await w.people.createGroup('solo');
     await w.people.createPerson('Sol', [solo.id]);
     await w.secret.delete(`${A}/groups/${solo.id}`).set(H).expect(200);
-    expect(await w.owed(w.dana.id)).toEqual([]);
+    expect(await w.owed(w.dana.id)).toEqual(['archived:solo:-:Admin:admin:warning']);
   });
 
   it('deleting people tells the consoles once', async () => {
