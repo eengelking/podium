@@ -512,7 +512,7 @@ describe('podium_brain_save: a new memory', () => {
     w.tick(60_000);
     expect((await w.ed_.create('s1', 'not json')).status).toBe(400);
     expect((await w.storage.brain.listMemories({ ownerId: w.ed.person.id })).total).toBe(0);
-    const clean = await w.ed_.create('s1', fresh('Tidy‮ name\n', { body: 'a\u0007b\r\nc' }));
+    const clean = await w.ed_.create('s1', fresh('Tidy\u202e name\n', { body: 'a\u0007b\r\nc' }));
     expect((await w.storage.brain.memoryView(clean.body.id))!.current!.content).toMatchObject({ name: 'Tidy name', body: 'ab\nc' });
   });
 });
