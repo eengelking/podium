@@ -3,10 +3,11 @@
 // `access-notices` counter moves (never on a timer for a change) and hands each to the corner, so it shows on any page. Every sentence is a text node: a name is never trusted as markup.
 // - An access notice has an X that hides it in this browser only; a removal from a group with a channel is one notice, and its X also acknowledges the group notice it stands for.
 // - The alert is Critical with its "stays" line and has no X and no Acknowledge: it goes by itself when the server stops sending it (30 days).
+// - An Admin's read of a project's memory log or of a session shown its memories (`projectReads` of the same feed) is told the same two ways: live, then ended.
 // - A group-channel read that is live is Critical with no X, and goes at the moment its read lapses. A read that ended is Info, and its X tells the server it was seen.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCornerNotices, type CornerNotice, type Severity } from "./components/noticeStore";
-import type { AccessAlertView, AccessNoticeView, AccessNoticesApi, GroupChannelReadEnded, GroupChannelReadLive } from "./respondApi";
+import type { AccessAlertView, AccessNoticeView, AccessNoticesApi, GroupChannelReadEnded, GroupChannelReadLive, ProjectReadView } from "./respondApi";
 import { useDismissed } from "./sessionReads";
 
 const SEVERITY: Record<AccessNoticeView["severity"], Severity> = { info: "info", warning: "warn", critical: "crit" };
@@ -22,11 +23,13 @@ interface Held {
   alerts: AccessAlertView[];
   live: GroupChannelReadLive[];
   ended: GroupChannelReadEnded[];
+  projectLive: ProjectReadView[];
+  projectEnded: ProjectReadView[];
   /** The server's clock minus this browser's, at the read: a deadline from the server is compared on the server's clock. */
   skew: number;
 }
 
-const NOTHING: Held = { notices: [], alerts: [], live: [], ended: [], skew: 0 };
+const NOTHING: Held = { notices: [], alerts: [], live: [], ended: [], projectLive: [], projectEnded: [], skew: 0 };
 
 /** What the person is owed and what Admins are reading now, read again whenever `rev` moves, and a way to re-read when a deadline passes. */
 function useOwed(api: AccessNoticesApi, on: boolean, rev: number) {
@@ -53,6 +56,8 @@ function useOwed(api: AccessNoticesApi, on: boolean, rev: number) {
         alerts: a.status === "fulfilled" ? a.value.alerts ?? [] : h.alerts,
         live: c.status === "fulfilled" ? c.value.live ?? [] : h.live,
         ended: c.status === "fulfilled" ? c.value.ended ?? [] : h.ended,
+        projectLive: a.status === "fulfilled" ? a.value.projectReads?.live ?? [] : h.projectLive,
+        projectEnded: a.status === "fulfilled" ? a.value.projectReads?.ended ?? [] : h.projectEnded,
         skew: a.status === "fulfilled" ? a.value.serverTime - Date.now() : c.status === "fulfilled" ? c.value.serverTime - Date.now() : h.skew,
       }));
     });
@@ -97,7 +102,7 @@ const readKey = (r: { groupId: number; admin: string; startedAt: number }): stri
 export function AccessNotices({ api, on, rev }: { api: AccessNoticesApi; on: boolean; rev: number }) {
   const { held, reread } = useOwed(api, on, rev);
   const dismissed = useDismissed();
-  const deadlines = useMemo(() => [...held.live.map((r) => r.until), ...held.alerts.map((a) => a.until)], [held.live, held.alerts]);
+  const deadlines = useMemo(() => [...held.live.map((r) => r.until), ...held.projectLive.map((r) => r.until), ...held.alerts.map((a) => a.until)], [held.live, held.projectLive, held.alerts]);
   const now = useClockAt(deadlines, held.skew, reread);
 
   const items = useMemo((): CornerNotice[] => {
@@ -158,6 +163,38 @@ export function AccessNotices({ api, on, rev }: { api: AccessNoticesApi; on: boo
         onClose: () => {
           dismissed.dismiss(key);
           void api.seen({ groupId: r.groupId, admin: r.admin, startedAt: r.startedAt }).then(reread, () => undefined);
+        },
+      });
+    }
+    for (const r of held.projectLive) {
+      if (r.until <= now) continue;
+      out.push({
+        id: `project-read|${r.thread}|${r.admin}`,
+        at: r.startedAt,
+        severity: "crit",
+        name: r.text,
+        testId: "project-read-live",
+        stays: "It cannot be dismissed while the read is live.",
+        body: (
+          <>
+            <b>{r.text}</b> {CLEARS} {readerName(r.admin)} stops.
+          </>
+        ),
+      });
+    }
+    for (const r of held.projectEnded) {
+      const key = `project-read|${r.thread}|${r.admin}|${r.startedAt}`;
+      if (dismissed.has(key) || held.projectLive.some((l) => l.thread === r.thread && l.admin === r.admin && l.until > now)) continue;
+      out.push({
+        id: key,
+        at: r.endedAt,
+        severity: "info",
+        name: r.text,
+        testId: "project-read-ended",
+        body: r.text,
+        onClose: () => {
+          dismissed.dismiss(key);
+          void api.projectSeen({ thread: r.thread, admin: r.admin, startedAt: r.startedAt }).then(reread, () => undefined);
         },
       });
     }

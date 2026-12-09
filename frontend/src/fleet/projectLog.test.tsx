@@ -117,6 +117,22 @@ describe("a project's log (#1433)", () => {
     expect(a.record).toHaveBeenCalledTimes(2);
   });
 
+  it("drops an answer that came after a newer read began, and one that failed after it", async () => {
+    let late: (v: ProjectRecordRead) => void = () => undefined;
+    let fail: (e: unknown) => void = () => undefined;
+    const slow = { record: vi.fn().mockImplementationOnce(() => new Promise<ProjectRecordRead>((r) => (late = r))).mockImplementationOnce(() => new Promise<ProjectRecordRead>((_, j) => (fail = j))).mockResolvedValue(read([])) };
+    const r = render(<ProjectLogPage api={slow} projectId={3} rev={0} />);
+    r.rerender(<ProjectLogPage api={slow} projectId={3} rev={1} />);
+    r.rerender(<ProjectLogPage api={slow} projectId={3} rev={2} />);
+    await act(async () => {
+      late(read([alertRow(9, true)], { project: "stale" }));
+      fail(new Error("late failure"));
+    });
+    expect(await screen.findByText("Nothing has happened yet")).toBeInTheDocument();
+    expect(screen.queryByText("stale: log")).toBeNull();
+    expect(screen.queryByText("late failure")).toBeNull();
+  });
+
   it("has a Project log button that opens the page", () => {
     const open = vi.fn();
     render(<ProjectLogButton onOpen={open} />);

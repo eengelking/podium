@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { AccessNotices } from "./AccessNotices";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { resetNoticeBoard, setListOpen } from "./components/noticeStore";
-import { accessNoticesApi, type AccessAlertView, type AccessNoticeView, type AccessNoticesApi, type GroupChannelReadEnded, type GroupChannelReadLive } from "./respondApi";
+import { accessNoticesApi, type AccessAlertView, type AccessNoticeView, type AccessNoticesApi, type GroupChannelReadEnded, type GroupChannelReadLive, type ProjectReadView } from "./respondApi";
 
 const AT = new Date(2026, 11, 9, 14, 0).getTime();
 
@@ -31,10 +31,13 @@ const alert = (id: number, over: Partial<AccessAlertView> = {}): AccessAlertView
 const live = (over: Partial<GroupChannelReadLive> = {}): GroupChannelReadLive => ({ groupId: 4, group: "platform", admin: "Dana", since: AT - 60_000, until: AT + 30_000, severity: "critical", text: "Dana (an Admin) is reading the group channel platform.", ...over });
 const ended = (over: Partial<GroupChannelReadEnded> = {}): GroupChannelReadEnded => ({ groupId: 4, group: "platform", admin: "Dana", startedAt: AT - 600_000, endedAt: AT - 300_000, severity: "info", text: "Dana (an Admin) read the group channel platform.", ...over });
 
-function api(over: { notices?: AccessNoticeView[]; alerts?: AccessAlertView[]; live?: GroupChannelReadLive[]; ended?: GroupChannelReadEnded[] } = {}) {
-  const held = { notices: over.notices ?? [], alerts: over.alerts ?? [], live: over.live ?? [], ended: over.ended ?? [] };
+const pread = (over: Partial<ProjectReadView> = {}): ProjectReadView => ({ thread: "pmem:3:log", projectId: 3, project: "shop", admin: "Root", startedAt: AT - 60_000, until: AT + 30_000, endedAt: AT - 30_000, severity: "critical", text: "Root (an Admin, not a member) is reading shop’s memory log.", ...over });
+
+function api(over: { notices?: AccessNoticeView[]; alerts?: AccessAlertView[]; live?: GroupChannelReadLive[]; ended?: GroupChannelReadEnded[]; plive?: ProjectReadView[]; pended?: ProjectReadView[]; noProjectReads?: boolean } = {}) {
+  const held = { notices: over.notices ?? [], alerts: over.alerts ?? [], live: over.live ?? [], ended: over.ended ?? [], plive: over.plive ?? [], pended: over.pended ?? [] };
   return {
-    read: vi.fn(async () => ({ ok: true as const, serverTime: Date.now(), notices: held.notices, alerts: held.alerts })),
+    read: vi.fn(async () => ({ ok: true as const, serverTime: Date.now(), notices: held.notices, alerts: held.alerts, ...(over.noProjectReads ? {} : { projectReads: { live: held.plive, ended: held.pended } }) })),
+    projectSeen: vi.fn(async () => ({ ok: true as const })),
     channelReads: vi.fn(async () => ({ ok: true as const, serverTime: Date.now(), live: held.live, ended: held.ended })),
     seen: vi.fn(async () => ({ ok: true as const })),
     acknowledge: vi.fn(async () => ({ ok: true as const })),
@@ -229,6 +232,84 @@ describe("an Admin's read of a group channel (#1433, decision B1)", () => {
   });
 });
 
+describe("an Admin's read of a project's memory (#1433, view 6)", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }));
+
+  it("is Critical while it is live, with the server's sentence in bold, the stays line and no X, and goes at its deadline", async () => {
+    const a = api({ plive: [pread()] });
+    await open(a);
+    const n = list().getByTestId("project-read-live");
+    expect(n).toHaveAttribute("data-severity", "crit");
+    expect(within(n).getByText("Root (an Admin, not a member) is reading shop’s memory log.").tagName).toBe("B");
+    expect(n).toHaveTextContent("The notice clears about 30 seconds after Root stops.");
+    expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
+    expect(within(n).queryByRole("button")).toBeNull();
+    a.held.plive = [];
+    a.held.pended = [pread({ severity: "info", text: "Root (an Admin, not a member) read shop’s memory log." })];
+    await act(async () => {
+      vi.setSystemTime(AT + 31_000);
+      vi.advanceTimersByTime(31_000);
+    });
+    expect(screen.queryByTestId("project-read-live")).toBeNull();
+    expect(screen.getByTestId("project-read-ended")).toHaveTextContent("Root (an Admin, not a member) read shop’s memory log.");
+  });
+
+  it("names the admin secret as the Admin", async () => {
+    await open(api({ plive: [pread({ admin: "Admin" })] }));
+    expect(screen.getByTestId("project-read-live")).toHaveTextContent("30 seconds after the Admin stops.");
+  });
+
+  it("is Info with an X once it ended: the X tells the server with the read's thread, Admin and start, and hides it here", async () => {
+    const a = api({ pended: [pread({ severity: "info", text: "Root (an Admin, not a member) read shop’s memory log." })] });
+    await open(a);
+    const n = list().getByTestId("project-read-ended");
+    expect(n).toHaveAttribute("data-severity", "info");
+    fireEvent.click(within(n).getByRole("button", { name: /Close notice: Root/ }));
+    expect(a.projectSeen).toHaveBeenCalledWith({ thread: "pmem:3:log", admin: "Root", startedAt: AT - 60_000 });
+    expect(list().queryByTestId("project-read-ended")).toBeNull();
+    await flush();
+    expect(a.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a close the server did not take hidden here, does not draw an ended read beside its live one, and copes with a feed that has no project reads", async () => {
+    const a = api({ pended: [pread({ severity: "info" })] });
+    a.projectSeen.mockRejectedValue(new Error("down"));
+    await open(a);
+    fireEvent.click(list().getByRole("button", { name: /Close notice/ }));
+    await flush();
+    expect(list().queryByTestId("project-read-ended")).toBeNull();
+    cleanup();
+    await open(api({ plive: [pread()], pended: [pread({ severity: "info" })] }));
+    expect(list().queryByTestId("project-read-ended")).toBeNull();
+    cleanup();
+    await open(api({ noProjectReads: true, notices: [note(1)] }));
+    expect(list().getAllByTestId("access-notice")).toHaveLength(1);
+  });
+});
+
+describe("a read that is answered late", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }));
+
+  it("is dropped when a newer read began or the page went: only the latest answer is drawn", async () => {
+    const a = api({ notices: [note(1, { text: "Old." })] });
+    let release: () => void = () => undefined;
+    const first = new Promise<void>((r) => (release = r));
+    a.read.mockImplementationOnce(async () => {
+      await first;
+      return { ok: true as const, serverTime: Date.now(), notices: [note(1, { text: "Stale." })], alerts: [] };
+    });
+    vi.setSystemTime(AT);
+    const r = render(<Page a={a} rev={0} />);
+    r.rerender(<Page a={a} rev={1} />);
+    await flush();
+    release();
+    await flush();
+    expect(list().queryByText("Stale.")).toBeNull();
+    expect(list().getByText("Old.")).toBeInTheDocument();
+    r.unmount();
+  });
+});
+
 describe("the live API", () => {
   it("asks the routes the server has, with the console's header", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
@@ -236,12 +317,14 @@ describe("the live API", () => {
     await accessNoticesApi.read();
     await accessNoticesApi.channelReads();
     await accessNoticesApi.seen({ groupId: 4, admin: "Dana", startedAt: 9 });
+    await accessNoticesApi.projectSeen({ thread: "pmem:3:log", admin: "Root", startedAt: 9 });
     await accessNoticesApi.acknowledge(12);
     await accessNoticesApi.record(3, 2, 25);
     expect(fetchMock.mock.calls.map((c) => [(c as unknown as [string, RequestInit])[1].method, (c as unknown as [string])[0]])).toEqual([
       ["GET", "/api/fleet/respond/access-notices"],
       ["GET", "/api/fleet/respond/group-channel-reads"],
       ["POST", "/api/fleet/respond/group-channel-reads/seen"],
+      ["POST", "/api/fleet/respond/project-reads/seen"],
       ["POST", "/api/fleet/respond/group-notices/12/acknowledge"],
       ["GET", "/api/fleet/respond/brain/projects/3/record?page=2&pageSize=25"],
     ]);

@@ -362,11 +362,27 @@ export interface AccessAlertView {
   until: number;
 }
 
+/** An Admin's read of a project's memory log, or of a session shown its memories, told to the maintainers (the members and other Admins when there is none) (#1433). `text` is the server's sentence, never rebuilt here. */
+export interface ProjectReadView {
+  thread: string;
+  projectId: number;
+  project: string;
+  admin: string;
+  startedAt: number;
+  /** For a live read: when it lapses unless the Admin reads on. */
+  until: number;
+  /** For an ended read: when the Admin last read. */
+  endedAt: number;
+  severity: "critical" | "info";
+  text: string;
+}
+
 export interface AccessNoticesRead {
   ok: true;
   serverTime: number;
   notices: AccessNoticeView[];
   alerts: AccessAlertView[];
+  projectReads?: { live: ProjectReadView[]; ended: ProjectReadView[] };
 }
 
 /** An Admin reads a group channel the person is in now (Critical until `until` unless the Admin reads on). */
@@ -420,6 +436,8 @@ export const accessNoticesApi = {
   channelReads: () => callRespond<GroupChannelReadsRead>("GET", "/group-channel-reads"),
   /** The person closed the notice of a read that ended: it is not told again. */
   seen: (r: { groupId: number; admin: string; startedAt: number }) => callRespond<{ ok: true }>("POST", "/group-channel-reads/seen", r),
+  /** The person closed the notice of a project read that ended: it is not told again. */
+  projectSeen: (r: { thread: string; admin: string; startedAt: number }) => callRespond<{ ok: true }>("POST", "/project-reads/seen", r),
   /** Closes the group notice a combined removal notice stands for. */
   acknowledge: (id: number) => callRespond<{ ok: true }>("POST", `/group-notices/${id}/acknowledge`),
   /** The record of one project, for its maintainers (403 `not-a-maintainer` for anyone else). */
