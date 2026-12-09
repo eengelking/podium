@@ -347,6 +347,7 @@ describe("side menu", () => {
       "Failures",
       "Admin activity",
       expect.stringMatching(/^Memory projects/),
+      expect.stringMatching(/^Memory record/),
       expect.stringMatching(/^Admin log/),
       "Lock Admin",
     ]);

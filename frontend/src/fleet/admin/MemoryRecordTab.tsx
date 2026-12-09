@@ -9,7 +9,7 @@ import { Pager } from "./Pager";
 import { Panel } from "./Page";
 import { useList } from "./useList";
 
-export const RECORD_LEAD = "Every join, read and leave alert of a project, newest first, and the changes that give or take access to it. It holds names, counts and times, never the text of a memory.";
+export const RECORD_LEAD = "Every join, read and leave alert of a project, newest first. It holds names, counts and times, never the text of a memory.";
 
 /** One alert as the Admin's record holds it. */
 interface AlertRecord {
