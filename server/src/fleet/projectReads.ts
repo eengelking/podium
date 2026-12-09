@@ -16,7 +16,9 @@ const MAX_SHOWN_CACHED = 500;
 const LOGGED_EVERY_MS = 30 * 60_000;
 
 export interface ProjectReadDeps {
-  storage: Pick<Storage, 'people' | 'projects' | 'brain'>;
+  storage: Pick<Storage, 'people' | 'projects'>;
+  /** Which projects' memories a session was shown, with how many (metadata of the memory log, never a memory). */
+  shown: (sessionId: string) => Promise<{ projectId: number; memories: number }[]>;
   /** A stored session's name and owner; undefined when it is gone. */
   sessionOf: (id: string) => Promise<{ name: string; owner: string | null } | undefined>;
   reads: AdminReads;
@@ -81,7 +83,7 @@ export class ProjectReads {
     const now = this.d.now();
     const hit = this.shown.get(sessionId);
     if (hit && now >= hit.at && now - hit.at < SHOWN_CACHE_MS) return hit.list;
-    const list = await this.d.storage.brain.projectsShown(sessionId);
+    const list = await this.d.shown(sessionId);
     if (!this.shown.has(sessionId) && this.shown.size >= MAX_SHOWN_CACHED) this.shown.delete(this.shown.keys().next().value as string);
     this.shown.set(sessionId, { at: now, list });
     return list;

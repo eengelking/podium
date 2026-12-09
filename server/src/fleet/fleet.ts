@@ -355,6 +355,7 @@ export class Fleet {
     const reads = this.chat.adminReads;
     this.projectReads = new ProjectReads({
       storage,
+      shown: (sessionId) => storage.brain.projectsShown(sessionId),
       reads,
       now,
       changed: () => this.accessNoticesChanged(),
