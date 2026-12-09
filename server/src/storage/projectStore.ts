@@ -6,8 +6,10 @@ import {
   DIRECTORIES_OFFERED, DIRECTORY_MAX, DIRECTORY_RULES_MAX, LAST_NAME_WORDS, MAINTAINER_SORTS, PROJECT_GROUP_SORTS, PROJECT_SORTS, REPO_NAME_WORDS, RULE_SORTS, TYPED_NAME_WORDS,
   ProjectError, compareText, found, holdsMemoriesWords, isRepoName, isTypedName, pageIn, pagedOf, repoKey, repoNameOf,
   type DirectoryRuleRow, type MemberProject, type ProjectChangeKind, type ProjectChangeRow, type ProjectDetail, type ProjectGroupRow, type ProjectListRow, type ProjectMaintainerRow,
-  type ProjectPick, type ProjectRow, type SessionProject, type SessionStart,
+  type ProjectPick, type ProjectRecordRow, type ProjectRow, type SessionProject, type SessionStart,
 } from './projectRows.js';
+import { toAccessAlert, type DbAccessAlert } from './accessAlertRows.js';
+import type { DbAccessNotice } from './accessNoticeRows.js';
 import type { ProjectStoreApi } from './types.js';
 
 export interface DbProject { id: number; name: string; created_at: number }
@@ -18,6 +20,8 @@ export interface DbMember { id: number; name: string }
 export interface DbMaintainer { project_id: number; person_id: number; name: string; appointed: number; admin: number; appointed_at: number | null; by_name: string | null }
 export interface DbAppointment { person_id: number; name: string | null }
 export interface DbChange { id: number; t: number; kind: string; project_id: number; project_name: string; group_id: number | null; group_name: string | null; person_id: number | null; person_name: string | null; by_id: number | null; by_name: string }
+/** One touch of a project memory in the memory log, with the name of its person now. `memory_id` is null for a touch of a personal memory (a session load names none). */
+export interface DbTouch { seq: number; t: number; act: string; memory_id: string | null; person_id: number | null; person_name: string | null; agent_name: string | null }
 export interface DbRule { directory: string; project_name: string; created_at: number }
 export interface DbSession { project_id: number | null; name: string | null }
 
@@ -65,6 +69,19 @@ export interface ProjectDb {
   /** The changes, newest first. */
   changes(limit: number, offset: number): Promise<DbChange[]>;
   changeCount(): Promise<number>;
+  /** The newest `limit` access changes of one project, newest first (by time, then the later insertion first). */
+  recordAccess(projectId: number, limit: number): Promise<DbChange[]>;
+  /**
+   * The newest `limit` touches of a project's memories in the memory log, newest first (by time, then the later insertion first): those of a project memory and the loads of a session, never a search, which is a person's
+   * own act. A touch of a personal memory (a session load names none) has no memory id.
+   */
+  recordTouches(projectId: number, limit: number): Promise<DbTouch[]>;
+  /** The newest `limit` of the project's membership changes (a person put in or taken out of a group that gives it, or created in one), newest first (by time, then the later insertion first). */
+  recordMembership(projectId: number, limit: number): Promise<DbAccessNotice[]>;
+  /** The newest `limit` alerts of one project, newest first (by time, then the later insertion first). */
+  recordAlerts(projectId: number, limit: number): Promise<DbAccessAlert[]>;
+  /** How many lines the three have in all. */
+  recordCount(projectId: number): Promise<number>;
   sessionProject(sessionId: string): Promise<DbSession | undefined>;
   insertSessionProject(s: { sessionId: string; projectId: number | null; ownerId: number | null; machineId: string; root: string; origin: string | null; now: number }): Promise<void>;
   /** The folders a person's sessions started in, on one machine, with no remote and no recorded repository name, leaving out a folder where another session of the person has a project from its repository (a launch placeholder is written before the remote exists). Each once, by folder. */
@@ -84,6 +101,10 @@ export interface ProjectOptions {
 const toProject = (r: DbProject): ProjectRow => ({ id: r.id, name: r.name, createdAt: r.created_at });
 const byText = (a: string, b: string): number => compareText(a.toLowerCase(), b.toLowerCase()) || compareText(a, b);
 const byName = (a: { name: string; id: number }, b: { name: string; id: number }): number => compareText(a.name.toLowerCase(), b.name.toLowerCase()) || compareText(a.name, b.name) || a.id - b.id;
+
+/** The order of the kinds of line at one moment: an access change, a membership change, a memory touch, then an alert. */
+const RECORD_RANK = { access: 0, membership: 1, memory: 2, alert: 3 } as const;
+const byRecord = (a: ProjectRecordRow, b: ProjectRecordRow): number => b.t - a.t || RECORD_RANK[a.source] - RECORD_RANK[b.source] || b.seq - a.seq;
 
 function toChange(r: DbChange): ProjectChangeRow {
   return { id: r.id, t: r.t, kind: r.kind as ProjectChangeKind, projectId: r.project_id, projectName: r.project_name, groupId: r.group_id, groupName: r.group_name, personId: r.person_id, personName: r.person_name, byId: r.by_id, byName: r.by_name };
@@ -401,6 +422,24 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
       const total = await db.changeCount();
       const rows = (await db.changes(pageSize, (page - 1) * pageSize)).map(toChange);
       return { total, page, pageSize, rows };
+    },
+
+    async record(id, o: Partial<PageIn> = {}): Promise<Paged<ProjectRecordRow>> {
+      await need(id);
+      const { page, pageSize } = pageIn(o);
+      // Each kind is read newest first as far as this page reaches and the three are merged in one order, so every adapter answers the same page.
+      const reach = page * pageSize;
+      const [total, access, membership, touches, alerts] = await Promise.all([db.recordCount(id), db.recordAccess(id, reach), db.recordMembership(id, reach), db.recordTouches(id, reach), db.recordAlerts(id, reach)]);
+      const lines: ProjectRecordRow[] = [
+        ...access.map((r): ProjectRecordRow => ({ source: 'access', seq: Number(r.id), t: Number(r.t), kind: r.kind as ProjectChangeKind, groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
+        ...membership.map((r): ProjectRecordRow => ({ source: 'membership', seq: Number(r.seq), t: Number(r.t), action: r.action as 'person-added' | 'person-removed' | 'person-created', groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
+        ...touches.map((r): ProjectRecordRow => ({ source: 'memory', seq: Number(r.seq), t: Number(r.t), act: r.act, memoryId: r.memory_id, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, agentName: r.agent_name })),
+        ...alerts.map((r): ProjectRecordRow => {
+          const a = toAccessAlert(r);
+          return { source: 'alert', seq: a.id, t: a.t, via: a.via, groupId: a.groupId, groupName: a.groupName, personId: a.personId, personName: a.personName, byId: a.byId, byName: a.byName, gainedAt: a.gainedAt, reads: a.reads, memories: a.memories };
+        }),
+      ].sort(byRecord);
+      return { total, page, pageSize, rows: lines.slice(reach - pageSize, reach) };
     },
 
     async directoryRules(personId, machineId, o: ListIn<(typeof RULE_SORTS)[number]>): Promise<Paged<DirectoryRuleRow>> {

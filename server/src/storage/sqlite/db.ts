@@ -1480,6 +1480,51 @@ ALTER TABLE brain_memories ADD COLUMN checked_at INTEGER;
 ALTER TABLE brain_memories ADD COLUMN checked_by TEXT;
 ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;`,
   },
+  {
+    version: 79,
+    // The join, read and leave alert (#1433, SPEC 13.13, DECISIONS 83). `access_windows` holds one open row for each person and project whose access an Admin's act gave (`via`: how, `by_*`: which Admin, the group when one is
+    // involved), from `gained_at`; it is deleted when the access is given up, and a row older than 24 hours is swept, because nothing can raise an alert from it. `access_alerts` holds one row for each alert raised: the person
+    // who held the access and read, the project, how it was gained, who did it, when, and how many reads and memories the memory log counted between. Its names are as they were then and it has no foreign key, so it is the permanent
+    // record line and outlives the person and the project. `access_alert_told` names who is told of it (`maintainer`, `admin` or `member`), and goes with the person and, after 30 days, with the sweep. All three are new,
+    // so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 54 and MariaDB step 54.
+    sql: `
+CREATE TABLE access_windows (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, via TEXT NOT NULL,
+  group_id INTEGER, group_name TEXT, by_id INTEGER, by_name TEXT NOT NULL, gained_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, project_id)
+);
+CREATE INDEX access_windows_gained ON access_windows(gained_at, person_id, project_id);
+CREATE TABLE access_alerts (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, person_name TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL, via TEXT NOT NULL,
+  group_id INTEGER, group_name TEXT, by_id INTEGER, by_name TEXT NOT NULL, gained_at INTEGER NOT NULL, read_count INTEGER NOT NULL, memory_count INTEGER NOT NULL
+);
+CREATE INDEX access_alerts_project ON access_alerts(project_id, t, seq);
+CREATE INDEX access_alerts_t ON access_alerts(t, seq);
+CREATE TABLE access_alert_told (
+  alert_seq INTEGER NOT NULL REFERENCES access_alerts(seq) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+  PRIMARY KEY (alert_seq, person_id)
+);
+CREATE INDEX access_alert_told_person ON access_alert_told(person_id, alert_seq);`,
+  },
+  {
+    version: 80,
+    // The notices of a change to who can read a project (#1433, SPEC 13.13, DECISIONS 83). `access_notices` holds one row for each change to one project: what changed (a person put in or taken out of a group or created in one, a project
+    // assigned to or taken off a group, a maintainer appointed or removed), the project, the group and the one person it was about with their names as they were then, who did it, how many people gained or lost access and how
+    // many of them kept it another way, and the `group_changes` line of the same act (`change_id`). It has no foreign key, so it is the permanent record and outlives the person, the group and the project. `access_notice_told` names
+    // who is told: `person` (the one whose access changed, with the group they keep access through), a `maintainer`, or a `member` or an `admin` when the project has none. It goes with the person and, after 30 days, with the sweep.
+    // Both are new, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 55 and MariaDB step 55.
+    sql: `
+CREATE TABLE access_notices (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, action TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL, group_id INTEGER, group_name TEXT, person_id INTEGER, person_name TEXT,
+  by_id INTEGER, by_name TEXT NOT NULL, affected INTEGER NOT NULL, kept INTEGER NOT NULL, keeps_name TEXT, change_id INTEGER
+);
+CREATE INDEX access_notices_project ON access_notices(project_id, t, seq);
+CREATE TABLE access_notice_told (
+  notice_seq INTEGER NOT NULL REFERENCES access_notices(seq) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL, keeps_name TEXT,
+  PRIMARY KEY (notice_seq, person_id)
+);
+CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_seq);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

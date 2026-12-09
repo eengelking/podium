@@ -1187,6 +1187,50 @@ ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_by TXT;
 ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_by_name TXT;
 `),
   },
+  {
+    version: 54,
+    // The join, read and leave alert (#1433): the open windows of access an Admin's act gave, the alerts raised and who is told of each. See SQLite migration 79. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS access_windows (
+  person_id INT NOT NULL, project_id INT NOT NULL, via K(16) NOT NULL, group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL,
+  PRIMARY KEY (person_id, project_id),
+  CONSTRAINT fk_access_windows_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_access_windows_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_windows_gained ON access_windows(gained_at, person_id, project_id);
+CREATE TABLE IF NOT EXISTS access_alerts (
+  seq AUTO_ID, t INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, via K(16) NOT NULL,
+  group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL, read_count INT NOT NULL, memory_count INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_alerts_project ON access_alerts(project_id, t, seq);
+CREATE INDEX IF NOT EXISTS access_alerts_t ON access_alerts(t, seq);
+CREATE TABLE IF NOT EXISTS access_alert_told (
+  alert_seq INT NOT NULL, person_id INT NOT NULL, kind K(16) NOT NULL,
+  PRIMARY KEY (alert_seq, person_id),
+  CONSTRAINT fk_access_alert_told_alert FOREIGN KEY (alert_seq) REFERENCES access_alerts(seq) ON DELETE CASCADE,
+  CONSTRAINT fk_access_alert_told_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_alert_told_person ON access_alert_told(person_id, alert_seq);
+`),
+  },
+  {
+    version: 55,
+    // The notices of a change to who can read a project (#1433): the change to one project and who is told of it. See SQLite migration 80. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS access_notices (
+  seq AUTO_ID, t INT NOT NULL, action K(32) NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT, person_id INT, person_name TXT,
+  by_id INT, by_name TXT NOT NULL, affected INT NOT NULL, kept INT NOT NULL, keeps_name TXT, change_id INT
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_notices_project ON access_notices(project_id, t, seq);
+CREATE TABLE IF NOT EXISTS access_notice_told (
+  notice_seq INT NOT NULL, person_id INT NOT NULL, kind K(16) NOT NULL, keeps_name TXT,
+  PRIMARY KEY (notice_seq, person_id),
+  CONSTRAINT fk_access_notice_told_notice FOREIGN KEY (notice_seq) REFERENCES access_notices(seq) ON DELETE CASCADE,
+  CONSTRAINT fk_access_notice_told_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_notice_told_person ON access_notice_told(person_id, notice_seq);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

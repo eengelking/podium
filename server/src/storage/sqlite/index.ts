@@ -12,12 +12,16 @@ import { TlsSettingsStore } from './tlsSettings.js';
 import { PersonCertStore } from './personCerts.js';
 import { AsyncLock } from '../lock.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
+import { accessAlertStoreOver } from '../accessAlertStore.js';
+import { accessNoticesOver, peopleWithAccessNotices, projectsWithAccessNotices } from '../accessNoticeCore.js';
+import { sqliteAccessNoticeDb } from './accessNotices.js';
 import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
 import { sqliteCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { brainStoreOver } from '../brainStore.js';
 import { sqliteBrainDb } from './brain.js';
 import { sqliteBrainAccessDb } from './brainAccess.js';
+import { sqliteAccessAlertDb } from './accessAlerts.js';
 import { sqliteProjectDb } from './projects.js';
 import { SqliteReportQueries } from './reportQueries.js';
 import { asyncLookupOver, peerStoreOver } from './peers.js';
@@ -85,12 +89,26 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
   let activityConn: ActivityConnection | null = null;
   const activityOf = (): ActivityConnection => (activityConn ??= new ActivityConnection(openActivityDb(activityDbPath(file))));
   const brain = brainStoreOver(sqliteBrainDb(db, lock));
+  const tx: Storage['tx'] = (fn) =>
+    lock.inside() ? fn() : lock.run(async () => {
+      db.exec('BEGIN');
+      try {
+        const out = await fn();
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+  const notices = accessNoticesOver(sqliteAccessNoticeDb(db, lock));
+  const projects = projectsWithAccessNotices(projectStoreOver(sqliteProjectDb(db, lock), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);
   return {
     sqliteHandle: db,
     activityHandle: () => activityOf().db,
     activity: (opts) => activityOf().build(opts),
     fleet: { ...wrap(fleet, lock), ...wrap(new SqliteReportQueries(db), lock) },
-    people: wrap(new PeopleStore(db), lock),
+    people: peopleWithAccessNotices(wrap(new PeopleStore(db), lock), notices.core, tx),
     reporters: { ...wrap(reporters, lock), peerLookup: () => asyncLookup },
     featureFlags: wrap(new FeatureFlags(db), lock),
     wallSettings: wallSettingsOver(db, lock),
@@ -101,22 +119,13 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
     chat: (opts) => chatStoreOver(db, lock, opts),
     tlsSettings: wrap(new TlsSettingsStore(db), lock),
     personCerts: wrap(new PersonCertStore(db), lock),
-    projects: projectStoreOver(sqliteProjectDb(db, lock), { memoryCount: (id) => brain.projectMemoryCount(id) }),
+    projects,
+    accessNotices: notices.api,
     brain,
     brainAccess: brainAccessStoreOver(sqliteBrainAccessDb(db, lock)),
+    accessAlerts: accessAlertStoreOver(sqliteAccessAlertDb(db, lock)),
     credentialHistory: credentialHistoryStoreOver(sqliteCredentialHistoryDb(db, lock)),
-    tx: (fn) =>
-      lock.inside() ? fn() : lock.run(async () => {
-        db.exec('BEGIN');
-        try {
-          const out = await fn();
-          db.exec('COMMIT');
-          return out;
-        } catch (err) {
-          db.exec('ROLLBACK');
-          throw err;
-        }
-      }),
+    tx,
     close: async () => {
       // The activity file first: its chunked removals stop at their next chunk, and nothing there waits on this connection.
       await activityConn?.close();

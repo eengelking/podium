@@ -1128,6 +1128,45 @@ ALTER TABLE brain_memories ADD COLUMN checked_by TXT;
 ALTER TABLE brain_memories ADD COLUMN checked_by_name TXT;
 `),
   },
+  {
+    version: 54,
+    // The join, read and leave alert (#1433): the open windows of access an Admin's act gave, the alerts raised and who is told of each. See SQLite migration 79.
+    sql: typed(`
+CREATE TABLE access_windows (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, via TXT NOT NULL,
+  group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL,
+  PRIMARY KEY (person_id, project_id)
+);
+CREATE INDEX access_windows_gained ON access_windows(gained_at, person_id, project_id);
+CREATE TABLE access_alerts (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, via TXT NOT NULL,
+  group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL, read_count INT NOT NULL, memory_count INT NOT NULL
+);
+CREATE INDEX access_alerts_project ON access_alerts(project_id, t, seq);
+CREATE INDEX access_alerts_t ON access_alerts(t, seq);
+CREATE TABLE access_alert_told (
+  alert_seq INT NOT NULL REFERENCES access_alerts(seq) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TXT NOT NULL,
+  PRIMARY KEY (alert_seq, person_id)
+);
+CREATE INDEX access_alert_told_person ON access_alert_told(person_id, alert_seq);
+`),
+  },
+  {
+    version: 55,
+    // The notices of a change to who can read a project (#1433): the change to one project and who is told of it. See SQLite migration 80.
+    sql: typed(`
+CREATE TABLE access_notices (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, action TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT, person_id INT, person_name TXT,
+  by_id INT, by_name TXT NOT NULL, affected INT NOT NULL, kept INT NOT NULL, keeps_name TXT, change_id INT
+);
+CREATE INDEX access_notices_project ON access_notices(project_id, t, seq);
+CREATE TABLE access_notice_told (
+  notice_seq INT NOT NULL REFERENCES access_notices(seq) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TXT NOT NULL, keeps_name TXT,
+  PRIMARY KEY (notice_seq, person_id)
+);
+CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_seq);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [
