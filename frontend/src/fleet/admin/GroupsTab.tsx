@@ -108,7 +108,7 @@ export function GroupsTab(
           )}
         </Panel>
       </Section>
-      <Section id="admin-groups-h" title="Manage groups" help="Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups.">
+      <Section id="admin-groups-h" title="Manage groups" help="Rename a group and its channel is renamed with it. Deleting a group archives it. Its people stay in it, and it gives them no access to its projects while it is archived.">
         <Panel>
           {list.error && (
             <div className="err" role="alert">
@@ -201,6 +201,7 @@ export function GroupsTab(
                 </div>
                 <div className="pm-note">
                   <p className="hint">A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest.</p>
+                  <p className="hint">A group you delete is archived and listed in Archived channels, where an Admin can unarchive it. That holds for a group with no channel too. Each archive is one entry in the Admin log.</p>
                 </div>
                 {renames.length > 0 && (
                   <div className="pm-note" id="admin-group-renames" role="status">
