@@ -11,8 +11,9 @@ Who made each change (a person, or the admin secret), with the address each came
 
 - unlocks and failed unlocks,
 - new people, rotations and revocations,
-- group changes, including a group renamed (`group_renamed`) and an archived channel unarchived (`channel_unarchived`),
+- group changes, including a group renamed (`group_renamed`), a group deleted, which archives it, as one entry (`group_deleted`) and an archived channel unarchived (`channel_unarchived`),
 - the permanent delete of an archived channel: the request (`channel_delete_requested`), each Admin's answer (`channel_delete_approved` or `channel_delete_refused`), the request taken back (`channel_delete_cancelled`), lapsed after 7 days (`channel_delete_expired`, by Podium) and the delete itself (`channel_deleted`),
+- an Admin's read of a project's memory log or of one of its memories' logs (`project_memory_read`), with who read it and whether as a maintainer or as an Admin who is not a member, never any text,
 - changes to a memory project: made, renamed or deleted, a repository name added, moved or removed, a group assigned or taken off, a maintainer appointed or ended,
 - reporters removed,
 - changes to the feature flags, the wall settings and model prices,

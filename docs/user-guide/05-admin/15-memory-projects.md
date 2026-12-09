@@ -7,7 +7,7 @@ order: 15
 
 # Memory projects
 
-**Memory projects** is the one page of the **Memories** group in the Admin menu. A project is what one or more people work on. Each
+**Memory projects** is a page of the **Memories** group in the Admin menu, and [Memory record](#memory-record) is the other. A project is what one or more people work on. Each
 project will have its own memories, and Podium finds a project by the name of its git repository. This page covers who is a member of a
 project and who maintains it. The memories themselves come in a later release.
 
@@ -53,6 +53,20 @@ Every change here is in the [Admin log](13-admin-log.md). A group assigned or ta
 the change, so the people it affects can be told.
 
 A project's name and its counts are not private, so this page holds no memory and no person's content.
+
+## Who is told when access changes
+
+Every change to who can read a project is told, in the lower-right notice of the console and in the person's `podium-reporter` sessions (a line to the person, never sent to the model): a person put in or taken out of a group, or created in one, a group assigned to or taken off the project, a maintainer appointed or ended, and a person revoked, restored or deleted.
+
+- The person whose access changed is told once, in their own words, and told when they keep access another way.
+- The project's maintainers from before and after the change are told. A project with no maintainer tells its members and the other Admins.
+- The Admin who made the change is not told. A notice has an X that hides it in that browser only, and there is no setting that turns these notices off.
+- An Admin who is not a member of a project and reads its memory log, or the log of one of its memories, is recorded first and the maintainers are told while it is live (Critical) and after it (Info). An Admin who is a member reads as a maintainer: the Admin log records it and nobody is told.
+- Deleting a group archives it. Its people stay in it and it gives them no access to its projects while it is archived, which is told to those projects' maintainers.
+
+## Memory record
+
+**Memory record** is the page under Memory projects. It lists the **join, read and leave** alerts of every project, newest first, a page at a time. An Admin who gains access to a project, reads it and gives the access up within 24 hours raises an alert. It is Critical, cannot be dismissed, and shows to the project's maintainers and the other Admins for 30 days, as a red line above the table. After that it is a quiet line with an X that hides it in that browser only, and its row in the table stays for good. The page holds names, counts and times, never the text of a memory.
 
 <!-- nav:start -->
 ---
