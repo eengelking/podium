@@ -147,6 +147,8 @@ export const NOT_A_READ: Record<string, string> = {
   noticesFor: "the notice told to the person: it names the Admin and holds none of the person's text",
   for: "the notice told to the person: it names the Admin and holds none of the person's text",
   callout: "the callout told to the person of a change to a group's channel (#1488): it names the group, the person and who did it, and holds no message",
+  callouts: "the callouts told to the person of a change to who can read a project and of a join, read and leave alert (#1433): each names a project, a group, a person and who did it, and holds no memory or message",
+  owedTo: "the notices told to the person of a change to who can read a project and the alerts (#1433): each names a project, a group, a person and who did it, with counts, and holds no memory or message",
   message: "one stored message by id; its one route (answering a request, `peerRoutes.ts`) compares the ids and returns no text, and needs the owner's reporter token",
   getAgentsByIds: 'ingest reads the stored agents a report names, to merge the report into them; no route returns the rows',
   ingest: 'a write: stores a report and answers with the event lines it just made from it',

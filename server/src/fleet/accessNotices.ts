@@ -17,7 +17,7 @@ const MAX_TRACKED = 1000;
 /** How long one look at what a person is owed is reused, so a report every few seconds does not read it every time. */
 const CACHE_MS = 15_000;
 /** What an alert says of itself, the same for each of them: nobody dismisses it. */
-export const ALERT_STAYS = 'Stays for 30 days. It cannot be dismissed.';
+const ALERT_STAYS = 'Stays for 30 days. It cannot be dismissed.';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -127,7 +127,7 @@ export function recordAlertWords(r: Extract<ProjectRecordRow, { source: 'alert' 
 }
 
 /** A notice as the console gets it. Ids are the notice's own, never a person's. */
-export interface AccessNoticeView {
+interface AccessNoticeView {
   /** The notice's own id. A combined notice (below) has the first of its ids. */
   id: number;
   /** Every access notice this one stands for: a removal from a group that gave several projects is one notice. */
@@ -155,7 +155,7 @@ export interface AccessNoticeView {
 }
 
 /** An alert as the console gets it: Critical, with the `stays` line, and nobody dismisses it. */
-export interface AccessAlertView {
+interface AccessAlertView {
   id: number;
   at: number;
   /** Why the person is told. */

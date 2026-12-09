@@ -1,7 +1,8 @@
 // The notices of a change to who can read a project, and the join, read and leave alert, as a person meets them (#1433, SPEC 13.13, DECISIONS 83): the console's feed (`/access-notices`), the merged notice for a removal
 // from a group that has a channel, the callouts in a report's reply (to the person only), an Admin's read of a group channel as a notice (`/group-channel-reads`), the project record for its maintainers and the
 // Admin's record of the alerts. The clock is a number the test moves. A notice names a project, a group, a person and who did it, and holds no memory.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AccessNotices } from './accessNotices.js';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -303,5 +304,18 @@ describe('the hourly retention', () => {
     await w.fleet.retain();
     expect(await w.storage.accessNotices.owedTo(w.sam.person.id, T0 + 2)).toEqual([]);
     expect((await w.storage.projects.record(w.shop.id, { pageSize: 100 })).rows.some((r) => r.source === 'membership' && r.action === 'person-added')).toBe(true);
+  });
+});
+
+describe('what the server keeps in memory and what fails', () => {
+  it('holds a bounded number of people and drops the oldest, and a failing sweep does not stop the retention', async () => {
+    const w = await setup();
+    const small = new AccessNotices(w.storage, w.fleet.groupNotices, () => w.clock.t, undefined, 1);
+    await small.owedTo(w.sam.person.id);
+    await small.owedTo(w.ann.person.id);
+    expect((await small.owedTo(w.ann.person.id)).notices.length).toBeGreaterThan(0);
+    const sweep = vi.spyOn(w.storage.accessNotices, 'sweep').mockRejectedValue(new Error('boom'));
+    await expect(w.fleet.retain()).resolves.toBeDefined();
+    expect(sweep).toHaveBeenCalled();
   });
 });

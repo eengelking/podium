@@ -6,7 +6,7 @@ import type { AccessGain, AccessVia } from '../storage/accessAlertRows.js';
 import type { PeopleStoreApi, ProjectStoreApi, Storage } from '../storage/types.js';
 
 /** Who made the change, as the routes name them: a person's id and name, or the admin secret (no id). */
-export interface WatchBy {
+interface WatchBy {
   id: number | null;
   name: string;
 }
