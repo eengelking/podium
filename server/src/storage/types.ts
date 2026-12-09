@@ -1519,6 +1519,11 @@ export interface BrainStore {
   projectLog(projectId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   /** The log of a person's own memories, newest first: each touch of a memory of theirs, by anyone, and the loads of their own sessions. */
   personLog(personId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
+  /**
+   * The projects whose memories a session was shown, with how many distinct memories of each, by project id (#1433, SPEC 13.13): a memory it opened, and a project memory in what it was loaded with or a search returned. A person's own
+   * memory is not counted. Counts only, never a memory's text. Reads at most the newest 5000 entries of the session.
+   */
+  projectsShown(sessionId: string): Promise<{ projectId: number; memories: number }[]>;
   /** The log of one memory, newest first. */
   memoryLog(memoryId: string, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   // Weight, votes and flags (#1400, SPEC 13.4). A memory keeps a use part, a vote part and when both were last faded to; both fade by the half-life, lazily, when an event happens, in the transaction of the event.

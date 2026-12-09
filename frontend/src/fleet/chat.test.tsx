@@ -5124,6 +5124,18 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
   const thread = () => screen.getByTestId("chat-group-channel");
   const rowKey = `g:${GID}`;
 
+  it("marks the row of a channel an Admin is reading with the red \"Admin reading\" tag, until the read lapses (#1433)", async () => {
+    page({ chat: withChannel({ adminReading: [{ admin: "Dana", since: T0 - 60_000, until: T0 + 60_000 }] }) });
+    await flush();
+    expect(within(row(rowKey)).getByTestId("chat-tag-reading")).toHaveTextContent("Admin reading");
+  });
+
+  it("draws no Admin reading tag on a channel nobody reads, or whose read has lapsed (#1433)", async () => {
+    page({ chat: withChannel({ adminReading: [{ admin: "Dana", since: T0 - 120_000, until: T0 - 60_000 }] }) });
+    await flush();
+    expect(within(row(rowKey)).queryByTestId("chat-tag-reading")).toBeNull();
+  });
+
   it("lists a group channel beside General and My group, marked private, and counts it in Channels", async () => {
     page({ chat: withChannel({ unread: 3 }) });
     await flush();

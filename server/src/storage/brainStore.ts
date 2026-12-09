@@ -112,8 +112,12 @@ export interface DbLog {
   session_id: string | null;
   loaded: string | null;
 }
+/** How many log rows of one session are read at a time and at most, to find which projects it was shown memories of (#1433). */
+const SHOWN_PAGE = 200;
+const SHOWN_SCAN_MAX = 5000;
+
 /** The one column a read of the log goes by: a project, the person whose log it is, or one memory. */
-interface DbLogFilter { by: 'project_id' | 'owner_id' | 'memory_id'; value: string | number }
+interface DbLogFilter { by: 'project_id' | 'owner_id' | 'memory_id' | 'session_id'; value: string | number }
 
 /** The queries the memory store needs. Each is one statement; the order of rows is the one named. A list of ids to delete is at most one batch long. */
 export interface BrainDb {
@@ -1006,6 +1010,26 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return logPage({ by: 'owner_id', value: personId }, page);
     },
     memoryLog: (memoryId, page) => logPage({ by: 'memory_id', value: memoryId }, page),
+
+    async projectsShown(sessionId) {
+      const byProject = new Map<number, Set<string>>();
+      const add = (projectId: number, id: string): void => void byProject.set(projectId, (byProject.get(projectId) ?? new Set<string>()).add(id));
+      const loose = new Set<string>();
+      for (let offset = 0; offset < SHOWN_SCAN_MAX; offset += SHOWN_PAGE) {
+        const rows = await db.logRows({ by: 'session_id', value: sessionId }, SHOWN_PAGE, offset);
+        for (const r of rows) {
+          if (r.act === 'open' && r.project_id !== null && r.memory_id !== null) add(Number(r.project_id), r.memory_id);
+          else if (r.loaded !== null) for (const id of JSON.parse(r.loaded) as string[]) loose.add(id);
+        }
+        if (rows.length < SHOWN_PAGE) break;
+      }
+      // A load or a search lists ids that may be a person's own: only a project memory counts, by the project it belongs to now.
+      const ids = [...loose];
+      for (let i = 0; i < ids.length; i += SHOWN_PAGE) {
+        for (const m of await db.memoryRowsByIds(ids.slice(i, i + SHOWN_PAGE))) if (m.kind === 'project' && m.project_id !== null) add(Number(m.project_id), m.id);
+      }
+      return [...byProject].map(([projectId, set]) => ({ projectId, memories: set.size })).sort((a, b) => a.projectId - b.projectId);
+    },
 
     onWeight(listener) {
       weightListeners.add(listener);

@@ -8,6 +8,7 @@ import { nameKey } from '../storage/rows.js';
 import { LOOP_ID, parseSessionThread, readNeedsLoop, sessionPhrase, sessionSubject, sessionThreadPrefix, type ParsedSessionThread, type SessionReadKind } from './sessionReads.js';
 import type { ChatCore } from './chatCore.js';
 import { REQUEST_PREFIX, codeOf, encodeSubject, requestNotices, requestPrefix, requestRecord, requestThread, type RequestReadRecord, type RequestSubject } from './requestReads.js';
+import { PROJECT_READ_PREFIX } from './projectReadWords.js';
 import { groupChannelOfThread, groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
 
 /** Reads of one thread by one Admin this close together are one reading session. */
@@ -36,7 +37,7 @@ export interface Told {
  * to be read after the Admin's name: `is reading your Podium group`. It names the conversation, so a person with several open knows which.
  */
 export interface ReadSubject {
-  scope: 'group' | 'dm' | 'list' | 'session' | 'gch';
+  scope: 'group' | 'dm' | 'list' | 'session' | 'gch' | 'pmem';
   thread: string;
   /** The people in the thread, folded names: the group's person, or the owner and the person of a conversation. For the Admin log and the console's signals only; it is never what decides who is told. */
   owners: string[];
@@ -111,7 +112,7 @@ const later = (stops: AdminNotice[], held: AdminNotice[]): AdminNotice[] => [...
 const MAX_STOPS = 8;
 
 /** A thread that records a read of a session's content: a replay (#1075), an ask or stored Activity (#1073, #1074), or a group channel its person is in (#1490). A session peer messaging does not know is told of these. */
-const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || parseSessionThread(thread) !== null || groupChannelOfThread(thread) !== null;
+const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || thread.startsWith(PROJECT_READ_PREFIX) || parseSessionThread(thread) !== null || groupChannelOfThread(thread) !== null;
 
 export class AdminReads {
   /** What a thread's callout says, from the last time it was noted or looked up, so a report costs no scan of the conversations. */
@@ -124,6 +125,10 @@ export class AdminReads {
   private readonly owedCache = new Map<number, { at: number; rows: (AdminReadRow & { thread: string })[] }>();
   /** Replaced by the Chat service: what a direct-message thread's callout says, from the conversation. Null when there is none. */
   resolve: (thread: string) => Promise<ReadSubject | null> = async () => null;
+  /** Replaced by the fleet (#1433): what a read of a project's memories, or of a session shown them, says and whom it tells, from the project's maintainers now. Null when there is none. */
+  resolveProject: (thread: string) => Promise<ReadSubject | null> = async () => null;
+  /** Set by the fleet (#1433): called after an Admin's read of a person's session is recorded, to tell the maintainers of the projects that session was shown memories of. A failure is the caller's. */
+  onSessionRead: ((viewer: ChatViewer, kind: SessionReadKind | 'replay', session: { id: string; name: string; owner: string | null; owner_id: number | null }) => Promise<void>) | null = null;
   /** Replaced by the Chat service: whom a group channel's read tells, from its members now. Used only for a reading no `note` has set in this process (after a restart); a `note` records the members at the time of the read (#1490). */
   resolveChannel: (id: number) => Promise<ReadSubject | null> = async () => null;
 
@@ -182,6 +187,37 @@ export class AdminReads {
   }
 
   /**
+   * An Admin who is not a member of a project read its memories, its log, or a session that was shown them (#1433): recorded first, on the project's own thread, owed to `s.people` (the maintainers, or with none the
+   * members and the other Admins). Never any text. Returns whether the read began (or came back after a lapse), so the route can wake the consoles. A `ping` only keeps a read the Admin already has, and records nothing new.
+   */
+  async noteProject(viewer: ChatViewer, s: ReadSubject, ping = false): Promise<{ changed: boolean; started: boolean }> {
+    if (ping) {
+      const kept = await this.store.extend(s.thread, viewer.actor, viewer.personId, this.core.host.now() - LIVE_MS);
+      if (kept) this.changed();
+      return { changed: false, started: false };
+    }
+    const got = await this.store.touch(s.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, s.people);
+    this.changed();
+    this.known.set(s.thread, { subject: s, at: this.core.host.now() });
+    this.replayAt = this.core.host.now();
+    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > LIVE_MS;
+    return { changed: got.started || resumed, started: got.started };
+  }
+
+  /**
+   * An Admin's reads of projects the person is told of (#1433): live now, and ended and not yet closed, by thread, Admin and start. The person is one of those the record is owed to.
+   */
+  async projectReadsOf(personId: number): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
+    const now = this.core.host.now();
+    const mine = (await this.owedTo(personId)).filter((r) => r.thread.startsWith(PROJECT_READ_PREFIX) && r.kind === 'read');
+    const live = (await this.store.recent(now - LIVE_MS)).filter((r) => r.thread.startsWith(PROJECT_READ_PREFIX));
+    const keys = new Set(mine.map(rowKey));
+    const liveMine = live.filter((r) => keys.has(rowKey(r)));
+    const liveKeys = new Set(liveMine.map(rowKey));
+    return { live: liveMine, ended: mine.filter((r) => !liveKeys.has(rowKey(r)) && r.lastSeenAt + LIVE_MS <= now) };
+  }
+
+  /**
    * `viewer`, an Admin, opened or paged a replay of a recorded session that belongs to someone else (#1075). Records it first, like `note`, so a replay is never
    * opened without a record; a replay of the Admin's own or of a session nobody owns tells no one and records nothing. Paging back inside one replay is
    * the same record (reads of one thread by one Admin less than 30 minutes apart are one session). The Admin log line is the route's (`recording_read`), so this
@@ -195,6 +231,7 @@ export class AdminReads {
     this.changed();
     this.known.set(subject.thread, { subject, at: this.core.host.now() });
     this.replayAt = this.core.host.now();
+    await this.onSessionRead?.(viewer, 'replay', session);
     return true;
   }
 
@@ -231,6 +268,7 @@ export class AdminReads {
     else if (group !== null) subject = groupSubject(group);
     else if (list !== null) subject = listSubject(list);
     else if (thread.startsWith('dm:') || thread.startsWith('convo:')) subject = await this.resolve(thread);
+    else if (thread.startsWith(PROJECT_READ_PREFIX)) subject = await this.resolveProject(thread);
     else if (thread.startsWith('replay:')) {
       const row = await this.core.host.sessionOf(thread.slice('replay:'.length));
       if (row && row.owner !== null && row.ownerId !== null) subject = readSubject('replay', thread, replayPhrase(row.name), { names: [row.owner], ids: [row.ownerId] });
@@ -278,7 +316,7 @@ export class AdminReads {
         out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${empty.phrase}.` });
         continue;
       }
-      out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${this.whoIs(r.admin)} ${subject.phrase}.` });
+      out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${r.thread.startsWith(PROJECT_READ_PREFIX) ? `${r.admin} (an Admin, not a member)` : this.whoIs(r.admin)} ${subject.phrase}.` });
     }
     const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
     // The reads of requests take the room the others leave of REPLY_LINES, and still name one Admin (with a count of the rest) when they leave none, so a read is
@@ -386,6 +424,7 @@ export class AdminReads {
     const got = await this.store.touch(s.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, [session.owner_id]);
     this.changed();
     this.replayAt = this.core.host.now();
+    await this.onSessionRead?.(viewer, kind, session);
     this.known.set(s.thread, { subject: readSubject('session', s.thread, s.phrase, { names: [s.owner], ids: [session.owner_id] }), at: this.core.host.now() });
     // a read that lapsed (no ping for LIVE_MS) and resumes is live again, which no console holds an end for, so it wakes them like a start
     const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > LIVE_MS;
