@@ -5,6 +5,8 @@ description: How to test Podium against its databases (SQLite, PostgreSQL, Maria
 
 # Testing against the databases
 
+This is the one place that says which databases each run uses, when the full run on every database is required, and when the maintainer may defer it. `PROJECT.md`, `CONTRIBUTING.md` and the other skills point here and do not restate it.
+
 Three steps. Steps 1 and 2 are for development. Step 3 is the gate, run once before the PR. When step 3 does not apply to a change, the whole run of step 2 for that suite is its gate.
 
 | Step | What runs | On which databases |
