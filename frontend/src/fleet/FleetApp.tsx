@@ -50,6 +50,8 @@ import { brainApi, brainSwitchesApi, credentialsApi, peersApi, type BrainApi, ty
 import { useRefusedReporters } from "./useRefusedReporters";
 import { useMyPeers } from "./useMyPeers";
 import { MyReportersPage } from "./MyReporters";
+import { MyMemoriesPage } from "./MyMemories";
+import { memoriesApi, accessNoticesApi, type AccessNoticesApi, type MemoriesApi } from "./respondApi";
 import { MyUsagePage } from "./MyUsage";
 import type { ReportsClient } from "./admin/reportsApi";
 import { LazyBoundary } from "../LazyBoundary";
@@ -108,6 +110,8 @@ export interface FleetAppProps {
   board?: boolean;
   /** My reporters (#415) in the middle of the console instead of the wall, with the rail and the Activity panel collapsed at first (#446). */
   myReporters?: boolean;
+  /** My memories (#1402) in the middle of the console, with the rail and the Activity panel collapsed at first, as My reporters has them. */
+  myMemories?: boolean;
   /** My usage (#726) in the middle of the console instead of the wall, with the rail and the Activity panel collapsed at first, as My reporters has them. */
   myUsage?: boolean;
   /** Traffic (#417) under the console's top bar, with no rail, wall or Activity panel. */
@@ -119,16 +123,16 @@ export interface FleetAppProps {
   fleetOptions?: UseFleetOptions;
 }
 
-function LiveFleetApp({ board, myReporters, myUsage, traffic, chat }: { board?: boolean; myReporters?: boolean; myUsage?: boolean; traffic?: boolean; chat?: boolean }) {
+function LiveFleetApp({ board, myReporters, myMemories, myUsage, traffic, chat }: { board?: boolean; myReporters?: boolean; myMemories?: boolean; myUsage?: boolean; traffic?: boolean; chat?: boolean }) {
   const live = useSharedFleet();
   const [every, change] = useUpdateEvery();
   // The page below redraws once per chosen interval (#138); a session needing the viewer or a failure shows at once.
   const state = useHeldState(live, every * 1000, isUrgentChange);
-  return <FleetView state={state} updateEvery={every} onUpdateEvery={change} board={board} myReporters={myReporters} myUsage={myUsage} traffic={traffic} chat={chat} />;
+  return <FleetView state={state} updateEvery={every} onUpdateEvery={change} board={board} myReporters={myReporters} myMemories={myMemories} myUsage={myUsage} traffic={traffic} chat={chat} />;
 }
 
 export function FleetApp(props: FleetAppProps = {}) {
-  const page = { board: props.board, myReporters: props.myReporters, myUsage: props.myUsage, traffic: props.traffic, chat: props.chat };
+  const page = { board: props.board, myReporters: props.myReporters, myMemories: props.myMemories, myUsage: props.myUsage, traffic: props.traffic, chat: props.chat };
   return (
     <Console state={props.state} fleetOptions={props.fleetOptions} chat={props.chat}>
       {props.state ? <FleetView state={props.state} {...page} /> : <LiveFleetApp {...page} />}
@@ -147,6 +151,11 @@ interface FleetViewProps {
   respondApi?: RespondApi;
   /** Show My reporters (#415) in the middle instead of the wall or an orchestrator's page, between the rail and the Activity panel (#446). */
   myReporters?: boolean;
+  /** Show My memories (#1402) in the middle instead of the wall or an orchestrator's page, between the rail and the Activity panel. */
+  myMemories?: boolean;
+  /** For tests: My memories' API, and the record of a project's access changes its Project log reads. */
+  memoriesApi?: MemoriesApi;
+  accessNoticesApi?: Pick<AccessNoticesApi, "record">;
   /** Show My usage (#726) in the middle instead of the wall or an orchestrator's page, between the rail and the Activity panel. */
   myUsage?: boolean;
   /** For tests: My reporters' API. */
@@ -194,6 +203,9 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
             onUpdateEvery={props.onUpdateEvery}
             board={props.board}
             myReporters={props.myReporters}
+            myMemories={props.myMemories}
+            memoriesApi={props.memoriesApi}
+            accessNoticesApi={props.accessNoticesApi}
             myUsage={props.myUsage}
             usageClient={props.usageClient}
             peersApi={props.peersApi}
@@ -212,9 +224,9 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
   );
 });
 
-function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, credentialsApi: credentialsProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
+function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, myReporters = false, myMemories = false, memoriesApi: memoriesApiProp, accessNoticesApi: accessApiProp, myUsage = false, usageClient: usageClientProp, peersApi: peersApiProp, brainApi: brainApiProp, brainSwitchesApi: switchesProp, credentialsApi: credentialsProp, traffic = false, trafficApi: trafficApiProp, chat = false, chatApi: chatApiProp }: FleetViewProps) {
   // My reporters and Traffic draw no wall. Traffic is one page under the top bar; My reporters keeps the rail and the Activity panel (#446).
-  const consolePage = myReporters || myUsage || traffic || chat;
+  const consolePage = myReporters || myMemories || myUsage || traffic || chat;
   const now = useNow(updateEvery * 1000);
   const theme = useTheme();
   // The single-key shortcuts are off until a person turns them on, per browser (#636).
@@ -234,7 +246,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const cols = useRef<HTMLDivElement>(null);
   const container = useCallback(() => cols.current, []);
   const resize = useResizable(container);
-  const panes = usePanes(board ? "board" : myReporters ? "reporters" : myUsage ? "usage" : chat ? "chat" : "fleet");
+  const panes = usePanes(board ? "board" : myReporters ? "reporters" : myMemories ? "memories" : myUsage ? "usage" : chat ? "chat" : "fleet");
   const idle = useIdle(panes.wall);
   const visible = usePageVisible();
   const root = useRef<HTMLDivElement>(null);
@@ -299,11 +311,11 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
   const selGone = sel && Object.hasOwn(state.gone, sel) ? state.gone[sel] : null;
   const selected = showsOrchestrator ? selSession : null;
   // The page's name (the chip) and description (the banner) come from one place (#1209).
-  const pageKey: PageKey = myReporters ? "myReporters" : myUsage ? "myUsage" : traffic ? "traffic" : chat ? "chat" : board ? "board" : selected ? "orchestrator" : "fleet";
+  const pageKey: PageKey = myReporters ? "myReporters" : myMemories ? "myMemories" : myUsage ? "myUsage" : traffic ? "traffic" : chat ? "chat" : board ? "board" : selected ? "orchestrator" : "fleet";
   const info = PAGE_INFO[pageKey];
 
   // One page, many routes: the title says which one is on screen (#636). History and Admin set their own.
-  const pageTitle = board ? `${APP_NAME} board` : myReporters ? `${APP_NAME} my reporters` : myUsage ? `${APP_NAME} my usage` : traffic ? `${APP_NAME} traffic` : chat ? `${APP_NAME} chat` : replaying && sel ? `Replay of ${selSession?.name ?? sel} - ${APP_NAME}` : selected ? `${selected.name} - ${APP_NAME}` : APP_NAME;
+  const pageTitle = board ? `${APP_NAME} board` : myReporters ? `${APP_NAME} my reporters` : myMemories ? `${APP_NAME} my memories` : myUsage ? `${APP_NAME} my usage` : traffic ? `${APP_NAME} traffic` : chat ? `${APP_NAME} chat` : replaying && sel ? `Replay of ${selSession?.name ?? sel} - ${APP_NAME}` : selected ? `${selected.name} - ${APP_NAME}` : APP_NAME;
   useEffect(() => {
     document.title = pageTitle;
   }, [pageTitle]);
@@ -398,11 +410,11 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
 
   // Opening the board or My reporters leaves any orchestrator page behind, so a session that ends later does not raise a notice there (#446).
   useEffect(() => {
-    if (!board && !myReporters && !myUsage && !chat) return;
+    if (!board && !myReporters && !myMemories && !myUsage && !chat) return;
     selRef.current = null;
     setSel(null);
     setSelAgent(null);
-  }, [board, myReporters, myUsage, chat]);
+  }, [board, myReporters, myMemories, myUsage, chat]);
 
   /**
    * Opens an orchestrator, or the wall for `null`, and writes it to the address. Opening one from the wall pushes an entry so
@@ -519,7 +531,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
     else if (e.key === "[") toggle("left");
     else if (e.key === "]") toggle("right");
     // My reporters and Chat have no wall to show, so w does nothing there (#415, #446, #1034).
-    else if (myReporters || myUsage || chat) return;
+    else if (myReporters || myMemories || myUsage || chat) return;
     else if (e.key === "w" || e.key === "W") (panes.wall ? stopWall : () => startWall(false))();
   });
 
@@ -534,6 +546,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
         <TopBar
           page={info.name}
           myReporters={me !== null ? { count: peers.data ? peers.data.requests.length : null, current: myReporters, off: !peersOn } : undefined}
+          myMemories={signedIn?.signedIn === true && state.features.brain === true ? { current: myMemories } : undefined}
           chat={peersOn ? { current: chat } : undefined}
           phase={state.phase}
           reporters={reporters}
@@ -596,6 +609,8 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
               <ChatPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} sessions={state.sessions} rev={state.chatRev} api={chatApiProp ?? chatApi} now={chatNow} concluded={concluded} openWith={chatWith(window.location.hash)} />
             ) : myUsage ? (
               <MyUsagePage key={signInTurn} me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
+            ) : myMemories ? (
+              <MyMemoriesPage key={signInTurn} me={signedIn ?? null} brainOn={state.features.brain === true} api={memoriesApiProp ?? memoriesApi} access={accessApiProp ?? accessNoticesApi} rev={state.brainRev} accessRev={state.accessNoticesRev} now={now} notice={notice ?? noticeFailed} />
             ) : myReporters ? (
               <MyReportersPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice ?? noticeFailed} sessions={all} />
             ) : (

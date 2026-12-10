@@ -107,13 +107,25 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/refusedRoute.test.ts',
     'refuses no sign-in and the admin secret, which has no reporters of its own, and shows a person only their own',
   ]),
-  ownerOnly({ call: 'memoryView', files: ['fleet/brainMemoryRoutes.ts'], what: "a memory's body or a resource's content, for the agent of its owner or of a member of its project; an Admin who is neither is told it is not found, and the admin secret is refused (#1398)" }, [
+  ownerOnly({ call: 'memoryView', files: ['fleet/brainMemoryRoutes.ts', 'fleet/brainConsoleRoutes.ts'], what: "a memory's body or a resource's content, for the agent of its owner or of a member of its project; an Admin who is neither is told it is not found, and the admin secret is refused (#1398)" }, [
     'fleet/brainMemoryRoutes.test.ts',
     "answers an Admin who is neither the owner nor a member as for no memory, and refuses the admin secret",
   ]),
-  ownerOnly({ call: 'brainSearch.summaries', files: ['fleet/brainMemoryRoutes.ts'], what: "the names and summaries of the memories linked to one that was opened, under the same access rules (#1398)" }, [
+  ownerOnly({ call: 'brainSearch.summaries', files: ['fleet/brainMemoryRoutes.ts', 'fleet/brainConsoleRoutes.ts'], what: "the names and summaries of the memories linked to one that was opened, under the same access rules (#1398)" }, [
     'fleet/brainMemoryRoutes.test.ts',
     "answers an Admin who is neither the owner nor a member as for no memory, and refuses the admin secret",
+  ]),
+  ownerOnly({ call: 'listReadable', files: ['fleet/brainConsoleRoutes.ts'], what: "the names, descriptions and tags of the memories the signed-in person may read (their own and those of their projects), with no body (#1402); an Admin who is not a member of a project is refused it (`not-a-member`), another person's memory is never listed, and the admin secret is refused" }, [
+    'fleet/brainConsoleRoutes.test.ts',
+    'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
+  ]),
+  ownerOnly({ call: 'memoryVersions', files: ['fleet/brainConsoleRoutes.ts'], what: "the versions of a memory the person may read, for its history (#1402); another person's memory is not found for an Admin too, and a project the Admin is not a member of is refused" }, [
+    'fleet/brainConsoleRoutes.test.ts',
+    'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
+  ]),
+  ownerOnly({ call: 'memoryVersion', files: ['fleet/brainConsoleRoutes.ts'], what: "one version's text of a memory the person may read (#1402), under the same rules" }, [
+    'fleet/brainConsoleRoutes.test.ts',
+    'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
   ]),
   open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62, ['getAgents', 'getAgentsOf']),
   open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
@@ -167,8 +179,6 @@ export const NOT_A_READ: Record<string, string> = {
   createMemory: "a write: the agent's save route answers the writer the new memory's id and version, and no text (#1398)",
   saveMemory: "a write: the agent's save route answers the writer the id and version, and no text (#1398)",
   changeMemory: 'a write: `saveMemory` made from the current version, whose text builds the save and is answered to no one (#1398)',
-  memoryVersions: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
-  memoryVersion: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
   openRequest: 'a write: answers the requester the request just made; no route calls it yet (#1397)',
   requestsFor: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
   decideRequest: 'a write: answers the maintainer the request just decided, whose text it clears; no route calls it yet (#1397)',

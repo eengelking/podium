@@ -32,7 +32,7 @@ connects with a certificate and for 30 days after its last refusal; [7.1](../07-
 
 ## 13.8 My memories
 
-The page opens on the person's projects and **Global**.
+The page opens on the person's projects and **Global**. Built in #1402: the Overview, a list for each project and for Global, a memory's page, **Recently deleted** and the person's own log; the page's address is `#/me/memories`, with a view after it (`/project/<id>`, `/global`, `/memory/<id>`, `/trash`, `/log`, `/project/<id>/log`). Not yet: requests, offers, conflicts, import and settings, which come with the issues that own them.
 
 - A list with search, filters (type, tag, state, personal or project) and a sort (weight, newest, last used), paged.
   **The search covers all of the person's projects:** their own memories, those of every project and their Global ones, and the
@@ -64,7 +64,7 @@ memory use made: the text, when, and which memories came back. **Only the sessio
 - A project's memories. For an Admin who is not a member, opening the list or a memory asks for confirmation that names who will be
   told. **Purge: exposed secret** is here.
 - **People** with counts only. Choosing a person's list or memory is a told read.
-- The log of Admin reads and deletes, and of access changes. **Memory record** (#1433) is its page for now: it lists the join, read and leave alerts of every project, newest first, paged, with names, counts and times and never a memory's text. An alert shows for 30 days as a red line above the table with no X, then as a quiet line with an X that hides it in that browser only; its row in the table stays. A project's own record for its maintainers (`GET /projects/:id/record`, [13.11](13-11-interfaces.md)) is built but not yet mounted: it goes on the project page of My memories, which does not exist yet.
+- The log of Admin reads and deletes, and of access changes. **Memory record** (#1433) is its page for now: it lists the join, read and leave alerts of every project, newest first, paged, with names, counts and times and never a memory's text. An alert shows for 30 days as a red line above the table with no X, then as a quiet line with an X that hides it in that browser only; its row in the table stays. A project's own record for its maintainers (`GET /projects/:id/record`, [13.11](13-11-interfaces.md)) is the **Project log** page of My memories (#1402): the button is on the project's page for a maintainer who is not an Admin, and the page's join, read and leave alert lines are drawn above its list as well as above its table. An Admin reads those lines here, in Admin.
 
 There is no search over another person's memories and no edit of one. A person's list sorts only by a date or by state.
 

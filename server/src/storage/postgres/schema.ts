@@ -1167,6 +1167,13 @@ CREATE TABLE access_notice_told (
 CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_seq);
 `),
   },
+  {
+    version: 56,
+    // The pin of a memory (#1402): one nullable column. See SQLite migration 81.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN pinned_at INT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

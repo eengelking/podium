@@ -330,6 +330,7 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   memoryVersion: { acts: ['open'], run: async (f) => f.a.memoryVersion((await f.shared()).versionId!) },
   trashMemory: { acts: ['delete'], run: async (f) => f.a.trashMemory((await f.shared()).id, ADMIN, T0 + 1) },
   markChecked: { acts: ['change'], run: async (f) => f.a.markChecked((await f.shared()).id, ADMIN, T0 + 1) },
+  pinMemory: { acts: ['change'], run: async (f) => f.a.pinMemory((await f.personal()).id, true, T0 + 1) },
   restoreMemory: { acts: ['change'], run: async (f) => { const m = await f.shared(); await f.storage.brain.trashMemory(m.id, ADMIN, T0); return f.a.restoreMemory(m.id, T0 + 1); } },
   flagMemory: { acts: ['flag'], run: async (f) => f.a.flagMemory((await f.shared()).id, true, T0 + 1) },
   moveMemory: { acts: ['change'], run: async (f) => f.a.moveMemory((await f.personal()).id, f.project, T0 + 1) },

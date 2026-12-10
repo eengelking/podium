@@ -2,10 +2,10 @@
 // transaction that holds the lock for its callback as `Storage.tx` does. A list of ids to delete is at most one batch long, so its placeholders are bounded.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { BrainDb, DbEdge, DbFilter, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
+import type { BrainDb, DbEdge, DbFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
-  trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name`;
+  trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
 const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded';
 const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
@@ -33,6 +33,28 @@ function scopeWhere(s: DbScope): { sql: string; args: SQLInputValue[] } {
   return { sql: `(${own} OR (m.kind = 'project' AND m.project_id IN (${marks(s.member_of.length)})))`, args: [...args, ...s.member_of] };
 }
 
+/** The WHERE of a console list (#1402): the memories the scope may read, with the list's states and filters, on `brain_memories` as `m`, and the values it binds. */
+function listWhere(q: DbList): { sql: string; args: SQLInputValue[] } {
+  const s = scopeWhere(q.scope);
+  const terms: string[] = [`m.state IN (${marks(q.states.length)})`, s.sql];
+  const args: SQLInputValue[] = [...q.states, ...s.args];
+  if (q.kind !== undefined) (terms.push('m.kind = ?'), args.push(q.kind));
+  if (q.project_id === null) terms.push('m.project_id IS NULL');
+  else if (q.project_id !== undefined) (terms.push('m.project_id = ?'), args.push(q.project_id));
+  if (q.type !== undefined) (terms.push('m.type = ?'), args.push(q.type));
+  if (q.tag !== undefined) (terms.push('EXISTS (SELECT 1 FROM brain_version_tags t WHERE t.version_id = m.version_id AND t.tag = ?)'), args.push(q.tag));
+  return { sql: terms.join(' AND '), args };
+}
+
+/** Pinned first (the later pin first), then the sort's time newest first with a null last, then the later insertion first. */
+const LIST_ORDER: Record<DbList['sort'], string> = {
+  changed: 'm.updated_at DESC',
+  created: 'm.created_at DESC',
+  used: 'CASE WHEN m.last_used IS NULL THEN 1 ELSE 0 END, m.last_used DESC, m.updated_at DESC',
+  trashed: 'CASE WHEN m.trashed_at IS NULL THEN 1 ELSE 0 END, m.trashed_at DESC',
+};
+const listOrder = (sort: DbList['sort']): string => `CASE WHEN m.pinned_at IS NULL THEN 1 ELSE 0 END, m.pinned_at DESC, ${LIST_ORDER[sort]}, m.seq DESC`;
+
 export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
   const get = <T>(sql: string, ...args: SQLInputValue[]): Promise<T | undefined> => lock.run(() => db.prepare(sql).get(...args) as unknown as T | undefined);
   const run = (sql: string, ...args: SQLInputValue[]): Promise<number> => lock.run(() => Number(db.prepare(sql).run(...args).changes));
@@ -54,17 +76,17 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
           }),
     insertMemoryRow: async (m) =>
       void (await run(
-        `INSERT INTO brain_memories (${MEMORY}) VALUES (${marks(30)})`,
+        `INSERT INTO brain_memories (${MEMORY}) VALUES (${marks(31)})`,
         m.id, m.kind, m.owner_id, m.project_id, m.type, m.state, m.version_id, m.written_by, m.written_by_name, m.approved_by, m.approved_at, m.source_memory, m.source_version, m.created_at, m.updated_at,
-        m.last_used, m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name,
+        m.last_used, m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at,
       )),
     updateMemoryRow: async (m) =>
       void (await run(
         `UPDATE brain_memories SET kind = ?, owner_id = ?, project_id = ?, type = ?, state = ?, version_id = ?, written_by = ?, written_by_name = ?, approved_by = ?, approved_at = ?, source_memory = ?, source_version = ?,
           created_at = ?, updated_at = ?, last_used = ?, trashed_at = ?, trashed_by = ?, trashed_by_name = ?, trashed_from = ?, deleted_at = ?, deleted_by = ?, deleted_by_name = ?, delete_reason = ?, rev = ?, last_change = ?,
-          versions_checked_at = ?, checked_at = ?, checked_by = ?, checked_by_name = ? WHERE id = ?`,
+          versions_checked_at = ?, checked_at = ?, checked_by = ?, checked_by_name = ?, pinned_at = ? WHERE id = ?`,
         m.kind, m.owner_id, m.project_id, m.type, m.state, m.version_id, m.written_by, m.written_by_name, m.approved_by, m.approved_at, m.source_memory, m.source_version, m.created_at, m.updated_at, m.last_used,
-        m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.id,
+        m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.id,
       )),
     setLastUsed: async (id, at) => void (await run("UPDATE brain_memories SET last_used = ? WHERE id = ? AND state <> 'deleted'", at, id)),
     deleteMemoryRow: async (id) => void (await run('DELETE FROM brain_memories WHERE id = ?', id)),
@@ -76,6 +98,14 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
     countMemoryRows: async (f) => {
       const w = where(f);
       return Number((await get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_memories WHERE ${w.sql}`, ...w.args))?.n ?? 0);
+    },
+    listRows: (q, limit, offset) => {
+      const w = listWhere(q);
+      return lock.run(() => db.prepare(`SELECT ${MEMORY} FROM brain_memories m WHERE ${w.sql} ORDER BY ${listOrder(q.sort)} LIMIT ? OFFSET ?`).all(...w.args, limit, offset) as unknown as DbMemory[]);
+    },
+    countListRows: async (q) => {
+      const w = listWhere(q);
+      return Number((await get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_memories m WHERE ${w.sql}`, ...w.args))?.n ?? 0);
     },
     insertVersionRow: async (v) =>
       void (await run(

@@ -1,0 +1,152 @@
+// What My memories' pages share (#1402, SPEC 13.8): where the page is (its address), how long ago things were, the badges, and one hook that asks the gated routes again when the stream's content-free `brain` counter moves,
+// at most once a second. Nothing here holds the text of a memory.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { IconWarn, IconX } from "./components/Icons";
+import { RespondError, type MemoryListRow } from "./respondApi";
+
+const MEMORIES_HASH = "#/me/memories";
+
+export type MemoriesView =
+  | { view: "overview" }
+  | { view: "global" }
+  | { view: "project"; id: number }
+  | { view: "projectLog"; id: number }
+  | { view: "memory"; id: string }
+  | { view: "trash" }
+  | { view: "log" };
+
+/** Where `#/me/memories/...` points: the page's views have an address each, so a reload and the back button keep the person where they were. An address that names nothing is the overview. */
+export function viewOf(hash: string): MemoriesView {
+  const path = hash.startsWith(MEMORIES_HASH) ? hash.slice(MEMORIES_HASH.length).split("?")[0]!.split("/").filter(Boolean) : [];
+  const [a, b, c] = path;
+  if (a === "global") return { view: "global" };
+  if (a === "trash") return { view: "trash" };
+  if (a === "log") return { view: "log" };
+  if (a === "memory" && b && /^[0-9a-f-]{8,64}$/.test(b)) return { view: "memory", id: b };
+  if (a === "project" && b && /^\d{1,12}$/.test(b)) return c === "log" ? { view: "projectLog", id: Number(b) } : { view: "project", id: Number(b) };
+  return { view: "overview" };
+}
+
+export const hashOf = (v: MemoriesView): string => {
+  switch (v.view) {
+    case "global":
+      return `${MEMORIES_HASH}/global`;
+    case "trash":
+      return `${MEMORIES_HASH}/trash`;
+    case "log":
+      return `${MEMORIES_HASH}/log`;
+    case "memory":
+      return `${MEMORIES_HASH}/memory/${v.id}`;
+    case "project":
+      return `${MEMORIES_HASH}/project/${v.id}`;
+    case "projectLog":
+      return `${MEMORIES_HASH}/project/${v.id}/log`;
+    default:
+      return MEMORIES_HASH;
+  }
+};
+
+/** The view the address names now, and again when it changes. */
+export function useMemoriesView(): MemoriesView {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return viewOf(hash);
+}
+
+const MIN_GAP_MS = 1000;
+
+/**
+ * Runs `load` when the page opens and again each time `rev` moves, never more than once a second (SPEC 13.8): a rev that moves inside the second is answered when it ends. `load` is the page's own read of its gated routes.
+ * Nothing asks on a timer. Returns a function that reads now, for the page's own change, which does not wait.
+ */
+export function useLive(rev: number, load: () => Promise<void>, key: string): () => Promise<void> {
+  const last = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const run = useCallback(async () => {
+    last.current = Date.now();
+    await loadRef.current();
+  }, []);
+  useEffect(() => {
+    const wait = last.current + MIN_GAP_MS - Date.now();
+    if (wait <= 0) void run();
+    else {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => void run(), wait);
+    }
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    };
+  }, [rev, key, run]);
+  return run;
+}
+
+/** A refusal in words a person can act on: the server's own words, or that it did not answer. */
+export const refusalOf = (e: unknown): string => (e instanceof RespondError ? e.message : e instanceof Error ? e.message : "the server did not answer");
+
+export const codeOf = (e: unknown): string | null => (e instanceof RespondError && typeof e.body.code === "string" ? e.body.code : null);
+
+const DAY = 86_400_000;
+
+/** "3 days ago", "today", "never": the quiet form the lists use. */
+export function agoOf(t: number | null, now: number, never = "never"): string {
+  if (t === null) return never;
+  const d = Math.floor((now - t) / DAY);
+  if (d <= 0) return "today";
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
+export const dayOf = (t: number): string => new Date(t).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+
+/** The words of the days left in the trash, from the day it is gone for good. */
+export function daysLeft(endsAt: number, now: number): string {
+  const d = Math.max(0, Math.ceil((endsAt - now) / DAY));
+  return d === 1 ? "1 day" : `${d} days`;
+}
+
+export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** State is a shape, a word and a colour, never colour alone. */
+export function StateBadge({ state }: { state: MemoryListRow["state"] }): ReactNode {
+  if (state === "flagged")
+    return (
+      <span className="badge serious">
+        <IconWarn />
+        Flagged
+      </span>
+    );
+  if (state === "trashed")
+    return (
+      <span className="badge bad">
+        <IconX />
+        Deleted
+      </span>
+    );
+  return (
+    <span className="badge ok">
+      <span className="dot running" aria-hidden="true" />
+      Active
+    </span>
+  );
+}
+
+export function ScopeBadge({ kind }: { kind: MemoryListRow["kind"] }): ReactNode {
+  return kind === "project" ? <span className="badge soon">Project memory</span> : <span className="badge off">Personal</span>;
+}
+
+/** The weight as a bar and its number. The bar is full at 10, the cap of what uses add; a vote can take the number past it. */
+export function Weight({ w }: { w: number }): ReactNode {
+  const pct = Math.max(0, Math.min(100, (w / 10) * 100));
+  return (
+    <span className="mm-weight" title="How strongly this memory ranks in a search">
+      <i style={{ ["--w" as string]: `${pct}%` }} aria-hidden="true" />
+      <span>{w.toFixed(1)}</span>
+    </span>
+  );
+}

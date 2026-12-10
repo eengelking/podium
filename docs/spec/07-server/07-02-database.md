@@ -368,6 +368,8 @@ ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;
 -- whose access changed (with the group they keep access through), a maintainer, or a member or an admin when the project has no maintainer; it goes with the person and, after 30 days, with the sweep
 -- access_notices (seq, t, action, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name, affected, kept, keeps_name, change_id)
 -- access_notice_told (notice_seq REFERENCES access_notices(seq) ON DELETE CASCADE, person_id REFERENCES people(id) ON DELETE CASCADE, kind, keeps_name; PRIMARY KEY (notice_seq, person_id))
+-- 81 (#1402, PostgreSQL and MariaDB step 56): the pin of a memory (SPEC 13.8). One nullable column, so no row is rewritten: a memory that exists was never pinned. It is when the person pinned it, NULL when not, and it is part of no version and no change of the memory
+ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);

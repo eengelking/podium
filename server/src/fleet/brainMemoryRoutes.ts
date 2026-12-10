@@ -35,12 +35,12 @@ const LINK_KINDS: readonly unknown[] = ['related', 'supersedes'];
 const PROJECT_MEMORY_WORDS = "This is a project memory: only your person's own memories are saved, checked or deleted here. A change to a project memory is a request to its maintainers.";
 
 /** A refusal found while a request is read or checked, answered with its status and `code` (SPEC 13.11). */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
     super(message);
   }
 }
-const invalid = (why: string): Refused => new Refused(400, 'invalid', why);
+export const invalid = (why: string): Refused => new Refused(400, 'invalid', why);
 const noMemory = (): BrainError => new BrainError('not-found', 'No such memory');
 
 /** Who is calling: the reader the access rules apply to, and the author a version is stored with. `brain` is the store that records them in the memory log. */
@@ -55,9 +55,9 @@ interface Caller {
 type Gate = (req: Request, res: Response) => Promise<BrainReader | null>;
 type Opened = MemoryView & { current: NonNullable<MemoryView['current']> };
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function textField(body: Record<string, unknown>, name: string): string | undefined {
+export function textField(body: Record<string, unknown>, name: string): string | undefined {
   const v = body[name];
   if (v === undefined) return undefined;
   if (typeof v !== 'string') throw invalid(`${name} must be text`);
@@ -99,9 +99,9 @@ const linkOf = (v: unknown): BrainLinkInput => {
 };
 
 /** The fields of a save as the request gives them; a field it does not name is absent. */
-type Fields = Omit<BrainSaveRequest, 'version' | 'links'> & { links: BrainLinkInput[] };
+export type Fields = Omit<BrainSaveRequest, 'version' | 'links'> & { links: BrainLinkInput[] };
 
-function fieldsOf(body: Record<string, unknown>): Fields {
+export function fieldsOf(body: Record<string, unknown>): Fields {
   if (body.type !== undefined && !BRAIN_TYPE_NAMES.includes(body.type)) throw invalid('type is user, feedback, project or reference');
   const links = listField(body, 'links', linkOf) ?? [];
   if (links.length > LINKS_PER_SAVE) throw invalid(`links names at most ${LINKS_PER_SAVE} memories`);
@@ -117,7 +117,7 @@ function fieldsOf(body: Record<string, unknown>): Fields {
 }
 
 /** What a save writes: what the request names, and the rest as `base` has it. A resource named by its id keeps what the request leaves out. */
-function mergedContent(f: Fields, base: BrainContent): BrainContentIn {
+export function mergedContent(f: Fields, base: BrainContent): BrainContentIn {
   const resources = f.resources?.map((r) => {
     const was = base.resources.find((x) => x.id === r.id);
     return { ...(r.id === undefined ? {} : { id: r.id }), name: r.name ?? was?.name ?? '', description: r.description ?? was?.description ?? '', content: r.content ?? was?.content ?? '' };
@@ -136,7 +136,7 @@ function mergedContent(f: Fields, base: BrainContent): BrainContentIn {
  * The server's own check of what is about to be stored (SPEC 13.2 and 13.7): the lengths, control characters and tags, then the secret patterns over every text as it will be stored.
  * A refusal names the patterns and never the text.
  */
-function checkContent(input: BrainContentIn, current?: BrainContent): void {
+export function checkContent(input: BrainContentIn, current?: BrainContent): void {
   const c = checkedContent(input, limitsOf(), current);
   // The tags are also read as sent, before they were lowercased: a pattern can depend on the case.
   const texts = [c.name, c.description, c.body, ...c.tags, ...input.tags.map(cleanText), ...c.resources.flatMap((r) => [r.name, r.description, r.content])];

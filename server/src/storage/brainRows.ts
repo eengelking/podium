@@ -172,6 +172,8 @@ export interface MemoryRow {
   /** Who confirmed it, as `kind:id`, and the name they had then. */
   checkedBy: string | null;
   checkedByName: string | null;
+  /** When the person pinned the memory so it leads their lists (#1402), and null when it is not pinned. Pinning is not a change of the memory: no version, change id or `updatedAt`. */
+  pinnedAt: number | null;
 }
 
 export interface VersionRow {
@@ -227,6 +229,30 @@ export interface MemoryFilter {
   projectId?: number;
   /** The states to list; every state but `deleted` when it is empty. */
   states?: BrainState[];
+}
+
+/** How a console list is ordered (#1402): pinned memories lead whatever the sort, then by when each last changed, was made, was last opened by an agent (never opened last), by its weight now, or by when it was trashed. */
+export const LIST_SORTS = ['changed', 'created', 'used', 'weight', 'trashed'] as const;
+export type ListSort = (typeof LIST_SORTS)[number];
+
+/** A console list of the memories a reader may read (#1402). The filters and the sort are part of the query. */
+export interface ReadableList {
+  /** The states to list; active and flagged when it is empty. */
+  states?: BrainState[];
+  kind?: BrainKind;
+  /** A project's id, or null for the Global memories; every project when it is not given. */
+  project?: number | null;
+  type?: BrainType;
+  /** Memories whose current version carries this tag. */
+  tag?: string;
+  sort: ListSort;
+}
+
+/** A listed memory: its header and the words of its current version, no body. */
+export interface ListedMemory extends MemoryRow {
+  name: string;
+  description: string;
+  tags: string[];
 }
 
 export interface BrainEdge {

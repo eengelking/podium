@@ -5,7 +5,7 @@
 // The first sentence is what the banner shows at 400 px beside the (i) and the Wall options pill, so it stays short: `FIRST_SENTENCE_MAX`
 // characters at most. pageInfo.test.ts holds that, and that no two pages share a name or a description.
 
-export type PageKey = "fleet" | "board" | "orchestrator" | "history" | "chat" | "myReporters" | "myUsage" | "traffic" | "admin";
+export type PageKey = "fleet" | "board" | "orchestrator" | "history" | "chat" | "myReporters" | "myMemories" | "myUsage" | "traffic" | "admin";
 
 /** The longest the first sentence of a description may be (in characters) and still fit beside the (i) and the Wall options pill at 400 px. */
 export const FIRST_SENTENCE_MAX = 36;
@@ -21,6 +21,10 @@ export const PAGE_INFO: Record<PageKey, { name: string; description: string }> =
   myReporters: {
     name: "My reporters",
     description: "Your reporters and who may message. This is which of your machines report to this server, and which of them may message each other.",
+  },
+  myMemories: {
+    name: "My memories",
+    description: "Memories your agents keep. This is what your agents remember in each project, which are project memories its members read, and what you deleted lately. Only you can see your personal memories, and you are told whenever an Admin reads one.",
   },
   myUsage: { name: "My usage", description: `What your own sessions cost. They are listed with how each ended and what failed. Only you can see this page. ${ESTIMATE}` },
   traffic: { name: "Traffic", description: "Messages between orchestrators. The list covers every machine that reports here." },

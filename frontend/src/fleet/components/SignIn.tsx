@@ -152,7 +152,7 @@ export interface MyReportersLink {
  * The far right of the top bar, after a divider: Sign in, or who is signed in and Sign out (mockup section 6). With
  * orchestrator messaging on, My reporters and its count sit between the name and Sign out (mockup/podium-my-reporters.html); My usage, when it is on, sits before them (mockup/podium-my-usage.html).
  */
-export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReportersLink; myUsage?: { current: boolean } }) {
+export function TopBarSignIn({ myReporters, myMemories, myUsage }: { myReporters?: MyReportersLink; myMemories?: { current: boolean }; myUsage?: { current: boolean } }) {
   const ctx = useRespond();
   // An Admin's read of the words of the person's requests (#1389): tagged while live, counted while not seen.
   const reads = useRequestReads()?.records ?? [];
@@ -193,6 +193,12 @@ export function TopBarSignIn({ myReporters, myUsage }: { myReporters?: MyReporte
           {myUsage && !myUsage.current && (
             <a className="btn" href="#/me/usage">
               My usage
+            </a>
+          )}
+          {/* My memories (#1402): beside My reporters, while the Admin's Brain flag is on and a person is signed in; left off on its own page. */}
+          {myMemories && !myMemories.current && (
+            <a className="btn" href="#/me/memories">
+              My memories
             </a>
           )}
           {myReporters && !myReporters.current && (

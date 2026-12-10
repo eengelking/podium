@@ -117,6 +117,7 @@ export function useFleet(opts: UseFleetOptions = {}, on = true): FleetState {
       on<unknown>("reads", () => dispatch({ type: "reads" }));
       on<unknown>("replay", () => dispatch({ type: "replay" }));
       on<unknown>("brain-access", () => dispatch({ type: "brainAccess" }));
+      on<unknown>("brain", () => dispatch({ type: "brain" }));
       on<unknown>("credentials", () => dispatch({ type: "credentials" }));
       on<unknown>("group-notices", () => dispatch({ type: "groupNotices" }));
       on<unknown>("access-notices", () => dispatch({ type: "accessNotices" }));

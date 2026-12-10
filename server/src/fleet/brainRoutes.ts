@@ -17,6 +17,7 @@ import { CALL_RATES, FLAG_RATES, RateWindows } from '../brain/rateLimit.js';
 import { brainRefusal } from './brainWindow.js';
 import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
+import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
 import type { SessionRow } from '../storage/rows.js';
 import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
 import type { ChatViewer } from './chatTypes.js';
@@ -228,6 +229,9 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     }
     return found.key;
   };
+
+  // My memories (#1402): the list, a memory's page and what a person does to their own memory.
+  mountBrainConsoleRoutes(browser, d, h);
 
   browser.get('/brain/access', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);

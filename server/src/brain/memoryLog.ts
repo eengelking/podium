@@ -22,6 +22,8 @@ export const BRAIN_METHODS = {
   saveMemory: 'logged',
   memoryView: 'logged',
   listMemories: 'metadata',
+  listReadable: 'metadata',
+  pinMemory: 'logged',
   memoryVersions: 'logged',
   memoryVersion: 'logged',
   trashMemory: 'logged',
@@ -287,6 +289,13 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       note('change', now, row);
       return row;
     },
+    async pinMemory(id, pinned, now) {
+      const was = await store.memoryHeader(id);
+      const row = await store.pinMemory(id, pinned, now);
+      // A pin changes what the memory says about itself, like a check, so it is a `change`; pinning what is pinned already or unpinning what is not touched nothing.
+      if ((was?.pinnedAt ?? null) !== (row.pinnedAt ?? null)) note('change', now, row);
+      return row;
+    },
     async restoreMemory(id, now, limits) {
       const row = await store.restoreMemory(id, now, limits);
       note('change', now, row);
@@ -360,6 +369,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
   return {
     ...logged,
     listMemories: store.listMemories,
+    listReadable: store.listReadable,
     markUsed: store.markUsed,
     voteOf: store.voteOf,
     weightHistory: store.weightHistory,
