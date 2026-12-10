@@ -1,6 +1,6 @@
 ---
 name: podium-db-test-loop
-description: How to test Podium against its databases (SQLite, PostgreSQL, MariaDB) without a full run every time. Load this ANYTIME you do anything with the database - the contract (server/src/storage/contract*.ts), an adapter, a store method, a schema or migration, a query, a route that reads or writes the database, or any server or e2e test that runs on the databases - and before you run `npm run test:db`, `npm run test:all` or `npm run e2e:fast --db`. It gives the three steps, which database step 2 runs on, and what to do when a step fails.
+description: How to test Podium against its databases (SQLite, PostgreSQL, MariaDB) without a full run every time. Load this ANYTIME you do anything with the database - the contract (server/src/storage/contract*.ts), an adapter, a store method, a schema or migration, a query, a route that reads or writes the database, or any server or e2e test that runs on the databases - and before you run `npm run test:db`, `npm run test:all` or `npm run e2e:fast`. It gives the three steps, which database step 2 runs on, and what to do when a step fails.
 ---
 
 # Testing against the databases
@@ -30,7 +30,7 @@ Pick the database by what changed:
 - **One adapter's code changed** (a query, schema or migration in its folder): that adapter, `--db <kind>`.
 - **Shared code changed** (a helper in `contractSame.ts`, `types.ts`, a route, anything every adapter uses): skip to step 3.
 
-Commands: `npm run test:db -- --db <kind>` (about 7 minutes) and `npm run e2e:fast -- --db <kind> --shards 3` (about 9 minutes).
+Commands: `npm run test:db -- --db <kind>` (about 7 minutes) and `npm run e2e:fast -- --db <kind>` (about 9 minutes).
 
 This run is a canary. A red result on one database means go back to step 1 for the failing test on all of them. A green one says nothing about the other databases.
 
@@ -46,7 +46,7 @@ This run is a canary. A red result on one database means go back to step 1 for t
 - A spec alone, with no code change, follows the first bullet, even when it asserts behavior that comes from storage.
 - One specific database needs testing: `--db <kind>`.
 - A change to storage, a route or database behavior, or a request for the whole check: every registered database, so a failure only one database shows is found before the release PR and not at it. When step 3 applies, that is the e2e inside `test:all`.
-- The registered kinds are `DATABASES` in `.github/workflows/e2e.yml`; never name one from memory. Leave `--shards N` off unless there is a reason: `e2e:fast` follows the machine and the number of databases (at most 3).
+- The registered kinds are the table in `scripts/db-adapters.mjs` (`node scripts/db-adapters.mjs kinds`); never name one from memory. Leave `--shards N` off unless there is a reason: `e2e:fast` follows the machine and the number of databases (at most 3).
 
 ## When a step fails
 
@@ -57,6 +57,6 @@ This run is a canary. A red result on one database means go back to step 1 for t
 
 ## Rules that stay
 
-- Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. `--db` narrows a run on purpose only in step 2, in a re-run of one failing test alone, and in an e2e run the change scopes (`PROJECT.md`).
+- Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. `--db` narrows a run on purpose only in step 2, in a re-run of one failing test alone, and in an e2e run the change scopes ("The whole e2e run: which databases" below).
 - Every run takes the machine's database lock. Say how long it will take before you wait on it, and never kill the holder or set `PODIUM_DB_LOCK=off`.
 - Remove the containers, volumes and images your runs left (`PROJECT.md`, "Leave no e2e or test leftovers").
