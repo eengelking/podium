@@ -1,0 +1,215 @@
+// What Admin > Memories reads from `/api/admin/brain` (#1403, SPEC 13.11): the shapes the server answers with, and the one thing the told reads share, the confirmation a 409 carries. The words and counts are the
+// server's; this page shows them and never rebuilds a sentence the person is told.
+import { AdminError } from "./adminApi";
+
+/** What the server says before a told read, on a 409 `confirm`: who will be told, the words they see in the console and in the reporter, and how many live sessions show it. */
+export interface ReadConfirm {
+  who: { names: string[]; more: number };
+  console: string;
+  reporter: string;
+  sessions: number;
+  /** A project with no maintainer: its members and the other Admins are told. */
+  empty: boolean;
+  /** Someone is told and none of them has a live session, so they see it the next time they open the console or start one. */
+  noSession: boolean;
+}
+
+/** The confirmation a refused read carries, or null when the refusal is something else. */
+export function confirmOf(e: unknown): ReadConfirm | null {
+  if (!(e instanceof AdminError) || e.status !== 409 || e.body?.code !== "confirm") return null;
+  return (e.body.confirm as ReadConfirm | undefined) ?? null;
+}
+
+/** The server's `code` of a refusal, when it sent one. */
+export const codeOfRefusal = (e: unknown): string | null => (e instanceof AdminError && typeof e.body?.code === "string" ? e.body.code : null);
+
+/** Who is told, as the words of a sentence: "Dana", "Dana and Priya", "Dana, Priya and 3 more". */
+export function toldNames(w: { names: string[]; more: number }): string {
+  const names = w.more > 0 ? [...w.names, `${w.more} more`] : w.names;
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+type MemoryType = "user" | "feedback" | "project" | "reference";
+type MemoryState = "active" | "flagged" | "trashed" | "deleted";
+
+export interface BrainPerson {
+  id: number;
+  name: string;
+  revoked: boolean;
+  memories: number;
+  trashed: number;
+}
+export interface BrainPeople {
+  total: number;
+  page: number;
+  pageSize: number;
+  sort: string;
+  dir: "asc" | "desc";
+  rows: BrainPerson[];
+  /** Present when there are more people than a count sort reads. */
+  counted?: number;
+}
+
+/** A memory in a list: where it is and what it says, no body. `trashedAt`, `trashedByName` and `endsAt` are there only for one in Recently deleted. */
+export interface ListedMemory {
+  id: string;
+  type: MemoryType;
+  state: MemoryState;
+  name: string;
+  description: string;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+  checkedAt: number | null;
+  project?: { id: number; name: string } | null;
+  trashedAt?: number;
+  trashedByName?: string | null;
+  endsAt?: number | null;
+  /** For a project's list: who wrote it, and for a member the weight and the last use. */
+  writtenByName?: string | null;
+  weight?: number;
+  lastUsed?: number | null;
+}
+export interface PersonMemories {
+  person: { id: number; name: string };
+  total: number;
+  page: number;
+  pageSize: number;
+  sort: string;
+  dir: "asc" | "desc";
+  counts: { memories: number; trashed: number };
+  rows: ListedMemory[];
+  told: { names: string[]; more: number };
+  sessions: number;
+}
+export interface ProjectMemories {
+  project: { id: number; name: string };
+  total: number;
+  page: number;
+  pageSize: number;
+  sort: string;
+  /** The Admin is a member: a maintainer's read, logged, with no notice. */
+  member: boolean;
+  rows: ListedMemory[];
+  told: { names: string[]; more: number };
+}
+
+interface MemoryResource {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+}
+interface MemoryVersion {
+  id: string;
+  t: number;
+  authorKind: string;
+  authorName: string | null;
+  current: boolean;
+}
+/** One memory as an Admin reads it. A purged one has `state: "deleted"` and holds only the record of it. */
+interface BrainMemory {
+  id: string;
+  kind: "personal" | "project";
+  state: MemoryState;
+  person?: { id: number; name: string } | null;
+  project?: { id: number; name: string } | null;
+  type?: MemoryType;
+  name?: string;
+  description?: string;
+  body?: string;
+  tags?: string[];
+  createdAt?: number;
+  updatedAt?: number;
+  checkedAt?: number | null;
+  writtenByName?: string | null;
+  resources?: MemoryResource[];
+  references?: unknown[];
+  weight?: number;
+  lastUsed?: number | null;
+  trashedAt?: number;
+  trashedByName?: string | null;
+  endsAt?: number | null;
+  deletedAt?: number | null;
+  deletedByName?: string | null;
+  reason?: string | null;
+}
+export interface BrainMemoryRead {
+  memory: BrainMemory;
+  versions?: MemoryVersion[];
+  told?: { names: string[]; more: number };
+}
+
+/** One touch in a memory log or a project's log: who, which agent, when and what act. Never any text. */
+interface BrainLogEntry {
+  id: number;
+  t: number;
+  act: string;
+  memoryId: string | null;
+  personId: number | null;
+  agentName: string | null;
+  loadedCount: number | null;
+}
+export interface BrainLog {
+  total: number;
+  page: number;
+  pageSize: number;
+  entries: BrainLogEntry[];
+}
+
+export interface BrainRecordRow {
+  what: "read" | "delete" | "purge";
+  scope: "person" | "project";
+  aboutId: number;
+  about: string;
+  admin: string;
+  at: number;
+  endedAt: number;
+  text: string;
+  told: string[];
+  toldMore: number;
+  reason?: string;
+}
+export interface BrainRecord {
+  total: number;
+  page: number;
+  pageSize: number;
+  show: string;
+  rows: BrainRecordRow[];
+}
+
+export interface BrainSettings {
+  on: boolean;
+  weights: WeightAmounts | null;
+  limits: Record<string, number>;
+}
+export interface WeightAmounts {
+  use: number;
+  up: number;
+  notRelevant: number;
+  down: number;
+  useCap: number;
+  halfLifeDays: number;
+}
+
+/** The words for an act in a memory's log. */
+export const ACT_WORDS: Record<string, string> = {
+  create: "Created",
+  change: "Changed",
+  open: "Opened",
+  vote: "Voted on",
+  flag: "Flagged",
+  delete: "Moved to Recently deleted",
+  purge: "Purged",
+  link: "Linked",
+  request: "Asked for a change to",
+  approval: "Approved a change to",
+  rejection: "Rejected a change to",
+  search: "Searched",
+  "session-load": "Loaded a session with",
+  restore: "Restored",
+  check: "Marked as checked",
+  pin: "Pinned",
+  unpin: "Unpinned",
+};

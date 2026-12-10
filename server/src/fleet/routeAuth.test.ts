@@ -58,7 +58,7 @@ function adminGateEndOf(sf: ts.SourceFile): number {
  * A module whose routes `adminRouter.ts` mounts on its own router, with a call that is after the unlock `router.use` (the Admin's project routes, #1396).
  * Its routes are behind the Admin gate only while that call stays after it, so the module counts as admin-gated only when the call is found there.
  */
-const MOUNTED_BEHIND_GATE: Record<string, string> = { 'admin/adminProjects.ts': 'mountProjectRoutes' };
+const MOUNTED_BEHIND_GATE: Record<string, string> = { 'admin/adminProjects.ts': 'mountProjectRoutes', 'admin/adminMemories.ts': 'mountMemoryAdminRoutes' };
 function mountedBehindGate(file: string): boolean {
   const name = Object.entries(MOUNTED_BEHIND_GATE).find(([f]) => file.endsWith(f))?.[1];
   if (!name) return false;

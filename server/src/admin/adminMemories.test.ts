@@ -1,0 +1,524 @@
+// Admin > Memories (#1403, SPEC 13.3, 13.8, 13.11 and 13.13, DECISIONS 82 and 83, PROJECT.md "An Admin Never Reads in Silence"): an Admin reads and deletes and never edits, and never reads in silence. These cases sign in as an
+// Admin, make each read, delete and purge, and assert who is told, in the console and in `podium-reporter`, with no text anywhere in a record, a log line or a notice.
+import { afterEach, describe, expect, it } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import { openSqliteStorage } from '../storage/sqlite/index.js';
+import { DEFAULT_CONFIG, Fleet } from '../fleet/fleet.js';
+import { createFleetRouter } from '../fleet/routes.js';
+import { Lockout } from '../fleet/lockout.js';
+import { createRespondBridge } from '../fleet/respondBridge.js';
+import { standIn } from '../fleet/testCertificates.js';
+import { createAdminRouter } from './adminRouter.js';
+import { fixtureReport } from '../fleet/testing.js';
+import type { Report } from '../fleet/protocol.js';
+import type { BrainContentIn } from '../storage/brainRows.js';
+
+const SECRET = 'admin-secret-for-the-memories';
+const NOW = 1_800_000_000_000;
+const H = { 'X-Podium-Respond': '1' };
+const HA = { 'X-Podium-Admin': '1' };
+const A = '/api/admin/brain';
+const RESPOND = '/api/fleet/respond';
+const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
+const BODY = 'PRIVATE-BODY-WORDS: the staging password is hunter2';
+const NAME = 'PRIVATE-NAME-WORDS';
+
+const closers: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of closers.splice(0)) await c();
+});
+
+const text = (name: string, type: BrainContentIn['type'] = 'feedback', over: Partial<BrainContentIn> = {}): BrainContentIn => ({ type, name, description: `about ${name}`, body: `the body of ${name}`, tags: [], resources: [], ...over });
+
+function report(userName: string, sid: string, token = 'x'): Report {
+  const r = fixtureReport();
+  r.session = { ...r.session, id: sid, name: `${userName}-session`, status: 'running' };
+  r.userName = userName;
+  r.machine = { name: `${userName}-box`, id: `${userName}-machine-id`.slice(0, 20).padEnd(12, '0'), os: 'macOS 27.0.1' };
+  void token;
+  return r;
+}
+
+async function setup() {
+  let clock = NOW;
+  const now = () => clock;
+  const storage = openSqliteStorage(':memory:', NOW);
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, now, undefined, { authOn: true });
+  await fleet.init();
+  const people = storage.people;
+  const lockout = new Lockout(now);
+  const respondBridge = createRespondBridge();
+  const app = express();
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, log: () => {} }));
+  app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, projects: storage.projects, brainAdmin: fleet.brainAdmin, lockout, respondBridge, now, log: () => {} }));
+  closers.push(() => fleet.close());
+  const crew = await people.createGroup('Crew');
+  const admins = (await people.allGroups()).find((g) => g.builtIn)!;
+  const ed = await people.createPerson('Ed', [crew.id]);
+  const kim = await people.createPerson('Kim', [crew.id]);
+  const eve = await people.createPerson('Eve');
+  const dana = await people.createPerson('Dana', [admins.id]);
+  const rita = await people.createPerson('Rita', [admins.id, crew.id]);
+  const shop = await storage.projects.create('shop', NOW);
+  await storage.projects.assignGroup(shop.id, crew.id, NOW);
+  await storage.projects.appoint(shop.id, kim.person.id, NOW);
+  const make = (owner: number | null, name: string, over: Partial<BrainContentIn> = {}, projectId: number | null = shop.id, at = NOW) =>
+    storage.brain.createMemory(owner === null ? { kind: 'project', projectId: shop.id, content: text(name, 'project', over), author: AGENT } : { kind: 'personal', ownerId: owner, projectId, content: text(name, 'feedback', over), author: AGENT }, at);
+  const secret = await make(ed.person.id, NAME, { body: BODY }, shop.id, NOW + 1);
+  const global = await make(ed.person.id, 'global habit', {}, null, NOW + 2);
+  const shared = await make(null, 'shared deploy', { body: BODY }, shop.id, NOW + 3);
+  const evens = await make(eve.person.id, 'eves own', {}, null, NOW + 4);
+  const unlock = async (name: string, token: string) => {
+    const a = request.agent(app);
+    expect((await a.post('/api/admin/unlock').set(HA).send({ name, token })).status).toBe(200);
+    return a;
+  };
+  const signIn = async (name: string, token: string) => {
+    const a = request.agent(app);
+    expect((await a.post(`${RESPOND}/sign-in`).set(H).send({ name, token })).status).toBe(200);
+    return a;
+  };
+  const admin = { dana: await unlock('Dana', dana.token), rita: await unlock('Rita', rita.token), secret: await unlock('Admin', SECRET) };
+  const as = { ed: await signIn('Ed', ed.token), kim: await signIn('Kim', kim.token), eve: await signIn('Eve', eve.token) };
+  /** A reporter session of `userName`'s, and what it is shown (`adminNotices`) in the reply to its report. */
+  const sessionOf = async (userName: string, token: string, sid: string): Promise<string[]> => {
+    const res = await request(app).post('/api/fleet/report').set('X-Podium-Token', token).send(report(userName, sid));
+    expect(res.status).toBe(200);
+    return ((res.body as { adminNotices?: { text: string }[] }).adminNotices ?? []).map((n) => n.text);
+  };
+  const logged = async () => (await people.listLog({ page: 1, pageSize: 100 })).rows.filter((r) => r.kind !== 'unlock').map((r) => [r.kind, r.detail] as const).reverse();
+  return { app, storage, fleet, people, ed, kim, eve, dana, rita, shop, secret, global, shared, evens, admin, as, sessionOf, logged, tick: (ms: number) => (clock += ms) };
+}
+
+type World = Awaited<ReturnType<typeof setup>>;
+const feed = async (w: World, who: keyof World['as']) => (await w.as[who].get(`${RESPOND}/brain/admin-reads`)).body as {
+  live: { admin: string; text: string; severity: string; thread: string; startedAt: number }[];
+  ended: { admin: string; text: string; severity: string; thread: string; startedAt: number }[];
+  acts: { text: string; thread: string; admin: string; at: number; kind: string }[];
+};
+const noText = (...bodies: unknown[]): void => {
+  for (const b of bodies) {
+    const s = JSON.stringify(b);
+    expect(s).not.toContain('PRIVATE-BODY-WORDS');
+    expect(s).not.toContain('hunter2');
+  }
+};
+
+describe('the settings', () => {
+  it('reads the flag, the weight amounts and the limits, and changes the amounts with an Admin log line', async () => {
+    const w = await setup();
+    const got = await w.admin.dana.get(`${A}/settings`);
+    expect(got.body).toMatchObject({ ok: true, on: false, weights: { use: 1, up: 3, notRelevant: -1, down: -4, useCap: 10, halfLifeDays: 90 }, limits: { body: 10_000, trashDays: 30 } });
+    const put = await w.admin.dana.put(`${A}/settings`).set(HA).send({ weights: { up: 5 } });
+    expect(put.body).toMatchObject({ ok: true, weights: { up: 5 } });
+    expect((await w.admin.dana.put(`${A}/settings`).set(HA).send({ weights: { up: 99 } })).status).toBe(400);
+    expect((await w.admin.dana.put(`${A}/settings`).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
+    expect((await w.logged()).map((l) => l[0])).toContain('brain_weights_changed');
+  });
+});
+
+describe('the people, with counts only', () => {
+  it('counts the memories and those in Recently deleted of each person, and names no memory', async () => {
+    const w = await setup();
+    await w.storage.brain.trashMemory(w.global.id, { kind: 'person', id: '1', name: 'Ed' }, NOW + 9);
+    const res = await w.admin.dana.get(`${A}/people?q=e`);
+    expect(res.status).toBe(200);
+    expect(res.body.rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Ed', memories: 1, trashed: 1 }), expect.objectContaining({ name: 'Eve', memories: 1, trashed: 0 })]));
+    expect(JSON.stringify(res.body)).not.toContain(NAME);
+    const byCount = await w.admin.dana.get(`${A}/people?sort=memories&dir=desc`);
+    expect(byCount.body.rows[0]).toMatchObject({ memories: 1 });
+    expect(byCount.body).toMatchObject({ sort: 'memories', dir: 'desc' });
+    expect((await w.admin.dana.get(`${A}/people?sort=weight`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${A}/people?dir=up`)).status).toBe(400);
+    expect((await request(w.app).get(`${A}/people`)).status).toBe(401);
+    expect((await w.admin.secret.get(`${A}/people`)).status).toBe(200);
+  });
+});
+
+describe("an Admin's read of a person's memories", () => {
+  it('tells a person, in the console and in their reporter session, when an Admin lists their memories, and records it before answering', async () => {
+    const w = await setup();
+    expect((await w.sessionOf('Ed', w.ed.token, 'sess-ed')).filter((t) => t.includes('reading your memories'))).toEqual([]);
+    const url = `${A}/people/${w.ed.person.id}/memories`;
+    // A confirmation first, naming who will be told and what they will see, and nothing is recorded or listed.
+    const ask = await w.admin.dana.get(url);
+    expect(ask.status).toBe(409);
+    expect(ask.body).toMatchObject({ ok: false, code: 'confirm', confirm: { who: { names: ['Ed'], more: 0 }, sessions: 1, noSession: false, console: 'Dana (an Admin) is reading your memories.' } });
+    expect(JSON.stringify(ask.body)).not.toContain(NAME);
+    expect(await w.fleet.chat.adminReads.recordsUnder('pmr:')).toEqual([]);
+    expect(await feed(w, 'ed')).toMatchObject({ live: [], ended: [], acts: [] });
+    const got = await w.admin.dana.get(`${url}?confirm=1`);
+    expect(got.status).toBe(200);
+    expect(got.headers['cache-control']).toBe('no-store');
+    expect(got.body).toMatchObject({ ok: true, person: { id: w.ed.person.id, name: 'Ed' }, total: 2, page: 1, sort: 'changed', dir: 'desc', counts: { memories: 2, trashed: 0 } });
+    // The list names and describes each memory and carries no body, weight or use.
+    expect(got.body.rows.map((r: { name: string }) => r.name)).toEqual(['global habit', NAME]);
+    expect(Object.keys(got.body.rows[0]).sort()).toEqual(['createdAt', 'description', 'id', 'name', 'project', 'state', 'tags', 'type', 'updatedAt', 'checkedAt'].sort());
+    noText(got.body);
+    // Recorded, with the Admin's name, and the person is told in the console (Critical while it is live) and in their reporter session.
+    const mine = await feed(w, 'ed');
+    expect(mine.live).toEqual([expect.objectContaining({ admin: 'Dana', severity: 'critical', text: 'Dana (an Admin) is reading your memories.', thread: `pmr:${w.ed.person.id}` })]);
+    expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain('Dana (an Admin) is reading your memories.');
+    expect((await feed(w, 'kim')).live).toEqual([]);
+    // The Admin log has who and whose, once for the reading session, and never a name, a description or text.
+    expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toEqual([['memory_read', 'Dana read Ed’s memory list']]);
+    await w.admin.dana.get(`${url}?confirm=1&page=1&pageSize=25`);
+    expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toHaveLength(1);
+    // It ends 30 seconds after the last read, then it is an Info line the person may close.
+    w.tick(31_000);
+    const after = await feed(w, 'ed');
+    expect(after.live).toEqual([]);
+    expect(after.ended).toEqual([expect.objectContaining({ admin: 'Dana', severity: 'info', text: 'Dana (an Admin) read your memories.' })]);
+    const seen = { thread: after.ended[0]!.thread, admin: 'Dana', startedAt: after.ended[0]!.startedAt };
+    expect((await w.as.ed.post(`${RESPOND}/brain/admin-reads/seen`).set(H).send(seen)).body).toEqual({ ok: true });
+    expect((await w.as.ed.post(`${RESPOND}/brain/admin-reads/seen`).set(H).send(seen)).status).toBe(404);
+    expect((await w.as.kim.post(`${RESPOND}/brain/admin-reads/seen`).set(H).send(seen)).status).toBe(404);
+    expect((await w.as.ed.post(`${RESPOND}/brain/admin-reads/seen`).set(H).send({ thread: 1 })).body).toMatchObject({ code: 'bad-read' });
+    expect((await feed(w, 'ed')).ended).toEqual([]);
+  });
+
+  it("is owed to a person with no live session, and is not told for the Admin's own memories", async () => {
+    const w = await setup();
+    const url = `${A}/people/${w.eve.person.id}/memories`;
+    const ask = await w.admin.dana.get(url);
+    expect(ask.body.confirm).toMatchObject({ sessions: 0, noSession: true });
+    expect((await w.admin.dana.get(`${url}?confirm=1`)).status).toBe(200);
+    expect((await feed(w, 'eve')).live).toEqual([expect.objectContaining({ admin: 'Dana' })]);
+    w.tick(60_000);
+    // Her first session after it still hears of it, from the record, and her console keeps the line until she closes it.
+    expect(await w.sessionOf('Eve', w.eve.token, 'sess-eve')).toContain('Dana (an Admin) is reading your memories.');
+    expect((await feed(w, 'eve')).ended).toHaveLength(1);
+    // An Admin who is the person reads their own with no confirmation and no notice.
+    const own = await w.admin.rita.get(`${A}/people/${w.rita.person.id}/memories`);
+    expect(own.status).toBe(200);
+    expect(await w.fleet.chat.adminReads.recordsUnder('pmr:')).toHaveLength(1);
+  });
+
+  it('keeps an open read live while the Admin pings it, and a ping makes no new record', async () => {
+    const w = await setup();
+    const url = `${A}/people/${w.ed.person.id}/memories`;
+    await w.admin.dana.get(`${url}?confirm=1`);
+    w.tick(20_000);
+    expect((await w.admin.dana.post(`${A}/people/${w.ed.person.id}/reading`).set(HA).send({})).body).toEqual({ ok: true });
+    w.tick(20_000);
+    expect((await feed(w, 'ed')).live).toHaveLength(1);
+    w.tick(60_000);
+    expect((await feed(w, 'ed')).live).toEqual([]);
+    expect(await w.fleet.chat.adminReads.recordsUnder('pmr:')).toHaveLength(1);
+    expect((await w.admin.dana.post(`${A}/people/${w.kim.person.id}/reading`).set(HA).send({})).status).toBe(200);
+    expect(await w.fleet.chat.adminReads.recordsUnder('pmr:')).toHaveLength(1);
+    expect((await w.admin.dana.post(`${A}/people/999/reading`).set(HA).send({})).status).toBe(404);
+  });
+
+  it('sorts a person list by a date or by state only, and has no search or filter', async () => {
+    const w = await setup();
+    const url = `${A}/people/${w.ed.person.id}/memories`;
+    await w.storage.brain.trashMemory(w.secret.id, { kind: 'person', id: '1', name: 'Ed' }, NOW + 9);
+    const names = async (q: string) => ((await w.admin.dana.get(`${url}?confirm=1&${q}`)).body.rows as { name: string; state: string }[]).map((r) => r.name);
+    expect(await names('sort=created&dir=asc')).toEqual([NAME, 'global habit']);
+    expect(await names('sort=created&dir=desc')).toEqual(['global habit', NAME]);
+    // State: the live memories first when ascending, and Recently deleted first when descending.
+    expect(await names('sort=state&dir=asc')).toEqual(['global habit', NAME]);
+    expect(await names('sort=state&dir=desc')).toEqual([NAME, 'global habit']);
+    const page2 = await w.admin.dana.get(`${url}?confirm=1&sort=created&dir=asc&pageSize=1&page=2`);
+    expect(page2.body).toMatchObject({ total: 2, page: 2, pageSize: 1 });
+    expect(page2.body.rows.map((r: { name: string }) => r.name)).toEqual(['global habit']);
+    for (const f of ['q=x', 'tag=x', 'type=user', 'kind=personal', 'project=1', 'search=x']) {
+      const bad = await w.admin.dana.get(`${url}?confirm=1&${f}`);
+      expect([bad.status, bad.body.code]).toEqual([400, 'invalid']);
+    }
+    for (const s of ['weight', 'used', 'name']) expect((await w.admin.dana.get(`${url}?confirm=1&sort=${s}`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${url}?confirm=1&dir=up`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${A}/people/999/memories?confirm=1`)).status).toBe(404);
+    expect((await w.admin.secret.get(`${url}?confirm=1`)).body).toMatchObject({ code: 'admin-read-needs-notice' });
+    expect((await request(w.app).get(`${url}?confirm=1`)).status).toBe(401);
+  });
+
+  it('tells a person when an Admin opens one of their memories, and the maintainers when an Admin who is not a member opens a project memory', async () => {
+    const w = await setup();
+    // A person's own memory: a confirmation, then the text, with the person told and the touch in the person's own log.
+    const own = `${A}/memories/${w.secret.id}`;
+    expect((await w.admin.dana.get(own)).body).toMatchObject({ code: 'confirm' });
+    const opened = await w.admin.dana.get(`${own}?confirm=1`);
+    expect(opened.status).toBe(200);
+    expect(opened.body.memory).toMatchObject({ id: w.secret.id, kind: 'personal', person: { id: w.ed.person.id, name: 'Ed' }, name: NAME, body: BODY });
+    expect(opened.body.memory.weight).toBeUndefined();
+    expect((await feed(w, 'ed')).live).toEqual([expect.objectContaining({ admin: 'Dana', text: 'Dana (an Admin) is reading your memories.' })]);
+    expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain('Dana (an Admin) is reading your memories.');
+    await w.fleet.memoryLog.flush();
+    const log = await w.storage.brain.personLog(w.ed.person.id);
+    expect(log.rows.map((e) => [e.act, e.personId])).toContainEqual(['open', w.dana.person.id]);
+    expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toEqual([['memory_read', 'Dana opened a memory of Ed’s']]);
+    // A project memory, Admin not a member: confirmed first, then the maintainers are told (Kim, who is one), and Ed, who is only a member, is not.
+    const shared = `${A}/memories/${w.shared.id}`;
+    const ask = await w.admin.dana.get(shared);
+    expect(ask.body).toMatchObject({ code: 'confirm', confirm: { who: { names: expect.arrayContaining(['Kim']) }, empty: false } });
+    const read = await w.admin.dana.get(`${shared}?confirm=1`);
+    expect(read.body.memory).toMatchObject({ kind: 'project', project: { id: w.shop.id, name: 'shop' }, body: BODY });
+    expect(read.body.memory.weight).toBeUndefined();
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toEqual([expect.objectContaining({ admin: 'Dana', project: 'shop' })]);
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toEqual([]);
+    expect((await w.logged()).map((l) => l[0])).toContain('project_memory_read');
+    // An Admin who is a member is a maintainer: no confirmation, no one told, a line in the Admin log, and the weight.
+    const member = await w.admin.rita.get(shared);
+    expect(member.status).toBe(200);
+    expect(member.body.memory.weight).toEqual(expect.any(Number));
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toHaveLength(1);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_read').map((l) => l[1])).toContainEqual('Rita read shop’s memories, as a maintainer');
+    // The versions are there with no text, a tombstone is a page with no text, and an id that is none is not found.
+    expect(read.body.versions).toEqual([expect.objectContaining({ current: true })]);
+    expect((await w.admin.dana.get(`${A}/memories/not-an-id`)).status).toBe(404);
+    expect((await w.admin.dana.get(`${A}/memories/${'a'.repeat(32)}`)).status).toBe(404);
+    expect((await w.admin.secret.get(`${own}?confirm=1`)).body).toMatchObject({ code: 'admin-read-needs-notice' });
+  });
+
+  it('lists a project\'s memories and log after a confirmation for an Admin who is not a member, and as a maintainer for one who is', async () => {
+    const w = await setup();
+    const url = `${A}/projects/${w.shop.id}/memories`;
+    expect((await w.admin.dana.get(url)).body).toMatchObject({ code: 'confirm' });
+    const got = await w.admin.dana.get(`${url}?confirm=1`);
+    expect(got.body).toMatchObject({ ok: true, project: { name: 'shop' }, total: 1, member: false });
+    expect(got.body.rows[0]).toMatchObject({ name: 'shared deploy' });
+    expect(got.body.rows[0].weight).toBeUndefined();
+    expect(got.body.rows[0].body).toBeUndefined();
+    expect((await w.admin.dana.get(`${url}?confirm=1&sort=weight`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${url}?confirm=1&type=nope`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${url}?confirm=1&tag=${'x'.repeat(61)}`)).status).toBe(400);
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toHaveLength(1);
+    const member = await w.admin.rita.get(`${url}?sort=weight`);
+    expect(member.body).toMatchObject({ member: true, total: 1 });
+    expect(member.body.rows[0].weight).toEqual(expect.any(Number));
+    // The log: confirmed first, then the maintainers are told; never any text.
+    const logUrl = `${A}/projects/${w.shop.id}/log`;
+    expect((await w.admin.dana.get(logUrl)).body).toMatchObject({ code: 'confirm' });
+    const log = await w.admin.dana.get(`${logUrl}?confirm=1`);
+    expect(log.body).toMatchObject({ ok: true });
+    noText(log.body);
+    await w.admin.dana.get(`${A}/memories/${w.shared.id}?confirm=1`);
+    const memLog = await w.admin.dana.get(`${A}/memories/${w.shared.id}/log?confirm=1`);
+    expect(memLog.status).toBe(200);
+    expect(memLog.body.entries.length).toBeGreaterThan(0);
+    // A person's own memory has no log here, and a project that is none is not found.
+    expect((await w.admin.dana.get(`${A}/memories/${w.secret.id}/log?confirm=1`)).status).toBe(404);
+    expect((await w.admin.dana.get(`${A}/projects/999/memories?confirm=1`)).status).toBe(404);
+    expect((await w.admin.dana.get(`${A}/projects/x/log`)).status).toBe(404);
+    // The ping names what is open.
+    expect((await w.admin.dana.post(`${A}/projects/${w.shop.id}/reading`).set(HA).send({ what: 'memories' })).body).toEqual({ ok: true });
+    expect((await w.admin.dana.post(`${A}/projects/${w.shop.id}/reading`).set(HA).send({})).body).toEqual({ ok: true });
+    expect((await w.admin.dana.post(`${A}/projects/${w.shop.id}/reading`).set(HA).send({ what: 'nope' })).status).toBe(400);
+  });
+});
+
+describe('a project with no maintainer', () => {
+  it('tells its members and the other Admins, and says so in the confirmation, the Admin log and the record', async () => {
+    const w = await setup();
+    // Rita is an Admin who is a member of the crew, so she is a maintainer wherever the crew is; the project here is of a group of two with no Admin in it.
+    const small = await w.people.createGroup('Small');
+    const zed = await w.people.createPerson('Zed', [small.id]);
+    await w.people.createPerson('Zoe', [small.id]);
+    const quiet = await w.storage.projects.create('quiet', NOW);
+    await w.storage.projects.assignGroup(quiet.id, small.id, NOW);
+    const url = `${A}/projects/${quiet.id}/memories`;
+    const ask = await w.admin.dana.get(url);
+    expect(ask.body).toMatchObject({ code: 'confirm', confirm: { empty: true, who: { names: expect.arrayContaining(['Zed', 'Zoe', 'Rita']) } } });
+    expect((await w.admin.dana.get(`${url}?confirm=1`)).status).toBe(200);
+    expect((await w.fleet.projectReads.readsOf(zed.person.id)).live).toHaveLength(1);
+    expect((await w.fleet.projectReads.readsOf(w.rita.person.id)).live).toHaveLength(1);
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toEqual([]);
+    expect((await w.fleet.projectReads.readsOf(w.dana.person.id)).live).toEqual([]);
+    expect((await w.logged()).find((l) => l[0] === 'project_memory_read')![1]).toContain('it has no maintainer, so its members and the other Admins are told');
+  });
+});
+
+describe("an Admin's delete and purge", () => {
+  it("trashes a person's memory with a reason, and tells the person in the console and in their reporter session", async () => {
+    const w = await setup();
+    await w.sessionOf('Ed', w.ed.token, 'sess-ed');
+    const url = `${A}/memories/${w.secret.id}`;
+    expect((await w.admin.dana.delete(url).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
+    expect((await w.admin.dana.delete(url).set(HA).send({ reason: 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789AAAA' })).body).toMatchObject({ code: 'secret-found' });
+    expect((await w.admin.dana.delete(url).set(HA).send({ reason: 'x'.repeat(301) })).status).toBe(400);
+    expect((await w.admin.dana.delete(url).set(HA).send({ reason: 'bad\u0001reason' })).status).toBe(400);
+    expect((await w.admin.dana.delete(url).set(HA).send({ reason: 12 })).status).toBe(400);
+    expect((await w.admin.dana.delete(url).set(HA).send({ reason: '   ' })).status).toBe(400);
+    expect((await w.storage.brain.memoryHeader(w.secret.id))!.state).toBe('active');
+    const gone = await w.admin.dana.delete(url).set(HA).send({ reason: 'Held a password hint.' });
+    expect(gone.body).toMatchObject({ ok: true, id: w.secret.id, trashedAt: NOW, endsAt: NOW + 30 * 86_400_000, told: 1, sessions: 1, asMaintainer: false });
+    const header = (await w.storage.brain.memoryHeader(w.secret.id))!;
+    expect([header.state, header.trashedByName]).toEqual(['trashed', 'Dana']);
+    const words = 'Dana (an Admin) deleted one of your memories. Reason: Held a password hint.';
+    expect((await feed(w, 'ed')).acts).toEqual([expect.objectContaining({ admin: 'Dana', kind: 'memory_deleted', text: words, at: NOW, thread: `mact:${w.ed.person.id}` })]);
+    expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain(words);
+    expect((await w.logged()).filter((l) => l[0] === 'memory_deleted')).toEqual([['memory_deleted', 'Dana deleted a memory of Ed’s. Reason: Held a password hint.']]);
+    noText(await feed(w, 'ed'), await w.logged());
+    // Deleting it again changes nothing, and a tombstone and an id that is none are not found.
+    expect((await w.admin.dana.delete(url).set(HA).send({ reason: 'again' })).body).toMatchObject({ code: 'trashed' });
+    // The person closes the notice.
+    expect((await w.as.ed.post(`${RESPOND}/brain/admin-reads/seen`).set(H).send({ thread: `mact:${w.ed.person.id}`, admin: 'Dana', startedAt: NOW })).body).toEqual({ ok: true });
+    expect((await feed(w, 'ed')).acts).toEqual([]);
+    // The owner restores it, as they can any memory of theirs in the trash.
+    expect((await w.as.ed.post(`${RESPOND}/brain/memories/${w.secret.id}/restore`).set(H)).body).toMatchObject({ ok: true, state: 'active' });
+    expect((await w.admin.dana.delete(`${A}/memories/not-an-id`).set(HA).send({ reason: 'x' })).status).toBe(404);
+  });
+
+  it("tells the maintainers when an Admin who is not a member deletes a project memory, and no one when the Admin is a member", async () => {
+    const w = await setup();
+    const url = `${A}/memories/${w.shared.id}`;
+    expect((await w.admin.dana.delete(url).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
+    const gone = await w.admin.dana.delete(url).set(HA).send({ reason: 'Held a password.' });
+    expect(gone.body).toMatchObject({ ok: true, asMaintainer: false });
+    expect(gone.body.told).toBeGreaterThanOrEqual(1);
+    const words = 'Dana (an Admin) deleted a memory of shop, not being a member. Reason: Held a password.';
+    expect((await feed(w, 'kim')).acts).toEqual([expect.objectContaining({ text: words })]);
+    expect((await feed(w, 'ed')).acts).toEqual([]);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_deleted').map((l) => l[1])).toEqual(['Dana deleted a memory of shop’s, not being a member. Reason: Held a password.']);
+    // A member is a maintainer: no reason is asked for, no one is told, and the Admin log says so.
+    const second = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('second'), author: AGENT }, NOW + 20);
+    const mine = await w.admin.rita.delete(`${A}/memories/${second.id}`).set(HA).send({});
+    expect(mine.body).toMatchObject({ ok: true, told: 0, asMaintainer: true });
+    expect((await feed(w, 'kim')).acts).toHaveLength(1);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_deleted').map((l) => l[1])).toContainEqual('Rita deleted a memory of shop’s, as a maintainer. Reason: ');
+  });
+
+  it('purges for an exposed secret at once, logged and told in those words, and leaves a page with no text', async () => {
+    const w = await setup();
+    await w.sessionOf('Ed', w.ed.token, 'sess-ed');
+    const url = `${A}/purge/${w.secret.id}`;
+    expect((await w.admin.dana.post(url).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
+    expect((await w.admin.dana.post(url).set(HA).send({ reason: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD' })).body).toMatchObject({ code: 'secret-found' });
+    const out = await w.admin.dana.post(url).set(HA).send({ reason: 'A password was pasted.' });
+    expect(out.body).toMatchObject({ ok: true, id: w.secret.id, told: 1, sessions: 1, asMaintainer: false });
+    expect(out.body.note).toContain('rotate the secret');
+    const words = 'Dana (an Admin) purged one of your memories, with every copy, for an exposed secret. Reason: A password was pasted.';
+    expect((await feed(w, 'ed')).acts).toEqual([expect.objectContaining({ kind: 'memory_purged', text: words })]);
+    expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain(words);
+    expect((await w.logged()).filter((l) => l[0] === 'memory_purged').map((l) => l[1])).toEqual(['Dana purged, for an exposed secret, a memory of Ed’s. Reason: A password was pasted.']);
+    const page = await w.admin.dana.get(`${A}/memories/${w.secret.id}`);
+    expect(page.body.memory).toEqual(expect.objectContaining({ id: w.secret.id, state: 'deleted' }));
+    noText(page.body, await w.logged());
+    expect(JSON.stringify(page.body)).not.toContain(NAME);
+    // A tombstone is gone for a second purge and a delete.
+    expect((await w.admin.dana.post(url).set(HA).send({ reason: 'again' })).status).toBe(404);
+    expect((await w.admin.dana.delete(`${A}/memories/${w.secret.id}`).set(HA).send({ reason: 'again' })).status).toBe(404);
+    // The admin secret can purge, told as "Admin", and a project memory it purges tells the maintainers.
+    const second = await w.admin.secret.post(`${A}/purge/${w.shared.id}`).set(HA).send({ reason: 'Key pasted.' });
+    expect(second.body).toMatchObject({ ok: true, asMaintainer: false });
+    expect((await feed(w, 'kim')).acts).toEqual([expect.objectContaining({ admin: 'Admin', text: 'Admin purged a memory of shop, with every copy, for an exposed secret, not being a member. Reason: Key pasted.' })]);
+    // An Admin who is a member purges as a maintainer, with a reason all the same.
+    const third = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('third'), author: AGENT }, NOW + 30);
+    expect((await w.admin.rita.post(`${A}/purge/${third.id}`).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
+    expect((await w.admin.rita.post(`${A}/purge/${third.id}`).set(HA).send({ reason: 'Key pasted.' })).body).toMatchObject({ ok: true, told: 0, asMaintainer: true });
+  });
+
+  it('cuts a long reason in the words the person is told, so a callout stays short, and names it in the Admin log', async () => {
+    const w = await setup();
+    const reason = `${'because '.repeat(36)}end`.slice(0, 300);
+    expect((await w.admin.dana.delete(`${A}/memories/${w.secret.id}`).set(HA).send({ reason })).body).toMatchObject({ ok: true });
+    const told = (await feed(w, 'ed')).acts[0]!.text;
+    expect(told.length).toBeLessThanOrEqual(260);
+    expect(told.endsWith('…')).toBe(true);
+    expect((await w.logged()).find((l) => l[0] === 'memory_deleted')![1]).toContain(reason.slice(0, 100));
+  });
+
+  it('never edits: no add or update by an Admin, no search or filter over a person, and no route returns a memory query', async () => {
+    const w = await setup();
+    for (const [method, path] of [['post', `${A}/memories`], ['put', `${A}/memories/${w.shared.id}`], ['patch', `${A}/memories/${w.shared.id}`], ['post', `${A}/projects/${w.shop.id}/memories`], ['put', `${A}/people/${w.ed.person.id}/memories`]] as const) {
+      const res = await w.admin.dana[method](path).set(HA).send({ body: 'changed' });
+      expect([method, res.status, res.body.code]).toEqual([method, 403, 'admin-no-edit']);
+    }
+    expect((await w.storage.brain.memoryView(w.shared.id))!.current!.content.body).toBe(BODY);
+    for (const path of ['queries', `queries?person=${w.ed.person.id}`, `people/${w.ed.person.id}/queries`, 'search']) expect((await w.admin.dana.get(`${A}/${path}`)).status).toBe(404);
+    expect((await w.admin.dana.post(`${A}/search`).set(HA).send({ query: 'x' })).status).toBe(404);
+  });
+});
+
+describe('the record of reads, deletes and purges', () => {
+  it('lists who read, deleted and purged, whose and when, with the reason, never any text', async () => {
+    const w = await setup();
+    await w.admin.dana.get(`${A}/people/${w.ed.person.id}/memories?confirm=1`);
+    await w.admin.dana.get(`${A}/memories/${w.shared.id}?confirm=1`);
+    w.tick(1000);
+    await w.admin.dana.delete(`${A}/memories/${w.global.id}`).set(HA).send({ reason: 'Held a hint.' });
+    w.tick(1000);
+    await w.admin.dana.post(`${A}/purge/${w.shared.id}`).set(HA).send({ reason: 'A key was pasted.' });
+    const all = await w.admin.rita.get(`${A}/record`);
+    expect(all.body).toMatchObject({ ok: true, total: 4, page: 1, show: 'all' });
+    expect(all.body.rows.slice(0, 2).map((r: { what: string; scope: string }) => [r.what, r.scope])).toEqual([['purge', 'project'], ['delete', 'person']]);
+    const deletes = (await w.admin.rita.get(`${A}/record?show=deletes`)).body.rows as { what: string; reason?: string; text: string; admin: string; told: string[] }[];
+    expect(deletes.map((r) => r.what).sort()).toEqual(['delete', 'purge']);
+    expect(deletes.find((r) => r.what === 'delete')).toMatchObject({ admin: 'Dana', reason: 'Held a hint.', told: ['Ed'], text: 'Dana (an Admin) deleted one of your memories. Reason: Held a hint.' });
+    const reads = (await w.admin.rita.get(`${A}/record?show=reads`)).body.rows as { what: string; scope: string; text: string; told: string[] }[];
+    expect(reads.map((r) => r.scope).sort()).toEqual(['person', 'project']);
+    expect(reads.find((r) => r.scope === 'person')).toMatchObject({ text: 'Dana (an Admin) read Ed’s memories', told: ['Ed'] });
+    expect(reads.find((r) => r.scope === 'project')!.text).toContain('not a member');
+    noText(all.body);
+    expect(JSON.stringify(all.body)).not.toContain(NAME);
+    expect((await w.admin.rita.get(`${A}/record?show=nope`)).status).toBe(400);
+    expect((await w.admin.rita.get(`${A}/record?pageSize=1&page=2`)).body).toMatchObject({ total: 4, page: 2, pageSize: 1 });
+    expect((await request(w.app).get(`${A}/record`)).status).toBe(401);
+  });
+});
+
+describe('the keep-alive of a project read from My memories (#1433, #1403)', () => {
+  it('names what is open, so the log of one memory and the list can be kept alive too', async () => {
+    const w = await setup();
+    const dana = request.agent(w.app);
+    expect((await dana.post(`${RESPOND}/sign-in`).set(H).send({ name: 'Dana', token: w.dana.token })).status).toBe(200);
+    const ping = (body: unknown) => dana.post(`${RESPOND}/brain/projects/${w.shop.id}/reading`).set(H).send(body as object);
+    expect((await ping({ what: 'memories' })).body).toEqual({ ok: true });
+    expect((await ping({})).body).toEqual({ ok: true });
+    expect((await ping({ what: 'sessions' })).body).toMatchObject({ code: 'invalid' });
+  });
+});
+
+describe('a delete told to a long audience, and the lines of the record (#1403)', () => {
+  it('tells every member of a project with no maintainer, past the 200 the confirmation names', async () => {
+    const w = await setup();
+    const big = await w.people.createGroup('Big');
+    const ids: number[] = [];
+    for (let i = 0; i < 205; i++) ids.push((await w.people.createPerson(`Member${String(i).padStart(3, '0')}`, [big.id])).person.id);
+    const huge = await w.storage.projects.create('huge', NOW);
+    await w.storage.projects.assignGroup(huge.id, big.id, NOW);
+    const mem = await w.storage.brain.createMemory({ kind: 'project', projectId: huge.id, content: text('huge memory'), author: AGENT }, NOW + 40);
+    const owed = (await w.fleet.projectReads.told(huge.id, w.dana.person.id)).people;
+    expect(owed.length).toBeGreaterThan(200);
+    // The confirmation names at most 200 people, but the act is owed to all of them.
+    const audience = await w.fleet.memoryReads.audience({ admin: true, personId: w.dana.person.id, actor: 'Dana' } as never, { kind: 'project', project: { id: huge.id, name: 'huge' } });
+    expect(audience.people).toHaveLength(200);
+    expect(audience.toldIds).toHaveLength(owed.length);
+    const out = await w.admin.dana.post(`${A}/purge/${mem.id}`).set(HA).send({ reason: 'Key pasted.' });
+    expect(out.body).toMatchObject({ ok: true, told: owed.length, asMaintainer: false });
+    // A member the old cut never reached has the notice on record.
+    for (const id of [ids[0]!, ids[204]!, owed[owed.length - 1]!]) expect(await w.fleet.memoryReads.actViews(id)).toHaveLength(1);
+  });
+
+  it('keeps two deletes of one person by one Admin with one reason as two lines, and still merges one delete told to two people', async () => {
+    const w = await setup();
+    // Ed's two memories, deleted in a row with one reason: the words do not name the memory, so they are two lines and Ed is on each once.
+    for (const id of [w.secret.id, w.global.id]) expect((await w.admin.dana.delete(`${A}/memories/${id}`).set(HA).send({ reason: 'Held a hint.' })).body).toMatchObject({ ok: true });
+    const rows = ((await w.admin.rita.get(`${A}/record?show=deletes`)).body.rows as { told: string[]; about: string }[]).filter((r) => r.about === 'Ed');
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.told)).toEqual([['Ed'], ['Ed']]);
+    // One delete of a project memory told to two maintainers is one line naming each once.
+    const two = await w.storage.projects.create('duo', NOW);
+    const duo = await w.people.createGroup('Duo');
+    const ann = await w.people.createPerson('Ann', [duo.id]);
+    const bob = await w.people.createPerson('Bob', [duo.id]);
+    await w.storage.projects.assignGroup(two.id, duo.id, NOW);
+    await w.storage.projects.appoint(two.id, ann.person.id, NOW);
+    await w.storage.projects.appoint(two.id, bob.person.id, NOW);
+    const m = await w.storage.brain.createMemory({ kind: 'project', projectId: two.id, content: text('duo memory'), author: AGENT }, NOW + 50);
+    expect((await w.admin.dana.delete(`${A}/memories/${m.id}`).set(HA).send({ reason: 'Held a hint.' })).body).toMatchObject({ ok: true, told: 2 });
+    const merged = ((await w.admin.rita.get(`${A}/record?show=deletes`)).body.rows as { scope: string; told: string[] }[]).filter((r) => r.scope === 'project');
+    expect(merged).toHaveLength(1);
+    expect([...merged[0]!.told].sort()).toEqual(['Ann', 'Bob']);
+  });
+
+  it("reads a line's scope from the words the code wrote, not from a reason that says 'not being a member'", async () => {
+    const w = await setup();
+    await w.admin.dana.delete(`${A}/memories/${w.secret.id}`).set(HA).send({ reason: 'a maintainer, not being a member' });
+    const rows = (await w.admin.rita.get(`${A}/record?show=deletes`)).body.rows as { scope: string; reason?: string }[];
+    expect(rows).toEqual([expect.objectContaining({ scope: 'person', reason: 'a maintainer, not being a member' })]);
+  });
+});

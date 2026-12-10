@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { query, type AdminApi, type Paged, type Sorting } from "./adminApi";
 import { Pager } from "./Pager";
 import { PageHeader, Panel, Section } from "./Page";
+import { ProjectMemoriesPage } from "./ProjectMemories";
 import { ProjectPage } from "./ProjectPage";
 import { NAME_PATTERN, NAME_RULE, NAME_WORDS, PROJECTS_LEAD, failWords, fewNames } from "./projectsApi";
 import type { ProjectListRow } from "./projectsApi";
@@ -35,6 +36,8 @@ export interface ProjectPaging {
 export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p: Partial<ProjectPaging>) => void; onCount: (n: number) => void; onLocked: () => void }) {
   const { api, page, pageSize, sort, dir, onCount, onLocked } = props;
   const [openId, setOpenId] = useState<number | null>(null);
+  // A project whose memories or log are open (#1403): a read the project page asked for.
+  const [reading, setReading] = useState<{ id: number; name: string; start: "memories" | "log" } | null>(null);
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
   const list = useList<Paged<ProjectListRow>>(api, `/brain/projects${query({ page, pageSize, sort, dir })}`, onLocked);
@@ -43,7 +46,8 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
     if (total !== undefined) onCount(total);
   }, [total, onCount]);
 
-  if (openId !== null) return <ProjectPage api={api} id={openId} onBack={() => setOpenId(null)} onChanged={list.reload} onLocked={onLocked} />;
+  if (openId !== null && reading) return <ProjectMemoriesPage api={api} project={reading} start={reading.start} onBack={() => setReading(null)} onLocked={onLocked} />;
+  if (openId !== null) return <ProjectPage api={api} id={openId} onBack={() => setOpenId(null)} onRead={(start, name) => setReading({ id: openId, name, start })} onChanged={list.reload} onLocked={onLocked} />;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();

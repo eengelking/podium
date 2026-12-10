@@ -12,6 +12,7 @@ import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
 import { mountProjectRoutes } from './adminProjects.js';
+import { mountMemoryAdminRoutes, type BrainAdminDeps } from './adminMemories.js';
 import { AccessWatch } from './accessWatch.js';
 import { checkNameToken } from '../fleet/nameToken.js';
 import type { RespondBridge } from '../fleet/respondBridge.js';
@@ -52,6 +53,8 @@ export interface AdminRouterOptions {
   people: PeopleStoreApi;
   /** The projects of the brain (#1396): names, groups and maintainers. Without it the Memory projects routes are not mounted. */
   projects?: ProjectStoreApi;
+  /** What the Admin's routes over the brain's memories reach (#1403): reads that tell the people they belong to, deletes and purges. Without it, or without the projects, those routes are not mounted. */
+  brainAdmin?: BrainAdminDeps;
   /** Called when who is a member or a maintainer of a project changed (#1395): My reporters reads the brain's switches again. */
   onBrainAccessChanged?: () => void;
   /** A membership changed or a group was deleted (#1491): open consoles read the wall's groups again. The rename (#1487) and unarchive (#1511) routes call it too. */
@@ -928,6 +931,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   }));
 
   if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail, onBrainAccessChanged: opts.onBrainAccessChanged, onAccessNoticesChanged: opts.onAccessNoticesChanged, watch, accessAlerts: storage.accessAlerts });
+
+  if (opts.projects && opts.brainAdmin) mountMemoryAdminRoutes({ router, brain: opts.brainAdmin, store: storage.brain, people: opts.people, projects: opts.projects, now, audit, adminRef: (r) => adminRef(r), logger });
 
   // ---- reporters (#142) -----------------------------------------------------------------------
 

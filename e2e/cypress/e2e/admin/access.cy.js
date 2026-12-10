@@ -60,7 +60,7 @@ describe('admin: access', () => {
   it('groups the menu in five, marks the current page, and puts Lock Admin and the footer at the bottom', () => {
     cy.openAdmin();
     cy.get('nav[aria-label="Admin sections"] [role=group]').should(($g) => expect([...$g].map((g) => g.getAttribute('aria-label'))).to.deep.eq(['People and access', 'Server', 'Reporting', 'Memories', 'Activity']));
-    cy.get('nav[aria-label="Admin sections"] button.navbtn').should(($b) => expect([...$b].map((b) => b.childNodes[0].textContent)).to.deep.eq(['People', 'Groups', 'Archived channels', 'Reporters', 'Settings', 'Model prices', 'Security', 'Certificates', 'Data', 'Stored activity', 'About', 'Usage', 'Spend', 'People and groups', 'Sessions', 'Tools', 'Harness updates', 'Failures', 'Admin activity', 'Memory projects', 'Memory record', 'Admin log']));
+    cy.get('nav[aria-label="Admin sections"] button.navbtn').should(($b) => expect([...$b].map((b) => b.childNodes[0].textContent)).to.deep.eq(['People', 'Groups', 'Archived channels', 'Reporters', 'Settings', 'Model prices', 'Security', 'Certificates', 'Data', 'Stored activity', 'About', 'Usage', 'Spend', 'People and groups', 'Sessions', 'Tools', 'Harness updates', 'Failures', 'Admin activity', 'Memory projects', 'People\'s memories', 'Memory record', 'Memory settings', 'Admin log']));
     cy.get('nav [aria-current=page]').should('have.text', 'People2');
     cy.contains('Locks after 10 minutes without activity.');
     cy.contains('Podium v');

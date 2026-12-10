@@ -21,9 +21,21 @@ describe('brain: the switches that turn it on', () => {
   it('has a Brain flag in Admin > Settings, off by default, that turns on and off and is kept by the server', () => {
     cy.openAdmin('Settings');
     cy.contains('.srow', 'Brain').should('contain.text', 'brain').and('contain.text', 'Off by default').and('contain.text', 'Agents can keep and find memories.').and('contain.text', 'A session with no person behind it never has the brain.');
-    cy.settingSwitch('feature-brain').should('have.attr', 'aria-checked', 'false').click().should('have.attr', 'aria-checked', 'true');
+    // The switch asks first (#1403): Cancel changes nothing, and the answer names what happens.
+    cy.settingSwitch('feature-brain').should('have.attr', 'aria-checked', 'false').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'Turn the brain on?').and('contain.text', 'No agent keeps or finds a memory until its person turns a mode on in My reporters.');
+    cy.contains('[role=alertdialog] button', 'Cancel').click();
+    cy.get('[role=alertdialog]').should('not.exist');
+    cy.settingSwitch('feature-brain').should('have.attr', 'aria-checked', 'false');
+    cy.request('/api/fleet/state').its('body.features').should((features) => expect(features.brain).to.eq(false));
+    cy.settingSwitch('feature-brain').click();
+    cy.contains('[role=alertdialog] button', 'Turn on').click();
+    cy.settingSwitch('feature-brain').should('have.attr', 'aria-checked', 'true');
     cy.request('/api/fleet/state').its('body.features').should((features) => expect(features.brain).to.eq(true));
-    cy.settingSwitch('feature-brain').click().should('have.attr', 'aria-checked', 'false');
+    cy.settingSwitch('feature-brain').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'Turn the brain off?').and('contain.text', 'Every agent call and every sync stops at once. Stored memories are kept, and you can still read, delete and purge them here.');
+    cy.contains('[role=alertdialog] button', 'Turn off').click();
+    cy.settingSwitch('feature-brain').should('have.attr', 'aria-checked', 'false');
     cy.request('/api/fleet/state').its('body.features').should((features) => expect(features.brain).to.eq(false));
   });
 

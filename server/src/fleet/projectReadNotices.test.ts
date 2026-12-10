@@ -84,7 +84,7 @@ describe('an Admin who is not a member reads the log of a project', () => {
   it('tells the maintainers, Critical while it is live and Info after, in the feed and in their reporter, and logs it without any text', async () => {
     const w = await setup();
     const url = `${BRAIN}/projects/${w.shop.id}/log`;
-    const res = await w.as.root.get(url);
+    const res = await w.as.root.get(`${url}?confirm=1`);
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toContain('the secret body');
     const live = await w.feed(w.as.ed);
@@ -106,10 +106,23 @@ describe('an Admin who is not a member reads the log of a project', () => {
     expect((await w.as.ed.post(`${R}/project-reads/seen`).set(H).send(body)).status).toBe(404);
   });
 
+  it('is read only after a confirmation by an Admin who is not a member, which nothing is recorded or told before (#1403)', async () => {
+    const w = await setup();
+    for (const url of [`${BRAIN}/projects/${w.shop.id}/log`, `${BRAIN}/memories/${w.shared.id}/log`]) {
+      const ask = await w.as.root.get(url);
+      expect([ask.status, ask.body.code]).toEqual([409, 'confirm']);
+      expect(ask.body).not.toHaveProperty('entries');
+    }
+    expect((await w.feed(w.as.ed)).live).toEqual([]);
+    expect(await w.log()).toEqual([]);
+    // A member is a maintainer and is not asked.
+    await w.as.rita.get(`${BRAIN}/projects/${w.shop.id}/log`).expect(200);
+  });
+
   it('keeps a read live while the Admin pings, and refuses a ping that is not an Admin\'s', async () => {
     const w = await setup();
     const url = `${BRAIN}/projects/${w.shop.id}/log`;
-    await w.as.root.get(url).expect(200);
+    await w.as.root.get(`${url}?confirm=1`).expect(200);
     w.clock.t = T0 + 20_000;
     await w.as.root.post(`${BRAIN}/projects/${w.shop.id}/reading`).set(H).expect(200);
     w.clock.t = T0 + 40_000;
@@ -125,14 +138,14 @@ describe('an Admin who is not a member reads the log of a project', () => {
     expect((await w.as.secret.get(`${BRAIN}/projects/${w.shop.id}/log`)).body).toMatchObject({ code: 'admin-read-needs-notice' });
     expect((await w.as.root.get(`${BRAIN}/projects/9999/log`)).status).toBe(404);
     vi.spyOn(w.fleet.chat.adminReads, 'noteProject').mockRejectedValue(new Error('disk'));
-    const res = await w.as.root.get(`${BRAIN}/projects/${w.shop.id}/log`);
+    const res = await w.as.root.get(`${BRAIN}/projects/${w.shop.id}/log?confirm=1`);
     expect([res.status, res.body.code]).toEqual([503, 'not-recorded']);
     expect(res.body).not.toHaveProperty('entries');
   });
 
   it('tells the members and the other Admins when the project has no maintainer', async () => {
     const w = await setup();
-    await w.as.root.get(`${BRAIN}/projects/${w.quiet.id}/log`).expect(200);
+    await w.as.root.get(`${BRAIN}/projects/${w.quiet.id}/log?confirm=1`).expect(200);
     expect((await w.feed(w.as.dana)).live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is reading quiet’s memory log.']);
     expect((await w.feed(w.as.rita)).live).toHaveLength(1);
     expect((await w.feed(w.as.ed)).live).toEqual([]);
@@ -155,7 +168,7 @@ describe('an Admin who is not a member reads the log of a project', () => {
 describe('an Admin reads the log of one of a project\'s memories', () => {
   it('is a told read for a project memory and not found for a person\'s own memory', async () => {
     const w = await setup();
-    await w.as.root.get(`${BRAIN}/memories/${w.shared.id}/log`).expect(200);
+    await w.as.root.get(`${BRAIN}/memories/${w.shared.id}/log?confirm=1`).expect(200);
     expect((await w.feed(w.as.ed)).live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is reading the log of one of shop’s memories.']);
     expect((await w.as.root.get(`${BRAIN}/memories/${w.mine.id}/log`)).status).toBe(404);
     expect((await w.as.eve.get(`${BRAIN}/memories/${w.shared.id}/log`)).status).toBe(404);

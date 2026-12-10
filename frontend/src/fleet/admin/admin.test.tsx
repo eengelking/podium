@@ -41,7 +41,7 @@ describe("Admin lock screen", () => {
     expect(screen.queryByRole("navigation", { name: "Admin sections" })).toBeNull();
     expect((screen.getByLabelText("Token") as HTMLInputElement).value).toBe("");
     await unlock();
-    expect(screen.getByRole("button", { name: /^People(?! and)/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: /^People(?! and|'s)/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("moves focus to the page's heading when it opens, because the form it came from is gone (#636)", async () => {
@@ -141,7 +141,7 @@ describe("tokens", () => {
     fireEvent.click(screen.getByRole("button", { name: "I have saved it" }));
     expect(screen.queryByText(/pdm_aaaaaaaaaaaa_/)).toBeNull();
     // After it, the list names the token by its key id, `pdm_<key id>`, with none of the secret.
-    fireEvent.click(screen.getByRole("button", { name: /^People(?! and)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^People(?! and|'s)/ }));
     expect(await screen.findByText(/pdm_0123456789ab/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("pdm_aaaaaaaaaaaa_");
   });
@@ -219,7 +219,7 @@ describe("deleting people (#243)", () => {
     expect(screen.getByText("person-001")).toBeInTheDocument();
     expect(screen.getByText("person-003")).toBeInTheDocument();
     expect(screen.queryByText(/selected/)).toBeNull();
-    await waitFor(() => expect(within(screen.getByRole("button", { name: /^People(?! and)/ })).getByText("2")).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("button", { name: /^People(?! and|'s)/ })).getByText("2")).toBeInTheDocument());
   }, 30_000);
 
   it("selects every row on the page with the header box, and Clear drops the selection", async () => {
@@ -347,7 +347,9 @@ describe("side menu", () => {
       "Failures",
       "Admin activity",
       expect.stringMatching(/^Memory projects/),
+      expect.stringMatching(/^People's memories/),
       expect.stringMatching(/^Memory record/),
+      expect.stringMatching(/^Memory settings/),
       expect.stringMatching(/^Admin log/),
       "Lock Admin",
     ]);
@@ -359,7 +361,7 @@ describe("side menu", () => {
     fireEvent.click(within(nav).getByRole("button", { name: /Groups/ }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Groups");
     expect(within(nav).getByRole("button", { name: /Groups/ })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("button", { name: /^People(?! and)/ })).not.toHaveAttribute("aria-current");
+    expect(within(nav).getByRole("button", { name: /^People(?! and|'s)/ })).not.toHaveAttribute("aria-current");
     fireEvent.click(within(nav).getByRole("button", { name: /Admin log/ }));
     expect(within(nav).getByRole("button", { name: /Admin log/ })).toHaveAttribute("aria-current", "page");
     await waitFor(() => expect(screen.getByText("Wrong secret (1)")).toBeInTheDocument());
@@ -413,6 +415,30 @@ describe("Settings tab (#114)", () => {
     expect(srv.bodies).toContainEqual({ features: { "activity-feed": false } });
     expect(srv.features["activity-feed"]).toBe(false);
     expect(screen.getByRole("switch", { name: /Agent activity feed/ })).toHaveAccessibleName(/Off$/);
+  });
+
+  it("asks before the Brain flag changes, in both directions, and changes it only on a yes (#1403)", async () => {
+    const srv = fakeServer();
+    srv.features.brain = false;
+    render(<AdminView />);
+    await unlock();
+    fireEvent.click(screen.getByRole("button", { name: /^Settings/ }));
+    const flag = await screen.findByRole("switch", { name: /Brain/ });
+    fireEvent.click(flag);
+    const on = await screen.findByRole("alertdialog", { name: "Turn the brain on?" });
+    expect(on).toHaveTextContent("No agent keeps or finds a memory until its person turns a mode on in My reporters.");
+    expect(on).not.toHaveTextContent(/sign in/i);
+    fireEvent.click(within(on).getByRole("button", { name: "Cancel" }));
+    expect(srv.features.brain).toBe(false);
+    fireEvent.click(flag);
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Turn the brain on?" })).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(srv.features.brain).toBe(true));
+    fireEvent.click(await screen.findByRole("switch", { name: /Brain/ }));
+    const off = await screen.findByRole("alertdialog", { name: "Turn the brain off?" });
+    expect(off).toHaveTextContent("Every agent call and every sync stops at once.");
+    fireEvent.click(within(off).getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(srv.features.brain).toBe(false));
+    expect(srv.bodies).toContainEqual({ features: { brain: true } });
   });
 
   it("opens on the Settings tab for #/admin/settings, the link a closed notice points to", async () => {
