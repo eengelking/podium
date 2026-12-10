@@ -34,7 +34,7 @@ This run is a canary. A red result on one database means go back to step 1 for t
 
 ## Step 3: the gate, on every database
 
-`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally. The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the single-database gate in `PROJECT.md`. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
+`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally, in the worktree of the branch that carries the change, before the PR is opened (never on `development` after the merge, which would only report a failure and could no longer stop it). The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the single-database gate in `PROJECT.md`. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
 
 **The maintainer may defer step 3 for a batch of PRs** (an issue worked as several PRs, for example), and says so in the session. Then each PR body says LIMITED, names what ran and on which databases, and says where and when the full run happens, and that run still happens, before the issue closes. An agent never defers it on its own, and never claims "all databases passed" before it has run.
 
