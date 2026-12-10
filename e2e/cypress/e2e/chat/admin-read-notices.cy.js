@@ -93,6 +93,18 @@ describe('an Admin never reads in silence: what the person is told', () => {
     cy.tid('chat-reading-banner').should('not.exist');
   });
 
+  it('tells no one when the owner reads the whole text and the live activity of his own agent', () => {
+    cy.signIn('Ed');
+    const id = seeded().sessions.invoice;
+    ok({ url: `/api/fleet/sessions/${id}/agents/${AGENT}/text` });
+    ok({ url: `/api/fleet/sessions/${id}/agents/${MAIN}/activity?every=5` });
+    records('text', id).should('have.length', 0);
+    records('live', id).should('have.length', 0);
+    cy.openConsole(`#/?open=${id}`);
+    notes('text').should('not.exist');
+    notes('live').should('not.exist');
+  });
+
   it('shows Ed a red notice under the band and above the ask in Respond while an Admin has the ask open', () => {
     adminOpensAsk();
     cy.signIn('Ed');
@@ -104,29 +116,52 @@ describe('an Admin never reads in silence: what the person is told', () => {
     cy.get('[role=dialog]').should('contain.text', 'How many History rows per page?');
   });
 
-  it('leaves a quiet record line, and no red notice, once the Admin stops, and logs the open as ask_read', () => {
-    // The last ping was in the test above; the notice clears about 30 seconds after it.
-    cy.signIn('Ed');
-    cy.openConsole(`#/?open=${seeded().sessions.question}`);
-    // The record line is shown only once the reading has ended, so it is awaited first (up to the 30 seconds): "no red notice" asserted at once would pass before the page
-    // has read who is reading, and the notice would then appear.
-    cy.tid('read-record', { timeout: 60000 }).first().should('contain.text', `${AS_ADMIN} opened ${ASK_WORDS} on `);
-    cy.tid('read-notice').should('not.exist');
-    cy.openAdmin('Admin log');
-    cy.contains('td', 'opened an ask of Ed in claude-dashboard').should('exist');
-  });
-
-  it('shows Ed a red notice under the band while an Admin pages his stored Activity, then a record line, and logs it as activity_admin_read', () => {
+  // The three reads below are on three different sessions, so each one is made and shown live in its own test, and the test after them waits out all the notices at once
+  // (about 30 seconds after each one's last ping) instead of once for each.
+  it('shows Ed a red notice under the band while an Admin pages his stored Activity', () => {
     adminPagesActivity();
     cy.signIn('Ed');
     const id = seeded().sessions.stored;
     cy.openConsole(`#/?open=${id}`);
     notes('activity').find('[data-testid=read-notice]').should('contain.text', `${AS_ADMIN} is paging through the stored Activity of stored-run.`);
     notes('ask').should('not.exist');
-    cy.tid('read-notice', { timeout: 60000 }).should('not.exist');
-    notes('activity').find('[data-testid=read-record]').should('have.length', 1).and('contain.text', `${AS_ADMIN} read the stored Activity of stored-run on `);
+  });
+
+  it('shows Ed a red notice under the band while an Admin reads the whole text and watches the live activity of his agent', () => {
+    const id = seeded().sessions.invoice;
+    cy.signIn('Admin');
+    ok({ url: `/api/fleet/sessions/${id}/agents/${AGENT}/text` });
+    ok({ method: 'POST', url: `${RESPOND}/sessions/${id}/admin-reads/text/reading`, headers: H, body: { loop: AGENT } });
+    ok({ url: `/api/fleet/sessions/${id}/agents/${MAIN}/activity?every=5` });
+    ok({ method: 'POST', url: `${RESPOND}/sessions/${id}/admin-reads/live/reading`, headers: H, body: { loop: MAIN } });
+    cy.signIn('Ed');
+    cy.openConsole(`#/?open=${id}`);
+    notes('text').find('[data-testid=read-notice]').should('have.attr', 'role', 'status').and('contain.text', `${AS_ADMIN} is reading the whole prompt and answer of an agent in invoice-v2.`).and('contain.text', `The notice clears about 30 seconds after ${ADMIN} stops.`);
+    notes('live').find('[data-testid=read-notice]').should('contain.text', `${AS_ADMIN} is watching the live activity of an agent in invoice-v2.`);
+  });
+
+  it('leaves a quiet record line, and no red notice, on each of the three once the Admin stops, and logs the reads', () => {
+    // The last pings were in the three tests above, a few seconds apart, so each notice clears about 30 seconds after its own last ping: the first wait covers most of the others.
+    cy.signIn('Ed');
+    const { question, stored, invoice } = seeded().sessions;
+    cy.openConsole(`#/?open=${question}`);
+    // The record line is shown only once the reading has ended, so it is awaited first (up to the 30 seconds): "no red notice" asserted at once would pass before the page
+    // has read who is reading, and the notice would then appear.
+    cy.tid('read-record', { timeout: 60000 }).first().should('contain.text', `${AS_ADMIN} opened ${ASK_WORDS} on `);
+    cy.tid('read-notice').should('not.exist');
+    cy.openConsole(`#/?open=${stored}`);
+    notes('activity').find('[data-testid=read-record]', { timeout: 60000 }).should('have.length', 1).and('contain.text', `${AS_ADMIN} read the stored Activity of stored-run on `);
+    cy.tid('read-notice').should('not.exist');
+    cy.openConsole(`#/?open=${invoice}`);
+    // The record lines stay and never hold the text.
+    notes('text').find('[data-testid=read-record]', { timeout: 60000 }).should('have.length', 1).and('contain.text', `${AS_ADMIN} read the whole prompt and answer of an agent in invoice-v2 on `);
+    notes('live').find('[data-testid=read-record]', { timeout: 60000 }).should('have.length', 1).and('contain.text', `${AS_ADMIN} watched the live activity of an agent in invoice-v2 on `);
+    cy.tid('read-notice').should('not.exist');
     cy.openAdmin('Admin log');
+    cy.contains('td', 'opened an ask of Ed in claude-dashboard').should('exist');
     cy.contains('td', 'read the stored Activity of stored-run').should('contain.text', 'owned by Ed');
+    cy.contains('td', `read the whole prompt and answer of agent ${AGENT} in invoice-v2`).should('contain.text', 'owned by Ed');
+    cy.contains('td', `read the live Activity of agent ${MAIN} in invoice-v2`).should('contain.text', 'owned by Ed');
   });
 
   it('has no X on the live red notice: it cannot be closed, it is still there after a reload, and the record stays on the server', () => {
@@ -142,36 +177,5 @@ describe('an Admin never reads in silence: what the person is told', () => {
     notes('activity').find('[data-testid=read-notice]').should('exist');
     notes('activity').find('[data-testid=read-notice] button').should('not.exist');
     records('activity', id).should('have.length', 1);
-  });
-  it('tells no one when the owner reads the whole text and the live activity of his own agent', () => {
-    cy.signIn('Ed');
-    const id = seeded().sessions.invoice;
-    ok({ url: `/api/fleet/sessions/${id}/agents/${AGENT}/text` });
-    ok({ url: `/api/fleet/sessions/${id}/agents/${MAIN}/activity?every=5` });
-    records('text', id).should('have.length', 0);
-    records('live', id).should('have.length', 0);
-    cy.openConsole(`#/?open=${id}`);
-    notes('text').should('not.exist');
-    notes('live').should('not.exist');
-  });
-
-  it('shows Ed a red notice under the band while an Admin reads the whole text and watches the live activity of his agent, then record lines, and logs both', () => {
-    const id = seeded().sessions.invoice;
-    cy.signIn('Admin');
-    ok({ url: `/api/fleet/sessions/${id}/agents/${AGENT}/text` });
-    ok({ method: 'POST', url: `${RESPOND}/sessions/${id}/admin-reads/text/reading`, headers: H, body: { loop: AGENT } });
-    ok({ url: `/api/fleet/sessions/${id}/agents/${MAIN}/activity?every=5` });
-    ok({ method: 'POST', url: `${RESPOND}/sessions/${id}/admin-reads/live/reading`, headers: H, body: { loop: MAIN } });
-    cy.signIn('Ed');
-    cy.openConsole(`#/?open=${id}`);
-    notes('text').find('[data-testid=read-notice]').should('have.attr', 'role', 'status').and('contain.text', `${AS_ADMIN} is reading the whole prompt and answer of an agent in invoice-v2.`).and('contain.text', `The notice clears about 30 seconds after ${ADMIN} stops.`);
-    notes('live').find('[data-testid=read-notice]').should('contain.text', `${AS_ADMIN} is watching the live activity of an agent in invoice-v2.`);
-    // They clear about 30 seconds after the last ping; the record lines stay and never hold the text.
-    cy.tid('read-notice', { timeout: 60000 }).should('not.exist');
-    notes('text').find('[data-testid=read-record]').should('have.length', 1).and('contain.text', `${AS_ADMIN} read the whole prompt and answer of an agent in invoice-v2 on `);
-    notes('live').find('[data-testid=read-record]').should('have.length', 1).and('contain.text', `${AS_ADMIN} watched the live activity of an agent in invoice-v2 on `);
-    cy.openAdmin('Admin log');
-    cy.contains('td', `read the whole prompt and answer of agent ${AGENT} in invoice-v2`).should('contain.text', 'owned by Ed');
-    cy.contains('td', `read the live Activity of agent ${MAIN} in invoice-v2`).should('contain.text', 'owned by Ed');
   });
 });
