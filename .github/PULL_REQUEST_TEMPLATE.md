@@ -17,7 +17,7 @@
       and the maintainer has agreed to it). Other docs describing the change are updated in the same PR.
 - [ ] `npm test` and `npm run build` pass. If the mod changed, `npm run test:mod:claudecode` and `npm run typecheck:mod:claudecode`
       pass too (they need Claude Code installed).
-- [ ] If this adds, changes or removes a feature a browser can observe, the e2e specs and `docs/e2e/COVERAGE.md` changed with it and `npm run e2e` passed on the whole suite (say the counts), or the PR says why nothing a spec asserts changed.
+- [ ] If this adds, changes or removes a feature a browser can observe, the e2e specs and `docs/e2e/COVERAGE.md` changed with it and the whole e2e run passed on the databases `/podium-db-test-loop` names (say the counts), or the PR says why nothing a spec asserts changed. A change to the database also carries the `TEST ALL RESULT:` line of that skill's step 3, or says LIMITED and where and when the full run happens.
 - [ ] Anything a user would notice has a fragment in `changelog.d/` (`<issue-or-slug>.<type>.md`). `CHANGELOG.md` itself is not edited.
 - [ ] If this PR targets `development`, the body says it is to be squash-merged (a merge of `main` back after a hotfix says
       "merge commit, never squash" instead) and carries `Closes #N` for the issue
