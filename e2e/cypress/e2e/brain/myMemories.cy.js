@@ -22,11 +22,11 @@ describe('My memories', () => {
       sid = m.sessions.alex;
     });
     cy.setFlags({ brain: true });
-    // Alex turns the brain on for the machine the seeded session reports from: the mode is the person's own choice.
+    // Alex turns the brain on for the machine the seeded session reports from, with Read and write so the agent can save: the mode and the access are the person's own choice.
     cy.signIn('Alex');
     cy.request('/api/fleet/respond/brain/access').its('body.reporters').then((rs) => {
       const alex = rs.find((r) => r.machine === 'alex-laptop');
-      cy.request({ method: 'PUT', url: `${memories}/access/${encodeURIComponent(alex.key)}`, headers: H, body: { mode: 'sync' } }).its('status').should('eq', 200);
+      cy.request({ method: 'PUT', url: `${memories}/access/${encodeURIComponent(alex.key)}`, headers: H, body: { mode: 'sync', access: 'readwrite' } }).its('status').should('eq', 200);
     });
   });
 
