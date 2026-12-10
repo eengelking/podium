@@ -20,7 +20,8 @@ export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
 const refusal = (e: unknown): string =>
   e instanceof RespondError && e.body.code === "not-a-maintainer" ? "You are not a maintainer of this project, so its log is not yours to read." : e instanceof Error ? e.message : "the server did not answer";
 
-export function ProjectLogPage({ api, projectId, rev }: { api: Pick<AccessNoticesApi, "record">; projectId: number; rev: number }) {
+/** `back` is where the project's own page is, which My memories gives so the log has a way back (#1402). */
+export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: Pick<AccessNoticesApi, "record">; projectId: number; rev: number; back?: { href: string; label: string }; embedded?: boolean }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [data, setData] = useState<ProjectRecordRead | null>(null);
@@ -46,74 +47,83 @@ export function ProjectLogPage({ api, projectId, rev }: { api: Pick<AccessNotice
     (): AlertLine[] => (data?.rows ?? []).flatMap((r) => (r.source === "alert" ? [{ seq: r.seq, t: r.t, head: r.head, rest: r.rest, active: r.active, byName: r.byName }] : [])),
     [data],
   );
+  const body = (
+    <>
+      {back && (
+        <a className="back mm-backrow" href={back.href}>
+          {back.label}
+        </a>
+      )}
+      <PageHeader title={name ? `${name}: log` : "Project log"} lead="Every touch of a memory, and every change that gives or takes access to this project, with who and when. Never the text. Nothing here can be removed." />
+      {err && !data ? (
+        <div className="errbox" role="alert">
+          {err}
+        </div>
+      ) : !data ? (
+        <p className="hint">Loading…</p>
+      ) : (
+        <>
+          <AlertLines alerts={alerts} project={() => `${name}: a join, read and leave`} />
+          <Panel>
+            {data.total === 0 ? (
+              <div className="none">
+                <b>Nothing has happened yet</b>
+                <p className="hint">A touch of a memory, and each access change, appears here.</p>
+              </div>
+            ) : (
+              <div className="mm-tbox">
+                <div className="tw2">
+                  <table className="ptab mm-list mm-namefirst" aria-label={`Log of ${name}`} data-testid="project-log">
+                    <thead>
+                      <tr>
+                        <th scope="col">When</th>
+                        <th scope="col">Who</th>
+                        <th scope="col">What happened</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.rows.map((r) => {
+                        const w = wordsOf(r, name);
+                        return (
+                          <tr key={`${r.source}|${r.seq}`}>
+                            <td className="mm-c" data-l="When">
+                              {whenOf(r.t)}
+                            </td>
+                            <td className="mm-c" data-l="Who">
+                              {w.who}
+                            </td>
+                            <td className="name" data-l="What happened">
+                              {w.what}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager
+                  id="project-log-pager"
+                  page={data.page}
+                  pageSize={data.pageSize}
+                  total={data.total}
+                  onPage={setPage}
+                  onSize={(s) => {
+                    setPageSize(s);
+                    setPage(1);
+                  }}
+                />
+              </div>
+            )}
+          </Panel>
+        </>
+      )}
+    </>
+  );
+  if (embedded) return body;
   return (
     <main className="adminv" aria-label="Project log">
       <div className="apage">
-        <div className="apage-in">
-          <PageHeader title={name ? `${name}: log` : "Project log"} lead="Every touch of a memory, and every change that gives or takes access to this project, with who and when. Never the text. Nothing here can be removed." />
-          {err && !data ? (
-            <div className="errbox" role="alert">
-              {err}
-            </div>
-          ) : !data ? (
-            <p className="hint">Loading…</p>
-          ) : (
-            <>
-              <AlertLines alerts={alerts} project={() => `${name}: a join, read and leave`} />
-              <Panel>
-                {data.total === 0 ? (
-                  <div className="none">
-                    <b>Nothing has happened yet</b>
-                    <p className="hint">A touch of a memory, and each access change, appears here.</p>
-                  </div>
-                ) : (
-                  <div className="mm-tbox">
-                    <div className="tw2">
-                      <table className="ptab mm-list mm-namefirst" aria-label={`Log of ${name}`} data-testid="project-log">
-                        <thead>
-                          <tr>
-                            <th scope="col">When</th>
-                            <th scope="col">Who</th>
-                            <th scope="col">What happened</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data.rows.map((r) => {
-                            const w = wordsOf(r, name);
-                            return (
-                              <tr key={`${r.source}|${r.seq}`}>
-                                <td className="mm-c" data-l="When">
-                                  {whenOf(r.t)}
-                                </td>
-                                <td className="mm-c" data-l="Who">
-                                  {w.who}
-                                </td>
-                                <td className="name" data-l="What happened">
-                                  {w.what}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    <Pager
-                      id="project-log-pager"
-                      page={data.page}
-                      pageSize={data.pageSize}
-                      total={data.total}
-                      onPage={setPage}
-                      onSize={(s) => {
-                        setPageSize(s);
-                        setPage(1);
-                      }}
-                    />
-                  </div>
-                )}
-              </Panel>
-            </>
-          )}
-        </div>
+        <div className="apage-in">{body}</div>
       </div>
     </main>
   );

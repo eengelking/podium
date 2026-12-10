@@ -447,3 +447,148 @@ export const accessNoticesApi = {
 };
 
 export type AccessNoticesApi = typeof accessNoticesApi;
+
+/** A memory as My memories' lists draw it (#1402, SPEC 13.11): no body. */
+export interface MemoryListRow {
+  id: string;
+  kind: "personal" | "project";
+  projectId: number | null;
+  type: "user" | "feedback" | "project" | "reference";
+  state: "active" | "flagged" | "trashed";
+  name: string;
+  description: string;
+  tags: string[];
+  pinned: boolean;
+  createdAt?: number;
+  updatedAt: number;
+  lastUsed: number | null;
+  checkedAt: number | null;
+  weight: number;
+  writtenByName: string;
+  trashedAt?: number;
+  trashedByName?: string | null;
+  endsAt?: number;
+}
+
+export interface MemoryListPage {
+  ok: true;
+  total: number;
+  page: number;
+  pageSize: number;
+  sort: string;
+  rows: MemoryListRow[];
+}
+
+export interface MemoryFilters {
+  project?: number | "global";
+  kind?: "personal" | "project";
+  type?: string;
+  tag?: string;
+  sort?: "changed" | "created" | "used" | "weight";
+  page?: number;
+  pageSize?: number;
+}
+
+export interface MemoryOverview {
+  ok: true;
+  projects: { id: number; name: string; maintainer: boolean; personal: number; shared: number }[];
+  global: number;
+  trash: number;
+}
+
+export interface MemoryDetail {
+  ok: true;
+  memory: {
+    id: string;
+    kind: "personal" | "project";
+    project: { id: number; name: string } | null;
+    type: MemoryListRow["type"];
+    state: MemoryListRow["state"];
+    name: string;
+    description: string;
+    body: string;
+    tags: string[];
+    pinned: boolean;
+    version: string;
+    createdAt: number;
+    updatedAt: number;
+    lastUsed: number | null;
+    checkedAt: number | null;
+    checkedByName: string | null;
+    writtenByName: string;
+    resources: { id: string; name: string; description: string; content: string }[];
+    references: { kind: string; value: string }[];
+    weight: number;
+    trashedAt?: number;
+    trashedByName?: string | null;
+    endsAt?: number;
+  };
+  links: { id: string; kind: "related" | "supersedes"; direction: "to" | "from"; memoryId: string; name: string; description: string }[];
+  versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean }[];
+  votes: { mine: { reason: string; t: number } | null; events: number; uses: number };
+  adminReading: { admin: string; since: number; until: number }[];
+}
+
+/** One entry of the memory log: who, when and what, never any text. */
+export interface MemoryLogEntry {
+  seq: number;
+  t: number;
+  act: string;
+  memoryId: string | null;
+  personId: number | null;
+  agentName: string | null;
+  loadedCount?: number | null;
+}
+
+export interface MemoryLogPage {
+  ok: true;
+  total: number;
+  page: number;
+  pageSize: number;
+  entries: MemoryLogEntry[];
+}
+
+export interface MemoryEdit {
+  version: string;
+  name?: string;
+  description?: string;
+  body?: string;
+  type?: string;
+  tags?: string[];
+  resources?: { id?: string; name?: string; description?: string; content?: string }[];
+}
+
+const query = (o: Record<string, unknown>): string => {
+  const q = Object.entries(o)
+    .filter(([, v]) => v !== undefined && v !== "")
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join("&");
+  return q ? `?${q}` : "";
+};
+const mem = (id: string) => `/brain/memories/${encodeURIComponent(id)}`;
+
+/**
+ * My memories (#1402, SPEC 13.8 and 13.11): the signed-in person's own memories and those of their projects. A change sends the version the person saw. The text of a memory is data: it is drawn as text and never as markup.
+ * `search` is a POST so that no query term is in a URL or a log.
+ */
+export const memoriesApi = {
+  overview: () => callRespond<MemoryOverview>("GET", "/brain/overview"),
+  list: (f: MemoryFilters = {}) => callRespond<MemoryListPage>("GET", `/brain/memories${query({ ...f })}`),
+  search: (b: { query: string; type?: string; kind?: string; tags?: string[]; cursor?: string; limit?: number }) =>
+    callRespond<{ ok: true; more: boolean; cursor: string | null; rows: MemoryListRow[] }>("POST", "/brain/memories/search", b),
+  trash: (page = 1, pageSize = 50) => callRespond<MemoryListPage>("GET", `/brain/trash${query({ page, pageSize })}`),
+  get: (id: string) => callRespond<MemoryDetail>("GET", mem(id)),
+  version: (id: string, versionId: string) => callRespond<{ ok: true; version: { id: string; t: number; authorName: string; name: string; description: string; body: string; tags: string[] } }>("GET", `${mem(id)}/versions/${encodeURIComponent(versionId)}`),
+  edit: (id: string, e: MemoryEdit) => callRespond<{ ok: true; id: string; version: string; changed: boolean }>("PUT", mem(id), e),
+  remove: (id: string, version: string) => callRespond<{ ok: true; id: string; trashedAt: number; endsAt: number }>("DELETE", `${mem(id)}${query({ version })}`),
+  restore: (id: string) => callRespond<{ ok: true; id: string; state: string }>("POST", `${mem(id)}/restore`),
+  checked: (id: string) => callRespond<{ ok: true; checkedAt: number }>("POST", `${mem(id)}/checked`),
+  pin: (id: string, pinned: boolean) => callRespond<{ ok: true; pinned: boolean }>("POST", `${mem(id)}/pin`, { pinned }),
+  move: (id: string, project: number | null) => callRespond<{ ok: true; projectId: number | null }>("POST", `${mem(id)}/move`, { project }),
+  vote: (id: string, reason: string) => callRespond<{ ok: true }>("POST", `${mem(id)}/vote`, { reason }),
+  withdrawVote: (id: string) => callRespond<{ ok: true }>("DELETE", `${mem(id)}/vote`),
+  log: (id: string | null, page = 1, pageSize = 25) => callRespond<MemoryLogPage>("GET", `${id === null ? "/brain/log" : `${mem(id)}/log`}${query({ page, pageSize })}`),
+  projects: () => callRespond<{ projects: { id: number; name: string; maintainer?: boolean }[] }>("GET", "/brain/projects"),
+};
+
+export type MemoriesApi = typeof memoriesApi;

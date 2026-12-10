@@ -22,6 +22,8 @@ export function TopBar(props: {
   onFleet?: () => void;
   /** The My reporters link (#415), while a person is signed in; with messaging off it shows only for an Admin's read (#1389). Left off on its own page. */
   myReporters?: MyReportersLink;
+  /** The My memories link (#1402), while a person is signed in and the Admin's Brain flag is on. `current` on its own page, where the link is left off. */
+  myMemories?: { current: boolean };
   /** The Chat link (#1034, it replaces Traffic's #417), while orchestrator messaging is on; `current` on the Chat page, where the link is left off. */
   chat?: { current: boolean };
 }) {
@@ -99,7 +101,7 @@ export function TopBar(props: {
         </a>
       )}
       {/* Sign in to respond (#206) stays at the far end, after a divider, so nothing before it moves on signing in or out. */}
-      <TopBarSignIn myReporters={props.myReporters} myUsage={myUsage} />
+      <TopBarSignIn myReporters={props.myReporters} myMemories={props.myMemories} myUsage={myUsage} />
       {/* Out of the flex row (absolute, at 50% of the bar), so nothing above can collide with it or move it as the pills' text changes (#91, #402). */}
       {props.onCollapse && <TopBarTab collapsed={false} onToggle={props.onCollapse} />}
     </header>

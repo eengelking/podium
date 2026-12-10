@@ -38,7 +38,7 @@ export function Root() {
     ) : route === "admin" ? (
       <LazyBoundary key="admin"><Suspense fallback={loading}><AdminView /></Suspense></LazyBoundary>
     ) : (
-      <FleetApp board={route === "board"} myReporters={route === "my-reporters"} myUsage={route === "my-usage"} traffic={route === "traffic"} chat={route === "chat"} />
+      <FleetApp board={route === "board"} myReporters={route === "my-reporters"} myMemories={route === "my-memories"} myUsage={route === "my-usage"} traffic={route === "traffic"} chat={route === "chat"} />
     );
   // The console around them holds the one stream, the sign-in and the notices (#1547), so changing pages keeps all three.
   return (

@@ -43,6 +43,8 @@ export function isUrgentChange(held: FleetState, next: FleetState): boolean {
   if (held.replayRev !== next.replayRev) return true;
   // The brain's switches changed (#1395): My reporters reads them again at once.
   if (held.brainAccessRev !== next.brainAccessRev) return true;
+  // A memory changed (#1402): My memories asks again at once.
+  if (held.brainRev !== next.brainRev) return true;
   // A credential was replaced or first used (#1434): My reporters reads its notices at once.
   if (held.credentialsRev !== next.credentialsRev) return true;
   // A change to a group's channel was told or acknowledged (#1488): the corner reads its notices at once.
