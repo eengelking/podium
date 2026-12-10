@@ -260,6 +260,8 @@ export class Fleet {
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
     this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
+    // A memory changed (a write, a vote, a flag): open consoles are told that something did, never what (#1402).
+    this.offBrainEvents = [storage.brain.onChange((ids) => this.brainChanged(ids)), storage.brain.onWeight((c) => this.brainChanged(c.ids))];
     this.brainWeights = new BrainWeights(storage.brain, (who) => this.brainFor(who), this.brainSessions, now, (projectId, personId) => storage.projects.maintainerOf(projectId, personId), this.logger);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     this.groupNotices = new GroupNotices(storage, now, () => {
@@ -983,6 +985,21 @@ export class Fleet {
     void this.emit(() => ['brain-access', { rev: ++this.brainAccessRev }]);
   }
 
+  private brainRev = 0;
+  private offBrainEvents: (() => void)[] = [];
+
+  /**
+   * A memory changed, was voted on, flagged, checked or pinned (#1402, SPEC 13.8 and 13.11). Open consoles are told `{ rev, scope }` and nothing else: no id, name, person or count, so a console
+   * that has My memories open asks the gated routes again. The scope says whether a project's memory was among them. A header that cannot be read is not a reason to say nothing: the event goes out as `personal`.
+   */
+  async brainChanged(ids: readonly string[]): Promise<void> {
+    let scope: 'personal' | 'project' = ids.length === 0 ? 'project' : 'personal';
+    for (const id of ids.slice(0, 20)) {
+      if ((await this.storage.brain.memoryHeader(id).catch(() => undefined))?.kind === 'project') scope = 'project';
+    }
+    await this.emit(() => ['brain', { rev: ++this.brainRev, scope }]);
+  }
+
   private credentialsRev = 0;
 
   /**
@@ -1334,6 +1351,8 @@ export class Fleet {
   close(): void {
     for (const t of this.pending.values()) clearTimeout(t);
     this.pending.clear();
+    for (const off of this.offBrainEvents) off();
+    this.offBrainEvents = [];
     this.brainSearch.stop();
     this.memoryLog.stop();
     this.hub.closeAll();

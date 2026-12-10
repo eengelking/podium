@@ -1,0 +1,235 @@
+// My memories' routes (#1402, SPEC 13.8 and 13.11): a person lists, reads, edits, trashes, restores, checks, pins and moves their own memories and reads those of their projects. Another person's memory is not found for anyone,
+// an Admin included; a project an Admin is not a member of is refused, and an Admin who is a member reads as a maintainer (logged, no one told). The live event carries nothing about a memory.
+import { afterEach, describe, expect, it } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import { openSqliteStorage } from '../storage/sqlite/index.js';
+import { DEFAULT_CONFIG, Fleet } from './fleet.js';
+import { createFleetRouter } from './routes.js';
+import { Lockout } from './lockout.js';
+import { createRespondBridge } from './respondBridge.js';
+import { standIn } from './testCertificates.js';
+import type { BrainContentIn } from '../storage/brainRows.js';
+
+const closers: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of closers.splice(0)) await c();
+});
+
+const SECRET = 'admin-secret';
+const NOW = 1_800_000_000_000;
+const H = { 'X-Podium-Respond': '1' };
+const BRAIN = '/api/fleet/respond/brain';
+const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
+const text = (name: string, type: BrainContentIn['type'] = 'feedback', over: Partial<BrainContentIn> = {}): BrainContentIn => ({ type, name, description: `about ${name}`, body: `the body of ${name}`, tags: [], resources: [], ...over });
+
+async function setup() {
+  const storage = openSqliteStorage(':memory:', NOW);
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: true });
+  await fleet.init();
+  const people = storage.people;
+  const app = express();
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+  closers.push(() => fleet.close());
+  const crew = await people.createGroup('Crew');
+  const admins = (await people.allGroups()).find((g) => g.builtIn)!;
+  const ed = await people.createPerson('Ed', [crew.id]);
+  const dana = await people.createPerson('Dana', [crew.id]);
+  const rita = await people.createPerson('Rita', [admins.id, crew.id]);
+  const root = await people.createPerson('Root', [admins.id]);
+  const shop = await storage.projects.create('shop', NOW);
+  await storage.projects.assignGroup(shop.id, crew.id, NOW);
+  await storage.projects.appoint(shop.id, ed.person.id, NOW);
+  const signIn = async (name: string, token: string) => {
+    const a = request.agent(app);
+    expect((await a.post('/api/fleet/respond/sign-in').set(H).send({ name, token })).status).toBe(200);
+    return a;
+  };
+  const as = { ed: await signIn('Ed', ed.token), dana: await signIn('Dana', dana.token), rita: await signIn('Rita', rita.token), root: await signIn('Root', root.token), secret: await signIn('Admin', SECRET) };
+  const make = (owner: number | null, name: string, over: Partial<BrainContentIn> = {}, projectId: number | null = shop.id, now = NOW) =>
+    storage.brain.createMemory(owner === null ? { kind: 'project', projectId: shop.id, content: text(name, 'project', over), author: AGENT } : { kind: 'personal', ownerId: owner, projectId, content: text(name, 'feedback', over), author: AGENT }, now);
+  const a = await make(ed.person.id, 'a tabs', { tags: ['style'] }, shop.id, NOW + 1);
+  const g = await make(ed.person.id, 'g habit', {}, null, NOW + 2);
+  const shared = await make(null, 'shared deploy', {}, shop.id, NOW + 3);
+  const danas = await make(dana.person.id, 'danas own', {}, shop.id, NOW + 4);
+  return { app, storage, fleet, as, ed, dana, rita, root, shop, a, g, shared, danas };
+}
+
+describe('the list', () => {
+  it("is the person's own memories and those of their projects, with no body, the weight, and the sort and filters in the query", async () => {
+    const w = await setup();
+    const res = await w.as.ed.get(`${BRAIN}/memories`);
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toMatchObject({ ok: true, total: 3, page: 1, sort: 'changed' });
+    expect(res.body.rows.map((r: { name: string }) => r.name)).toEqual(['shared deploy', 'g habit', 'a tabs']);
+    expect(res.body.rows[0]).toMatchObject({ kind: 'project', pinned: false, weight: expect.any(Number) });
+    expect(JSON.stringify(res.body)).not.toContain('the body of');
+    expect(JSON.stringify(res.body)).not.toContain('danas own');
+    expect((await w.as.ed.get(`${BRAIN}/memories?project=global`)).body.rows.map((r: { name: string }) => r.name)).toEqual(['g habit']);
+    expect((await w.as.ed.get(`${BRAIN}/memories?project=${w.shop.id}&kind=personal`)).body.rows.map((r: { name: string }) => r.name)).toEqual(['a tabs']);
+    expect((await w.as.ed.get(`${BRAIN}/memories?tag=style`)).body.rows.map((r: { name: string }) => r.name)).toEqual(['a tabs']);
+    expect((await w.as.ed.get(`${BRAIN}/memories?type=project`)).body.rows.map((r: { name: string }) => r.name)).toEqual(['shared deploy']);
+    expect((await w.as.ed.get(`${BRAIN}/memories?sort=weight&page=1&pageSize=2`)).body).toMatchObject({ total: 3, pageSize: 2, sort: 'weight' });
+    expect((await w.as.ed.get(`${BRAIN}/memories?sort=used`)).body.sort).toBe('used');
+  });
+
+  it('refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in', async () => {
+    const w = await setup();
+    expect((await w.as.ed.get(`${BRAIN}/memories?project=x`)).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.ed.get(`${BRAIN}/memories?kind=other`)).status).toBe(400);
+    expect((await w.as.ed.get(`${BRAIN}/memories?type=other`)).status).toBe(400);
+    expect((await w.as.ed.get(`${BRAIN}/memories?tag=${'x'.repeat(61)}`)).status).toBe(400);
+    expect((await w.as.dana.get(`${BRAIN}/memories?project=${w.shop.id + 5}`)).body).toMatchObject({ code: 'not-a-member' });
+    expect((await w.as.root.get(`${BRAIN}/memories?project=${w.shop.id}`)).status).toBe(403);
+    expect((await w.as.secret.get(`${BRAIN}/memories`)).body).toMatchObject({ code: 'admin-read-needs-notice' });
+    expect((await request(w.app).get(`${BRAIN}/memories`)).status).toBe(401);
+  });
+
+  it('is read by an Admin who is a member as a maintainer: the Admin log has the line and no one is told', async () => {
+    const w = await setup();
+    const res = await w.as.rita.get(`${BRAIN}/memories`);
+    expect(res.status).toBe(200);
+    expect(res.body.rows.map((r: { name: string }) => r.name)).toEqual(['shared deploy']);
+    expect(await w.fleet.chat.adminReads.unseenFor(w.ed.person.id)).toEqual([]);
+  });
+
+  it("finds by words through the index, over every project of the person's, and is one entry in the memory log with no query", async () => {
+    const w = await setup();
+    await w.fleet.brainSearch.start();
+    const res = await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'tabs' });
+    expect(res.status).toBe(200);
+    expect(res.body.rows.map((r: { name: string }) => r.name)).toEqual(['a tabs']);
+    expect(res.body).toMatchObject({ more: false, cursor: null });
+    expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: '', tags: ['style'], type: 'feedback', kind: 'personal', limit: 5 })).body.rows).toHaveLength(1);
+    expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'x'.repeat(2001) })).status).toBe(400);
+    expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'a', type: 'nope' })).status).toBe(400);
+    expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'a', kind: 'nope' })).status).toBe(400);
+    expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'danas' })).body.rows).toEqual([]);
+    expect((await w.as.rita.post(`${BRAIN}/memories/search`).set(H).send({ query: 'deploy' })).body.rows).toHaveLength(1);
+    expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'a', cursor: 'bad' })).status).toBe(400);
+    const log = await w.storage.brain.personLog(w.ed.person.id);
+    expect(JSON.stringify(log.rows)).not.toContain('tabs');
+  });
+
+  it('is told to wait while the index builds', async () => {
+    const w = await setup();
+    const res = await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'tabs' });
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ code: 'indexing' });
+    expect(res.headers['retry-after']).toBeDefined();
+  });
+});
+
+describe("a memory's page", () => {
+  it('has the text, resources, tags, links, versions and votes, and opening it is on record; another person\'s memory is not found for anyone, an Admin included', async () => {
+    const w = await setup();
+    await w.storage.brain.addEdge({ kind: 'related', fromId: w.a.id, toId: w.g.id, by: { kind: 'person', id: String(w.ed.person.id), name: 'Ed' } }, NOW + 5);
+    const res = await w.as.ed.get(`${BRAIN}/memories/${w.a.id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.memory).toMatchObject({ id: w.a.id, kind: 'personal', name: 'a tabs', body: 'the body of a tabs', tags: ['style'], pinned: false, version: w.a.versionId, project: { id: w.shop.id, name: 'shop' } });
+    expect(res.body.links).toEqual([expect.objectContaining({ kind: 'related', direction: 'to', memoryId: w.g.id, name: 'g habit' })]);
+    expect(res.body.versions).toEqual([expect.objectContaining({ id: w.a.versionId, current: true })]);
+    expect(res.body).toMatchObject({ votes: { mine: null, events: 0, uses: 0 }, adminReading: [] });
+    await w.fleet.memoryLog.flush();
+    expect((await w.storage.brain.memoryLog(w.a.id)).rows.map((e) => [e.act, e.personId])).toContainEqual(['open', w.ed.person.id]);
+    expect((await w.as.dana.get(`${BRAIN}/memories/${w.a.id}`)).status).toBe(404);
+    expect((await w.as.root.get(`${BRAIN}/memories/${w.a.id}`)).status).toBe(404);
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.danas.id}`)).status).toBe(404);
+    expect((await w.as.ed.get(`${BRAIN}/memories/not-an-id`)).status).toBe(404);
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.shared.id}`)).body.memory).toMatchObject({ kind: 'project', pinned: false });
+    expect((await w.as.rita.get(`${BRAIN}/memories/${w.shared.id}`)).status).toBe(200);
+    expect((await w.as.root.get(`${BRAIN}/memories/${w.shared.id}`)).body).toMatchObject({ code: 'not-a-member' });
+    expect((await w.as.dana.get(`${BRAIN}/memories/${w.shared.id}`)).status).toBe(200);
+  });
+
+  it("says which Admins are reading a project's memories now, for the maintainers' red notice", async () => {
+    const w = await setup();
+    await w.fleet.projectReads.note({ name: 'Root', actor: 'Root', admin: true, personId: w.root.person.id }, w.shop.id, { kind: 'memories' });
+    const res = await w.as.ed.get(`${BRAIN}/memories/${w.shared.id}`);
+    expect(res.body.adminReading).toEqual([expect.objectContaining({ admin: 'Root' })]);
+  });
+
+  it('gives one version\'s text, and only of this memory', async () => {
+    const w = await setup();
+    const v = await w.as.ed.get(`${BRAIN}/memories/${w.a.id}/versions/${w.a.versionId}`);
+    expect(v.body.version).toMatchObject({ id: w.a.versionId, name: 'a tabs', body: 'the body of a tabs', authorKind: 'agent' });
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.g.id}/versions/${w.a.versionId}`)).status).toBe(404);
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.a.id}/versions/nope`)).status).toBe(404);
+  });
+});
+
+describe('what a person does to their own memory', () => {
+  it('edits from the version seen, keeps what it does not name, and refuses a stale version, a missing one and a project memory', async () => {
+    const w = await setup();
+    const url = `${BRAIN}/memories/${w.a.id}`;
+    const ok = await w.as.ed.put(url).set(H).send({ version: w.a.versionId, body: 'new body', tags: ['style', 'tabs'] });
+    expect(ok.body).toMatchObject({ ok: true, id: w.a.id, changed: true });
+    const after = (await w.as.ed.get(url)).body;
+    expect(after.memory).toMatchObject({ name: 'a tabs', body: 'new body', tags: ['style', 'tabs'], version: ok.body.version });
+    expect(after.versions).toHaveLength(2);
+    expect((await w.as.ed.put(url).set(H).send({ version: w.a.versionId, body: 'late' })).body).toMatchObject({ code: 'version-mismatch' });
+    expect((await w.as.ed.put(url).set(H).send({ body: 'no version' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.ed.put(url).set(H).send({ version: ok.body.version, body: 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789AAAA' })).body).toMatchObject({ code: 'secret-found' });
+    expect((await w.as.ed.put(`${BRAIN}/memories/${w.shared.id}`).set(H).send({ version: w.shared.versionId, body: 'x' })).body).toMatchObject({ code: 'not-a-maintainer' });
+    expect((await w.as.dana.put(url).set(H).send({ version: w.a.versionId, body: 'x' })).status).toBe(404);
+    expect((await w.as.ed.put(url).send({ version: ok.body.version, body: 'x' })).status).toBe(403);
+  });
+
+  it('trashes from the version seen, lists it in Recently deleted with the day it is gone, and restores it', async () => {
+    const w = await setup();
+    const url = `${BRAIN}/memories/${w.a.id}`;
+    expect((await w.as.ed.delete(url).set(H)).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.ed.delete(`${url}?version=old`).set(H)).body).toMatchObject({ code: 'version-mismatch' });
+    const gone = await w.as.ed.delete(`${url}?version=${w.a.versionId}`).set(H);
+    expect(gone.body).toMatchObject({ ok: true, id: w.a.id, trashedAt: NOW, endsAt: NOW + 30 * 86_400_000 });
+    expect((await w.as.ed.get(`${BRAIN}/memories`)).body.rows.map((r: { name: string }) => r.name)).not.toContain('a tabs');
+    const trash = await w.as.ed.get(`${BRAIN}/trash`);
+    expect(trash.body.rows).toEqual([expect.objectContaining({ id: w.a.id, name: 'a tabs', trashedAt: NOW, trashedByName: 'Ed' })]);
+    expect((await w.as.ed.get(url)).body.memory).toMatchObject({ state: 'trashed', endsAt: NOW + 30 * 86_400_000 });
+    expect((await w.as.dana.get(`${BRAIN}/trash`)).body.rows).toEqual([]);
+    expect((await w.as.dana.post(`${url}/restore`).set(H)).status).toBe(404);
+    expect((await w.as.ed.post(`${url}/restore`).set(H)).body).toMatchObject({ ok: true, state: 'active' });
+    expect((await w.as.ed.get(`${BRAIN}/trash`)).body.rows).toEqual([]);
+  });
+
+  it('marks a memory checked, pins and unpins it so that it leads the list, and moves it to another project or to Global', async () => {
+    const w = await setup();
+    const url = `${BRAIN}/memories/${w.a.id}`;
+    expect((await w.as.ed.post(`${url}/checked`).set(H)).body).toMatchObject({ ok: true, checkedAt: NOW });
+    expect((await w.as.ed.get(url)).body.memory).toMatchObject({ checkedAt: NOW, checkedByName: 'Ed' });
+    expect((await w.as.ed.post(`${url}/pin`).set(H).send({ pinned: 'yes' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.ed.post(`${url}/pin`).set(H).send({ pinned: true })).body).toMatchObject({ ok: true, pinned: true });
+    expect((await w.as.ed.get(`${BRAIN}/memories`)).body.rows.map((r: { name: string; pinned: boolean }) => [r.name, r.pinned])[0]).toEqual(['a tabs', true]);
+    expect((await w.as.ed.post(`${url}/pin`).set(H).send({ pinned: false })).body).toMatchObject({ pinned: false });
+    expect((await w.as.ed.post(`${url}/move`).set(H).send({ project: null })).body).toMatchObject({ ok: true, projectId: null });
+    expect((await w.as.ed.post(`${url}/move`).set(H).send({ project: w.shop.id })).body).toMatchObject({ projectId: w.shop.id });
+    expect((await w.as.ed.post(`${url}/move`).set(H).send({ project: w.shop.id + 9 })).body).toMatchObject({ code: 'not-a-member' });
+    expect((await w.as.ed.post(`${url}/move`).set(H).send({ project: 'x' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.dana.post(`${url}/pin`).set(H).send({ pinned: true })).status).toBe(404);
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.shared.id}/pin`).set(H).send({ pinned: true })).body).toMatchObject({ code: 'not-a-maintainer' });
+  });
+});
+
+describe('the live event', () => {
+  it('carries a counter and the scope and nothing about a memory', async () => {
+    const w = await setup();
+    const seen: { rev: number; scope: string }[] = [];
+    const real = (w.fleet as unknown as { emit: (make: () => unknown) => Promise<void> }).emit.bind(w.fleet);
+    (w.fleet as unknown as { emit: (make: () => unknown) => Promise<void> }).emit = async (make) => {
+      const out = (await make()) as [string, { rev: number; scope: string }] | null;
+      if (out && out[0] === 'brain') seen.push(out[1]);
+      return real(() => out as never);
+    };
+    await w.fleet.brainChanged([w.a.id]);
+    await w.fleet.brainChanged([w.shared.id]);
+    await w.fleet.brainChanged([]);
+    const base = seen[0]!.rev;
+    expect(seen.slice(0, 3)).toEqual([{ rev: base, scope: 'personal' }, { rev: base + 1, scope: 'project' }, { rev: base + 2, scope: 'project' }]);
+    expect(Object.keys(seen[0]!).sort()).toEqual(['rev', 'scope']);
+    const edit = await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/pin`).set(H).send({ pinned: true });
+    expect(edit.status).toBe(200);
+    await w.storage.brain.saveMemory(w.a.id, { version: w.a.versionId!, content: text('a tabs', 'feedback', { body: 'changed' }), author: AGENT }, NOW + 9);
+    expect(seen.length).toBeGreaterThanOrEqual(5);
+  });
+});

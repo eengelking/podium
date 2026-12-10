@@ -1525,6 +1525,13 @@ CREATE TABLE access_notice_told (
 );
 CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_seq);`,
   },
+  {
+    version: 81,
+    // The pin of a memory (#1402, SPEC 13.8): when its person pinned it so that it leads their lists, NULL when it is not pinned. It is part of no version and not a change of the memory. A memory that exists was never pinned,
+    // which is NULL, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 56 and MariaDB step 56.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

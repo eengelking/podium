@@ -1231,6 +1231,13 @@ CREATE TABLE IF NOT EXISTS access_notice_told (
 CREATE INDEX IF NOT EXISTS access_notice_told_person ON access_notice_told(person_id, notice_seq);
 `),
   },
+  {
+    version: 56,
+    // The pin of a memory (#1402): one nullable column. See SQLite migration 81. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS pinned_at INT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

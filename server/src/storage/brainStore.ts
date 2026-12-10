@@ -5,7 +5,7 @@ import { pageIn } from './projectRows.js';
 import {
   BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
-  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
+  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SweepOptions, type VersionRow,
 } from './brainRows.js';
 import {
@@ -47,6 +47,8 @@ export interface DbMemory {
   checked_at: number | null;
   checked_by: string | null;
   checked_by_name: string | null;
+  /** When the person pinned the memory (#1402), and null when it is not pinned. */
+  pinned_at: number | null;
 }
 export interface DbVersion {
   id: string;
@@ -88,6 +90,16 @@ interface DbChange { id: string; memory_id: string; t: number; kind: string; rev
 export interface DbFilter { kind?: string; owner_id?: number; project_id?: number; states: string[] }
 /** The memories a reader may read, as a query holds it (SPEC 13.3): their own personal ones (those with no project or in `project_id` only, unless `console`) and the project memories of `member_of`. */
 export interface DbScope { person_id: number; project_id: number | null; console: boolean; member_of: number[] }
+/** A console list (#1402): the memories the scope may read, filtered and ordered by the database. `project_id` null is the Global memories. Pinned ones lead whatever the sort, and a sort by a time that may be null puts the null last. */
+export interface DbList {
+  scope: DbScope;
+  states: string[];
+  kind?: string;
+  project_id?: number | null;
+  type?: string;
+  tag?: string;
+  sort: 'changed' | 'created' | 'used' | 'trashed';
+}
 interface DbSeq { seq: number }
 /** The weight columns of a memory (#1400): the use part, the vote part, and when both were last faded to. */
 export interface DbWeight { id: string; state: string; weight_use: number; weight_vote: number; weight_at: number }
@@ -133,6 +145,9 @@ export interface BrainDb {
   /** By when each was last changed, newest first, then the later insertion first. */
   memoryRows(f: DbFilter, limit: number, offset: number): Promise<DbMemory[]>;
   countMemoryRows(f: DbFilter): Promise<number>;
+  /** The memories of a console list, in its order: pinned first (the later pin first), then the sort's time newest first with a null last, then the later insertion first. */
+  listRows(q: DbList, limit: number, offset: number): Promise<DbMemory[]>;
+  countListRows(q: DbList): Promise<number>;
   insertVersionRow(v: DbVersion): Promise<void>;
   insertTagRow(versionId: string, tag: string): Promise<void>;
   insertReferenceRow(r: DbReference): Promise<void>;
@@ -261,6 +276,8 @@ const QUERY_RESULTS_MAX = 50;
 const INDEX_BATCH_MAX = 200;
 /** The most memories a page of search results is checked and summarized for at once. */
 const SUMMARIES_MAX = 200;
+/** The most memories a list by weight reads to order them: the index holds the faded weight, so the database cannot sort by it. */
+const WEIGHT_SORT_MAX = 5000;
 /** The most tags a list returns. */
 const TAGS_MAX = 500;
 
@@ -269,7 +286,7 @@ const memoryRow = (r: DbMemory): MemoryRow => ({
   writtenBy: r.written_by, writtenByName: r.written_by_name, approvedBy: r.approved_by, approvedAt: r.approved_at, sourceMemory: r.source_memory, sourceVersion: r.source_version,
   createdAt: r.created_at, updatedAt: r.updated_at, lastUsed: r.last_used, trashedAt: r.trashed_at, trashedBy: r.trashed_by, trashedByName: r.trashed_by_name, deletedAt: r.deleted_at,
   deletedBy: r.deleted_by, deletedByName: r.deleted_by_name, deleteReason: r.delete_reason as BrainDeleteReason | null, rev: r.rev, lastChange: r.last_change,
-  checkedAt: r.checked_at, checkedBy: r.checked_by, checkedByName: r.checked_by_name,
+  checkedAt: r.checked_at, checkedBy: r.checked_by, checkedByName: r.checked_by_name, pinnedAt: r.pinned_at,
 });
 
 const requestOf = (r: DbRequest): BrainRequest => ({
@@ -455,6 +472,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     row.checked_at = null;
     row.checked_by = null;
     row.checked_by_name = null;
+    row.pinned_at = null;
     await change(row, 'purge', now);
     return { versions, requests };
   }
@@ -593,7 +611,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           id, kind: input.kind, owner_id: ownerId, project_id: projectId, type: content.type, state: 'active', version_id: versionId, written_by: actorRef(input.author), written_by_name: input.author.name,
           approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
           last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
-          versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null,
+          versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null,
         };
         await db.insertMemoryRow(row);
         await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
@@ -649,6 +667,57 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const total = await db.countMemoryRows(filter);
       const rows = await db.memoryRows(filter, pageSize, (n - 1) * pageSize);
       return { total, page: n, pageSize, rows: rows.map(memoryRow) };
+    },
+
+    async listReadable(reader, q, page, weightOf) {
+      const { page: n, pageSize } = pageIn(page ?? {});
+      const states = q.states && q.states.length > 0 ? q.states : ['active', 'flagged'];
+      if (q.project !== undefined && q.project !== null) checkId(q.project, 'A project');
+      const by: DbList = {
+        scope: { person_id: reader.personId, project_id: reader.projectId, console: reader.console === true, member_of: [...new Set(reader.memberOf)] },
+        states,
+        sort: q.sort === 'weight' ? 'changed' : q.sort,
+        ...(q.kind === undefined ? {} : { kind: q.kind }),
+        ...(q.project === undefined ? {} : { project_id: q.project }),
+        ...(q.type === undefined ? {} : { type: q.type }),
+        ...(q.tag === undefined ? {} : { tag: q.tag }),
+      };
+      const total = await db.countListRows(by);
+      let rows: DbMemory[];
+      if (q.sort === 'weight' && weightOf) {
+        // The faded weight is the index's, never the database's, so this order is made here over the ids the database found: pinned first, then the heaviest.
+        const all = await db.listRows(by, WEIGHT_SORT_MAX, 0);
+        const w = new Map(all.map((r) => [r.id, weightOf(r.id)]));
+        const order = all.map((r, i) => ({ r, i })).sort((a, b) => Number(b.r.pinned_at !== null) - Number(a.r.pinned_at !== null) || (b.r.pinned_at ?? 0) - (a.r.pinned_at ?? 0) || w.get(b.r.id)! - w.get(a.r.id)! || a.i - b.i);
+        rows = order.slice((n - 1) * pageSize, n * pageSize).map((x) => x.r);
+      } else {
+        rows = await db.listRows(by, pageSize, (n - 1) * pageSize);
+      }
+      // A memory in the trash keeps its text, so the words are read for every row that has a current version.
+      const versionIds = rows.flatMap((r) => (r.version_id === null ? [] : [r.version_id]));
+      const [versions, tags] = versionIds.length === 0 ? [[], []] : await Promise.all([db.versionsByIds(versionIds), db.tagsOfVersions(versionIds)]);
+      const byVersion = new Map(versions.map((v) => [v.id, v]));
+      const tagsOf = new Map<string, string[]>();
+      for (const t of tags) tagsOf.set(t.version_id, [...(tagsOf.get(t.version_id) ?? []), t.tag]);
+      return {
+        total, page: n, pageSize,
+        rows: rows.map((r): ListedMemory => {
+          const v = r.version_id === null ? undefined : byVersion.get(r.version_id);
+          return { ...memoryRow(r), name: v?.name ?? '', description: v?.description ?? '', tags: (tagsOf.get(r.version_id ?? '') ?? []).sort(byCodeUnit) };
+        }),
+      };
+    },
+
+    pinMemory: async (id, pinned, now) => {
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await readableRow(id);
+        if (row.kind !== 'personal') throw new BrainError('invalid', 'Only a personal memory is pinned here');
+        row.pinned_at = pinned ? (row.pinned_at ?? now) : null;
+        // Not a change of the memory, like a check: no change id, no change counter and no new `updated_at`.
+        await db.updateMemoryRow(row);
+        return memoryRow(row);
+      });
     },
 
     async memoryVersions(id) {

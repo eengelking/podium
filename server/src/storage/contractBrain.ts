@@ -543,4 +543,81 @@ export function brainCases(o: Openers): void {
     await refused(s.brain.markChecked(m.id, AGENT, T0 + 13), 'not-found');
     await refused(s.brain.markChecked('nope', AGENT, T0 + 13), 'not-found');
   });
+
+  onEachAdapter(o, 'a pin leads a person\'s lists without changing the memory, is cleared by an unpin, a trash is not read and a tombstone holds none (#1402)', async (s) => {
+    const ed = await person(s, 'ed');
+    const alpha = await s.projects.create('alpha', T0);
+    const m = await personal(s, ed.id, { projectId: alpha.id });
+    expect(m.pinnedAt).toBeNull();
+    const pinned = await s.brain.pinMemory(m.id, true, T0 + 5);
+    expect(pinned).toMatchObject({ pinnedAt: T0 + 5, rev: m.rev, lastChange: m.lastChange, updatedAt: m.updatedAt, versionId: m.versionId });
+    // Pinning again keeps the first time, and an unpin of a memory that is not pinned changes nothing.
+    expect((await s.brain.pinMemory(m.id, true, T0 + 6)).pinnedAt).toBe(T0 + 5);
+    expect(await s.brain.memoryHeader(m.id)).toEqual(pinned);
+    expect((await s.brain.pinMemory(m.id, false, T0 + 7)).pinnedAt).toBeNull();
+    expect((await s.brain.pinMemory(m.id, false, T0 + 8)).pinnedAt).toBeNull();
+    await s.brain.pinMemory(m.id, true, T0 + 9);
+    await s.brain.trashMemory(m.id, ADMIN, T0 + 10);
+    await refused(s.brain.pinMemory(m.id, true, T0 + 11), 'not-found');
+    await s.brain.restoreMemory(m.id, T0 + 12);
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ pinnedAt: T0 + 9 });
+    // Only a person's own memory is pinned here.
+    const shared = await project(s, alpha.id);
+    await refused(s.brain.pinMemory(shared.id, true, T0 + 13), 'invalid');
+    await refused(s.brain.pinMemory('nope', true, T0 + 13), 'not-found');
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 14);
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'deleted', pinnedAt: null });
+  });
+
+  onEachAdapter(o, 'a console list is the readable memories, filtered and ordered by the database with pinned ones first and a null last, paged, with a weight order from the caller (#1402)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const alpha = await s.projects.create('alpha', T0);
+    const beta = await s.projects.create('beta', T0);
+    const make = (name: string, now: number, over: Partial<NewMemory> = {}, tags: string[] = [], type: 'feedback' | 'user' | 'reference' = 'feedback') =>
+      personal(s, ed.id, { projectId: alpha.id, content: text({ name, tags, type }), ...over }, now);
+    const a = await make('a', T0 + 1, {}, ['x', 'y']);
+    const b = await make('b', T0 + 2, {}, ['y'], 'reference');
+    const c = await make('c', T0 + 3, { projectId: beta.id });
+    const g = await make('g', T0 + 4, { projectId: null }, [], 'user');
+    await personal(s, dana.id, { projectId: alpha.id, content: text({ name: 'dana' }) }, T0 + 5);
+    const shared = await project(s, alpha.id, { content: text({ type: 'project', name: 'shared' }) }, T0 + 6);
+    await project(s, beta.id, { content: text({ type: 'project', name: 'not a member' }) }, T0 + 7);
+    const reader = { personId: ed.id, projectId: null, memberOf: [alpha.id], console: true };
+    const names = async (q: Parameters<typeof s.brain.listReadable>[1], page?: { page: number; pageSize: number }, w?: (id: string) => number) => (await s.brain.listReadable(reader, q, page, w)).rows.map((r) => r.name);
+    // Every memory of the person and of the projects they are a member of, newest change first.
+    expect(await names({ sort: 'changed' })).toEqual(['shared', 'g', 'c', 'b', 'a']);
+    expect(await names({ sort: 'created' })).toEqual(['shared', 'g', 'c', 'b', 'a']);
+    expect(await names({ sort: 'changed', kind: 'personal' })).toEqual(['g', 'c', 'b', 'a']);
+    expect(await names({ sort: 'changed', kind: 'project' })).toEqual(['shared']);
+    expect(await names({ sort: 'changed', project: alpha.id })).toEqual(['shared', 'b', 'a']);
+    expect(await names({ sort: 'changed', project: null })).toEqual(['g']);
+    expect(await names({ sort: 'changed', type: 'reference' })).toEqual(['b']);
+    expect(await names({ sort: 'changed', tag: 'y' })).toEqual(['b', 'a']);
+    expect(await names({ sort: 'changed', tag: 'nothing' })).toEqual([]);
+    // Opening is the use: a memory never used comes last, and the more recent use first. A pin leads whatever the sort.
+    await s.brain.markUsed(a.id, T0 + 30);
+    await s.brain.markUsed(c.id, T0 + 20);
+    expect(await names({ sort: 'used' })).toEqual(['a', 'c', 'shared', 'g', 'b']);
+    await s.brain.pinMemory(b.id, true, T0 + 40);
+    await s.brain.pinMemory(g.id, true, T0 + 41);
+    expect(await names({ sort: 'used' })).toEqual(['g', 'b', 'a', 'c', 'shared']);
+    expect(await names({ sort: 'changed' })).toEqual(['g', 'b', 'shared', 'c', 'a']);
+    // The weight is the caller's, never the database's, and a pin still leads.
+    const weight = (id: string): number => ({ [a.id]: 3, [c.id]: 9, [shared.id]: 1 })[id] ?? 0;
+    expect(await names({ sort: 'weight' }, undefined, weight)).toEqual(['g', 'b', 'c', 'a', 'shared']);
+    // A page is the database's: the total is of the whole list.
+    const second = await s.brain.listReadable(reader, { sort: 'changed' }, { page: 2, pageSize: 2 });
+    expect([second.total, second.page, second.pageSize, second.rows.map((r) => r.name)]).toEqual([5, 2, 2, ['shared', 'c']]);
+    expect(second.rows[0]).toMatchObject({ kind: 'project', state: 'active', description: 'When editing', tags: [] });
+    // The trash is its own list, newest trashed first, of what the person may read but for its state; a trashed memory is in no other list.
+    await s.brain.trashMemory(a.id, ADMIN, T0 + 50);
+    await s.brain.trashMemory(c.id, ADMIN, T0 + 51);
+    expect(await names({ sort: 'trashed', states: ['trashed'], kind: 'personal' })).toEqual(['c', 'a']);
+    expect(await names({ sort: 'changed' })).toEqual(['g', 'b', 'shared']);
+    await refused(s.brain.listReadable(reader, { sort: 'changed', project: -1 }), 'invalid');
+    // A person who is not a member reads none of a project's memories, and another person's are never listed.
+    const outsider = { personId: dana.id, projectId: null, memberOf: [], console: true };
+    expect((await s.brain.listReadable(outsider, { sort: 'changed' })).rows.map((r) => r.name)).toEqual(['dana']);
+  });
 }
