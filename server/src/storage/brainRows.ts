@@ -488,6 +488,8 @@ export interface MemorySummary {
   updatedAt: number;
   /** When someone last confirmed it is still true, and null for never. */
   checkedAt: number | null;
+  /** Who wrote its current version, which the reporter's frame names (SPEC 13.7). */
+  writtenBy: { kind: BrainActorKind; name: string };
 }
 
 export interface TagCount {

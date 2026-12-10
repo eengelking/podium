@@ -123,7 +123,7 @@ describe("an agent's vote and flag for its person", () => {
     const w = await setup();
     expect((await request(w.app).post('/api/fleet/report').set('X-Podium-Token', w.ed.token).send(report())).status).toBe(200);
     const key = (await w.fleet.peers.reporters.ofOwner(w.ed.person.id))[0]!.key;
-    expect((await w.as.ed.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}`).set(H).send({ mode: 'memory' })).status).toBe(200);
+    expect((await w.as.ed.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}`).set(H).send({ mode: 'memory', access: 'readwrite' })).status).toBe(200);
     return w;
   }
   const vote = (w: W, id: string, body: unknown, token: string = w.ed.token) => request(w.app).post(`/api/fleet/sessions/s1/brain/memories/${id}/vote`).set('X-Podium-Token', token).send(body as object);

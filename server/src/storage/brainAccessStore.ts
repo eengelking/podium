@@ -3,12 +3,12 @@
 // Nothing here names a database. Both settings are off until the person turns them on, and an absent row is `off`: turning a mode off deletes its row, which keeps nothing else the
 // person set (the mirror state of #1400 is kept in its own table).
 import { BRAIN_MODES, brainModeOf } from '../../../plugin/core/protocol.js';
-import type { BrainAccessApi, BrainSetting } from './types.js';
+import { BRAIN_ACCESS, type BrainAccess, type BrainAccessApi, type BrainSetting } from './types.js';
 
 /** The longest reporter key a table holds on every database (`reporters.key`). */
 const REPORTER_KEY_MAX = 383;
 
-export interface DbBrainMode { reporter_key: string; person_id: number; mode: string; enabled: number; updated_at: number }
+export interface DbBrainMode { reporter_key: string; person_id: number; mode: string; enabled: number; access: string; updated_at: number }
 export interface DbBrainAgent { reporter_key: string; person_id: number; project_id: number; granted_at: number }
 
 /** The queries the brain access store needs. The order of rows is the one named. */
@@ -21,6 +21,8 @@ export interface BrainAccessDb {
   upsertMode(personId: number, reporterKey: string, mode: string, now: number): Promise<void>;
   /** Turns a reporter off and keeps its mode; nothing for a reporter with no row. */
   disableMode(reporterKey: string, now: number): Promise<void>;
+  /** Sets what a reporter's agents may do and keeps the rest of its row; a reporter with no row gets one that is off, with mode `sync`. */
+  setAccess(personId: number, reporterKey: string, access: string, now: number): Promise<void>;
   /** Every permission of a person for an agent to act as maintainer: by reporter key, then project id. */
   agents(personId: number): Promise<DbBrainAgent[]>;
   /** The permission a reporter's agents have in one project, with the person who gave it. */
@@ -35,7 +37,8 @@ export interface BrainAccessDb {
 function settingOf(r: DbBrainMode | undefined): BrainSetting {
   const chosen = brainModeOf(r?.mode) === 'memory' ? 'memory' : 'sync';
   const on = !!r && r.enabled === 1;
-  return { mode: on ? chosen : 'off', chosen, on };
+  const access: BrainAccess = r?.access === 'readwrite' ? 'readwrite' : 'read'; // anything else reads as the safe side
+  return { mode: on ? chosen : 'off', chosen, on, access };
 }
 
 const checkTime = (t: number): void => {
@@ -62,6 +65,12 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
       if (!(BRAIN_MODES as readonly string[]).includes(mode)) throw new RangeError('A brain mode is off, sync or memory');
       if (mode === 'off') await db.disableMode(reporterKey, now);
       else await db.upsertMode(personId, reporterKey, mode, now);
+    },
+    async setAccess(personId, reporterKey, access, now) {
+      checkKey(reporterKey);
+      checkTime(now);
+      if (!BRAIN_ACCESS.includes(access)) throw new RangeError('A brain access is read or readwrite');
+      await db.setAccess(personId, reporterKey, access, now);
     },
     async agentGrantsOf(personId) {
       return (await db.agents(personId)).map((r) => ({ reporterKey: r.reporter_key, projectId: r.project_id, grantedAt: r.granted_at }));

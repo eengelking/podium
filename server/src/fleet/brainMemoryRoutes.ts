@@ -52,7 +52,7 @@ interface Caller {
   brain: AuditedBrain;
 }
 
-type Gate = (req: Request, res: Response) => Promise<BrainReader | null>;
+type Gate = (req: Request, res: Response, write?: boolean) => Promise<BrainReader | null>;
 type Opened = MemoryView & { current: NonNullable<MemoryView['current']> };
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -163,9 +163,9 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
   };
 
   /** One tool call: the gate, the agent behind the session, then the work, with its refusals answered as codes. */
-  const handle = (work: (req: Request<NamedParams>, res: Response, who: Caller) => Promise<void>) =>
+  const handle = (work: (req: Request<NamedParams>, res: Response, who: Caller) => Promise<void>, write = false) =>
     asyncHandler(async (req, res) => {
-      const reader = await gate(req, res);
+      const reader = await gate(req, res, write);
       if (!reader) return;
       const sessionId = req.params.id!;
       // The agent is the id the server gave the session (SPEC 13.2, "Identity"), never one a call sends.
@@ -206,7 +206,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
   });
 
   /** The linked memories the reader may read, and which of them supersede this one. An edge counts only between two of the same kind and project (SPEC 13.2), so a person's own memory never marks a project's one superseded. */
-  const linksOf = async (who: Caller, m: Opened): Promise<Pick<BrainMemory, 'links' | 'supersededBy'>> => {
+  const linksOf = async (who: Caller, m: Opened): Promise<Pick<BrainMemory, 'links' | 'supersededBy'> & { supersededByNames: string[] }> => {
     const edges = await who.brain.edgesOf(m.id);
     const otherOf = (e: { fromId: string; toId: string }): string => (e.fromId === m.id ? e.toId : e.fromId);
     // Only so many linked memories are read, so those that supersede this one are asked for first and are never the ones left out.
@@ -221,7 +221,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
       const s = e.kind === 'supersedes' && e.toId === m.id ? linked.get(e.fromId) : undefined;
       return s && s.kind === m.kind && s.projectId === m.projectId ? [s.id] : [];
     });
-    return { links, supersededBy };
+    return { links, supersededBy, supersededByNames: supersededBy.map((id) => linked.get(id)!.name) };
   };
 
   router.get('/sessions/:id/brain/memories/:memoryId', toolCall(logger, 'podium_brain_get'), d.requireCertificate, handle(async (req, res, who) => {
@@ -316,7 +316,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     const m = await who.brain.createMemory({ kind: 'personal', ownerId: who.reader.personId, projectId, content, author: who.author }, fleet.now());
     callOf(res).memoryIds.push(m.id);
     res.status(201).json({ ok: true, created: true, id: m.id, version: m.versionId!, ...(await addLinks(who, f.links, m.id)) } satisfies BrainSaveAnswer);
-  }));
+  }, true));
 
   router.put('/sessions/:id/brain/memories/:memoryId', toolCall(logger, 'podium_brain_save'), d.requireCertificate, jsonBody({ limit: SAVE_BODY_LIMIT }), handle(async (req, res, who) => {
     if (!maySave(req, res, who)) return;
@@ -337,7 +337,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
       return { version, content, author: who.author };
     }, fleet.now());
     res.json({ ok: true, created: false, id, version: out.memory.versionId!, changed: out.changed, ...(await addLinks(who, f.links, id)) } satisfies BrainSaveAnswer);
-  }));
+  }, true));
 
   /**
    * The header of a memory a delete may name: one the reader may read, or one of the person's own that is already in the trash and that they could read but for that, so that a repeated delete is answered as the first was.
@@ -360,7 +360,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     // The store checks the version in the transaction that trashes, and changes nothing for a memory already there.
     const row = await who.brain.trashMemory(header.id, who.author, fleet.now(), version);
     res.json({ ok: true, id: row.id, trashedAt: row.trashedAt! } satisfies BrainDeleteAnswer);
-  }));
+  }, true));
 
   // The agent checked a memory of its person's and it is still true (SPEC 13.2 and 13.7). A change of the text does not set the mark; only this does.
   router.post('/sessions/:id/brain/memories/:memoryId/checked', toolCall(logger, 'podium_brain_checked'), d.requireCertificate, handle(async (req, res, who) => {
@@ -368,5 +368,5 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     if (header.kind !== 'personal') throw new Refused(403, 'not-a-maintainer', PROJECT_MEMORY_WORDS);
     const row = await who.brain.markChecked(header.id, who.author, fleet.now());
     res.json({ ok: true, id: row.id, checkedAt: row.checkedAt! } satisfies BrainCheckedAnswer);
-  }));
+  }, true));
 }

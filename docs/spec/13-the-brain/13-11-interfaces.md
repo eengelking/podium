@@ -20,8 +20,8 @@ that has a person behind it. Every route is listed in `plugin/core/tls/routes.mj
 
 | Route | Tool or use |
 |---|---|
-| `GET /status` | What the session may do with the brain now: `{ ok: true, mode }` with `mode` `sync` or `memory`, or a refusal with the `code` `brain-off` or `no-person` (#1395). Every other route below is refused the same way before it does anything |
-| `POST /search` | `podium_brain_search` (a `POST`, so that no query term is in a URL or a log) |
+| `GET /status` | What the session may do with the brain now: `{ ok: true, mode, access, projectMemoryCount }` with `mode` `sync` or `memory`, `access` `read` or `readwrite` (what its person allowed, #1401) and `projectMemoryCount` the number of memories of the session's project its person may read (0 with no project or when not a member; a count and never a memory), or a refusal with the `code` `brain-off` or `no-person` (#1395). Every other route below is refused the same way before it does anything |
+| `POST /search` | `podium_brain_search` (a `POST`, so that no query term is in a URL or a log). Each item carries `writtenBy` (`kind`, `name`) and, beside `supersededBy` (ids), `supersededByNames` in the same order (#1401) |
 | `GET /tags` | `podium_brain_tags` |
 | `GET /memories/:memoryId` | `podium_brain_get` |
 | `GET /memories/:memoryId/resources/:resourceId` | `podium_brain_resource` |
@@ -29,7 +29,7 @@ that has a person behind it. Every route is listed in `plugin/core/tls/routes.mj
 | `DELETE /memories/:memoryId?version=` | `podium_brain_delete`: moves the memory to the trash, from the version named. Deleting one already there answers as the first delete did |
 | `POST /memories/:memoryId/checked` | `podium_brain_checked` |
 | `POST /memories/:memoryId/vote` | `podium_brain_vote` |
-| `POST /memories/:memoryId/flag` | `podium_brain_flag` |
+| `POST /memories/:memoryId/flag` | `podium_brain_flag`, with an optional `reason` of text (500 characters at most, `invalid`; a secret is `secret-found` and flags nothing). The reason is checked and not stored (#1401) |
 | `GET /requests`, `POST /requests`, `POST /requests/:id/decide` | `podium_brain_requests`, `podium_brain_request` and `podium_brain_approve` |
 | `GET /load` | The summaries for session start in `memory` mode, and the offline copy |
 | `POST /sync/plan` | The first step of a sync ([13.5](13-05-sync-with-local-memory-files.md)), from `podium_brain_sync` and at session start |
@@ -66,7 +66,7 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 | `GET /projects`, `PUT /projects/:id` | The person's projects, and a rename by a member. Only the name shown changes, and a person who is not a member is refused with 403. The admin secret has no projects of its own and is refused |
 | `GET /projects/access/:reporterKey`, `PUT /projects/access/:reporterKey`, `DELETE /projects/access/:reporterKey` | The directory rules of one of the person's own reporters and the folders that still need one, a rule set by `directory` and `name` in the body, and a rule removed by `?directory=` (#1396). A reporter that is not the person's is a 404 |
 | `DELETE /review/runs/:id` | End a run |
-| `GET /access`, `PUT /access/:reporterKey`, `PUT /access/:reporterKey/agents/:projectId` | The Admin's switch, the person's reporters with the machine's option, the mode they chose, whether the brain is on and what sessions do now (`GET`); `mode` (`sync` or `memory`, which also turns the brain on) or `on` (true or false, which keeps the mode chosen) in the body (`PUT`); and, for a maintainer of the project only, `allow` in the body to give or take back the permission for that reporter's agents to act as maintainer (#1395). A reporter that is not the person's is a 404, and the admin secret has no reporters of its own. The sync direction and the folders come with the sync |
+| `GET /access`, `PUT /access/:reporterKey`, `PUT /access/:reporterKey/agents/:projectId` | The Admin's switch, the person's reporters with the machine's option, the mode they chose, whether the brain is on and what sessions do now (`GET`); `mode` (`sync` or `memory`, which also turns the brain on) or `on` (true or false, which keeps the mode chosen) and `access` (`read` or `readwrite`, `read` until chosen; it turns nothing on and may be sent alone, #1401) in the body (`PUT`), each reporter of `GET` carrying `access` and `canWrite` (the brain works for it and its person chose `readwrite`, which the Maintainer tab depends on); and, for a maintainer of the project only, `allow` in the body to give or take back the permission for that reporter's agents to act as maintainer (#1395). A reporter that is not the person's is a 404, and the admin secret has no reporters of its own. The sync direction and the folders come with the sync |
 | `PUT /settings` | Reviewer |
 | `POST /review/runs`, `GET /review/proposals`, `POST /review/proposals/:id` | A review |
 
@@ -101,6 +101,7 @@ The `code` of a refusal, with its status:
 | `code` | Status | When |
 |---|---|---|
 | `brain-off` | 403 | The Admin flag, the machine's option or the console mode is off (#1395). A session whose option this server has not heard since it started is refused too, until its next report |
+| `read-only` | 403 | `podium_brain_save`, `podium_brain_delete`, `podium_brain_checked`, `podium_brain_vote` or `podium_brain_flag` from a reporter its person set to Read in My reporters (#1401). The words say that searching and opening still work and that the person can choose Read and write. A refused call counts against no limit |
 | `not-an-admin` | 403 | `POST /projects/:id/reading` by a person who is not an Admin: only an Admin reads a project that is not their own |
 | `not-a-maintainer` | 403 | A maintainer's act by someone who is not one, or an agent without permission |
 | `admin-read-needs-notice` | 403 | The admin secret reading what a person or a project's maintainers are owed a notice of: it names no Admin to tell them of, so a named Admin reads instead |

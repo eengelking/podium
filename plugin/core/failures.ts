@@ -1,6 +1,7 @@
 // Failure classification, excerpts and redaction (SPEC 6.4). Pure: no `$` here.
 import type { AgentStatus, Failure, FailureClass } from './protocol.ts';
 import { redactBounded } from './diffRedact.ts';
+import { isBrainTool } from './brainName.ts';
 
 export const LIMITS = {
   call: 300,
@@ -158,6 +159,8 @@ export function candidateFrom(
   result: { deny?: string; isError?: boolean; text?: string; result?: unknown },
   at: number,
 ): FailureCandidate | null {
+  // A brain tool's input and result are a memory's text: never in a failure record (SPEC 13.7).
+  if (isBrainTool(tool)) return null;
   const denied = typeof result.deny === 'string';
   if (!denied && result.isError !== true) return null;
   const text = denied ? result.deny! : typeof result.text === 'string' ? result.text : typeof result.result === 'string' ? result.result : '';

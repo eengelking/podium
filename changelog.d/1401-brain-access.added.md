@@ -1,0 +1,1 @@
+Brain: a person chooses, for each of their reporters in My reporters, whether its agents may only read the brain or also write to it (read until chosen). A reporter set to Read is refused `read-only` by save, delete, checked, vote and flag, and the server also drops any brain tool call and its result from the Activity feed, the stored Activity history and recordings (#1401).

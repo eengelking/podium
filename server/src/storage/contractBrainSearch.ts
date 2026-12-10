@@ -184,7 +184,7 @@ export function brainSearchStoreCases(o: Openers): void {
     // A summary carries no body and no resource content: only the names and one-line descriptions of the resources.
     const [summary] = await s.brain.readableSummaries({ personId: ed.id, projectId: alpha.id, memberOf: [] }, [mineA.id]);
     expect(summary).toEqual({
-      id: mineA.id, kind: 'personal', projectId: alpha.id, type: 'feedback', state: 'active', name: 'mine in alpha', description: 'When editing', tags: ['x', 'y'], resources: [{ name: 'res', description: 'one line' }], updatedAt: T0 + 3, checkedAt: null,
+      id: mineA.id, kind: 'personal', projectId: alpha.id, type: 'feedback', state: 'active', name: 'mine in alpha', description: 'When editing', tags: ['x', 'y'], resources: [{ name: 'res', description: 'one line' }], updatedAt: T0 + 3, checkedAt: null, writtenBy: { kind: 'agent', name: 'worker' },
     });
     expect(JSON.stringify(summary)).not.toContain('SECRET');
     // At most 200 at once.

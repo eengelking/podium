@@ -1323,11 +1323,16 @@ export interface ProjectStoreApi {
   removeDirectoryRule(personId: number, machineId: string, directory: string): Promise<boolean>;
 }
 
-/** One reporter's brain setting: the mode chosen, whether the brain is on, and the mode that comes to. */
+/** What a reporter's agents may do with the brain once it is on: `read` (search, open and mark, but not save, delete, check, vote or flag) or `readwrite` (#1401, SPEC 13.1). */
+export type BrainAccess = 'read' | 'readwrite';
+export const BRAIN_ACCESS: readonly BrainAccess[] = ['read', 'readwrite'];
+
+/** One reporter's brain setting: the mode chosen, whether the brain is on, the mode that comes to, and what its agents may do (`read` until the person chooses). */
 export interface BrainSetting {
   mode: BrainMode;
   chosen: Exclude<BrainMode, 'off'>;
   on: boolean;
+  access: BrainAccess;
 }
 
 /** What a person decided about the brain for their own reporters (#1395, SPEC 13.1 and 13.3). Both settings are off until set, and a reporter that is not the person's is the route's to refuse, not the store's. */
@@ -1338,6 +1343,8 @@ export interface BrainAccessApi {
   modesOf(personId: number): Promise<(BrainSetting & { reporterKey: string; updatedAt: number })[]>;
   /** Sets the mode, `sync` or `memory`, and turns the brain on; `off` turns it off and keeps the mode that was chosen, and makes nothing for a reporter with none. Rejects with a RangeError for a mode that is none of the three. */
   setMode(personId: number, reporterKey: string, mode: BrainMode, now: number): Promise<void>;
+  /** Sets what the reporter's agents may do, `read` or `readwrite`, and keeps the mode and whether the brain is on; a reporter with no row gets one that is off. Rejects with a RangeError for any other value. */
+  setAccess(personId: number, reporterKey: string, access: BrainAccess, now: number): Promise<void>;
   /** Every project a reporter of the person has the permission to act as maintainer in: by reporter key, then project. Membership is not checked here; a person who left the project no longer has the role. */
   agentGrantsOf(personId: number): Promise<{ reporterKey: string; projectId: number; grantedAt: number }[]>;
   /** Whether this person gave the permission for this reporter and project: one given by an earlier owner of the reporter is not theirs. */

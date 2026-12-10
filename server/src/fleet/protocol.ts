@@ -5,6 +5,7 @@
 
 import { parseBuild } from './parseBuild.js';
 import { parseNightly } from '../../../plugin/core/versionLabel.js';
+import { isBrainTool } from '../../../plugin/core/brainName.js';
 import { stripFormat } from '../storage/peerText.js';
 import { repoNameOf } from '../../../plugin/core/repoName.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
@@ -1111,7 +1112,10 @@ export function validateFileDiffReply(body: unknown): { ok: true; reply: FileDif
 
 const ACTIVITY_KINDS: readonly ActivityKind[] = ['tool', 'text', 'reasoning'];
 
-/** A loop's activity feed (#118). Absent stays absent; each entry is cut to its limit, a longer list is rejected. */
+/**
+ * A loop's activity feed (#118). Absent stays absent; each entry is cut to its limit, a longer list is rejected. A call of a brain tool (`podium_brain_*`) is dropped, so that its input and result reach neither the live
+ * window nor the stored history, whatever a reporter sent (#1401, SPEC 13.7). A tool entry's text is the tool's name, a space and a summary.
+ */
 function activity(v: unknown, path: string): { activity?: ActivityEntry[] } {
   if (v === undefined || v === null) return {};
   return {
@@ -1146,7 +1150,7 @@ function activity(v: unknown, path: string): { activity?: ActivityEntry[] } {
         if (tool) entry.exitCode = n;
       }
       return entry;
-    }),
+    }).filter((e) => !(e.kind === 'tool' && isBrainTool(e.text.split(' ', 1)[0]))),
   };
 }
 
@@ -1387,6 +1391,15 @@ function recordingEntry(v: unknown, path: string): RecordingEntry {
   return entry;
 }
 
+/**
+ * A recording never holds a call of a brain tool or its result (#1401, SPEC 13.7): a `tool` or `result` entry named `podium_brain_*` is dropped, and so is a `result` that answers a dropped call of the same loop in this
+ * batch, whatever name it carries. The entries that stay keep their own numbers.
+ */
+function withoutBrainCalls(entries: RecordingEntry[]): RecordingEntry[] {
+  const calls = new Set(entries.filter((e) => e.kind === 'tool' && isBrainTool(e.name)).map((e) => `${e.loop}\u0000${e.seq}`));
+  return entries.filter((e) => !((e.kind === 'tool' || e.kind === 'result') && (isBrainTool(e.name) || (e.kind === 'result' && e.callSeq !== undefined && calls.has(`${e.loop}\u0000${e.callSeq}`)))));
+}
+
 /** Validates one batch of recorded entries (POST …/recording, #353). Text keeps its line breaks. Never throws. */
 export function validateRecordingBatch(body: unknown): { ok: true; batch: RecordingBatch } | { ok: false; error: string; path: string } {
   try {
@@ -1397,7 +1410,7 @@ export function validateRecordingBatch(body: unknown): { ok: true; batch: Record
       batch: {
         v: 1,
         sentAt: whole(o.sentAt, '$.sentAt'),
-        entries: arr(o.entries, '$.entries', RECORDING_LIMITS.entries).map((e, i) => recordingEntry(e, `$.entries[${i}]`)),
+        entries: withoutBrainCalls(arr(o.entries, '$.entries', RECORDING_LIMITS.entries).map((e, i) => recordingEntry(e, `$.entries[${i}]`))),
       },
     };
   } catch (err) {

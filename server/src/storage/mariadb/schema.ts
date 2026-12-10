@@ -1238,6 +1238,13 @@ CREATE INDEX IF NOT EXISTS access_notice_told_person ON access_notice_told(perso
 ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS pinned_at INT;
 `),
   },
+  {
+    version: 57,
+    // What a reporter's agents may do with the brain, `read` or `readwrite` (#1401). See SQLite migration 82. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_reporters ADD COLUMN IF NOT EXISTS access K(16) NOT NULL DEFAULT 'read';
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

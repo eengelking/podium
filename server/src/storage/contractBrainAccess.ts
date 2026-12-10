@@ -12,24 +12,24 @@ export function brainAccessCases(o: Openers): void {
   onEachAdapter(o, 'a reporter has the brain off until its person turns it on, and off keeps the mode they chose (#1395)', async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');
-    const none = { personId: null, mode: 'off', chosen: 'sync', on: false };
+    const none = { personId: null, mode: 'off', chosen: 'sync', on: false, access: 'read' };
     expect(await s.brainAccess.modeOf('laptop')).toEqual(none);
     expect(await s.brainAccess.modesOf(ed.id)).toEqual([]);
     await s.brainAccess.setMode(ed.id, 'laptop', 'sync', T0);
     await s.brainAccess.setMode(ed.id, 'desktop', 'memory', T0 + 1);
     await s.brainAccess.setMode(dana.id, 'dana-box', 'sync', T0 + 2);
-    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'sync', chosen: 'sync', on: true });
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'sync', chosen: 'sync', on: true, access: 'read' });
     // By reporter key, and only the person's own.
     expect(await s.brainAccess.modesOf(ed.id)).toEqual([
-      { reporterKey: 'desktop', mode: 'memory', chosen: 'memory', on: true, updatedAt: T0 + 1 },
-      { reporterKey: 'laptop', mode: 'sync', chosen: 'sync', on: true, updatedAt: T0 },
+      { reporterKey: 'desktop', mode: 'memory', chosen: 'memory', on: true, access: 'read', updatedAt: T0 + 1 },
+      { reporterKey: 'laptop', mode: 'sync', chosen: 'sync', on: true, access: 'read', updatedAt: T0 },
     ]);
     // A second set changes the one row.
     await s.brainAccess.setMode(ed.id, 'laptop', 'memory', T0 + 3);
     expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.mode, r.updatedAt])).toEqual([['desktop', 'memory', T0 + 1], ['laptop', 'memory', T0 + 3]]);
     // Off turns the brain off and keeps what was chosen, so turning it on again returns to it.
     await s.brainAccess.setMode(ed.id, 'laptop', 'off', T0 + 4);
-    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'off', chosen: 'memory', on: false });
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'off', chosen: 'memory', on: false, access: 'read' });
     expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.mode, r.chosen, r.on])).toEqual([['desktop', 'memory', 'memory', true], ['laptop', 'off', 'memory', false]]);
     await s.brainAccess.setMode(ed.id, 'laptop', 'memory', T0 + 5);
     expect(await s.brainAccess.modeOf('laptop')).toMatchObject({ mode: 'memory', on: true });
@@ -39,6 +39,29 @@ export function brainAccessCases(o: Openers): void {
     expect((await s.brainAccess.modesOf(dana.id)).map((r) => r.reporterKey)).toEqual(['dana-box']);
     await expect(s.brainAccess.setMode(ed.id, 'laptop', 'everything' as never, T0)).rejects.toBeInstanceOf(RangeError);
     await expect(s.brainAccess.setMode(ed.id, '', 'sync', T0)).rejects.toBeInstanceOf(RangeError);
+  });
+
+  onEachAdapter(o, 'what a reporter\'s agents may do is read until its person chooses, and the mode, whether it is on and the choice are each kept by the others (#1401)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    await s.brainAccess.setMode(ed.id, 'laptop', 'memory', T0);
+    expect(await s.brainAccess.modeOf('laptop')).toMatchObject({ mode: 'memory', on: true, access: 'read' });
+    await s.brainAccess.setAccess(ed.id, 'laptop', 'readwrite', T0 + 1);
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'memory', chosen: 'memory', on: true, access: 'readwrite' });
+    // A new mode keeps the access, and turning the brain off and on again keeps it too.
+    await s.brainAccess.setMode(ed.id, 'laptop', 'sync', T0 + 2);
+    await s.brainAccess.setMode(ed.id, 'laptop', 'off', T0 + 3);
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'off', chosen: 'sync', on: false, access: 'readwrite' });
+    await s.brainAccess.setMode(ed.id, 'laptop', 'sync', T0 + 4);
+    expect(await s.brainAccess.modeOf('laptop')).toMatchObject({ mode: 'sync', on: true, access: 'readwrite' });
+    // The access keeps the mode and the switch, and a reporter with no row gets one that is off.
+    await s.brainAccess.setAccess(ed.id, 'laptop', 'read', T0 + 5);
+    expect(await s.brainAccess.modeOf('laptop')).toMatchObject({ mode: 'sync', on: true, access: 'read' });
+    await s.brainAccess.setAccess(dana.id, 'dana-box', 'readwrite', T0 + 6);
+    expect(await s.brainAccess.modeOf('dana-box')).toEqual({ personId: dana.id, mode: 'off', chosen: 'sync', on: false, access: 'readwrite' });
+    expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.access])).toEqual([['laptop', 'read']]);
+    await expect(s.brainAccess.setAccess(ed.id, 'laptop', 'write' as never, T0)).rejects.toBeInstanceOf(RangeError);
+    await expect(s.brainAccess.setAccess(ed.id, '', 'read', T0)).rejects.toBeInstanceOf(RangeError);
   });
 
   onEachAdapter(o, 'a maintainer\'s permission for a reporter\'s agents is off until given, per reporter and project, and goes with the project (#1395)', async (s) => {

@@ -14,7 +14,11 @@ import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeToast } from '../cor
 import { Responder, sessionPath } from '../core/respond.ts';
 import { isRecordingGrant, Transport, type FetchLike } from '../core/transport.ts';
 import { setTitle } from '../core/plan.ts';
-import type { PeerToolName } from '../core/peerTools.ts';
+import type { PeerCallOutcome, PeerToolName } from '../core/peerTools.ts';
+import { runBrainTool, type BrainToolName } from '../core/brainTools.ts';
+
+/** How long a brain tool waits for Podium: inside a tool call's patience, as the messaging tools do. */
+const BRAIN_CALL_WAIT_MS = 8000;
 import { Peers } from './peers.ts';
 import { Answering, RESPOND_OFF, type Consent, type Host } from './answering.ts';
 import { buildReport, type ReportMeta } from './report.ts';
@@ -727,6 +731,39 @@ export class Reporter {
     const rootId = this.store.rootOf.get(sessionId);
     const root = rootId ? this.store.roots.get(rootId) : undefined;
     return peers.tool(name, root, root ? this.transportOf(root) : undefined, !!root && root.id !== sessionId, input);
+  }
+
+  /**
+   * Whether the model is offered the brain's tools (#1401, SPEC 13.7): the machine's `brain` option is not `off`, and some real session has reported (the launch placeholder is no session a tool could
+   * run in). With the option off they are never offered, and a host cannot take them back once they are, so the server refuses a call after the console turns the brain off.
+   */
+  get offersBrain(): boolean {
+    return (this.opts.brain ?? 'off') !== 'off' && [...this.transports].some(([id, t]) => t.sent > 0 && !isLaunchId(id));
+  }
+
+  /** One of the brain's tools (`core/brainTools.ts` holds what each does), from the session it ran in: refused from a subagent's session and while the brain is not on for the session. The answer is text, never a thrown error. */
+  async brainTool(name: BrainToolName, sessionId: string, input: unknown): Promise<string> {
+    const rootId = this.store.rootOf.get(sessionId);
+    const root = rootId ? this.store.roots.get(rootId) : undefined;
+    const t = root ? this.transportOf(root) : undefined;
+    const on = !!root && !!t && !root.done && (this.opts.brain ?? 'off') !== 'off' && t.sent > 0;
+    const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<PeerCallOutcome> => {
+      if (t && t.online === false && this.deps.now() < t.nextAttemptAt) return 'unreachable';
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<'unanswered'>((resolve) => {
+        timer = setTimeout(() => resolve('unanswered'), this.deps.peerCallMs ?? BRAIN_CALL_WAIT_MS);
+      });
+      try {
+        return (await Promise.race([this.responder.call(method, path, body), limit])) ?? 'unreachable';
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    return runBrainTool(name, input, {
+      subagent: !!root && root.id !== sessionId,
+      io: on ? { sessionId: root!.id, call } : null,
+      off: (prefix) => `${prefix} The brain is off on this machine (PODIUM_BRAIN), or the session has not reported yet or has ended.`,
+    });
   }
 
   /** `/podium allow|decline|deliver <id>` typed in a session, and the waiting requests `/podium` lists. */

@@ -218,10 +218,11 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
     for (const name of MESSAGING_TOOLS) if (!offered.some((t) => t.name === name)) editor.remove(name);
     for (const t of offered) editor.add({ name: t.name, description: t.description, input: t.input, execute: (input, context) => t.execute(input, context) });
   }).catch(() => undefined);
-  let offering = reporter.offersMessaging;
+  let offering = `${reporter.offersMessaging}/${reporter.offersBrain}`;
   const reloadTools = (): void => {
-    if (reporter.offersMessaging === offering) return;
-    offering = reporter.offersMessaging;
+    const now = `${reporter.offersMessaging}/${reporter.offersBrain}`;
+    if (now === offering) return;
+    offering = now;
     void ctx.tool.reload().catch(() => undefined);
   };
   // What a session that goes idle still runs (a shell, a subagent): reported as the wait, so it is not shown as waiting on the person (#987).

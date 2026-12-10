@@ -77,7 +77,7 @@ async function setup() {
     const a = request.agent(app);
     expect((await a.post('/api/fleet/respond/sign-in').set(H).send({ name, token })).status).toBe(200);
     const key = (await fleet.peers.reporters.ofOwner(personId))[0]!.key;
-    expect((await a.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}`).set(H).send({ mode: 'memory' })).status).toBe(200);
+    expect((await a.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}`).set(H).send({ mode: 'memory', access: 'readwrite' })).status).toBe(200);
   };
   await turnOn('Ed', ed.token, ed.person.id);
   await turnOn('Root', root.token, root.person.id);
@@ -666,5 +666,123 @@ describe('rate limits, the version window and the log of a call', () => {
     expect(reporterTarget('DELETE', `${base}/${GONE}?version=${GONE}`)).toEqual({ method: 'DELETE', path: `${base}/${GONE}?version=${GONE}` });
     expect(reporterTarget('DELETE', base)).toBeNull();
     expect(reporterTarget('POST', `${base}/${GONE}/restore`)).toBeNull();
+  });
+});
+
+// A reporter its person set to Read may search and open but not save, delete, check, vote or flag (#1401, SPEC 13.1 and 13.11). The setup turns the brain on at `readwrite`; each test sets the level in the store, which every call reads.
+describe('a reporter set to Read', () => {
+  const READ_ONLY = { ok: false, code: 'read-only' };
+  async function atLevel(access: 'read' | 'readwrite') {
+    const w = await setup();
+    const key = (await w.fleet.peers.reporters.ofOwner(w.ed.person.id))[0]!.key;
+    await w.storage.brainAccess.setAccess(w.ed.person.id, key, access, NOW);
+    const m = await w.mine(w.ed.person.id, w.alpha.id, 'zebra rule');
+    await w.fleet.brainWeights.opened({ personId: w.ed.person.id, sessionId: 's1' }, 's1', m.id);
+    return { w, m, key };
+  }
+
+  it('is refused read-only by a new save, with words a model can be shown, and nothing is written', async () => {
+    const { w } = await atLevel('read');
+    const out = await w.ed_.create('s1', fresh('Run the linter'));
+    expect(out).toMatchObject({ status: 403, body: { ...READ_ONLY, error: expect.stringContaining('Read and write') } });
+    expect((await w.storage.brain.listMemories({ ownerId: w.ed.person.id })).total).toBe(1);
+  });
+
+  it('is refused read-only by a change of a memory, and the text is kept', async () => {
+    const { w, m } = await atLevel('read');
+    expect(await w.ed_.change('s1', m.id, { version: m.versionId, body: 'new text' })).toMatchObject({ status: 403, body: READ_ONLY });
+    expect((await w.storage.brain.memoryView(m.id))!.current!.content.body).toBe('BODY of zebra rule');
+  });
+
+  it('is refused read-only by a delete, and the memory stays', async () => {
+    const { w, m } = await atLevel('read');
+    expect(await w.ed_.remove('s1', m.id, m.versionId)).toMatchObject({ status: 403, body: READ_ONLY });
+    expect((await w.storage.brain.memoryView(m.id))!.state).toBe('active');
+  });
+
+  it('is refused read-only by checked, and the mark is not set', async () => {
+    const { w, m } = await atLevel('read');
+    expect(await w.ed_.checked('s1', m.id)).toMatchObject({ status: 403, body: READ_ONLY });
+    expect((await w.storage.brain.memoryView(m.id))!.checkedAt).toBeNull();
+  });
+
+  it('is refused read-only by a vote, and counts nothing', async () => {
+    const { w, m } = await atLevel('read');
+    expect(await w.ed_.vote('s1', m.id, 'wrong')).toMatchObject({ status: 403, body: READ_ONLY });
+  });
+
+  it('is refused read-only by a flag, and the memory is not flagged', async () => {
+    const { w, m } = await atLevel('read');
+    expect(await w.ed_.flag('s1', m.id)).toMatchObject({ status: 403, body: READ_ONLY });
+    expect((await w.storage.brain.memoryView(m.id))!.state).toBe('active');
+  });
+
+  it('still searches, lists tags, opens a memory and reads a resource, and logs a refused call with the code', async () => {
+    const { w, m } = await atLevel('read');
+    await w.fleet.brainSearch.start();
+    const found = await request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'zebra' });
+    expect(found.status).toBe(200);
+    expect((await request(w.app).get('/api/fleet/sessions/s1/brain/tags').set('X-Podium-Token', w.ed.token)).status).toBe(200);
+    expect((await w.ed_.get('s1', m.id)).status).toBe(200);
+    await w.ed_.flag('s1', m.id);
+    expect(w.lines.find((l) => l.event === 'brain.call' && l.outcome === 'read-only')).toMatchObject({ tool: 'podium_brain_flag', status: 403 });
+  });
+
+  it('does everything the routes allow once its person chooses Read and write, and again nothing when they choose Read', async () => {
+    const { w, m, key } = await atLevel('readwrite');
+    expect((await w.ed_.create('s1', fresh('Run the linter'))).status).toBe(201);
+    expect((await w.ed_.change('s1', m.id, { version: m.versionId, body: 'new text' })).status).toBe(200);
+    expect((await w.ed_.checked('s1', m.id)).status).toBe(200);
+    expect((await w.ed_.vote('s1', m.id, 'up')).status).toBe(200);
+    expect((await w.ed_.flag('s1', m.id)).status).toBe(200);
+    const view = (await w.storage.brain.memoryView(m.id))!;
+    expect((await w.ed_.remove('s1', m.id, view.versionId!)).status).toBe(200);
+    await w.storage.brainAccess.setAccess(w.ed.person.id, key, 'read', NOW + 1);
+    expect(await w.ed_.create('s1', fresh('Another'))).toMatchObject({ status: 403, body: READ_ONLY });
+  });
+
+  it('is told how far the session may go by the status route, with how many project memories its person may read in its project', async () => {
+    const { w, key } = await atLevel('read');
+    await w.shared(w.alpha.id, 'one');
+    await w.shared(w.alpha.id, 'two');
+    await w.shared(w.beta.id, 'elsewhere');
+    const status = (sid: string) => request(w.app).get(`/api/fleet/sessions/${sid}/brain/status`).set('X-Podium-Token', w.ed.token);
+    expect((await status('s1')).body).toMatchObject({ ok: true, mode: 'memory', access: 'read', projectMemoryCount: 2 });
+    await w.storage.brainAccess.setAccess(w.ed.person.id, key, 'readwrite', NOW + 1);
+    expect((await status('s1')).body).toMatchObject({ access: 'readwrite', projectMemoryCount: 2 });
+    // No project, or one the person is not a member of, has none to show.
+    expect((await status('s3')).body).toMatchObject({ projectMemoryCount: 0 });
+    expect((await status('s2')).body).toMatchObject({ projectMemoryCount: 0 });
+  });
+});
+
+describe('a flag with a reason, and what a search names (#1401)', () => {
+  it('takes a reason of text, refuses one that is not or is too long, and refuses a secret naming the pattern and never the text, flagging nothing and spending no flag', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, w.alpha.id, 'zebra rule');
+    const flag = (body: unknown) => request(w.app).post(`/api/fleet/sessions/s1/brain/memories/${m.id}/flag`).set('X-Podium-Token', w.ed.token).send(body as object);
+    expect(await flag({ reason: 7 })).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect(await flag({ reason: 'x'.repeat(501) })).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    const secret = await flag({ reason: `the key is ${KEY}` });
+    expect(secret).toMatchObject({ status: 422, body: { ok: false, code: 'secret-found' } });
+    expect(JSON.stringify(secret.body)).not.toContain(KEY);
+    expect((await w.storage.brain.memoryView(m.id))!.state).toBe('active');
+    expect(await flag({ reason: 'it says the build is green and it is not' })).toMatchObject({ status: 200, body: { ok: true, state: 'flagged' } });
+    expect(JSON.stringify(w.lines)).not.toContain('the build is green');
+  });
+
+  it('names the writer of each search result and the name of each memory that supersedes it', async () => {
+    const w = await setup();
+    const oldOne = await w.mine(w.ed.person.id, w.alpha.id, 'zebra rule');
+    const newOne = await w.mine(w.ed.person.id, w.alpha.id, 'zebra rule revised');
+    await w.storage.brain.addEdge({ kind: 'supersedes', fromId: newOne.id, toId: oldOne.id, by: AGENT }, NOW);
+    await w.fleet.brainSearch.start();
+    const found = await request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'zebra' });
+    expect(found.status).toBe(200);
+    const old = found.body.items.find((i: { id: string }) => i.id === oldOne.id);
+    expect(old).toMatchObject({ writtenBy: { kind: 'agent', name: 'worker' }, supersededBy: [newOne.id], supersededByNames: ['zebra rule revised'] });
+    expect(found.body.items.find((i: { id: string }) => i.id === newOne.id)).toMatchObject({ supersededBy: [], supersededByNames: [] });
+    const opened = await w.ed_.get('s1', oldOne.id);
+    expect(opened.body.memory).toMatchObject({ supersededBy: [newOne.id], supersededByNames: ['zebra rule revised'] });
   });
 });

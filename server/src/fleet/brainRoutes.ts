@@ -3,6 +3,7 @@
 // They are the signed-in person's own data: there is no Admin read of them, so nothing here needs the notice an Admin read of a person's content carries.
 import type { Request, Response, Router } from 'express';
 import { BRAIN_MODES, brainModeOf, type BrainMode } from '../../../plugin/core/protocol.js';
+import { BRAIN_ACCESS, type BrainAccess } from '../storage/types.js';
 import { asyncHandler } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
@@ -16,6 +17,7 @@ import type { VoteReason } from '../storage/brainWeight.js';
 import { CALL_RATES, FLAG_RATES, RateWindows } from '../brain/rateLimit.js';
 import { brainRefusal } from './brainWindow.js';
 import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
+import { secretPatternNames } from './secretPatterns.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
 import type { SessionRow } from '../storage/rows.js';
@@ -27,6 +29,9 @@ import { recordAlertWords } from './accessNotices.js';
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
 
 /** The shared words of a refusal that is not one of the brain's own codes. */
+/** The longest reason a flag carries. */
+const FLAG_REASON_MAX = 500;
+
 const NOT_FOUND = { ok: false, error: 'No such session.', code: 'not-found' } as const;
 
 const NO_PERSON: BrainRefusal = { ok: false, status: 403, code: 'no-person', error: NO_PERSON_WORDS };
@@ -59,14 +64,20 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (!out.ok) return void no(out);
     const old = await outdated(row, out.personId, out.reporterKey);
     if (old) return void refuse(req, res, old.status, old.error, { code: old.code });
-    res.json({ ok: true, mode: out.mode });
+    // How many project memories the session's person may read in its project (SPEC 13.7), a count and never a memory: none without a project or without membership of it.
+    const project = await fleet.storage.projects.projectOfSession(row.id);
+    const projectId = project?.projectId ?? null;
+    const member = projectId !== null && (await fleet.storage.projects.projectsOf(out.personId)).some((p) => p.id === projectId);
+    const projectMemoryCount = member ? (await fleet.brainFor({ personId: out.personId }).listMemories({ kind: 'project', projectId, states: ['active', 'flagged'] }, { pageSize: 1 })).total : 0;
+    res.json({ ok: true, mode: out.mode, access: out.access, projectMemoryCount });
   }));
 
   /**
    * The gate of the brain's own calls (#1399, #1398): a person's certificate, a live session of theirs, the brain on for it (`decide`), a reporter inside the version window and the session's call rate. Answers and returns null otherwise. On success it
+   * `write` is for a call that saves, deletes, checks, votes or flags: a session its person set to Read is refused `read-only` (#1401) before the call is counted. On success it
    * gives the reader the access rules of SPEC 13.3 apply to: the session's project (none when it has none) and the projects its person is a member of.
    */
-  const reader = async (req: Request, res: Response): Promise<BrainReader | null> => {
+  const reader = async (req: Request, res: Response, write = false): Promise<BrainReader | null> => {
     const row = await fleet.db.getSession(String(req.params.id));
     const id = d.identityOf(res);
     const no = (out: BrainRefusal): null => {
@@ -85,6 +96,10 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (old) {
       refuse(req, res, old.status, old.error, { code: old.code });
       return null;
+    }
+    if (write) {
+      const ro = fleet.brain.writeRefusal(out);
+      if (ro) return no(ro);
     }
     if (!withinRate(limits, `calls:${row.id}`, CALL_RATES, 'brain calls from this session', refuse, req, res)) return null;
     const [project, member] = await Promise.all([fleet.storage.projects.projectOfSession(row.id), fleet.storage.projects.projectsOf(id.person.id)]);
@@ -156,7 +171,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   // A vote on a memory, by an agent for its person (#1400, SPEC 13.4): one for the person and memory whatever the number of sessions, and only after this session opened the memory. `not-relevant` from a summary only keeps
   // the memory out of this session's later searches. Who voted is in the memory log; the weight history holds no one.
   router.post('/sessions/:id/brain/memories/:memoryId/vote', toolCall(logger, 'podium_brain_vote'), d.requireCertificate, jsonBody({ limit: '4kb' }), asyncHandler(async (req, res) => {
-    const who = await reader(req, res);
+    const who = await reader(req, res, true);
     if (!who) return;
     const memoryId = memoryOf(req, res);
     if (memoryId === null) return;
@@ -175,11 +190,17 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   }));
 
   // A flag, by an agent for its person: the memory is still returned, marked flagged. A flag on a project memory is on the project's log for its maintainers.
-  router.post('/sessions/:id/brain/memories/:memoryId/flag', toolCall(logger, 'podium_brain_flag'), d.requireCertificate, asyncHandler(async (req, res) => {
-    const who = await reader(req, res);
+  router.post('/sessions/:id/brain/memories/:memoryId/flag', toolCall(logger, 'podium_brain_flag'), d.requireCertificate, jsonBody({ limit: '4kb' }), asyncHandler(async (req, res) => {
+    const who = await reader(req, res, true);
     if (!who) return;
     const memoryId = memoryOf(req, res);
-    if (memoryId === null || !mayFlag(req, res, who)) return;
+    if (memoryId === null) return;
+    // The reason (SPEC 13.7 and 13.2) is checked as a delete's is: text, at most FLAG_REASON_MAX characters, and no secret, naming the pattern and never the text. It is not stored or logged (see the PR).
+    const reason = ((req.body ?? {}) as Record<string, unknown>).reason;
+    if (reason !== undefined && (typeof reason !== 'string' || reason.length > FLAG_REASON_MAX)) return refuse(req, res, 400, `reason is text of at most ${FLAG_REASON_MAX} characters`, { code: 'invalid' });
+    const found = typeof reason === 'string' ? secretPatternNames(reason) : [];
+    if (found.length > 0) return refuse(req, res, 422, `Nothing was flagged: the reason looks like it holds a secret (${found.join(', ')}). Remove it and flag again.`, { code: 'secret-found' });
+    if (!mayFlag(req, res, who)) return;
     const session = String(req.params.id);
     try {
       const row = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
@@ -250,7 +271,10 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
           const mode = set?.chosen ?? 'sync';
           const on = set?.on ?? false;
           const option = fleet.brain.optionOf(r.key);
-          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, effective: fleet.brain.effective(on ? mode : 'off', option) };
+          const access = set?.access ?? 'read';
+          const effective = fleet.brain.effective(on ? mode : 'off', option);
+          // `canWrite` is what the Maintainer tab depends on (SPEC 13.1): the brain works for this reporter and its person chose Read and write.
+          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, effective, canWrite: effective !== 'off' && access === 'readwrite' };
         }),
       projects: maintained,
       others: projects.filter((p) => !p.maintainer).map((p) => p.name),
@@ -451,20 +475,25 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const me = await viewer(req, res);
     const key = me && (await mine(req, res, me));
     if (!me || key === null || key === undefined) return;
-    // `on` turns the brain on (back to the mode they chose) or off; `mode` sets the mode, and `off` there is the same as `on: false`.
-    const body = (req.body ?? {}) as { mode?: unknown; on?: unknown };
+    // `on` turns the brain on (back to the mode they chose) or off; `mode` sets the mode, and `off` there is the same as `on: false`. `access` (`read` or `readwrite`, #1401) is what the reporter's agents may do, and may be sent alone.
+    const body = (req.body ?? {}) as { mode?: unknown; on?: unknown; access?: unknown };
     const was = await store.modeOf(key);
-    let mode: BrainMode;
-    if (body.on !== undefined) {
+    if (body.access !== undefined && !(BRAIN_ACCESS as readonly unknown[]).includes(body.access)) return void res.status(400).json({ ok: false, error: 'access must be read or readwrite', path: '$.access' });
+    const access = body.access as BrainAccess | undefined;
+    let mode: BrainMode | null;
+    if (body.on === undefined && body.mode === undefined && access !== undefined) mode = null;
+    else if (body.on !== undefined) {
       if (typeof body.on !== 'boolean') return void res.status(400).json({ ok: false, error: 'on must be true or false', path: '$.on' });
       mode = body.on ? was.chosen : 'off';
     } else if (typeof body.mode === 'string' && (BRAIN_MODES as readonly string[]).includes(body.mode)) mode = brainModeOf(body.mode);
     else return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
-    await store.setMode(me.id, key, mode, now());
+    if (mode !== null) await store.setMode(me.id, key, mode, now());
+    if (access !== undefined) await store.setAccess(me.id, key, access, now());
     const after = await store.modeOf(key);
     fleet.brainAccessChanged();
+    if (was.access !== after.access) logger.info('brain.access_set', `podium: ${me.actor} set what the agents of one of their reporters may do to ${after.access}`, { person_id: me.id, reporter: key, access: after.access, was: was.access });
     if (was.mode !== after.mode || was.chosen !== after.chosen) logger.info('brain.mode_set', `podium: ${me.actor} set the brain to ${after.mode} on one of their reporters`, { person_id: me.id, reporter: key, mode: after.mode, was: was.mode });
-    res.json({ ok: true, mode: after.chosen, on: after.on });
+    res.json({ ok: true, mode: after.chosen, on: after.on, access: after.access });
   }));
 
   browser.put('/brain/access/:reporterKey/agents/:projectId', asyncHandler(async (req, res) => {

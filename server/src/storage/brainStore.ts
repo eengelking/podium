@@ -1038,6 +1038,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         return [{
           id: r.id, kind: r.kind as BrainKind, projectId: r.project_id, type: t.version.type as BrainType, state: r.state as 'active' | 'flagged', name: t.version.name, description: t.version.description, tags: t.tags,
           resources: t.resources.map((x) => ({ name: x.name, description: x.description })), updatedAt: r.updated_at, checkedAt: r.checked_at,
+          writtenBy: { kind: t.version.author_kind as BrainActorKind, name: t.version.author_name },
         }];
       });
     },
