@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing';
+import { isBrainCall, mentionsBrainTool } from './brainName.ts';
 import { BRAIN_TOOL_NAMES, BRAIN_TOOLS, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolIo } from './brainTools.ts';
 import { candidateFrom } from './failures.ts';
 import { Recorder } from './recording.ts';
@@ -248,5 +249,30 @@ describe('what stays out of the feed, the failure record and a recording (SPEC 1
     const seq2 = rec.call('main', 'Bash', { command: 'ls' }, 3);
     expect(seq2).not.toBeNull();
     expect(rec.queued).toBe(before + 1);
+  });
+
+  test('a code-run wrapper that names a brain tool is a brain call, and one that does not is not', () => {
+    expect(mentionsBrainTool('return await tools.podium_brain_search({ query: "x" })')).toBe(true);
+    expect(mentionsBrainTool('return await tools.podium_peers({})')).toBe(false);
+    expect(mentionsBrainTool('PODIUM_BRAIN_SEARCH')).toBe(false);
+    expect(isBrainCall('execute', 'return await tools.podium_brain_search({ query: "x" })')).toBe(true);
+    expect(isBrainCall('execute', 'return 1 + 1')).toBe(false);
+    expect(isBrainCall('podium_brain_get', '')).toBe(true);
+    expect(isBrainCall('Bash', 'echo podium_brain_search')).toBe(false);
+  });
+
+  test('a wrapper call naming a brain tool leaves no failure candidate and no recording row, and its result row goes too', () => {
+    const input = { code: 'return await tools.podium_brain_search({ query: "SECRETQUERYTOKEN" })' };
+    expect(candidateFrom('execute', input, { isError: true, text: 'SECRETQUERYTOKEN' }, 1)).toBeNull();
+    expect(candidateFrom('execute', { code: 'return 1' }, { isError: true, text: 'boom' }, 1)).not.toBeNull();
+    const grant: RecordingGrant = { state: 'recording', consent: { admin: true, chosen: true, owner: true }, loops: ['main'], limit: null, startedBy: 'M', startedAt: 1, stoppedBy: null, stoppedAt: null, keptUntil: null, bytes: 0 };
+    const rec = new Recorder();
+    rec.begin('s1');
+    rec.apply(grant, true);
+    const before = rec.queued;
+    expect(rec.call('main', 'execute', input, 1)).toBeNull();
+    rec.outcome('main', 'execute', input, 1, { text: 'SECRETQUERYTOKEN' }, 2);
+    expect(rec.queued).toBe(before);
+    expect(rec.call('main', 'execute', { code: 'return 1' }, 3)).not.toBeNull();
   });
 });

@@ -66,6 +66,33 @@ describe('a brain tool leaves no trace in what the reporter sends (SPEC 13.7)', 
     run([...call(ROOT, 'c2', 'bash', { command: 'make' }, 5), ok(ROOT, 'c2', 'built', 7)]);
     expect(root.recorder.queued).toBe(before + 2);
   });
+
+  const WRAPPED = { code: `return await tools.podium_brain_search({ query: "tabs ${NEEDLE}" })` };
+
+  it('keeps a brain call made through the execute tool, and its result, out of the feed', () => {
+    const { root, run } = started();
+    run([...call(ROOT, 'c1', 'execute', WRAPPED, 2), ok(ROOT, 'c1', `a memory about ${NEEDLE}`, 4), ...call(ROOT, 'c2', 'execute', { code: 'return 1 + 1' }, 5), ok(ROOT, 'c2', '2', 6)]);
+    const feed = root.sessions.get(ROOT)!.activity;
+    expect(feed.map((e) => e.text)).toEqual(['execute return 1 + 1']);
+    expect(JSON.stringify(feed)).not.toContain(NEEDLE);
+  });
+
+  it('keeps it out of the stored activity and the failure record, also when it fails', () => {
+    const { root, run } = started();
+    run([...call(ROOT, 'c1', 'execute', WRAPPED, 2), bad(ROOT, 'c1', `Not found. ${NEEDLE}`, 4), ...call(ROOT, 'c2', 'execute', WRAPPED, 5), ok(ROOT, 'c2', `memory ${NEEDLE}`, 6)]);
+    expect(JSON.stringify(buildReport(root, [], META as never))).not.toContain(NEEDLE);
+    expect(root.sessions.get(ROOT)!.failure).toBeNull();
+  });
+
+  it('keeps it out of a recording, the result row too, and records an execute call beside it', () => {
+    const { root, run } = started();
+    root.recorder.apply(GRANT, true);
+    const before = root.recorder.queued;
+    run([...call(ROOT, 'c1', 'execute', WRAPPED, 2), ok(ROOT, 'c1', `body: ${NEEDLE}`, 4)]);
+    expect(root.recorder.queued).toBe(before);
+    run([...call(ROOT, 'c2', 'execute', { code: 'return 1 + 1' }, 5), ok(ROOT, 'c2', '2', 7)]);
+    expect(root.recorder.queued).toBe(before + 2);
+  });
 });
 
 // ---- the tools, over a reporter -------------------------------------------------------------------

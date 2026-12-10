@@ -54,6 +54,28 @@ describe('the Activity feed', () => {
   });
 });
 
+describe('a code-run wrapper that calls a brain tool', () => {
+  const WRAPPED = 'execute return await tools.podium_brain_search({ query: "SECRETQUERYTOKEN" })';
+
+  it('is dropped from a report, and an execute call that names none stays', () => {
+    const r = wire([tool(T0 + 1, WRAPPED), tool(T0 + 2, 'execute return 1 + 1')]);
+    expect(r.session.activity!.map((e) => e.text)).toEqual(['execute return 1 + 1']);
+  });
+
+  it('is dropped from a recording with its result row', () => {
+    const e = (seq: number, kind: 'tool' | 'result', text: string, name: string, callSeq?: number) => ({ loop: MAIN_LOOP, seq, at: T0 + seq, kind, text, name, ...(callSeq ? { callSeq } : {}) });
+    const v = validateRecordingBatch({ v: 1, sentAt: T0, entries: [
+      e(1, 'tool', 'return await tools.podium_brain_search({ query: "SECRETQUERYTOKEN" })', 'execute'),
+      e(2, 'result', 'SECRETQUERYTOKEN memory', 'execute', 1),
+      e(3, 'tool', 'return 1 + 1', 'execute'),
+      e(4, 'result', '2', 'execute', 3),
+    ] });
+    if (!v.ok) throw new Error(v.error);
+    expect(v.batch.entries.map((x) => x.seq)).toEqual([3, 4]);
+    expect(JSON.stringify(v.batch.entries)).not.toContain('SECRETQUERYTOKEN');
+  });
+});
+
 describe('the stored Activity history', () => {
   it('never holds a brain tool call, nor a word of it', async () => {
     const fleet = await make();

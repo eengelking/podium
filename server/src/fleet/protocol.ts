@@ -5,7 +5,7 @@
 
 import { parseBuild } from './parseBuild.js';
 import { parseNightly } from '../../../plugin/core/versionLabel.js';
-import { isBrainTool } from '../../../plugin/core/brainName.js';
+import { isBrainCall } from '../../../plugin/core/brainName.js';
 import { stripFormat } from '../storage/peerText.js';
 import { repoNameOf } from '../../../plugin/core/repoName.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
@@ -1150,7 +1150,7 @@ function activity(v: unknown, path: string): { activity?: ActivityEntry[] } {
         if (tool) entry.exitCode = n;
       }
       return entry;
-    }).filter((e) => !(e.kind === 'tool' && isBrainTool(e.text.split(' ', 1)[0]))),
+    }).filter((e) => !(e.kind === 'tool' && isBrainCall(e.text.split(' ', 1)[0], e.text))),
   };
 }
 
@@ -1396,8 +1396,8 @@ function recordingEntry(v: unknown, path: string): RecordingEntry {
  * batch, whatever name it carries. The entries that stay keep their own numbers.
  */
 function withoutBrainCalls(entries: RecordingEntry[]): RecordingEntry[] {
-  const calls = new Set(entries.filter((e) => e.kind === 'tool' && isBrainTool(e.name)).map((e) => `${e.loop}\u0000${e.seq}`));
-  return entries.filter((e) => !((e.kind === 'tool' || e.kind === 'result') && (isBrainTool(e.name) || (e.kind === 'result' && e.callSeq !== undefined && calls.has(`${e.loop}\u0000${e.callSeq}`)))));
+  const calls = new Set(entries.filter((e) => e.kind === 'tool' && isBrainCall(e.name, e.text)).map((e) => `${e.loop}\u0000${e.seq}`));
+  return entries.filter((e) => !((e.kind === 'tool' || e.kind === 'result') && (isBrainCall(e.name, e.kind === 'tool' ? e.text : '') || (e.kind === 'result' && e.callSeq !== undefined && calls.has(`${e.loop}\u0000${e.callSeq}`)))));
 }
 
 /** Validates one batch of recorded entries (POST …/recording, #353). Text keeps its line breaks. Never throws. */
