@@ -1,0 +1,50 @@
+---
+name: podium-db-test-loop
+description: How to test Podium against its databases (SQLite, PostgreSQL, MariaDB) without a full run every time. Load this ANYTIME you do anything with the database - the contract (server/src/storage/contract*.ts), an adapter, a store method, a schema or migration, a query, a route that reads or writes the database, or any server or e2e test that runs on the databases - and before you run `npm run test:db`, `npm run test:all` or `npm run e2e:fast --db`. It gives the three steps, which database step 2 runs on, and what to do when a step fails.
+---
+
+# Testing against the databases
+
+Three steps. Steps 1 and 2 are for development and never count as the gate. Step 3 is the gate, run once before the PR.
+
+| Step | What runs | On which databases |
+|---|---|---|
+| 1. The changed test | Only the test or spec you added, changed or removed | Every database |
+| 2. The whole suite | The whole server suite or the whole e2e suite | One database, picked by what changed |
+| 3. The gate | `npm run test:all`, locally, once | Every database |
+
+## Step 1: the changed test, on every database
+
+- Server: `npm run test:db -- -- <file> -t "<case title>"`. It runs every adapter, SQLite included, and takes seconds.
+- e2e: `npm run e2e:fast -- --db "sqlite postgres mariadb" --shards 1 -- --spec <file>`. About 2 minutes for one spec. Add the neighbour specs when unsure.
+
+Repeat until it passes. A contract case must pass on every adapter before you go on, and is never skipped or loosened for one.
+
+## Step 2: the whole suite, on one database
+
+Pick the database by what changed:
+
+- **Only the contract, a case or a spec changed:** SQLite. The contract is the same for every adapter, and the cases you did not touch did not change.
+- **One adapter's code changed** (a query, schema or migration in its folder): that adapter, `--db <kind>`.
+- **Shared code changed** (a helper in `contractSame.ts`, `types.ts`, a route, anything every adapter uses): skip to step 3.
+
+Commands: `npm run test:db -- --db <kind>` (about 7 minutes) and `npm run e2e:fast -- --db <kind> --shards 3` (about 9 minutes).
+
+This run is a canary. A red result on one database means go back to step 1 for the failing test on all of them. A green one says nothing about the other databases.
+
+## Step 3: the gate, on every database
+
+`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally. The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the single-database gate in `PROJECT.md`. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
+
+## When a step fails
+
+1. Run the failing test alone, on the database it failed on, with nothing changed (the step 1 command with that `--db`).
+2. **It passes alone and everything else in the run passed:** a flaky test. Log it under "The whole pass and a flaky test" in `PROJECT.md`. Never add a retry, skip or weaker assertion.
+3. **It fails alone, or it covers code you changed:** a real failure. Fix it, then go back to step 1.
+4. After a fix at step 3, run the fixed test alone and then the gate again. A change has at most two whole e2e runs, and a third needs the maintainer's permission.
+
+## Rules that stay
+
+- Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. Step 2 is the one place `--db` narrows a run on purpose.
+- Every run takes the machine's database lock. Say how long it will take before you wait on it, and never kill the holder or set `PODIUM_DB_LOCK=off`.
+- Remove the containers, volumes and images your runs left (`PROJECT.md`, "Leave no e2e or test leftovers").
