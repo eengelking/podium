@@ -20,7 +20,7 @@ that has a person behind it. Every route is listed in `plugin/core/tls/routes.mj
 
 | Route | Tool or use |
 |---|---|
-| `GET /status` | What the session may do with the brain now: `{ ok: true, mode, access, projectMemoryCount }` with `mode` `sync` or `memory`, `access` `read` or `readwrite` (what its person allowed, #1401) and `projectMemoryCount` the number of memories of the session's project its person may read (0 with no project or when not a member; a count and never a memory), or a refusal with the `code` `brain-off` or `no-person` (#1395). Every other route below is refused the same way before it does anything |
+| `GET /status` | What the session may do with the brain now: `{ ok: true, mode, access, projectMemoryCount }` with `mode` `sync` or `memory`, `access` `read` or `readwrite` (what its person allowed, #1401) and `projectMemoryCount` the number of memories of the session's project its person may read (`null` with no project or when not a member, never 0; a count and never a memory), or a refusal with the `code` `brain-off` or `no-person` (#1395). Every other route below is refused the same way before it does anything |
 | `POST /search` | `podium_brain_search` (a `POST`, so that no query term is in a URL or a log). Each item carries `writtenBy` (`kind`, `name`) and, beside `supersededBy` (ids), `supersededByNames` in the same order (#1401) |
 | `GET /tags` | `podium_brain_tags` |
 | `GET /memories/:memoryId` | `podium_brain_get` |

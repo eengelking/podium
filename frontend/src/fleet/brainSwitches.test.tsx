@@ -307,11 +307,11 @@ describe("the Memories window", () => {
     const brain = within(dlg).getByRole("group", { name: "Brain on laptop" });
     expect(within(brain).getAllByRole("button").map((b) => b.textContent)).toEqual(["Off", "Read", "Read and write"]);
     expect(within(brain).getByRole("button", { name: "Read", pressed: true })).toBeInTheDocument();
-    expect(dlg).toHaveTextContent("Agents search and open your memories and the project's. They cannot save, vote or ask for a change.");
+    expect(dlg).toHaveTextContent("Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag.");
     fireEvent.click(within(brain).getByRole("button", { name: "Read and write" }));
     await waitFor(() => expect(x.calls).toContain("access m1 readwrite false"));
     await waitFor(() => expect(within(brain).getByRole("button", { name: "Read and write", pressed: true })).toBeInTheDocument());
-    expect(dlg).toHaveTextContent("Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.");
+    expect(dlg).toHaveTextContent("Agents search, open, save, change, delete, check, vote and flag, on your own memories.");
     expect(within(dlg).getByRole("status")).toHaveTextContent("Brain on laptop: Read and write.");
     // Off keeps the access chosen, and choosing one again turns the brain on in the same call.
     fireEvent.click(within(brain).getByRole("button", { name: "Off" }));
@@ -333,6 +333,16 @@ describe("the Memories window", () => {
     await waitFor(() => expect(x.calls).toContain("access m1 readwrite false"));
     fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
     await waitFor(() => expect(within(dlg).getByRole("switch", { name: /shop/ })).toBeEnabled());
+    expect(dlg).not.toHaveTextContent("Needs Brain: Read and write");
+  });
+  it("works out Read and write from the new on and mode while the server has not answered, so a brain that was Off does not show the old warning (#1401)", async () => {
+    const x = api({ ...base, reporters: [{ ...laptop, on: false, mode: "sync", access: "read", effective: "off", canWrite: false }], projects: [{ id: 7, name: "shop" }] });
+    x.a.setAccess = vi.fn(() => new Promise<never>(() => undefined));
+    render(<Page a={x.a} />);
+    const dlg = await openWindow();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Read and write" }));
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
+    expect(within(dlg).getByRole("switch", { name: /shop/ })).toBeEnabled();
     expect(dlg).not.toHaveTextContent("Needs Brain: Read and write");
   });
   it("offers a maintainer a switch for each project, off until they turn it on, and says which projects they do not maintain", async () => {

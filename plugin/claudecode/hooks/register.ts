@@ -1519,11 +1519,11 @@ function handlePeers($: Engine, r: Runtime): void {
 }
 
 /**
- * The brain's tools (#1401, SPEC 13.1 and 13.7): offered only while the machine's `brain` option is not `off`, and registered once, after the session has reported. A harness cannot take a tool back,
+ * The brain's tools (#1401, SPEC 13.1 and 13.7): offered only while the machine's `brain` option is not `off`, and registered once, after the session has reported once (`transport.sent`, as OpenCode's `offersBrain` does). A harness cannot take a tool back,
  * so one that stays after the option or the console turns the brain off is refused by the server in words the model reads. With the option off at the start they are never registered.
  */
 function handleBrain($: Engine, r: Runtime): void {
-  if (brainToolsRegistered || !brainOn(r)) return;
+  if (brainToolsRegistered || !brainOn(r) || r.transport.sent === 0) return;
   brainToolsRegistered = true;
   void (async () => {
     try {

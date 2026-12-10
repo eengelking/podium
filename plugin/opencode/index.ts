@@ -19,6 +19,7 @@ import { dedupe, deliver, podiumText, StatusRelay, StatusWatcher, type Notice } 
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
 import { MESSAGING_TOOLS, podiumTools } from './tools.ts';
+import { BRAIN_TOOL_NAMES } from '../core/brainTools.ts';
 import type { FetchLike } from '../core/transport.ts';
 import { EVENT_TYPES, type BusEvent } from './state.ts';
 import { hasConfigFile, homeOf, openLink, withLink, type TlsLink } from './tls.ts';
@@ -215,7 +216,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   // The messaging tools come and go with Podium's word that the session takes part (#987): the list is built again on each `reload`.
   void ctx.tool.transform((editor) => {
     const offered = podiumTools(reporter);
-    for (const name of MESSAGING_TOOLS) if (!offered.some((t) => t.name === name)) editor.remove(name);
+    for (const name of [...MESSAGING_TOOLS, ...BRAIN_TOOL_NAMES]) if (!offered.some((t) => t.name === name)) editor.remove(name);
     for (const t of offered) editor.add({ name: t.name, description: t.description, input: t.input, execute: (input, context) => t.execute(input, context) });
   }).catch(() => undefined);
   let offering = `${reporter.offersMessaging}/${reporter.offersBrain}`;

@@ -14,6 +14,7 @@ import { StartError } from '../core/tls/config.mjs';
 import { Reporter, DEFAULTS } from './reporter.ts';
 import { optionsOf } from './options.ts';
 import plugin from './index.ts';
+import { BRAIN_TOOL_NAMES } from '../core/brainTools.ts';
 import { hasConfigFile, homeOf, nodeSource, openLink, scrub, withLink, type TlsLink } from './tls.ts';
 
 // The real client, with its start and stop counted.
@@ -985,7 +986,7 @@ describe('the plugin entry adds tools, explains failures and answers requests (#
       const stop = await setup(ctx);
       // Podium has not said yet that the session takes part: the three tools are not offered, and are removed from the host.
       expect(ctx.tools.map((t) => t.name)).toEqual(['plan']);
-      expect(ctx.removed).toEqual(['podium_peers', 'podium_send', 'podium_request_access', 'podium_chat_read']);
+      expect(ctx.removed).toEqual(['podium_peers', 'podium_send', 'podium_request_access', 'podium_chat_read', ...BRAIN_TOOL_NAMES]);
       await stop();
     });
   });

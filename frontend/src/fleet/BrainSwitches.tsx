@@ -76,6 +76,12 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     }
     await reload();
   };
+  /** The change, with what the sessions would do and whether the brain can write worked out from the new `on` and mode, not the old ones. */
+  const derive = (r: BrainReporter, to: Partial<BrainReporter>): Partial<BrainReporter> => {
+    const next = { ...r, ...to };
+    const effective: BrainMode = !brainOn || !next.on || next.option === null ? "off" : lowerBrainMode(next.option, next.mode);
+    return { ...to, effective, canWrite: effective !== "off" && next.access === "readwrite" };
+  };
   const edit = (r: BrainReporter, to: Partial<BrainReporter>) => (d: BrainAccess) => ({ ...d, reporters: d.reporters.map((x) => (x.key === r.key ? { ...x, ...to } : x)) });
 
   return {
@@ -83,10 +89,10 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     loadErr,
     err,
     said,
-    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, { mode, on: true }), () => api!.setMode(r.key, mode)),
-    setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, { on: to }), () => api!.setOn(r.key, to)),
+    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode)),
+    setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to)),
     setAccess: (r, access) =>
-      change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, { access, on: true, canWrite: access === "readwrite" && r.effective !== "off" }), () => api!.setAccess(r.key, access, !r.on)),
+      change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on)),
     setAgent: (r, project, allow) =>
       change(
         `Agents on ${r.machine} may act as maintainer in ${project.name}: ${allow ? "On" : "Off"}.`,
@@ -438,8 +444,8 @@ function SettingsTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean
   const brainText = !r.on
     ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
     : r.access === "read"
-      ? "Agents search and open your memories and the project's. They cannot save, vote or ask for a change."
-      : "Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.";
+      ? "Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag."
+      : "Agents search, open, save, change, delete, check, vote and flag, on your own memories.";
   const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? "The brain is the harness's memory." : "Agents ask for memories with a tool. The harness keeps its own memory.";
   const modeWhy = locked ? "" : !r.on ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "";
   return (

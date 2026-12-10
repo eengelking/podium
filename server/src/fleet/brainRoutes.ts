@@ -28,10 +28,10 @@ import { recordAlertWords } from './accessNotices.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
 
-/** The shared words of a refusal that is not one of the brain's own codes. */
 /** The longest reason a flag carries. */
 const FLAG_REASON_MAX = 500;
 
+/** The shared words of a refusal that is not one of the brain's own codes. */
 const NOT_FOUND = { ok: false, error: 'No such session.', code: 'not-found' } as const;
 
 const NO_PERSON: BrainRefusal = { ok: false, status: 403, code: 'no-person', error: NO_PERSON_WORDS };
@@ -64,16 +64,16 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (!out.ok) return void no(out);
     const old = await outdated(row, out.personId, out.reporterKey);
     if (old) return void refuse(req, res, old.status, old.error, { code: old.code });
-    // How many project memories the session's person may read in its project (SPEC 13.7), a count and never a memory: none without a project or without membership of it.
+    // How many project memories the session's person may read in its project (SPEC 13.7), a count and never a memory: null without a project or without membership of it, which is not a count of 0.
     const project = await fleet.storage.projects.projectOfSession(row.id);
     const projectId = project?.projectId ?? null;
     const member = projectId !== null && (await fleet.storage.projects.projectsOf(out.personId)).some((p) => p.id === projectId);
-    const projectMemoryCount = member ? (await fleet.brainFor({ personId: out.personId }).listMemories({ kind: 'project', projectId, states: ['active', 'flagged'] }, { pageSize: 1 })).total : 0;
+    const projectMemoryCount = member ? (await fleet.brainFor({ personId: out.personId }).listMemories({ kind: 'project', projectId, states: ['active', 'flagged'] }, { pageSize: 1 })).total : null;
     res.json({ ok: true, mode: out.mode, access: out.access, projectMemoryCount });
   }));
 
   /**
-   * The gate of the brain's own calls (#1399, #1398): a person's certificate, a live session of theirs, the brain on for it (`decide`), a reporter inside the version window and the session's call rate. Answers and returns null otherwise. On success it
+   * The gate of the brain's own calls (#1399, #1398): a person's certificate, a live session of theirs, the brain on for it (`decide`), a reporter inside the version window and the session's call rate. Answers and returns null otherwise.
    * `write` is for a call that saves, deletes, checks, votes or flags: a session its person set to Read is refused `read-only` (#1401) before the call is counted. On success it
    * gives the reader the access rules of SPEC 13.3 apply to: the session's project (none when it has none) and the projects its person is a member of.
    */

@@ -751,8 +751,8 @@ describe('a reporter set to Read', () => {
     await w.storage.brainAccess.setAccess(w.ed.person.id, key, 'readwrite', NOW + 1);
     expect((await status('s1')).body).toMatchObject({ access: 'readwrite', projectMemoryCount: 2 });
     // No project, or one the person is not a member of, has none to show.
-    expect((await status('s3')).body).toMatchObject({ projectMemoryCount: 0 });
-    expect((await status('s2')).body).toMatchObject({ projectMemoryCount: 0 });
+    expect((await status('s3')).body).toMatchObject({ projectMemoryCount: null });
+    expect((await status('s2')).body).toMatchObject({ projectMemoryCount: null });
   });
 });
 
