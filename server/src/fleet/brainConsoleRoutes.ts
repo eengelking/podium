@@ -127,6 +127,17 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
 
   const sortOf = (raw: unknown): ListSort => (typeof raw === 'string' && (LIST_SORTS as readonly string[]).includes(raw) && raw !== 'trashed' ? (raw as ListSort) : 'changed');
 
+  /** The page's first look: each project of the person's with how many of their own memories and how many project memories it holds, the Global count and how many wait in Recently deleted. Counts only. */
+  browser.get('/brain/overview', guarded(async (_req, res, who) => {
+    const count = async (q: Parameters<typeof fleet.storage.brain.listReadable>[1]): Promise<number> => (await fleet.storage.brain.listReadable(who.reader, q, { page: 1, pageSize: 1 })).total;
+    const mine = await projects.projectsOf(who.id);
+    const rows = [];
+    for (const p of mine) {
+      rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
+    }
+    res.json({ ok: true, projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'], kind: 'personal' }) });
+  }));
+
   /** The list: the person's memories of one project, Global, or all of them, with the filters and the sort in the query. */
   browser.get('/brain/memories', guarded(async (req, res, who) => {
     const q = req.query;

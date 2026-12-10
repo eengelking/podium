@@ -55,6 +55,17 @@ async function setup() {
   return { app, storage, fleet, as, ed, dana, rita, root, shop, a, g, shared, danas };
 }
 
+describe('the overview', () => {
+  it('counts each project of the person (their own memories and the project\'s), Global and Recently deleted, and nothing else', async () => {
+    const w = await setup();
+    await w.storage.brain.trashMemory(w.a.id, { kind: 'person', id: '1', name: 'Ed' }, NOW + 9);
+    const res = await w.as.ed.get(`${BRAIN}/overview`);
+    expect(res.body).toEqual({ ok: true, projects: [{ id: w.shop.id, name: 'shop', maintainer: true, personal: 0, shared: 1 }], global: 1, trash: 1 });
+    expect((await w.as.dana.get(`${BRAIN}/overview`)).body).toMatchObject({ projects: [{ maintainer: false, personal: 1, shared: 1 }], global: 0, trash: 0 });
+    expect((await w.as.secret.get(`${BRAIN}/overview`)).status).toBe(403);
+  });
+});
+
 describe('the list', () => {
   it("is the person's own memories and those of their projects, with no body, the weight, and the sort and filters in the query", async () => {
     const w = await setup();
