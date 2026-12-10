@@ -222,9 +222,16 @@ export interface BrainReporter {
   mode: Exclude<BrainMode, "off">;
   /** Whether the person turned the brain on for it: off until they do. */
   on: boolean;
+  /** What its agents may do with memories: `read` finds them, `readwrite` also saves. Kept while the brain is off (#1401). */
+  access: BrainAccessLevel;
   /** What its sessions do now: the lowest of the Admin's switch, the machine's option and the person's mode. */
   effective: BrainMode;
+  /** The brain works for it and the person chose Read and write: what the Maintainer tab depends on. */
+  canWrite: boolean;
 }
+
+/** What the person lets the agents of one reporter do with memories (#1401). */
+export type BrainAccessLevel = "read" | "readwrite";
 
 /** What My reporters needs for the brain: the Admin's switch, the person's reporters, and the projects they maintain with the reporters whose agents may act in them. */
 export interface BrainAccess {
@@ -244,6 +251,9 @@ export const brainSwitchesApi = {
   setMode: (reporterKey: string, mode: Exclude<BrainMode, "off">) => callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { mode }),
   /** Turns the brain on, back to the mode they chose, or off, keeping it. */
   setOn: (reporterKey: string, on: boolean) => callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { on }),
+  /** Chooses Read or Read and write; `turnOn` also turns the brain on, for a choice made while it is off. */
+  setAccess: (reporterKey: string, access: BrainAccessLevel, turnOn: boolean) =>
+    callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean; access: BrainAccessLevel }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, turnOn ? { access, on: true } : { access }),
   setAgent: (reporterKey: string, projectId: number, allow: boolean) => callRespond<{ ok: true; allow: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}/agents/${projectId}`, { allow }),
 };
 

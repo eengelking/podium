@@ -60,7 +60,7 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (url === "/me") return answer(me);
   if (url === "/peers") return answer(peers());
   if (url === "/peers/refused") return answer({ serverTime: AT, retainDays: 30, refused: [{ source: "10.0.0.9", machineName: `${tag()}-old-box`, count: 1, firstAt: AT, lastAt: AT }] });
-  if (url === "/brain/access") return answer({ on: true, reporters: [{ key: `k-${tag()}`, machine: `${tag()}-brainbox`, os: "macOS", version: "1.2.0", option: "sync", mode: "sync", on: true, effective: "sync" }], projects: [], agents: [], others: [] });
+  if (url === "/brain/access") return answer({ on: true, reporters: [{ key: `k-${tag()}`, machine: `${tag()}-brainbox`, os: "macOS", version: "1.2.0", option: "sync", mode: "sync", on: true, access: "read", effective: "sync", canWrite: false }], projects: [], agents: [], others: [] });
   if (url === "/brain/projects") return answer({ projects: [] });
   if (url.startsWith("/brain/projects/access/")) return answer({ rules: { total: 1, page: 1, pageSize: 25, rows: [{ directory: `/work/${tag()}-secret`, name: "garden" }] }, unruled: { total: 0, rows: [] } });
   if (url.startsWith("/credentials")) return answer({ serverTime: AT, notices: [], history: { total: 1, page: 1, pageSize: 25, rows: [{ id: `c-${tag()}`, kind: "token_rotated", at: AT, byName: `${tag()}-admin`, firstUsedAt: null, firstUsedDetail: null }] } });
