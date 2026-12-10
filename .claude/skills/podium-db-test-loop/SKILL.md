@@ -5,7 +5,7 @@ description: How to test Podium against its databases (SQLite, PostgreSQL, Maria
 
 # Testing against the databases
 
-Three steps. Steps 1 and 2 are for development and never count as the gate. Step 3 is the gate, run once before the PR.
+Three steps. Steps 1 and 2 are for development. Step 3 is the gate, run once before the PR. When step 3 does not apply to a change, the whole run of step 2 for that suite is its gate.
 
 | Step | What runs | On which databases |
 |---|---|---|
@@ -34,9 +34,9 @@ This run is a canary. A red result on one database means go back to step 1 for t
 
 ## Step 3: the gate, on every database
 
-`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally, in the worktree of the branch that carries the change, before the PR is opened (never on `development` after the merge, which would only report a failure and could no longer stop it). The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the checks for where it sits (`/podium-pr-workflow`): a change under `server/` still runs `npm run test:db` on every adapter, and a spec runs the e2e gate `PROJECT.md` names. When step 3 applies, the e2e inside `test:all` is the whole e2e run, so it counts as one of the at most two whole runs. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
+`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally, in the worktree of the branch that carries the change, before the PR is opened (never on `development` after the merge, which would only report a failure and could no longer stop it). The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the checks for where it sits (`/podium-pr-workflow`): a change under `server/` still runs `npm run test:db` on every adapter, and a spec runs the e2e gate `PROJECT.md` names. When step 3 applies, the e2e inside `test:all` is the whole e2e run, so it counts as one of the at most two whole runs, and the e2e keeper and `/podium-e2e-update` stop after the focused runs and leave the whole run to it. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
 
-**The maintainer may defer step 3 for a batch of PRs** (an issue worked as several PRs, for example), and says so in the session. Then each PR body says LIMITED, names what ran and on which databases, and says where and when the full run happens, and that run still happens, in the worktree of the batch's last PR, before that PR is opened (the earlier PRs are merged into its base by then), and so before the issue closes. An agent never defers it on its own, and never claims "all databases passed" before it has run.
+**The maintainer may defer step 3 for a batch of PRs** (an issue worked as several PRs, for example), and says so in the session. Then each PR body says LIMITED, names what ran and on which databases, and says where and when the full run happens, and that run still happens, in the worktree of the batch's last PR, before that PR is opened after the earlier PRs have merged into its base, and so before the issue closes. An agent never defers it on its own, and never claims "all databases passed" before it has run. In a parallel batch (an integration branch), the orchestrator runs step 3 once, in the integration branch's worktree, before the batch-final PR, and a sub-agent's PR into the integration branch runs steps 1 and 2 and says LIMITED.
 
 ## When a step fails
 
