@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "./admin/admin.css";
 import { Pager } from "./admin/Pager";
+import { IconBack } from "./components/Icons";
 import { PageHeader, Panel } from "./admin/Page";
 import { AlertLines, wordsOf, whenOf, type AlertLine } from "./recordLines";
 import { RespondError, type AccessNoticesApi, type ProjectRecordRead } from "./respondApi";
@@ -51,7 +52,7 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
     <>
       {back && (
         <a className="back mm-backrow" href={back.href}>
-          {back.label}
+          <IconBack /> {back.label}
         </a>
       )}
       <PageHeader title={name ? `${name}: log` : "Project log"} lead="Every touch of a memory, and every change that gives or takes access to this project, with who and when. Never the text. Nothing here can be removed." />

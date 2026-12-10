@@ -83,6 +83,39 @@ describe("the address of each view", () => {
   });
 });
 
+describe("headings", () => {
+  const id = "11111111-1111-1111-1111-111111111111";
+  it("has exactly one h1 on every view and state", async () => {
+    const views: [string, RespondMe | null, MemoriesApi?][] = [
+      ["#/me/memories", ME],
+      ["#/me/memories/project/3", ME],
+      ["#/me/memories/project/99", ME],
+      ["#/me/memories/global", ME],
+      ["#/me/memories/trash", ME],
+      ["#/me/memories/log", ME],
+      ["#/me/memories/project/3/log", ME],
+      [`#/me/memories/memory/${id}`, ME],
+      [`#/me/memories/memory/${id}`, ME, fakeApi({ get: vi.fn(async () => Promise.reject(new RespondError(404, { error: "x", code: "not-found" }))) })],
+      ["#/me/memories", { ...ME, signedIn: false, name: null, id: null }],
+      ["#/me/memories", null],
+    ];
+    for (const [hash, me, api] of views) {
+      show(hash, api ?? fakeApi(), me);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(screen.getAllByRole("heading", { level: 1 }), hash).toHaveLength(1);
+      cleanup();
+    }
+  });
+  it("gives the embedded Project log a back link with the app's back icon", async () => {
+    show("#/me/memories/project/3/log");
+    const back = await screen.findByRole("link", { name: "podium" });
+    expect(back.querySelector("svg")).not.toBeNull();
+    expect(back).toHaveAttribute("href", "#/me/memories/project/3");
+  });
+});
+
 describe("who sees the page", () => {
   it("asks a person who is not signed in to sign in, and says the admin secret has no memories", () => {
     show("#/me/memories", fakeApi(), { ...ME, signedIn: false, name: null, id: null });
@@ -190,7 +223,7 @@ describe("the Project log a maintainer who is not an Admin reads (#1433)", () =>
     cleanup();
     show("#/me/memories/project/3/log", fakeApi(), ME, { accessApi });
     expect(await screen.findByRole("heading", { level: 1, name: "podium: log" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "← podium" })).toHaveAttribute("href", "#/me/memories/project/3");
+    expect(screen.getByRole("link", { name: "podium" })).toHaveAttribute("href", "#/me/memories/project/3");
   });
   it("is not offered to a person who is not a maintainer, nor to an Admin, who reads it in Admin", async () => {
     const accessApi = access();
@@ -254,11 +287,15 @@ describe("a memory's page", () => {
     await waitFor(() => expect(api.checked).toHaveBeenCalledWith(id));
     fireEvent.click(screen.getByRole("button", { name: /Pin/ }));
     await waitFor(() => expect(api.pin).toHaveBeenCalledWith(id, true));
+    expect(await screen.findByText("Pinned. It leads your lists.")).toBeInTheDocument();
+    expect(screen.getByText("Pinned. It leads your lists.").closest("[role=status]")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Wrong" }));
     await waitFor(() => expect(api.vote).toHaveBeenCalledWith(id, "wrong"));
+    expect(await screen.findByText("You voted wrong. The weight follows it.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Up" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Withdraw my vote" }));
     await waitFor(() => expect(api.withdrawVote).toHaveBeenCalledWith(id));
+    expect(await screen.findByText("Your vote is withdrawn.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change project" }));
     fireEvent.click(await screen.findByRole("button", { name: "shop" }));
     await waitFor(() => expect(api.move).toHaveBeenCalledWith(id, 5));

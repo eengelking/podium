@@ -66,7 +66,6 @@ export function MyMemoriesPage(props: Props) {
           <div>{props.notice}</div>
         </div>
       )}
-      <h1 className="vh">My memories</h1>
       {person && brainOn && overview ? (
         <div className="shell">
           <Nav view={view} overview={overview} />
@@ -76,6 +75,8 @@ export function MyMemoriesPage(props: Props) {
         </div>
       ) : (
         <div className="apage">
+          {/* Every view of the page has its own heading; only a page with no view (signed out, loading, refused) needs this one, so there is one h1 on any page. */}
+          <h1 className="vh">My memories</h1>
           <div className="apage-in">{body}</div>
         </div>
       )}
@@ -139,7 +140,7 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
     case "projectLog": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
-        <ProjectLogPage api={props.access} projectId={p.id} rev={props.accessRev} embedded back={{ href: hashOf({ view: "project", id: p.id }), label: `← ${p.name}` }} />
+        <ProjectLogPage api={props.access} projectId={p.id} rev={props.accessRev} embedded back={{ href: hashOf({ view: "project", id: p.id }), label: p.name }} />
       ) : (
         <NotYours go={go({ view: "overview" })} />
       );
@@ -157,12 +158,15 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
 
 function NotYours({ go }: { go: () => void }) {
   return (
-    <Blank title="Not one of your projects">
+    <>
+      <h1 className="vh">My memories</h1>
+      <Blank title="Not one of your projects">
       You are not a member of this project, so its memories are not yours to read.{" "}
       <button type="button" className="btn sm" onClick={go}>
         Back to My memories
       </button>
-    </Blank>
+      </Blank>
+    </>
   );
 }
 

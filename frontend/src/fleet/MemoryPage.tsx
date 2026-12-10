@@ -80,6 +80,7 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
   const act = async (what: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     setFail("");
+    setSaid("");
     try {
       await what();
       if (done) setSaid(done);
@@ -118,6 +119,7 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
   if (err && !data)
     return (
       <>
+        <h1 className="vh">Memory</h1>
         <a className="back" href={hashOf({ view: "overview" })}>
           <IconBack /> My memories
         </a>
@@ -126,7 +128,13 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
         </div>
       </>
     );
-  if (!data || !m) return <p className="hint mm-pad">Loading…</p>;
+  if (!data || !m)
+    return (
+      <>
+        <h1 className="vh">Memory</h1>
+        <p className="hint mm-pad">Loading…</p>
+      </>
+    );
 
   const back = m.project ? hashOf({ view: "project", id: m.project.id }) : hashOf({ view: "global" });
   const mine = data.votes.mine;
@@ -250,7 +258,7 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
                     <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.checked(m.id); }, "Marked as checked.")}>
                       <IconCheck /> Mark as checked
                     </button>
-                    <button type="button" className="btn" disabled={busy} aria-pressed={m.pinned} onClick={() => void act(async () => { await api.pin(m.id, !m.pinned); })}>
+                    <button type="button" className="btn" disabled={busy} aria-pressed={m.pinned} onClick={() => void act(async () => { await api.pin(m.id, !m.pinned); }, m.pinned ? "Unpinned." : "Pinned. It leads your lists.")}>
                       <IconPin /> {m.pinned ? "Unpin" : "Pin"}
                     </button>
                     <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setMoving(true))}>
@@ -307,12 +315,12 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
                   </p>
                   <div className="row2 mm-actrow" role="group" aria-label="Vote">
                     {REASONS.map(([k, label, help]) => (
-                      <button key={k} type="button" className="btn mm-vote" aria-pressed={mine?.reason === k} title={help} disabled={busy} onClick={() => void act(async () => { await api.vote(m.id, k); })}>
+                      <button key={k} type="button" className="btn mm-vote" aria-pressed={mine?.reason === k} title={help} disabled={busy} onClick={() => void act(async () => { await api.vote(m.id, k); }, `You voted ${k}. The weight follows it.`)}>
                         {label}
                       </button>
                     ))}
                     {mine && (
-                      <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.withdrawVote(m.id); })}>
+                      <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.withdrawVote(m.id); }, "Your vote is withdrawn.")}>
                         Withdraw my vote
                       </button>
                     )}
