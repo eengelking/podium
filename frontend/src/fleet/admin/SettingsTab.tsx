@@ -5,12 +5,15 @@ import { failText, useList } from "./useList";
 import { plainHttpCaution } from "./plainHttpCaution";
 import { PEER_FLAG, WarnIcon } from "./ReporterMessaging";
 import { ADMIN_LIMIT_FIELDS, PEER_LIMIT_RANGES, PeerLimits, stillApplies, type PeerLimitField, type PeerLimitKey } from "../components/PeerLimits";
+import { BrainConfirm } from "./BrainConfirm";
 import { RecordingLimits, RecordingsTable, RecordingWarning, type RecordingState } from "./RecordingAdmin";
 
 /** The id of the session recording feature flag (#353). */
 const RECORDING_FLAG = "session-recording";
 const OUTPUT_FLAG = "activity-output";
 const BACKGROUND_FLAG = "background-output";
+/** The brain flag (#1403) asks before it changes: it starts or stops every agent call and sync. */
+const BRAIN_FLAG = "brain";
 
 /** The warning under the Bash output flag (#431, mockup/podium-feed-expand-admin.html): what output holds, and who can read it. Shown while the switch is on. */
 function OutputWarning() {
@@ -65,6 +68,7 @@ interface Settings {
 export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => void }) {
   const list = useList<Settings>(api, "/settings", onLocked);
   const [err, setErr] = useState("");
+  const [askBrain, setAskBrain] = useState(false);
   const put = async (body: object) => {
     setErr("");
     try {
@@ -78,6 +82,7 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
   const data = list.data;
   // The limits show only while the flag is on; the server refuses a bad one in the same words this checks with.
   const peersOn = data?.features?.some((f) => f.id === PEER_FLAG && f.on) ?? false;
+  const brainOn = data?.features?.some((f) => f.id === BRAIN_FLAG && f.on) ?? false;
   const recordingOn = data?.features?.some((f) => f.id === RECORDING_FLAG && f.on) ?? false;
   const saveLimit = async (key: PeerLimitKey, value: number | null): Promise<string | null> => {
     try {
@@ -110,11 +115,21 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
   );
   return (
     <>
+      {askBrain && (
+        <BrainConfirm
+          on={brainOn}
+          onYes={() => {
+            setAskBrain(false);
+            void put({ features: { [BRAIN_FLAG]: !brainOn } });
+          }}
+          onClose={() => setAskBrain(false)}
+        />
+      )}
       <Section id="admin-features-h" title="Feature flags" help="Turn a feature off for everyone on this server. A flag that is off hides the feature in the console and stops its data. New features that can be switched off appear here.">
         <Panel>
           {data
             ? (data.features ?? []).flatMap((f) => [
-                row(`feature-${f.id}`, f.name, f.id === "respond" ? `${f.description} ${plainHttpCaution()}`.trim() : f.id === RECORDING_FLAG && data.recording?.authOn === false ? `${f.description} This server has no sign-in, so nothing can be recorded.` : f.description, f.on, () => put({ features: { [f.id]: !f.on } }), f.id),
+                row(`feature-${f.id}`, f.name, f.id === "respond" ? `${f.description} ${plainHttpCaution()}`.trim() : f.id === RECORDING_FLAG && data.recording?.authOn === false ? `${f.description} This server has no sign-in, so nothing can be recorded.` : f.description, f.on, () => (f.id === BRAIN_FLAG ? setAskBrain(true) : put({ features: { [f.id]: !f.on } })), f.id),
                 ...(f.id === RECORDING_FLAG && f.on ? [<RecordingWarning key={`${f.id}-warn`} />] : []),
                 ...((f.id === OUTPUT_FLAG || f.id === BACKGROUND_FLAG) && f.on ? [<OutputWarning key={`${f.id}-warn`} />] : []),
               ])

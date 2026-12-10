@@ -412,7 +412,7 @@ describe("Admin > Server > Certificates (#586)", () => {
       window.location.hash = "#/admin/certificates";
       render(<AdminView />);
       await unlock();
-      fireEvent.click(screen.getByRole("button", { name: /^People(?! and)/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^People(?! and|'s)/ }));
       expect(window.location.hash).toBe("");
       act(() => {
         window.location.hash = "#/admin/certificates";
@@ -426,12 +426,12 @@ describe("Admin > Server > Certificates (#586)", () => {
       srv.certs = fakeCerts();
       render(<AdminView />);
       await unlock();
-      expect(screen.getByRole("button", { name: /^People(?! and)/ })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("button", { name: /^People(?! and|'s)/ })).toHaveAttribute("aria-current", "page");
       act(() => {
         window.location.hash = "#/admin/other";
         window.dispatchEvent(new HashChangeEvent("hashchange"));
       });
-      expect(screen.getByRole("button", { name: /^People(?! and)/ })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("button", { name: /^People(?! and|'s)/ })).toHaveAttribute("aria-current", "page");
       act(() => {
         window.location.hash = "#/admin/certificates";
         window.dispatchEvent(new HashChangeEvent("hashchange"));

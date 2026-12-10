@@ -59,14 +59,18 @@ memory use made: the text, when, and which memories came back. **Only the sessio
 
 ## 13.8 Admin > Memories
 
-- **Settings**: the Brain flag, weight amounts, limits and retention.
-- **Projects**: names and aliases, groups, maintainers, counts.
-- A project's memories. For an Admin who is not a member, opening the list or a memory asks for confirmation that names who will be
-  told. **Purge: exposed secret** is here.
-- **People** with counts only. Choosing a person's list or memory is a told read.
-- The log of Admin reads and deletes, and of access changes. **Memory record** (#1433) is its page for now: it lists the join, read and leave alerts of every project, newest first, paged, with names, counts and times and never a memory's text. An alert shows for 30 days as a red line above the table with no X, then as a quiet line with an X that hides it in that browser only; its row in the table stays. A project's own record for its maintainers (`GET /projects/:id/record`, [13.11](13-11-interfaces.md)) is the **Project log** page of My memories (#1402): the button is on the project's page for a maintainer who is not an Admin, and the page's join, read and leave alert lines are drawn above its list as well as above its table. An Admin reads those lines here, in Admin.
+The pages (#1403) are, in the menu's order, **Memory projects**, **People's memories**, **Memory record** and **Memory settings**.
+
+- **Memory settings**: the Brain flag, which is the one feature flag of Admin > Settings and asks first ("Turn the brain on?" or "Turn the brain off?", with Cancel the safe button) here and there, and the weight amounts, which save when their box is left. The limits are shown with their values and **cannot be changed here yet**: changing them waits for a store method that keeps them, so a limit is not editable in this release. Retention is not on the page yet either.
+- **Memory projects**: names and aliases, groups, maintainers, counts.
+- A project's memories and its log, from the project's page (**Open memories** and **Project log**). For an Admin who is not a member, opening the list, a memory or the log asks for confirmation that names who will be
+  told. **Purge: exposed secret** is here. An Admin who is a member reads and manages them as a maintainer: no confirmation, no notice, a line in the Admin log. An Admin has no search over a project's memories yet; the list is the project's page and its sort.
+- **People's memories**: people with counts only, found by one search for a person (the list's cost is not shown yet). **Read memories** asks first, naming who is told and what they see in the console and in `podium-reporter`, then lists that person's memories under a red line with **Stop reading**, and keeps telling the person every 15 seconds while it is open. One memory opens after its own confirmation, with its text, resources, history and details. An Admin can **delete** it with a reason, which moves it to Recently deleted, or **purge** it for an exposed secret with a reason, which removes every copy; both are told to the people they belong to in those words. The reason is kept in the Admin log, the record and the person's notice. It is **not stored on the memory yet**, so Recently deleted does not show it. An Admin never edits a memory.
+- The log of Admin reads and deletes, and of access changes. **Memory record** (#1433, #1403) lists every Admin read, delete and purge (who, whose, when, who was told and the reason an Admin typed, never any text) beside the join, read and leave alerts of every project, newest first, paged, with a **Show** choice for All, Reads, Deletes and purges, or Join, read and leave. An alert shows for 30 days as a red line above the table with no X, then as a quiet line with an X that hides it in that browser only; its row in the table stays. A project's own record for its maintainers (`GET /projects/:id/record`, [13.11](13-11-interfaces.md)) is the **Project log** page of My memories (#1402): the button is on the project's page for a maintainer who is not an Admin, and the page's join, read and leave alert lines are drawn above its list as well as above its table. An Admin reads those lines here, in Admin.
 
 There is no search over another person's memories and no edit of one. A person's list sorts only by a date or by state.
+
+**The person is told in the lower-right notice** (#1403), which has no switch to turn it off: Critical with no X while an Admin reads their memories (Admins reading at once are one notice), Info with an X after the read ends, and Critical until closed for each delete or purge, naming the Admin and the reason and never the memory's text. The console reads it again when the stream's `access-notices` counter moves. A person with no live session is owed it from the record.
 
 ## 13.8 Notices
 

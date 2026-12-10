@@ -1,0 +1,1 @@
+The atlas shows an Admin's reads, deletes and purges of memories and how the people they belong to are told: the new Admin routes under `/api/admin/brain`, the person's own notice routes, the `pmr:` and `mact:` threads, the lower-right memory notice, and the Admin pages People's memories and Memory settings (twenty-four Admin pages now).

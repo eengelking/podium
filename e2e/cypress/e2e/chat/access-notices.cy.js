@@ -145,7 +145,12 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     cy.intercept('GET', '**/access-notices').as('feed');
     cy.intercept('POST', '**/project-reads/seen').as('seen');
     cy.signInAs(dana);
-    cy.request({ url: `${R}/brain/projects/${pid}/log`, headers: H, log: false }).its('status').should('eq', 200);
+    // An Admin who is not a member reads the log only after the page's confirmation (#1403): without `confirm=1` the server asks and records nothing.
+    cy.request({ url: `${R}/brain/projects/${pid}/log`, headers: H, failOnStatusCode: false, log: false }).should((res) => {
+      expect(res.status).to.eq(409);
+      expect(res.body.code).to.eq('confirm');
+    });
+    cy.request({ url: `${R}/brain/projects/${pid}/log?confirm=1`, headers: H, log: false }).its('status').should('eq', 200);
     openAs(maya);
     cy.wait('@feed');
     inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memory log.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')

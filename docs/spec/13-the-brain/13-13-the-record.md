@@ -35,6 +35,10 @@ The text of each memory search is stored with its time, session, project and the
 
 A prompt is still a prompt: where an Admin can read a person's prompts today, they still can, and the person is told each time.
 
+## 13.13 An Admin's reads, deletes and purges of memories
+
+Built in #1403. An Admin's read of a person's own memories is recorded before it is answered, on the person's `pmr:` thread, and the person is told in the console (Critical while it is live, Info after, which they may close) and in each live reporter session, or from the record when none is live. An Admin's delete or purge of a memory is kept with its words on the `mact:` thread of each person told, and is Critical until that person closes it. A project's memories read by an Admin who is not a member tell the maintainers the same way. The Admin log and **Memory record** list each one with who, whose, when and the reason, and never any text.
+
 ## 13.13 Access changes
 
 **Every change that gives or takes access to a project is logged and told to its maintainers and to the person whose access

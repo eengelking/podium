@@ -39,7 +39,7 @@ These settings apply to every browser and stay after a restart.
   that asked and keeps no copy. The mod hides what looks like a secret (tokens, passwords, keys, credentials in URLs) as `[redacted]` before
   the diff leaves the machine, and never sends `.env` files, keys or credentials files at all. Hiding is best
   effort, not a guarantee. Off, the Files rows show their counts and no link.
-- **Brain** (`brain`) is off by default. It needs authentication on. The brain is memories that follow the work; this switch is the Admin's say that people may use
+- **Brain** (`brain`) is off by default. Changing it asks first ("Turn the brain on?" or "Turn the brain off?"), here and in Admin > Memories > Memory settings, and Cancel changes nothing. It needs authentication on. The brain is memories that follow the work; this switch is the Admin's say that people may use
   it. A session has the brain only when this switch, its machine's `brain` option (`off`, `sync` or `memory`) and its person's mode for that machine on
   [My reporters](../04-reading-the-console/14-my-reporters.md) all allow it, and it does the lowest of the last two (`off`, then `sync`, then `memory`). A session with
   no person behind it, such as one that reports with the admin secret, never has the brain. Turned off, every brain call is refused at once and nothing is deleted:

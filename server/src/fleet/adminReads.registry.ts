@@ -127,6 +127,15 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainConsoleRoutes.test.ts',
     'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
   ]),
+  // Admin > Memories (#1403, SPEC 13.3): an Admin reads a person's memories as a told read, and a project's as a maintainer's read (logged, no one told) when a member and a told read when not.
+  told({ call: 'adminMemoryList', files: ['admin/adminMemories.ts'], what: "the names, descriptions and tags of one person's memories, with no body, weight or use, or of a project's memories (#1403); the person, or the project's maintainers, are told, and the read is confirmed first" }, 'memoryReads.readPersonal', [
+    'admin/adminMemories.test.ts',
+    "tells a person, in the console and in their reporter session, when an Admin lists their memories, and records it before answering",
+  ]),
+  told({ call: 'adminMemoryOpen', files: ['admin/adminMemories.ts'], what: "one memory's body and resources and its versions (who and when, no text), of a person (the person is told) or of a project (its maintainers are told unless the Admin is a member), after a confirmation (#1403)" }, 'memoryReads.readPersonal', [
+    'admin/adminMemories.test.ts',
+    'tells a person when an Admin opens one of their memories, and the maintainers when an Admin who is not a member opens a project memory',
+  ]),
   open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62, ['getAgents', 'getAgentsOf']),
   open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
   open({ call: 'fleet.events', files: ['fleet/routes.ts'], what: 'the event lines the wall shows (R7)' }, 62, ['listEvents']),
@@ -161,6 +170,8 @@ export const NOT_A_READ: Record<string, string> = {
   callout: "the callout told to the person of a change to a group's channel (#1488): it names the group, the person and who did it, and holds no message",
   callouts: "the callouts told to the person of a change to who can read a project and of a join, read and leave alert (#1433): each names a project, a group, a person and who did it, and holds no memory or message",
   readsOf: "the Admin reads of a project that the person is told of (#1433): the project, the Admin, a session's name and its owner, a count and the times, and holds no memory or message",
+  actViews: "the Admin deletes and purges of a person's memories that the person is told of (#1403): the Admin, the time and the reason the Admin typed, and never a memory's name, description, tag or text",
+  recordRows: "the Admin's record of what Admins read, deleted and purged (#1403): who, whose, when and the words the people were told, with the reason the Admin typed, and never a memory's name, description, tag or text; behind the Admin unlock",
   owedTo: "the notices told to the person of a change to who can read a project and the alerts (#1433): each names a project, a group, a person and who did it, with counts, and holds no memory or message",
   message: "one stored message by id; its one route (answering a request, `peerRoutes.ts`) compares the ids and returns no text, and needs the owner's reporter token",
   getAgentsByIds: 'ingest reads the stored agents a report names, to merge the report into them; no route returns the rows',

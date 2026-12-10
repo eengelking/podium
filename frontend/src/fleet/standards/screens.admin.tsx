@@ -50,7 +50,7 @@ function admin(tab: RegExp | null, opts: Parameters<typeof fakeServer>[0] = {}, 
       // The count beside People is set by the People tab, which is the one open at first, when its list arrives. Wait for it before
       // any click, so every sample shows it the way the app does once loaded, and not only the ones whose list beat the click.
       await waitFor(() => {
-        if (!within(screen.getByRole("navigation", { name: "Admin sections" })).getByRole("button", { name: /^People(?! and)/ }).querySelector(".n")) throw new Error("the People count is not drawn yet");
+        if (!within(screen.getByRole("navigation", { name: "Admin sections" })).getByRole("button", { name: /^People(?! and|'s)/ }).querySelector(".n")) throw new Error("the People count is not drawn yet");
       });
       // Within the menu: a table heading that sorts can carry a section's name (#1390).
       if (tab) fireEvent.click(within(screen.getByRole("navigation", { name: "Admin sections" })).getByRole("button", { name: tab }));

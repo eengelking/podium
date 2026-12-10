@@ -18,6 +18,7 @@ import { brainRefusal } from './brainWindow.js';
 import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
+import { mountMemoryNoticeRoutes } from './memoryNoticeRoutes.js';
 import type { SessionRow } from '../storage/rows.js';
 import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
 import type { ChatViewer } from './chatTypes.js';
@@ -232,6 +233,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
 
   // My memories (#1402): the list, a memory's page and what a person does to their own memory.
   mountBrainConsoleRoutes(browser, d, h);
+  // What Admins did to the person's memories, told to the person (#1403).
+  mountMemoryNoticeRoutes(browser, d, h);
 
   browser.get('/brain/access', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
@@ -290,8 +293,13 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
    * An Admin's read of a project is recorded before it is answered (#1433): the maintainers are told when the Admin is not a member, and the Admin log says it either way. A read that cannot be recorded is not
    * made: this answers 503 and returns false.
    */
-  const recorded = async (res: Response, me: Reader, projectId: number, what: ProjectWhat): Promise<boolean> => {
+  const recorded = async (req: Request, res: Response, me: Reader, projectId: number, what: ProjectWhat): Promise<boolean> => {
     if (!me.admin) return true;
+    // An Admin who is not a member reads only after a confirmation that names who will be told (#1403): the page asks, and sends `confirm=1` once the Admin has said yes. A member reads as a maintainer, with no question.
+    if (req.query.confirm !== '1' && !(await fleet.storage.projects.memberOf(projectId, me.personId))) {
+      res.status(409).json({ ok: false, error: 'An Admin who is not a member reads a project\'s log only after a confirmation: its maintainers are told. Send the request again with confirm=1 once the Admin has said yes.', code: 'confirm' });
+      return false;
+    }
     try {
       await fleet.projectReads.note(me.viewer, projectId, what);
       return true;
@@ -326,7 +334,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
     if (me.admin && !(await fleet.storage.projects.get(projectId))) return void res.status(404).json({ ok: false, error: 'unknown project', code: 'not-found' });
     if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId)) && !me.admin) return notYours(res, 'not-a-maintainer');
-    if (!(await recorded(res, me, projectId, { kind: 'log' }))) return;
+    if (!(await recorded(req, res, me, projectId, { kind: 'log' }))) return;
     await fleet.memoryLog.flush();
     send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false);
   }));
@@ -339,7 +347,10 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
     if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
     if (!v.admin) return void res.status(403).json({ ok: false, error: 'only an Admin reads a project that is not their own', code: 'not-an-admin' });
-    await fleet.projectReads.note({ name: v.name, actor: v.actor, admin: v.admin, personId: v.personId }, projectId, { kind: 'log' }, true);
+    // The ping names what is open, so every read can be kept alive: the log, one memory's log or the memories (#1403). Without a name it is the log's, as before.
+    const what = (req.body as { what?: unknown } | undefined)?.what ?? 'log';
+    if (what !== 'log' && what !== 'memory-log' && what !== 'memories') return void res.status(400).json({ ok: false, error: 'what is log, memory-log or memories', code: 'invalid' });
+    await fleet.projectReads.note({ name: v.name, actor: v.actor, admin: v.admin, personId: v.personId }, projectId, { kind: what }, true);
     res.json({ ok: true });
   }));
 
@@ -371,7 +382,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!allowed && memory.kind === 'personal') return void res.status(404).json({ ok: false, error: 'no such memory', code: 'not-found' });
     if (!allowed && !me.admin) return notYours(res, 'not-found');
     // An Admin who is not a maintainer reads the log of a project memory as a told read; maintainers' own reads are not told, and an Admin who is one is only logged.
-    if (memory.kind === 'project' && memory.projectId !== null && !(await recorded(res, me, memory.projectId, { kind: 'memory-log' }))) return;
+    if (memory.kind === 'project' && memory.projectId !== null && !(await recorded(req, res, me, memory.projectId, { kind: 'memory-log' }))) return;
     await fleet.memoryLog.flush();
     send(res, await brain.memoryLog(memory.id, pageOf(req)), memory.kind === 'personal');
   }));
