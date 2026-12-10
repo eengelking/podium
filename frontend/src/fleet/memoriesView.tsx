@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { IconWarn, IconX } from "./components/Icons";
 import { RespondError, type MemoryListRow } from "./respondApi";
 
-export const MEMORIES_HASH = "#/me/memories";
+const MEMORIES_HASH = "#/me/memories";
 
 export type MemoriesView =
   | { view: "overview" }

@@ -10,7 +10,7 @@ import { Blank } from "./components/Blank";
 import { MemoryListPage, type ProjectInfo } from "./MemoryList";
 import { MemoryPage } from "./MemoryPage";
 import { ProjectLogPage } from "./ProjectLog";
-import { agoOf, daysLeft, hashOf, MEMORIES_HASH, plural, refusalOf, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
+import { agoOf, daysLeft, hashOf, plural, refusalOf, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
 import type { AccessNoticesApi, MemoriesApi, MemoryListRow, MemoryLogEntry, MemoryOverview } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
@@ -412,5 +412,3 @@ function MyLog({ api, rev, meId }: { api: MemoriesApi; rev: number; meId: number
     </>
   );
 }
-
-export { MEMORIES_HASH };
