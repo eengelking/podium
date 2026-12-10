@@ -138,3 +138,10 @@
   .adminv .kvrow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .adminv .mm-aside .kvrow { grid-template-columns: minmax(0, 1fr); }
 }
+.adminv a.navbtn, .adminv a.mm-open, .adminv a.back { text-decoration: none; }
+.adminv a.mm-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.adminv table.mm-fixed col.mm-w90 { width: 90px; }
+.adminv table.mm-fixed col.mm-w100 { width: 100px; }
+.adminv table.mm-fixed col.mm-w110 { width: 110px; }
+.adminv table.mm-fixed col.mm-w120 { width: 120px; }
+.adminv table.mm-fixed col.mm-w130 { width: 130px; }

@@ -191,6 +191,15 @@ export function MemoryListPage({ api, access, target, admin, rev, accessRev, now
           <div className="mm-tbox">
             <div className="tw2">
               <table className="ptab mm-list mm-fixed" aria-label={`Memories in ${name}`} data-testid="memory-list">
+                <colgroup>
+                  <col />
+                  <col className="mm-w90" />
+                  <col className="mm-w130" />
+                  <col className="mm-w100" />
+                  <col className="mm-w120" />
+                  <col className="mm-w110" />
+                  <col className="mm-w110" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th scope="col">Memory</th>
