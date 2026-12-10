@@ -24,7 +24,7 @@ Repeat until it passes. A contract case must pass on every adapter before you go
 
 Pick the database by what changed:
 
-- **Only the contract, a case or a spec changed:** SQLite. The contract is the same for every adapter, and the cases you did not touch did not change.
+- **Only a case or a spec changed** (not a helper such as `contractSame.ts`, which is shared code): SQLite. The contract is the same for every adapter, and the cases you did not touch did not change.
 - **One adapter's code changed** (a query, schema or migration in its folder): that adapter, `--db <kind>`.
 - **Shared code changed** (a helper in `contractSame.ts`, `types.ts`, a route, anything every adapter uses): skip to step 3.
 
@@ -34,9 +34,9 @@ This run is a canary. A red result on one database means go back to step 1 for t
 
 ## Step 3: the gate, on every database
 
-`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally, in the worktree of the branch that carries the change, before the PR is opened (never on `development` after the merge, which would only report a failure and could no longer stop it). The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the single-database gate in `PROJECT.md`. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
+`npm run test:all`, about 30 minutes, for a change to storage, the contract, an adapter, a route or database behavior. One run, locally, in the worktree of the branch that carries the change, before the PR is opened (never on `development` after the merge, which would only report a failure and could no longer stop it). The PR body holds its `TEST ALL RESULT:` line, which must not be LIMITED. A change that touches none of those keeps the checks for where it sits (`/podium-pr-workflow`): a change under `server/` still runs `npm run test:db` on every adapter, and a spec runs the e2e gate `PROJECT.md` names. When step 3 applies, the e2e inside `test:all` is the whole e2e run, so it counts as one of the at most two whole runs. A run narrowed with `--db` or `--suite`, or one with a suite NOT RUN, is never the gate.
 
-**The maintainer may defer step 3 for a batch of PRs** (an issue worked as several PRs, for example), and says so in the session. Then each PR body says LIMITED, names what ran and on which databases, and says where and when the full run happens, and that run still happens, before the issue closes. An agent never defers it on its own, and never claims "all databases passed" before it has run.
+**The maintainer may defer step 3 for a batch of PRs** (an issue worked as several PRs, for example), and says so in the session. Then each PR body says LIMITED, names what ran and on which databases, and says where and when the full run happens, and that run still happens, in the worktree of the batch's last PR, before that PR is opened (the earlier PRs are merged into its base by then), and so before the issue closes. An agent never defers it on its own, and never claims "all databases passed" before it has run.
 
 ## When a step fails
 
@@ -47,6 +47,6 @@ This run is a canary. A red result on one database means go back to step 1 for t
 
 ## Rules that stay
 
-- Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. Step 2 is the one place `--db` narrows a run on purpose.
+- Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. `--db` narrows a run on purpose only in step 2, in a re-run of one failing test alone, and in an e2e run the change scopes (`PROJECT.md`).
 - Every run takes the machine's database lock. Say how long it will take before you wait on it, and never kill the holder or set `PODIUM_DB_LOCK=off`.
 - Remove the containers, volumes and images your runs left (`PROJECT.md`, "Leave no e2e or test leftovers").
