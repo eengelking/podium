@@ -87,7 +87,7 @@ same two places, choose another file; with no file nothing is sent and the conso
   `/podium allow <id>`, `/podium decline <id>` and `/podium deliver <id>` answer a messaging request (the id is in the request's toast), and are on only where the person allowed
   messaging. `/podium name <text>` names the session (kept in the plugin's storage, and it wins over OpenCode's title) and `/podium context ...` lists, adds, renames, removes and picks the Podium server's context, as in Claude Code.
   `/podium config` opens the settings window in the terminal UI whose session ran it, or says where the settings are when no TUI part is attached (`docs/REPORTER.md`, "The settings window").
-- The messaging tools are offered only once Podium says the session takes part, and are withdrawn when it stops (`ctx.tool.reload`). A session idle on a shell or subagent is reported as waiting on background work, from the `experimental.idle` hook.
+- The messaging tools are offered only once Podium says the session takes part, and are withdrawn when it stops (`ctx.tool.reload`). The brain's nine `podium_brain_*` tools (`../core/brainTools.ts`, #1401) are offered the same way, once the `PODIUM_BRAIN` option is not `off` and a session has reported, and are withdrawn if it goes off. A session idle on a shell or subagent is reported as waiting on background work, from the `experimental.idle` hook.
 
 ## Build and test
 

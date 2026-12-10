@@ -1,0 +1,1 @@
+Atlas: the nine brain tools of the reporter, the per-reporter access level (Read or Read and write, `brain_reporters.access`, migration 82 and step 57) with the `read-only` refusal, the Brain row of My reporters, and the brain tools kept out of the activity feed, failure record and recordings (#1401).
