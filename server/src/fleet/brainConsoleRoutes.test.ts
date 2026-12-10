@@ -1,6 +1,6 @@
 // My memories' routes (#1402, SPEC 13.8 and 13.11): a person lists, reads, edits, trashes, restores, checks, pins and moves their own memories and reads those of their projects. Another person's memory is not found for anyone,
 // an Admin included; a project an Admin is not a member of is refused, and an Admin who is a member reads as a maintainer (logged, no one told). The live event carries nothing about a memory.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -167,6 +167,18 @@ describe("a memory's page", () => {
     expect(v.body.version).toMatchObject({ id: w.a.versionId, name: 'a tabs', body: 'the body of a tabs', authorKind: 'agent' });
     expect((await w.as.ed.get(`${BRAIN}/memories/${w.g.id}/versions/${w.a.versionId}`)).status).toBe(404);
     expect((await w.as.ed.get(`${BRAIN}/memories/${w.a.id}/versions/nope`)).status).toBe(404);
+  });
+
+  it("writes the Admin log line when an Admin who is a member reads an old version of a project memory, and none for a person's own", async () => {
+    const w = await setup();
+    const note = vi.spyOn(w.fleet.projectReads, 'note');
+    const sharedVersion = w.shared.versionId;
+    expect((await w.as.rita.get(`${BRAIN}/memories/${w.shared.id}/versions/${sharedVersion}`)).status).toBe(200);
+    expect(note).toHaveBeenCalledTimes(1);
+    expect(note).toHaveBeenCalledWith(expect.objectContaining({ admin: true }), w.shop.id, { kind: 'memories' });
+    note.mockClear();
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.shared.id}/versions/${sharedVersion}`)).status).toBe(200);
+    expect(note).not.toHaveBeenCalled();
   });
 });
 

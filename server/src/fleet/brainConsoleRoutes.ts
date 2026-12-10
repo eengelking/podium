@@ -266,6 +266,8 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!who) return;
     await attempt(res, async () => {
     const header = await reachable(who, id(req));
+    // An old version's text is project content too: an Admin who is a maintainer reads it logged, as the memory's own page is.
+    if (header.kind === 'project') await logged(who, header.projectId === null ? [] : [header.projectId]);
     const version = await fleet.brainFor({ personId: who.id }).memoryVersion(String(req.params.versionId));
     if (!version || version.memoryId !== header.id) throw new BrainError('not-found', 'No such version');
     res.json({ ok: true, version: { id: version.id, t: version.t, authorKind: version.authorKind, authorName: version.authorName, ...version.content } });

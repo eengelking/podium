@@ -261,7 +261,7 @@ export class Fleet {
     this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
     this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
     // A memory changed (a write, a vote, a flag): open consoles are told that something did, never what (#1402).
-    this.offBrainEvents = [storage.brain.onChange((ids) => this.brainChanged(ids)), storage.brain.onWeight((c) => this.brainChanged(c.ids))];
+    this.offBrainEvents = [storage.brain.onChange((ids) => this.brainChanged(ids).catch(() => undefined)), storage.brain.onWeight((c) => this.brainChanged(c.ids).catch(() => undefined))];
     this.brainWeights = new BrainWeights(storage.brain, (who) => this.brainFor(who), this.brainSessions, now, (projectId, personId) => storage.projects.maintainerOf(projectId, personId), this.logger);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     this.groupNotices = new GroupNotices(storage, now, () => {
