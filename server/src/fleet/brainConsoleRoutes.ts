@@ -13,6 +13,7 @@ import { Refused, checkContent, fieldsOf, invalid, isObject, mergedContent, text
 import { projectThread } from './projectReadWords.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
+import type { AuditedBrain } from '../brain/memoryLog.js';
 import {
   BrainError, LIST_SORTS, limitsOf, trashEndsAt,
   type BrainActor, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
@@ -39,7 +40,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   }
 
   /** The signed-in person, as a reader of the console: their own memories of every project, and those of the projects they are a member of. Otherwise answers and returns null. */
-  const me = async (req: Request, res: Response): Promise<Me | null> => {
+  const viewer = async (req: Request, res: Response): Promise<Me | null> => {
     const v = await h.viewerOf(req);
     if (!v) {
       res.status(401).json({ ok: false, error: 'sign in to see your memories' });
@@ -65,16 +66,13 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   };
 
   /** Runs a route's work and answers a refusal with its code. */
-  const guarded = (work: (req: Request, res: Response, who: Me) => Promise<void>) =>
-    asyncHandler(async (req, res) => {
-      const who = await me(req, res);
-      if (!who) return;
-      try {
-        await work(req, res, who);
-      } catch (err) {
-        failed(res, err);
-      }
-    });
+  const attempt = async (res: Response, work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (err) {
+      failed(res, err);
+    }
+  };
 
   /** An Admin who is a member of a project reads its memories as a maintainer: the Admin log says it, and no one is told. A read that cannot be recorded is not made. */
   const logged = async (who: Me, projectIds: Iterable<number>): Promise<void> => {
@@ -104,7 +102,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
    * Admin who is not a member asks for is refused, so that the confirmation of Admin > Memories is the only way in.
    */
   const reachable = async (who: Me, memoryId: string): Promise<MemoryRow> => {
-    const header = await fleet.storage.brain.memoryHeader(memoryId);
+    const header = await fleet.brainFor({ personId: who.id }).memoryHeader(memoryId);
     if (!header || header.state === 'deleted') throw new BrainError('not-found', 'No such memory');
     if (header.kind === 'personal') {
       if (header.ownerId !== who.id) throw new BrainError('not-found', 'No such memory');
@@ -128,18 +126,25 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   const sortOf = (raw: unknown): ListSort => (typeof raw === 'string' && (LIST_SORTS as readonly string[]).includes(raw) && raw !== 'trashed' ? (raw as ListSort) : 'changed');
 
   /** The page's first look: each project of the person's with how many of their own memories and how many project memories it holds, the Global count and how many wait in Recently deleted. Counts only. */
-  browser.get('/brain/overview', guarded(async (_req, res, who) => {
-    const count = async (q: Parameters<typeof fleet.storage.brain.listReadable>[1]): Promise<number> => (await fleet.storage.brain.listReadable(who.reader, q, { page: 1, pageSize: 1 })).total;
+  browser.get('/brain/overview', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const count = async (q: Parameters<AuditedBrain['listReadable']>[1]): Promise<number> => (await fleet.brainFor({ personId: who.id }).listReadable(who.reader, q, { page: 1, pageSize: 1 })).total;
     const mine = await projects.projectsOf(who.id);
     const rows = [];
     for (const p of mine) {
       rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
     }
     res.json({ ok: true, projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'], kind: 'personal' }) });
+    });
   }));
 
   /** The list: the person's memories of one project, Global, or all of them, with the filters and the sort in the query. */
-  browser.get('/brain/memories', guarded(async (req, res, who) => {
+  browser.get('/brain/memories', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const q = req.query;
     let project: number | null | undefined;
     if (q.project === 'global') project = null;
@@ -155,7 +160,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (q.type !== undefined && (typeof q.type !== 'string' || !BRAIN_TYPES.includes(q.type))) throw invalid('type is user, feedback, project or reference');
     if (q.tag !== undefined && (typeof q.tag !== 'string' || q.tag.length > 60)) throw invalid('tag is one tag');
     const sort = sortOf(q.sort);
-    const page = await fleet.storage.brain.listReadable(
+    const page = await fleet.brainFor({ personId: who.id }).listReadable(
       who.reader,
       {
         sort,
@@ -169,10 +174,14 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     );
     await logged(who, page.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])));
     res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: page.rows.map(rowOf) });
+    });
   }));
 
   /** The list's search: the words, filters and cursor are in the body so that no query term is in a URL or a log. It changes nothing; the search is the index's, over every project of the person's. */
-  browser.post('/brain/memories/search', guarded(async (req, res, who) => {
+  browser.post('/brain/memories/search', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const b = isObject(req.body) ? req.body : {};
     const query = textField(b, 'query') ?? '';
     if (query.length > QUERY_CHARS_MAX) throw invalid(`query is at most ${QUERY_CHARS_MAX} characters`);
@@ -180,17 +189,16 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (b.kind !== undefined && b.kind !== 'personal' && b.kind !== 'project') throw invalid('kind is personal or project');
     const tags = Array.isArray(b.tags) ? b.tags.filter((t): t is string => typeof t === 'string').slice(0, 10) : undefined;
     const limit = typeof b.limit === 'number' ? Math.min(Math.max(Math.trunc(b.limit), 1), 50) : 25;
-    const page = await fleet.brainSearch.search(who.reader, {
+    // One entry in the memory log with the ids it returned and never the query, through the one door a route searches by.
+    const page = await fleet.searchBrain({ personId: who.id }, { id: null, ownerId: who.id }, who.reader, {
       query, limit,
       ...(b.type === undefined ? {} : { type: b.type as BrainType }),
       ...(b.kind === undefined ? {} : { kind: b.kind }),
       ...(tags === undefined ? {} : { tags }),
       ...(typeof b.cursor === 'string' ? { cursor: b.cursor } : {}),
     });
-    // A search is one entry in the memory log with the ids it returned and never the query.
-    fleet.brainFor({ personId: who.id }).searched({ sessionId: null, ownerId: who.id, projectId: null, returned: page.items.map((i) => i.id), now: fleet.now() });
     await logged(who, page.items.flatMap((i) => (i.kind === 'project' && i.projectId !== null ? [i.projectId] : [])));
-    const headers = new Map((await Promise.all(page.items.map((i) => fleet.storage.brain.memoryHeader(i.id)))).flatMap((m) => (m ? [[m.id, m] as const] : [])));
+    const headers = new Map((await Promise.all(page.items.map((i) => fleet.brainFor({ personId: who.id }).memoryHeader(i.id)))).flatMap((m) => (m ? [[m.id, m] as const] : [])));
     res.json({
       ok: true, more: page.more, cursor: page.cursor,
       rows: page.items.map((i) => ({
@@ -198,16 +206,24 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
         pinned: headers.get(i.id)?.pinnedAt != null, lastUsed: headers.get(i.id)?.lastUsed ?? null, writtenByName: headers.get(i.id)?.writtenByName ?? '',
       })),
     });
+    });
   }));
 
   /** Recently deleted: the person's own memories in the trash, newest first, with the day each is gone for good. */
-  browser.get('/brain/trash', guarded(async (req, res, who) => {
-    const page = await fleet.storage.brain.listReadable(who.reader, { sort: 'trashed', states: ['trashed'], kind: 'personal' }, pageOf(req));
+  browser.get('/brain/trash', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const page = await fleet.brainFor({ personId: who.id }).listReadable(who.reader, { sort: 'trashed', states: ['trashed'], kind: 'personal' }, pageOf(req));
     res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows: page.rows.map(rowOf) });
+    });
   }));
 
   /** A memory's page: its fields, resources, tags, references, links, history, votes and weight. Opening it is one `open` in the memory log. */
-  browser.get('/brain/memories/:id', guarded(async (req, res, who) => {
+  browser.get('/brain/memories/:id', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await reachable(who, id(req));
     if (header.kind === 'project') await logged(who, header.projectId === null ? [] : [header.projectId]);
     const brain = fleet.brainFor({ personId: who.id });
@@ -241,18 +257,26 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       votes: { mine: vote ? { reason: vote.reason, t: vote.t } : null, events: history.events.length, uses: history.days.reduce((n, day) => n + day.n, 0) },
       adminReading: reading,
     });
+    });
   }));
 
   /** One version's text, for the history. */
-  browser.get('/brain/memories/:id/versions/:versionId', guarded(async (req, res, who) => {
+  browser.get('/brain/memories/:id/versions/:versionId', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await reachable(who, id(req));
     const version = await fleet.brainFor({ personId: who.id }).memoryVersion(String(req.params.versionId));
     if (!version || version.memoryId !== header.id) throw new BrainError('not-found', 'No such version');
     res.json({ ok: true, version: { id: version.id, t: version.t, authorKind: version.authorKind, authorName: version.authorName, ...version.content } });
+    });
   }));
 
   /** An edit of one of the person's own memories from the version the person saw: a newer version is `version-mismatch`. */
-  browser.put('/brain/memories/:id', guarded(async (req, res, who) => {
+  browser.put('/brain/memories/:id', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await own(who, id(req));
     if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
     const body = isObject(req.body) ? req.body : {};
@@ -268,47 +292,68 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       return { version, content, author: who.author };
     }, fleet.now());
     res.json({ ok: true, id: header.id, version: out.memory.versionId, changed: out.changed });
+    });
   }));
 
   /** A delete moves the memory to Recently deleted from the version the person saw, for the trash window. */
-  browser.delete('/brain/memories/:id', guarded(async (req, res, who) => {
+  browser.delete('/brain/memories/:id', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await own(who, id(req));
     const version = req.query.version;
     if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
     const row = await fleet.brainFor({ personId: who.id }).trashMemory(header.id, who.author, fleet.now(), version);
     res.json({ ok: true, id: row.id, trashedAt: row.trashedAt, endsAt: row.trashedAt === null ? null : trashEndsAt(row.trashedAt, limitsOf()) });
+    });
   }));
 
-  browser.post('/brain/memories/:id/restore', guarded(async (req, res, who) => {
+  browser.post('/brain/memories/:id/restore', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await own(who, id(req));
     const row = await fleet.brainFor({ personId: who.id }).restoreMemory(header.id, fleet.now());
     res.json({ ok: true, id: row.id, state: row.state });
+    });
   }));
 
-  browser.post('/brain/memories/:id/checked', guarded(async (req, res, who) => {
+  browser.post('/brain/memories/:id/checked', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await own(who, id(req));
     const row = await fleet.brainFor({ personId: who.id }).markChecked(header.id, who.author, fleet.now());
     void fleet.brainChanged([row.id]);
     res.json({ ok: true, id: row.id, checkedAt: row.checkedAt });
+    });
   }));
 
-  browser.post('/brain/memories/:id/pin', guarded(async (req, res, who) => {
+  browser.post('/brain/memories/:id/pin', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await own(who, id(req));
     const pinned = isObject(req.body) ? req.body.pinned : undefined;
     if (typeof pinned !== 'boolean') throw invalid('pinned is true or false');
     const row = await fleet.brainFor({ personId: who.id }).pinMemory(header.id, pinned, fleet.now());
     void fleet.brainChanged([row.id]);
     res.json({ ok: true, id: row.id, pinned: row.pinnedAt !== null });
+    });
   }));
 
   /** Changes the project of one of the person's own memories, to one they are a member of or to none (Global, which only a user or feedback memory is). */
-  browser.post('/brain/memories/:id/move', guarded(async (req, res, who) => {
+  browser.post('/brain/memories/:id/move', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
     const header = await own(who, id(req));
     const to = isObject(req.body) ? req.body.project : undefined;
     if (to !== null && (typeof to !== 'number' || !Number.isSafeInteger(to) || to < 1)) throw invalid('project is a project id, or null for Global');
     if (to !== null && !who.reader.memberOf.includes(to)) throw notMember();
     const row = await fleet.brainFor({ personId: who.id }).moveMemory(header.id, to, fleet.now());
     res.json({ ok: true, id: row.id, projectId: row.projectId });
+    });
   }));
 
 }

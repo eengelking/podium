@@ -149,6 +149,21 @@ describe("a project's list", () => {
     expect(screen.queryByText("Other project")).toBeNull();
     expect(window.location.hash).not.toContain("tabs");
   });
+  it("follows a search's cursor for more, and pages the list", async () => {
+    const search = vi.fn(async (b: { cursor?: string }) => (b.cursor ? { ok: true as const, more: false, cursor: null, rows: [row({ id: "55555555-5555-5555-5555-555555555555", name: "Second page" })] } : { ok: true as const, more: true, cursor: "c1", rows: [row({ name: "First page" })] }));
+    const api = fakeApi({ search });
+    show("#/me/memories/project/3", api);
+    await screen.findByTestId("memory-list");
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "page" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Show more" }, { timeout: 3000 }));
+    expect(await screen.findByText("Second page")).toBeInTheDocument();
+    expect(screen.getByText("First page")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "" } });
+    fireEvent.change(await screen.findByLabelText("Rows per page"), { target: { value: "25" } });
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 25, page: 1 })), { timeout: 3000 });
+  });
+
   it("says there is nothing, and what a Global memory is", async () => {
     show("#/me/memories/global", fakeApi({ list: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 50, sort: "changed", rows: [] })) }));
     expect(await screen.findByText("No memories yet")).toBeInTheDocument();
@@ -292,6 +307,12 @@ describe("a memory's page", () => {
     const log = await screen.findByTestId("memory-log");
     expect(within(log).getByText("You, in the console")).toBeInTheDocument();
     expect(within(log).getByText("worker, an agent")).toBeInTheDocument();
+  });
+
+  it("says the log of a project memory is for its maintainers, in the server's words for any other refusal", async () => {
+    show(`#/me/memories/memory/${id}`, fakeApi({ log: vi.fn(async () => Promise.reject(new RespondError(403, { error: "x", code: "not-a-maintainer" }))) }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the log" }));
+    expect(await screen.findByText("The log of a project memory is for the project's maintainers.")).toBeInTheDocument();
   });
 
   it("says a memory that is not there, or not the person's, is not found", async () => {

@@ -40,6 +40,7 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
   const [shown, setShown] = useState<{ id: string; body: string; name: string; authorName: string; t: number } | null>(null);
   const [logOn, setLogOn] = useState(false);
   const [log, setLog] = useState<MemoryLogPage | null>(null);
+  const [logErr, setLogErr] = useState("");
   const [logPage, setLogPage] = useState(1);
   const [logSize, setLogSize] = useState(25);
   const [said, setSaid] = useState("");
@@ -64,8 +65,10 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
     if (!logOn) return;
     try {
       setLog(await api.log(id, logPage, logSize));
-    } catch {
+      setLogErr("");
+    } catch (e) {
       setLog(null);
+      setLogErr(codeOf(e) === "not-a-maintainer" ? "The log of a project memory is for the project's maintainers." : refusalOf(e));
     }
   }, [api, id, logOn, logPage, logSize]);
   useLive(rev, loadLog, `${id}|${logOn}|${logPage}|${logSize}`);
@@ -369,6 +372,10 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
                 <button type="button" className="btn" aria-expanded="false" onClick={() => setLogOn(true)}>
                   Show the log
                 </button>
+              ) : logErr ? (
+                <p className="hint" role="status">
+                  {logErr}
+                </p>
               ) : !log ? (
                 <p className="hint">Loading…</p>
               ) : (

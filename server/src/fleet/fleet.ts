@@ -472,7 +472,7 @@ export class Fleet {
    * A memory search for a route (#1427): the index's page, and one `search` entry in the memory log with the ids it returned and never the query. A route searches through this and never through `brainSearch`,
    * and `brainGuard.test.ts` fails one that does. A search that is refused (the index is building, a bad cursor) touched nothing and leaves none.
    */
-  async searchBrain(who: Toucher, session: { id: string; ownerId: number }, reader: BrainReader, req: SearchRequest): Promise<SearchPage> {
+  async searchBrain(who: Toucher, session: { id: string | null; ownerId: number }, reader: BrainReader, req: SearchRequest): Promise<SearchPage> {
     const page = await this.brainSearch.search(reader, req);
     this.brainFor(who).searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: page.items.map((i) => i.id), now: this.now() });
     return page;
@@ -995,7 +995,7 @@ export class Fleet {
   async brainChanged(ids: readonly string[]): Promise<void> {
     let scope: 'personal' | 'project' = ids.length === 0 ? 'project' : 'personal';
     for (const id of ids.slice(0, 20)) {
-      if ((await this.storage.brain.memoryHeader(id).catch(() => undefined))?.kind === 'project') scope = 'project';
+      if ((await this.brainFor({ personId: null }).memoryHeader(id).catch(() => undefined))?.kind === 'project') scope = 'project';
     }
     await this.emit(() => ['brain', { rev: ++this.brainRev, scope }]);
   }
