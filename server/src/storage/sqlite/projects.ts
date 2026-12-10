@@ -2,7 +2,9 @@
 // connection's lock, and a transaction that holds the lock for its callback as `Storage.tx` does.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, ProjectDb } from '../projectStore.js';
+import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, DbTouch, ProjectDb } from '../projectStore.js';
+import type { DbAccessAlert } from '../accessAlertRows.js';
+import type { DbAccessNotice } from '../accessNoticeRows.js';
 
 /** What makes a person an Administrator: they are in the built-in group. */
 const IS_ADMIN = `(SELECT COUNT(*) FROM person_groups ag JOIN groups g ON g.id = ag.group_id WHERE ag.person_id = ID AND g.built_in = 1)`;
@@ -130,6 +132,11 @@ export function sqliteProjectDb(db: DatabaseSync, lock: AsyncLock): ProjectDb {
             .all(limit, offset) as unknown as DbChange[],
       ),
     changeCount: async () => (await get<{ n: number }>('SELECT COUNT(*) AS n FROM project_changes'))!.n,
+    recordAccess: (projectId, limit) => lock.run(() => db.prepare('SELECT id, t, kind, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name FROM project_changes WHERE project_id = ? ORDER BY t DESC, id DESC LIMIT ?').all(projectId, limit) as unknown as DbChange[]),
+    recordMembership: (projectId, limit) => lock.run(() => db.prepare("SELECT seq, t, action, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name, affected, kept, keeps_name, change_id FROM access_notices WHERE project_id = ? AND action IN ('person-added', 'person-removed', 'person-created', 'person-revoked', 'person-restored', 'person-deleted', 'group-archived', 'group-unarchived') ORDER BY t DESC, seq DESC LIMIT ?").all(projectId, limit) as unknown as DbAccessNotice[]),
+    recordTouches: (projectId, limit) => lock.run(() => db.prepare("SELECT l.seq AS seq, l.t AS t, l.act AS act, CASE WHEN l.owner_id IS NULL THEN l.memory_id END AS memory_id, l.person_id AS person_id, p.name AS person_name, l.agent_name AS agent_name FROM brain_log l LEFT JOIN people p ON p.id = l.person_id WHERE l.project_id = ? AND l.act <> 'search' AND (l.owner_id IS NULL OR l.act = 'session-load') ORDER BY l.t DESC, l.seq DESC LIMIT ?").all(projectId, limit) as unknown as DbTouch[]),
+    recordAlerts: (projectId, limit) => lock.run(() => db.prepare('SELECT a.seq AS seq, a.t AS t, a.person_id AS person_id, a.person_name AS person_name, a.project_id AS project_id, a.project_name AS project_name, a.via AS via, a.group_id AS group_id, a.group_name AS group_name, a.by_id AS by_id, a.by_name AS by_name, a.gained_at AS gained_at, a.read_count AS read_count, a.memory_count AS memory_count FROM access_alerts a WHERE a.project_id = ? ORDER BY a.t DESC, a.seq DESC LIMIT ?').all(projectId, limit) as unknown as DbAccessAlert[]),
+    recordCount: async (projectId) => Number((await get<{ n: number }>("SELECT (SELECT COUNT(*) FROM project_changes WHERE project_id = ?) + (SELECT COUNT(*) FROM brain_log WHERE project_id = ? AND act <> 'search' AND (owner_id IS NULL OR act = 'session-load')) + (SELECT COUNT(*) FROM access_alerts WHERE project_id = ?) + (SELECT COUNT(*) FROM access_notices WHERE project_id = ? AND action IN ('person-added', 'person-removed', 'person-created', 'person-revoked', 'person-restored', 'person-deleted', 'group-archived', 'group-unarchived')) AS n", projectId, projectId, projectId, projectId))?.n ?? 0),
     sessionProject: (sessionId) =>
       get<DbSession>('SELECT sp.project_id AS project_id, p.name AS name FROM session_projects sp LEFT JOIN projects p ON p.id = sp.project_id WHERE sp.session_id = ?', sessionId),
     insertSessionProject: async (s) =>

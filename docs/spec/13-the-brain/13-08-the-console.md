@@ -64,7 +64,7 @@ memory use made: the text, when, and which memories came back. **Only the sessio
 - A project's memories. For an Admin who is not a member, opening the list or a memory asks for confirmation that names who will be
   told. **Purge: exposed secret** is here.
 - **People** with counts only. Choosing a person's list or memory is a told read.
-- The log of Admin reads and deletes, and of access changes.
+- The log of Admin reads and deletes, and of access changes. **Memory record** (#1433) is its page for now: it lists the join, read and leave alerts of every project, newest first, paged, with names, counts and times and never a memory's text. An alert shows for 30 days as a red line above the table with no X, then as a quiet line with an X that hides it in that browser only; its row in the table stays. A project's own record for its maintainers (`GET /projects/:id/record`, [13.11](13-11-interfaces.md)) is built but not yet mounted: it goes on the project page of My memories, which does not exist yet.
 
 There is no search over another person's memories and no edit of one. A person's list sorts only by a date or by state.
 
@@ -77,6 +77,7 @@ are mocked up with the pages. While the index builds, every brain page says that
 
 - **A `brain` event carries nothing about a memory.** It is `{ rev, scope: 'personal' | 'project' }`, with no id, name, person or
   count ([7.6](../07-server/07-06-sse-stream.md)). A console that gets one asks the gated routes.
+- The access notices and the join, read and leave alerts (#1433) are read again when the stream's `access-notices` counter moves ([7.6](../07-server/07-06-sse-stream.md)), which carries no person, project or change, and are drawn in the lower-right notice on every page. A notice has an X that hides it in that browser only, with no Admin > Settings switch, because no notice of an Admin's read of a person's content can be turned off. An alert has no X for 30 days.
 - My reporters' switches (#1395) are read again when the stream's `brain-access` counter moves ([7.6](../07-server/07-06-sse-stream.md)), and once when the page opens. Nothing asks on a timer.
 - A console asks again at most once a second.
 - Lists are paged as every list in the app is, 25, 50 or 100 rows with 50 the default, and a sort and a filter are part of the

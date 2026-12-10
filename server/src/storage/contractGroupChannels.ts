@@ -261,16 +261,32 @@ export function groupChannelCases(o: Openers): void {
     expect((await s.people.membershipChanges({})).rows.map((c) => c.action)).toEqual(['added', 'added', 'added', 'added', 'added']);
   });
 
-  onEachAdapter(o, 'archives a group of fewer than two members with no channel, and has nothing to unarchive for it; a name a public channel took blocks an unarchive (#1486)', async (s) => {
+  onEachAdapter(o, 'archives a group of fewer than two members with no channel and no line, lists it in Archived channels, and unarchives it like any other; a name a public channel took blocks an unarchive (#1486, #1433)', async (s) => {
     const { chat } = chatOf(s);
     const solo = await s.people.createGroup('solo', T0);
     const cy = await person(s, 'cy', [solo.id], T0 + 1);
     expect(await s.people.deleteGroup(solo.id, T0 + 10, ROOT)).toEqual([{ id: cy.id, name: 'cy' }]);
     expect(await s.people.getGroup(solo.id)).toBeUndefined();
     expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators']);
-    expect(await s.people.unarchiveGroup(solo.id, T0 + 11, ROOT)).toBeNull();
-    // Its name is free for a group and for a public channel.
-    expect(await s.people.createGroup('solo', T0 + 12)).toMatchObject({ name: 'solo' });
+    // It has no channel and still is an archived group: listed with its name before the archive, the one person it holds, no messages and no recorded archiver.
+    expect(await chat.groupChannels.get(solo.id)).toBeNull();
+    expect((await s.people.listArchivedChannels({})).rows).toEqual([
+      { id: solo.id, name: `solo-${T0 + 10}`, group: 'solo', archivedAt: T0 + 10, archivedById: null, archivedByName: '', people: 1, messages: 0, request: null },
+    ]);
+    expect((await s.people.listArchivedChannels({ q: 'solo' })).total).toBe(1);
+    expect((await s.people.listArchivedChannels({ q: 'nope' })).total).toBe(0);
+    // Its name is free for a group and for a public channel, and while another group has it the unarchive is refused.
+    const taken = await s.people.createGroup('solo', T0 + 12);
+    expect(taken).toMatchObject({ name: 'solo' });
+    await expect(s.people.unarchiveGroup(solo.id, T0 + 11, ROOT)).rejects.toMatchObject({ code: 'duplicate' });
+    await s.people.deleteGroup(taken.id, T0 + 13, ROOT);
+    // Unarchived: the group is back under its own name with its person, still with no channel and no line.
+    expect(await s.people.unarchiveGroup(solo.id, T0 + 14, ROOT)).toEqual({ id: solo.id, name: 'solo' });
+    expect(await s.people.getGroup(solo.id)).toEqual({ id: solo.id, name: 'solo' });
+    expect(await chat.groupChannels.get(solo.id)).toBeNull();
+    expect((await s.people.membershipChanges({})).rows.filter((c) => c.groupId === solo.id).map((c) => c.action)).toEqual(['added']);
+    expect((await s.people.listArchivedChannels({})).rows.map((r) => r.id)).toEqual([taken.id]);
+    expect(await s.people.unarchiveGroup(solo.id, T0 + 15, ROOT)).toBeNull();
     // An empty group is archived as well, and so is one with a channel and no member.
     const empty = await s.people.createGroup('empty', T0);
     expect(await s.people.deleteGroup(empty.id, T0 + 13, ROOT)).toEqual([]);
@@ -376,7 +392,7 @@ export function groupChannelCases(o: Openers): void {
     expect(bob.id).toBeGreaterThan(0);
   });
 
-  onEachAdapter(o, 'archives a group whose second member is revoked with no channel, no line and nothing to unarchive (#1486)', async (s) => {
+  onEachAdapter(o, 'archives a group whose second member is revoked with no channel and no line, and unarchives it with none (#1486, #1433)', async (s) => {
     const gc = chatOf(s).chat.groupChannels;
     const g = await s.people.createGroup('crew', T0);
     const ann = await person(s, 'ann', [g.id], T0 + 1);
@@ -388,7 +404,8 @@ export function groupChannelCases(o: Openers): void {
     await person(s, 'dee', [h.id], T0 + 6);
     expect(await gc.get(h.id)).toBeNull();
     expect((await s.people.deleteGroup(h.id, T0 + 10, ROOT))!.map((p) => p.name)).toEqual(['cy', 'dee']);
-    expect(await s.people.unarchiveGroup(h.id, T0 + 11, ROOT)).toBeNull();
+    expect(await s.people.unarchiveGroup(h.id, T0 + 11, ROOT)).toEqual({ id: h.id, name: 'pair' });
+    expect(await gc.get(h.id)).toBeNull();
     expect((await s.people.membershipChanges({})).rows.filter((c) => c.groupId === h.id).map((c) => c.action)).toEqual(['added', 'added']);
   });
 
@@ -757,7 +774,7 @@ export function groupChannelCases(o: Openers): void {
     expect(await gc.purge(unarchived + KEEP)).toBe(1);
   });
 
-  onEachAdapter(o, 'lists the archived channels for the Admin page: searched, sorted and paged, with the counts and who archived each, no text, and only those of a group that had a channel (#1511)', async (s) => {
+  onEachAdapter(o, 'lists the archived channels for the Admin page: searched, sorted and paged, with the counts and who archived each, and no text (#1511)', async (s) => {
     const { chat } = chatOf(s);
     const gc = chat.groupChannels;
     type Opts = Parameters<Storage['people']['listArchivedChannels']>[0];
@@ -772,13 +789,9 @@ export function groupChannelCases(o: Openers): void {
     await gc.deleteMessage(g.id, m1!.id, { author: ann.id, now: T0 + 50 });
     const alpha = await s.people.createGroup('alpha', T0 + 3);
     for (const n of ['cy', 'di', 'ed']) await person(s, n, [alpha.id], T0 + 4);
-    const solo = await s.people.createGroup('solo', T0 + 5);
-    await person(s, 'fay', [solo.id], T0 + 6);
     expect(await list()).toMatchObject({ total: 0, rows: [] });
     await s.people.deleteGroup(g.id, 1_800_000_000_100, ROOT);
     await s.people.deleteGroup(alpha.id, 1_800_000_000_200, { name: 'Dee', id: 5 });
-    // A group with one member has no channel: archived all the same, and not listed.
-    await s.people.deleteGroup(solo.id, 1_800_000_000_300, ROOT);
     // The people counted are those whose token is not revoked; a message deleted by its author is not counted. No text is in a row.
     await s.people.revoke(bob.id, T0 + 400);
     const all = await list({ sort: 'at', dir: 'desc' });

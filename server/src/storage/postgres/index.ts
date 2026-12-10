@@ -19,12 +19,16 @@ import { pgActivityHistorySettings } from './activityHistorySettings.js';
 import { pgTlsSettings } from './tlsSettings.js';
 import { pgPersonCerts } from './personCerts.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
+import { accessAlertStoreOver } from '../accessAlertStore.js';
+import { accessNoticesOver, peopleWithAccessNotices, projectsWithAccessNotices } from '../accessNoticeCore.js';
+import { pgAccessNoticeDb } from './accessNotices.js';
 import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
 import { pgCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { brainStoreOver } from '../brainStore.js';
 import { pgBrainDb } from './brain.js';
 import { pgBrainAccessDb } from './brainAccess.js';
+import { pgAccessAlertDb } from './accessAlerts.js';
 import { pgProjectDb } from './projects.js';
 
 const MAIN_POOL = 10;
@@ -62,10 +66,13 @@ export async function openPostgresStorage(target: string, now: number = Date.now
   const activityOf = (): PgActivityConnection => (connection ??= new PgActivityConnection(activityDb));
   let closed = false;
   const brain = brainStoreOver(pgBrainDb(main));
+  const tx: Storage['tx'] = (fn) => main.tx(fn);
+  const notices = accessNoticesOver(pgAccessNoticeDb(main));
+  const projects = projectsWithAccessNotices(projectStoreOver(pgProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);
   return {
     activity: (opts) => activityOf().build(opts),
     fleet: pgFleet(main),
-    people: pgPeople(main),
+    people: peopleWithAccessNotices(pgPeople(main), notices.core, tx),
     reporters: pgReporters(main, now),
     featureFlags: pgFeatureFlags(main),
     wallSettings: pgWallSettings(main),
@@ -76,11 +83,13 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     chat: (opts) => pgChat(main, opts),
     tlsSettings: pgTlsSettings(main),
     personCerts: pgPersonCerts(main),
-    projects: projectStoreOver(pgProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }),
+    projects,
+    accessNotices: notices.api,
     brain,
     brainAccess: brainAccessStoreOver(pgBrainAccessDb(main)),
+    accessAlerts: accessAlertStoreOver(pgAccessAlertDb(main)),
     credentialHistory: credentialHistoryStoreOver(pgCredentialHistoryDb(main)),
-    tx: (fn) => main.tx(fn),
+    tx,
     close: async () => {
       if (closed) return;
       closed = true;

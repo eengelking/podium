@@ -176,18 +176,16 @@ describe('a membership change and the archive of a group', () => {
     expect(await w.owed(w.dana.id)).toEqual(['archived:crew:-:Admin:admin:warning']);
     expect((await w.logged()).filter((r) => r[0] === 'group_deleted' || r[0] === 'group_member_removed')).toEqual([
       ['group_deleted', 'Deleted the group crew'],
-      ['group_member_removed', 'Ann removed from crew (the group was deleted)'],
-      ['group_member_removed', 'Bob removed from crew (the group was deleted)'],
     ]);
     expect(w.onGroupNoticesChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('deleting a group of one member tells nobody new, as it has no channel', async () => {
+  it('deleting a group of one member tells the Admins and no member, as it has no channel to tell them in (#1433)', async () => {
     const w = await setup();
     const solo = await w.people.createGroup('solo');
     await w.people.createPerson('Sol', [solo.id]);
     await w.secret.delete(`${A}/groups/${solo.id}`).set(H).expect(200);
-    expect(await w.owed(w.dana.id)).toEqual([]);
+    expect(await w.owed(w.dana.id)).toEqual(['archived:solo:-:Admin:admin:warning']);
   });
 
   it('deleting people tells the consoles once', async () => {

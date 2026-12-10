@@ -20,12 +20,16 @@ import { mariaActivityHistorySettings } from './activityHistorySettings.js';
 import { mariaTlsSettings } from './tlsSettings.js';
 import { mariaPersonCerts } from './personCerts.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
+import { accessAlertStoreOver } from '../accessAlertStore.js';
+import { accessNoticesOver, peopleWithAccessNotices, projectsWithAccessNotices } from '../accessNoticeCore.js';
+import { mariaAccessNoticeDb } from './accessNotices.js';
 import { credentialHistoryStoreOver } from '../credentialHistoryStore.js';
 import { mariaCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { brainStoreOver } from '../brainStore.js';
 import { mariaBrainDb } from './brain.js';
 import { mariaBrainAccessDb } from './brainAccess.js';
+import { mariaAccessAlertDb } from './accessAlerts.js';
 import { mariaProjectDb } from './projects.js';
 
 const MAIN_POOL = 10;
@@ -73,10 +77,13 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
   const activityOf = (): MariaActivityConnection => (connection ??= new MariaActivityConnection(activityDb));
   let closed = false;
   const brain = brainStoreOver(mariaBrainDb(main));
+  const tx: Storage['tx'] = (fn) => main.tx(fn);
+  const notices = accessNoticesOver(mariaAccessNoticeDb(main));
+  const projects = projectsWithAccessNotices(projectStoreOver(mariaProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);
   return {
     activity: (opts) => activityOf().build(opts),
     fleet: mariaFleet(main),
-    people: mariaPeople(main),
+    people: peopleWithAccessNotices(mariaPeople(main), notices.core, tx),
     reporters: mariaReporters(main, now),
     featureFlags: mariaFeatureFlags(main),
     wallSettings: mariaWallSettings(main),
@@ -87,11 +94,13 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     chat: (opts) => mariaChat(main, opts),
     tlsSettings: mariaTlsSettings(main),
     personCerts: mariaPersonCerts(main),
-    projects: projectStoreOver(mariaProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }),
+    projects,
+    accessNotices: notices.api,
     brain,
     brainAccess: brainAccessStoreOver(mariaBrainAccessDb(main)),
+    accessAlerts: accessAlertStoreOver(mariaAccessAlertDb(main)),
     credentialHistory: credentialHistoryStoreOver(mariaCredentialHistoryDb(main)),
-    tx: (fn) => main.tx(fn),
+    tx,
     close: async () => {
       if (closed) return;
       closed = true;

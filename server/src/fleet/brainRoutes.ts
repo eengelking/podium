@@ -18,6 +18,10 @@ import { brainRefusal } from './brainWindow.js';
 import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import type { SessionRow } from '../storage/rows.js';
+import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
+import type { ChatViewer } from './chatTypes.js';
+import type { ProjectWhat } from './projectReadWords.js';
+import { recordAlertWords } from './accessNotices.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
 
@@ -252,10 +256,11 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   }));
 
   // The memory log (#1427, SPEC 13.11 and 13.13): who touched which memory and how, never any text. A project's log and the log of a project memory are read by its maintainers (an Admin who is a member is one), the
-  // log of a person's own memory by that person, and `GET /brain/log` is everything done to a person's own memories. An Admin who is not a maintainer, or who is not the owner, would be a told read, and the notice
-  // to the maintainers or the person (in the console and in `podium-reporter`) is not built yet (#1433): until it is, such a read is refused, never made quietly. No route here removes an entry.
-  const READ_NEEDS_NOTICE = 'an Admin who is not a maintainer of the project, or the owner of the memory, reads its log only once the maintainers or the person are told, and that notice is not built yet';
-  type Reader = { personId: number; admin: boolean };
+  // log of a person's own memory by that person, and `GET /brain/log` is everything done to a person's own memories. A named Admin who is not a maintainer of the project reads its log, or the log of one of
+  // its memories, as a told read (#1433): the read is recorded before it is answered and the maintainers are told, in the console and in `podium-reporter`; an Admin who is a member is a maintainer, and that read is logged
+  // and tells no one (DECISIONS 82). A person's own memory is the person's: an Admin is told it is not found. The admin secret names no one, so it is refused. No route here removes an entry.
+  const SECRET_HAS_NO_PERSON = 'the admin secret has no memories or projects of its own, and a read of a project by an Admin names the Admin: sign in with your own name and token';
+  type Reader = { personId: number; admin: boolean; viewer: ChatViewer };
 
   /** The signed-in person who asks; the admin secret has no memories or projects of its own. Otherwise answers and returns null. */
   const logReader = async (req: Request, res: Response): Promise<Reader | null> => {
@@ -265,17 +270,32 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
       return null;
     }
     if (v.personId === null) {
-      res.status(403).json({ ok: false, error: 'the admin secret has no memories or projects of its own', code: 'admin-read-needs-notice' });
+      res.status(403).json({ ok: false, error: SECRET_HAS_NO_PERSON, code: 'admin-read-needs-notice' });
       return null;
     }
-    return { personId: v.personId, admin: v.admin };
+    return { personId: v.personId, admin: v.admin, viewer: { name: v.name, actor: v.actor, admin: v.admin, personId: v.personId } };
   };
 
-  /** Refuses an Admin who would read what is not theirs (told reads are not built), or hides it from anyone else. */
-  const notYours = (res: Response, who: Reader, hide: 'not-found' | 'not-a-maintainer'): void => {
-    if (who.admin) return void res.status(403).json({ ok: false, error: READ_NEEDS_NOTICE, code: 'admin-read-needs-notice' });
+  /** Hides what is not theirs from a person who may not read it. */
+  const notYours = (res: Response, hide: 'not-found' | 'not-a-maintainer'): void => {
     if (hide === 'not-found') return void res.status(404).json({ ok: false, error: 'no such memory', code: 'not-found' });
     res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
+  };
+
+  /**
+   * An Admin's read of a project is recorded before it is answered (#1433): the maintainers are told when the Admin is not a member, and the Admin log says it either way. A read that cannot be recorded is not
+   * made: this answers 503 and returns false.
+   */
+  const recorded = async (res: Response, me: Reader, projectId: number, what: ProjectWhat): Promise<boolean> => {
+    if (!me.admin) return true;
+    try {
+      await fleet.projectReads.note(me.viewer, projectId, what);
+      return true;
+    } catch (err) {
+      logger.error('brain.read_not_recorded', `podium: an Admin read of a project could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
+      res.status(503).json({ ok: false, error: 'This read cannot be recorded, so it was not made.', code: 'not-recorded' });
+      return false;
+    }
   };
 
   const pageOf = (req: Request): Partial<{ page: number; pageSize: number }> => ({ page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
@@ -300,9 +320,40 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!me) return;
     const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
     if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
-    if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId))) return notYours(res, me, 'not-a-maintainer');
+    if (me.admin && !(await fleet.storage.projects.get(projectId))) return void res.status(404).json({ ok: false, error: 'unknown project', code: 'not-found' });
+    if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId)) && !me.admin) return notYours(res, 'not-a-maintainer');
+    if (!(await recorded(res, me, projectId, { kind: 'log' }))) return;
     await fleet.memoryLog.flush();
     send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false);
+  }));
+
+  // An Admin's open read of a project's log pings this every 15 seconds so the maintainers keep seeing that it is being read (#1433). It records nothing new: a read that was never made is not kept alive.
+  browser.post('/brain/projects/:projectId/reading', asyncHandler(async (req, res) => {
+    const v = await h.viewerOf(req);
+    if (!v) return void res.status(401).json({ ok: false, error: 'sign in to read the memory log' });
+    if (v.personId === null) return void res.status(403).json({ ok: false, error: SECRET_HAS_NO_PERSON, code: 'admin-read-needs-notice' });
+    const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
+    if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
+    if (!v.admin) return void res.status(403).json({ ok: false, error: 'only an Admin reads a project that is not their own', code: 'not-an-admin' });
+    await fleet.projectReads.note({ name: v.name, actor: v.actor, admin: v.admin, personId: v.personId }, projectId, { kind: 'log' }, true);
+    res.json({ ok: true });
+  }));
+
+  // The record of one project for its maintainers (#1433, SPEC 13.13): its access changes, the touches of its project memories (never a memory's text, never a person's own memory or a memory search) and its
+  // join, read and leave alerts, newest first, paged. The alert's line stays for good; `active` says whether it is still shown as an alert (30 days from `t`), and `text` is its words. Maintainers only: an Admin who is not
+  // a maintainer reads the alerts and the changes in Admin, which hold no touch of a memory. A project with no maintainer has no log (its members are told, and read nothing here).
+  browser.get('/brain/projects/:projectId/record', asyncHandler(async (req, res) => {
+    const me = await logReader(req, res);
+    if (!me) return;
+    const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
+    if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
+    if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId))) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
+    await fleet.memoryLog.flush();
+    const name = (await fleet.storage.projects.get(projectId))?.name ?? '';
+    const now = fleet.now();
+    const got = await fleet.storage.projects.record(projectId, pageOf(req));
+    const rows = got.rows.map((r) => (r.source === 'alert' ? { ...r, ...recordAlertWords(r, name, projectId), active: now - r.t < ACCESS_ALERT_SHOWN_MS } : r));
+    res.set('Cache-Control', 'no-store').json({ ok: true, serverTime: now, project: name, total: got.total, page: got.page, pageSize: got.pageSize, rows });
   }));
 
   browser.get('/brain/memories/:id/log', asyncHandler(async (req, res) => {
@@ -314,7 +365,9 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const allowed = memory.kind === 'personal' ? memory.ownerId === me.personId : memory.projectId !== null && (await fleet.storage.projects.maintainerOf(memory.projectId, me.personId));
     // A personal memory that is not yours is not found, whoever asks and whether or not it exists, so an Admin's answer tells nothing; the told read of one is #1433's.
     if (!allowed && memory.kind === 'personal') return void res.status(404).json({ ok: false, error: 'no such memory', code: 'not-found' });
-    if (!allowed) return notYours(res, me, 'not-found');
+    if (!allowed && !me.admin) return notYours(res, 'not-found');
+    // An Admin who is not a maintainer reads the log of a project memory as a told read; maintainers' own reads are not told, and an Admin who is one is only logged.
+    if (memory.kind === 'project' && memory.projectId !== null && !(await recorded(res, me, memory.projectId, { kind: 'memory-log' }))) return;
     await fleet.memoryLog.flush();
     send(res, await brain.memoryLog(memory.id, pageOf(req)), memory.kind === 'personal');
   }));

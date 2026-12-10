@@ -110,6 +110,20 @@ export interface ProjectChangeRow {
   byName: string;
 }
 
+/** The changes of who is in a project's groups that its record keeps: a person put in, taken out, made, revoked, restored or deleted, and a group archived or unarchived. */
+export type MembershipAction = 'person-added' | 'person-removed' | 'person-created' | 'person-revoked' | 'person-restored' | 'person-deleted' | 'group-archived' | 'group-unarchived';
+
+/**
+ * One line of a project's record, which its maintainers read (#1433, SPEC 13.13, DECISIONS 82): a touch of a project memory (`memory`), a change of who has access to the project (`access`: a group assigned or removed, a maintainer appointed or removed; `membership`: a person put in a group that gives it, taken out of one or created in one) or a join, read and leave alert
+ * (`alert`, whose line stays for good). It names people by id with the name now (null when the person is gone) and holds no memory text. A touch of a personal memory is never here: a memory's id is shown only for a
+ * project memory, and a memory search, which is a person's own act, is left out. `seq` is the line's own insertion number in its table, which orders two lines of one moment.
+ */
+export type ProjectRecordRow =
+  | { source: 'membership'; seq: number; t: number; action: MembershipAction; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
+  | { source: 'memory'; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null }
+  | { source: 'access'; seq: number; t: number; kind: ProjectChangeKind; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
+  | { source: 'alert'; seq: number; t: number; via: string; groupId: number | null; groupName: string | null; personId: number; personName: string; byId: number | null; byName: string; gainedAt: number; reads: number; memories: number };
+
 export interface DirectoryRuleRow {
   directory: string;
   /** The name a person typed for the directory's project. */

@@ -42,6 +42,8 @@ async function setup() {
   const shop = await storage.projects.create('shop', NOW);
   await storage.projects.assignGroup(shop.id, crew.id, NOW);
   await storage.projects.appoint(shop.id, ed.person.id, NOW);
+  // The set-up's own changes told their people (#1433): they are not what these cases look at.
+  await storage.accessNotices.sweep(NOW + 40 * 86_400_000);
   const signIn = async (name: string, token: string) => {
     const a = request.agent(app);
     const r = await a.post('/api/fleet/respond/sign-in').set(H).send({ name, token });

@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
 <link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
 <link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
 <link rel="stylesheet" href="../frontend/src/fleet/chat.css">
@@ -17,66 +18,102 @@
      2. Brain status: live or offline copy, on the wall card, the orchestrator's page and the reporter's status line.
      3. Access changes: every change that gives or takes access to a project, as the maintainers (with none, the members and
         the other Admins) see it, and as the person whose access changed sees it, worded to them ("you"). That is a person
-        added to or removed from a group, appointed or removed as a maintainer, created in a group, and each person in a group
-        a project is assigned to or removed from. A person who is also a maintainer is told once, by the line worded to them.
-        The Admin who made the change is not told it. When a change alters who the maintainers are, those from before it and
-        those from after it are both told (a side with none counts the members and the other Admins). A person removed from a
-        group, or in a group a project is removed from, who keeps access through another group is told they still have it,
-        with that group named.
-     4. Join and leave: the alert for an Admin who joins, reads and leaves within 24 hours. It has no X for anyone. It leaves
-        the page 30 days after it was raised, and that is not a setting. The permanent record line stays ("30 days later").
+        added to or removed from a group, appointed or removed as a maintainer, created in a group, each person in a group
+        a project is assigned to or removed from, and a group's archive and unarchive (which the project's maintainers are told of too). A person who is also a maintainer is
+        told once, by the line worded to them. The Admin who made the change is not told it. When a change alters who the
+        maintainers are, those from before it and those from after it are both told (a side with none counts the members and
+        the other Admins). A person who keeps access through another group is told they still have it, with that group named.
+        A person removed from a group or from Administrators is told, with who did it, in one notice: for a group with a channel,
+        the channel sentence and the access sentence together, Critical.
+     4. Join and leave: the alert for an Admin who joins, reads and leaves within 24 hours. Nobody can dismiss it. It leaves
+        30 days after it was raised, and that is not a setting. It does not turn into another notice: the permanent record
+        line stays where the record is read ("30 days later"). "Left after 2 days" raises the access notices and no alert.
      5. New credential: Rotate token, Issue new token, Reissue config, the marked first use, the history, the refused certificate.
      6. Admin reads: a person's memories, a project's memories read by a non-member Admin, a session shown project memory.
+        Both the lower-right notice and the red notice on the thing read are raised.
+     7. Read: group channel (#1490's gap): the member's channel row tag, the in-channel notice, and decision B.
+     8. Admin > Groups: the corrected help text, the corrected words of the delete-group dialog, and where a deleted group is
+        unarchived from (Archived channels), for a group with no channel too.
+     9. The record: where it is read afterward. For a maintainer who is not an Admin, a project log in My memories (a
+        accepted 2026-12-09; mockup/podium-my-memories.html has no such page). For an Admin, Admin > Memories > Memory record
+        as mockup/podium-admin-memories.html draws it, and how it sits with the lower-right notice (decision C).
    Under each console view is what podium-reporter shows in the person's terminal. It is never sent to the model.
 
-   Which notice rule applies: NOT patterns.html "Wall notices" (the dashed stack at the bottom of the wall, an X that turns a
-   notice off for everyone, a switch under Admin > Settings). Every notice here is one person's, about who saw or changed their
-   things, and PROJECT.md "An Admin Never Reads in Silence" forbids a switch. So they use the app's own Admin-read notice
-   (SessionReadNotes.tsx, components.html#chat-admin): .read-notes lines made of .ch-nav.ro, red (.crit) and with no X while a
-   read is live, then a quiet record line whose X hides it in this browser only. Words only, never any text that was read.
-   Errors (a refused certificate) are not notices either.
+   For review: above each view a "What to review" box lists numbered items, and each has the same number on a blue dotted
+   outline around what is new or changed for #1433. "Review outlines" in the mockup controls turns them off. The box, the
+   outlines and the numbers (mm-review, mm-rv, mm-badge) are mockup only.
+
+   Where the notices are (updated for #1433; decided by the maintainer 2026-12-04): every notice this mockup drew above the
+   wall's cards or on the Board is in the one lower-right notice of #1506 and #1547, on every page: one popup with Back, a
+   position, Next and Hide, the notifications area under the middle column, and the list of all notices over a blurred page.
+   This replaces the earlier .read-notes lines at the top of the wall, their "Showing 3 of N" line and "See all in My memories".
+   NOT patterns.html "Wall notices" for what an X does: that X turns a notice off for everyone and has a switch under
+   Admin > Settings. Every notice here is one person's, and PROJECT.md "An Admin Never Reads in Silence" forbids a switch. An X
+   here hides the notice in this browser only, as the replaced-credential notices already do (CredentialHistory.tsx). A live
+   read has no X. Words only, never any text that was read. Errors (a refused certificate) are not notices.
+   Severity follows what the app does today (GroupNotices.tsx, CredentialHistory.tsx): Info for access given or kept, Warning
+   for access taken and for a replaced credential, Critical for the person's own loss of access and for a live read.
+
+   Decided by the maintainer on 2026-12-09 (each is drawn as decided, with the other options kept under "Compare"):
+     A. The join, read and leave alert, which nobody can dismiss, is Critical with the `stays` line (NoticeCard.tsx, built by
+        #1547): A1. A2 (Warning) and A3 (a new fourth severity) stay switchable for comparison.
+     B. An Admin's read of a group channel also raises the lower-right notice for its members: B1. B2 (row tag and in-channel
+        notice only, SPEC 8.1 corrected) stays switchable.
+     C. The Memory record, a project's page and its log keep the alert line the accepted Admin mockup draws, beside the
+        lower-right notice: C1. C2 (the notice and the table only) stays switchable.
+   Also decided on 2026-12-09: the severities as drawn (Info given or kept, Warning taken from others, Critical the person's own
+   loss); an archive and an unarchive are told to the project's maintainers as well as to the channel's members and all Admins;
+   a person removed from a group that has a channel gets one combined notice; unarchive works for any group, a group with fewer
+   than two people included; deleting a group writes one Admin log entry for the archive and none for each person; an Admin
+   read of a memory or a session raises both the lower-right notice and the red notice on the thing read; the project log for
+   maintainers who are not Admins; with no maintainer the members get the notice and no log; the alert keeps "Dana (an Admin)".
 
    Built from the app's parts: the top bar, banner, rail and side pane as My memories draws them, .card.sc and its .notes chips,
-   .band, .det and .grid2, .modal.modal-feed, .tabs, .feed, .feedfoot, .read-notes, .ch-nav, .callout, .panel, .ptab, .apager,
-   .modal.sm and .toast. Colors and fonts come from tokens.css through fleet.css; this file has no :root block and no color of
-   its own. The wall's KPI row and toolbar are left out. Example data only: invented people (Ed, Priya, Dana, Sam), machines
-   (dev-laptop, build-box, build-pi) and projects (podium, garden-api, recipe-box).
+   .band, .det and .grid2, .modal.modal-feed, .tabs, .feed, .feedfoot, .corner, .cnote, .cpager, .cstays, .cdock, .cbell,
+   .csevs, .edge-tab-bottom, .nlist, .ch-side, .ch-row, .tag.crit, .ch-thread, .ch-nav, .ch-rec, .panel, .ptab, .apager,
+   .modal.sm, .toast, the wall's .kpis and .toolbar (Wall.tsx, People.tsx) and Admin's .shell, .nav, .page-h, .asec, .ptab
+   and .sbody/.sfoot. Colors and fonts come from tokens.css; this file has no :root block and no color of its own. The
+   wall is drawn flat (People: All), without people bands. Example data only: invented people (Ed, Priya, Dana, Sam, Jo), machines
+   (dev-laptop, build-box, build-pi) and projects (podium, garden-api, recipe-box). The example day is Nov 26.
 
    In the example: Dana is an Admin. Priya is also an Admin and maintains garden-api. Ed maintains podium. Sam is a member of
-   podium and recipe-box. recipe-box has no maintainer.
+   podium and recipe-box (and, in the "also a maintainer" viewer, maintains podium). recipe-box has no maintainer.
 
    New, and would need adding to the standards with the feature (every new class starts with mm-):
    - A third tab, Memory, in the Activity window, and its search rows (.feed.mm-q: a day row, the query, what came back, how it
      was searched), with Show all for a long query, the Admin pager inside a modal (mm-pagerwrap) and the refusal text.
    - Chips on the card for a memory state that is not live (offline copy, no copy, harness memory still on), and a Brain row on
      the orchestrator's page.
-   - Person-only notices at the top of the wall and the Board (today .read-notes sits only on an orchestrator's page and in the
-     Respond window), three at most with a line saying how many more there are.
-   - The alert line that is red though no read is live, has no X (the app's red notice, .ch-nav.ro.crit with the eye), and
-     has no notice at all for the Admin it is about.
+   - The first notice that cannot be dismissed (the `stays` line exists; none is raised today). Decided: A1.
+   - Only for the comparison of A3 (not chosen): mm-alert on .cnote, with its own shape (an octagon) and word ("Alert").
+   - The "Admin reading" tag on a member's group channel row (the Admin's row has it today).
    - The Credential history table (My reporters).
-   - mm-term, a terminal drawn for illustration (mockup only).
+   - mm-term, a terminal drawn for illustration, and mm-cmp, the comparison table of decision A (both mockup only), and the review box, decided line and outlines.
 
-   Open decisions, and where this differs from spec 13 (each is a question for the maintainer):
+   Where this differs from spec 13, and what is still a question (the first two are SPEC corrections the maintainer accepted):
    - Spec 13.8 says two tabs, Activity and Memory; the app's window already has Output and Background (#897). Tabs in the demo
      bar shows both readings: a third tab (the default here), or Activity and Memory with Output and Background inside.
    - The Memory tab pages at 25, 50 or 100 and lists the newest first; spec 13.8 says 12 at a time and the feed is newest last.
    - A live session shows no chip: only a memory state that is not live does.
-   - A record line's X hides it in that browser only, so a session holding a new credential cannot clear it elsewhere.
-   - Decided, and not yet in the spec: the person whose access changed is told (13.13 names maintainers, then members and
-     Admins), and the alert leaves the page after 30 days (13.13 says only that the Admin cannot dismiss it).
-   - Decided, and not yet in the spec: the maintainers from before and after a change are both told, and a person who keeps
-     access through another group is told they still have it.
+   - A notice's X hides it in that browser only, so a session holding a new credential cannot clear it elsewhere.
    - A deleted person is not told: they have no console and no reporter left.
-   - Deleting a person or a group also takes access; the spec's list does not name them.
+   - Deleting a person also takes access; the spec's list does not name it.
    - The Admin an alert is about sees nothing of it.
-   - The record line left after the alert is the app's quiet line, whose X hides it in this browser only; the record stays.
+   - A maintainer who is not an Admin reads access changes in a project log in My memories (view 9, accepted). With no
+     maintainer, the members are told and have no log.
+   - Deleting a group: the server writes one "removed from" Admin log entry for each person although memberships are kept.
+     Decided: one entry for the archive and none per person (the change is part of #1433).
    - The alert reads "Dana (an Admin)", as the app words it; spec 13.13 quotes "Dana, an Admin,".
+   - Archive and unarchive are told to the channel's members, all Admins and the project's maintainers. Any group can be
+     unarchived, a group with fewer than two people included: it is listed in Archived channels.
+   - The access sentence is added to the group notice the app raises today for an archive, an unarchive and a removal from
+     Administrators, so that one act is one notice. A removal from another group that has a channel is one combined notice.
    - An old certificate's offline copy: the spec does not say what happens to it.
    - Whether a search made in the offline copy is later listed in the Memory tab: the spec does not say.
    - An Admin who adds themselves to a project with no maintainer becomes its only one. Its members and the other Admins
      are still told, as the side with no maintainer (decided; the spec does not say).
-   - "See all in My memories" needs a list of these notices there, which the My memories mockup does not have.
+   - The memory reads of view 6 are in the corner, and the red notice on the thing being read (the memory, the session) is kept
+     where it is.
    - Jo is an extra invented person, for the case where a new person is created. */
 /* Mockup only. Every color is an app token from tokens.css. New classes are prefixed mm-. */
 html { height: auto; }
@@ -86,20 +123,47 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 var(-
 .demo b { color: var(--ink); }
 .demo .seg { flex-wrap: wrap; }
 html.embedded .demo { display: none; }
-.stage iframe { width: 400px; max-width: 100%; height: 1500px; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+.stage iframe { width: 400px; max-width: 100%; height: 2200px; margin: 0 auto; display: block; border: 0; border-inline: 1px solid var(--axis); }
+
+/* Review marks (mockup only). A dotted blue outline with a number around what #1433 adds or changes. An outline takes no
+   room, so nothing moves; dotted keeps it apart from the solid focus ring and from the filled selected states. */
+:where(.mm-rv [data-rv]) { position: relative; }
+.mm-rv [data-rv] { outline: 3px dotted var(--sonnet); outline-offset: 1px; }
+.mm-rv .cnote[data-rv], .mm-rv .mm-case[data-rv], .mm-rv .mm-inside[data-rv] { outline-offset: -5px; }
+.mm-rv .mm-dlg[data-rv] { outline-offset: 0; }
+.mm-badge { display: none; }
+.mm-rv [data-rv] > .mm-badge { display: grid; place-items: center; position: absolute; right: 0; bottom: 0; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px; background: var(--sonnet); color: var(--bg); font: 600 11px/1 var(--font-mono); text-decoration: none; z-index: 2; pointer-events: none; }
+.mm-rv .tag[data-rv] > .mm-badge { right: -18px; bottom: 0; }
+.podium.mm-review { height: auto; min-height: 0; display: grid; gap: 8px; padding: 12px 16px; border-bottom: 2px solid var(--axis); background: var(--surface); }
+.mm-review h2 { margin: 0; font-size: 15px; }
+.mm-review p { margin: 0; max-width: 110ch; }
+.mm-review ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.mm-review li { display: flex; gap: 8px; align-items: flex-start; max-width: 120ch; }
+.mm-review li > b { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 4px; background: var(--sonnet); color: var(--bg); font: 600 11px/1 var(--font-mono); }
+.mm-review .mm-decided { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; background: var(--raised); }
+.mm-review .mm-decided .seg { flex-wrap: wrap; }
+.mm-review .mm-acc-line { margin: 0; }
+.mm-review .mm-acc { border: 1px solid var(--axis); border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 600; color: var(--ink2); }
+.mm-review .mm-decs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mm-review .mm-told { color: var(--ink2); }
+.mm-review .mm-nothing { border: 1px dashed var(--axis); border-radius: 6px; padding: 7px 10px; font-weight: 600; }
 
 /* The console, in a frame so the bench under it can be read beside it. The transform keeps the modal and the toast inside. */
 .mm-frame { height: 720px; position: relative; transform: translateZ(0); overflow: hidden; border-bottom: 2px solid var(--axis); }
-.mm-frame > .podium { height: 100%; }
-.mm-frame.mm-open > .podium:not(.podium-modal) { filter: blur(5px); }
+.mm-frame > .podium:not(.notice-layer) { height: 100%; }
+.mm-frame.mm-open > .podium:not(.podium-modal):not(.notice-layer) { filter: blur(5px); }
+.mm-frame .app > .mid { flex: 1; }
+/* The popup's own height limit is a share of the window; here the frame is the window. */
+.mm-frame .podium .corner { max-height: calc(100% - 140px); }
 .mm-frame > .podium.podium-modal { height: 0; filter: none; }
 /* The modal's own height is a share of the window; here the frame is the window. */
 .mm-frame .podium .scrim { padding: 12px; }
 .mm-frame .podium .modal { max-height: 694px; }
 .mm-frame .podium .modal.modal-feed { height: 694px; }
+/* Narrow: the frame stays a window and its page scrolls inside it, so the pinned notifications area and popup stay in view. */
 @media (max-width: 1040px) {
-  .mm-frame, .mm-frame > .podium, .mm-frame .app { height: auto; }
-  .mm-frame.mm-open { height: 780px; }
+  .mm-frame { height: 780px; }
+  .mm-frame .app { height: 100%; overflow: auto; }
 }
 
 /* the bench: what the person's terminal shows, and notes for the reader of the mockup */
@@ -129,12 +193,24 @@ html.embedded .demo { display: none; }
 .podium .mm-subseg { align-self: flex-start; flex: none; }
 .podium .modal .mm-end { height: 8px; flex: none; }
 
-/* the notices: only text fit; the lines are the app's own */
-.podium .read-notes .ch-nav > span { min-width: 0; overflow-wrap: anywhere; flex: 1; }
-.podium .read-notes.above .mm-more { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
-.podium .read-notes.above .mm-more button { color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; padding: 0; min-height: 24px; }
-.podium .read-notes.above:not(:empty) { margin-bottom: 14px; }
+/* The notices are the app's own classes. Only decision A's third option adds one: a fourth severity above Critical. */
+.podium .cnote.mm-alert { --c: var(--crit); --ct: var(--crit-text); border-width: 3px; border-left-width: 6px; border-style: double; }
+.podium .csevs span[data-severity="alert"] { color: var(--crit-text); }
 .podium .card.sc .notes .chip { white-space: normal; }
+
+/* the group channel read view, and decision A's comparison (mockup only) */
+.mm-frame .main > .mm-chat, .mm-chat > .apage { height: 100%; display: flex; flex-direction: column; }
+.mm-chat .ch-asec { flex: 1; }
+.mm-cmpwrap { grid-column: 1 / -1; overflow-x: auto; }
+.mm-cmp { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mm-cmp th, .mm-cmp td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+.mm-cmp th { color: var(--muted); font-weight: 600; }
+.mm-cmp .mm-now { background: var(--sel); }
+
+/* Admin > Groups: the channel line under a group's name, as mockup/podium-group-channels.html draws it. */
+.adminv .gc-g { display: grid; gap: 2px; min-width: 0; }
+.adminv .gc-ch2 { display: block; margin: 0; }
+.adminv .gc-ch2 svg { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 4px; }
 
 /* the credential history and Admin pages' own spacing, as My memories has it */
 .podium .adminv.mm-sheet { display: block; overflow: visible; }
@@ -157,6 +233,7 @@ html.embedded .demo { display: none; }
   <span>Viewer <span class="seg" id="d-who" role="group" aria-label="Viewer"></span></span>
   <span id="d-case-w">Case <span class="seg" id="d-case" role="group" aria-label="Case"></span></span>
   <span>Show <span class="seg" id="d-state" role="group" aria-label="Example state"></span></span>
+  <span>Review outlines <span class="seg" id="d-rv" role="group" aria-label="Review outlines"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></span></span>
   <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></span></span>
   <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full">Full</button><button type="button" data-v="narrow">400 px</button></span></span>
   <span>Example data only. Not connected to a server.</span>
@@ -165,7 +242,8 @@ html.embedded .demo { display: none; }
 
 <script>
 // ---------- the mockup's state ----------
-const S = { view: "tab", who: "owner", kase: "three", state: "normal", sub: "output", tab: "memory", pg: 0, size: 50, open: {}, closed: new Set() };
+const S = { view: "tab", who: "owner", kase: "three", state: "normal", sub: "output", tab: "memory", pg: 0, size: 50, open: {}, closed: new Set(), optA: "crit", optB: "corner", optC: "line", rv: true, at: 0, hidden: false, list: false };
+let SHOWN = []; // the notices of the view on screen, in the popup's order
 const BOOT = /*BOOT*/null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -184,17 +262,21 @@ const P = {
   text: '<path d="M3 4.5h10M3 8h10M3 11.5h6"></path>',
   tool: '<path d="m3 4 4 4-4 4M8.5 12.5H13"></path>',
   x: '<path d="M2 2l8 8M10 2l-8 8"></path>',
+  // Icons.tsx: IconInfo, IconWarn, IconCritical, IconBell, and the octagon decision A3 would add.
+  sinfo: '<circle cx="8" cy="8" r="6.5"></circle><path d="M8 7.2v4M8 4.8v.2"></path>',
+  swarn: '<path d="M8 2.5l6 10.5H2z"></path><path d="M8 7v2.8M8 11.6v.1"></path>',
+  scrit: '<circle cx="8" cy="8" r="6.5"></circle><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"></path>',
+  salert: '<path d="M5.3 1.5h5.4l3.8 3.8v5.4l-3.8 3.8H5.3l-3.8-3.8V5.3z"></path><path d="M8 4.8v4M8 11.2v.1"></path>',
+  bell: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.3H2.8zM6.5 14h3"></path>',
 };
 const I = (k) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[k]}</svg>`;
 const XS = `<svg viewBox="0 0 12 12" aria-hidden="true">${P.x}</svg>`;
 
 // ---------- the console around the page (TopBar.tsx, PageBanner.tsx, Rail.tsx, SidePanel.tsx), as My memories draws it ----------
 const WHO = { owner: "Priya", other: "Sam", admin: "Dana", maint: "Ed", member: "Ed", admin2: "Priya", dana: "Dana", person: "Sam" };
-function shell(page, banner, main, side) {
+function topbar(page) {
   const me = viewerName();
-  const rail = [["shop-api", "running", "Opus 5.5", "--opus"], ["search-move", "waiting", "Sonnet 4.6", "--sonnet"], ["garden-map", "running", "Opus 5.5", "--opus"]];
-  return `<div class="podium"><div class="app">
-  <header class="top" id="podium-top">
+  return `<header class="top" id="podium-top">
     <a class="logo" href="#/" aria-label="Podium, fleet"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"></circle><circle cx="4" cy="15" r="2"></circle><circle cx="10" cy="15" r="2"></circle><circle cx="16" cy="15" r="2"></circle><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"></path></svg>Podium</a>
     <span class="pill">${page}</span>
     <span class="pill" role="status" data-state="live"><span class="dot running" aria-hidden="true"></span>4 reporters live</span>
@@ -204,12 +286,18 @@ function shell(page, banner, main, side) {
     <span class="tb-me"><span class="tb-who" tabindex="-1">${I("people")}Signed in as <b>${me}</b></span>
       <a class="btn" href="#/me/memories" data-leave="My memories">My memories</a><a class="btn" href="#/me/reporters" data-leave="My reporters">My reporters</a><button type="button" class="btn" data-leave="sign-out">Sign out</button></span>
     <button type="button" class="edge-tab edge-tab-top" aria-expanded="true" aria-controls="podium-top" aria-label="Hide top bar" data-leave="hiding the top bar"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 6.5 5 3l3.5 3.5"></path></svg></button>
-  </header>
+  </header>`;
+}
+// raw is a page that brings its own <main> (Admin and My memories, .adminv).
+function shell(page, banner, main, side, raw) {
+  const rail = [["shop-api", "running", "Opus 5.5", "--opus"], ["search-move", "waiting", "Sonnet 4.6", "--sonnet"], ["garden-map", "running", "Opus 5.5", "--opus"]];
+  return `<div class="podium"><div class="app">
+  ${topbar(page)}
   <div class="banner" role="region" aria-label="Display settings"><div class="bt-wrap"><span class="bt">${banner}</span></div></div>
   <div class="cols" style="--rail-w: 24px; --side-w: ${side ? "320px" : "24px"};">
     <nav class="rail collapsed" aria-label="Orchestrators"><div id="podium-rail-body" hidden>${rail.map((r) => `<span>${r[0]}</span>`).join("")}</div></nav>
     <button type="button" class="edge-tab edge-tab-left edge-tab-shut" aria-expanded="false" aria-controls="podium-rail-body" aria-label="Expand the left pane" data-leave="the orchestrator list"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg></button>
-    <div class="mid"><main class="main" aria-label="${page}"><h1 class="vh">${page}</h1>${main}</main></div>
+    <div class="mid">${raw ? main : `<main class="main" aria-label="${page}"><h1 class="vh">${page}</h1>${main}</main>`}${dock()}</div>
     <button type="button" class="edge-tab edge-tab-right${side ? "" : " edge-tab-shut"}" aria-expanded="${!!side}" aria-controls="podium-side-body" aria-label="${side ? "Collapse" : "Expand"} the right pane" data-leave="the side panel"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="${side ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"}"></path></svg></button>
     <aside class="side${side ? "" : " collapsed"}" aria-label="Activity and agent detail"><div id="podium-side-body" ${side ? "" : "hidden"}>${side || ""}</div></aside>
   </div>
@@ -234,26 +322,77 @@ const CARDS = [
   { name: "search-move", owner: "Sam", machine: "build-box", model: "Sonnet 4.6", c: "--sonnet", path: "shop/jobs", plan: "Move search to the new index", step: "1/4", pct: 25, cost: "$0.90", tok: "61k", time: "12:48", band: "waiting" },
   { name: "garden-map", owner: "Priya", machine: "build-pi", model: "Opus 5.5", c: "--opus", path: "garden-api", plan: "Draw the planting map", step: "4/5", pct: 80, cost: "$2.35", tok: "120k", time: "1:05:31" },
 ];
-const wall = (cards) => `<div class="wall">${cards.map(card).join("")}</div>`;
+// The summary rows and the toolbar above the cards (Wall.tsx KpiStrip and Toolbar, People.tsx PeopleCluster). Unchanged.
+const SPARK = (pts) => `<svg class="sp" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline class="area" points="0,26 ${pts} 100,26"></polyline><polyline points="${pts}"></polyline></svg>`;
+function summary(count) {
+  const k = (name, v, cap, spark) => `<div class="kpi"><div class="k">${name}</div><div class="v mono">${v}</div>${cap ? `<div class="kpi-cap">${cap}</div>` : ""}${spark ? SPARK(spark) : ""}</div>`;
+  const seg = (label, items, on) => `<span class="tg"><span aria-hidden="true">${label}</span><span class="seg" role="group" aria-label="${label}">${items.map((t) => `<button type="button" aria-pressed="${t === on}" data-leave="${label}: ${t}">${t}</button>`).join("")}</span></span>`;
+  const n = count ? 1 : 0;
+  return `<div class="kpis">${k("Orchestrators live", count, count ? `${count - 1} running · 1 waiting · 0 stale` : "0 running · 0 waiting · 0 stale")}${k("Subagents running", 4 * n)}${k("Context blowouts", n, "none repeating")}${k("Plan steps done", count ? "8/14" : "0/0", "across all plans")}${k("Est. cost today", count ? "$7.35" : "$0.00", "", "0,22 20,19 40,20 60,12 80,14 100,6")}${k("Tokens, last minute", count ? "12k" : "0", "", "0,18 20,20 40,9 60,14 80,7 100,11")}</div>
+  <div class="toolbar"><div class="tools has-people"><div class="fgrp"><div class="seg" role="group" aria-label="Filter by status">${["All", "Running", "Waiting", "Stale", "Blowouts"].map((t, i) => `<button type="button" aria-pressed="${i === 0}" data-leave="the ${t} filter">${t}</button>`).join("")}</div>
+    <label class="sortlab" for="mm-sort">Sort by</label><select class="sel" id="mm-sort"><option>Status</option><option>Model</option><option>Context blowouts</option><option>Context used</option><option>Cost</option><option>Newest</option></select>
+    <input class="search" type="search" placeholder="Filter by name, project or branch" aria-label="Filter orchestrators"></div>
+    <div class="people" role="group" aria-label="People view"><span class="plab" aria-hidden="true">People</span>${seg("Group by", ["People", "Group", "All", "Me"], "All")}</div>
+    <span class="kpi-cap counts">${count} shown · ${count ? 2 : 0} cleared today</span>
+    <button type="button" class="info" aria-label="${count} shown, ${count ? 2 : 0} cleared today" data-leave="the counts"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg></button></div></div>`;
+}
+const wall = (cards) => `${summary(cards.length)}<div class="wall-area"><div class="wall">${cards.map(card).join("")}</div></div>`;
 
-// ---------- the person-only notice lines (SessionReadNotes.tsx) ----------
-// l: { key, kind: "live" | "alert" | "line", icon, head, text, label }. A live read and the join and leave alert are the app's red
-// notice (.ch-nav.ro.crit, the eye) and have no X. A quiet line's X hides it in this browser.
-function notes(list, moreWhere) {
-  const left = list.filter((l) => l.kind !== "line" || !S.closed.has(l.key));
-  const live = left.filter((l) => l.kind === "live"), alerts = left.filter((l) => l.kind === "alert");
-  const quiet = left.filter((l) => l.kind === "line");
-  const shown = [...live, ...alerts, ...quiet.slice(0, 3)];
-  return `<div class="read-notes above">${shown.map((l) => `<div class="ch-nav ro${l.kind === "line" ? "" : " crit"}" role="status">${I(l.icon)}<span>${l.head ? `<b>${esc(l.head)}</b> ` : ""}${esc(l.text)}</span>${l.kind !== "line" ? "" :`<button type="button" class="x" data-close="${l.key}" aria-label="Close notice: ${esc(l.label || l.head || l.text.slice(0, 60))}">${XS}</button>`}</div>`).join("")}${quiet.length > 3 ? `<p class="mm-more">Showing 3 of ${quiet.length} notices. <button type="button" data-leave="${moreWhere}">See all in ${moreWhere}</button></p>` : ""}</div>`;
+// ---------- the one lower-right notice (NoticeCorner.tsx, NoticeCard.tsx, NoticeDock.tsx, noticeStore.ts) ----------
+// A notice: { key, sev, head, text, day, time, x, ack, stays, act }. head is bold. x hides it in this browser, ack is stored by the
+// server, stays is the line of a notice nobody can dismiss. act is the label of a small button in the notice.
+const WORD = { alert: "Alert", crit: "Critical", warn: "Warning", info: "Info" };
+const RANK = { alert: -1, crit: 0, warn: 1, info: 2 };
+const TIMES = ["2:02 PM", "1:40 PM", "11:15 AM", "9:30 AM"];
+const mins = (t) => { const [, h, m, p] = t.match(/(\d+):(\d+) (\w+)/); return ((+h % 12) + (p === "PM" ? 12 : 0)) * 60 + +m; };
+// The i-th of a list of notices, newest first: four to a day, counting back from the example day.
+const stamp = (i) => ({ day: 26 - Math.floor(i / 4), time: TIMES[i % 4] });
+const order = (list) => list.filter((n) => !S.closed.has(n.key)).map((n, i) => [{ day: 26, time: "2:02 PM", ...n }, i])
+  .sort(([a, i], [b, j]) => RANK[a.sev] - RANK[b.sev] || b.day - a.day || mins(b.time) - mins(a.time) || i - j).map(([n]) => n);
+const sentence = (n) => `${n.head ? n.head + " " : ""}${n.text || ""}`.trim();
+function noteCard(n, live) {
+  const word = WORD[n.sev];
+  const x = n.x && !n.stays ? `<button type="button" class="x" data-close="${n.key}" aria-label="Close notice: ${esc(n.head || n.text)}">${XS}</button>` : "";
+  const ack = n.ack && !n.stays ? `<button type="button" class="btn sm" data-close="${n.key}" title="Podium records that you acknowledged it">Acknowledge</button>` : "";
+  const act = n.act ? `<button type="button" class="btn sm" data-leave="${esc(n.act)}">${esc(n.act)}</button>` : "";
+  return `<section class="cnote ${n.sev === "alert" ? "mm-alert" : n.sev}"${mk(n.mark)} role="${live ? (RANK[n.sev] <= 0 ? "alert" : "status") : "group"}" aria-label="${word}: ${esc(sentence(n))}">${I("s" + n.sev)}
+    <div class="sev"><span>${word}</span><time>${n.day === 26 && !n.old ? "" : `Nov ${n.day}, `}${n.time}</time>${x}</div>
+    <p>${n.head ? `<b>${esc(n.head)}</b> ` : ""}${esc(n.text || "")}</p>
+    ${act || ack || n.stays ? `<div class="acts">${act}${ack}${n.stays ? `<span class="cstays">${esc(n.stays)}</span>` : ""}</div>` : ""}</section>`;
+}
+function corner() {
+  if (S.hidden || S.list || !SHOWN.length) return "";
+  S.at = Math.max(0, Math.min(S.at, SHOWN.length - 1));
+  const many = SHOWN.length > 1;
+  return `<div class="corner" role="region" aria-label="Notices">${noteCard(SHOWN[S.at], false)}<div class="cpager">
+    ${many ? `<button type="button" class="btn sm" data-n="back" aria-disabled="${S.at === 0}">Back</button><span class="cpos" aria-live="polite">${S.at + 1} of ${SHOWN.length}</span><button type="button" class="btn sm" data-n="next" aria-disabled="${S.at === SHOWN.length - 1}">Next</button>` : ""}
+    <button type="button" class="btn sm chide" data-n="hide">Hide</button></div></div>`;
+}
+function dock() {
+  const counted = { alert: (n) => `${n} ${n === 1 ? "alert" : "alerts"}`, crit: (n) => `${n} critical`, warn: (n) => `${n} ${n === 1 ? "warning" : "warnings"}`, info: (n) => `${n} info` };
+  const sevs = ["alert", "crit", "warn", "info"].map((s) => { const n = SHOWN.filter((e) => e.sev === s).length; return n ? `<span data-severity="${s}">${I("s" + s)}${counted[s](n)} </span>` : ""; }).join("");
+  const name = `${S.list ? "Hide" : "Show"} notifications`;
+  return `<section class="cdock" aria-label="Notifications area">
+    <button type="button" class="edge-tab edge-tab-bottom${S.list ? "" : " edge-tab-shut"}" data-n="list" aria-expanded="${S.list}" aria-label="${name}" data-tip="${name}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="${S.list ? "M1.5 3.5 5 7l3.5-3.5" : "M1.5 6.5 5 3l3.5 3.5"}"></path></svg></button>
+    <button type="button" class="cbell" data-n="list" aria-haspopup="dialog" aria-expanded="${S.list}">${I("bell")}${SHOWN.length ? `<b>${SHOWN.length} ${SHOWN.length === 1 ? "notice" : "notices"}</b> <span class="csevs">${sevs}</span>` : "<span>No notices</span>"}</button></section>`;
+}
+function noticeLayer() {
+  const list = !S.list ? "" : `<div class="nlist-scrim" data-n="scrim"><div class="nlist" role="dialog" aria-modal="true" aria-labelledby="nl-h">
+    <div class="nlist-h"><h2 id="nl-h">Notifications</h2><span>${SHOWN.length ? `${SHOWN.length}, most severe first` : ""}</span><button type="button" class="x" data-n="list" aria-label="Close notifications">${XS}</button></div>
+    <div class="nlist-b">${SHOWN.length ? SHOWN.map((n) => noteCard(n)).join("") : '<p class="nlist-empty">No notices. New ones appear here and in the lower-right corner.</p>'}</div></div></div>`;
+  return `<div class="podium notice-layer">${corner()}${list}</div>`;
 }
 // What the person's terminal shows, as plugin/core/adminNotice.ts does it: a toast and a transcript line, each once. Never the model.
 function term(title, line, extra) {
   const status = extra?.status ?? "podium v1.8.0 ● 1 live · brain live";
-  return `<div class="mm-case"><h3>${esc(title)}</h3><pre class="mm-term" data-len="${line.length}"><span class="mm-dim">&gt; Tidy the error responses in the cart routes.</span>
+  return `<div class="mm-case"${mk(extra?.mark)}><h3>${esc(title)}</h3><pre class="mm-term" data-len="${line.length}"><span class="mm-dim">&gt; Tidy the error responses in the cart routes.</span>
 <span class="mm-toast">Podium: ${esc(line)}</span>podium: ${esc(line)}<span class="mm-status">${esc(status)}</span></pre></div>`;
 }
 const NEVER = "In podium-reporter, shown to the person only. It is never a prompt, a turn, a tool result or system text.";
 const OFFLINE_LATER = " A person with no live session gets it in the next session of any reporter.";
+
+// Marks an element as one to review. render() gives it the number of its item in the "What to review" box.
+function mk(key) { return key ? ` data-mark="${key}"` : ""; }
 
 // ======================================================================== 1. The Memory tab
 const Q = [
@@ -329,7 +468,7 @@ const BRAIN = {
 function brainMain() {
   const k = S.state === "index" ? "copy" : S.kase, b = BRAIN[k];
   const chip = b[1] ? `<span class="chip warn" title="${esc(b[2])}">${b[1]}</span>` : "";
-  if (S.state === "empty") return `<div class="none">No sessions are running. Start Claude Code or OpenCode on a machine with podium-reporter.</div>`;
+  if (S.state === "empty") return `${summary(0)}<div class="none">No sessions are running. Start Claude Code or OpenCode on a machine with podium-reporter.</div>`;
   let cards = CARDS.map((c, i) => ({ ...c, notes: i === 0 ? chip : "", path: long() && i === 0 ? "shop/api-and-the-checkout-service-with-a-very-long-folder-name-that-is-cut" : c.path, name: long() && i === 0 ? "shop-api-cart-error-responses-and-checkout-totals" : c.name }));
   if (S.state === "lots") cards = Array.from({ length: 12 }, (_, i) => ({ ...cards[i % 3], notes: i % 3 === 0 ? chip : "" }));
   return wall(cards);
@@ -355,80 +494,134 @@ function brainBench() {
 // ======================================================================== 3. Access changes
 // [id, title, sentence for the others, what the person whose access changed reads ("" when there is nobody to tell)]
 const CH = [
-  ["add", "Added to a group", "Dana (an Admin) added Sam to the Platform group. Sam can now read {p}’s memories.", "Dana (an Admin) added you to the Platform group. You can now read {p}’s memories."],
-  ["remove", "Removed from a group", "Dana (an Admin) removed Sam from the Platform group. Sam can no longer read {p}’s memories.", "Dana (an Admin) removed you from the Platform group. You can no longer read {p}’s memories."],
-  ["assign", "Project assigned", "Dana (an Admin) assigned {p} to the Storefront group. Its 4 people can now read {p}’s memories.", "Dana (an Admin) assigned {p} to the Storefront group, which you are in. You can now read its memories."],
-  ["unassign", "Project removed", "Dana (an Admin) removed {p} from the Storefront group. 4 people can no longer read {p}’s memories.", "Dana (an Admin) removed {p} from the Storefront group, which you are in. You can no longer read its memories."],
+  ["add", "Added to a group", "Dana (an Admin) added Sam to the platform group. Sam can now read {p}’s memories.", "Dana (an Admin) added you to the platform group. You can now read {p}’s memories."],
+  // One combined notice for a group that has a channel: the channel sentence and the access sentence together.
+  ["remove", "Removed from a group", "Dana (an Admin) removed Sam from the platform group. Sam can no longer read {p}’s memories.", "You were removed from platform by Dana (an Admin). You can no longer read its channel or {p}’s memories. What you wrote stays in the channel."],
+  ["assign", "Project assigned", "Dana (an Admin) assigned {p} to the storefront group. Its 4 people can now read {p}’s memories.", "Dana (an Admin) assigned {p} to the storefront group, which you are in. You can now read its memories."],
+  ["unassign", "Project removed", "Dana (an Admin) removed {p} from the storefront group. 4 people can no longer read {p}’s memories.", "Dana (an Admin) removed {p} from the storefront group, which you are in. You can no longer read its memories."],
   ["appoint", "Maintainer appointed", "Dana (an Admin) appointed Sam a maintainer of {p}. Sam can now change its memories and decide requests.", "Dana (an Admin) appointed you a maintainer of {p}. You can now change its memories and decide requests."],
   ["unappoint", "Maintainer removed", "Dana (an Admin) removed Sam as a maintainer of {p}. Sam can still read its memories and send requests.", "Dana (an Admin) removed you as a maintainer of {p}. You can still read its memories and send requests."],
-  ["self", "Admin added themselves", "Dana (an Admin) added themselves to the Platform group. Dana can now read {p}’s memories and is a maintainer of it.", ""],
-  ["create", "New person in a group", "Dana (an Admin) created the person Jo in the Platform group. Jo can now read {p}’s memories.", "Dana (an Admin) created you in the Platform group. You can now read {p}’s memories."],
+  ["self", "Admin added themselves", "Dana (an Admin) added themselves to the platform group. Dana can now read {p}’s memories and is a maintainer of it.", ""],
+  ["create", "New person in a group", "Dana (an Admin) created the person Jo in the platform group. Jo can now read {p}’s memories.", "Dana (an Admin) created you in the platform group. You can now read {p}’s memories."],
   ["person", "Person deleted (proposed)", "Dana (an Admin) deleted the person Sam, who could read {p}’s memories.", ""],
-  ["group", "Group deleted (proposed)", "Dana (an Admin) deleted the Storefront group. 4 people can no longer read {p}’s memories.", "Dana (an Admin) deleted the Storefront group, which you were in. You can no longer read {p}’s memories."],
+  // A group's deletion is its archive. The first two sentences are the group notice the app raises today; the last is new.
+  ["archive", "Group archived (deleted)", "The group storefront was archived by Dana (an Admin). Its channel is archived with it. 4 people can no longer see {p}, or anything from it, while the group is archived.", "The group storefront was archived by Dana (an Admin). Its channel is archived with it. You can no longer see {p}, or anything from it, while the group is archived."],
+  ["unarchive", "Group unarchived", "The group storefront was unarchived by Dana (an Admin). Its channel is back, with its messages and membership lines. 4 people can see {p} again.", "The group storefront was unarchived by Dana (an Admin). Its channel is back, with its messages and membership lines. You can see {p} again."],
+  ["archivekeep", "Group archived, access kept", "The group storefront was archived by Dana (an Admin). Its channel is archived with it. 3 people can no longer see {p}. Sam still has access through the kitchen group.", "The group storefront was archived by Dana (an Admin). Its channel is archived with it. You still have access to {p} through the kitchen group."],
+  // No project's access changes in these two, so only the person is told by this issue.
+  ["unadmin", "Removed from Administrators", "", "You were removed from administrators by Dana (an Admin). You are no longer an Admin. You can no longer read its channel. What you wrote stays in it."],
+  ["removenp", "Removed from a group with no project", "", "Dana (an Admin) removed you from the garden group."],
   // Access kept through another group.
-  ["removekeep", "Removed from a group, access kept", "Dana (an Admin) removed Sam from the Platform group. Sam still has access to {p}’s memories through the Kitchen group.", "Dana (an Admin) removed you from the Platform group. You still have access to {p}’s memories through the Kitchen group."],
-  ["unassignkeep", "Project removed, access kept", "Dana (an Admin) removed {p} from the Storefront group. 3 people can no longer read {p}’s memories. Sam still has access through the Kitchen group.", "Dana (an Admin) removed {p} from the Storefront group, which you are in. You still have access to its memories through the Kitchen group."],
+  ["removekeep", "Removed from a group, access kept", "Dana (an Admin) removed Sam from the platform group. Sam still has access to {p}’s memories through the kitchen group.", "Dana (an Admin) removed you from the platform group. You still have access to {p}’s memories through the kitchen group."],
+  ["unassignkeep", "Project removed, access kept", "Dana (an Admin) removed {p} from the storefront group. 3 people can no longer read {p}’s memories. Sam still has access through the kitchen group.", "Dana (an Admin) removed {p} from the storefront group, which you are in. You still have access to its memories through the kitchen group."],
 ];
 // The person whose access changed is Sam, or Jo for a person just created.
 const ownProject = () => (long() ? LONGPROJ : "podium");
-function ownLines() {
-  const p = ownProject(), times = ["2:02 PM", "1:40 PM", "11:15 AM", "9:30 AM"];
-  const all = CH.filter((c) => c[3]).map((c, i) => ({ key: "own-" + c[0], kind: "line", icon: "people", text: `${c[3].replaceAll("{p}", p)} Nov ${26 - Math.floor(i / 4)} at ${times[i % 4]}.` }));
-  // A person is not created twice, so Lots leaves that line out.
-  return S.state === "lots" ? all.filter((l) => l.key !== "own-create") : all.filter((l) => l.key === "own-" + S.kase);
+// An archive's notice is the app's group notice: Warning, with Acknowledge, stored by the server.
+const ARCH = ["archive", "unarchive", "archivekeep"];
+const SEV_OTHERS = { add: "info", remove: "warn", assign: "info", unassign: "warn", appoint: "info", unappoint: "warn", self: "warn", create: "info", person: "warn", archive: "warn", unarchive: "warn", archivekeep: "warn", removekeep: "info", unassignkeep: "warn" };
+const SEV_OWN = { add: "info", remove: "crit", assign: "info", unassign: "crit", appoint: "info", unappoint: "warn", create: "info", archive: "warn", unarchive: "warn", archivekeep: "warn", unadmin: "crit", removenp: "crit", removekeep: "info", unassignkeep: "info" };
+const isOwn = () => S.who === "person" || S.who === "both" || S.who === "chan";
+// The cases whose sentences are new for #1433. The others keep the wording already accepted.
+const NEWCASE = ["remove", "archive", "unarchive", "archivekeep", "unadmin", "removenp"];
+// Why the viewer on screen gets no notice, or "" when they get one.
+function notTold() {
+  const k = S.kase, arch = ARCH.includes(k), noProject = k === "unadmin" || k === "removenp";
+  if (S.view !== "access" || S.state === "lots") return "";
+  if (S.who === "chan") return arch ? "" : "A member of a channel is told by this issue only when their own access changes, or on an archive or unarchive of their group. This change is neither for Mo.";
+  if (isOwn()) return k === "self" ? "Dana made this change to themselves, so nobody is told it as the person." : k === "person" ? "A deleted person has no console and no reporter left to tell." : "";
+  if (noProject) return "No project’s access changed, so only the person is told: choose The person.";
+  if (S.who === "admin" && !arch) return `This project has a maintainer, so an Admin who is not one is not told. Admins are all told only of an archive and an unarchive, and of the join, read and leave alert.`;
+  return "";
 }
-function changeLines() {
-  if (S.state === "empty") return [];
-  if (S.who === "person") return ownLines();
-  const nomaint = S.who !== "maint";
-  const p = proj(nomaint ? "recipe-box" : "podium");
+// Who is told of the change on screen, and who is not.
+function toldLine() {
+  const k = S.kase;
+  if (k === "unadmin" || k === "removenp") return "Told: the person only. Not told: maintainers and Admins, because no project’s access changed.";
+  if (ARCH.includes(k)) return "Told: each member of the group’s channel (worded to them), every Admin and the project’s maintainers (a maintainer who is also a member is told once, worded to them). With no maintainer, its members and the other Admins. Not told: anyone else.";
+  const person = k === "self" ? "" : k === "person" ? "" : "the person whose access changed (once, worded to them), ";
+  return `Told: ${person}the maintainers from before and after the change; with none, the members and the other Admins. Not told: the Admin who made the change, and an Admin who is not a maintainer of a project that has one.`;
+}
+function changeNotices() {
+  if (S.state === "empty" || notTold()) return [];
+  const own = isOwn(), col = own ? 3 : 2;
+  const nomaint = S.who === "member" || S.who === "admin2";
+  const p = own ? ownProject() : proj(nomaint ? "recipe-box" : "podium");
   const tail = nomaint ? ` ${p} has no maintainer, so ${S.who === "member" ? "its members" : "its members and the other Admins"} are told.` : "";
-  const times = ["2:02 PM", "1:40 PM", "11:15 AM", "9:30 AM"];
   // These two changes make the first maintainer, so the side that had none is the one told about.
   const first = (c) => (nomaint && (c[0] === "appoint" || c[0] === "self") ? tail.replace("has no maintainer", "had no maintainer before this change") : tail);
-  let list = CH.map((c, i) => ({ key: "ch-" + c[0], kind: "line", icon: "people", text: `${c[2].replaceAll("{p}", p)} Nov ${26 - Math.floor(i / 4)} at ${times[i % 4]}.${first(c)}` }));
-  // Lots: every kind, newest first. Otherwise the one kind chosen.
-  return S.state === "lots" ? list : [list[CH.findIndex((c) => c[0] === S.kase)]];
+  // A person is not created twice, so Lots leaves that line out.
+  const kinds = CH.filter((c) => c[col] && !(own && S.state === "lots" && c[0] === "create")
+    && !(S.who === "chan" && !ARCH.includes(c[0])) && !(S.who === "admin" && !ARCH.includes(c[0])));
+  const picked = S.state === "lots" ? kinds : kinds.filter((c) => c[0] === S.kase);
+  return picked.flatMap((c) => {
+    const at = stamp(CH.indexOf(c)), arch = ARCH.includes(c[0]), asGroup = arch || c[0] === "unadmin" || (own && c[0] === "remove");
+    let text = c[col].replaceAll("{p}", p);
+    if (!asGroup) text += ` Nov ${at.day} at ${at.time}.`;
+    if (!own && !arch) text += first(c);
+    const one = { key: (own ? "own-" : "ch-") + c[0], sev: (own ? SEV_OWN : SEV_OTHERS)[c[0]], text, ...at, ack: arch, x: !arch, mark: "note" };
+    return [one];
+  });
 }
 function changeBench() {
-  if (S.who === "person") {
-    const none = S.kase === "self" ? "Dana made this change, so Dana is not told it." : S.kase === "person" ? "A deleted person has no console and no reporter left to tell." : "";
-    return `<h2>In the terminal of the person whose access changed</h2><p>${NEVER}${OFFLINE_LATER} For a project assigned to or removed from a group, each person in the group gets it. A person who is also a maintainer of the project gets only this one.</p>${none ? `<p>${none}</p>` : ""}${CH.filter((c) => c[3]).map((c) => term(c[1], c[3].replaceAll("{p}", ownProject()))).join("")}`;
+  const mark = (c) => (NEWCASE.includes(c[0]) ? { mark: "term" } : undefined);
+  if (isOwn()) {
+    const both = S.who === "both" ? "<p>Sam also maintains podium here. There is one notice, worded to them. The maintainers’ sentence is not also sent.</p>" : "";
+    const two = S.kase === "remove" ? "<p>Decided: a person removed from a group that has a channel gets one notice, the channel sentence and the access sentence together, Critical, with one X.</p>" : "";
+    return `<h2>In the terminal of the person whose access changed</h2><p>${NEVER}${OFFLINE_LATER} For a project assigned to or removed from a group, each person in the group gets it. A person who is also a maintainer of the project gets only this one.</p>${both}${two}${CH.filter((c) => c[3]).map((c) => term(c[1], c[3].replaceAll("{p}", ownProject()), mark(c))).join("")}`;
   }
-  const p = proj(S.who !== "maint" ? "recipe-box" : "podium");
-  return `<h2>In the terminal of each maintainer, member or Admin who is told</h2><p>${NEVER}${OFFLINE_LATER} The person whose access changed is told too, worded to them: choose The person above. Someone who is both gets that one only. When a change alters who the maintainers are, those from before it and those from after it are both told.</p>${CH.map((c) => term(c[1], c[2].replaceAll("{p}", p))).join("")}`;
+  const p = proj(S.who === "member" || S.who === "admin2" ? "recipe-box" : "podium");
+  return `<h2>In the terminal of each maintainer, member or Admin who is told</h2><p>${NEVER}${OFFLINE_LATER} The person whose access changed is told too, worded to them: choose The person above. Someone who is both gets that one only. When a change alters who the maintainers are, those from before it and those from after it are both told.</p>${CH.filter((c) => c[2]).map((c) => term(c[1], c[2].replaceAll("{p}", p), mark(c))).join("")}`;
 }
 
 // ======================================================================== 4. Join, read and leave
 const ALERT = {
-  self: ["Joined a group", "Dana (an Admin) added themselves to the Platform group, read 4 memories in {p}, and left 11 minutes later. This sequence avoids the normal read notice."],
+  self: ["Joined a group", "Dana (an Admin) added themselves to the platform group, read 4 memories in {p}, and left 11 minutes later. This sequence avoids the normal read notice."],
   assign: ["Assigned the project", "Dana (an Admin) assigned {p} to a group they are in, read 4 memories in {p}, and removed it 11 minutes later. This sequence avoids the normal read notice."],
-  create: ["Made a new person", "Dana (an Admin) created a person in the Platform group who read 4 memories in {p}, and removed them 11 minutes later. This sequence avoids the normal read notice."],
+  create: ["Made a new person", "Dana (an Admin) created a person in the platform group who read 4 memories in {p}, and removed them 11 minutes later. This sequence avoids the normal read notice."],
+  unarchive: ["Unarchived a group", "Dana (an Admin) unarchived the storefront group, which they are in, read 4 memories in {p}, and archived it again 11 minutes later. This sequence avoids the normal read notice."],
 };
 const alertText = () => ALERT[S.kase][1].replaceAll("{p}", proj("podium"));
-function alertLines() {
+function alertNotices() {
   if (S.who === "dana" || S.state === "empty") return [];
-  // The first sentence is the bold line, as in the app's notice.
+  // The first sentence is bold, as in the app's notices.
   const cut = alertText().indexOf(" This sequence");
-  const one = { key: "al-" + S.kase, kind: "alert", icon: "eye", head: alertText().slice(0, cut), text: alertText().slice(cut + 1) };
-  // The two access-change lines each change raised on its own; they stay beside the alert.
+  const one = { key: "al-" + S.kase, sev: S.optA, head: alertText().slice(0, cut), text: alertText().slice(cut + 1), time: "2:13 PM", stays: "Stays for 30 days. It cannot be dismissed.", mark: "alert" };
+  // The two access-change notices each change raised on its own; they stay beside the alert.
   const [undo, did] = {
-    self: ["removed themselves from the Platform group", "added themselves to the Platform group"],
-    assign: [`removed ${proj("podium")} from the Storefront group`, `assigned ${proj("podium")} to the Storefront group`],
-    create: ["deleted a person in the Platform group", "created a person in the Platform group"],
+    self: ["removed themselves from the platform group", "added themselves to the platform group"],
+    assign: [`removed ${proj("podium")} from the storefront group`, `assigned ${proj("podium")} to the storefront group`],
+    create: ["deleted a person in the platform group", "created a person in the platform group"],
+    unarchive: ["archived the storefront group", "unarchived the storefront group"],
   }[S.kase];
-  const change = { key: "al-c", kind: "line", icon: "people", text: `Dana (an Admin) ${undo}. Nov 26 at 2:13 PM.` };
-  const change2 = { key: "al-c2", kind: "line", icon: "people", text: `Dana (an Admin) ${did}. Nov 26 at 2:02 PM.` };
-  // 30 days on, the alert has left the page. Its record line stays, as quiet as any other.
-  if (S.state === "later") return [{ key: "al-rec-" + S.kase, kind: "line", icon: "eye", head: "", text: `${alertText()} Nov 26 at 2:13 PM.` }, change, change2];
-  const more = S.state === "lots" ? [{ ...one, key: "al-2", head: one.head.replace("11 minutes", "3 hours").replace("4 memories", "17 memories") }, { ...one, key: "al-3", head: one.head.replace("11 minutes", "22 hours").replace("4 memories", "1 memory") }] : [];
+  const change = { key: "al-c", sev: "warn", text: `Dana (an Admin) ${undo}. Nov 26 at 2:13 PM.`, time: "2:13 PM", x: true, mark: "change" };
+  const change2 = { key: "al-c2", sev: "warn", text: `Dana (an Admin) ${did}. Nov 26 at 2:02 PM.`, x: true, mark: "change" };
+  // Undone after more than 24 hours: no alert, and the two access notices as for any change.
+  if (S.state === "slow") return [{ ...change, day: 28, text: `Dana (an Admin) ${undo}. Nov 28 at 2:13 PM.` }, change2];
+  // 30 days on, the alert has left the page and nothing takes its place here. Only the ordinary notices nobody closed are left.
+  if (S.state === "later") return [{ ...change, old: true }, { ...change2, old: true }];
+  const more = S.state === "lots" ? [{ ...one, key: "al-2", day: 25, head: one.head.replace("11 minutes", "3 hours").replace("4 memories", "17 memories") }, { ...one, key: "al-3", day: 24, head: one.head.replace("11 minutes", "22 hours").replace("4 memories", "1 memory") }] : [];
   return [one, ...more, change, change2];
 }
+// Decision A, side by side. [what, A1, A2, A3]
+const CMP = [
+  ["Popup", "Shown at once when it is raised, and first on every page load", "Does not take over the popup. Behind every Critical notice", "Needs the popup’s jump rule to include it. First on every page load"],
+  ["List order", "With the Critical notices, newest first. A newer Critical goes above it", "With the Warnings, newest first. Can sit far down", "Above everything for 30 days, a live read included"],
+  ["Area count", "“1 critical” for 30 days", "“1 warning” for 30 days", "“1 alert” for 30 days, a fourth count"],
+  ["Hide", "Puts the popup away. A reload or a new notice brings it back", "The same", "The same"],
+  ["400 px", "Covers the lower part of the screen until Hide. The page keeps room under its last line", "The same, once it is the one shown", "The same. The thicker border takes a little more width"],
+  ["Screen reader", "Announced as an alert", "Announced politely", "Announced as an alert"],
+  ["Standards", "No new part. The `stays` line is built and unused", "No new part", "Changes “three severities”: a shape, a word, a rank, a count"],
+];
 function alertBench() {
-  const t = S.who === "dana" ? "" : term("To the maintainers and the other Admins, when it is raised", alertText());
-  const d = S.who === "dana" ? `<p>Dana's terminal shows nothing about the alert.</p>` : "";
-  const later = S.state === "later" && S.who !== "dana" ? "<p>Shown here: after Dec 26. The red alert has left the page and its record line is left. Nothing new reaches the terminal.</p>" : "";
-  return `<h2>In the terminal</h2><p>${NEVER}${OFFLINE_LATER} The alert is raised when access is given and given up again within 24 hours with at least one read between. It has no X, so nobody can close it. It leaves the page 30 days after it was raised, and the permanent record line stays. Neither the 24 hours nor the 30 days is a setting.</p>${later}${t}${d}`;
+  const t = S.who === "dana" || S.state === "slow" ? "" : term("To the maintainers and the other Admins, when it is raised", alertText(), S.kase === "unarchive" ? { mark: "term" } : undefined);
+  const d = S.who === "dana" ? `<p>Dana's console and terminal show nothing about the alert.</p>` : "";
+  const later = S.state === "later" && S.who !== "dana" ? "<p>Shown here: after Dec 26. The alert has left and the record is what is left. Nothing new reaches the terminal.</p>"
+    : S.state === "slow" ? "<p>Shown here: Dana undid it after 2 days. The access notices were raised both times and there is no alert.</p>" : "";
+  const now = { crit: 1, warn: 2, alert: 3 }[S.optA];
+  const cell = (v, i) => `<td${i === now ? ' class="mm-now"' : ""}>${esc(v).replaceAll("`", "")}</td>`;
+  const cmp = `<h2>Decision A (decided: A1): how a notice nobody can dismiss is shown, with A2 and A3 to compare</h2><div class="mm-cmpwrap mm-inside"${mk("cmp")} tabindex="0" role="region" aria-label="Decision A compared"><table class="mm-cmp"><thead><tr><th></th><th${now === 1 ? ' class="mm-now"' : ""}>A1: Critical, stays</th><th${now === 2 ? ' class="mm-now"' : ""}>A2: Warning, stays</th><th${now === 3 ? ' class="mm-now"' : ""}>A3: new severity</th></tr></thead><tbody>${CMP.map((r) => `<tr><th scope="row">${r[0]}</th>${r.slice(1).map((v, i) => cell(v, i + 1)).join("")}</tr>`).join("")}</tbody></table></div>`;
+  return `${cmp}<h2>In the terminal</h2><p>${NEVER}${OFFLINE_LATER} The alert is raised when access is given and given up again within 24 hours with at least one read between. Nobody can dismiss it. It leaves 30 days after it was raised, and the permanent record line stays. Neither the 24 hours nor the 30 days is a setting.</p>${later}${t}${d}`;
 }
 
 // ======================================================================== 5. Replaced credentials
@@ -439,22 +632,24 @@ const CRED = {
 };
 // whose is "you" for the person's own notice, or the person's name.
 const didTo = (c, whose) => c.did === "issued a new" ? `issued ${whose} a new console token` : `${c.did} ${whose === "you" ? "your" : whose + "’s"} ${c.thing}`;
-function credLines() {
+// As CredentialHistory.tsx raises them: the replacement a Warning, the first use of the new credential an Info notice.
+function credNotices() {
   const c = CRED[S.kase];
-  if (S.state === "empty") return [];
+  if (S.state === "empty" || S.who === "actor") return [];
   const mine = S.who === "person";
   const signIn = c.use === "console sign-in";
   const main = {
-    key: "cr-" + S.kase, kind: "line", icon: "key",
+    key: "cr-" + S.kase, sev: "warn", x: true,
     head: `Dana (an Admin) ${didTo(c, mine ? "you" : "Sam")} and was shown it.`,
     text: `Nov 26 at 2:02 PM.${mine ? ` ${c.rest} If you did not expect this, ask Dana. This stays in your credential history.` : " You are told as a maintainer of podium."}`,
+    mark: "note",
   };
   const mark = {
-    key: "cr-first-" + S.kase, kind: "line", icon: "key",
+    key: "cr-first-" + S.kase, sev: "info", x: true, time: signIn ? "2:09 PM" : "2:20 PM", mark: "first",
     head: signIn ? "First sign-in with the new token." : "First connection with the new certificate.",
     text: `${mine ? "" : "Sam, "}Nov 26 at ${signIn ? "2:09 PM" : "2:20 PM, from build-box"}.${mine && signIn ? " This is that sign-in." : ""}`,
   };
-  const more = S.state === "lots" ? [1, 2, 3].map((n) => ({ ...main, key: "cr-more" + n, head: `Dana (an Admin) rotated ${mine ? "your" : "Sam’s"} console token and was shown it.`, text: `Nov ${20 - n} at 9:00 AM.` })) : [];
+  const more = S.state === "lots" ? [1, 2, 3].map((n) => ({ ...main, key: "cr-more" + n, day: 20 - n, time: "9:00 AM", head: `Dana (an Admin) rotated ${mine ? "your" : "Sam’s"} console token and was shown it.`, text: `Nov ${20 - n} at 9:00 AM.` })) : [];
   return [mark, main, ...more];
 }
 function history() {
@@ -471,9 +666,7 @@ function history() {
   return `<div class="adminv mm-sheet"><h2>Credential history</h2><div class="panel">${rows.length ? `<table class="ptab"><thead><tr><th>When</th><th>What changed</th><th>By</th><th>First use of the new one</th></tr></thead><tbody>${rows.slice(from, from + size).map((r) => `<tr><td data-h="When">${r[0]}</td><td data-h="What changed">${r[1]}</td><td data-h="By">${r[2]}</td><td data-h="First use">${r[3]}</td></tr>`).join("")}</tbody></table>${pager}<p class="hint mm-pad">Nothing can remove these lines.</p>` : `<p class="hint mm-pad">No credential of yours has been replaced.</p>`}</div></div>`;
 }
 function credMain() {
-  const mine = S.who === "person";
-  const confirm = S.who === "actor";
-  return confirm ? "" : notes(credLines(), "My reporters") + (mine ? history() : wall(CARDS));
+  return S.who === "person" ? history() : wall(CARDS);
 }
 function credModal() {
   if (S.who !== "actor") return "";
@@ -516,16 +709,85 @@ function readCases() {
     },
   };
 }
+// The red notice on the thing being read, as the app draws it today (SessionReadNotes.tsx, the memory's own page). It is kept.
+// While the read is live it has no X; afterward it is the quiet record line, whose X hides it in this browser.
+function thingLine() {
+  if (S.state === "empty" || S.closed.has("thing")) return "";
+  const c = readCases()[readGroup()][S.kase], live = S.who === "live" && c[1];
+  const words = live ? `<b>${esc(c[1])}</b> The notice clears about 30 seconds after Dana stops. A line stays in its history.` : esc(c[2]);
+  const x = live ? "" : `<button type="button" class="x" data-close="thing" aria-label="Close notice: ${esc(c[0])}">${XS}</button>`;
+  return `<div class="read-notes above"${mk("thing")}><div class="ch-nav ro${live ? " crit" : ""}" role="status">${I("eye")}<span>${words}</span>${x}</div></div>`;
+}
+function thingPage() {
+  const back = (t) => `<div><button type="button" class="back" data-leave="the list"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>${t}</button></div>`;
+  const panel = '<div class="panel"><div class="pm-note"><p class="hint">The memory is here, as the accepted My memories page draws it.</p></div></div>';
+  if (readGroup() === "mine") {
+    const one = S.kase !== "list";
+    return adminShell("My memories", MY_NAV(), `${one ? back("All memories") : ""}${pageHead(one ? `<span class="mono">${esc(mem("project_staging-reset"))}</span>` : "My memories", "Your own memories.")}${thingLine()}${panel}`);
+  }
+  return adminShell("My memories", MY_NAV(), `${back("All memories in " + esc(proj("podium")))}${pageHead(esc(proj("podium")), "What your agents remember in " + esc(proj("podium")) + ", and the project memories.")}${thingLine()}${panel}`);
+}
+function thingSide() {
+  return `<button type="button" class="back" data-leave="the activity list"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>Back to activity</button><div class="det"><h3>search-move</h3><div><span class="st waiting"><i class="dot waiting" aria-hidden="true"></i>waiting</span></div>${thingLine()}<dl class="grid2"><dt>Role</dt><dd>Orchestrator</dd><dt>Model</dt><dd><span class="chip model" style="--c: var(--sonnet);"><i></i><span>Sonnet 4.6</span></span></dd><dt>Time</dt><dd class="mono">12:48</dd></dl></div>`;
+}
 const readGroup = () => ({ rmine: "mine", rproj: "project", rsess: "session" }[S.view]);
-function readLines() {
+// A live read is Critical and cannot be dismissed; what is left afterward is a notice the person may hide. A purge asks for action.
+const readSev = { del: "warn", purge: "crit" };
+function readNotices() {
   if (S.state === "empty") return [];
   const g = readCases()[readGroup()], c = g[S.kase];
   const live = S.who === "live" && c[1];
+  const record = (k, v, i) => ({ key: "rd-" + S.view + k, sev: readSev[k] || "info", text: v[2], x: true, ...stamp(i), mark: "note" });
   const first = live
-    ? { key: "rd-live", kind: "live", icon: "eye", head: c[1], text: `The notice clears about 30 seconds after Dana stops.${S.kase === "nomaint" ? ` ${proj("recipe-box")} has no maintainer, so its members and the other Admins are told.` : ""}` }
-    : { key: "rd-" + S.view + S.kase, kind: "line", icon: "eye", head: "", text: c[2] };
-  const others = S.state === "lots" ? Object.entries(g).filter(([k]) => k !== S.kase).map(([k, v]) => ({ key: "rd-" + S.view + k, kind: "line", icon: "eye", head: "", text: v[2] })) : [];
+    ? { key: "rd-live", mark: "note", sev: "crit", head: c[1],text: `The notice clears about 30 seconds after Dana stops.${S.kase === "nomaint" ? ` ${proj("recipe-box")} has no maintainer, so its members and the other Admins are told.` : ""}`, stays: "It cannot be dismissed while the read is live." }
+    : record(S.kase, c, 0);
+  const others = S.state === "lots" ? Object.entries(g).filter(([k]) => k !== S.kase).map(([k, v], i) => record(k, v, i + 1)) : [];
   return [first, ...others];
+}
+
+// ======================================================================== 7. An Admin reads a group channel (ChatSidebar.tsx groupChannelRow, GroupChannelReads.tsx)
+const LONGCH = "platform-and-storefront-on-call";
+const chan = () => (long() ? LONGCH : "platform");
+const liveRead = () => S.who === "live" && S.state !== "empty";
+const readersWho = () => (S.state === "lots" ? "Dana (an Admin) and Priya (an Admin)" : "Dana (an Admin)");
+const readersAre = () => (S.state === "lots" ? "are" : "is");
+const readersStop = () => (S.state === "lots" ? "the last stops" : "Dana stops");
+function groupNotices() {
+  if (S.optB !== "corner" || S.state === "empty") return [];
+  if (liveRead()) return [{ key: "gr-live", mark: "note", sev: "crit",head: `${readersWho()} ${readersAre()} reading the channel ${chan()}.`, text: `Everyone in it is told while an Admin reads. The notice clears about 30 seconds after ${readersStop()}.`, act: "Open the channel", stays: "It cannot be dismissed while the read is live." }];
+  return [{ key: "gr-rec", mark: "note", sev: "info",text: `Dana (an Admin) read the channel ${chan()} on Nov 26 at 2:02 PM.`, act: "Open the channel", x: true }];
+}
+const CHI = {
+  hash: '<path d="M6 2.5L5 13.5M11 2.5L10 13.5M2.8 6h10.4M2.3 10h10.4"></path>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 015 0v2"></path>',
+};
+const CI = (d, cls) => `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+function chatPage() {
+  const open = S.kase === "open", reading = liveRead();
+  const tag = `<span class="tag crit"${mk("tag")}>${CI(P.eye)}<span>Admin reading</span></span>`;
+  const row = (name, sub, o) => `<li class="ch-item${o.on ? " on" : ""}"><button type="button" class="ch-row" data-leave="the channel ${esc(name)}"${o.on ? ' aria-current="true"' : ""}><span class="ic-wrap${o.priv ? " gc-priv" : ""}">${CI(CHI.hash, "ic")}${o.priv ? `<span class="gc-lock">${CI(CHI.lock)}</span>` : ""}</span><span class="stack"><span class="nm">${esc(name)}</span><span class="sub">${sub}</span>${o.priv ? `<span class="tags"><span class="tag">${CI(CHI.lock)}<span>Private</span></span>${o.read ? tag : ""}</span>` : ""}</span></button></li>`;
+  const banner = reading ? `<div class="ch-nav ro crit" role="status">${I("eye")}<span><b>${readersWho()} ${readersAre()} reading this channel.</b> Everyone in it is told while an Admin reads. The notice clears about 30 seconds after ${readersStop()}.</span></div>` : "";
+  const records = S.state === "empty" ? "" : `<ul class="ch-msgs"><li class="ch-rec">${CI(P.eye)}<span>Dana (an Admin) read this channel on ${reading ? "Nov 20, 4:11 PM" : "Nov 26, 2:02 PM"}.</span></li></ul>`;
+  return `<div class="adminv mm-chat"><div class="apage ch-fill"><section class="asec ch-asec" aria-label="Chat"><div class="ch-split" data-pane="${open ? "thread" : "side"}">
+    <nav class="ch-side" aria-label="Chat"><section class="ch-sec"><h2 class="ch-static">Channels</h2><ul class="ch-list">
+      ${row("general", "Everyone signed in to this server", {})}
+      ${row(chan(), "4 people, 2 agents", { priv: true, read: reading, on: open })}
+      ${row("storefront", "3 people, 1 agent", { priv: true, read: false })}
+    </ul></section></nav>
+    <section class="ch-thread" aria-labelledby="th-h">${open ? `<button type="button" class="btn sm ch-back" data-leave="the list">Back to the list</button>
+      <div class="ch-head"><div class="ch-head-top"><h2 id="th-h"><span class="nm">${esc(chan())}</span></h2></div><div class="sub"><span>4 people, 2 agents</span><span class="tag">${CI(CHI.lock)} Private</span></div><div class="sub"><span>Only the people in the group ${esc(chan())}, and the agents they join, can read and post here. An Admin can read it only after a warning, and every member is told.</span></div></div>
+      <div class="ch-alert">${banner}</div><div class="ch-body"><div class="ch-flow">${records}</div></div>` : `<div class="ch-blank"><b id="th-h">No channel is open.</b></div>`}</section>
+  </div></section></div></div>`;
+}
+function chatShell() {
+  return `<div class="podium"><div class="app">${topbar("Chat")}<div class="mid"><main class="main" aria-label="Chat"><h1 class="vh">Chat</h1>${chatPage()}</main>${dock()}</div></div></div>`;
+}
+function groupBench() {
+  const b = S.optB === "corner"
+    ? "<p><b>B1.</b> A member on any page is told: a Critical notice while the read is live, then an ordinary one they may hide. On the channel itself the red notice and the corner say the same thing twice. SPEC 8.1 stays as written (“will be built on it”).</p>"
+    : "<p><b>B2.</b> The row tag and the in-channel notice only. A member who is not on Chat sees nothing in the console while the read is live: choose On another page. SPEC 8.1 is corrected.</p>";
+  const line = `Dana (an Admin) is reading the group channel ${chan()}.`;
+  return `<h2>Decision B (decided: B1): does a group channel read raise the lower-right notice? B2 to compare</h2>${b}<p>The row tag is added in both. The reporter callout below is already built (#1490) and is the same in both. Its wording here is an example.</p>${term("To each member", line)}<p class="mm-case">${NEVER}</p>`;
 }
 function readBench() {
   const g = readCases()[readGroup()];
@@ -533,18 +795,217 @@ function readBench() {
   return `<h2>${to}</h2><p>${NEVER}${OFFLINE_LATER}</p>${Object.entries(g).map(([, v]) => term(v[0], (v[1] || v[2]).replace(/ on Nov 26 at 2:0\d PM/, ""))).join("")}`;
 }
 
+// ======================================================================== 8. Admin > Groups (GroupsTab.tsx, GroupDialogs.tsx)
+const HELP_NOW = "Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups.";
+const HELP_NEW = "Rename a group and its channel is renamed with it. Deleting a group archives it. Its people stay in it, and it gives them no access to its projects while it is archived.";
+const GROUPS = [["administrators", 2, "Channel always on, cannot be archived or renamed", true, true], ["kitchen", 3, "Private channel of the same name", true], ["platform", 4, "Private channel of the same name", true], ["storefront", 3, "Private channel of the same name", true], ["garden", 1, "No channel yet, it starts at two people", false]];
+const people = (n) => `${n} ${n === 1 ? "person" : "people"}`;
+const navGroups = (label, groups, current) => `<nav class="nav" aria-label="${label}"><div class="navin">${groups.map(([name, items]) => `<div class="ngroup" role="group" aria-label="${name}"><span class="gh" aria-hidden="true"><span class="gt">${name}</span></span>${items.map((t) => `<button type="button" class="navbtn"${t === current ? ' aria-current="page"' : ""} data-leave="${esc(t)}"><span>${esc(t)}</span></button>`).join("")}</div>`).join("")}</div></nav>`;
+const pageHead = (title, lead, actions) => `<div class="page-h"><div><h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>${actions ? `<div class="row2">${actions}</div>` : ""}</div>`;
+const adminShell = (label, nav, body) => `<main class="adminv" aria-label="${label}"><div class="shell">${nav}<div class="apage"><div class="apage-in">${body}</div></div></div></main>`;
+const ADMIN_NAV = (current) => navGroups("Admin sections", [["People and access", ["People", "Groups", "Archived channels", "Reporters"]], ["Server", ["Settings", "Model prices"]], ["Memories", ["Memory projects", "Memory record"]], ["Activity", ["Admin log"]]], current);
+function groupsPage() {
+  const rows = GROUPS.map(([name, n, ch, lock, built]) => `<tr><td><div class="gc-g"><span><span class="who">${name}</span>${built ? ' <span class="atag">built in</span>' : ""}</span><span class="hint gc-ch2">${lock ? CI(CHI.lock) : ""}${ch}</span></div></td><td><button type="button" class="btn sm" data-leave="the people in ${name}">${people(n)}</button></td><td><div class="acts">${built ? `<button type="button" class="btn sm" aria-disabled="true" data-leave="nothing: ${name} is built in">Rename</button><button type="button" class="btn sm" aria-disabled="true" data-leave="nothing: ${name} is built in">Delete</button>` : `<button type="button" class="btn sm" data-leave="renaming ${name}">Rename</button><button type="button" class="btn sm dng" data-leave="the dialog: choose a Delete case in the mockup controls">Delete</button>`}</div></td></tr>`).join("");
+  const body = `${pageHead("Groups", "Arrange people into groups. The fleet wall shows a band per group.")}
+    <section class="asec" aria-labelledby="ag-c"><div class="asec-h"><div><h2 id="ag-c">Create group</h2><p class="hint">A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.</p></div></div><div class="panel"><form class="tool alone" onsubmit="return false"><div class="f grow"><label for="mm-gn">Name</label><input class="field" id="mm-gn" placeholder="For example frontend, backend or devops"></div><button type="button" class="btn pri" data-leave="creating a group">Create group</button></form></div></section>
+    <section class="asec" aria-labelledby="ag-m"><div class="asec-h"><div><h2 id="ag-m">Manage groups</h2><p class="hint"${S.kase === "page" ? mk("help") : ""}>${HELP_NEW}</p></div></div><div class="panel"><div class="tw2 scroll" tabindex="0" aria-label="Groups"><table class="ptab sg-fixed sg-gpage" aria-label="Groups"><colgroup><col class="sg-c-gname"><col><col class="sg-c-acts"></colgroup><thead><tr><th scope="col">Group</th><th scope="col">People</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div><div class="pm-note"><p class="hint">A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest.</p><p class="hint"${S.kase === "page" ? mk("arch") : ""}>A group you delete is archived and listed in Archived channels, where an Admin can unarchive it. That holds for a group with no channel too. Each archive is one entry in the Admin log.</p></div></div></section>`;
+  return adminShell("Admin", ADMIN_NAV("Groups"), body);
+}
+// [name, button, what the dialog says first, the hint under it, whether it has a channel]
+const DEL = {
+  delch: ["storefront", "Deleting it archives it. Its 3 people stay in it.", "While it is archived it gives them no access to its projects, and 1 of them is in no group. The archive is one entry in the Admin log.", true],
+  delone: ["garden", "Deleting it archives it. Its 1 person stays in it.", "While it is archived it gives them no access to its projects, and they are in no group. It has no channel, and it can still be unarchived from Archived channels. The archive is one entry in the Admin log.", false],
+  delnone: ["attic", "No one is in it.", "", false],
+};
+function groupsModal() {
+  const d = DEL[S.kase];
+  if (!d) return "";
+  const m = (k) => (S.kase === "delnone" ? "" : mk(k));
+  return `<div class="podium podium-modal"><div class="scrim"><div class="modal sm sg-adm" role="dialog" aria-modal="true" aria-labelledby="dg-t"><div class="mh"><div class="ttl"><h2 id="dg-t">Delete the group <bdi>${d[0]}</bdi>?</h2></div><button type="button" class="x" data-leave="closing the dialog" aria-label="Close (Esc)">✕</button></div>
+    <div class="sbody"><p class="mm-dlg"${m("words")}>${d[1]}</p>${d[2] ? `<p class="hint mm-dlg"${m("after")}>${d[2]}</p>` : ""}${d[3] ? '<p class="hint">Its channel is archived with it, and keeps its messages. An Admin can unarchive it from Archived channels.</p>' : ""}</div>
+    <div class="sfoot"><span class="grow"></span><button type="button" class="btn" data-leave="cancel">Cancel</button><button type="button" class="btn bad" data-leave="deleting the group">Delete group</button></div></div></div></div>`;
+}
+function groupsBench() {
+  return `<div class="mm-case"><h3>What the app says today</h3><p class="hint">Manage groups: “${HELP_NOW}”</p><p class="hint">Delete dialog: “3 people leave it. 1 is then in no group. The others stay in their other groups. Each removal is recorded in the Admin log.” For a group with one person: nothing about unarchiving.</p><p class="hint">All of it is wrong since a deletion became an archive (#1391 rule 7): the memberships are kept.</p></div><div class="mm-case"><h3>Decided: one Admin log entry</h3><p class="hint">Deleting a group writes one Admin log entry for the archive and none for each person. Today the server writes one “removed from the group (the group was deleted)” entry per person (server/src/admin/adminRouter.ts), although nobody is removed. The change is part of #1433.</p></div>`;
+}
+
+// ======================================================================== 9. Where the record is read
+const alertSentence = () => ALERT.self[1].replaceAll("{p}", proj("podium")).replace(" This sequence avoids the normal read notice.", "");
+// The line mockup/podium-admin-memories.html draws on the page (alertLine): red with no X for 30 days, then a quiet record line
+// whose X hides it in this browser only. Option C2 draws neither: the lower-right notice and the table are enough.
+function recordLine(later) {
+  if (S.optC !== "line" || S.state === "empty" || S.closed.has("rec-line")) return "";
+  const at = "Nov 26 at 2:13 PM.";
+  if (!later) return `<div class="read-notes above"${mk("line")}><div class="ch-nav ro crit" role="status">${I("eye")}<span><b>${esc(alertSentence())}</b> This sequence avoids the normal read notice. ${at}</span></div></div>`;
+  return `<div class="read-notes above"${mk("line")}><div class="ch-nav ro" role="status">${I("eye")}<span>${esc(alertSentence())} This sequence avoids the normal read notice. ${at}</span><button type="button" class="x" data-close="rec-line" aria-label="Close notice: Dana (an Admin) joined, read and left">${XS}</button></div></div>`;
+}
+function recordRows(admin) {
+  if (S.state === "empty") return [];
+  const p = proj("podium");
+  const rows = [
+    ["Nov 26, 2:13 PM", "Dana", "Removed themselves from the platform group", p, "Ed, Priya"],
+    ["Nov 26, 2:06 PM", "Dana", `Read 4 memories in ${p}`, p, "Ed, Priya"],
+    ["Nov 26, 2:02 PM", "Dana", "Added themselves to the platform group", p, "Ed, Priya"],
+    ...(admin ? [["Nov 24, 9:30 AM", "Dana", "Read Sam’s memory list", "Sam", "Sam"]] : [["Nov 25, 4:40 PM", "Priya", `Saved the memory project_export-dates`, p, ""]]),
+    ["Nov 20, 11:15 AM", "Dana", "Added Sam to the platform group", p, "Ed, Sam"],
+    ["Nov 3, 10:00 AM", "Dana", "Appointed Ed a maintainer", p, "Ed"],
+  ];
+  return S.state === "lots" ? Array.from({ length: 60 }, (_, i) => rows[i % rows.length]) : rows;
+}
+function recordTable(admin) {
+  const rows = recordRows(admin);
+  const filters = admin ? ["All", "Reads", "Deletes and purges", "Access changes"] : ["All", "Memories", "Access changes"];
+  const cols = admin ? ["When", "Who", "What happened", "About", "Told"] : ["When", "Who", "What happened"];
+  const cells = (r) => cols.map((c, i) => `<td class="${i === 2 ? "name" : "mm-c"}" data-l="${c}">${esc(r[i])}</td>`).join("");
+  const size = 25, shown = rows.slice(0, size);
+  const pager = rows.length > size ? `<div class="apager" aria-label="Pages of the record"><span class="hint" role="status">Showing 1 to ${size} of ${rows.length}</span><span class="row2"><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of ${Math.ceil(rows.length / size)}</span><button type="button" class="btn sm" data-leave="the next page">Next</button></span></div>` : "";
+  const body = rows.length ? `<div class="tw2 mm-tbox"><table class="ptab mm-list mm-namefirst"><caption class="vh">${admin ? "Memory record" : "Log of podium"}</caption><thead><tr>${cols.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${shown.map((r) => `<tr>${cells(r)}</tr>`).join("")}</tbody></table></div>${pager}`
+    : `<div class="none"><b>Nothing has happened yet</b><p class="hint">${admin ? "An Admin’s read or delete, and each access change, appears here." : "A touch of a memory, and each access change, appears here."}</p></div>`;
+  return `<div class="panel mm-inside"${!admin || S.state === "later" ? mk("log") : ""}><div class="tool"><div class="f"><span class="lab" aria-hidden="true">Show</span><span class="seg" role="group" aria-label="Show">${filters.map((f, i) => `<button type="button" aria-pressed="${i === 0}" data-leave="the ${f} filter">${f}</button>`).join("")}</span></div></div>${body}</div>`;
+}
+const MY_NAV = () => navGroups("My memories pages", [["My memories", ["Overview"]], ["Projects", ["podium", "garden-api"]], ["Needs you", ["Waiting for you", "Inbox"]], ["Upkeep", ["Recently deleted", "Review"]], ["Settings", ["Memories", "Tags"]]], "podium");
+// kind: "log" (the proposed project log), "project" (the project page with the proposed button) or "admin" (Memory record).
+function recordPage(kind, later) {
+  if (kind === "admin") {
+    return adminShell("Admin", ADMIN_NAV("Memory record"), `${pageHead("Memory record", "Admin reads and deletes of memories, and every change that gives or takes access to a project. It never holds memory text. Each entry is also in the Admin log.")}${recordLine(later)}${recordTable(true)}`);
+  }
+  const p = proj("podium");
+  if (kind === "project") {
+    const body = `${pageHead(esc(p), `What your agents remember in ${esc(p)}, and the project memories. Open a memory to read it, fix it, share it or delete it.`, `<button type="button" class="btn"${mk("button")} data-leave="the log: choose Project log in the mockup controls">Project log</button><button type="button" class="btn" data-leave="renaming the project">Rename project</button>`)}${recordLine(later)}<div class="panel"><div class="pm-note"><p class="hint">The project’s memory list is here, as the accepted My memories page draws it.</p></div></div>`;
+    return adminShell("My memories", MY_NAV(), body);
+  }
+  const body = `<div><button type="button" class="back" data-leave="the project page"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>All memories in ${esc(p)}</button></div>${pageHead(`${esc(p)}: log`, "Every touch of a memory, and every change that gives or takes access to this project, with who and when. Never the text. Nothing here can be removed.")}${recordLine(later)}${recordTable(false)}`;
+  return adminShell("My memories", MY_NAV(), body);
+}
+// The record page a view shows, or "" for the wall.
+function recordKind() {
+  if (S.view === "record") return S.who === "admin2" ? "admin" : S.kase;
+  if (S.view === "alert" && S.state === "later" && S.who !== "dana") return S.who === "admin2" ? "admin" : "log";
+  return "";
+}
+function recordNotices() {
+  if (S.state === "empty" || S.state === "later") return [];
+  const text = ALERT.self[1].replaceAll("{p}", proj("podium")), cut = text.indexOf(" This sequence");
+  return [{ key: "al-self", sev: S.optA, head: text.slice(0, cut), text: text.slice(cut + 1), time: "2:13 PM", stays: "Stays for 30 days. It cannot be dismissed.", mark: "alert" }];
+}
+function recordBench() {
+  return `<div class="mm-case"><h3>What “its record line stays” means here</h3><p class="hint">The alert leaves after 30 days. Nothing removes the entries of the join, the read and the leave from the record. A maintainer reads them in the project’s log, an Admin in Admin &gt; Memories &gt; Memory record.</p></div><div class="mm-case"><h3>Not drawn anywhere else</h3><p class="hint">With no maintainer, the members and the other Admins are told. The members have no log to read it in again: the log is the maintainers’ (spec 13.13).</p></div>`;
+}
+
+// ======================================================================== what to review
+// The decisions the maintainer made on 2026-12-09. The other choices stay switchable, to compare.
+const DECISIONS = {
+  A: { opt: "optA", view: "alert", short: "A: the alert nobody can dismiss", chosen: "crit", what: "A1: Critical, with the “Stays” line", choices: [["crit", "A1: Critical, stays"], ["warn", "A2: Warning, stays"], ["alert", "A3: new severity"]] },
+  B: { opt: "optB", view: "gread", short: "B: group channel read", chosen: "corner", what: "B1: members are also told in the lower-right notice", choices: [["corner", "B1: also lower-right"], ["chat", "B2: row tag and channel only"]] },
+  C: { opt: "optC", view: "record", short: "C: the line on the record page", chosen: "line", what: "C1: the notice and the alert line on the page", choices: [["line", "C1: notice and line on the page"], ["table", "C2: notice and table only"]] },
+};
+const decisionOf = () => (S.view === "alert" && S.state === "later" ? "C" : Object.keys(DECISIONS).find((k) => DECISIONS[k].view === S.view) || "");
+const SEVNAME = () => (S.optA === "alert" ? "the new Alert severity" : WORD[S.optA]);
+// The numbered items of the view and case on screen, as [mark, sentence]. A mark with nothing on screen is left out.
+function reviewItems() {
+  const k = S.kase;
+  if (S.view === "tab" || S.view === "brain") return [];
+  if (S.view === "access") {
+    const items = [];
+    if (!notTold() && S.state !== "empty") items.push(["note", NEWCASE.includes(k) && S.state !== "lots"
+      ? "New wording and a new case for #1433, in the lower-right notice. An archive and an unarchive keep today’s group notice, with Acknowledge. A removal from a group with a channel is one combined notice, Critical."
+      : "Wording as accepted before, except removal from a group with a channel, archive, unarchive, Administrators and no-project cases. New here: it is the lower-right notice, not a line above the wall, and it has a severity. Accept the place and the severity."]);
+    items.push(["term", "New reporter callouts: removal from a group with a channel, archive, unarchive, access kept through an archive, removed from Administrators and removed from a group with no project."]);
+    return items;
+  }
+  if (S.view === "alert") {
+    if (S.who === "dana") return [["cmp", "The three ways to show the alert, side by side. A1 was decided; the others are to compare."]];
+    const items = [];
+    if (S.state === "later") {
+      items.push(["change", "The ordinary access notices nobody closed are still there. The alert is gone and no Info notice replaces it. Accept."]);
+      items.push(["log", S.who === "admin2" ? "The entries that stay in Admin > Memories > Memory record. Accept where an Admin reads them." : "The entries that stay, in the project’s log in My memories, where a maintainer reads them."]);
+      if (S.optC === "line") items.push(["line", "The quiet record line that stays on the page, with an X for this browser only. Decide C."]);
+    } else if (S.state === "slow") items.push(["change", "Undone after more than 24 hours: both access notices were raised and there is no alert. Accept."]);
+    else if (S.state !== "empty") {
+      items.push(["alert", `The alert: ${SEVNAME()}, no X, and the line “Stays for 30 days. It cannot be dismissed.” Decide A.`]);
+      items.push(["change", "The access notice of the join and of the leave stay beside the alert, each with an X. Accept."]);
+    }
+    if (k === "unarchive" && S.state !== "slow") items.push(["term", "New way in for #1433: unarchiving a group. Accept the sentence of the alert."]);
+    items.push(["cmp", "The three ways to show the alert, side by side. A1 was decided; the others are to compare."]);
+    return items;
+  }
+  if (S.view === "cred") {
+    if (S.who === "actor" || S.state === "empty") return [];
+    return [["note", "The replaced credential: wording as accepted, moved from above the wall to the lower-right notice, as a Warning with an X for this browser. It is the same on the Board and every page. Accept."], ["first", "The first use of the new credential, as an Info notice with an X. Accept."]];
+  }
+  if (S.view === "gread") {
+    const items = [];
+    if (k !== "wall" && liveRead()) items.push(["tag", "New: the “Admin reading” tag on a member’s channel row, as the Admin’s own row has it. Accept."]);
+    if (S.optB === "corner" && S.state !== "empty") items.push(["note", liveRead() ? "Decided B1: a Critical notice while the read is live, with “Open the channel”." : "Decided B1: what is left after the read, an Info notice."]);
+    return items;
+  }
+  if (S.view === "groups") {
+    const items = [];
+    if (k === "page") items.push(["help", "Corrected help text of Manage groups."], ["arch", "New note: a deleted group is listed in Archived channels, where it is unarchived, a group with no channel included."]);
+    if (k === "delch" || k === "delone") items.push(["words", "Corrected first sentence of the delete dialog: the people stay in the group."], ["after", k === "delone" ? "Corrected second sentence: a group with no channel can be unarchived from Archived channels too, and the archive is one Admin log entry." : "Corrected second sentence: no access while archived, who is then in no group, and one Admin log entry for the archive."]);
+    return items;
+  }
+  if (S.view === "record") {
+    const items = [];
+    if (k === "project" && S.who === "maint") items.push(["button", "New: a “Project log” button on the project page in My memories, for maintainers who are not Admins."]);
+    if (k === "log" && S.who === "maint") items.push(["log", "New: the project’s log, with memory touches and access changes. A maintainer who is not an Admin has no other page for them. With no maintainer the members get the notice and no log."]);
+    items.push(["line", S.state === "later" ? "After 30 days: the quiet record line, with an X for this browser only. Decide C." : "The alert line on the page, with no X, as the accepted Admin mockup draws it. Decide C."]);
+    if (S.state === "normal" || S.state === "long" || S.state === "lots") items.push(["alert", "The same alert as the lower-right notice, on the same screen. Decide C: both, or the notice alone."]);
+    if (S.state === "later" && S.who === "admin2") items.push(["log", "After 30 days: the entries stay in the Memory record. Accept."]);
+    return items.filter((x) => x[0] !== "line" || (S.optC === "line" && S.state !== "empty"));
+  }
+  if (S.state === "empty") return [];
+  return [["note", `Wording as accepted before. New here: it is the lower-right notice, not a line above the wall: ${S.who === "live" && readCases()[readGroup()][k][1] ? "Critical with no X while the read is live" : "an ordinary notice with an X (Info, a delete Warning, a purge Critical)"}. The red notice on the thing read is kept.`], ["thing", "The red notice on the thing being read, as the app draws it today. Both it and the lower-right notice are raised."]];
+}
+// What to say when the view raises nothing for this viewer, so no screen is empty without a reason.
+function nothingLine() {
+  if (S.view === "tab" || S.view === "brain") return "Unchanged since the accepted version. No review needed. (Around it, the wall now shows its summary rows, toolbar and notifications area, as the app does today.)";
+  if (S.view === "groups") return S.kase === "delnone" ? "Unchanged: a group with no one in it keeps today’s dialog. No review needed." : "";
+  if (S.state === "empty") return "The empty state: nothing has happened, so no notice is raised.";
+  if (S.view === "access") return notTold() ? `This viewer is told nothing. ${notTold()}` : "";
+  if (S.view === "alert" && S.who === "dana") return "This viewer is told nothing: the Admin the alert is about sees nothing of it. The two access notices they caused are not told to them either.";
+  if (S.view === "cred" && S.who === "actor") return "Unchanged: the question Dana is asked is as accepted. No review needed. Dana raises no notice for themselves.";
+  if (S.view === "gread" && S.optB !== "corner") return S.kase === "wall" || !liveRead() ? "Under B2 this screen shows nothing new: a member who is not looking at the channel list is not told in the console. That is what B2 would mean; B1 was decided." : "";
+  return "";
+}
+function reviewBox() {
+  const dk = decisionOf(), d = DECISIONS[dk];
+  const items = reviewItems();
+  const was = d && S[d.opt] !== d.chosen ? `<p class="mm-nothing">You are comparing an option that was not chosen. Press ${d.choices.find((c) => c[0] === d.chosen)[1]} to go back to the decided one.</p>` : "";
+  const decide = d ? `<div class="mm-decided" role="group" aria-label="Decision ${dk}, decided"><span><b>Decided 2026-12-09, ${dk}:</b> ${d.what}.</span><span class="mm-acc">Accepted</span><span>Compare <span class="seg" role="group" aria-label="Compare decision ${dk}">${d.choices.map(([v, l]) => `<button type="button" data-opt="${d.opt}" data-v="${v}" aria-pressed="${S[d.opt] === v}">${l}</button>`).join("")}</span></span></div>${was}` : "";
+  const jump = `<div class="mm-decs"><b>Decisions, all made on 2026-12-09:</b>${Object.entries(DECISIONS).map(([key, x]) => `<button type="button" class="btn sm" data-jump="${x.view}" aria-pressed="${key === dk}">${x.short}</button>`).join("")}</div>`;
+  const nothing = nothingLine();
+  const plain = (t) => t.replace(/ ?(Accept|Decide)\b[^.]*\.?/g, "").replace(/Choice B1 only: /, "");
+  const list = items.length ? `<ol>${items.map(([key, text], i) => `<li data-item="${key}"><b>${i + 1}</b><span>${plain(text)}</span></li>`).join("")}</ol><p class="mm-acc-line"><span class="mm-acc">Accepted</span> by the maintainer on 2026-12-09, as drawn.</p>` : "";
+  const told = S.view === "access" ? `<p class="mm-told">${S.state === "lots" ? "Lots of items shows every change this viewer is told, one notice each." : toldLine()}</p>` : "";
+  return `<div class="podium mm-review">${jump}${decide}<h2>What to review: ${VIEWS[S.view].label}</h2>${nothing ? `<p class="mm-nothing">${nothing}</p>` : ""}${list}${told}</div>`;
+}
+// Gives each marked element its item's number. An outline and an absolute badge take no room, so nothing moves.
+function number() {
+  const items = reviewItems();
+  $$("#screen [data-mark]").forEach((el) => {
+    const i = items.findIndex((x) => x[0] === el.dataset.mark);
+    if (i < 0) return;
+    el.dataset.rv = i + 1;
+    el.insertAdjacentHTML("beforeend", `<span class="mm-badge" aria-hidden="true">${i + 1}</span>`);
+  });
+}
+
 // ======================================================================== views
 const VIEWS = {
   tab: { label: "Memory tab", who: [["owner", "Owner"], ["other", "Another person"], ["admin", "Admin"]], cases: [["three", "Third tab"], ["two", "Two tabs"]], caseLabel: "Tabs", states: ["normal", "lots", "empty", "long", "index"] },
   brain: { label: "Brain status", who: [["owner", "Priya"]], cases: Object.entries(BRAIN).map(([k, v]) => [k, v[0]]), start: "copy", states: ["normal", "lots", "empty", "long", "index"] },
-  access: { label: "Access changes", who: [["maint", "Maintainer"], ["member", "Member, no maintainer"], ["admin2", "Other Admin, no maintainer"], ["person", "The person"]], cases: CH.map((c) => [c[0], c[1]]), states: ["normal", "lots", "empty", "long"] },
-  alert: { label: "Join and leave alert", who: [["maint", "Maintainer"], ["admin2", "Other Admin"], ["dana", "Dana, the Admin"]], cases: Object.entries(ALERT).map(([k, v]) => [k, v[0]]), states: ["normal", "lots", "empty", "long", "later"] },
+  access: { label: "Access changes", who: [["maint", "Maintainer"], ["chan", "Channel member"], ["admin", "Admin (there is a maintainer)"], ["member", "Member, no maintainer"], ["admin2", "Other Admin, no maintainer"], ["person", "The person"], ["both", "The person, also a maintainer"]], cases: CH.map((c) => [c[0], c[1]]), states: ["normal", "lots", "empty", "long"] },
+  alert: { label: "Join and leave alert (decision A)", who: [["maint", "Maintainer"], ["admin2", "Other Admin"], ["dana", "Dana, the Admin"]], cases: Object.entries(ALERT).map(([k, v]) => [k, v[0]]), states: ["normal", "lots", "empty", "long", "slow", "later"] },
   cred: { label: "New credential", who: [["person", "Sam, the person"], ["maint", "Maintainer"], ["actor", "Dana, asking"]], cases: Object.entries(CRED).map(([k, v]) => [k, v.label]), states: ["normal", "lots", "empty"] },
   rmine: { label: "Read: a person’s memory", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["one", "One memory"], ["list", "List"], ["del", "Delete"], ["purge", "Purge"]], states: ["normal", "lots", "empty", "long"] },
   rproj: { label: "Read: project memory", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["one", "One memory"], ["list", "List"], ["log", "Log"], ["del", "Delete"], ["purge", "Purge"], ["nomaint", "No maintainer"]], states: ["normal", "lots", "empty", "long"] },
   rsess: { label: "Read: session", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["conv", "Conversation"], ["rec", "Recording"], ["ans", "Answers"]], states: ["normal", "lots", "empty", "long"] },
+  gread: { label: "Read: group channel (decision B)", who: [["live", "While reading"], ["after", "Afterward"]], cases: [["list", "Chat, the list"], ["open", "Chat, channel open"], ["wall", "On another page"]], caseLabel: "Where", states: ["normal", "lots", "empty", "long"] },
+  groups: { label: "Admin > Groups", who: [["admin", "Dana, an Admin"]], cases: [["page", "The page"], ["delch", "Delete: has a channel"], ["delone", "Delete: one person, no channel"], ["delnone", "Delete: no one in it"]], states: ["normal"] },
+  record: { label: "The record (decision C)", who: [["maint", "Ed, maintainer, not an Admin"], ["admin2", "Priya, an Admin"]], cases: [["log", "Project log"], ["project", "Project page"]], caseLabel: "Page", states: ["normal", "lots", "empty", "long", "later"] },
 };
-const STATES = { normal: "Example data", lots: "Lots of items", empty: "Empty", long: "Long text", index: "Re-indexing", later: "30 days later" };
+const STATES = { normal: "Example data", lots: "Lots of items", empty: "Empty", long: "Long text", index: "Re-indexing", slow: "Left after 2 days", later: "30 days later" };
 function viewerName() {
   if (S.view === "tab") return WHO[S.who];
   if (S.view === "brain") return "Priya";
@@ -552,28 +1013,63 @@ function viewerName() {
   if (S.view === "rmine") return "Sam";
   if (S.view === "rproj") return S.kase === "nomaint" ? "Sam" : "Ed";
   if (S.view === "rsess") return "Ed";
-  if (S.view === "access" && S.who === "person") return S.kase === "create" && S.state !== "lots" ? "Jo" : "Sam";
-  return { maint: "Ed", member: "Ed", admin2: "Priya", dana: "Dana" }[S.who];
+  if (S.view === "gread") return "Sam";
+  if (S.view === "groups") return "Dana";
+  if (S.view === "access" && S.who === "chan") return "Mo";
+  if (S.view === "access" && isOwn()) return S.kase === "create" && S.state !== "lots" ? "Jo" : "Sam";
+  return { maint: "Ed", member: "Ed", admin: "Priya", admin2: "Priya", dana: "Dana" }[S.who];
 }
 const BANNER = {
   wall: "Every session on every reporter, newest state first.",
 };
+// The notices of the view on screen. The Memory tab and Brain status raise none.
+function noticesFor() {
+  if (S.view === "access") return changeNotices();
+  if (S.view === "alert") return alertNotices();
+  if (S.view === "cred") return credNotices();
+  if (S.view === "gread") return groupNotices();
+  if (S.view === "tab" || S.view === "brain" || S.view === "groups") return [];
+  if (S.view === "record") return recordNotices();
+  return readNotices();
+}
 function build() {
-  let main = "", side = "", modal = "", bench = "", page = "Fleet", banner = BANNER.wall;
+  let main = "", side = "", modal = "", bench = "", page = "Fleet", banner = BANNER.wall, raw = false;
+  SHOWN = order(noticesFor());
   if (S.view === "tab") {
     main = wall(CARDS); modal = memoryModal();
     bench = `<h2>About this tab</h2><p>It is the searches this session's memory use made: each prompt searched in memory mode, and each search the agent asked for. What is loaded when a session starts is not a search, so it is in the memory log, not here. A refused viewer reads nothing, so the owner is not told. Nothing here reaches the terminal.</p>`;
   } else if (S.view === "brain") { main = brainMain(); side = S.state === "empty" ? "" : brainSide(); bench = brainBench(); }
-  else if (S.view === "access") { main = notes(changeLines(), "My memories") + wall(CARDS); bench = changeBench(); }
-  else if (S.view === "alert") { main = notes(alertLines(), "My memories") + wall(CARDS); bench = alertBench(); }
+  else if (S.view === "access") { main = wall(CARDS); bench = changeBench(); }
+  else if (S.view === "alert") { main = wall(CARDS); bench = alertBench(); }
   else if (S.view === "cred") {
     if (S.who === "person") { page = "My reporters"; banner = "Your machines, what each one may do, and what changed in how they sign in."; }
-    main = S.who === "actor" ? wall(CARDS) : credMain(); modal = credModal(); bench = credBench();
+    main = credMain(); modal = credModal(); bench = credBench();
+  } else if (S.view === "gread") {
+    main = wall(CARDS); bench = groupBench();
+  } else if (S.view === "groups") {
+    page = "Admin"; banner = "Server administration. Admin only."; modal = groupsModal(); bench = groupsBench();
+  } else if (S.view === "record") {
+    bench = recordBench();
   } else {
-    main = notes(readLines(), "My memories") + wall(CARDS); bench = readBench();
+    if (readGroup() === "session") { main = wall(CARDS); side = thingSide(); }
+    else { main = thingPage(); raw = true; page = "My memories"; banner = "What your agents remember, and who read it."; }
+    bench = readBench();
+    bench += `<p>Both are raised: the red notice on the thing being read (kept, as the app draws it today) and the lower-right notice (new).</p>`;
     if (S.view === "rproj") bench += `<p>An Admin who is a member of the project reads as a maintainer: no notice here and none in the terminal. The read is in the project's memory log.</p>`;
   }
-  return `<div class="mm-frame${modal ? " mm-open" : ""}">${shell(page, banner, main, side)}${modal}</div><div class="podium mm-bench">${bench}</div><div class="podium mm-toasts"></div>`;
+  const record = recordKind();
+  if (record) {
+    page = record === "admin" ? "Admin" : "My memories";
+    banner = record === "admin" ? "Server administration. Admin only." : "What your agents remember, and who read it.";
+    main = recordPage(record, S.state === "later");
+  } else if (S.view === "groups") main = groupsPage();
+  const screen = S.view === "gread" && S.kase !== "wall" ? chatShell() : shell(page, banner, main, side, raw || !!record || S.view === "groups");
+  return `${reviewBox()}<div class="mm-frame${modal ? " mm-open" : ""}">${screen}${modal}${noticeLayer()}</div><div class="podium mm-bench">${bench}</div><div class="podium mm-toasts"></div>`;
+}
+// What NoticeCorner.tsx measures, so the narrow page keeps room under its last line for the popup.
+function measure() {
+  const pop = $(".mm-frame .corner");
+  document.documentElement.style.setProperty("--notice-pop-h", `${pop ? pop.offsetHeight : 0}px`);
 }
 function seg(id, items, cur) { $(id).innerHTML = items.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join(""); }
 function render(focusSel) {
@@ -585,9 +1081,13 @@ function render(focusSel) {
   seg("#d-who", v.who, S.who);
   seg("#d-case", v.cases, S.kase);
   $("#d-case-w").firstChild.textContent = (v.caseLabel || "Case") + " ";
+  // An Admin's record has one page, so it has no page to choose.
+  $("#d-case-w").hidden = S.view === "record" && S.who === "admin2";
   seg("#d-state", v.states.map((s) => [s, STATES[s]]), S.state);
   $$("#d-theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === document.documentElement.dataset.theme));
-  if (!$("#stage iframe")) $("#screen").innerHTML = build();
+  $$("#d-rv button").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.v === "on") === S.rv));
+  document.documentElement.classList.toggle("mm-rv", S.rv);
+  if (!$("#stage iframe")) { $("#screen").innerHTML = build(); number(); measure(); }
   if (!$("#d-width [aria-pressed=true]")) $('#d-width [data-v="full"]').setAttribute("aria-pressed", "true");
   if (focusSel) $(focusSel)?.focus();
 }
@@ -605,27 +1105,35 @@ function width(w) {
   $("#screen").hidden = w === "narrow";
   if (w === "narrow") {
     const f = document.createElement("iframe"); f.title = "The page at 400 px";
-    const boot = JSON.stringify({ view: S.view, who: S.who, kase: S.kase, state: S.state, tab: S.tab, theme: document.documentElement.dataset.theme });
+    const boot = JSON.stringify({ view: S.view, who: S.who, kase: S.kase, state: S.state, tab: S.tab, optA: S.optA, optB: S.optB, optC: S.optC, rv: S.rv, list: S.list, theme: document.documentElement.dataset.theme });
     f.srcdoc = source.replace("/*BOOT" + "*/null", boot.replace(/</g, "\\u003c"));
     $("#stage").append(f);
   }
   $$("#d-width button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === w));
   if (w === "full") render();
 }
+const setList = (open) => { S.list = open; render(open ? ".nlist-h .x" : ".cdock .cbell"); };
 document.addEventListener("click", (e) => {
+  // A press on the blurred page, outside the list, closes it.
+  if (e.target.dataset?.n === "scrim") { setList(false); return; }
   const t = e.target.closest("button, a"); if (!t || t.disabled) return;
   const d = t.dataset, group = t.parentElement?.id;
   const narrow = () => !!$("#stage iframe");
-  if (group === "d-view" || group === "d-who" || group === "d-case" || group === "d-state") {
+  const fresh = () => { S.pg = 0; S.open = {}; S.closed.clear(); S.at = 0; S.hidden = false; S.list = false; };
+  if (["d-view", "d-who", "d-case", "d-state"].includes(group)) {
     if (group === "d-view") { S.view = d.v; S.who = ""; S.kase = ""; S.state = "normal"; }
     if (group === "d-who") S.who = d.v;
     if (group === "d-case") S.kase = d.v;
     if (group === "d-state") S.state = d.v;
-    S.pg = 0; S.open = {}; S.closed.clear();
+    fresh();
     render(`#${group} [data-v="${d.v}"]`);
     if (narrow()) width("narrow");
     return;
   }
+  // The choices and jumps of the "What to review" box.
+  if (d.opt) { S[d.opt] = d.v; fresh(); render(`[data-opt="${d.opt}"][data-v="${d.v}"]`); return; }
+  if (d.jump) { S.view = d.jump; S.who = ""; S.kase = ""; S.state = "normal"; fresh(); render(`[data-jump="${d.jump}"]`); return; }
+  if (group === "d-rv") { S.rv = d.v === "on"; render(`#d-rv [data-v="${d.v}"]`); if (narrow()) width("narrow"); return; }
   if (group === "d-theme") { document.documentElement.dataset.theme = d.v; render(); if (narrow()) width("narrow"); return; }
   if (group === "d-width") { width(d.v); return; }
   if (t.hasAttribute("data-toastx")) { $(".mm-toasts").innerHTML = ""; return; }
@@ -633,11 +1141,21 @@ document.addEventListener("click", (e) => {
   if (d.sub) { S.sub = d.sub; render(`[data-sub="${d.sub}"]`); return; }
   if (d.pg) { S.pg += +d.pg; render(`[data-pg="${d.pg}"]`); return; }
   if (d.all !== undefined) { S.open[d.all] = !S.open[d.all]; render(`[data-all="${d.all}"]`); return; }
-  if (d.close) { S.closed.add(d.close); render(); toast("Notice hidden in this browser", "The record stays, and so does the Admin log."); return; }
+  if (d.n === "list") { setList(!S.list); return; }
+  if (d.n === "hide") { S.hidden = true; render(".cdock .cbell"); return; }
+  if (d.n === "back" || d.n === "next") { S.at += d.n === "next" ? 1 : -1; render(`[data-n="${d.n}"]`); return; }
+  if (d.close) { S.closed.add(d.close); render(S.list ? ".nlist-h .x" : null); return; }
   if (d.leave) { e.preventDefault(); toast("Not in this mockup", `This would open or do: ${d.leave}.`); }
 });
 document.addEventListener("change", (e) => { if (e.target.id === "q-size") { S.size = +e.target.value; S.pg = 0; render("#q-size"); } });
 document.addEventListener("keydown", (e) => {
+  if (S.list && e.key === "Escape") { setList(false); return; }
+  if (S.list && e.key === "Tab") {
+    const f = $$(".nlist button"), first = f[0], last = f[f.length - 1], here = document.activeElement;
+    if (e.shiftKey && (here === first || !f.includes(here))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+    return;
+  }
   const t = e.target.closest?.('[role="tab"]');
   if (!t || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
   e.preventDefault();
@@ -648,13 +1166,15 @@ document.addEventListener("keydown", (e) => {
 if (BOOT) {
   document.documentElement.classList.add("embedded");
   document.documentElement.dataset.theme = BOOT.theme;
-  Object.assign(S, { view: BOOT.view, who: BOOT.who, kase: BOOT.kase, state: BOOT.state, tab: BOOT.tab });
+  Object.assign(S, { view: BOOT.view, who: BOOT.who, kase: BOOT.kase, state: BOOT.state, tab: BOOT.tab, optA: BOOT.optA, optB: BOOT.optB, optC: BOOT.optC, rv: BOOT.rv, list: BOOT.list });
 }
-// The address can name a view for a screenshot: #view=brain&who=owner&case=copy&state=long&theme=light
+// The address can name a view for a screenshot: #view=brain&who=owner&case=copy&state=long&theme=light&a=crit&b=corner&c=line&rv=0&list=1
 if (!BOOT && location.hash) {
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("theme")) document.documentElement.dataset.theme = h.get("theme");
-  for (const [k, key] of [["view", "view"], ["who", "who"], ["case", "kase"], ["state", "state"], ["tab", "tab"]]) if (h.get(k)) S[key] = h.get(k);
+  for (const [k, key] of [["view", "view"], ["who", "who"], ["case", "kase"], ["state", "state"], ["tab", "tab"], ["a", "optA"], ["b", "optB"], ["c", "optC"]]) if (h.get(k)) S[key] = h.get(k);
+  S.list = h.get("list") === "1";
+  S.rv = h.get("rv") !== "0";
 }
 render();
 if (!BOOT && new URLSearchParams(location.hash.slice(1)).get("width") === "narrow") width("narrow");

@@ -100,7 +100,9 @@ export function useFleet(opts: UseFleetOptions = {}, on = true): FleetState {
       on<ActivityView>("activity", (event) => dispatch({ type: "activity", event }));
       on<{ sessionId: string; reason: RemovedReason }>("removed", (d) => dispatch({ type: "removed", sessionId: d.sessionId, reason: d.reason, at: Date.now() }));
       on<WallSettingsView>("wall", (wall) => dispatch({ type: "wall", wall }));
-      on<unknown>("chat", () => {
+      on<{ scope?: string }>("chat", (d) => {
+        // An Admin's read of a group channel is read again at once, on its own counter: the member's row tag and notice follow it (#1433).
+        if (d.scope === "group") dispatch({ type: "accessNotices" });
         // A hidden tab's timers are held back for a second or more, so a hidden page counts the event at once, as it always did.
         if (document.visibilityState === "hidden") {
           dropChat();
@@ -117,6 +119,7 @@ export function useFleet(opts: UseFleetOptions = {}, on = true): FleetState {
       on<unknown>("brain-access", () => dispatch({ type: "brainAccess" }));
       on<unknown>("credentials", () => dispatch({ type: "credentials" }));
       on<unknown>("group-notices", () => dispatch({ type: "groupNotices" }));
+      on<unknown>("access-notices", () => dispatch({ type: "accessNotices" }));
       on<{ serverTime: number; kpis: Kpis }>("tick", (d) => dispatch({ type: "tick", serverTime: d.serverTime, kpis: d.kpis }));
       s.onerror = () => {
         if (stopped || source !== s) return;

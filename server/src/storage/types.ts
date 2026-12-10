@@ -8,6 +8,8 @@ import type { ActivityHistoryNote, ActivityHistoryPreview, ActivityHistorySettin
 import type { ModelPrice, Pricing, PriceOverrides } from '../fleet/pricing.js';
 import type { BrainMode } from '../../../plugin/core/protocol.js';
 import type { OwnVote, StoredWeight, UseKind, UseResult, VoteReason, VoteResult, WeightChange, WeightHistory, WeightSettings, WeightSettingsResult } from './brainWeight.js';
+import type { AccessNoticeOwed } from './accessNoticeRows.js';
+import type { AccessAlertOwed, AccessAlertRow, AccessGain, AccessLoss } from './accessAlertRows.js';
 import type { ServingSettings } from '../tlsRenew.js';
 import type { ReporterSettings } from '../tlsReporterRenew.js';
 import type { CertToStore, PersonCertRow } from '../tlsClientAuth.js';
@@ -23,7 +25,7 @@ import type {
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
-  ProjectRow, RULE_SORTS, SessionProject, SessionStart,
+  ProjectRecordRow, ProjectRow, RULE_SORTS, SessionProject, SessionStart,
 } from './projectRows.js';
 
 /** A function becomes one returning a Promise of the same result; anything else is kept. Used only over the neutral interfaces below. */
@@ -1307,6 +1309,11 @@ export interface ProjectStoreApi {
   maintainerOf(id: number, personId: number): Promise<boolean>;
   /** Every change of access to a project, newest first. */
   changes(opts: Partial<PageIn>): Promise<Paged<ProjectChangeRow>>;
+  /**
+   * The record of one project for its maintainers (#1433), newest first: its access changes, the touches of its project memories and its join, read and leave alerts (kept for good), paged. It holds no memory text,
+   * names a memory only when it is a project memory, and leaves out a memory search. Rejects with `not-found`.
+   */
+  record(id: number, opts?: Partial<PageIn>): Promise<Paged<ProjectRecordRow>>;
   /** A person's directory rules for one machine. */
   directoryRules(personId: number, machineId: string, opts: ListIn<(typeof RULE_SORTS)[number]>): Promise<Paged<DirectoryRuleRow>>;
   /** The directories sessions started in on that machine with no remote and no rule yet, by name, at most 200. */
@@ -1337,6 +1344,36 @@ export interface BrainAccessApi {
   agentMayAct(reporterKey: string, projectId: number, personId: number): Promise<boolean>;
   /** Gives or takes back the permission. Resolves with whether that changed it. */
   setAgentMayAct(personId: number, reporterKey: string, projectId: number, allow: boolean, now: number): Promise<boolean>;
+}
+
+/**
+ * The join, read and leave alert (#1433, SPEC 13.13): an Admin's act that gives a person access to a project opens a window (`gained`); giving the access up closes it (`lost`), and when that is inside 24 hours with
+ * a read of the project's memories between, an alert is raised and told to the project's maintainers and the Admins. Every time is an argument. The 24 hours and the 30 days an alert is shown for are constants.
+ * Which acts open and close windows, and whether access is really given up (a person who keeps it through another group has not lost it), is the route's to say: it calls these only for what it has decided.
+ */
+export interface AccessAlertApi {
+  /** Opens a window for each person and project that has none, from `now`. A person who already has one keeps the earlier time. Resolves with how many were opened. */
+  gained(entries: readonly AccessGain[], now: number): Promise<number>;
+  /** Closes the window of each person and project that has one. A window closed within 24 hours of its opening, with at least one read in the memory log between, raises an alert; the alerts raised are returned, in the order given. */
+  lost(entries: readonly AccessLoss[], now: number): Promise<AccessAlertRow[]>;
+  /** The alerts told to the person that were raised less than 30 days before `now`, newest first. After that the alert has left, and its record line stays in `list`. */
+  owedTo(personId: number, now: number): Promise<AccessAlertOwed[]>;
+  /** The record lines, newest first, of one project or of every project (`null`). They are never removed. */
+  list(projectId: number | null, page?: Partial<PageIn>): Promise<Paged<AccessAlertRow>>;
+  /** Removes the windows more than 24 hours old, which can raise nothing, and who was told of the alerts more than 30 days old. Returns how many of each. */
+  sweep(now: number): Promise<{ windows: number; told: number }>;
+}
+
+/**
+ * The notices of a change to who can read a project (#1433, SPEC 13.13, DECISIONS 83). They are written by the stores themselves, in the transaction of the change, so every way in is covered: a person put in a group, taken
+ * out of one or created in groups (`people`), a project assigned to or taken off a group, and a maintainer appointed or removed (`projects`). The person whose access changed is told once, worded to them, whatever else they
+ * are, and told when they keep access another way; the maintainers from before and after the change are told, and a side with none counts the members and the Admins; the person who acted is not told. Hiding a notice is the console's.
+ */
+export interface AccessNoticeApi {
+  /** The notices told to the person that were raised less than 30 days before `now`, newest first. */
+  owedTo(personId: number, now: number): Promise<AccessNoticeOwed[]>;
+  /** Removes who was told of the notices more than 30 days old; the record of each change stays. Returns how many. */
+  sweep(now: number): Promise<number>;
 }
 
 /** What an Admin did to a person's credential: Rotate token, Issue new token (after the token was revoked), Reissue config. */
@@ -1482,6 +1519,11 @@ export interface BrainStore {
   projectLog(projectId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   /** The log of a person's own memories, newest first: each touch of a memory of theirs, by anyone, and the loads of their own sessions. */
   personLog(personId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
+  /**
+   * The projects whose memories a session was shown, with how many distinct memories of each, by project id (#1433, SPEC 13.13): a memory it opened, and a project memory in what it was loaded with or a search returned. A person's own
+   * memory is not counted. Counts only, never a memory's text. Reads at most the newest 5000 entries of the session.
+   */
+  projectsShown(sessionId: string): Promise<{ projectId: number; memories: number }[]>;
   /** The log of one memory, newest first. */
   memoryLog(memoryId: string, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   // Weight, votes and flags (#1400, SPEC 13.4). A memory keeps a use part, a vote part and when both were last faded to; both fade by the half-life, lazily, when an event happens, in the transaction of the event.
@@ -1535,6 +1577,8 @@ export interface Storage {
   readonly personCerts: PersonCertsApi;
   readonly projects: ProjectStoreApi;
   readonly brainAccess: BrainAccessApi;
+  readonly accessAlerts: AccessAlertApi;
+  readonly accessNotices: AccessNoticeApi;
   readonly credentialHistory: CredentialHistoryApi;
   readonly brain: BrainStore;
   /**

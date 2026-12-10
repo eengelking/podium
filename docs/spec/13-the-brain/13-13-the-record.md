@@ -20,7 +20,7 @@ which, as it does for a session's load. A session load and a search name no one 
 - Maintainers read a project's log. A person reads the log of their own memories.
 - No console action removes an entry. Entries last as long as the memory and its tombstone.
 - Writes are batched so that a session start does not hold the database queue.
-- An Admin who is not a member reading a project's log is a told read.
+- An Admin who is not a member reading a project's log, or the log of one of its memories, is a told read: it is recorded first, and the maintainers are told, in the console (Critical while it is live, Info after, which they may close) and in `podium-reporter`; with no maintainer, the members and the other Admins are. An Admin who is a member is a maintainer: the read is logged in the Admin log and tells no one.
 
 The weight history of [13.4](13-04-search-and-weight.md) still holds no person. The memory log does.
 
@@ -47,7 +47,7 @@ from after it. A person who loses one way into a project and keeps another is to
 **An Admin who gains access, reads and gives it up within 24 hours raises a second alert,** shown to the maintainers and the other
 Admins, which that Admin cannot dismiss:
 
-> Dana, an Admin, added themselves to the Platform group, read 4 memories in podium, and left 11 minutes later. This sequence
+> Dana (an Admin) added themselves to the platform group, read 4 memories in podium, and left 11 minutes later. This sequence
 > avoids the normal read notice.
 
 Nobody dismisses it. It shows for 30 days and then leaves the page, and its permanent record line stays. Neither the 24 hours
@@ -56,7 +56,7 @@ nor the 30 days is a setting. Every way in is covered, a newly created person in
 ## 13.13 Sessions shown project memory
 
 The server records which project memories a session was shown, by load, search or open. When an Admin who is not a member reads
-that session's conversation, recording or answers, the project's maintainers are told.
+that session's conversation, recording or answers, the project's maintainers are told, once for each project the session was shown memories of, with how many (a person's own memory is not counted). The notice says the Admin is "not a member", names the session and its owner, and never holds a memory's text.
 
 ## 13.13 Replaced credentials
 

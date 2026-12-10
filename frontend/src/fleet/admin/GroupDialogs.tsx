@@ -164,7 +164,7 @@ export function DeleteGroupDialog(props: { api: AdminApi; group: { id: number; n
   const summary = useList<GroupSummary>(api, `/groups/${group.id}`, onLocked);
   const [err, setErr] = useState("");
   const s = summary.data;
-  const said = s ? deleteWords(s.memberCount, s.onlyGroupCount) : null;
+  const said = s ? deleteWords(s.memberCount, s.onlyGroupCount, s.hasChannel) : null;
   const remove = async () => {
     setErr("");
     try {
@@ -190,7 +190,7 @@ export function DeleteGroupDialog(props: { api: AdminApi; group: { id: number; n
       <div className="sbody">
         {!s && !summary.error && <div className="empty">Loading…</div>}
         {said && <p>{said.words}</p>}
-        {s && s.memberCount > 0 && <p className="hint">{`${said!.after} Each removal is recorded in the Admin log.`.trim()}</p>}
+        {s && s.memberCount > 0 && <p className="hint">{said!.after}</p>}
         {s?.hasChannel && <p className="hint">Its channel is archived with it, and keeps its messages. An Admin can unarchive it from Archived channels.</p>}
         {summary.error && (
           <div className="err" role="alert">

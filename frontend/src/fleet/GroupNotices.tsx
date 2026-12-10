@@ -31,12 +31,14 @@ const lapseDay = (t: number): string => new Date(t).toLocaleDateString("en-US", 
 function partsOf(n: GroupNoticeView): Part[] {
   const by = byOf(n);
   const g = { b: n.group };
+  // A group of fewer than two people has no channel, and its notice does not speak of one (#1433).
+  const chan = n.hasChannel !== false;
   if (n.kind === "removed") {
-    if (n.action === "revoked") return [by.charAt(0).toUpperCase() + by.slice(1), " revoked your token, which removed you from ", g, ". You can no longer read its channel. What you wrote stays in it."];
-    return ["You were removed from ", g, " by ", by, ". You can no longer read its channel. What you wrote stays in it."];
+    if (n.action === "revoked") return [by.charAt(0).toUpperCase() + by.slice(1), " revoked your token, which removed you from ", g, chan ? ". You can no longer read its channel. What you wrote stays in it." : "."];
+    return ["You were removed from ", g, " by ", by, chan ? ". You can no longer read its channel. What you wrote stays in it." : "."];
   }
-  if (n.action === "archived") return ["The group ", g, " was archived by ", by, ". Its channel is archived with it."];
-  if (n.action === "unarchived") return ["The group ", g, " was unarchived by ", by, ". Its channel is back, with its messages and membership lines."];
+  if (n.action === "archived") return ["The group ", g, " was archived by ", by, chan ? ". Its channel is archived with it." : "."];
+  if (n.action === "unarchived") return ["The group ", g, " was unarchived by ", by, chan ? ". Its channel is back, with its messages and membership lines." : "."];
   const d = n.detail;
   if (n.action === "delete_requested") return [...lead(by), " asked to permanently delete ", g, `. Your answer is needed: ${d?.approved ?? 1} of ${d?.of ?? 1} Admins has approved. The request lapses on ${lapseDay(d?.expiresAt ?? n.at)}.`];
   if (n.action === "delete_approved") return [...lead(by), " approved deleting ", g, `. ${d?.approved ?? 0} of ${d?.of ?? 0} Admins have approved.`];

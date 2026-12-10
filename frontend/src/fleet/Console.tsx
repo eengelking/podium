@@ -4,6 +4,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./fleet.css";
 import { CredentialNotices } from "./CredentialHistory";
+import { AccessNotices } from "./AccessNotices";
 import { GroupNotices } from "./GroupNotices";
 import { chatApi as liveChatApi, undeliveredWords, type ChatApi, type Concluded } from "./chatData";
 import { NoticeCorner } from "./components/NoticeCorner";
@@ -12,7 +13,7 @@ import { CONCLUDED_NOTICE_ID, closedNotice, type ClosedNotice } from "./componen
 import { fmtUsd } from "./format";
 import { splitDetached } from "./logic";
 import { ADMIN } from "./people";
-import { credentialsApi as liveCredentialsApi, groupNoticesApi as liveGroupNoticesApi, type CredentialsApi, type GroupNoticesApi, type RespondApi } from "./respondApi";
+import { accessNoticesApi as liveAccessNoticesApi, credentialsApi as liveCredentialsApi, groupNoticesApi as liveGroupNoticesApi, type AccessNoticesApi, type CredentialsApi, type GroupNoticesApi, type RespondApi } from "./respondApi";
 import type { FleetState } from "./store";
 import { useConcluded, type ConcludedRead } from "./useConcluded";
 import { closeNotice, closeUpdateNotice, setShowBackgroundSessions, SharedFleet, useFleet, type UseFleetOptions } from "./useFleet";
@@ -35,6 +36,7 @@ export interface ConsoleProps {
   respondApi?: RespondApi;
   chatApi?: ChatApi;
   groupNoticesApi?: GroupNoticesApi;
+  accessNoticesApi?: AccessNoticesApi;
   /** Null reads no credential notices. */
   credentialsApi?: CredentialsApi | null;
   /** Chat is on screen: its list of concluded messages is read for a signed-in Admin too, as the page needs it. */
@@ -99,7 +101,7 @@ function useSignInTurn(me: RespondMe | null | undefined): number {
 }
 
 /** Every place that raises a notice a person must see on any page. */
-function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = liveGroupNoticesApi, credentialsApi = liveCredentialsApi }: ConsoleProps) {
+function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = liveGroupNoticesApi, accessNoticesApi = liveAccessNoticesApi, credentialsApi = liveCredentialsApi }: ConsoleProps) {
   const fleet = useContext(SharedFleet)!;
   const signedIn = useRespond()?.me;
   // A person only: the admin secret has no notices of its own.
@@ -115,6 +117,7 @@ function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = live
           {/* Keyed by the sign-in, so what each holds (a confirmation, rows read, ones being acknowledged) goes with it. */}
           <WallNotices key={`wall ${turn}`} fleet={fleet} concluded={concluded} mine={me ? concluded.items : NONE} />
           <GroupNotices key={`group ${turn}`} api={groupNoticesApi} on={me} rev={fleet.groupNoticesRev} />
+          <AccessNotices key={`access ${turn}`} api={accessNoticesApi} on={me} rev={fleet.accessNoticesRev} />
           <CredentialNotices key={`credential ${turn}`} api={credentialsApi ?? undefined} on={person} rev={fleet.credentialsRev} />
           {children}
         </ConcludedContext.Provider>

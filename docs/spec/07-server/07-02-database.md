@@ -357,6 +357,17 @@ CREATE INDEX credential_replacement_told_person ON credential_replacement_told(p
 ALTER TABLE brain_memories ADD COLUMN checked_at INTEGER;
 ALTER TABLE brain_memories ADD COLUMN checked_by TEXT;
 ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;
+-- 79 (#1433, PostgreSQL and MariaDB step 54): the join, read and leave alert (SPEC 13.13). All three tables are new, so no row is rewritten. access_windows is one open row for each person and project whose access an Admin's act gave (via, the Admin, the group when one is involved,
+-- gained_at); it is deleted when the access is given up and swept after 24 hours. access_alerts is one row for each alert raised, with the names as they were then and no foreign key, so it is the permanent record line. access_alert_told names who is told of it
+-- (maintainer, admin or member); it goes with the person and, after 30 days, with the sweep. The tables and indexes are in server/src/storage/sqlite/db.ts, postgres/schema.ts and mariadb/schema.ts
+-- access_windows (person_id REFERENCES people(id) ON DELETE CASCADE, project_id REFERENCES projects(id) ON DELETE CASCADE, via, group_id, group_name, by_id, by_name, gained_at; PRIMARY KEY (person_id, project_id))
+-- access_alerts (seq, t, person_id, person_name, project_id, project_name, via, group_id, group_name, by_id, by_name, gained_at, read_count, memory_count)
+-- access_alert_told (alert_seq REFERENCES access_alerts(seq) ON DELETE CASCADE, person_id REFERENCES people(id) ON DELETE CASCADE, kind; PRIMARY KEY (alert_seq, person_id))
+-- 80 (#1433, PostgreSQL and MariaDB step 55): the notices of a change to who can read a project (SPEC 13.13). Both tables are new, so no row is rewritten. access_notices is one row for each change to one project (the action, the project, the group and the one person it was about with their
+-- names as they were then, who did it, how many gained or lost access and how many of them kept it another way, and the group_changes line of the same act as change_id); it has no foreign key and is the permanent record. access_notice_told names who is told: the person
+-- whose access changed (with the group they keep access through), a maintainer, or a member or an admin when the project has no maintainer; it goes with the person and, after 30 days, with the sweep
+-- access_notices (seq, t, action, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name, affected, kept, keeps_name, change_id)
+-- access_notice_told (notice_seq REFERENCES access_notices(seq) ON DELETE CASCADE, person_id REFERENCES people(id) ON DELETE CASCADE, kind, keeps_name; PRIMARY KEY (notice_seq, person_id))
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
@@ -866,6 +877,7 @@ The sweeper runs this hourly:
 - Sessions ended more than 30 days ago are deleted with their rows.
 - Admin log rows older than 90 days are deleted, except that the newest 100 rows are always kept, so a quiet
   server keeps some history (#303).
+- Access notices and alerts (#1433, [13.13](../13-the-brain/13-13-the-record.md)): who was told of a notice or an alert raised more than 30 days ago is deleted (`access_notice_told`, `access_alert_told`), and an open `access_windows` row more than 24 hours old is deleted, because nothing can raise an alert from it. `access_notices` and `access_alerts` are never swept: they are the permanent record. A failing sweep is logged and does not stop the rest of the run.
 - Chat (#1034): a channel message older than the Admin's `retainDays` (90 days unless the Admin sets another, #1495) is deleted from
   General, every public channel (#1035; the channel itself stays, however old), every group and every group channel (#1494; one with no members too, never an archived one, and an unarchived one only once it has been unarchived for `retainDays`; its lines from `group_changes` are never deleted), and the messages of a Direct Message hidden for longer than the longest resume window of its agents (#1113, 30 days unless
   the harness says another) are deleted, or longer than `graceHours` (24 unless set) when neither agent has a window ([7.5](07-05-lifecycle-timers.md)). A Direct Message with a live agent is still removed by the messaging rule below.

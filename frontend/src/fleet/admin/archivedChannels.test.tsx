@@ -54,6 +54,13 @@ describe("Admin > Archived channels", () => {
     expect(document.title).toBe("Archived channels - Podium admin");
   });
 
+  it("lists a group with no channel (#1433) with no name of who archived it and no empty \"by\"", async () => {
+    await open((s) => (s.archived = [row(2, "garden", { archivedById: null, archivedByName: "", messages: 0, people: 1 })]));
+    const t = within(await table());
+    expect(t.getByText("a group with no channel")).toBeInTheDocument();
+    expect(t.queryByText(/^by\s*$/)).toBeNull();
+  });
+
   it("lists each channel with its names, who archived it and when, and the counts, and no message", async () => {
     await open((s) => (s.archived = [row(2, "crew", { people: 1, messages: 4 })]));
     const t = within(await table());

@@ -37,7 +37,7 @@ describe('accessibility (axe): orchestrator page, dialogs and Admin', () => {
       cy.checkA11y();
       cy.get('[role=dialog]').contains('button', 'Done').click();
       cy.get('button[aria-label="Delete the group platform"]').click();
-      cy.get('[role=dialog]').should('contain.text', 'leaves it.');
+      cy.get('[role=dialog]').should('contain.text', 'Deleting it archives it.');
       cy.checkA11y();
     });
 

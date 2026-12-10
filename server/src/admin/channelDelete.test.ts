@@ -268,7 +268,7 @@ describe('the Admin log names the channel by the name it had, not its id', () =>
 
 describe('the callouts', () => {
   it('words each of the five, keeps a one-Admin delete honest, and shows none to a member who is not an Admin', () => {
-    const base = { changeId: 7, groupId: 1, groupName: 'crew', personId: null, personName: null, byId: 5, byName: 'Dana', t: T0, kind: 'admin' as const, severity: 'warning' as const };
+    const base = { changeId: 7, groupId: 1, groupName: 'crew', personId: null, personName: null, byId: 5, byName: 'Dana', t: T0, kind: 'admin' as const, severity: 'warning' as const, hasChannel: true };
     const d = { approved: 1, of: 3, admins: 3, expiresAt: T0 + 7 * DAY };
     const text = (action: Parameters<typeof GroupNotices.callout>[0]['action'], over = {}) => GroupNotices.callout({ ...base, action, detail: d, ...over })?.text;
     expect(text('delete_requested')).toBe('Dana (an Admin) asked to delete crew permanently. Your answer is needed: 1 of 3 Admins has approved. It lapses on Jan 22. Open Admin > Archived channels to approve or refuse.');

@@ -12,7 +12,7 @@ import { nameKey } from '../storage/rows.js';
 import { lockedByDelivery } from '../storage/chatRows.js';
 import type { ChannelFlags, ChannelMessage, ChannelPostInput, GroupChannelItem, GroupChannelPage, MentionState } from '../storage/types.js';
 import type { LiveOrchestrator } from './peerTypes.js';
-import { groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
+import { LIVE_MS, groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
@@ -331,6 +331,29 @@ export class GroupChannelChat {
       return fail(503, 'The group channels cannot be searched here: the search cannot be recorded, so it was not made.', 'not-recorded');
     }
     return { ok: true, channels: subjects.map((s) => Number(s.thread.slice('gch:'.length))) };
+  }
+
+  /**
+   * The Admin reads of the channels a person is a member of, for the person's lower-right notice (#1433): the ones live now, and the ones that ended and the person has not seen (a person who opens the channel sees them).
+   * Never any text: the channel, the Admin and the time.
+   */
+  async readsOf(personId: number): Promise<{ live: { groupId: number; group: string; admin: string; since: number; until: number }[]; ended: { groupId: number; group: string; admin: string; startedAt: number; lastSeenAt: number }[] }> {
+    const now = this.core.host.now();
+    const mine = await this.gc.listFor(personId);
+    const live = await this.reads.liveFor(mine.map((c) => groupChannelThreadOf(c.id)));
+    const out: Awaited<ReturnType<GroupChannelChat['readsOf']>> = { live: [], ended: [] };
+    for (const c of mine) for (const r of live.get(groupChannelThreadOf(c.id)) ?? []) out.live.push({ groupId: c.id, group: c.name, admin: r.admin, since: r.since, until: r.until });
+    for (const r of await this.reads.unseenFor(personId)) {
+      const id = groupChannelOfThread(r.thread);
+      if (id === null || r.kind !== 'read' || r.lastSeenAt + LIVE_MS > now) continue;
+      out.ended.push({ groupId: id, group: await this.nameOf(id), admin: r.admin, startedAt: r.startedAt, lastSeenAt: r.lastSeenAt });
+    }
+    return out;
+  }
+
+  /** The person closes the notice of one read that ended. True when it was theirs and unseen. */
+  async seenRead(personId: number, groupId: number, admin: string, startedAt: number): Promise<boolean> {
+    return (await this.reads.seenRecord(personId, groupChannelThreadOf(groupId), admin, startedAt)) > 0;
   }
 
   /** The records of reads of a channel, for an Admin who is not a member and has not read it: who read it and when, never any text (an Admin told of an empty channel finds the record here). Marks what they were owed as seen. */

@@ -53,6 +53,27 @@ export function brainLogCases(o: Openers): void {
     await expect(s.brain.personLog(-1)).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  onEachAdapter(o, 'the projects a session was shown memories of are counted from its opens, its loads and its searches, and a person\'s own memory is not one (#1433)', async (s) => {
+    const ed = (await s.people.createPerson('ed', [], T0)).person;
+    const shop = await s.projects.create('shop', T0);
+    const docs = await s.projects.create('docs', T0);
+    const project = (projectId: number): Promise<MemoryView> =>
+      s.brain.createMemory({ kind: 'project', projectId, content: { type: 'project', name: 'n', description: 'd', body: 'b', tags: [], resources: [] }, author: AGENT }, T0);
+    const [a, b, c] = [await project(shop.id), await project(shop.id), await project(docs.id)];
+    const own = await memory(s, ed.id);
+    await s.brain.appendLog([
+      entry({ memoryId: a.id, projectId: shop.id, sessionId: 'sess-1' }),
+      entry({ memoryId: a.id, projectId: shop.id, sessionId: 'sess-1', t: T0 + 1 }),
+      entry({ act: 'session-load', memoryId: null, ownerId: ed.id, projectId: shop.id, sessionId: 'sess-1', loaded: [a.id, b.id, own.id, c.id, 'gone'] }),
+      entry({ act: 'search', memoryId: null, ownerId: ed.id, projectId: null, sessionId: 'sess-1', loaded: [] }),
+      entry({ memoryId: b.id, projectId: shop.id, sessionId: 'sess-2' }),
+    ]);
+    // Counted once for each distinct memory, by its project, and not for the person's own memory or an id that is no memory.
+    expect(await s.brain.projectsShown('sess-1')).toEqual([{ projectId: shop.id, memories: 2 }, { projectId: docs.id, memories: 1 }]);
+    expect(await s.brain.projectsShown('sess-2')).toEqual([{ projectId: shop.id, memories: 1 }]);
+    expect(await s.brain.projectsShown('sess-none')).toEqual([]);
+  });
+
   onEachAdapter(o, 'a batch of entries is written in one step or not at all, every act is known, and a name is cut (#1427)', async (s) => {
     const refusedBatch = async (bad: NewLogEntry): Promise<void> => {
       await expect(s.brain.appendLog([entry({ memoryId: 'ok' }), bad])).rejects.toMatchObject({ code: 'invalid' });

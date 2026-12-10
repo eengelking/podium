@@ -177,7 +177,9 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
                 </thead>
                 <tbody>
                   {rows.map((r) => {
-                    const archived = `${when(r.archivedAt)} by ${r.archivedByName}`;
+                    // A group with no channel (#1433) is archived with no name of who did it and no messages: the line says so instead of ending in "by".
+                    const by = r.archivedByName ? `by ${r.archivedByName}` : "a group with no channel";
+                    const archived = `${when(r.archivedAt)} ${by}`;
                     return (
                       <tr key={r.id}>
                         <td className="name" title={r.name}>
@@ -187,7 +189,7 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
                         <td title={r.group}>{r.group}</td>
                         <td className="nw" title={archived}>
                           {when(r.archivedAt)}
-                          <span className="hint">by {r.archivedByName}</span>
+                          <span className="hint">{by}</span>
                         </td>
                         <td className="mm-num">{r.people}</td>
                         <td className="mm-num">{r.messages}</td>

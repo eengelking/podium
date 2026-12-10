@@ -1,5 +1,7 @@
 // The queries of the project store (#1396) on MariaDB: the same statements as SQLite's `projects.ts`, over `MariaDbConn`. The logic is `projectStoreOver` in `../projectStore.ts`.
-import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, ProjectDb } from '../projectStore.js';
+import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, DbTouch, ProjectDb } from '../projectStore.js';
+import type { DbAccessAlert } from '../accessAlertRows.js';
+import type { DbAccessNotice } from '../accessNoticeRows.js';
 import type { MariaDbConn } from './conn.js';
 
 /** What makes a person an Administrator: they are in the built-in group. */
@@ -75,6 +77,11 @@ export function mariaProjectDb(db: MariaDbConn): ProjectDb {
     changes: (limit, offset) =>
       db.all<DbChange>('SELECT id, t, kind, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name FROM project_changes ORDER BY id DESC LIMIT ? OFFSET ?', [limit, offset]),
     changeCount: async () => (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM project_changes'))!.n,
+    recordAccess: (projectId, limit) => db.all<DbChange>('SELECT id, t, kind, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name FROM project_changes WHERE project_id = ? ORDER BY t DESC, id DESC LIMIT ?', [projectId, limit]),
+    recordMembership: (projectId, limit) => db.all<DbAccessNotice>("SELECT seq, t, action, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name, affected, kept, keeps_name, change_id FROM access_notices WHERE project_id = ? AND action IN ('person-added', 'person-removed', 'person-created', 'person-revoked', 'person-restored', 'person-deleted', 'group-archived', 'group-unarchived') ORDER BY t DESC, seq DESC LIMIT ?", [projectId, limit]),
+    recordTouches: (projectId, limit) => db.all<DbTouch>("SELECT l.seq AS seq, l.t AS t, l.act AS act, CASE WHEN l.owner_id IS NULL THEN l.memory_id END AS memory_id, l.person_id AS person_id, p.name AS person_name, l.agent_name AS agent_name FROM brain_log l LEFT JOIN people p ON p.id = l.person_id WHERE l.project_id = ? AND l.act <> 'search' AND (l.owner_id IS NULL OR l.act = 'session-load') ORDER BY l.t DESC, l.seq DESC LIMIT ?", [projectId, limit]),
+    recordAlerts: (projectId, limit) => db.all<DbAccessAlert>('SELECT a.seq AS seq, a.t AS t, a.person_id AS person_id, a.person_name AS person_name, a.project_id AS project_id, a.project_name AS project_name, a.via AS via, a.group_id AS group_id, a.group_name AS group_name, a.by_id AS by_id, a.by_name AS by_name, a.gained_at AS gained_at, a.read_count AS read_count, a.memory_count AS memory_count FROM access_alerts a WHERE a.project_id = ? ORDER BY a.t DESC, a.seq DESC LIMIT ?', [projectId, limit]),
+    recordCount: async (projectId) => Number((await db.get<{ n: number }>("SELECT (SELECT COUNT(*) FROM project_changes WHERE project_id = ?) + (SELECT COUNT(*) FROM brain_log WHERE project_id = ? AND act <> 'search' AND (owner_id IS NULL OR act = 'session-load')) + (SELECT COUNT(*) FROM access_alerts WHERE project_id = ?) + (SELECT COUNT(*) FROM access_notices WHERE project_id = ? AND action IN ('person-added', 'person-removed', 'person-created', 'person-revoked', 'person-restored', 'person-deleted', 'group-archived', 'group-unarchived')) AS n", [projectId, projectId, projectId, projectId]))?.n ?? 0),
     sessionProject: (sessionId) =>
       db.get<DbSession>('SELECT sp.project_id AS project_id, p.name AS name FROM session_projects sp LEFT JOIN projects p ON p.id = sp.project_id WHERE sp.session_id = ?', [sessionId]),
     insertSessionProject: async (s) =>

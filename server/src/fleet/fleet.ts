@@ -26,6 +26,8 @@ import type { BrainReader } from '../storage/brainRows.js';
 import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
 import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
+import { AccessNotices } from './accessNotices.js';
+import { ProjectReads } from './projectReads.js';
 import { expireDue } from './channelDelete.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
@@ -179,6 +181,10 @@ export class Fleet {
   readonly credentials: CredentialReplacements;
   /** The notices of a group channel's membership lines (#1488): what a person is owed and the callouts of their reporter sessions. */
   readonly groupNotices: GroupNotices;
+  /** The notices of a change to who can read a project, and the join, read and leave alert (#1433). */
+  readonly accessNotices: AccessNotices;
+  /** An Admin's reads of a project's memories and of sessions shown them, told to its maintainers (#1433). */
+  readonly projectReads: ProjectReads;
   /** Responding from Podium (#206): asks, answers and messages, in memory only. */
   readonly respond: RespondStore;
   /** Orchestrator messaging (#347, #412): rights, requests and messages, in the database. */
@@ -256,7 +262,11 @@ export class Fleet {
     this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
     this.brainWeights = new BrainWeights(storage.brain, (who) => this.brainFor(who), this.brainSessions, now, (projectId, personId) => storage.projects.maintainerOf(projectId, personId), this.logger);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
-    this.groupNotices = new GroupNotices(storage, now, () => this.groupNoticesChanged());
+    this.groupNotices = new GroupNotices(storage, now, () => {
+      this.groupNoticesChanged();
+      this.accessNotices.drop();
+    });
+    this.accessNotices = new AccessNotices(storage, this.groupNotices, now, () => this.accessNoticesChanged());
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
     this.recordingSettings = new LiveRecordingSettings(storage.recordingSettings);
@@ -343,6 +353,18 @@ export class Fleet {
     };
     this.chat = new ChatService(host, storage.chat({ now }));
     const reads = this.chat.adminReads;
+    this.projectReads = new ProjectReads({
+      storage,
+      shown: (sessionId) => storage.brain.projectsShown(sessionId),
+      reads,
+      now,
+      changed: () => this.accessNoticesChanged(),
+      sessionOf: async (id) => {
+        const row = await this.db.getSession(id);
+        return row ? { name: row.name, owner: row.owner } : undefined;
+      },
+      log: (kind, detail, actor) => storage.people.log(kind, detail, 'podium', now(), actor),
+    });
     this.adminActs = new AdminActs({
       mark: (thread, admin, kind, people) => reads.record(thread, admin.name, admin.id, kind, people),
       tell: (sessionId, text) => reads.tell(sessionId, text),
@@ -981,6 +1003,16 @@ export class Fleet {
     void this.emit(() => ['group-notices', { rev: ++this.groupNoticesRev }]);
   }
 
+  private accessNoticesRev = 0;
+
+  /**
+   * A notice of a change to who can read a project was written, or an alert was raised (#1433). Open consoles are told with a counter and nothing else, so each reads its own person's notices again, and nobody
+   * else's learns anything: the stream never carries a person, a project, an Admin or a change.
+   */
+  accessNoticesChanged(): void {
+    void this.emit(() => ['access-notices', { rev: ++this.accessNoticesRev }]);
+  }
+
   private replayRev = 0;
 
   /**
@@ -1267,6 +1299,13 @@ export class Fleet {
       this.logger.error('retention.rollups_failed', `podium: could not write the daily rollups: ${(err as Error).message}`, { reason: (err as Error).message });
     }
     const out = await this.db.retain(this.now(), this.cfg.retention);
+    // What an access notice and an alert no longer owe: the windows older than 24 hours, who was told of a notice or an alert more than 30 days ago (#1433). The record lines stay.
+    try {
+      await this.storage.accessNotices.sweep(this.now());
+      await this.storage.accessAlerts.sweep(this.now());
+    } catch (err) {
+      this.logger.error('retention.access_notices_failed', `podium: could not sweep the access notices: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
     // A request to delete an archived channel that passed its seven days lapses here too (#1496): every Admin is told, and the Admin log records it as the server.
     try {
       const people = this.storage.people;

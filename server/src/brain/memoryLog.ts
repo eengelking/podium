@@ -56,6 +56,7 @@ export const BRAIN_METHODS = {
   projectLog: 'metadata',
   personLog: 'metadata',
   memoryLog: 'metadata',
+  projectsShown: 'internal',
   recordUse: 'logged',
   castVote: 'logged',
   withdrawVote: 'logged',

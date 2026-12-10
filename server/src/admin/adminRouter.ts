@@ -12,6 +12,7 @@ import { sourceOf } from '../fleet/routeGate.js';
 import type { ActivityHistoryApi, AdminStopKindName, ChatSettingsApi, PeerStoreApi, PeopleStoreApi, PersonCertsApi, ProjectStoreApi, ReporterStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
 import { mountProjectRoutes } from './adminProjects.js';
+import { AccessWatch } from './accessWatch.js';
 import { checkNameToken } from '../fleet/nameToken.js';
 import type { RespondBridge } from '../fleet/respondBridge.js';
 import { serverBuild, serverNightly } from '../fleet/build.js';
@@ -47,7 +48,7 @@ export interface AdminRouterOptions {
   /** The admin secret. null when the server runs without authentication: Admin is then switched off. */
   secret: string | null;
   /** The storage's transaction, for the Admin changes that read, decide and write (revoking the last Administrator, say) as one step. */
-  storage: Pick<Storage, 'tx'> & Partial<Pick<Storage, 'fleet' | 'brain'>>;
+  storage: Pick<Storage, 'tx'> & Partial<Pick<Storage, 'fleet' | 'brain' | 'accessAlerts'>>;
   people: PeopleStoreApi;
   /** The projects of the brain (#1396): names, groups and maintainers. Without it the Memory projects routes are not mounted. */
   projects?: ProjectStoreApi;
@@ -57,6 +58,8 @@ export interface AdminRouterOptions {
   onGroupsChanged?: () => void;
   /** A change was written that tells people of a group's channel (#1488: a membership, a revoke or restore, an archive): open consoles read their notices again. Called after the change has committed. */
   onGroupNoticesChanged?: () => void;
+  /** A change was written that gives or takes a person's access to a project, or an alert was raised (#1433): open consoles read their access notices again. Called after the change has committed. */
+  onAccessNoticesChanged?: () => void;
   /** The wall's notice switches. Without it the Settings tab has nothing to change. */
   wall?: LiveWallSettings;
   /** The Admin's model prices (issue #117). Without it the Model prices group has nothing to change. */
@@ -188,6 +191,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   const sessions = new Map<string, { last: number; personId: number | null; ref: string; ended?: boolean }>();
   const lockout = opts.lockout ?? new Lockout(now, maxFails, lockMs);
   const router = Router();
+  /** The join, read and leave alert (#1433): what each of an Admin's acts gave or took, so the store can open and close its windows. Without the projects or the alert store there is nothing to watch. */
+  const watch = opts.projects && storage.accessAlerts ? new AccessWatch({ people, projects: opts.projects, accessAlerts: storage.accessAlerts }, now, () => opts.onAccessNoticesChanged?.()) : undefined;
 
   /**
    * An Admin Log entry, and the same change as an `admin.<kind>` log event. The event carries the action, the
@@ -411,10 +416,17 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       if (!Array.isArray(groupIds) || groupIds.length > MAX_GROUP_IDS || groupIds.some((i) => !Number.isSafeInteger(i) || i < 1)) {
         return void res.status(400).json({ ok: false, error: `groupIds must be at most ${MAX_GROUP_IDS} group ids` });
       }
-      const { person, token, groups } = await people.createPerson(name, groupIds as number[], now(), await adminRef(req));
+      const by = await adminRef(req);
+      const { person, token, groups } = await people.createPerson(name, groupIds as number[], now(), by);
       await audit(req, 'person_created', `Added ${person.name}`, { person_id: person.id });
       for (const g of groups) await audit(req, 'group_member_added', `${person.name} added to ${g.name} (when created)`, { person_id: person.id, group_id: g.id });
       if (groups.length > 0) opts.onGroupNoticesChanged?.();
+      if (groups.length > 0) {
+        // A person made in groups gives every project those groups reach: a way in, if the person is an Admin (#1433).
+        const adminsGroup = await people.administratorsGroupId();
+        await watch?.created(person.id, { by, via: 'create', group: groups.find((g) => g.id !== adminsGroup) ?? null });
+        opts.onAccessNoticesChanged?.();
+      }
       const body: Record<string, unknown> = { ok: true, person: { ...publicPerson(person), groups }, token };
       // The config file comes back here too, once. A failure to make it must not lose the token, which is also shown once.
       if (certs?.people) {
@@ -480,6 +492,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     // One step: two Administrators revoked at once must not each find the other still active.
     let out: { p: PersonRow; certsRevoked: number; revoked: boolean } | null;
     const by = await adminRef(req);
+    const reached = await watch?.reach([id]);
     try {
       out = await storage.tx(async () => {
         const p = await people.getPerson(id);
@@ -497,6 +510,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (out.revoked) {
       await audit(req, 'token_revoked', `Revoked the token of ${out.p.name}${out.certsRevoked > 0 ? ' and their certificate' : ''}`, { person_id: id, certificates_revoked: out.certsRevoked });
       await groupAccessRows(req, out.p, 'group_member_removed', 'access revoked');
+      if (reached) await watch?.lostAll(reached);
+      opts.onAccessNoticesChanged?.();
       await acts?.onPerson(by, 'access_revoked', { id: out.p.id, name: out.p.name });
     }
     res.json({ ok: true });
@@ -576,6 +591,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (!t) return;
     let out: { n: number; tokenRevoked: boolean };
     const by = await adminRef(req);
+    const reached = await watch?.reach([t.person.id]);
     try {
       out = await storage.tx(async () => {
         await people.assertNotLastAdministrator(t.person.id);
@@ -589,6 +605,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (out.n > 0 || out.tokenRevoked) {
       await audit(req, 'revoked_all', `Revoked the certificate and the token of ${t.person.name}`, { person_id: t.person.id });
       if (out.tokenRevoked) await groupAccessRows(req, t.person, 'group_member_removed', 'access revoked');
+      if (out.tokenRevoked && reached) await watch?.lostAll(reached);
+      if (out.tokenRevoked) opts.onAccessNoticesChanged?.();
       await acts?.onPerson(by, 'access_revoked', { id: t.person.id, name: t.person.name });
     }
     res.json({ ok: true, revoked: out.n, tokenRevoked: out.tokenRevoked });
@@ -616,9 +634,15 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
     try {
       const by = await adminRef(req);
-      const gone = await people.deleteMany(ids as number[], now(), by);
+      const reached = await watch?.reach(ids as number[]);
+      // The alert is judged before the people go, in the same step: a deleted person's window goes with them, and so do the reads it counts (#1433). A refusal rolls the step back, so it leaves no alert.
+      const gone = await storage.tx(async () => {
+        if (reached) await watch?.lostAll(reached);
+        return people.deleteMany(ids as number[], now(), by);
+      });
       if (gone.length === 0) return void res.status(404).json({ ok: false, error: 'unknown person' });
       opts.onGroupNoticesChanged?.();
+      opts.onAccessNoticesChanged?.();
       // A deleted person's personal memories are purged now (#1397); the sweep takes any this misses. A project's memories are not theirs.
       for (const p of gone) {
         await audit(req, 'person_deleted', `Deleted ${p.name}`, { person_id: p.id });
@@ -680,6 +704,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     const me = sid ? sessions.get(sid)?.personId : null;
     // Named before the change: a person who takes themselves out of Administrators is still the one who did it.
     const by = await adminRef(req);
+    const reached = await watch?.reach([id]);
     try {
       const out = op === 'add' ? await people.addToGroup(id, groupId, now(), by) : await people.removeFromGroup(id, groupId, now(), by);
       if (!out) return void res.status(404).json({ ok: false, error: 'unknown person or group' });
@@ -689,6 +714,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
         opts.onGroupNoticesChanged?.();
         const words = op === 'add' ? `${out.personName} added to ${out.groupName}` : `${out.personName} removed from ${out.groupName}`;
         await audit(req, op === 'add' ? 'group_member_added' : 'group_member_removed', words, { person_id: id, group_id: groupId });
+        // An Admin who puts themselves in a group is the first way in the alert is for; another Admin putting them in is the second (#1433). The change is on record before the alert's own write, which must not lose its line.
+        if (reached) await watch?.settle(reached, { by, via: by.id === id ? 'self' : 'group', group: { id: groupId, name: out.groupName } });
+        opts.onAccessNoticesChanged?.();
       }
       // True when the Admin has just removed their own right to be here: the next request is answered "locked".
       const locked = me === id && !(await people.isAdministrator(id));
@@ -800,6 +828,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     if (id === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     try {
       const by = await adminRef(req);
+      // The Admins of the group reach its projects now and will not while it is archived (#1433).
+      const reached = watch ? await watch.reach(await watch.adminsOf(id)) : undefined;
       // One step, so the name in the entries is the group's even if it is deleted twice at once.
       const gone = await storage.tx(async () => {
         const g = await people.getGroup(id);
@@ -812,8 +842,9 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       opts.onBrainAccessChanged?.();
       opts.onGroupsChanged?.();
       opts.onGroupNoticesChanged?.();
-      await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id });
-      for (const p of gone.members) await audit(req, 'group_member_removed', `${p.name} removed from ${gone.name} (the group was deleted)`, { person_id: p.id, group_id: id });
+      await audit(req, 'group_deleted', `Deleted the group ${gone.name}`, { group_id: id, people: gone.members.length });
+      if (reached) await watch?.settle(reached, { by, via: 'group', group: { id, name: gone.name } });
+      opts.onAccessNoticesChanged?.();
       res.json({ ok: true, removed: gone.members.length });
     } catch (err) {
       fail(res, err);
@@ -878,6 +909,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     try {
       const by = await adminRef(req);
       await expireDue(deleteDeps, deleteLog(req)); // a lapsed request must not block the unarchive (#1496)
+      // The Admins reach the projects of the group again once it is back, which is a way in for each of them who is in it (#1433). Its people cannot be read while it is archived, so every Admin is looked at.
+      const reached = watch ? await watch.reach(await watch.allAdmins()) : undefined;
       const back = await storage.tx(() => people.unarchiveGroup(id, now(), by));
       if (!back) return void res.status(404).json({ ok: false, error: 'That channel is not archived', code: 'not-found' });
       // The people of the group reach its projects again (#1396), open consoles read the groups again, and the notice stored with the unarchive is sent to every Admin and every member, in the console and in their reporter (#1488).
@@ -885,6 +918,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
       opts.onGroupsChanged?.();
       opts.onGroupNoticesChanged?.();
       await audit(req, 'channel_unarchived', `Unarchived the channel ${back.name}`, { group_id: id });
+      if (reached) await watch?.settle(reached, { by, via: 'unarchive', group: { id, name: back.name } });
+      opts.onAccessNoticesChanged?.();
       res.json({ ok: true, id, name: back.name });
     } catch (err) {
       if (err instanceof PeopleError) return void res.status(err.code === 'duplicate' || err.code === 'delete_pending' ? 409 : 400).json({ ok: false, error: err.message, code: err.code === 'delete_pending' ? 'delete-pending' : (RENAME_CODES[err.code] ?? 'invalid') });
@@ -892,7 +927,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
-  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail, onBrainAccessChanged: opts.onBrainAccessChanged });
+  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail, onBrainAccessChanged: opts.onBrainAccessChanged, onAccessNoticesChanged: opts.onAccessNoticesChanged, watch, accessAlerts: storage.accessAlerts });
 
   // ---- reporters (#142) -----------------------------------------------------------------------
 

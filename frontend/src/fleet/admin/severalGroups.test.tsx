@@ -70,13 +70,14 @@ async function pick(label: string, option: RegExp, text = "") {
 
 describe("the words and the chip fit", () => {
   it("says what deleting a group does", () => {
+    const log = "The archive is one entry in the Admin log.";
     expect(deleteWords(0, 0)).toEqual({ words: "No one is in it.", after: "" });
-    expect(deleteWords(1, 0)).toEqual({ words: "1 person leaves it.", after: "They stay in their other groups." });
-    expect(deleteWords(3, 0)).toEqual({ words: "3 people leave it.", after: "All stay in their other groups." });
-    expect(deleteWords(1, 1)).toEqual({ words: "1 person leaves it. They are then in no group.", after: "" });
-    expect(deleteWords(3, 3)).toEqual({ words: "3 people leave it. All are then in no group.", after: "" });
-    expect(deleteWords(3, 1)).toEqual({ words: "3 people leave it. 1 is then in no group.", after: "The others stay in their other groups." });
-    expect(deleteWords(4, 2).words).toBe("4 people leave it. 2 are then in no group.");
+    expect(deleteWords(1, 0)).toEqual({ words: "Deleting it archives it. Its 1 person stays in it.", after: `While it is archived it gives them no access to its projects. ${log}` });
+    expect(deleteWords(3, 0).words).toBe("Deleting it archives it. Its 3 people stay in it.");
+    expect(deleteWords(1, 1, false).after).toBe(`While it is archived it gives them no access to its projects, and they are in no group. It has no channel, and it can still be unarchived from Archived channels. ${log}`);
+    expect(deleteWords(3, 3).after).toBe(`While it is archived it gives them no access to its projects, and all of them are in no group. ${log}`);
+    expect(deleteWords(3, 1).after).toBe(`While it is archived it gives them no access to its projects, and 1 of them is in no group. ${log}`);
+    expect(deleteWords(4, 2).after).toContain("and 2 of them are in no group");
     expect([groupsWord(0), groupsWord(1), groupsWord(2)]).toEqual(["No group", "1 group", "2 groups"]);
   });
 
@@ -610,7 +611,7 @@ describe("Admin > Groups", () => {
     expect(screen.queryByText("Built in. It cannot be renamed or deleted.", { selector: ".hint" })).toBeNull();
     expect(screen.getByText("A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest.")).toBeInTheDocument();
     expect(screen.getByText("A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token.")).toBeInTheDocument();
-    expect(screen.getByText("Rename a group and its channel is renamed with it. Deleting a group takes its people out of it. They stay in their other groups.")).toBeInTheDocument();
+    expect(screen.getByText("Rename a group and its channel is renamed with it. Deleting a group archives it. Its people stay in it, and it gives them no access to its projects while it is archived.")).toBeInTheDocument();
     click("People", within(screen.getByRole("table", { name: "Groups" })));
     await waitFor(() => expect(lastCall(s)).toContain("sort=count&dir=asc"));
     await waitFor(() => expect(rowNames(screen.getByRole("table", { name: "Groups" }))).toEqual(["Administrators", "Backend", "Frontend"]));
@@ -699,8 +700,8 @@ describe("Admin > Groups", () => {
     del.focus();
     fireEvent.click(del);
     expect(screen.getByRole("dialog", { name: "Delete the group Frontend?" })).toBeInTheDocument();
-    expect(await dialog().findByText("3 people leave it. 1 is then in no group.")).toBeInTheDocument();
-    expect(dialog().getByText("The others stay in their other groups. Each removal is recorded in the Admin log.")).toBeInTheDocument();
+    expect(await dialog().findByText("Deleting it archives it. Its 3 people stay in it.")).toBeInTheDocument();
+    expect(dialog().getByText("While it is archived it gives them no access to its projects, and 1 of them is in no group. The archive is one entry in the Admin log.")).toBeInTheDocument();
     click("Cancel", dialog());
     expect(del).toHaveFocus();
     fireEvent.click(del);

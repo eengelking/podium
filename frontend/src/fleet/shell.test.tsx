@@ -551,6 +551,24 @@ describe("useFleet", () => {
     expect(result.current.credentialsRev).toBe(before);
   });
 
+  it("counts the stream's access-notices event, and a chat event of a group channel only, for the corner to read an Admin's reads again (#1433)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.accessNoticesRev;
+    act(() => FakeSource.last!.emit("access-notices", { rev: 1 }));
+    expect(result.current.accessNoticesRev).toBe(before + 1);
+    act(() => FakeSource.last!.emit("chat", { rev: 1, scope: "public" }));
+    expect(result.current.accessNoticesRev).toBe(before + 1);
+    act(() => FakeSource.last!.emit("chat", { rev: 2, scope: "group" }));
+    expect(result.current.accessNoticesRev).toBe(before + 2);
+    act(() => FakeSource.last!.emit("group-notices", { rev: 1 }));
+    expect(result.current.accessNoticesRev).toBe(before + 3);
+  });
+
   it("counts the stream's content-free brain-access event, for My reporters to read the brain's switches again (#1395)", async () => {
     vi.useFakeTimers();
     const fetchState = vi.fn().mockResolvedValue(makeState());

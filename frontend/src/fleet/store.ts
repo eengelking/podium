@@ -42,6 +42,8 @@ export interface FleetState {
   credentialsRev: number;
   /** The console's content-free `group-notices` signal (#1488): when it moves, the lower-right corner reads the notices of changes to a group's channel the person is owed again. */
   groupNoticesRev: number;
+  /** The console's content-free `access-notices` signal (#1433), and the `group-notices` and group `chat` signals it also follows: when it moves, the corner reads the access notices, the join, read and leave alerts and the Admin reads of a group channel again. */
+  accessNoticesRev: number;
 }
 
 export type FleetAction =
@@ -56,6 +58,7 @@ export type FleetAction =
   | { type: "brainAccess" }
   | { type: "credentials" }
   | { type: "groupNotices" }
+  | { type: "accessNotices" }
   | { type: "tick"; serverTime: number; kpis: Kpis }
   | { type: "disconnected"; at: number }
   | { type: "error"; message: string }
@@ -81,6 +84,7 @@ export const initialState: FleetState = {
   brainAccessRev: 0,
   credentialsRev: 0,
   groupNoticesRev: 0,
+  accessNoticesRev: 0,
 };
 
 function capEvents(list: ActivityView[]): ActivityView[] {
@@ -118,6 +122,7 @@ export function fleetReducer(state: FleetState, action: FleetAction): FleetState
         brainAccessRev: state.brainAccessRev + 1,
         credentialsRev: state.credentialsRev + 1,
         groupNoticesRev: state.groupNoticesRev + 1,
+        accessNoticesRev: state.accessNoticesRev + 1,
         serverTime: action.body.serverTime,
         config: action.body.config ?? state.config,
         sessions,
@@ -173,7 +178,10 @@ export function fleetReducer(state: FleetState, action: FleetAction): FleetState
     case "credentials":
       return { ...state, credentialsRev: state.credentialsRev + 1 };
     case "groupNotices":
-      return { ...state, groupNoticesRev: state.groupNoticesRev + 1 };
+      // A removal from a group with a channel is one notice with the access notice of the same change, so a group notice moves both.
+      return { ...state, groupNoticesRev: state.groupNoticesRev + 1, accessNoticesRev: state.accessNoticesRev + 1 };
+    case "accessNotices":
+      return { ...state, accessNoticesRev: state.accessNoticesRev + 1 };
     case "wall":
       return { ...state, ...live(), wall: action.wall };
     case "tick":

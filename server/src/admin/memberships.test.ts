@@ -127,7 +127,7 @@ describe('adding and removing a membership', () => {
     expect(await logged()).toEqual([['person_deleted', 'Deleted Jo']]);
   });
 
-  it('logs a deleted group and then each person taken out of it', async () => {
+  it('logs one entry for a deleted group (its archive) and none for each of its people (#1433)', async () => {
     const { agent, people, admins, logged } = await setup();
     const web = await people.createGroup('web');
     await people.createPerson('Jo', web.id);
@@ -135,8 +135,6 @@ describe('adding and removing a membership', () => {
     expect((await agent.delete(`${A}/groups/${web.id}`).set(H)).body).toEqual({ ok: true, removed: 2 });
     expect(await logged()).toEqual([
       ['group_deleted', 'Deleted the group web'],
-      ['group_member_removed', 'Al removed from web (the group was deleted)'],
-      ['group_member_removed', 'Jo removed from web (the group was deleted)'],
     ]);
     expect((await agent.delete(`${A}/groups/${web.id}`).set(H)).status).toBe(404);
     expect((await agent.delete(`${A}/groups/${admins}`).set(H)).status).toBe(400);

@@ -9,13 +9,16 @@ export function groupPickLine(g: { builtIn: boolean; memberCount: number }): str
   return g.memberCount ? peopleWord(g.memberCount) : "No one";
 }
 
-/** What deleting a group does to its people: how many leave, and how many are then in no group. */
-export function deleteWords(members: number, onlyThis: number): { words: string; after: string } {
+/**
+ * What deleting a group does (#1433, mockup/podium-memory-notices.html "Groups"): it archives the group and its people stay in it. While it is archived it gives them no access to its projects, so
+ * some of them may be in no group. A group with no channel can be unarchived from Archived channels too.
+ */
+export function deleteWords(members: number, onlyThis: number, hasChannel = true): { words: string; after: string } {
   if (!members) return { words: "No one is in it.", after: "" };
-  const words = `${peopleWord(members)} ${members === 1 ? "leaves" : "leave"} it.`;
-  if (!onlyThis) return { words, after: `${members === 1 ? "They stay in their" : "All stay in their"} other groups.` };
-  if (onlyThis === members) return { words: `${words} ${members === 1 ? "They are" : "All are"} then in no group.`, after: "" };
-  return { words: `${words} ${onlyThis} ${onlyThis === 1 ? "is" : "are"} then in no group.`, after: "The others stay in their other groups." };
+  const words = `Deleting it archives it. Its ${peopleWord(members)} ${members === 1 ? "stays" : "stay"} in it.`;
+  const none = onlyThis === 0 ? "" : onlyThis === members ? `, and ${members === 1 ? "they are" : "all of them are"} in no group` : `, and ${onlyThis} of them ${onlyThis === 1 ? "is" : "are"} in no group`;
+  const unarchive = hasChannel ? "" : " It has no channel, and it can still be unarchived from Archived channels.";
+  return { words, after: `While it is archived it gives them no access to its projects${none}.${unarchive} The archive is one entry in the Admin log.` };
 }
 
 /** How many whole chips fit in one row of `room` pixels, and the words of the button that stands for the rest (null when all fit). */

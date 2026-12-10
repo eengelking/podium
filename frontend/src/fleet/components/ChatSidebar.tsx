@@ -237,6 +237,8 @@ export function ChatSidebar(p: SidebarProps) {
     const ro = p.readAs !== null;
     const badge = ro ? null : c.mentions > 0 ? <span className="unread" aria-label={`${c.mentions} mention${c.mentions === 1 ? "" : "s"} of you`}>@ {c.mentions}</span> : c.unread > 0 ? <span className="unread" aria-label={`${c.unread} new`}>{c.unread}</span> : null;
     const held = c.disconnected ? "Your agents are disconnected" : c.paused ? "Agents paused" : null;
+    // The members of a channel an Admin reads are told on its row (#1433, as the Admin's own row for the same channel has it); the readers come from the same read that raises the lower-right notice.
+    const readers = ro ? [] : liveReaders(c.adminReading, p.groupNow);
     return row(`g:${c.groupId}`, groupChannelMenu(c), (
       <>
         <span className="ic-wrap gc-priv">
@@ -249,6 +251,7 @@ export function ChatSidebar(p: SidebarProps) {
           <span className="tags">
             <span className="tag"><ChLock /><span>Private</span></span>
             {held && <span className="tag warn"><ChPause /><span>{held}</span></span>}
+            <AdminTags readers={readers} pause={null} />
           </span>
         </span>
         {badge}

@@ -1,6 +1,6 @@
 // SPEC 13.3, 8.1 and DECISIONS 88 rule 8 (#1490), an Admin's read of a group channel: an Admin who is not a member sees the channel in a "Group channels" section of the Chat list, apart from their own, and
 // opening it shows a page with no content and a "Read as an Admin..." button. The warning's Cancel reads nothing (no record); confirming reads, tells every member, and shows a red banner with Stop reading and no
-// message box. A sole Admin (no other Admin who can sign in) also sees the sole-Admin banner on any read, with members or not. A member sees a red notice naming the Admin (the "Admin reading" tag is on the Admin's own Group channels row),
+// message box. A sole Admin (no other Admin who can sign in) also sees the sole-Admin banner on any read, with members or not. A member sees a red notice naming the Admin (the "Admin reading" tag is on the Admin's own Group channels row and, since #1433, on the member's own row),
 // and a record line that stays. The admin secret is offered no read and the route refuses it 403 `needs-named-admin`. An Admin who is a member reads as a member with no record. An Admin's browse of a person's
 // conversations (`?owner=`) lists no group channel, and an archived channel cannot be read. Not asserted here (unit and server tests): the reporter callout, the Admin log rows and the search warning.
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. The read that a member must see live is made through the API the way the
@@ -139,10 +139,12 @@ describe('chat: an Admin reads a group channel', () => {
     // Dana's read, as her open page makes it.
     cy.signInAs(dana);
     call('POST', `/group-channels/${gid}/read`, { confirm: true }).its('status').should('eq', 200);
-    // The Admin's own list says the channel is being read (the Admin reading tag is on the Group channels row, which a member's own row does not carry).
+    // The Admin's own list says the channel is being read (the Admin reading tag is on the Group channels row), and since #1433 the member's own row for it says so too.
     openAs(dana);
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
     openAs(maya);
+    cy.chatRow(`g:${gid}`).closest('#list-ch').should('exist');
+    cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
     cy.chatRow(`g:${gid}`).find('button.ch-row').click();
     cy.tid('chat-group-reading-banner').should('contain.text', 'Dana (an Admin) is reading this channel.').and('contain.text', 'Everyone in it is told while an Admin reads.').and('contain.text', 'The notice clears about 30 seconds after Dana stops.');
     // The record line is there at once and stays.
