@@ -23,7 +23,7 @@ pages, responding, the orchestrator page and the right panel.
 - History and Admin draw this same top bar (#452, #468), so their buttons, connection pill and Sign in match the
   other pages. Neither has a Hide top bar control or wall mode button, because they have no wall and the bar is one
   line; the `\` shortcut does nothing there. The Chat link shows while orchestrator messaging is on, signed in
-  or not, and the My reporters link while a person is signed in (#470, #684: with messaging off it counts nothing, but a revoked reporter and an Admin's reads are on its page). The My usage link (#726) sits beside it while the `my-usage` flag is on and a person is signed in, and is left off My usage itself.
+  or not, and the My reporters link while a person is signed in (#470, #684: with messaging off it counts nothing, but a revoked reporter and an Admin's reads are on its page). The My memories link (#1402) sits beside My reporters while the Admin's Brain flag is on and a person is signed in, and is left off My memories itself. The My usage link (#726) sits beside it while the `my-usage` flag is on and a person is signed in, and is left off My usage itself.
 - On Admin the bar's Sign in is the sign-in to respond, the same as everywhere. It does not unlock Admin: the
   Admin session is its own unlock, with its own form on the locked screen and Lock Admin at the bottom of the Admin
   menu. The locked, disabled and checking screens keep the same bar. There is no "Back to fleet" link; Fleet is
