@@ -311,9 +311,8 @@ version in three places; another version is untested. The maintainer has run the
   `sqlite postgres mariadb`) runs on a pull request into `main` and on a manual dispatch, never on a PR into `development`. It uses
   `postgres:17-alpine` and `mariadb:11.4.13`, pinned. A release PR runs every database in that list in one job, and `E2E summary` fails
   when that job fails or is skipped. The run on the 1.6 release PR (2026-11-12) ran all three databases one after another and took about 66 minutes;
-  with `--shards` (#1174) the same three take about 15 minutes. `npm run e2e` and `npm run e2e:fast` run SQLite unless told otherwise, so a branch
-  that changes `server/src/storage/`, a route or database behavior runs the suite once on each database before its PR
-  (`npm run e2e:fast -- --db "sqlite postgres mariadb"`).
+  with `--shards` (#1174) the same three take about 15 minutes. `npm run e2e` and `npm run e2e:fast` run SQLite unless told otherwise. Which databases a run uses, and when the
+  suite runs on each of them before a PR, is in `/podium-db-test-loop`.
 
 A version other than PostgreSQL 17 or MariaDB 11.4 is reached by no test. `E2E_PG_IMAGE` and `E2E_MARIADB_IMAGE` run the suite on another
 image by hand, which does not make that version supported.
