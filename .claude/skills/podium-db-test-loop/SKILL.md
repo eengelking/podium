@@ -40,6 +40,13 @@ This run is a canary. A red result on one database means go back to step 1 for t
 
 **The maintainer may defer step 3 for a batch of PRs** (an issue worked as several PRs, for example), and says so in the session. Then each PR body says LIMITED, names what ran and on which databases, and says where and when the full run happens, and that run still happens, in the worktree of the batch's last PR, before that PR is opened after the earlier PRs have merged into its base, and so before the issue closes. An agent never defers it on its own, and never claims "all databases passed" before it has run. In a parallel batch (an integration branch), the orchestrator runs step 3 once, in the integration branch's worktree, before the batch-final PR, and a sub-agent's PR into the integration branch runs steps 1 and 2 and says LIMITED.
 
+## The whole e2e run: which databases
+
+- A change that touches no storage, contract, adapter, route or database behavior: SQLite, the default of `npm run e2e:fast` (no `--db` needed).
+- One specific database needs testing: `--db <kind>`.
+- A change to storage, a route or database behavior, or a request for the whole check: every registered database, so a failure only one database shows is found before the release PR and not at it. When step 3 applies, that is the e2e inside `test:all`.
+- The registered kinds are `DATABASES` in `.github/workflows/e2e.yml`; never name one from memory. Leave `--shards N` off unless there is a reason: `e2e:fast` follows the machine and the number of databases (at most 3).
+
 ## When a step fails
 
 1. Run the failing test alone, on the database it failed on, with nothing changed (the step 1 command with that `--db`).
