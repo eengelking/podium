@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,9 @@ function fakeChild(opts: { exitOnSignal?: boolean } = {}) {
   return child;
 }
 
-const profiles = () => readdirSync(tmpdir()).filter((n) => n.startsWith("page-shot-"));
+/** The profile folder launchChrome passed to Chrome, read from its --user-data-dir= argument. Tests check this one
+ * folder rather than listing the shared temp directory, where another page-shot run can add or remove folders (#1562). */
+const profileOf = (args: string[]) => args.find((a) => a.startsWith("--user-data-dir="))!.slice("--user-data-dir=".length);
 
 describe("page-shot parseArgs", () => {
   it("requires a url and never defaults to a server", () => {
@@ -93,39 +95,42 @@ describe("page-shot pickPageSocket", () => {
 
 describe("page-shot launchChrome cleanup", () => {
   it("stops Chrome and removes the profile folder when Chrome never opens its debugging port", async () => {
-    const before = profiles();
+    let dir = "";
     const child = fakeChild();
-    await expect(launchChrome("/fake/chrome", { spawn: () => child, startTimeoutMs: 80 })).rejects.toThrow(/did not open its debugging port/);
+    await expect(launchChrome("/fake/chrome", { spawn: (_b: string, a: string[]) => ((dir = profileOf(a)), child), startTimeoutMs: 80 })).rejects.toThrow(/did not open its debugging port/);
     expect(child.signals).toEqual(["SIGTERM"]);
-    expect(profiles()).toEqual(before);
+    expect(dir).not.toBe("");
+    expect(existsSync(dir)).toBe(false);
   });
 
   it("fails at once, and still cleans up, when Chrome exits on its own", async () => {
-    const before = profiles();
+    let dir = "";
     const child = fakeChild();
-    const p = launchChrome("/fake/chrome", { spawn: () => { setTimeout(() => { child.exitCode = 1; child.emit("exit", 1); }, 10); return child; }, startTimeoutMs: 5000 });
+    const p = launchChrome("/fake/chrome", { spawn: (_b: string, a: string[]) => { dir = profileOf(a); setTimeout(() => { child.exitCode = 1; child.emit("exit", 1); }, 10); return child; }, startTimeoutMs: 5000 });
     await expect(p).rejects.toThrow(/exited before/);
-    expect(profiles()).toEqual(before);
+    expect(dir).not.toBe("");
+    expect(existsSync(dir)).toBe(false);
   });
 
   it("reads the port from DevToolsActivePort, and stop() ends the process and deletes the profile", async () => {
-    const before = profiles();
+    let dir = "";
     const child = fakeChild();
     const { writeFileSync } = await import("node:fs");
     const chrome = await launchChrome("/fake/chrome", {
       spawn: (_bin: string, args: string[]) => {
-        const dir = args.find((a) => a.startsWith("--user-data-dir="))!.slice("--user-data-dir=".length);
+        dir = profileOf(args);
         setTimeout(() => writeFileSync(join(dir, "DevToolsActivePort"), "43211\n/devtools/browser/x\n"), 20);
         return child;
       },
       startTimeoutMs: 5000,
     });
     expect(chrome.port).toBe(43211);
-    expect(profiles()).toHaveLength(before.length + 1);
+    expect(dir.startsWith(join(tmpdir(), "page-shot-"))).toBe(true);
+    expect(existsSync(dir)).toBe(true);
     await chrome.stop();
     await chrome.stop(); // a second stop is harmless
     expect(child.signals).toEqual(["SIGTERM"]);
-    expect(profiles()).toEqual(before);
+    expect(existsSync(dir)).toBe(false);
   });
 
   it("kills a Chrome that ignores SIGTERM", async () => {
