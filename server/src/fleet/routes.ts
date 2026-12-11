@@ -157,7 +157,9 @@ async function adminNoticesOf(fleet: Fleet, sessionId: string, id: Identity): Pr
   // A change to a group's channel the person is told of (#1488), behind the credentials and ahead of the others.
   // The notices of a change to who can read a project and the join, read and leave alert are told with them (#1433), a removal from a group that has a channel once.
   const grouped = id.kind === 'person' ? await fleet.accessNotices.noticesFor(id.person.id) : [];
-  const first = [...replaced, ...grouped.slice(0, Math.max(0, MAX_NOTICES - replaced.length))];
+  // What a requester is told of an outcome, and what the maintainers and the Admins are told of a request, a flag or an ask to maintain (#1404). It goes to the person and never to the model.
+  const projects = id.kind === 'person' ? (await fleet.projectNotices.callouts(id.person.id)).slice(0, 3) : [];
+  const first = [...replaced, ...[...grouped, ...projects].slice(0, Math.max(0, MAX_NOTICES - replaced.length))];
   const adminNotices = [...first, ...others.slice(0, Math.max(0, MAX_NOTICES - first.length))];
   return adminNotices.length ? { adminNotices } : {};
 }

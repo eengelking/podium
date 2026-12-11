@@ -21,7 +21,10 @@ export type BrainTool =
   | 'podium_brain_delete'
   | 'podium_brain_checked'
   | 'podium_brain_vote'
-  | 'podium_brain_flag';
+  | 'podium_brain_flag'
+  | 'podium_brain_request'
+  | 'podium_brain_requests'
+  | 'podium_brain_approve';
 
 /** Counts one call of `key` against its rate limit (SPEC 13.7). Over it, answers `429` with `Retry-After`, counts nothing and returns false. `what` names what there were too many of. */
 export function withinRate(limits: RateWindows, key: string, rates: readonly Rate[], what: string, refuse: ReturnType<typeof refuser>, req: Request, res: Response): boolean {

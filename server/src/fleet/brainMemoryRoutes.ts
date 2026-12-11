@@ -19,6 +19,7 @@ import {
   type BrainActor, type BrainContent, type BrainContentIn, type BrainLimits, type BrainReader, type MemoryView,
 } from '../storage/brainRows.js';
 import type { PeerDeps } from './peerRoutes.js';
+import type { BrainRequests } from './brainRequests.js';
 
 /** The most links one save makes. */
 const LINKS_PER_SAVE = 10;
@@ -151,7 +152,7 @@ function topicWords(name: string): string[] {
   return long.length > 0 ? long : all;
 }
 
-export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, limits: RateWindows): void {
+export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, limits: RateWindows, requests: BrainRequests): void {
   const { fleet, logger } = d;
   const refuse = refuser(logger, 'brain.refused', { session: true });
 
@@ -185,7 +186,16 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
   const readableHeader = async (who: Caller, id: string) => {
     const header = MEMORY_ID.test(id) ? await who.brain.memoryHeader(id) : undefined;
     if (!header || !mayRead(who.reader, header)) throw noMemory();
+    // A project memory that flags have hidden from its members and their agents is not found, until a maintainer clears the flags (#1404).
+    if (header.kind === 'project' && header.projectId !== null && !(who.reader.maintainerOf ?? []).includes(header.projectId) && (await who.brain.isHidden(header.id))) throw noMemory();
     return header;
+  };
+
+  /** A maintainer's agent with the permission changes a project memory at once (SPEC 13.7); anyone else is told a change to it is a request. */
+  const maintainerAct = async (who: Caller, res: Response, projectId: number | null): Promise<NonNullable<ReturnType<BrainRequests['agentActor']>>> => {
+    const a = requests.agentActor(res, who.reader, who.sessionId);
+    if (!a || projectId === null || !(await requests.maintains(a, projectId))) throw new Refused(403, 'not-a-maintainer', PROJECT_MEMORY_WORDS);
+    return a;
   };
 
   /** A memory the reader may read, with its current version. Reading it is a full open in the memory log. */
@@ -322,8 +332,12 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     if (!maySave(req, res, who)) return;
     const id = req.params.memoryId!;
     const header = await readableHeader(who, id);
-    if (header.kind !== 'personal') throw new Refused(403, 'not-a-maintainer', PROJECT_MEMORY_WORDS);
     const body = isObject(req.body) ? req.body : {};
+    if (header.kind !== 'personal') {
+      const a = await maintainerAct(who, res, header.projectId);
+      const out = await requests.apply(a, header.projectId!, { ...body, action: 'update', memoryId: id });
+      return void res.json({ ok: true, created: false, id, version: out.version ?? header.versionId!, changed: out.changed } satisfies BrainSaveAnswer);
+    }
     const version = textField(body, 'version');
     if (version === undefined) throw invalid('A change names the version it was made from: open the memory and send its version');
     const f = fieldsOf(body);
@@ -348,7 +362,6 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     const header = MEMORY_ID.test(id) ? await who.brain.memoryHeader(id) : undefined;
     const state = header?.kind === 'personal' && header.state === 'trashed' ? 'active' : header?.state;
     if (!header || !mayRead(who.reader, { ...header, state: state! })) throw noMemory();
-    if (header.kind !== 'personal') throw new Refused(403, 'not-a-maintainer', PROJECT_MEMORY_WORDS);
     return header;
   };
 
@@ -358,6 +371,12 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     const header = await deletable(who, req.params.memoryId!);
     const version = req.query.version;
     if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
+    if (header.kind !== 'personal') {
+      // A project memory: a maintainer's agent with the permission removes it at once, to Recently deleted, logged with the agent and the person; anyone else is refused.
+      const a = await maintainerAct(who, res, header.projectId);
+      await requests.apply(a, header.projectId!, { action: 'remove', memoryId: header.id, version });
+      return void res.json({ ok: true, id: header.id, trashedAt: fleet.now() } satisfies BrainDeleteAnswer);
+    }
     // The store checks the version in the transaction that trashes, and changes nothing for a memory already there.
     const row = await who.brain.trashMemory(header.id, who.author, fleet.now(), version);
     res.json({ ok: true, id: row.id, trashedAt: row.trashedAt! } satisfies BrainDeleteAnswer);

@@ -11,6 +11,7 @@ import { IndexingError } from '../brain/brainSearch.js';
 import { CODE_STATUS, MEMORY_ID } from './brainCall.js';
 import { Refused, checkContent, fieldsOf, invalid, isObject, mergedContent, textField } from './brainMemoryRoutes.js';
 import { projectThread } from './projectReadWords.js';
+import { BrainRequests, consoleActorOf } from './brainRequests.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
@@ -30,6 +31,7 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet } = d;
   const projects = fleet.storage.projects;
+  const requests = new BrainRequests(d);
 
   interface Me {
     id: number;
@@ -50,10 +52,11 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       res.status(403).json({ ok: false, error: NO_PERSON_WORDS, code: 'admin-read-needs-notice' });
       return null;
     }
-    const memberOf = (await projects.projectsOf(v.personId)).map((p) => p.id);
+    const mine = await projects.projectsOf(v.personId);
     res.set('Cache-Control', 'no-store');
     return {
-      id: v.personId, name: v.name, reader: { personId: v.personId, projectId: null, memberOf, console: true }, author: { kind: 'person', id: String(v.personId), name: v.name },
+      // A maintainer also reads the memories of their projects that flags have hidden, to clear them (#1404).
+      id: v.personId, name: v.name, reader: { personId: v.personId, projectId: null, memberOf: mine.map((p) => p.id), console: true, maintainerOf: mine.filter((p) => p.maintainer).map((p) => p.id) }, author: { kind: 'person', id: String(v.personId), name: v.name },
       viewer: { name: v.name, actor: v.actor, admin: v.admin, personId: v.personId },
     };
   };
@@ -83,10 +86,12 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   const notMember = (): Refused => new Refused(403, 'not-a-member', NOT_A_MEMBER_WORDS);
 
   /** The memory as its list row: no body. The weight is the index's, faded to now. */
-  const rowOf = (limits: BrainLimits) => (m: ListedMemory) => ({
+  const rowOf = (limits: BrainLimits, maintained: readonly number[] = []) => (m: ListedMemory) => ({
     id: m.id, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
     lastUsed: m.lastUsed, checkedAt: m.checkedAt, weight: round2(fleet.brainSearch.index.weightAt(m.id, fleet.now())), writtenByName: m.writtenByName,
     ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...(m.trashReason === null ? {} : { trashReason: m.trashReason }) }),
+    // How many different people flagged a project memory, and whether that holds it back from the members, is the maintainers' to read; the members see a count of the held ones on the project's page (#1404).
+    ...(m.kind === 'project' && m.projectId !== null && maintained.includes(m.projectId) ? { flaggers: m.flaggers, hidden: m.hidden } : {}),
   });
 
   const pageOf = (req: Request): Partial<{ page: number; pageSize: number }> => ({ page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
@@ -113,6 +118,8 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       throw new BrainError('not-found', 'No such memory');
     }
     if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
+    // A project memory that flags have hidden is not found for a member who does not maintain the project, until the flags are cleared (#1404).
+    if (!(who.reader.maintainerOf ?? []).includes(header.projectId) && (await fleet.brainFor({ personId: who.id }).isHidden(header.id))) throw new BrainError('not-found', 'No such memory');
     return header;
   };
 
@@ -173,7 +180,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       (memoryId) => fleet.brainSearch.index.weightAt(memoryId, fleet.now()),
     );
     await logged(who, page.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])));
-    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits())) });
+    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits(), who.reader.maintainerOf)) });
     });
   }));
 
@@ -279,9 +286,14 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {
-    const header = await own(who, id(req));
+    const header = await reachable(who, id(req));
     if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
     const body = isObject(req.body) ? req.body : {};
+    if (header.kind === 'project') {
+      // A maintainer (an Admin who is a member among them) changes a project memory at once, from the version they saw; anyone else is told a change is a request (#1404).
+      const out = await requests.apply(consoleActorOf(who), header.projectId!, { ...body, action: 'update', memoryId: header.id });
+      return void res.json({ ok: true, id: header.id, version: out.version ?? header.versionId, changed: out.changed });
+    }
     const version = textField(body, 'version');
     if (version === undefined) throw invalid('A change names the version it was made from: open the memory and send its version');
     const f = fieldsOf(body);
@@ -304,9 +316,13 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {
-    const header = await own(who, id(req));
+    const header = await reachable(who, id(req));
     const version = req.query.version;
     if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
+    if (header.kind === 'project') {
+      await requests.apply(consoleActorOf(who), header.projectId!, { action: 'remove', memoryId: header.id, version });
+      return void res.json({ ok: true, id: header.id, trashedAt: fleet.now(), endsAt: null });
+    }
     const brain = fleet.brainFor({ personId: who.id });
     const row = await brain.trashMemory(header.id, who.author, fleet.now(), version);
     res.json({ ok: true, id: row.id, trashedAt: row.trashedAt, endsAt: row.trashedAt === null ? null : trashEndsAt(row.trashedAt, await brain.brainLimits()) });

@@ -28,6 +28,8 @@ import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
 import { AccessNotices } from './accessNotices.js';
 import { ProjectReads } from './projectReads.js';
+import { ProjectNotices, noticeWords } from './projectNotices.js';
+import type { MaintainAsk } from '../storage/projectRows.js';
 import { MemoryReads } from './memoryReads.js';
 import type { BrainAdminDeps } from '../admin/adminMemories.js';
 import { expireDue } from './channelDelete.js';
@@ -185,6 +187,8 @@ export class Fleet {
   readonly groupNotices: GroupNotices;
   /** The notices of a change to who can read a project, and the join, read and leave alert (#1433). */
   readonly accessNotices: AccessNotices;
+  /** The notices of project requests, flags and asks to maintain (#1404): what a requester is told of an outcome, and what a project's maintainers and the Admins are told. */
+  readonly projectNotices: ProjectNotices;
   /** An Admin's reads of a project's memories and of sessions shown them, told to its maintainers (#1433). */
   readonly projectReads: ProjectReads;
   /** An Admin's reads of a person's memories, and the deletes and purges of memories, told to the people they belong to (#1403). */
@@ -275,6 +279,12 @@ export class Fleet {
       this.accessNotices.drop();
     });
     this.accessNotices = new AccessNotices(storage, this.groupNotices, now, () => this.accessNoticesChanged());
+    this.projectNotices = new ProjectNotices({
+      now,
+      unseen: async (personId) => (await this.brainFor({ personId }).unseenOutcomes(personId, { page: 1, pageSize: 50 })).rows,
+      projectName: async (projectId) => (await storage.projects.get(projectId))?.name,
+      changed: () => this.accessNoticesChanged(),
+    });
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
     this.recordingSettings = new LiveRecordingSettings(storage.recordingSettings);
@@ -1046,6 +1056,18 @@ export class Fleet {
    */
   groupNoticesChanged(): void {
     void this.emit(() => ['group-notices', { rev: ++this.groupNoticesRev }]);
+  }
+
+  /**
+   * An Admin appointed a maintainer, which ended some asks to maintain the project (#1404): the notices of each are taken back from the Admins and the maintainers, and a person whose ask ended because another person was
+   * appointed is told. The one appointed is told by the notice of the appointment.
+   */
+  async projectAsksEnded(projectId: number, asks: MaintainAsk[], appointed: string): Promise<void> {
+    const project = (await this.storage.projects.get(projectId))?.name ?? '';
+    for (const ask of asks) {
+      this.projectNotices.withdraw(`ask:${ask.id}`);
+      if (ask.howEnded === 'other-appointed') this.projectNotices.tell([ask.personId], noticeWords.askEnded(project, appointed, { label: 'Open the project', page: 'project', projectId }));
+    }
   }
 
   private accessNoticesRev = 0;

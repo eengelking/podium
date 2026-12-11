@@ -248,6 +248,9 @@ describe('a maintainer\'s permission for their agent to act', () => {
     expect(await w.fleet.brain.agentMayMaintain(key, w.ed.person.id, shop.id, isMaintainer)).toBe(false);
     await w.storage.projects.appoint(shop.id, w.ed.person.id, NOW);
     expect((await w.edA.get('/api/fleet/respond/brain/access')).body).toMatchObject({ projects: [{ id: shop.id, name: 'shop' }], agents: [] });
+    // The permission is for a reporter that its person set to Read and write: its agents cannot use a maintainer's tools at Read, so it is refused there (#1404).
+    expect((await w.edA.put(url).set(H).send({ allow: true })).body).toMatchObject({ code: 'read-only' });
+    await w.storage.brainAccess.setAccess(w.ed.person.id, key, 'readwrite', NOW);
     expect((await w.edA.put(url).set(H).send({ allow: true })).body).toEqual({ ok: true, allow: true });
     expect((await w.edA.get('/api/fleet/respond/brain/access')).body.agents).toEqual([{ reporterKey: key, projectId: shop.id }]);
     expect(await w.fleet.brain.agentMayMaintain(key, w.ed.person.id, shop.id, isMaintainer)).toBe(true);
@@ -272,6 +275,7 @@ describe('a permission that outlives the role or the owner', () => {
     await w.storage.projects.appoint(shop.id, w.ed.person.id, NOW);
     const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}/agents/${shop.id}`;
     const isMaintainer = (p: number, who: number) => w.storage.projects.maintainerOf(p, who);
+    await w.storage.brainAccess.setAccess(w.ed.person.id, key, 'readwrite', NOW);
     expect((await w.edA.put(url).set(H).send({ allow: true })).status).toBe(200);
     return { w, key, shop, url, isMaintainer };
   }
@@ -362,6 +366,7 @@ describe('the stream tells every console that the brain changed, with a counter 
     const drain = watch(w);
     expect((await setMode(w, 'memory')).status).toBe(200);
     const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}/agents/${shop.id}`;
+    await w.storage.brainAccess.setAccess(w.ed.person.id, key, 'readwrite', NOW);
     expect((await w.edA.put(url).set(H).send({ allow: true })).status).toBe(200);
     expect((await w.edA.put(url).set(H).send({ allow: false })).status).toBe(200);
     const out = (await drain()) as { rev: number }[];

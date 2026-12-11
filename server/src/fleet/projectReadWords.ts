@@ -14,20 +14,21 @@ export function readerWho(name: string): string {
 export const PROJECT_READ_PREFIX = 'pm:';
 
 /** What was read: the project's memory log, its memories (a list or one), the log of one of its memories, or a person's session that was shown its memories (by the kind of read, a replay included). */
-export type ProjectWhat = { kind: 'log' } | { kind: 'memories' } | { kind: 'memory-log' } | { kind: 'session'; read: SessionReadKind | 'replay'; sessionId: string };
+export type ProjectWhat = { kind: 'log' } | { kind: 'memories' } | { kind: 'memory-log' } | { kind: 'requests' } | { kind: 'session'; read: SessionReadKind | 'replay'; sessionId: string };
 
 export const projectThread = (projectId: number, w: ProjectWhat): string =>
-  `${PROJECT_READ_PREFIX}${projectId}:${w.kind === 'session' ? `s:${w.read}:${w.sessionId}` : w.kind === 'memories' ? 'mem' : w.kind === 'memory-log' ? 'mlog' : 'log'}`;
+  `${PROJECT_READ_PREFIX}${projectId}:${w.kind === 'session' ? `s:${w.read}:${w.sessionId}` : w.kind === 'memories' ? 'mem' : w.kind === 'memory-log' ? 'mlog' : w.kind === 'requests' ? 'req' : 'log'}`;
 
 const SESSION_READS: readonly string[] = ['ask', 'activity', 'text', 'live', 'replay'];
 
 /** The project and what was read from a thread of these reads; null for any other thread. */
 export function parseProjectThread(thread: string): { projectId: number; what: ProjectWhat } | null {
   if (!thread.startsWith(PROJECT_READ_PREFIX)) return null;
-  const m = /^(\d{1,12}):(log|mem|mlog|s:([a-z]+):(.{1,200}))$/.exec(thread.slice(PROJECT_READ_PREFIX.length));
+  const m = /^(\d{1,12}):(log|mem|mlog|req|s:([a-z]+):(.{1,200}))$/.exec(thread.slice(PROJECT_READ_PREFIX.length));
   if (!m) return null;
   const projectId = Number(m[1]);
   if (m[2] === 'log') return { projectId, what: { kind: 'log' } };
+  if (m[2] === 'req') return { projectId, what: { kind: 'requests' } };
   if (m[2] === 'mem') return { projectId, what: { kind: 'memories' } };
   if (m[2] === 'mlog') return { projectId, what: { kind: 'memory-log' } };
   return SESSION_READS.includes(m[3]!) ? { projectId, what: { kind: 'session', read: m[3] as SessionReadKind | 'replay', sessionId: m[4]! } } : null;
@@ -53,6 +54,7 @@ export function projectPhrase(w: ProjectWhat, n: ProjectWords, live: boolean): s
   const p = `${n.project}’s`;
   if (w.kind === 'log') return `${live ? 'is reading' : 'read'} ${p} memory log`;
   if (w.kind === 'memories') return `${live ? 'is reading' : 'read'} ${p} memories`;
+  if (w.kind === 'requests') return `${live ? 'is reading' : 'read'} ${p} requests`;
   if (w.kind === 'memory-log') return `${live ? 'is reading' : 'read'} the log of one of ${p} memories`;
   const shown = n.shown === undefined ? `memories of ${n.project}` : `${n.shown} ${n.shown === 1 ? 'memory' : 'memories'} of ${n.project}`;
   return `${VERBS[w.read][live ? 0 : 1]} ${OF[w.read]} ${n.owner ?? 'someone'}’s session ${n.session ?? ''}, which was shown ${shown}`.replace(/ ,/, ',');

@@ -4,6 +4,7 @@ import type { Request, Response, Router } from 'express';
 import { asyncHandler } from '../fleet/asyncHandler.js';
 import { ProjectError, PROJECT_SORTS, PROJECT_GROUP_SORTS, MAINTAINER_SORTS, PROJECT_CHANGE_KINDS } from '../storage/projectRows.js';
 import type { ListIn } from '../storage/rows.js';
+import type { MaintainAsk } from '../storage/projectRows.js';
 import type { AccessAlertApi, PeopleStoreApi, ProjectStoreApi } from '../storage/types.js';
 import type { Fields } from '../logging/logger.js';
 import type { AccessWatch } from './accessWatch.js';
@@ -35,6 +36,8 @@ export interface ProjectRoutesDeps {
   onBrainAccessChanged?: () => void;
   /** Tells open consoles that a notice of an access change was written (#1433), so they read their notices again. */
   onAccessNoticesChanged?: () => void;
+  /** Tells who asked to maintain a project that an appointment ended their ask (#1404): the project, the asks as they ended, and the name of the person appointed. */
+  onAsksEnded?: (projectId: number, asks: MaintainAsk[], appointed: string) => void | Promise<void>;
   /** The join, read and leave alert's watch (#1433). Without it no window is opened or closed. */
   watch?: AccessWatch;
   /** The join, read and leave alerts' record (#1433), which an Admin reads in Memory record. Without it the route is not mounted. */
@@ -42,7 +45,7 @@ export interface ProjectRoutesDeps {
 }
 
 export function mountProjectRoutes(d: ProjectRoutesDeps): void {
-  const { router, projects, people, now, audit, adminRef, listQuery, idParam, onBrainAccessChanged, onAccessNoticesChanged, watch, accessAlerts } = d;
+  const { router, projects, people, now, audit, adminRef, listQuery, idParam, onBrainAccessChanged, onAccessNoticesChanged, onAsksEnded, watch, accessAlerts } = d;
   /** The projects the signed-in Admin is a member of: none when the Admin session is not a person's. */
   const memberIds = async (req: Request): Promise<Set<number>> => {
     const me = (await adminRef(req)).id;
@@ -241,9 +244,15 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     if (personId === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     try {
       const by = await adminRef(req);
+      // The asks open now, so that those the appointment ended are told afterwards (#1404): the store ends them in the appointment's own transaction.
+      const asking = appoint && onAsksEnded ? await projects.openAsks(id) : [];
       const r = appoint ? await projects.appoint(id, personId, now(), by) : await projects.unappoint(id, personId, now(), by);
       if (r.changed) onBrainAccessChanged?.();
       if (r.changed) onAccessNoticesChanged?.();
+      if (r.changed && asking.length > 0) {
+        const ended = (await Promise.all(asking.map((a) => projects.askOf(id, a.personId)))).filter((a): a is MaintainAsk => a !== undefined && a.endedAt !== null);
+        if (ended.length > 0) await onAsksEnded?.(id, ended, r.personName);
+      }
       if (r.changed) await audit(req, appoint ? 'project_maintainer_appointed' : 'project_maintainer_removed', appoint ? `Appointed ${r.personName} a maintainer of the project ${r.projectName}` : `Ended ${r.personName}'s appointment as a maintainer of the project ${r.projectName}`, { project_id: id, person_id: personId });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {

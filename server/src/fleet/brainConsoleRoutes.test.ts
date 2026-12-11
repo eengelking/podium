@@ -194,7 +194,9 @@ describe('what a person does to their own memory', () => {
     expect((await w.as.ed.put(url).set(H).send({ version: w.a.versionId, body: 'late' })).body).toMatchObject({ code: 'version-mismatch' });
     expect((await w.as.ed.put(url).set(H).send({ body: 'no version' })).body).toMatchObject({ code: 'invalid' });
     expect((await w.as.ed.put(url).set(H).send({ version: ok.body.version, body: 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789AAAA' })).body).toMatchObject({ code: 'secret-found' });
-    expect((await w.as.ed.put(`${BRAIN}/memories/${w.shared.id}`).set(H).send({ version: w.shared.versionId, body: 'x' })).body).toMatchObject({ code: 'not-a-maintainer' });
+    // A project memory is changed by its maintainer at once (#1404), and a member who is not one is told a change is a request.
+    expect((await w.as.dana.put(`${BRAIN}/memories/${w.shared.id}`).set(H).send({ version: w.shared.versionId, body: 'x' })).body).toMatchObject({ code: 'not-a-maintainer' });
+    expect((await w.as.ed.put(`${BRAIN}/memories/${w.shared.id}`).set(H).send({ version: w.shared.versionId, body: 'x' })).body).toMatchObject({ ok: true, changed: true });
     expect((await w.as.dana.put(url).set(H).send({ version: w.a.versionId, body: 'x' })).status).toBe(404);
     expect((await w.as.ed.put(url).send({ version: ok.body.version, body: 'x' })).status).toBe(403);
   });

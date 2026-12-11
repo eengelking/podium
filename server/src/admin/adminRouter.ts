@@ -63,6 +63,8 @@ export interface AdminRouterOptions {
   onGroupNoticesChanged?: () => void;
   /** A change was written that gives or takes a person's access to a project, or an alert was raised (#1433): open consoles read their access notices again. Called after the change has committed. */
   onAccessNoticesChanged?: () => void;
+  /** The asks to maintain a project that an appointment ended (#1404), for the notices of them. */
+  onAsksEnded?: (projectId: number, asks: import('../storage/projectRows.js').MaintainAsk[], appointed: string) => void | Promise<void>;
   /** The wall's notice switches. Without it the Settings tab has nothing to change. */
   wall?: LiveWallSettings;
   /** The Admin's model prices (issue #117). Without it the Model prices group has nothing to change. */
@@ -930,7 +932,7 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
     }
   }));
 
-  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail, onBrainAccessChanged: opts.onBrainAccessChanged, onAccessNoticesChanged: opts.onAccessNoticesChanged, watch, accessAlerts: storage.accessAlerts });
+  if (opts.projects) mountProjectRoutes({ router, projects: opts.projects, people: opts.people, now, audit, adminRef: (r) => adminRef(r), listQuery, idParam, fail, onBrainAccessChanged: opts.onBrainAccessChanged, onAccessNoticesChanged: opts.onAccessNoticesChanged, onAsksEnded: opts.onAsksEnded, watch, accessAlerts: storage.accessAlerts });
 
   if (opts.projects && opts.brainAdmin) mountMemoryAdminRoutes({ router, brain: opts.brainAdmin, store: storage.brain, people: opts.people, projects: opts.projects, now, audit, adminRef: (r) => adminRef(r), logger });
 

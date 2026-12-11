@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.js';
-import { ProjectError, holdsMemoriesWords } from '../storage/projectRows.js';
+import { ProjectError, holdsMemoriesWords, type MaintainAsk } from '../storage/projectRows.js';
 import { createAdminRouter } from './adminRouter.js';
 import type { ProjectStoreApi } from '../storage/types.js';
 
@@ -18,12 +18,12 @@ afterEach(async () => {
   while (opened.length) await opened.pop()!.close();
 });
 
-async function setup(projects?: (s: SqliteStorage) => ProjectStoreApi, onBrainAccessChanged: () => void = () => undefined) {
+async function setup(projects?: (s: SqliteStorage) => ProjectStoreApi, onBrainAccessChanged: () => void = () => undefined, onAsksEnded?: (projectId: number, asks: MaintainAsk[], appointed: string) => void) {
   const storage = openSqliteStorage(':memory:', 0);
   opened.push(storage);
   const store = projects ? projects(storage) : storage.projects;
   const app = express();
-  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, projects: store, onBrainAccessChanged, now: () => 5000, log: () => undefined }));
+  app.use(A, createAdminRouter({ secret: SECRET, storage, people: storage.people, projects: store, onBrainAccessChanged, onAsksEnded, now: () => 5000, log: () => undefined }));
   const agent = request.agent(app);
   await agent.post(`${A}/unlock`).set(H).send({ name: 'Admin', token: SECRET }).expect(200);
   const logged = async () => (await storage.people.listLog({ pageSize: 100 })).rows.filter((r) => r.kind !== 'unlock').map((r) => [r.kind, r.detail]).reverse();
@@ -31,6 +31,23 @@ async function setup(projects?: (s: SqliteStorage) => ProjectStoreApi, onBrainAc
 }
 
 describe('projects', () => {
+  it('tells who asked to maintain a project that an appointment ended their ask, and what it ended as (#1404)', async () => {
+    const ended: [number, string[], string][] = [];
+    const { agent, storage } = await setup(undefined, undefined, (id, asks, name) => void ended.push([id, asks.map((a) => `${a.personName}:${a.howEnded}`), name]));
+    const crew = await storage.people.createGroup('Crew');
+    const ann = await storage.people.createPerson('Ann', [crew.id]);
+    const bo = await storage.people.createPerson('Bo', [crew.id]);
+    const shop = await storage.projects.create('shop', 1);
+    await storage.projects.assignGroup(shop.id, crew.id, 1);
+    await storage.projects.askToMaintain(shop.id, ann.person.id, 2);
+    await storage.projects.askToMaintain(shop.id, bo.person.id, 3);
+    expect((await agent.put(`${P}/${shop.id}/maintainers/${ann.person.id}`).set(H)).body).toEqual({ ok: true, changed: true });
+    expect(ended).toEqual([[shop.id, ['Ann:appointed', 'Bo:other-appointed'], 'Ann']]);
+    // Appointing again changes nothing and tells no one; a project with no ask tells no one.
+    await agent.put(`${P}/${shop.id}/maintainers/${ann.person.id}`).set(H);
+    expect(ended).toHaveLength(1);
+  });
+
   it('needs an unlocked Admin session, and is absent without a project store', async () => {
     const { app } = await setup();
     expect((await request(app).get(P).set(H)).status).toBe(401);
