@@ -1,7 +1,7 @@
 // An Admin reading a person's group or a Direct Message is recorded and the people in it are told (#1034). One record per Admin per reading session:
 // reads of one thread by one Admin less than 30 minutes apart are one session. A reading is live while the Admin read it in the last 30 seconds.
 // A record holds who, which thread and when, never any text. General is public and is never recorded.
-import type { AdminReadKind, AdminReadRow, AdminStopKindName, ChatAdminReadsApi } from '../storage/types.js';
+import type { AdminReadKind, AdminReadRow, AdminStopKindName, ChatAdminReadsApi, MemoryActKindName } from '../storage/types.js';
 import { actThread } from './adminActs.js';
 import { NOTICE_TTL_MS, type AdminNotice } from './chatAdminNotices.js';
 import { nameKey } from '../storage/rows.js';
@@ -9,6 +9,8 @@ import { LOOP_ID, parseSessionThread, readNeedsLoop, sessionPhrase, sessionSubje
 import type { ChatCore } from './chatCore.js';
 import { REQUEST_PREFIX, codeOf, encodeSubject, requestNotices, requestPrefix, requestRecord, requestThread, type RequestReadRecord, type RequestSubject } from './requestReads.js';
 import { PROJECT_READ_PREFIX, readerWho } from './projectReadWords.js';
+import { MEMORY_READ_LIVE, PERSON_MEMORY_PREFIX, isMemoryAct, memoryActLine, memoryActThread, personOfMemoryThread } from './memoryReadWords.js';
+import { adminWho } from './credentialReplacements.js';
 import { groupChannelOfThread, groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
 
 /** Reads of one thread by one Admin this close together are one reading session. */
@@ -112,7 +114,7 @@ const later = (stops: AdminNotice[], held: AdminNotice[]): AdminNotice[] => [...
 const MAX_STOPS = 8;
 
 /** A thread that records a read of a session's content: a replay (#1075), an ask or stored Activity (#1073, #1074), or a group channel its person is in (#1490). A session peer messaging does not know is told of these. */
-const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || thread.startsWith(PROJECT_READ_PREFIX) || parseSessionThread(thread) !== null || groupChannelOfThread(thread) !== null;
+const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || thread.startsWith(PROJECT_READ_PREFIX) || thread.startsWith(PERSON_MEMORY_PREFIX) || parseSessionThread(thread) !== null || groupChannelOfThread(thread) !== null;
 
 export class AdminReads {
   /** What a thread's callout says, from the last time it was noted or looked up, so a report costs no scan of the conversations. */
@@ -208,10 +210,19 @@ export class AdminReads {
   /**
    * An Admin's reads of projects the person is told of (#1433): live now, and ended and not yet closed, by thread, Admin and start. The person is one of those the record is owed to.
    */
-  async projectReadsOf(personId: number): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
+  projectReadsOf(personId: number): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
+    return this.readsOf(personId, PROJECT_READ_PREFIX);
+  }
+
+  /** An Admin's reads of a person's own memories that the person is told of (#1403): live now, and ended and not yet closed. */
+  memoryReadsOf(personId: number): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
+    return this.readsOf(personId, PERSON_MEMORY_PREFIX);
+  }
+
+  private async readsOf(personId: number, prefix: string): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
     const now = this.core.host.now();
-    const mine = (await this.owedTo(personId)).filter((r) => r.thread.startsWith(PROJECT_READ_PREFIX) && r.kind === 'read');
-    const live = (await this.store.recent(now - LIVE_MS)).filter((r) => r.thread.startsWith(PROJECT_READ_PREFIX));
+    const mine = (await this.owedTo(personId)).filter((r) => r.thread.startsWith(prefix) && r.kind === 'read');
+    const live = (await this.store.recent(now - LIVE_MS)).filter((r) => r.thread.startsWith(prefix));
     const keys = new Set(mine.map(rowKey));
     const liveMine = live.filter((r) => keys.has(rowKey(r)));
     const liveKeys = new Set(liveMine.map(rowKey));
@@ -270,6 +281,7 @@ export class AdminReads {
     else if (list !== null) subject = listSubject(list);
     else if (thread.startsWith('dm:') || thread.startsWith('convo:')) subject = await this.resolve(thread);
     else if (thread.startsWith(PROJECT_READ_PREFIX)) subject = await this.resolveProject(thread);
+    else if (personOfMemoryThread(thread) !== null) subject = readSubject('pmem', thread, MEMORY_READ_LIVE, { ids: [personOfMemoryThread(thread)!] });
     else if (thread.startsWith('replay:')) {
       const row = await this.core.host.sessionOf(thread.slice('replay:'.length));
       if (row && row.owner !== null && row.ownerId !== null) subject = readSubject('replay', thread, replayPhrase(row.name), { names: [row.owner], ids: [row.ownerId] });
@@ -301,7 +313,7 @@ export class AdminReads {
     if (scanned) return held;
     const person = live ? live.ownerId : ((await this.core.host.sessionOf(sessionId))?.ownerId ?? null);
     if (person === null) return held;
-    const stops = await this.owedStops(person);
+    const stops = [...(await this.owedStops(person)), ...(await this.owedMemoryActs(person))];
     const out: AdminNotice[] = [];
     const recent = await this.recentRows();
     for (const r of recent) if (isSessionRead(r.thread) || r.thread.startsWith(REQUEST_PREFIX)) this.replayAt = Math.max(this.replayAt, r.lastSeenAt);
@@ -407,6 +419,38 @@ export class AdminReads {
       byText.set(text, { id: `st-${r.startedAt.toString(36)}-${codeOf(`${r.kind}|${nameKey(r.admin)}`)}`, at: r.startedAt, text });
     }
     return [...byText.values()].slice(-MAX_STOPS);
+  }
+
+  /**
+   * An Admin's deletes and purges of memories that the person is told of (#1403), oldest first, as callouts: the id comes from the record, so a reporter shows each once however many sessions report and a restart loses none.
+   * They are kept on the person's `mact:` thread, owed until the person has seen them (`memoryActsOf`), whether or not a session of theirs is live.
+   */
+  private async owedMemoryActs(person: number): Promise<AdminNotice[]> {
+    const out: AdminNotice[] = [];
+    for (const r of await this.memoryActsOf(person)) out.push({ id: `ma-${r.startedAt.toString(36)}-${codeOf(`${r.kind}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: memoryActLine(adminWho(r.admin), r.detail!) });
+    return out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)).slice(-MAX_STOPS);
+  }
+
+  /** Every record of the threads that start with `prefix`, newest first: for the Admin's record of what was read, deleted and purged (#1403). */
+  recordsUnder(prefix: string): Promise<(AdminReadRow & { thread: string })[]> {
+    return this.store.under(prefix);
+  }
+
+  /** The Admin's deletes and purges the person has not seen yet (#1403), newest first, from the one read of what they are owed. */
+  async memoryActsOf(personId: number): Promise<(AdminReadRow & { thread: string })[]> {
+    const thread = memoryActThread(personId);
+    return (await this.owedTo(personId)).filter((r) => r.thread === thread && isMemoryAct(r.kind) && !!r.detail);
+  }
+
+  /**
+   * An Admin deleted or purged a memory (#1403): kept on the `mact:` thread of each of `people` with its words, owed until they have seen it, and shown in their reporter sessions from that record. The Admin's own id is skipped.
+   * Recorded first, so a failure stops the delete and none goes unrecorded. Returns how many live reporter sessions of those people show it now.
+   */
+  async memoryActOwed(admin: { name: string; id: number | null }, people: readonly number[], kind: MemoryActKindName, words: string): Promise<number> {
+    const told = [...new Set(people)].filter((p) => admin.id === null || admin.id !== p);
+    for (const p of told) await this.store.mark(memoryActThread(p), admin.name, admin.id, kind, [p], words);
+    this.changed();
+    return new Set(told.flatMap((p) => this.sessionsOf(p))).size;
   }
 
   /**

@@ -34,7 +34,7 @@ function ListFilter(props: { id: string; what: string; total: number; value: str
 type Ask = { kind: "name"; name: string } | { kind: "group"; group: ProjectGroupRow } | { kind: "maintainer"; who: ProjectMaintainerRow } | { kind: "delete" };
 type Open = Ask | { kind: "rename" } | { kind: "move"; name: string };
 
-export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => void; onChanged: () => void; onLocked: () => void }) {
+export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => void; onRead: (what: "memories" | "log", name: string) => void; onChanged: () => void; onLocked: () => void }) {
   const { api, id, onLocked } = props;
   const project = useList<ProjectDetail>(api, `/brain/projects/${id}`, onLocked);
   const [gp, setGp] = useState({ page: 1, pageSize: 25, q: "" });
@@ -137,6 +137,13 @@ export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => vo
         lead={p.viewerMember ? "You are a member, so you are one of its maintainers." : "You are not a member of this project."}
         actions={
           <div className="row2">
+            {/* Reading a project's memories or log is a told read for an Admin who is not a member (#1403): the page asks first. */}
+            <button type="button" className="btn pri" aria-haspopup={p.viewerMember ? undefined : "dialog"} data-testid="project-open-memories" onClick={() => props.onRead("memories", p.name)}>
+              Open memories
+            </button>
+            <button type="button" className="btn" aria-haspopup={p.viewerMember ? undefined : "dialog"} data-testid="project-open-log" onClick={() => props.onRead("log", p.name)}>
+              Project log
+            </button>
             <button type="button" className="btn" aria-haspopup="dialog" data-testid="project-rename" onClick={() => show({ kind: "rename" })}>
               Rename…
             </button>

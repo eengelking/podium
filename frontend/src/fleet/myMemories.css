@@ -95,3 +95,25 @@
 .adminv .modal.sm.mm-wide { width: min(1100px, 100%); }
 .adminv .mm-list td.mm-c[data-l="When"] { white-space: nowrap; }
 .adminv .mm-list td.mm-c[data-l="Who"] { white-space: nowrap; }
+/* Admin > Memories (#1403, mockup/podium-admin-memories.html): the told-read confirmation, the delete and purge dialog, and the settings. A dialog is portaled outside .adminv, so these name .sg-adm too. */
+:is(.adminv, .sg-adm) .mm-quote { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; margin: 0 16px 12px; }
+.sg-adm .mm-quote { margin: 0; }
+.sg-adm .mm-quote.mm-gap { margin-top: 12px; }
+:is(.adminv, .sg-adm) .mm-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+:is(.adminv, .sg-adm) .kv { display: grid; gap: 8px; margin: 0; }
+:is(.adminv, .sg-adm) .kvrow { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 12px; }
+:is(.adminv, .sg-adm) .kv dt { color: var(--muted); }
+:is(.adminv, .sg-adm) .kv dd { margin: 0; color: var(--ink); word-break: break-word; }
+:is(.adminv, .sg-adm) .callout.mm-ask { margin: 0; }
+:is(.adminv, .sg-adm) .mm-ferr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12px; }
+:is(.adminv, .sg-adm) .mm-ferr svg.i { margin-top: 1px; }
+:is(.adminv, .sg-adm) textarea.field { min-height: 120px; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+:is(.adminv, .sg-adm) textarea.field.mm-mid { min-height: 160px; font-family: var(--font-mono); font-size: 12px; }
+:is(.adminv, .sg-adm) .field[aria-invalid="true"] { border-color: var(--crit-text); }
+.adminv .mm-meta { justify-content: space-between; }
+.adminv .mm-badges { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0; }
+@media (max-width: 640px) {
+  :is(.adminv, .sg-adm) .kvrow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  :is(.adminv, .sg-adm) .mm-quote { margin: 0 12px 12px; }
+  .sg-adm .mm-quote { margin: 0; }
+}

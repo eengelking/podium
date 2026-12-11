@@ -321,4 +321,27 @@ describe("one project", () => {
     fireEvent.click(await screen.findByTestId("project-back"));
     expect(await screen.findByRole("table", { name: "Memory projects" })).toBeInTheDocument();
   });
+
+  it("offers Open memories and Project log, which read the project's memories or log (#1403) and come back to the project", async () => {
+    const s = server([shop()]);
+    mount(s);
+    await manage("shop");
+    // Reading is a told read for an Admin who is not a member: the question is the page's, so the list is read only after a yes.
+    expect(await screen.findByTestId("project-open-memories")).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(screen.getByTestId("project-open-memories"));
+    await waitFor(() => expect(s.calls).toContain("GET /brain/projects/1/memories"));
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("project-open-log")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("project-open-log"));
+    await waitFor(() => expect(s.calls).toContain("GET /brain/projects/1/log"));
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("project-rename")).toBeInTheDocument();
+  });
+
+  it("opens a member's memories with no question, so the button does not say it opens a dialog", async () => {
+    mount(server([shop()], { viewerMember: true }));
+    await manage("shop");
+    expect(await screen.findByTestId("project-open-memories")).not.toHaveAttribute("aria-haspopup");
+    expect(screen.getByTestId("project-open-log")).not.toHaveAttribute("aria-haspopup");
+  });
 });

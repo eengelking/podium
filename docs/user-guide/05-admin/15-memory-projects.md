@@ -7,9 +7,9 @@ order: 15
 
 # Memory projects
 
-**Memory projects** is a page of the **Memories** group in the Admin menu, and [Memory record](#memory-record) is the other. A project is what one or more people work on. Each
+**Memory projects** is a page of the **Memories** group in the Admin menu, and [People's memories](#peoples-memories), [Memory record](#memory-record) and [Memory settings](#memory-settings) are the others. A project is what one or more people work on. Each
 project will have its own memories, and Podium finds a project by the name of its git repository. This page covers who is a member of a
-project and who maintains it. The memories themselves come in a later release.
+project and who maintains it. How an Admin reads a memory, and how the person is told, is under [People's memories](#peoples-memories).
 
 ## How a session finds its project
 
@@ -64,9 +64,23 @@ Every change to who can read a project is told, in the lower-right notice of the
 - An Admin who is not a member of a project and reads its memory log, or the log of one of its memories, is recorded first and the maintainers are told while it is live (Critical) and after it (Info). An Admin who is a member reads as a maintainer: the Admin log records it and nobody is told.
 - Deleting a group archives it. Its people stay in it and it gives them no access to its projects while it is archived, which is told to those projects' maintainers.
 
+## People's memories
+
+**People's memories** lists each person with counts of their memories and nothing else. It has one search, for a person, and no cost column yet.
+
+An Admin never reads a person's memories in silence. **Read memories** first asks, naming who is told and what they will see in the console and in `podium-reporter`. **Cancel** reads nothing and records nothing. After you confirm, the read is recorded and the person is told at once, in the lower-right notice (Critical, with no X, while you read) and in each of their running sessions. A person with no running session is told from the record instead. The list sorts by a date or by state. It has no search, no filter and no edit, and an Admin never edits a memory. A red line shows while you read, with **Stop reading**, and the person is told again every 15 seconds while it is open. When it ends the person's notice becomes an Info notice they can close.
+
+Opening one memory asks again. You can **delete** it with a reason, which moves it to Recently deleted, or **purge** it for an exposed secret with a reason, which removes every copy (rotate the secret too, because files already on a person's machine stay). Both are told to the people they belong to, naming you and the reason, as a Critical notice that stays until they close it. The reason is kept in the Admin log, the Memory record and the person's notice. It is not kept on the memory itself yet.
+
+A project's memories and log are read from its page (**Open memories** and **Project log**). When you are a member, you read as a maintainer: no question, no notice, and a line in the Admin log. When you are not, you are asked first, and its maintainers are told (with none, its members and the other Admins).
+
+## Memory settings
+
+**Memory settings** has the **Brain** switch, the same flag as Admin > Settings > Feature flags. Turning it on or off asks first ("Turn the brain on?" or "Turn the brain off?"), and **Cancel** changes nothing. The **weight amounts** save when you leave their box. The **limits** are shown and cannot be changed yet.
+
 ## Memory record
 
-**Memory record** is the page under Memory projects. It lists the **join, read and leave** alerts of every project, newest first, a page at a time. An Admin who gains access to a project, reads it and gives the access up within 24 hours raises an alert. It is Critical, cannot be dismissed, and shows to the project's maintainers and the other Admins for 30 days, as a red line above the table. After that it is a quiet line with an X that hides it in that browser only, and its row in the table stays for good. The page holds names, counts and times, never the text of a memory.
+**Memory record** is the page after People's memories. It lists every Admin read, delete and purge (who, whose, when, who was told and the reason, never any text) and the **join, read and leave** alerts of every project, newest first, a page at a time. **Show** picks all of them, the reads, the deletes and purges, or the join, read and leave alerts. An Admin who gains access to a project, reads it and gives the access up within 24 hours raises an alert. It is Critical, cannot be dismissed, and shows to the project's maintainers and the other Admins for 30 days, as a red line above the table. After that it is a quiet line with an X that hides it in that browser only, and its row in the table stays for good. The page holds names, counts and times, never the text of a memory.
 
 <!-- nav:start -->
 ---

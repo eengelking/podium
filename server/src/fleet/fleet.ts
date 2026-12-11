@@ -28,6 +28,8 @@ import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
 import { AccessNotices } from './accessNotices.js';
 import { ProjectReads } from './projectReads.js';
+import { MemoryReads } from './memoryReads.js';
+import type { BrainAdminDeps } from '../admin/adminMemories.js';
 import { expireDue } from './channelDelete.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
@@ -185,6 +187,10 @@ export class Fleet {
   readonly accessNotices: AccessNotices;
   /** An Admin's reads of a project's memories and of sessions shown them, told to its maintainers (#1433). */
   readonly projectReads: ProjectReads;
+  /** An Admin's reads of a person's memories, and the deletes and purges of memories, told to the people they belong to (#1403). */
+  readonly memoryReads: MemoryReads;
+  /** What the Admin's routes over the memories reach (#1403). */
+  readonly brainAdmin: BrainAdminDeps;
   /** Responding from Podium (#206): asks, answers and messages, in memory only. */
   readonly respond: RespondStore;
   /** Orchestrator messaging (#347, #412): rights, requests and messages, in the database. */
@@ -367,6 +373,28 @@ export class Fleet {
       },
       log: (kind, detail, actor) => storage.people.log(kind, detail, 'podium', now(), actor),
     });
+    this.memoryReads = new MemoryReads({
+      storage,
+      reads,
+      projectReads: this.projectReads,
+      now,
+      changed: () => this.accessNoticesChanged(),
+      log: (kind, detail, actor) => storage.people.log(kind, detail, 'podium', now(), actor),
+    });
+    this.brainAdmin = {
+      memoryReads: this.memoryReads,
+      projectReads: this.projectReads,
+      brainFor: (who) => this.brainFor(who),
+      adminMemoryList: (who, reader, q, page, weightOf) => this.brainFor(who).listReadable(reader, q, page, weightOf),
+      adminMemoryOpen: async (who, id) => {
+        const b = this.brainFor(who);
+        const view = await b.memoryView(id);
+        return { view, versions: view ? await b.memoryVersions(id) : [] };
+      },
+      weightAt: (id) => this.brainSearch.index.weightAt(id, now()),
+      flush: () => this.memoryLog.flush(),
+      brainOn: () => this.brain.adminOn(),
+    };
     this.adminActs = new AdminActs({
       mark: (thread, admin, kind, people) => reads.record(thread, admin.name, admin.id, kind, people),
       tell: (sessionId, text) => reads.tell(sessionId, text),

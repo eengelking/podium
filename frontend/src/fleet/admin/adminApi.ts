@@ -259,6 +259,8 @@ export class AdminError extends Error {
     readonly status: number,
     message: string,
     readonly retryAfterSec?: number,
+    /** The refusal's whole body, for a page that reads more than the message from it: the `code` and a 409's `confirm` (#1403). */
+    readonly body?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -276,8 +278,8 @@ export function makeApi(base = "/api/admin"): AdminApi {
       headers: { "X-Podium-Admin": "1", ...(call?.background ? { "X-Podium-Background": "1" } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    const data = (await res.json().catch(() => null)) as { error?: string; retryAfterSec?: number } | null;
-    if (!res.ok) throw new AdminError(res.status, data?.error ?? `HTTP ${res.status}`, data?.retryAfterSec);
+    const data = (await res.json().catch(() => null)) as ({ error?: string; retryAfterSec?: number } & Record<string, unknown>) | null;
+    if (!res.ok) throw new AdminError(res.status, data?.error ?? `HTTP ${res.status}`, data?.retryAfterSec, data ?? undefined);
     return data as T;
   };
 }

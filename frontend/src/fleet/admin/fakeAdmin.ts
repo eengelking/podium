@@ -871,7 +871,9 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         };
       });
       const features = Object.entries(state.features).map(([id, on]) =>
-        id === "peer-messaging"
+        id === "brain"
+          ? { id, name: "Brain", description: "Lets agents keep and find memories, which a person turns on in My reporters.", on }
+          : id === "peer-messaging"
           ? { id, name: "Orchestrator messaging", description: "Lets a person's orchestrators find and message each other, on the machines they choose, through this server.", on }
           : id === "background-output"
             ? { id, name: "Background shell output in the activity modal", description: "Lets a person open a background shell or monitor in the Activity modal to see its whole command and what it printed.", on }

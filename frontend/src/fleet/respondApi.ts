@@ -458,6 +458,44 @@ export const accessNoticesApi = {
 
 export type AccessNoticesApi = typeof accessNoticesApi;
 
+/** An Admin's read of the person's own memories, live or ended, as the server words it (#1403). `text` is the server's sentence, never rebuilt here. */
+export interface MemoryReadNotice {
+  thread: string;
+  admin: string;
+  startedAt: number;
+  /** For a live read: when it lapses unless the Admin reads on. */
+  until: number;
+  /** For an ended read: when the Admin last read. */
+  endedAt: number;
+  severity: "critical" | "info";
+  text: string;
+}
+/** An Admin's delete or purge of one of the person's memories, Critical until the person closes it. `at` is what closing it names as the start. */
+export interface MemoryActNotice {
+  id: string;
+  kind: string;
+  admin: string;
+  at: number;
+  severity: "critical";
+  text: string;
+  thread: string;
+}
+export interface MemoryNoticesRead {
+  ok: true;
+  serverTime: number;
+  live: MemoryReadNotice[];
+  ended: MemoryReadNotice[];
+  acts: MemoryActNotice[];
+}
+
+/** What Admins did to the signed-in person's own memories (#1403): the reads now and after, and the deletes and purges. There is no setting that turns it off. */
+export const memoryNoticesApi = {
+  read: () => callRespond<MemoryNoticesRead>("GET", "/brain/admin-reads"),
+  /** The person closed the notice of a read that ended, or of a delete or purge (its `startedAt` is the act's `at`). */
+  seen: (r: { thread: string; admin: string; startedAt: number }) => callRespond<{ ok: true }>("POST", "/brain/admin-reads/seen", r),
+};
+export type MemoryNoticesApi = typeof memoryNoticesApi;
+
 /** A memory as My memories' lists draw it (#1402, SPEC 13.11): no body. */
 export interface MemoryListRow {
   id: string;

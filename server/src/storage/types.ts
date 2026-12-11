@@ -666,7 +666,9 @@ export interface ChatSettingsApi {
  * What an Admin record says: `read` (an Admin read the thread), or one of the Admin's stops that stay on the record for good (#1034): `cleared` (removed all
  * messages), `paused` and `resumed` (a link or a group). Only `read` has a session and a live window; the others are one moment (`lastSeenAt` equals `startedAt`).
  */
-export type AdminReadKind = 'read' | 'cleared' | 'paused' | 'resumed' | 'disconnected' | 'reconnected' | AdminActKindName | AdminStopKindName;
+export type AdminReadKind = 'read' | 'cleared' | 'paused' | 'resumed' | 'disconnected' | 'reconnected' | AdminActKindName | AdminStopKindName | MemoryActKindName;
+/** An Admin's delete or purge of a memory (#1403): kept with its words in `detail`, on the `mact:` thread of each person told, owed until they have seen it, and shown in their reporter sessions from the record. */
+export type MemoryActKindName = 'memory_deleted' | 'memory_purged';
 /** An Admin's stop or delete of something of a person's, kept on the person's `act:` thread (#1078). */
 type AdminActKindName = 'recording_stopped' | 'recording_deleted' | 'activity_deleted' | 'session_deleted' | 'access_revoked' | 'person_deleted' | 'reporter_removed' | 'respond_refused' | 'group_renamed';
 /** An Admin's stop on a person's messaging links or on a public channel they opened (#1328): kept with its words in `detail`, owed to the person until they have seen it, and shown in their reporter sessions from the record. */

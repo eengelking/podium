@@ -13,7 +13,7 @@ import { useDismissed } from "./sessionReads";
 const SEVERITY: Record<AccessNoticeView["severity"], Severity> = { info: "info", warning: "warn", critical: "crit" };
 
 /** How long after an Admin stops reading the live notice clears: the server's window, said as the mockup words it. */
-const CLEARS = "The notice clears about 30 seconds after";
+export const CLEARS = "The notice clears about 30 seconds after";
 
 /** One read of a thing (a channel or a project) by one Admin, as the server words it: "Dana (an Admin) is reading …". */
 interface LiveRead {
@@ -38,7 +38,7 @@ export function combineReads(reads: readonly { admin: string; text: string }[]):
 }
 
 /** Groups live reads by what they read, newest read first as given, each with the words for all its readers and when the first began. */
-function liveGroups<T extends LiveRead>(reads: readonly T[], keyOf: (r: T) => string): { reads: T[]; text: string; stops: string; since: number }[] {
+export function liveGroups<T extends LiveRead>(reads: readonly T[], keyOf: (r: T) => string): { reads: T[]; text: string; stops: string; since: number }[] {
   const by = new Map<string, T[]>();
   for (const r of reads) by.set(keyOf(r), [...(by.get(keyOf(r)) ?? []), r]);
   return [...by.values()].map((rs) => ({ reads: rs, ...combineReads(rs), since: Math.min(...rs.map((r) => r.since)) }));
@@ -105,7 +105,7 @@ const LONGEST_WAIT_MS = 3_600_000;
  * The server's time as of the last deadline that passed: it moves once when each deadline passes, so a notice leaves at the moment its window ends and not at the next signal. A far deadline
  * is waited for in steps (`LONGEST_WAIT_MS`), and `onPass` is called only once a deadline has really passed.
  */
-function useClockAt(deadlines: readonly number[], skew: number, onPass: () => void): number {
+export function useClockAt(deadlines: readonly number[], skew: number, onPass: () => void): number {
   const [now, setNow] = useState(() => Date.now() + skew);
   const [step, setStep] = useState(0);
   const pass = useRef(onPass);

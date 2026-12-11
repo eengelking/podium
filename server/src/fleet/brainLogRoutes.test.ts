@@ -87,7 +87,7 @@ describe('the log of a project', () => {
     const w = await setup();
     const url = `${LOG}/projects/${w.shop.id}/log`;
     expect((await w.as.rita.get(url)).status).toBe(200);
-    const root = await w.as.root.get(url);
+    const root = await w.as.root.get(`${url}?confirm=1`);
     expect(root.status).toBe(200);
     expect(root.body.entries).toHaveLength(2);
     expect((await w.as.root.get(`${LOG}/projects/9999/log`)).status).toBe(404);
@@ -146,7 +146,7 @@ describe('the log of one memory', () => {
     expect((await w.as.rita.get(url)).status).toBe(200);
     expect((await w.as.dana.get(url)).status).toBe(404);
     // An Admin who is not a maintainer reads the log of a project memory as a told read.
-    expect((await w.as.root.get(url)).status).toBe(200);
+    expect((await w.as.root.get(`${url}?confirm=1`)).status).toBe(200);
   });
 });
 

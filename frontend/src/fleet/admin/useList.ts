@@ -5,7 +5,7 @@ import { AdminError, type AdminApi } from "./adminApi";
  * Loads one server-paged list again whenever `path` changes, on `reload()`, and every `refreshMs` while mounted (the old data stays on screen). A 401 reports back so Admin can lock.
  * `refresh()` is `reload()` for a load no one asked for, a timer's: it does not count as Admin activity (#1389), and the `refreshMs` timer uses it.
  */
-export function useList<T>(api: AdminApi, path: string, onLocked: () => void, refreshMs?: number) {
+export function useList<T>(api: AdminApi, path: string | null, onLocked: () => void, refreshMs?: number) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState({ n: 0, background: false });
@@ -14,6 +14,8 @@ export function useList<T>(api: AdminApi, path: string, onLocked: () => void, re
   const lock = useRef(onLocked);
   lock.current = onLocked;
   useEffect(() => {
+    // A null path reads nothing: a page that needs this list only for some choice leaves it off.
+    if (path === null) return;
     let live = true;
     const background = tick.n !== asked.current && tick.background;
     asked.current = tick.n;

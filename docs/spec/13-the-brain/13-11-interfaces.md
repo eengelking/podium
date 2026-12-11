@@ -51,6 +51,7 @@ On responding's browser router, `/api/fleet/respond/brain`, with its sign-in and
 | `GET /requests`, `POST /requests`, `POST /requests/:id/decide` | Requests; a decision names the request's version |
 | `GET /projects/:id/record` | The record of one project for its maintainers (#1433), newest first and paged (`page`, `pageSize`): its access changes, the touches of its project memories (never a memory's text, a person's own memory or a memory search) and its join, read and leave alerts. An alert line has its words (`text`) and says whether it is still shown as an alert (`active`: 30 days from `t`); its line stays for good. Maintainers only: anyone else, an Admin who is not a maintainer included, is refused with `not-a-maintainer`, and the admin secret with `admin-read-needs-notice` |
 | `GET /access-notices`, `GET /group-channel-reads`, `POST /group-channel-reads/seen`, `POST /project-reads/seen` | The signed-in person's lower-right notices (#1433): the notices of changes to who can read a project and the join, read and leave alerts they are owed, and the Admin reads of the group channels they are in (Critical while live, then Info until closed). Words, names and times, never a memory ([7.1](../07-server/07-01-endpoints.md)) |
+| `GET /admin-reads`, `POST /admin-reads/seen` | The signed-in person's notices of what Admins did to their own memories (#1403): the Admins reading now (Critical while live, Info after), and the Admin deletes and purges they are owed (Critical until closed). Words, an Admin, a time and the reason typed, never a memory. `seen` names the notice by its thread, Admin and start (`bad-read` when it does not) |
 | `POST /projects/:id/reading` | An Admin's open read of a project's log pings this every 15 seconds so the maintainers keep seeing that it is being read (#1433). It records nothing new: a read that was never made is not kept alive. `200 { ok: true }`; `403` `not-an-admin` for a person who is not an Admin, `403` `admin-read-needs-notice` for the admin secret, `400` for a bad id |
 | `GET /memories/:id/log`, `GET /projects/:id/log`, `GET /log` | The memory log of a memory, of a project, and of the signed-in person's own memories, newest first and paged (`page`, `pageSize`) (#1427). A project's log gives how many memories a session was loaded with or a search returned, and not which; that count can include personal memories of the reader, which is accepted because it is a count only. A named Admin who is not a maintainer of the project reads it as a told read (#1433): the read is recorded before it is answered (`503` `not-recorded` when it cannot be), and the maintainers are told, in the console and in `podium-reporter`; with no maintainer the members and the other Admins are. An Admin who is a member is a maintainer: the read is in the Admin log and tells no one. `POST /projects/:id/reading` keeps an Admin's open read live (every 15 seconds, `403` for a person who is not an Admin). Another person's personal memory is `404 not-found` for everyone, an Admin included, so the answer does not say whether the memory exists |
 | `GET /queries` | The person's own queries. Refused to an Admin |
@@ -77,18 +78,21 @@ is recorded with `audit()`, and each read of a person's content is in the Admin 
 
 | Route | Does |
 |---|---|
-| `GET /settings`, `PUT /settings` | The settings of 13.8 |
+| `GET /settings`, `PUT /settings` | The settings of 13.8 (#1403): the Brain flag (`on`, which is the feature flag of Admin > Settings), the weight amounts and the limits (`GET`), and a change of the weight amounts (`PUT`, with `weights`). The limits are read here with their defaults; changing them waits for a store method that keeps them |
 | `GET /projects`, `POST /projects`, `PUT /projects/:id`, `DELETE /projects/:id` | Projects: names and counts. A project with memories is not deleted |
 | `GET /access-alerts` | The record line of each join, read and leave alert (#1433), of one project (`?project=`) or of all, newest first and paged, with its words and whether it is still shown. Names, counts and times, never a memory |
 | `GET /projects/pick`, `GET /projects/changes`, `GET /projects/:id` | A short list to pick a project from, the record of changes of access (groups assigned or removed, maintainers appointed or removed, with who made each) and one project |
 | `GET /projects/:id/groups`, `PUT /projects/:id/groups/:groupId`, `DELETE /projects/:id/groups/:groupId` | The groups a project is assigned to, and assigning or taking one off |
 | `GET /projects/:id/maintainers`, `GET /projects/:id/maintainers/pick`, `PUT /projects/:id/maintainers/:personId`, `DELETE /projects/:id/maintainers/:personId` | The maintainers, the members who can be appointed, and appointing or ending an appointment. Only a member can be appointed |
 | `PUT /projects/:id/names`, `DELETE /projects/:id/names/:name` | Add a repository name (`name` in the body), move one to this project from another (`name` and `move: true`), and remove one. A name that belongs to another project is refused with 409, and so is removing or moving a project's last name |
-| `GET /projects/:id/memories`, `GET /memories/:id`, `DELETE /memories/:id` | Told reads for a non-member or a personal memory, and a told delete |
-| `GET /projects/:id/log` | A project's log; told for a non-member |
-| `POST /purge/:id` | Purge an exposed secret at once, logged and told as that |
+| `GET /projects/:id/memories`, `GET /memories/:id`, `GET /memories/:id/log`, `DELETE /memories/:id` | Told reads for a non-member or a personal memory (`409 confirm` first, which names who will be told and what they will see, until the request carries `confirm=1`), and a told delete with a `reason`. An Admin who is a member of the project acts as its maintainer: no confirmation, no notice, an Admin log line (#1403) |
+| `GET /projects/:id/log` | A project's log; confirmed and told for a non-member (#1403) |
+| `POST /projects/:id/reading`, `POST /people/:personId/reading` | An open read pings every 15 seconds. A project's names what is open in `what` (`log`, `memory-log` or `memories`) (#1403) |
+| `POST /purge/:id` | Purge an exposed secret at once, with a `reason`, logged and told as that |
 | `GET /people` | Counts only |
-| `GET /people/:personId/memories` | A told read |
+| `GET /people/:personId/memories` | A told read, confirmed first, sorted by `changed`, `created` or `state` and by `dir` only, with no search or filter |
+| `GET /record` | Every read, delete and purge on record: who, whose, when and the words, with the reason an Admin typed and never any text; `show` is `all`, `reads` or `deletes` (#1403) |
+| `POST`, `PUT`, `PATCH` on a memory path | Refused with `admin-no-edit`: an Admin never adds, updates or edits |
 
 ## 13.11 The live event
 
@@ -106,6 +110,9 @@ The `code` of a refusal, with its status:
 | `not-a-maintainer` | 403 | A maintainer's act by someone who is not one, or an agent without permission |
 | `admin-read-needs-notice` | 403 | The admin secret reading what a person or a project's maintainers are owed a notice of: it names no Admin to tell them of, so a named Admin reads instead |
 | `not-recorded` | 503 | An Admin's read of a project that could not be recorded, so it was not made |
+| `sign-in-required` | 401 | A person's own memory notices asked for without a sign-in (#1403) |
+| `admin-secret-has-no-person` | 403 | The admin secret asking for a person's own memory notices: it has no memories of its own (#1403) |
+| `bad-read` | 400 | Closing a memory notice with a body that does not name one (#1403) |
 | `own-request` | 403 | An agent deciding a request from its own person |
 | `stale-request` | 409 | A request whose version is no longer current |
 | `no-project` | 422 | A save that needs a project, from a directory that has none |
@@ -133,7 +140,9 @@ The `code` of a refusal, with its status:
 | `delete-pending` | 409 | An unarchive while a delete request is open (#1496) |
 | `not-archived` | 404 | A delete request for a group channel that is not archived (#1496) |
 | `deleted` | 404 | A group channel that was permanently deleted (#1496) |
-| `confirm` | 409 | An Admin's read of a group channel they are not in, without the confirmed warning (#1490) |
+| `confirm` | 409 | An Admin's read of a group channel they are not in, without the confirmed warning (#1490); an Admin's read of a person's memories, or of a project's memories or log when not a member, without `confirm=1` (#1403) |
+| `admin-no-edit` | 403 | An Admin's add, update or edit of a memory (#1403) |
+| `trashed` | 409 | A delete of a memory that is already in Recently deleted (#1403) |
 | `needs-named-admin` | 403 | The admin secret reading or searching group channels, which names no one a member could be told about (#1490) |
 | `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490) |
 | `last-name` | 409 | Removing or moving the only repository name of a project |

@@ -123,7 +123,7 @@ About 95 bytes of heap for a posting of ordinary text and about 540 for a word n
 
 ## 13.9 Limits and defaults
 
-The Admin can change each limit in Admin > Memories. A limit lowered below existing data **grandfathers** what is there: an
+The Admin is to be able to change each limit in Admin > Memories. **Not built yet (#1403):** Memory settings shows the limits and cannot change them, because no store method keeps them. A limit lowered below existing data **grandfathers** what is there: an
 existing memory keeps working, and a new write over the limit is refused with the limit named, never truncated. The defaults are:
 
 | Limit | Default |

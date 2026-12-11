@@ -6,11 +6,13 @@ describe('admin: memory record', () => {
 
   it('is in the Memories group after Memory projects, and says that nothing has happened yet', () => {
     cy.openAdmin('Memory record');
-    cy.get('nav[aria-label="Admin sections"]').find('[role=group][aria-label="Memories"] button.navbtn').should(($b) => expect([...$b].map((b) => b.textContent.replace(/\d+$/, '').trim())).to.deep.eq(['Memory projects', 'Memory record']));
+    cy.get('nav[aria-label="Admin sections"]').find('[role=group][aria-label="Memories"] button.navbtn').should(($b) => expect([...$b].map((b) => b.textContent.replace(/\d+$/, '').trim())).to.deep.eq(['Memory projects', 'People\'s memories', 'Memory record', 'Memory settings']));
     cy.get('h1').should('have.text', 'Memory record');
-    cy.contains('Every join, read and leave alert of a project, newest first. It holds names, counts and times, never the text of a memory.');
+    cy.contains('Admin reads and deletes of memories, and every join, read and leave alert of a project, newest first. It holds names, counts and times, never the text of a memory.');
     cy.contains('Nothing has happened yet');
-    cy.contains('A join, read and leave alert appears here, and stays.');
+    cy.contains('An Admin\'s read or delete, and each join, read and leave alert, appears here, and stays.');
+    // The Show choice (#1403): all, the reads, the deletes and purges, or the join, read and leave alerts; All is the one pressed.
+    cy.get('[role=group][aria-label=Show] button').should(($b) => expect([...$b].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).to.deep.eq([['All', 'true'], ['Reads', 'false'], ['Deletes and purges', 'false'], ['Join, read and leave', 'false']]));
     cy.get('[data-testid="memory-record"]').should('not.exist');
   });
 
