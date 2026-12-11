@@ -326,11 +326,12 @@ describe("a memory's page", () => {
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith(id));
   });
 
-  it("reads a project memory and offers a vote only: a change to it is a request", async () => {
-    const api = fakeApi({ get: vi.fn(async () => detail({ kind: "project" })) });
+  it("reads a project memory of a project the person does not maintain: a vote, and a change is a request they suggest", async () => {
+    const api = fakeApi({ get: vi.fn(async () => detail({ kind: "project", project: { id: 5, name: "shop" } })) });
     show(`#/me/memories/memory/${id}`, api);
-    expect(await screen.findByText(/A change to it is a request to its maintainers/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Suggest a change…" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete…" })).toBeNull();
     expect(screen.getByRole("button", { name: "Up" })).toBeInTheDocument();
   });
 

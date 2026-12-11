@@ -130,7 +130,7 @@ const GROUP_ICON: Record<GroupIconName, ReactNode> = {
 
 /** The pages a link elsewhere in the console can open: `#/admin/settings`, `#/admin/certificates`, `#/admin/harness` and `#/admin/archived-channels` (a request to delete one for good, #1496). */
 function tabForHash(hash: string): TabId | null {
-  return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : hash === "#/admin/archived-channels" ? "archived" : null;
+  return hash === "#/admin/settings" ? "settings" : hash === "#/admin/certificates" ? "certs" : hash === "#/admin/harness" ? "harness" : hash === "#/admin/archived-channels" ? "archived" : hash === "#/admin/projects" ? "projects" : null;
 }
 
 interface AdminViewProps {

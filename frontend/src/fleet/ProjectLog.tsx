@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "./admin/admin.css";
 import { Pager } from "./admin/Pager";
-import { IconBack } from "./components/Icons";
+import { IconBack, IconCheck, IconClock, IconX } from "./components/Icons";
 import { PageHeader, Panel } from "./admin/Page";
 import { AlertLines, wordsOf, whenOf, type AlertLine } from "./recordLines";
 import { RespondError, type AccessNoticesApi, type ProjectRecordRead } from "./respondApi";
@@ -15,6 +15,25 @@ export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
     <button type="button" className="btn" data-testid="project-log-button" onClick={onOpen}>
       Project log
     </button>
+  );
+}
+
+/** The outcome of a line as a shape, a word and a colour: Asked is waiting, Appointed and Approved are done, and a withdrawn or rejected line is closed without one. */
+function OutcomePill({ outcome }: { outcome: string }) {
+  const done = /^(appointed|another person appointed|approved|cleared)$/i.test(outcome);
+  const open = /^(asked|sent|flagged)$/i.test(outcome);
+  if (open)
+    return (
+      <span className="badge soon">
+        <IconClock />
+        {outcome}
+      </span>
+    );
+  return (
+    <span className="badge off">
+      {done ? <IconCheck /> : <IconX />}
+      {outcome}
+    </span>
   );
 }
 
@@ -48,6 +67,8 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
     (): AlertLine[] => (data?.rows ?? []).flatMap((r) => (r.source === "alert" ? [{ seq: r.seq, t: r.t, head: r.head, rest: r.rest, active: r.active, byName: r.byName }] : [])),
     [data],
   );
+  // The Outcome column is there when the log holds a line that has one: an ask to maintain, a flag or a request (#1404).
+  const outcomes = (data?.rows ?? []).some((r) => "outcome" in r);
   const body = (
     <>
       {back && (
@@ -78,6 +99,7 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                     <thead>
                       <tr>
                         <th scope="col">When</th>
+                        {outcomes && <th scope="col">Outcome</th>}
                         <th scope="col">Who</th>
                         <th scope="col">What happened</th>
                       </tr>
@@ -90,6 +112,11 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                             <td className="mm-c" data-l="When">
                               {whenOf(r.t)}
                             </td>
+                            {outcomes && (
+                              <td className="mm-c" data-l="Outcome">
+                                {"outcome" in r && <OutcomePill outcome={r.outcome} />}
+                              </td>
+                            )}
                             <td className="mm-c" data-l="Who">
                               {w.who}
                             </td>

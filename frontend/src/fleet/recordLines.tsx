@@ -53,6 +53,7 @@ const ACT: Record<string, string> = {
 /** Who did it and what happened, for one line, in the mockup's words. A line of a kind this page does not know is said plainly, never hidden. */
 export function wordsOf(r: Row, project: string): Words {
   if (r.source === "alert") return { who: r.byName, what: r.head };
+  if (r.source === "ask" || r.source === "flag" || r.source === "request") return { who: r.who, what: r.what };
   if (r.source === "memory") {
     const who = r.personName ?? r.agentName ?? "An agent";
     if (r.act === "search") return { who, what: `Searched ${project}'s memories` };

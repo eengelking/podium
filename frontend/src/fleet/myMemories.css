@@ -117,3 +117,36 @@
   :is(.adminv, .sg-adm) .mm-quote { margin: 0 12px 12px; }
   .sg-adm .mm-quote { margin: 0; }
 }
+/* The project requests, flags and asks to maintain (#1404, mockup/podium-align-project-requests.html). The classes start with mm-; every colour is a token. */
+.adminv .mm-diff, .sg-adm .mm-diff { font: 12px/1.6 var(--font-mono); padding: 6px 0; overflow-wrap: anywhere; border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); }
+:is(.adminv, .sg-adm) .mm-diff > div { display: grid; grid-template-columns: 3ch minmax(0, 1fr); padding: 0 12px; white-space: pre-wrap; }
+:is(.adminv, .sg-adm) .mm-diff > div > span:first-child { color: var(--muted); }
+:is(.adminv, .sg-adm) .mm-diff .a { background: color-mix(in srgb, var(--good) 14%, transparent); }
+:is(.adminv, .sg-adm) .mm-diff .r { background: color-mix(in srgb, var(--crit) 14%, transparent); }
+:is(.adminv, .sg-adm) .mm-diff .r > span:last-child { text-decoration: line-through; text-decoration-color: var(--muted); }
+:is(.adminv, .sg-adm) .mm-finds { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+:is(.adminv, .sg-adm) .mm-finds li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+:is(.adminv, .sg-adm) .mm-finds code, :is(.adminv, .sg-adm) .mm-code { font: 12px var(--font-mono); background: var(--bg); border: 1px solid var(--grid); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+:is(.adminv, .sg-adm) .mm-nomargin { margin: 0; }
+:is(.adminv, .sg-adm) .mm-lab { font-weight: 600; margin-bottom: 4px; }
+:is(.adminv, .sg-adm) .mm-opts { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+:is(.adminv, .sg-adm) .mm-opts legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+:is(.adminv, .sg-adm) .mm-opts label { display: flex; gap: 8px; align-items: flex-start; }
+:is(.adminv, .sg-adm) .mm-opts .hint { margin: 0; }
+:is(.adminv, .sg-adm) .mm-countline { display: block; margin: 0; max-width: none; }
+:is(.adminv, .sg-adm) .mm-chars { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+:is(.adminv, .sg-adm) .mm-chars.bad { color: var(--crit-text); font-weight: 600; }
+:is(.adminv, .sg-adm) textarea.field.mm-short-ta { min-height: 64px; }
+:is(.adminv, .sg-adm) .mm-copy { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; font: 12.5px/1.6 var(--font-mono); }
+:is(.adminv, .sg-adm) .mm-combo .mm-pick { position: static; width: 100%; box-sizing: border-box; margin-top: 4px; }
+:is(.adminv, .sg-adm) .mm-pick .ft { cursor: default; color: var(--muted); font-size: 11.5px; }
+.adminv .mm-headrow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--grid); }
+.adminv .mm-headrow .mm-h3 { margin: 0; }
+.adminv .mm-bare { padding: 0; border: 0; }
+.adminv .modal.mm-form .sbody > * + * { margin-top: 12px; }
+.adminv .mm-held { margin: 0; padding: 8px 16px; border-top: 1px solid var(--grid); max-width: none; }
+.adminv .mm-askline { margin: 8px 0; }
+.adminv .mm-askrow { display: inline-flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.adminv .mm-wrapb { white-space: normal; height: auto; }
+.adminv .mm-count { margin-left: 6px; }
+.adminv .mm-menu-host { position: relative; display: inline-block; }

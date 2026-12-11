@@ -2,6 +2,7 @@
 // at most once a second. Nothing here holds the text of a memory.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconWarn, IconX } from "./components/Icons";
+import { Tip } from "./components/Tip";
 import { RespondError, type MemoryListRow } from "./respondApi";
 
 const MEMORIES_HASH = "#/me/memories";
@@ -11,6 +12,8 @@ export type MemoriesView =
   | { view: "global" }
   | { view: "project"; id: number }
   | { view: "projectLog"; id: number }
+  /** A project's Requests page (#1404); `request` is the one opened in its window. */
+  | { view: "requests"; id: number; request?: string }
   | { view: "memory"; id: string }
   | { view: "trash" }
   | { view: "log" };
@@ -23,7 +26,14 @@ export function viewOf(hash: string): MemoriesView {
   if (a === "trash") return { view: "trash" };
   if (a === "log") return { view: "log" };
   if (a === "memory" && b && /^[0-9a-f-]{8,64}$/.test(b)) return { view: "memory", id: b };
-  if (a === "project" && b && /^\d{1,12}$/.test(b)) return c === "log" ? { view: "projectLog", id: Number(b) } : { view: "project", id: Number(b) };
+  if (a === "project" && b && /^\d{1,12}$/.test(b)) {
+    if (c === "log") return { view: "projectLog", id: Number(b) };
+    if (c === "requests") {
+      const open = path[3];
+      return open && /^[0-9a-f-]{8,64}$/.test(open) ? { view: "requests", id: Number(b), request: open } : { view: "requests", id: Number(b) };
+    }
+    return { view: "project", id: Number(b) };
+  }
   return { view: "overview" };
 }
 
@@ -41,6 +51,8 @@ export const hashOf = (v: MemoriesView): string => {
       return `${MEMORIES_HASH}/project/${v.id}`;
     case "projectLog":
       return `${MEMORIES_HASH}/project/${v.id}/log`;
+    case "requests":
+      return `${MEMORIES_HASH}/project/${v.id}/requests${v.request ? `/${v.request}` : ""}`;
     default:
       return MEMORIES_HASH;
   }
@@ -112,15 +124,24 @@ export function daysLeft(endsAt: number, now: number): string {
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** State is a shape, a word and a colour, never colour alone. */
-export function StateBadge({ state }: { state: MemoryListRow["state"] }): ReactNode {
-  if (state === "flagged")
+/** The words a maintainer reads on "2 Flagged": who flagged it and why. A member never gets them. */
+const flagTip = (flags: { name: string; reason: string }[]): string => `Flagged by ${flags.length === 1 ? "1 person" : `${flags.length} people`}. ${flags.map((f) => `${f.name}: ${f.reason}`).join(". ")}`;
+
+/**
+ * State is a shape, a word and a colour, never colour alone. A flagged project memory says how many different people flagged it when the server told how many (#1404): a member reads the count and
+ * nothing else, and a maintainer, who is sent the names, gets them on hover and on focus (the app's Tip, which Escape closes). A memory held back by the flags says Hidden and the count.
+ */
+export function StateBadge({ state, flaggers, hidden, flags }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flags?: { name: string; reason: string }[] }): ReactNode {
+  if (state === "flagged" || hidden === true) {
+    const count = flaggers === undefined ? "Flagged" : `${flaggers} Flagged`;
+    const word = flags && flags.length > 0 ? <Tip className="tt" text={flagTip(flags)}>{count}</Tip> : count;
     return (
-      <span className="badge serious">
+      <span className="badge bad" data-testid="flag-badge">
         <IconWarn />
-        Flagged
+        {hidden === true ? <>Hidden, {word}</> : word}
       </span>
     );
+  }
   if (state === "trashed")
     return (
       <span className="badge bad">

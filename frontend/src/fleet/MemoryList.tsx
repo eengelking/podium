@@ -8,9 +8,10 @@ import { Pager } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
 import { IconPin } from "./components/Icons";
 import { ProjectLogButton } from "./ProjectLog";
+import { AskToMaintain, HeldLine, NoMaintainerBar, RequestsLink, useProjectState } from "./ProjectState";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { agoOf, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
-import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow } from "./respondApi";
+import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow, RequestsApi } from "./respondApi";
 
 export interface ProjectInfo {
   id: number;
@@ -28,8 +29,9 @@ const SORTS = [
 
 export type ListTarget = { global: true } | { global: false; project: ProjectInfo };
 
-export function MemoryListPage({ api, access, target, admin, rev, accessRev, now }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number }) {
+export function MemoryListPage({ api, access, requests, target, admin, rev, accessRev, now }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number }) {
   const [q, setQ] = useState("");
+  const [said, setSaid] = useState("");
   const [type, setType] = useState("");
   const [scope, setScope] = useState<"" | "personal" | "project">("");
   const [tag, setTag] = useState("");
@@ -46,6 +48,9 @@ export function MemoryListPage({ api, access, target, admin, rev, accessRev, now
   const searching = words !== "";
   // A person who maintains the project and is not an Admin reads its log here; an Admin reads the same lines in Admin > Memories (#1433).
   const logs = !target.global && target.project.maintainer && !admin;
+  // What the project says of itself: no maintainer, the person's ask, the requests that wait and the memories flags hold back (#1404).
+  const project = useProjectState(requests, projectId, rev);
+  const ps = project.state;
 
   const filters = useMemo(
     (): MemoryFilters => ({ ...(target.global ? { project: "global" as const } : { project: target.project.id }), ...(scope ? { kind: scope } : {}), ...(type ? { type } : {}), ...(tag ? { tag } : {}), sort, page, pageSize }),
@@ -119,8 +124,26 @@ export function MemoryListPage({ api, access, target, admin, rev, accessRev, now
       <PageHeader
         title={name}
         lead={target.global ? "Your own preferences, which your agents use in every project. Only you and your agents see them." : `What your agents remember in ${name}, and the project memories its members read. Open a memory to read it, fix it or delete it.`}
-        actions={logs ? <ProjectLogButton onOpen={() => (window.location.hash = hashOf({ view: "projectLog", id: projectId! }))} /> : undefined}
+        actions={
+          logs || ps ? (
+            <div className="row2">
+              {ps && <RequestsLink state={ps} />}
+              {logs && <ProjectLogButton onOpen={() => (window.location.hash = hashOf({ view: "projectLog", id: projectId! }))} />}
+            </div>
+          ) : undefined
+        }
       />
+      {ps && <NoMaintainerBar state={ps} />}
+      {ps && requests && (
+        <div className="mm-askline">
+          <AskToMaintain api={requests} state={ps} onChanged={project.set} onSaid={setSaid} />
+        </div>
+      )}
+      {said && (
+        <p className="hint" role="status">
+          {said}
+        </p>
+      )}
       {logs && alerts.length > 0 && <AlertLines alerts={alerts} project={() => `${name}: a join, read and leave`} />}
       <Panel>
         <div className="tool">
@@ -247,7 +270,7 @@ export function MemoryListPage({ api, access, target, admin, rev, accessRev, now
                         <ScopeBadge kind={m.kind} />
                       </td>
                       <td className="mm-c" data-l="State">
-                        <StateBadge state={m.state} />
+                        <StateBadge state={m.state} flaggers={m.flaggers} hidden={m.hidden} />
                       </td>
                       <td className="mm-c" data-l="Weight">
                         <Weight w={m.weight} />
@@ -276,6 +299,7 @@ export function MemoryListPage({ api, access, target, admin, rev, accessRev, now
             )}
           </div>
         )}
+        {ps && !ps.you.maintainer && <HeldLine held={ps.held} />}
       </Panel>
     </>
   );
