@@ -281,9 +281,10 @@ export class Fleet {
     this.accessNotices = new AccessNotices(storage, this.groupNotices, now, () => this.accessNoticesChanged());
     this.projectNotices = new ProjectNotices({
       now,
-      unseen: async (personId) => (await this.brainFor({ personId }).unseenOutcomes(personId, { page: 1, pageSize: 50 })).rows,
+      brain: () => this.brainFor({ personId: null }),
       projectName: async (projectId) => (await storage.projects.get(projectId))?.name,
       changed: () => this.accessNoticesChanged(),
+      warn: (what, err) => this.logger.warn('brain.project_notice_failed', `podium: ${what}: ${(err as Error).message}`, { reason: (err as Error).message }),
     });
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
@@ -1065,8 +1066,8 @@ export class Fleet {
   async projectAsksEnded(projectId: number, asks: MaintainAsk[], appointed: string): Promise<void> {
     const project = (await this.storage.projects.get(projectId))?.name ?? '';
     for (const ask of asks) {
-      this.projectNotices.withdraw(`ask:${ask.id}`);
-      if (ask.howEnded === 'other-appointed') this.projectNotices.tell([ask.personId], noticeWords.askEnded(project, appointed, { label: 'Open the project', page: 'project', projectId }));
+      await this.projectNotices.withdraw(`ask:${ask.id}`);
+      if (ask.howEnded === 'other-appointed') await this.projectNotices.tell([ask.personId], noticeWords.askEnded(project, appointed, { label: 'Open the project', page: 'project', projectId }));
     }
   }
 

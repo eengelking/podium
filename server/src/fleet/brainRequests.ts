@@ -66,6 +66,10 @@ export interface RequestView {
   /** The memory's name: the proposed one while the request is open, else the memory's own now; null when neither is known. */
   name: string | null;
   requester: { id: number; name: string };
+  /** The agent that sent it for the person, by the name it had; null for a person's own request. */
+  requestedByAgentName: string | null;
+  /** The agent that decided it for the person, by the name it had. */
+  decidedByAgentName: string | null;
   mine: boolean;
   baseVersion: string | null;
   sourceMemory: string | null;
@@ -188,6 +192,11 @@ export class BrainRequests {
     }
   }
 
+  /** The person as the store records them, whoever acted: an agent acts for its person, and is named beside them. */
+  private personActor(a: Actor): BrainActor {
+    return { kind: 'person', id: String(a.personId), name: a.name };
+  }
+
   /** The agent of a session as an actor, for a route that is not one of the requests' own. */
   agentActor(res: { locals: unknown }, reader: BrainReader, sessionId: string): Actor | null {
     return agentActorOf(this.d, res, reader, sessionId);
@@ -208,7 +217,8 @@ export class BrainRequests {
     for (const r of rows) {
       const header = r.memoryId === null || r.state !== 'open' ? undefined : await brain.memoryHeader(r.memoryId);
       out.push({
-        id: r.id, action: r.action, projectId: r.projectId, memoryId: r.memoryId, name: r.content?.name ?? (r.memoryId === null ? null : (known.get(r.memoryId) ?? null)),
+        id: r.id, action: r.action, projectId: r.projectId, memoryId: r.memoryId, name: r.content?.name ?? r.memoryName ?? (r.memoryId === null ? null : (known.get(r.memoryId) ?? null)),
+        requestedByAgentName: r.requestedByAgentName, decidedByAgentName: r.decidedByAgentName,
         requester: { id: r.requesterId, name: r.requesterName }, mine: r.requesterId === a.personId, baseVersion: r.baseVersion, sourceMemory: r.sourceMemory, targetMemory: r.targetMemory, linkKind: r.linkKind,
         state: r.state, stale: r.state === 'open' && r.action !== 'add' && (header === undefined || !['active', 'flagged'].includes(header.state) || header.versionId !== r.baseVersion),
         requestReason: r.requestReason, decisionReason: r.decisionReason, createdAt: r.createdAt, decidedAt: r.decidedAt, decidedBy: r.decidedBy, decidedByName: await this.personName(r.decidedBy),
@@ -308,7 +318,7 @@ export class BrainRequests {
         const seen = textField(body, 'version');
         if (seen !== undefined && seen !== header.versionId) throw stale();
         const view = await brain.memoryView(source);
-        return { ...out, sourceMemory: source, memory: view?.current?.content.name ?? '' };
+        return { ...out, sourceMemory: source, memory: view?.current?.content.name ?? '', ...(seen === undefined ? {} : { version: seen }) };
       }
       const f = fieldsOf(body);
       if (f.type === undefined || f.name === undefined || f.description === undefined || f.body === undefined) throw invalid('A request to add proposes a type, a name, a description and a body');
@@ -358,21 +368,25 @@ export class BrainRequests {
     const scope = await this.scopeOf(a, projectId, false, true);
     const p = await this.proposal(a, projectId, body);
     const brain = this.fleet.brainFor(a.toucher);
+    // The request binds to exactly the version the sender submitted, in the store's own transaction: a memory that moved in between is out of date, never bound to the newer version.
     const request = await brain.openRequest({
-      action: p.action, memoryId: p.memoryId, projectId, requesterId: a.personId, requesterName: a.name,
+      action: p.action, memoryId: p.memoryId, projectId, requesterId: a.personId, requesterName: a.name, ...(p.version === undefined ? {} : { baseVersion: p.version }), ...(a.agent ? { agent: { id: a.agent.id, name: a.agent.name } } : {}),
       ...(p.content ? { content: p.content } : {}), ...(p.sourceMemory ? { sourceMemory: p.sourceMemory } : {}), ...(p.targetMemory ? { targetMemory: p.targetMemory, linkKind: p.linkKind } : {}),
       ...(p.reason ? { requestReason: p.reason } : {}), reader: a.reader,
-    }, this.fleet.now());
+    }, this.fleet.now()).catch((err: unknown) => {
+      throw err instanceof BrainError && err.code === 'version-mismatch' ? stale() : err;
+    });
     const full = await brain.getRequest(request.id, { withContent: true });
     const memory = p.memory || full?.content?.name || 'the memory';
     const link: NoticeLink = { label: 'Open the request', page: 'request', projectId, requestId: request.id };
+    const key = `request:${request.id}`;
     const names = await this.maintainerNames(projectId);
     const sent = noticeWords.requestSent(scope.project.name, names.length > 0 ? words(names) : '', memory, link);
     if (names.length === 0) sent.rest = `It waits until an Admin appoints a maintainer. ${memory} is unchanged.`;
-    this.fleet.projectNotices.tell([a.personId], sent);
+    await this.fleet.projectNotices.tell([a.personId], { ...sent, key });
     const who = (await this.fleet.projectReads.told(projectId, a.personId)).people;
     const kindWords = p.action === 'add' ? 'To add' : p.action === 'update' ? 'To update' : p.action === 'remove' ? 'To remove' : 'To link';
-    this.fleet.projectNotices.tell(who, noticeWords.requestNew(a.name, scope.project.name, kindWords, memory, link));
+    await this.fleet.projectNotices.tell(who, { ...noticeWords.requestNew(a.name, scope.project.name, kindWords, memory, link), key });
     const [view] = await this.views(a, full ? [full] : [request]);
     return { request: view!, warnings: full?.content ? warningsOf(full.content) : [] };
   }
@@ -408,17 +422,19 @@ export class BrainRequests {
     const sent = textField(body, 'version');
     if (sent !== undefined && sent !== found.baseVersion) throw stale();
     const project = (await this.projects.get(found.projectId))?.name ?? '';
-    const memory = found.content?.name ?? (found.memoryId === null ? 'the memory' : ((await brain.memoryView(found.memoryId))?.current?.content.name ?? 'the memory'));
-    const by: BrainActor = a.agent ? { kind: 'agent', id: a.agent.id, name: a.agent.name } : a.author;
-    const done = await brain.decideRequest(found.id, outcome, by, this.fleet.now(), outcome === 'rejected' ? { reason: reason! } : {});
+    const memory = found.memoryName ?? found.content?.name ?? 'the memory';
+    // The decision is the person's: an agent that made it for them is kept beside it (the request's `decidedByAgent`), and the memory log names both.
+    const done = await brain.decideRequest(found.id, outcome, this.personActor(a), this.fleet.now(), { ...(outcome === 'rejected' ? { reason: reason! } : {}), ...(a.agent ? { agent: { id: a.agent.id, name: a.agent.name } } : {}) });
     if (a.admin && a.viewer) await this.fleet.storage.people.log('project_request_decided', `${a.viewer.actor} ${done.state === 'approved' ? 'approved' : done.state === 'rejected' ? 'rejected' : 'could not approve (out of date)'} a request in ${project}, as a maintainer`, 'podium', this.fleet.now(), a.viewer.actor).catch(() => undefined);
     const state = done.state === 'approved' ? 'approved' : done.state === 'stale' ? 'stale' : 'rejected';
     const versions = done.applied ? (await brain.memoryVersions(done.applied.id)).length : null;
+    // Whoever was told that this request waits is not shown it any more.
+    await this.fleet.projectNotices.withdraw(`request:${found.id}`);
     if (found.requesterId !== a.personId) {
-      this.fleet.projectNotices.tell([found.requesterId], noticeWords.outcome(found, project, state, a.agent ? `${a.name}'s agent ${a.agent.name}` : a.name, memory, { version: versions, reason: done.decisionReason, agent: null }));
+      await this.fleet.projectNotices.tell([found.requesterId], noticeWords.outcome(found, project, state, a.agent ? `${a.name}'s agent ${a.agent.name}` : a.name, memory, { version: versions, reason: done.decisionReason, agent: null }));
     }
     // The person whose agent decided is told in their own session, as them.
-    if (a.agent && state === 'approved') this.fleet.projectNotices.tell([a.personId], { ...noticeWords.outcome(found, project, 'approved', a.name, memory, { version: versions, agent: a.agent.name }), head: `Your agent ${a.agent.name} approved a request.`, rest: `${project}: ${memory}${found.action === 'update' && versions ? `, now version ${versions}` : ''}. It is in the project's log.`, requestId: undefined });
+    if (a.agent && state === 'approved') await this.fleet.projectNotices.tell([a.personId], { ...noticeWords.outcome(found, project, 'approved', a.name, memory, { version: versions, agent: a.agent.name }), head: `Your agent ${a.agent.name} approved a request.`, rest: `${project}: ${memory}${found.action === 'update' && versions ? `, now version ${versions}` : ''}. It is in the project's log.`, requestId: undefined });
     const [view] = await this.views(a, [done]);
     return { request: view!, stale: state === 'stale', applied: done.applied ? { memoryId: done.applied.id, version: done.applied.versionId } : null };
   }
@@ -428,7 +444,8 @@ export class BrainRequests {
     const brain = this.fleet.brainFor(a.toucher);
     const found = MEMORY_ID.test(requestId) ? await brain.getRequest(requestId) : undefined;
     if (!found || found.requesterId !== a.personId) throw noRequest();
-    const done = await brain.decideRequest(found.id, 'withdrawn', a.agent ? { kind: 'agent', id: a.agent.id, name: a.agent.name } : a.author, this.fleet.now());
+    const done = await brain.decideRequest(found.id, 'withdrawn', this.personActor(a), this.fleet.now(), a.agent ? { agent: { id: a.agent.id, name: a.agent.name } } : {});
+    await this.fleet.projectNotices.withdraw(`request:${found.id}`);
     return (await this.views(a, [done]))[0]!;
   }
 
@@ -441,7 +458,7 @@ export class BrainRequests {
       if (err instanceof BrainError && err.code === 'not-found') throw noRequest();
       throw err;
     }
-    this.fleet.projectNotices.seen(a.personId, requestId);
+    await this.fleet.projectNotices.seen(a.personId, requestId);
   }
 
   // ---- a maintainer's own acts ----------------------------------------------------------------------------------------
@@ -473,7 +490,9 @@ export class BrainRequests {
       : p.action === 'update' ? { action: 'update', memoryId: p.memoryId!, version: p.version!, content: content! }
       : p.action === 'remove' ? { action: 'remove', memoryId: p.memoryId!, version: p.version! }
       : { action: 'link', memoryId: p.memoryId!, targetMemory: p.targetMemory!, linkKind: p.linkKind! };
-    const out = await brain.actProject(act, by, this.fleet.now());
+    const out = await brain.actProject(act, by, this.fleet.now()).catch((err: unknown) => {
+      throw err instanceof BrainError && err.code === 'version-mismatch' ? stale() : err;
+    });
     await this.loggedAct(a, projectId, `${p.action === 'add' ? 'added' : p.action === 'update' ? 'updated' : p.action === 'remove' ? 'removed' : 'linked'} a project memory`);
     return { memoryId: out.memory?.id ?? p.memoryId, version: out.memory?.versionId ?? null, edgeId: out.edge?.id ?? null, changed: out.changed };
   }
@@ -495,8 +514,9 @@ export class BrainRequests {
     const [project, memory, limits, told] = await Promise.all([this.projects.get(projectId), brain.memoryView(memoryId), brain.brainLimits(), this.fleet.projectReads.told(projectId, a.personId)]);
     const name = memory?.current?.content.name ?? 'a memory';
     const link: NoticeLink = { label: 'Open the memory', page: 'memory', projectId, memoryId };
-    this.fleet.projectNotices.tell(told.people, noticeWords.flag(a.name, project?.name ?? '', name, r.flaggers, limits.flagsToHide, link));
-    if (r.becameHidden) this.fleet.projectNotices.tell(told.people, noticeWords.hidden(project?.name ?? '', name, r.flaggers, { ...link, label: 'Review it' }));
+    // One notice for each flagger and memory, so that the clearing takes back exactly these.
+    await this.fleet.projectNotices.tell(told.people, { ...noticeWords.flag(a.name, project?.name ?? '', name, r.flaggers, limits.flagsToHide, link), key: `flag:${memoryId}:${a.personId}`, memoryId });
+    if (r.becameHidden) await this.fleet.projectNotices.tell(told.people, { ...noticeWords.hidden(project?.name ?? '', name, r.flaggers, { ...link, label: 'Review it' }), key: `hidden:${memoryId}`, memoryId });
   }
 
   /** An unsafe vote is its person's flag too: it is told as a flag is when it added one. A vote that changed nothing, or that flagged nothing, tells no one. */
@@ -506,12 +526,19 @@ export class BrainRequests {
     if (header) await this.flagged(a, memoryId, { memory: header, flaggers: r.flaggers, added: true, becameHidden: r.becameHidden });
   }
 
-  /** A maintainer cleared the flags: the other maintainers are told, with no names of the flaggers. */
-  async cleared(a: Actor, memory: MemoryRow): Promise<void> {
+  /** The people who flag a memory now, by id, read before the flags are cleared so that the notices of those flags can be taken back. A maintainer's read of who flagged is theirs (the project log); nothing of it is answered. */
+  async flaggerIds(a: Actor, memoryId: string): Promise<number[]> {
+    return MEMORY_ID.test(memoryId) ? (await this.fleet.brainFor(a.toucher).flaggers(memoryId)).map((x) => x.personId) : [];
+  }
+
+  /** A maintainer cleared the flags: the notices of those flags and of the hiding are taken back, and the other maintainers are told it is done, with no names of the flaggers. */
+  async cleared(a: Actor, memory: MemoryRow, flaggers: number[] = []): Promise<void> {
     if (memory.kind !== 'project' || memory.projectId === null) return;
+    for (const id of flaggers) await this.fleet.projectNotices.withdraw(`flag:${memory.id}:${id}`);
+    await this.fleet.projectNotices.withdraw(`hidden:${memory.id}`);
     const brain = this.fleet.brainFor(a.toucher);
     const [project, view, told] = await Promise.all([this.projects.get(memory.projectId), brain.memoryView(memory.id), this.fleet.projectReads.told(memory.projectId, a.personId)]);
-    this.fleet.projectNotices.tell(told.people, noticeWords.cleared(a.name, project?.name ?? '', view?.current?.content.name ?? 'a memory', { label: 'Open the memory', page: 'memory', projectId: memory.projectId, memoryId: memory.id }));
+    await this.fleet.projectNotices.tell(told.people, { ...noticeWords.cleared(a.name, project?.name ?? '', view?.current?.content.name ?? 'a memory', { label: 'Open the memory', page: 'memory', projectId: memory.projectId, memoryId: memory.id }), memoryId: memory.id });
   }
 
   // ---- asks to maintain -------------------------------------------------------------------------------------------------
@@ -541,9 +568,9 @@ export class BrainRequests {
     const [told, requests, maintainers] = await Promise.all([this.askRecipients(projectId, a.personId), this.fleet.brainFor(a.toucher).listRequests({ projectId, states: ['open'] }, { page: 1, pageSize: 1 }), this.fleet.projectReads.told(projectId, null)]);
     const count = maintainers.empty ? 0 : maintainers.people.length;
     const link: NoticeLink = { label: 'Open the project', page: 'project', projectId };
-    this.fleet.projectNotices.tell([a.personId], noticeWords.askSent(scope.project.name, count > 0, link, key));
-    this.fleet.projectNotices.tell(told.maintainers, noticeWords.askMaintainer(a.name, scope.project.name, link, key));
-    this.fleet.projectNotices.tell(told.admins, noticeWords.askAdmin(a.name, scope.project.name, count, requests.total, { ...link, label: 'Appoint a maintainer' }, key));
+    await this.fleet.projectNotices.tell([a.personId], noticeWords.askSent(scope.project.name, count > 0, link, key));
+    await this.fleet.projectNotices.tell(told.maintainers, noticeWords.askMaintainer(a.name, scope.project.name, link, key));
+    await this.fleet.projectNotices.tell(told.admins, noticeWords.askAdmin(a.name, scope.project.name, count, requests.total, { ...link, label: 'Appoint a maintainer' }, key));
     return ask;
   }
 
@@ -551,7 +578,7 @@ export class BrainRequests {
   async withdrawAsk(a: Actor, projectId: number): Promise<MaintainAsk> {
     await this.scopeOf(a, projectId, false, true);
     const ask = await this.projects.withdrawAsk(projectId, a.personId, this.fleet.now());
-    this.fleet.projectNotices.withdraw(`ask:${ask.id}`);
+    await this.fleet.projectNotices.withdraw(`ask:${ask.id}`);
     return ask;
   }
 }

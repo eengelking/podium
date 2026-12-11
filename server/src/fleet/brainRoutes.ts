@@ -234,9 +234,10 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     const a = agentActorOf(d, res, who, session);
     if (!a) return void res.status(404).json(NOT_FOUND);
     try {
+      const flaggers = await requests.flaggerIds(a, memoryId);
       const out = await fleet.brainWeights.clearFlag(a.toucher as Toucher & { personId: number }, await requests.readerOf(a), memoryId, (projectId) => requests.maintains(a, projectId));
       if ('refused' in out) return void refuse(req, res, 403, "Only a maintainer's agent with the permission set in My reporters clears the flags of a project memory.", { code: 'not-a-maintainer' });
-      await requests.cleared(a, out.memory);
+      await requests.cleared(a, out.memory, flaggers);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
     } catch (err) {
       failed(req, res, err);
@@ -378,8 +379,19 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const { loaded, ...rest } = e;
     return ids ? { ...rest, loaded } : { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length };
   };
-  const send = (res: Response, log: Paged<LogEntry>, ids: boolean): void => {
-    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids)) });
+  const send = (res: Response, log: Paged<LogEntry>, ids: boolean, asks?: unknown): void => {
+    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids)), ...(asks === undefined ? {} : { asks }) });
+  };
+  /**
+   * The ask history of a project, for its log (#1404, board Q21): each ask to maintain with who made it and when, and how it ended (`asked` while it is open, then `appointed`, `other-appointed` or `withdrawn`), newest first and paged
+   * by `askPage` and `askPageSize`. Names and times only, no text and no reason.
+   */
+  const askHistory = async (req: Request, projectId: number) => {
+    const got = await fleet.storage.projects.askHistory(projectId, { page: Number(req.query.askPage), pageSize: Number(req.query.askPageSize) });
+    return {
+      total: got.total, page: got.page, pageSize: got.pageSize,
+      rows: got.rows.map((a) => ({ id: a.id, personId: a.personId, person: a.personName, askedAt: a.createdAt, endedAt: a.endedAt, outcome: a.howEnded ?? 'asked', madeWhenNoMaintainer: a.madeWhenNoMaintainer })),
+    };
   };
 
   browser.get('/brain/log', asyncHandler(async (req, res) => {
@@ -398,7 +410,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId)) && !me.admin) return notYours(res, 'not-a-maintainer');
     if (!(await recorded(req, res, me, projectId, { kind: 'log' }))) return;
     await fleet.memoryLog.flush();
-    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false);
+    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false, await askHistory(req, projectId));
   }));
 
   // An Admin's open read of a project's log pings this every 15 seconds so the maintainers keep seeing that it is being read (#1433). It records nothing new: a read that was never made is not kept alive.
@@ -430,7 +442,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const now = fleet.now();
     const got = await fleet.storage.projects.record(projectId, pageOf(req));
     const rows = got.rows.map((r) => (r.source === 'alert' ? { ...r, ...recordAlertWords(r, name, projectId), active: now - r.t < ACCESS_ALERT_SHOWN_MS } : r));
-    res.set('Cache-Control', 'no-store').json({ ok: true, serverTime: now, project: name, total: got.total, page: got.page, pageSize: got.pageSize, rows });
+    res.set('Cache-Control', 'no-store').json({ ok: true, serverTime: now, project: name, total: got.total, page: got.page, pageSize: got.pageSize, rows, asks: await askHistory(req, projectId) });
   }));
 
   browser.get('/brain/memories/:id/log', asyncHandler(async (req, res) => {
@@ -524,9 +536,10 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
     try {
+      const flaggers = await requests.flaggerIds(me.actor, id);
       const out = await fleet.brainWeights.clearFlag(me.who, me.reader, id);
       if ('refused' in out) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: out.refused });
-      await requests.cleared(me.actor, out.memory);
+      await requests.cleared(me.actor, out.memory, flaggers);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
     } catch (err) {
       refused(res, err);

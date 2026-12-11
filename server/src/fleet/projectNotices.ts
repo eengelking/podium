@@ -3,22 +3,15 @@
 // a callout in the person's `podium-reporter` sessions, which goes to the person and never to the model. Words only: a project, a person, a memory's name, a count and a reason someone typed to be read by a person who is
 // owed it. Never a memory's text.
 //
-// An event notice is kept in memory for `SHOWN_MS` and is lost when the server restarts: the console's X hides a notice in this browser only (DECISIONS of 2026-12-10, Q11), and nothing about a notice is stored but
-// what the stores keep already. The one persistent notice is the requester's outcome, which the store keeps as an unseen outcome until the requester opens the request (`markOutcomeSeen`), so a restart loses its
-// memory's name and no more. The time is injected, so a test controls the clock.
+// Every notice is stored (the brain store's project notices), so a restart loses none. A notice is owed for 30 days, and what `acknowledge` means is decided per kind, from how the access notices behave: the console's X hides
+// a notice in this browser only (board Q11) and acknowledges nothing; a reporter callout keeps being shown while the notice is owed, as an access notice is. A notice ends when the thing it is about is settled:
+// - the outcome of a request is acknowledged when its sender opens the request (`seen`), the one thing a person does to close it;
+// - the notices of a request (sent, new), of an ask and of a flag are taken back by their key when the request is decided, the ask ends or the flags are cleared, so nobody is shown what is no longer so;
+// - a confirmation that nothing is waiting on (flags cleared, an ask ended by another's appointment) stays its 30 days.
+// The time is injected, so a test controls the clock.
 import type { AdminNotice } from './chatAdminNotices.js';
-import type { BrainRequest } from '../storage/brainRows.js';
-
-/** How long an event notice is kept. */
-const PROJECT_NOTICE_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
-/** The most event notices one person holds; a new one past it drops the oldest. */
-const OWED_MAX = 100;
-/** How long one look at a person's unseen outcomes is reused, so a report every few seconds does not read them every time. */
-const CACHE_MS = 15_000;
-/** The most unseen outcomes read for one person. */
-const OUTCOMES_MAX = 50;
-/** The most distinct people held at once. */
-const MAX_TRACKED = 1000;
+import type { BrainRequest, ProjectNoticeRow } from '../storage/brainRows.js';
+import type { AuditedBrain } from '../brain/memoryLog.js';
 
 type ProjectNoticeKind =
   | 'request-sent' | 'request-new' | 'request-approved' | 'request-rejected' | 'request-stale'
@@ -34,7 +27,7 @@ export interface NoticeLink {
   memoryId?: string;
 }
 
-/** What a notice says and where it goes, before it is given to anyone. `key` names what it is about, so that one thing's notices can be taken back together (an ask that was withdrawn). */
+/** What a notice says and where it goes, before it is given to anyone. `key` names what it is about, so that it is raised once for a person and one thing's notices are taken back together (`ask:<id>`, `request:<id>`). */
 export interface NoticeIn {
   kind: ProjectNoticeKind;
   severity: 'info' | 'warning';
@@ -49,121 +42,103 @@ export interface NoticeIn {
   key?: string;
   /** For the requester's outcome: the request, so that opening it closes the notice. */
   requestId?: string;
+  /** The memory it names, so a purge of that memory removes the notice. */
+  memoryId?: string;
 }
 
 /** A notice as the console gets it. The id is the notice's own and never a person's. */
-export interface ProjectNoticeView extends Omit<NoticeIn, 'terminal' | 'key'> {
+export interface ProjectNoticeView extends Omit<NoticeIn, 'terminal' | 'key' | 'memoryId'> {
   id: string;
   at: number;
   text: string;
 }
 
-interface Stored extends NoticeIn {
-  id: string;
-  at: number;
-}
-
 export interface ProjectNoticeDeps {
-  now: () => number;
-  /** The requests of a person that ended and whose outcome they have not seen, with no text. */
-  unseen: (personId: number) => Promise<BrainRequest[]>;
+  /** The brain's store for a call that is no one's touch of a memory (the notices hold a memory's name and never its text). */
+  brain: () => AuditedBrain;
   /** A project's name; undefined when it is gone. */
   projectName: (projectId: number) => Promise<string | undefined>;
+  now: () => number;
   /** Open consoles read their notices again. */
   changed: () => void;
+  /** A notice that could not be stored never fails what raised it: it is said once. */
+  warn: (what: string, err: unknown) => void;
 }
+
+/** What a stored notice kept of where it goes: the link, and the request it is about. */
+interface Kept {
+  link: NoticeLink | null;
+  requestId?: string;
+}
+
+const keptOf = (row: ProjectNoticeRow): Kept => {
+  try {
+    const parsed = JSON.parse(row.linkJson ?? 'null') as Kept | null;
+    return parsed && typeof parsed === 'object' ? parsed : { link: null };
+  } catch {
+    return { link: null };
+  }
+};
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The words of an outcome the store kept and the server forgot the details of (a restart): it names no memory when it cannot. */
-function outcomeWords(r: BrainRequest, project: string): Pick<NoticeIn, 'kind' | 'severity' | 'head' | 'rest' | 'link'> {
-  const what = r.action === 'add' ? 'your request to add a memory' : r.action === 'update' ? 'your request to update a memory' : r.action === 'remove' ? 'your request to remove a memory' : 'your request to link two memories';
-  const link: NoticeLink = { label: 'Open the request', page: 'request', projectId: r.projectId, requestId: r.id };
-  if (r.state === 'approved') return { kind: 'request-approved', severity: 'info', head: 'Your request was approved.', rest: `A maintainer of ${project} approved ${what}.`, link };
-  if (r.state === 'rejected') return { kind: 'request-rejected', severity: 'info', head: 'Your request was rejected.', rest: `A maintainer of ${project} rejected ${what}.${r.decisionReason ? ` Reason: ${r.decisionReason}` : ''}`, link };
-  return { kind: 'request-stale', severity: 'warning', head: 'Your request is out of date.', rest: `The memory changed after you sent ${what}. A maintainer can only reject it. Send it again from the new version.`, link: { ...link, label: 'Send it again' } };
-}
-
 export class ProjectNotices {
-  private readonly held = new Map<number, Stored[]>();
-  private readonly outcomes = new Map<number, { at: number; rows: BrainRequest[] }>();
-  /** The words the server knew when a request was decided, for the notice of it: gone with a restart. */
-  private readonly decided = new Map<string, NoticeIn>();
-  private seq = 0;
-
   constructor(private readonly d: ProjectNoticeDeps) {}
 
-  /** Gives the notice to each of these people. A person is given it once. Open consoles are told something changed. */
-  tell(people: Iterable<number>, n: NoticeIn): void {
-    const at = this.d.now();
-    const to = new Set(people);
-    for (const personId of to) {
-      const list = this.held.get(personId) ?? [];
-      if (!this.held.has(personId) && this.held.size >= MAX_TRACKED) this.held.delete(this.held.keys().next().value as number);
-      list.push({ ...n, id: `pn-${++this.seq}`, at });
-      if (list.length > OWED_MAX) list.splice(0, list.length - OWED_MAX);
-      this.held.set(personId, list);
-    }
-    if (n.requestId !== undefined && (n.kind === 'request-approved' || n.kind === 'request-rejected' || n.kind === 'request-stale')) this.decided.set(n.requestId, n);
-    if (this.decided.size > 1000) this.decided.delete(this.decided.keys().next().value as string);
-    if (to.size > 0) {
-      for (const personId of to) this.outcomes.delete(personId);
-      this.d.changed();
+  /** Gives the notice to each of these people, once for each person and key. A failure to store it is said and never thrown. Open consoles are told something changed. */
+  async tell(people: Iterable<number>, n: NoticeIn): Promise<void> {
+    const personIds = [...new Set(people)];
+    if (personIds.length === 0) return;
+    const kept: Kept = { link: n.link, ...(n.requestId === undefined ? {} : { requestId: n.requestId }) };
+    try {
+      const made = await this.d.brain().raiseProjectNotice({
+        personIds, kind: n.kind, projectId: n.projectId, severity: n.severity, head: n.head, rest: n.rest, ...(n.terminal === undefined ? {} : { terminal: n.terminal }),
+        linkJson: JSON.stringify(kept), ...(n.key === undefined ? {} : { key: n.key }), ...(n.memoryId === undefined ? {} : { memoryId: n.memoryId }),
+      }, this.d.now());
+      if (made.length > 0) this.d.changed();
+    } catch (err) {
+      this.d.warn('a project notice could not be stored', err);
     }
   }
 
-  /** Takes back every notice that is about this thing (an ask that was withdrawn, or that ended). */
-  withdraw(key: string): void {
+  /** Takes back every notice about this thing that nobody has acknowledged (an ask that was withdrawn, a request that was decided). */
+  async withdraw(key: string): Promise<void> {
+    try {
+      if ((await this.d.brain().takeBackProjectNotices(key, this.d.now())) > 0) this.d.changed();
+    } catch (err) {
+      this.d.warn('project notices could not be taken back', err);
+    }
+  }
+
+  /** The requester opened the request: the notices of its outcome are acknowledged. */
+  async seen(personId: number, requestId: string): Promise<void> {
+    const brain = this.d.brain();
     let any = false;
-    for (const [personId, list] of this.held) {
-      const kept = list.filter((n) => n.key !== key);
-      if (kept.length !== list.length) {
-        any = true;
-        this.held.set(personId, kept);
-      }
+    for (const row of await brain.projectNoticesOwed(personId, this.d.now())) {
+      if (keptOf(row).requestId === requestId && row.kind.startsWith('request-') && row.kind !== 'request-new' && row.kind !== 'request-sent') any = (await brain.acknowledgeProjectNotice(row.id, personId, this.d.now())) || any;
     }
     if (any) this.d.changed();
   }
 
-  /** The requester opened the request: the notice of its outcome is closed. The store has recorded it as seen. */
-  seen(personId: number, requestId: string): void {
-    const list = this.held.get(personId);
-    if (list) this.held.set(personId, list.filter((n) => n.requestId !== requestId));
-    this.outcomes.delete(personId);
-    this.decided.delete(requestId);
-    this.d.changed();
-  }
-
-  /** What the person is owed, newest first: the event notices kept and the outcomes of their requests that they have not seen. */
+  /** What the person is owed, newest first, as the console shows it. */
   async owedTo(personId: number): Promise<ProjectNoticeView[]> {
-    const now = this.d.now();
-    const events = (this.held.get(personId) ?? []).filter((n) => now - n.at < PROJECT_NOTICE_SHOWN_MS);
-    const known = new Set(events.flatMap((n) => (n.requestId === undefined ? [] : [n.requestId])));
-    const views: ProjectNoticeView[] = events.map(({ key: _key, terminal: _terminal, ...n }) => ({ ...n, text: `${n.head} ${n.rest}` }));
-    for (const r of await this.unseenOf(personId)) {
-      if (known.has(r.id)) continue;
-      const was = this.decided.get(r.id);
-      const project = (await this.d.projectName(r.projectId)) ?? 'the project';
-      const words = was ?? { ...outcomeWords(r, project), projectId: r.projectId, project, requestId: r.id };
-      views.push({ kind: words.kind, severity: words.severity, projectId: r.projectId, project: words.project, head: words.head, rest: words.rest, link: words.link, requestId: r.id, id: `pn-out-${r.id}`, at: r.decidedAt ?? r.createdAt, text: `${words.head} ${words.rest}` });
+    const rows = await this.d.brain().projectNoticesOwed(personId, this.d.now());
+    const names = new Map<number, string>();
+    const views: ProjectNoticeView[] = [];
+    for (const r of rows) {
+      if (!names.has(r.projectId)) names.set(r.projectId, (await this.d.projectName(r.projectId)) ?? '');
+      const kept = keptOf(r);
+      views.push({
+        id: r.id, at: r.createdAt, kind: r.kind as ProjectNoticeKind, severity: r.severity, projectId: r.projectId, project: names.get(r.projectId)!, head: r.head, rest: r.rest, text: `${r.head} ${r.rest}`,
+        link: kept.link, ...(kept.requestId === undefined ? {} : { requestId: kept.requestId }),
+      });
     }
-    return views.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
+    return views;
   }
 
-  private async unseenOf(personId: number): Promise<BrainRequest[]> {
-    const now = this.d.now();
-    const hit = this.outcomes.get(personId);
-    if (hit && now >= hit.at && now - hit.at < CACHE_MS) return hit.rows;
-    const rows = (await this.d.unseen(personId)).slice(0, OUTCOMES_MAX);
-    if (!this.outcomes.has(personId) && this.outcomes.size >= MAX_TRACKED) this.outcomes.delete(this.outcomes.keys().next().value as number);
-    this.outcomes.set(personId, { at: now, rows });
-    return rows;
-  }
-
-  /** The notices as a person's reporter sessions show them: callouts that go to the person and never to the model. */
+  /** The notices as a person's reporter sessions show them: callouts that go to the person and never to the model, the words of a reporter's own when a notice has them. */
   async callouts(personId: number): Promise<AdminNotice[]> {
-    const mine = new Map((this.held.get(personId) ?? []).map((n) => [n.id, n]));
-    return (await this.owedTo(personId)).map((n) => ({ id: n.id, at: n.at, text: mine.get(n.id)?.terminal ?? n.text }));
+    return (await this.d.brain().projectNoticesOwed(personId, this.d.now())).map((r) => ({ id: r.id, at: r.createdAt, text: r.terminal ?? `${r.head} ${r.rest}` }));
   }
 }
 

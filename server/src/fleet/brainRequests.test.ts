@@ -1,6 +1,6 @@
 // The requests to a project's maintainers, a maintainer's own acts, flags and the asks to maintain, over HTTP (#1404, SPEC 13.3, 13.7, 13.11 and 13.13, DECISIONS 82, the board of the project requests): who may send, read and
 // decide, what a stale request does, who is told and in what words, and what an Admin who is not a member can and cannot do.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -12,7 +12,7 @@ import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 import { BRAIN } from '../storage/features.js';
 import { RELEASE_LINES } from './releaseLines.js';
-import type { BrainContentIn } from '../storage/brainRows.js';
+import { BrainError, type BrainContentIn } from '../storage/brainRows.js';
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -301,7 +301,8 @@ describe('deciding a request', () => {
     expect(one.body).toMatchObject({ ok: true, canDecide: true, proposed: { body: 'from dana' }, request: { id: fromDana } });
     const done = await approve(fromDana);
     expect(done.status).toBe(200);
-    expect(done.body.request).toMatchObject({ state: 'approved', decidedBy: expect.stringMatching(/^agent:/) });
+    // The decision is Ed's, and the agent that made it for him is kept beside it.
+    expect(done.body.request).toMatchObject({ state: 'approved', decidedBy: `person:${w.ed.person.id}`, decidedByName: 'Ed', decidedByAgentName: 's1', requestedByAgentName: null });
     expect((await w.storage.brain.memoryView(m.id))!.current!.content.body).toBe('from dana');
     await w.fleet.flush();
     const entry = (await w.storage.brain.projectLog(w.shop.id)).rows.find((e) => e.act === 'approval')!;
@@ -508,6 +509,9 @@ describe('flags on a project memory', () => {
     expect(cleared.body).toMatchObject({ ok: true, state: 'active' });
     expect((await w.as.dana.get(`${WEB}/memories?kind=project`)).body.rows).toHaveLength(1);
     expect((await w.notices('rita')).find((n) => n.kind === 'flags-cleared')).toMatchObject({ head: 'Ed cleared the flags on deploys in shop.' });
+    // The notices of those flags and of the hiding are taken back: only the clearing is left to read.
+    expect((await w.notices('ed')).filter((n) => n.kind === 'flag' || n.kind === 'hidden')).toEqual([]);
+    expect((await w.notices('rita')).map((n) => n.kind)).toEqual(['flags-cleared']);
     await w.fleet.flush();
     expect((await w.storage.brain.projectLog(w.shop.id)).rows.filter((e) => e.act === 'flag')).toHaveLength(3);
   });
@@ -588,19 +592,88 @@ describe('what the person is told', () => {
     expect((await request(w.app).get(`${WEB}/project-notices`)).status).toBe(401);
   });
 
-  it('keeps the outcome of a request until the sender opens it, from what the store keeps, with no memory name after a restart', async () => {
+  it('keeps every notice across a restart, from the store, with the names of memories, until the thing is settled or the person opens the outcome', async () => {
     const w = await setup();
     const m = await w.shared('deploys');
     const sent = await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId });
-    await w.decide('ed', sent.body.request.id, { outcome: 'reject', reason: REASON });
-    // A server that was restarted has none of the words it knew: the notice still stands, without the memory's name.
-    const fresh = (w.fleet as unknown as { projectNotices: { held: Map<number, unknown>; decided: Map<string, unknown> } }).projectNotices;
-    fresh.held.clear();
-    fresh.decided.clear();
-    const [n] = await w.notices('dana');
-    expect(n).toMatchObject({ kind: 'request-rejected', head: 'Your request was rejected.', rest: `A maintainer of shop rejected your request to remove a memory. Reason: ${REASON}` });
-    await w.as.dana.post(`${WEB}/requests/${sent.body.request.id}/seen`).set(H);
-    expect(await w.notices('dana')).toEqual([]);
+    const id = sent.body.request.id as string;
+    await w.as.mara.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    await w.as.dana.post(`${WEB}/projects/${w.lab.id}/ask`).set(H);
+    const before = { ed: await w.notices('ed'), dana: await w.notices('dana'), root: await w.notices('root') };
+    expect(before.ed.map((n) => n.kind).sort()).toEqual(['flag', 'request-new']);
+    // A server that was started again over the same storage owes the same notices, word for word, and its reporter callouts.
+    const again = new Fleet(w.storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: true });
+    const heard = async (who: number) => (await again.projectNotices.owedTo(who)).map((n) => [n.kind, n.head, n.rest]);
+    expect(await heard(w.ed.person.id)).toEqual(before.ed.map((n) => [n.kind, n.head, n.rest]));
+    expect(await heard(w.dana.person.id)).toEqual(before.dana.map((n) => [n.kind, n.head, n.rest]));
+    expect((await again.projectNotices.callouts(w.root.person.id)).map((c) => c.text)).toEqual([expect.stringContaining('Dana asked to maintain lab.')]);
+    // The decision takes back what told the maintainers and the sender that the request waited, and leaves the outcome, with the memory's name, until the sender opens it.
+    expect((await w.decide('ed', id, { outcome: 'reject', reason: REASON })).status).toBe(200);
+    expect((await again.projectNotices.owedTo(w.ed.person.id)).map((n) => n.kind)).toEqual(['flag']);
+    expect((await again.projectNotices.owedTo(w.rita.person.id)).map((n) => n.kind).sort()).toEqual(['ask-admin', 'flag']);
+    const [out] = await again.projectNotices.owedTo(w.dana.person.id);
+    expect(out).toMatchObject({ kind: 'request-rejected', rest: `Ed rejected your request to remove deploys. Reason: ${REASON}`, requestId: id });
+    await w.as.dana.post(`${WEB}/requests/${id}/seen`).set(H);
+    expect((await again.projectNotices.owedTo(w.dana.person.id)).map((n) => n.kind)).toEqual(['ask-sent']);
+    // The ask is taken back by its key as before.
+    await w.as.dana.delete(`${WEB}/projects/${w.lab.id}/ask`).set(H);
+    expect(await again.projectNotices.owedTo(w.dana.person.id)).toEqual([]);
+    expect(await again.projectNotices.owedTo(w.root.person.id)).toEqual([]);
+  });
+
+  it('shows who sent a request by an agent, who decided it for whom, and the memory name once the text is gone', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const byAgent = await w.agents.dana.post('requests', { action: 'add', type: 'reference', name: 'seed notes', description: 'd', body: 'b' });
+    expect(byAgent.body.request).toMatchObject({ requestedByAgentName: 's2', requester: { name: 'Dana' }, name: 'seed notes' });
+    const plain = await w.send('mara', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId });
+    await w.permit('ed', w.ed.person.id, w.shop.id);
+    expect((await w.agents.ed.post(`requests/${byAgent.body.request.id}/decide`, { outcome: 'reject', reason: REASON })).status).toBe(200);
+    expect((await w.decide('ed', plain.body.request.id, { outcome: 'reject', reason: REASON })).status).toBe(200);
+    await w.storage.brain.trashMemory(m.id, AGENT, NOW);
+    const list = await w.as.ed.get(`${WEB}/projects/${w.shop.id}/requests?state=decided&sort=memory&dir=asc`);
+    expect(list.body.rows.map((r: { name: string; decidedByName: string; decidedByAgentName: string | null; requestedByAgentName: string | null }) => [r.name, r.decidedByName, r.decidedByAgentName, r.requestedByAgentName])).toEqual([
+      ['deploys', 'Ed', null, null],
+      ['seed notes', 'Ed', 's1', 's2'],
+    ]);
+    expect((await w.as.ed.get(`${WEB}/projects/${w.shop.id}/requests?state=decided&q=seed`)).body.total).toBe(1);
+  });
+
+  it('refuses a request whose memory moved after the form was read as stale-request, from the store, and binds the version it was sent from', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const open = vi.spyOn(w.storage.brain, 'openRequest').mockRejectedValueOnce(new BrainError('version-mismatch', 'moved'));
+    const late = await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId });
+    expect(late).toMatchObject({ status: 409, body: { code: 'stale-request' } });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ baseVersion: m.versionId }), expect.anything(), undefined);
+    open.mockRestore();
+    expect((await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId })).body.request.baseVersion).toBe(m.versionId);
+  });
+
+  it('keeps the ask history in the project log, for maintainers and for an Admin who confirms, and the names of who flagged for maintainers only', async () => {
+    const w = await setup();
+    await w.as.dana.post(`${WEB}/projects/${w.shop.id}/ask`).set(H);
+    await w.as.mara.post(`${WEB}/projects/${w.shop.id}/ask`).set(H);
+    await w.as.mara.delete(`${WEB}/projects/${w.shop.id}/ask`).set(H);
+    await w.storage.projects.appoint(w.shop.id, w.dana.person.id, NOW + 5);
+    const history = (r: { body: { asks: { rows: { person: string; outcome: string; madeWhenNoMaintainer: boolean }[] } } }) => r.body.asks.rows.map((x) => [x.person, x.outcome, x.madeWhenNoMaintainer]).sort();
+    const expected = [['Dana', 'appointed', false], ['Mara', 'withdrawn', false]];
+    expect(history(await w.as.ed.get(`${WEB}/projects/${w.shop.id}/record`))).toEqual(expected);
+    // An Admin who is not a member confirms first, and the maintainers are told while the log is read, as for the rest of it.
+    expect((await w.as.root.get(`${WEB}/projects/${w.shop.id}/log`)).body).toMatchObject({ code: 'confirm' });
+    const read = await w.as.root.get(`${WEB}/projects/${w.shop.id}/log?confirm=1&askPageSize=1`);
+    expect(read.body.asks).toMatchObject({ total: 2, pageSize: 1 });
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live.map((l) => l.text)).toEqual(['Root (an Admin, not a member) is reading shop’s memory log.']);
+    expect(JSON.stringify(read.body.asks)).not.toMatch(/reason|body/);
+    // A member who is not a maintainer reads neither the log nor who flagged; the page shows a count.
+    expect((await w.as.mara.get(`${WEB}/projects/${w.shop.id}/record`)).status).toBe(403);
+    const m = await w.shared('deploys');
+    await w.as.mara.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    await w.as.eve.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    const flagged = await w.as.ed.get(`${WEB}/projects/${w.shop.id}/flagged`);
+    expect(flagged.body.rows[0]).toMatchObject({ flaggers: 1, flaggedBy: [{ person: 'Mara', personId: w.mara.person.id, at: expect.any(Number) }] });
+    expect((await w.as.mara.get(`${WEB}/projects/${w.shop.id}/flagged`)).status).toBe(403);
+    expect(JSON.stringify((await w.as.mara.get(`${WEB}/projects/${w.shop.id}`)).body)).not.toContain('Mara');
   });
 
   it('lists the requests with search, sort, state and pages, and a member sees theirs only', async () => {
