@@ -84,7 +84,7 @@ function world(on: On) {
 
 type World = ReturnType<typeof world>
 
-async function settle(w: World, rounds = 30) {
+async function settle(w: World, rounds = 10) {
   for (let i = 0; i < rounds; i++) await w.clock.advance(0)
 }
 
@@ -115,62 +115,52 @@ describe('the brain tools are registered only with the machine\'s brain option o
     expect(brainCalls(w)).toEqual([])
   })
 
-  test('the nine tools, as core defines them, once a reply came with the option on', ON, async ($, on) => {
-    const w = world(on)
-    expect(w.registered).toEqual([])
-    await started($, w)
-    expect(w.registered.filter((t) => t.startsWith('podium_brain_'))).toEqual([...BRAIN_TOOL_NAMES])
-    expect(w.defs.filter((d) => d.name.startsWith('podium_brain_'))).toEqual(brainToolDefinitions())
-  })
-})
-
-describe('the brain tools wait for the first report that went through', () => {
-  test('none while the session has not reported, the nine once it has', ON, async ($, on) => {
+  // One world holds both checks: the report fails first (no tools), then goes through (the nine). Each step has its own message.
+  test('the nine tools, as core defines them, only once a report went through with the option on', ON, async ($, on) => {
     const w = world(on)
     w.server.reportStatus = 500
+    expect(w.registered, 'before the session started').toEqual([])
     await started($, w)
-    expect(w.registered.filter((t) => t.startsWith('podium_brain_'))).toEqual([])
+    expect(w.registered.filter((t) => t.startsWith('podium_brain_')), 'while the first report fails').toEqual([])
     w.server.reportStatus = 200
     await w.clock.advance(60_000)
     await settle(w)
-    expect(w.registered.filter((t) => t.startsWith('podium_brain_'))).toEqual([...BRAIN_TOOL_NAMES])
+    expect(w.registered.filter((t) => t.startsWith('podium_brain_')), 'once a report went through').toEqual([...BRAIN_TOOL_NAMES])
+    expect(w.defs.filter((d) => d.name.startsWith('podium_brain_')), 'the definitions are core\'s').toEqual(brainToolDefinitions())
   })
 })
 
 describe('a brain tool call', () => {
-  test('GET reads a memory and the answer is in the frame', ON, async ($, on) => {
+  // One world and one session for every call; each step reads only the requests made since the step before it.
+  test('GET, PUT and DELETE, a subagent refused with no request, and a refusal shown in the server\'s words and not retried', ON, async ($, on) => {
     const w = world(on)
     w.server.routes['GET /brain/memories/m1'] = { status: 200, body: memoryBody }
-    await started($, w)
-    const out = await callTool($, w, 'podium_brain_get', { id: 'm1' })
-    expect(brainCalls(w).map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${BASE}/memories/m1`])
-    expect(out).toContain('written by: agent "build-pi"')
-  })
-
-  test('a change is a PUT and a delete a DELETE with the version in the query', ON, async ($, on) => {
-    const w = world(on)
     w.server.routes['PUT /brain/memories/m1'] = { status: 200, body: { ok: true, created: false, id: 'm1', version: 'v2', changed: true } }
     w.server.routes['DELETE /brain/memories/m1'] = { status: 200, body: { ok: true, id: 'm1', trashedAt: 5 } }
-    await started($, w)
-    expect(await callTool($, w, 'podium_brain_save', { id: 'm1', version: 'v1', body: 'new' })).toContain('now version v2')
-    expect(await callTool($, w, 'podium_brain_delete', { id: 'm1', version: 'v2' })).toContain('Recently deleted')
-    expect(brainCalls(w).map((c) => `${c.method} ${c.path}${c.search}`)).toEqual([`PUT ${BASE}/memories/m1`, `DELETE ${BASE}/memories/m1?version=v2`])
-  })
-
-  test('a subagent\'s call is refused, and nothing leaves the machine', ON, async ($, on) => {
-    const w = world(on)
-    await started($, w)
-    expect(await callTool($, w, 'podium_brain_search', { query: 'a', agentId: 'a-sub' })).toContain('Only an orchestrator')
-    expect(brainCalls(w)).toEqual([])
-  })
-
-  test('a refusal is shown in the server\'s own words and not retried', ON, async ($, on) => {
-    const w = world(on)
     w.server.routes['POST /brain/search'] = { status: 403, body: { ok: false, error: 'The brain is read-only for this session.', code: 'read-only' } }
     await started($, w)
-    const out = await callTool($, w, 'podium_brain_search', { query: 'a' })
-    expect(out).toBe('Not found. The brain is read-only for this session. Do not retry this call.')
-    expect(brainCalls(w)).toHaveLength(1)
+    let seen = 0
+    const since = () => {
+      const all = brainCalls(w)
+      const fresh = all.slice(seen)
+      seen = all.length
+      return fresh
+    }
+
+    const out = await callTool($, w, 'podium_brain_get', { id: 'm1' })
+    expect(since().map((c) => `${c.method} ${c.path}`), 'GET reads a memory').toEqual([`GET ${BASE}/memories/m1`])
+    expect(out, 'GET answer in the frame').toContain('written by: agent "build-pi"')
+
+    expect(await callTool($, w, 'podium_brain_save', { id: 'm1', version: 'v1', body: 'new' }), 'a change is a PUT').toContain('now version v2')
+    expect(await callTool($, w, 'podium_brain_delete', { id: 'm1', version: 'v2' }), 'a delete is a DELETE').toContain('Recently deleted')
+    expect(since().map((c) => `${c.method} ${c.path}${c.search}`), 'PUT then DELETE with the version in the query').toEqual([`PUT ${BASE}/memories/m1`, `DELETE ${BASE}/memories/m1?version=v2`])
+
+    expect(await callTool($, w, 'podium_brain_search', { query: 'a', agentId: 'a-sub' }), 'a subagent\'s call is refused').toContain('Only an orchestrator')
+    expect(since(), 'nothing leaves the machine for a subagent').toEqual([])
+
+    const refused = await callTool($, w, 'podium_brain_search', { query: 'a' })
+    expect(refused, 'a refusal in the server\'s own words').toBe('Not found. The brain is read-only for this session. Do not retry this call.')
+    expect(since(), 'a refusal is not retried').toHaveLength(1)
   })
 })
 
@@ -178,42 +168,30 @@ describe('a brain tool leaves no trace in what the reporter sends (SPEC 13.7)', 
   const FEED = { options: { brain: 'sync', userName: 'Ed', activityFeed: true, sessionRecording: true } }
   const recEntries = (w: World): RecordingEntry[] => w.calls.filter((c) => c.path.endsWith('/recording')).flatMap((c) => (c.body as RecordingBatch).entries)
 
-  test('the feed and the stored activity hold a call beside it and not a word of it', FEED, async ($, on) => {
+  // One world and one session: a search, a failed save and a get (each with the needle in it) and then one Read beside them.
+  test('the feed, the stored activity, the failure record and a recording hold a call beside the brain calls and not a word of them', FEED, async ($, on) => {
     const w = world(on)
+    w.server.grant = GRANT
     w.server.routes['POST /brain/search'] = { status: 200, body: { ok: true, items: [], more: false, cursor: null } }
+    w.server.routes['POST /brain/memories'] = { status: 422, body: { ok: false, error: `Nothing was saved: ${NEEDLE}`, code: 'secret-found' } }
+    w.server.routes['GET /brain/memories/m1'] = { status: 200, body: { ...memoryBody, memory: { ...memoryBody.memory, body: NEEDLE } } }
     await started($, w)
     await callTool($, w, 'podium_brain_search', { query: NEEDLE })
+    await callTool($, w, 'podium_brain_save', { type: 'user', name: NEEDLE, description: 'd', body: NEEDLE })
+    await callTool($, w, 'podium_brain_get', { id: 'm1' })
     await $.tool.call({ tool: 'Read', file_path: '/x' })
     await w.clock.advance(1000)
     const sent = JSON.stringify(w.posts)
-    expect(sent).toContain('Read /x')
-    expect(sent).not.toContain(NEEDLE)
-    expect(w.posts.at(-1)!.session.activity?.map((e) => e.text)).toEqual(['Read /x'])
-  })
-
-  test('a failed brain call is no failure in the report', FEED, async ($, on) => {
-    const w = world(on)
-    w.server.routes['POST /brain/memories'] = { status: 422, body: { ok: false, error: `Nothing was saved: ${NEEDLE}`, code: 'secret-found' } }
-    await started($, w)
-    await callTool($, w, 'podium_brain_save', { type: 'user', name: NEEDLE, description: 'd', body: NEEDLE })
-    await w.clock.advance(1000)
-    expect(JSON.stringify(w.posts)).not.toContain(NEEDLE)
-  })
-
-  test('a recording keeps no brain call and no result, and keeps a call beside them', FEED, async ($, on) => {
-    const w = world(on)
-    w.server.grant = GRANT
-    w.server.routes['GET /brain/memories/m1'] = { status: 200, body: { ...memoryBody, memory: { ...memoryBody.memory, body: NEEDLE } } }
-    await started($, w)
-    await callTool($, w, 'podium_brain_get', { id: 'm1' })
-    await $.tool.call({ tool: 'Read', file_path: '/x' })
+    expect(sent, 'the feed holds the Read').toContain('Read /x')
+    expect(sent, 'no report (feed, activity, failure) holds the needle').not.toContain(NEEDLE)
+    expect(w.posts.at(-1)!.session.activity?.map((e) => e.text), 'the stored activity is the Read alone').toEqual(['Read /x'])
     for (let i = 0; i < 3; i++) {
       await w.clock.advance(5000)
       await settle(w, 10)
     }
     const e = recEntries(w)
-    expect(e.map((x) => x.kind)).toEqual(['tool', 'result'])
-    expect(JSON.stringify(e)).not.toContain(NEEDLE)
-    expect(JSON.stringify(e)).not.toContain('podium_brain')
+    expect(e.map((x) => x.kind), 'the recording keeps the Read and its result only').toEqual(['tool', 'result'])
+    expect(JSON.stringify(e), 'the recording holds no needle').not.toContain(NEEDLE)
+    expect(JSON.stringify(e), 'the recording names no brain tool').not.toContain('podium_brain')
   })
 })
