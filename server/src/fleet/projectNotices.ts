@@ -144,8 +144,8 @@ export class ProjectNotices {
 
 /** The words of the notices, in one place so that the board's wordings are read and tested together. `who` is a person's name as the notice names them. */
 export const noticeWords = {
-  requestSent(project: string, deciders: string, memory: string, link: NoticeLink): NoticeIn {
-    return { kind: 'request-sent', severity: 'info', projectId: link.projectId, project, head: 'Request sent.', rest: `${deciders} decide it. ${memory} is unchanged.`, link };
+  requestSent(project: string, deciders: string, memory: string, link: NoticeLink, count: number): NoticeIn {
+    return { kind: 'request-sent', severity: 'info', projectId: link.projectId, project, head: 'Request sent.', rest: `${deciders} ${count === 1 ? 'decides' : 'decide'} it. ${memory} is unchanged.`, link };
   },
   requestNew(who: string, project: string, kindWords: string, memory: string, link: NoticeLink): NoticeIn {
     return { kind: 'request-new', severity: 'info', projectId: link.projectId, project, head: `${who} sent a request to ${project}.`, rest: `${kindWords} ${memory}.`, link };
@@ -158,7 +158,7 @@ export const noticeWords = {
       const what = r.action === 'update' ? `your update to ${memory}` : `your request to ${verb} ${memory}`;
       return {
         kind: 'request-approved', severity: 'info', projectId: r.projectId, project, head: 'Your request was approved.', rest: `${by} approved ${what}.${ver}`, link, requestId: r.id,
-        ...(o.agent ? { terminal: `Your agent ${o.agent} approved a request for ${project}, as you. ${memory}${ver} It is in the project's log.` } : {}),
+        ...(o.agent ? { terminal: `Your agent ${o.agent} approved a request for ${project}, as you. ${memory}.${ver} It is in the project's log.` } : {}),
       };
     }
     if (state === 'rejected') return { kind: 'request-rejected', severity: 'info', projectId: r.projectId, project, head: 'Your request was rejected.', rest: `${by} rejected your request to ${verb} ${memory}. Reason: ${o.reason ?? ''}`, link, requestId: r.id };

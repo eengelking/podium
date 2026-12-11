@@ -611,7 +611,7 @@ export const BRAIN_TOOLS = {
       }
       if (str(input.version)) body.version = str(input.version);
       return answered(NOT_DECIDED, await io.call('POST', requestPath(io, requestId, '/decide'), body), decidedAnswer, {
-        'stale-request': 'Nothing was applied. If the request should not stand, call podium_brain_approve again with outcome reject and a reason; otherwise leave it, and its sender can send it again.',
+        'stale-request': 'Do not decide it again: it is closed, and a later call would be refused.',
       });
     },
   },

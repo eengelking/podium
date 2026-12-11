@@ -1,0 +1,18 @@
+import { describe, expect, test } from 'vitest';
+import { noticeWords, type NoticeLink } from './projectNotices.js';
+
+const link: NoticeLink = { projectId: 3, page: 'request', label: 'Open the request' };
+
+describe('the words of a project notice', () => {
+  test('say who decides in the right number: one maintainer decides, two decide', () => {
+    expect(noticeWords.requestSent('shop', 'Dana', 'deploys', link, 1).rest).toBe('Dana decides it. deploys is unchanged.');
+    expect(noticeWords.requestSent('shop', 'Ed and Rita', 'deploys', link, 2).rest).toBe('Ed and Rita decide it. deploys is unchanged.');
+  });
+
+  test('end the memory name before they say what version it is now', () => {
+    const words = noticeWords.outcome({ id: 'rq1', action: 'update', projectId: 3 }, 'shop', 'approved', 'Dana', 'deploys', { version: 2, agent: 'planner' });
+    expect(words.terminal).toBe("Your agent planner approved a request for shop, as you. deploys. It is version 2 now. It is in the project's log.");
+    const plain = noticeWords.outcome({ id: 'rq1', action: 'remove', projectId: 3 }, 'shop', 'approved', 'Dana', 'deploys', { agent: 'planner' });
+    expect(plain.terminal).toBe("Your agent planner approved a request for shop, as you. deploys. It is in the project's log.");
+  });
+});

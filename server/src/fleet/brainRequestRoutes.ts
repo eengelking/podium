@@ -110,7 +110,7 @@ export function mountConsoleRequestRoutes(browser: Router, d: PeerDeps, h: Brows
 
   browser.post('/brain/requests/:id/decide', jsonBody({ limit: SMALL_BODY_LIMIT }), viewer(async (a, req, res) => {
     const out = await requests.decide(a, String(req.params.id), req.body);
-    if (out.stale) return void res.status(409).json({ ok: false, code: 'stale-request', error: 'This request is out of date: the memory changed after it was made. Nothing was applied. Reject it, and its sender can send it again from the new version.', request: out.request });
+    if (out.stale) return void res.status(409).json({ ok: false, code: 'stale-request', error: 'This request is out of date: the memory changed after it was made. Nothing was applied, and the request is closed as out of date. Its sender can send it again from the new version.', request: out.request });
     res.json({ ok: true, ...out });
   }));
 
@@ -209,7 +209,7 @@ export function mountAgentRequestRoutes(router: Router, d: PeerDeps, gate: Gate,
 
   router.post('/sessions/:id/brain/requests/:requestId/decide', toolCall(logger, 'podium_brain_approve'), d.requireCertificate, jsonBody({ limit: SMALL_BODY_LIMIT }), handle(async (a, req, res) => {
     const out = await requests.decide(a, String(req.params.requestId), req.body);
-    if (out.stale) return void res.status(409).json({ ok: false, code: 'stale-request', error: 'This request is out of date: the memory changed after it was made. Nothing was applied. Reject it, and its sender can send it again from the new version.', request: out.request });
+    if (out.stale) return void res.status(409).json({ ok: false, code: 'stale-request', error: 'This request is out of date: the memory changed after it was made. Nothing was applied, and the request is closed as out of date. Its sender can send it again from the new version.', request: out.request });
     res.json({ ok: true, ...out });
   }));
 

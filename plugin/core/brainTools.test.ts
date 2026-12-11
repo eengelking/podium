@@ -323,10 +323,10 @@ describe('the request tools (#1404)', () => {
   test('approve of its own person\'s request and of a stale one is the server\'s refusal in plain words', async () => {
     const own = io(json(403, { ok: false, code: 'own-request', error: 'An agent never decides a request that its own person sent. Ask another maintainer, or decide it yourself in the console.' }));
     expect(await run('podium_brain_approve', { requestId: 'rq1', outcome: 'approve' }, own.io)).toBe('Not decided. An agent never decides a request that its own person sent. Ask another maintainer, or decide it yourself in the console. Do not retry this call.');
-    const stale = io(json(409, { ok: false, code: 'stale-request', error: 'This request is out of date: the memory changed after it was made. Nothing was applied. Reject it, and its sender can send it again from the new version.', request: row }));
+    const stale = io(json(409, { ok: false, code: 'stale-request', error: 'This request is out of date: the memory changed after it was made. Nothing was applied, and the request is closed as out of date. Its sender can send it again from the new version.', request: row }));
     const out = await run('podium_brain_approve', { requestId: 'rq1', outcome: 'approve' }, stale.io);
-    expect(out).toContain('Nothing was applied.');
-    expect(out).toContain('outcome reject');
+    expect(out.match(/Nothing was applied/g)).toHaveLength(1);
+    expect(out).toContain('Do not decide it again');
     const missing = io(json(404, { ok: false, code: 'not-found', error: 'No such request' }));
     expect(await run('podium_brain_approve', { requestId: 'zz', outcome: 'approve' }, missing.io)).toBe('Not decided. No such request.');
   });

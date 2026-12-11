@@ -449,7 +449,7 @@ export class BrainRequests {
     const link: NoticeLink = { label: 'Open the request', page: 'request', projectId, requestId: request.id };
     const key = `request:${request.id}`;
     const names = await this.maintainerNames(projectId);
-    const sent = noticeWords.requestSent(scope.project.name, names.length > 0 ? words(names) : '', memory, link);
+    const sent = noticeWords.requestSent(scope.project.name, names.length > 0 ? words(names) : '', memory, link, names.length);
     if (names.length === 0) sent.rest = `It waits until an Admin appoints a maintainer. ${memory} is unchanged.`;
     await this.fleet.projectNotices.tell([a.personId], { ...sent, key });
     const who = (await this.fleet.projectReads.told(projectId, a.personId)).people;
