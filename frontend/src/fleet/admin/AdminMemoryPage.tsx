@@ -7,7 +7,7 @@ import { IconBack, IconX } from "../components/Icons";
 import { dayOf, StateBadge } from "../memoriesView";
 import { whenOf } from "../recordLines";
 import { query, type AdminApi } from "./adminApi";
-import { ACT_WORDS, toldNames, type BrainLog, type BrainMemoryRead } from "./brainAdmin";
+import { ACT_WORDS, PURGE_CODE_WORDS, toldNames, type BrainLog, type BrainMemoryRead } from "./brainAdmin";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
 import { RemoveMemory, type Removed } from "./RemoveMemory";
@@ -198,19 +198,21 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
           <div className="mm-delh">
             <h2 id="del-h">
               <IconX />
-              Purged for an exposed secret
+              {(m.code && PURGE_CODE_WORDS[m.code]?.replace(/\.$/, "")) || "Purged"}
             </h2>
           </div>
           <dl className="kv">
             <Row k="Purged by">{`${m.deletedByName ?? "An Admin"}${m.deletedAt ? `, ${whenOf(m.deletedAt)}` : ""}`}</Row>
-            {m.reason && <Row k="Reason">{m.reason}</Row>}
+            {(m.reason || (m.code && PURGE_CODE_WORDS[m.code])) && <Row k="Reason">{m.reason || PURGE_CODE_WORDS[m.code!]}</Row>}
             <Row k="ID">
               <span className="mm-id">{m.id}</span>
             </Row>
           </dl>
-          <p className="mm-delline">
-            <b>Rotate the secret.</b> Podium cannot reach files already on a person's machine.
-          </p>
+          {m.code === "secret" && (
+            <p className="mm-delline">
+              <b>Rotate the secret.</b> Podium cannot reach files already on a person's machine.
+            </p>
+          )}
         </div>
       </>
     );
@@ -247,6 +249,7 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
             </h2>
           </div>
           <p className="mm-delline">{m.trashedByName ?? "Someone"} deleted it.</p>
+          {m.trashReason && <p className="mm-delline">Reason: {m.trashReason}</p>}
           <p className="hint mm-delline">{person ? `Only ${owner.name} can restore it.` : member ? "You are a maintainer: restore it in My memories. Until then agents do not get it and search does not find it." : "A maintainer can restore it. You are not one."}</p>
         </div>
       )}

@@ -16,7 +16,7 @@ import type { MemoryAudience, MemoryOwner, MemoryReads, RecordRow } from '../fle
 import type { ProjectReads } from '../fleet/projectReads.js';
 import { secretPatternNames } from '../fleet/secretPatterns.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
-import { limitsOf, trashEndsAt, type BrainActor, type BrainReader, type ListSort, type ListedMemory, type LogEntry, type MemoryRow, type MemoryView, type ReadableList, type VersionRow } from '../storage/brainRows.js';
+import { BRAIN_LIMIT_RANGES, brainLimitError, limitsOf, trashEndsAt, type BrainActor, type BrainLimits, type BrainReader, type ListSort, type ListedMemory, type LogEntry, type MemoryRow, type MemoryView, type ReadableList, type VersionRow } from '../storage/brainRows.js';
 import type { PageIn, Paged } from '../storage/rows.js';
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '../storage/rows.js';
 import type { BrainStore, PeopleStoreApi, ProjectStoreApi } from '../storage/types.js';
@@ -43,7 +43,7 @@ export interface BrainAdminDeps {
 export interface MemoryAdminDeps {
   router: Router;
   brain: BrainAdminDeps;
-  store: Pick<BrainStore, 'weightSettings' | 'setWeightSettings'> | undefined;
+  store: Pick<BrainStore, 'weightSettings' | 'setWeightSettings' | 'brainLimits' | 'setBrainLimits'> | undefined;
   people: PeopleStoreApi;
   projects: ProjectStoreApi;
   now: () => number;
@@ -198,19 +198,54 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   // ---- settings: the Brain flag's neighbours (SPEC 13.9) -------------------------------------------------------------------------------------------------------------------------------------------
 
   // The weight amounts and the limits. The Brain flag itself is the feature flag of Admin > Settings (`PUT /api/admin/settings`, `features`): the same switch, which the page asks a confirmation for before it sends.
+  /** What each limit may be set to, from the one list the store checks against, so a page never repeats it (#1584). */
+  const RANGES = Object.fromEntries(Object.entries(BRAIN_LIMIT_RANGES).map(([k, r]) => [k, { min: 1, max: r.max }]));
+  /** The limits now: the Admin's changes over the defaults (#1584). */
+  const limitsNow = (): Promise<BrainLimits> => (store ? store.brainLimits() : Promise.resolve(limitsOf()));
+
   router.get('/brain/settings', run(async (_req, res) => {
-    res.json({ ok: true, on: brain.brainOn(), weights: store ? await store.weightSettings() : null, limits: limitsOf() });
+    res.json({ ok: true, on: brain.brainOn(), weights: store ? await store.weightSettings() : null, limits: await limitsNow(), ranges: RANGES });
   }));
 
+  /** The one object a settings change names, or none; anything else that is not an object is refused. */
+  const objectField = (v: unknown, what: string): Record<string, unknown> | undefined => {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Refusal(400, 'invalid', `${what} must give the amounts to change`);
+    return v as Record<string, unknown>;
+  };
+
+  // A change names `weights`, `limits` or both. Each is checked before either is saved, so a refusal of one saves neither (the weights are checked by the store, the limits here first).
   router.put('/brain/settings', run(async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const w = body.weights;
-    if (!store || typeof w !== 'object' || w === null || Array.isArray(w)) throw new Refusal(400, 'invalid', 'weights must give the amounts to change');
-    const out = await store.setWeightSettings(w as Record<string, unknown>, now());
-    if (!out.ok) throw new Refusal(400, 'invalid', out.error);
-    const changed = (Object.keys(out.settings) as (keyof typeof out.settings)[]).filter((k) => out.settings[k] !== out.before[k]);
-    await d.audit(req, 'brain_weights_changed', `Brain weight settings changed: ${changed.length > 0 ? changed.map((k) => `${k} ${out.before[k]} to ${out.settings[k]}`).join(', ') : 'none'}`, { changed: changed.join(',') });
-    res.json({ ok: true, weights: out.settings, more: out.more, limits: limitsOf() });
+    const w = objectField(body.weights, 'weights');
+    const l = objectField(body.limits, 'limits');
+    if (!store || (w === undefined && l === undefined)) throw new Refusal(400, 'invalid', 'weights or limits must give the amounts to change');
+    if (l !== undefined) {
+      const keys = Object.keys(l);
+      if (keys.length === 0) throw new Refusal(400, 'invalid', 'limits must give the amounts to change');
+      for (const k of keys) {
+        if (!Object.hasOwn(BRAIN_LIMIT_RANGES, k)) throw new Refusal(400, 'invalid', `unknown limit: ${k}`);
+        const err = brainLimitError(k as keyof BrainLimits, l[k]);
+        if (err) throw new Refusal(400, 'invalid', err);
+      }
+    }
+    let weights: Awaited<ReturnType<typeof store.weightSettings>> | undefined;
+    let more = false;
+    if (w !== undefined) {
+      const out = await store.setWeightSettings(w, now());
+      if (!out.ok) throw new Refusal(400, 'invalid', out.error);
+      const changed = (Object.keys(out.settings) as (keyof typeof out.settings)[]).filter((k) => out.settings[k] !== out.before[k]);
+      await d.audit(req, 'brain_weights_changed', `Brain weight settings changed: ${changed.length > 0 ? changed.map((k) => `${k} ${out.before[k]} to ${out.settings[k]}`).join(', ') : 'none'}`, { changed: changed.join(',') });
+      weights = out.settings;
+      more = out.more;
+    }
+    if (l !== undefined) {
+      const out = await store.setBrainLimits(l, now());
+      if (!out.ok) throw new Refusal(400, 'invalid', out.error);
+      const changed = (Object.keys(out.limits) as (keyof BrainLimits)[]).filter((k) => out.limits[k] !== out.before[k]);
+      await d.audit(req, 'brain_limits_changed', `Brain limits changed: ${changed.length > 0 ? changed.map((k) => `${k} ${out.before[k]} to ${out.limits[k]}`).join(', ') : 'none'}`, { changed: changed.join(',') });
+    }
+    res.json({ ok: true, weights: weights ?? (await store.weightSettings()), more, limits: await limitsNow(), ranges: RANGES });
   }));
 
   // ---- people, with counts only (SPEC 13.3: "A person's counts: reads, not content") ----------------------------------------------------------------------------------------------------------
@@ -222,19 +257,18 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
     const { page, size } = pageOf(req);
     const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const counts = async (id: number): Promise<{ memories: number; trashed: number }> => {
-      const b = brain.brainFor({ personId: null });
-      const [all, trashed] = await Promise.all([b.listMemories({ kind: 'personal', ownerId: id }, { page: 1, pageSize: 1 }), b.listMemories({ kind: 'personal', ownerId: id, states: ['trashed'] }, { page: 1, pageSize: 1 })]);
-      return { memories: all.total - trashed.total, trashed: trashed.total };
+    // One store call counts the whole page of people (#1584), or every person read when the sort is by a count.
+    const rowsOf = async (list: { id: number; name: string; revokedAt: number | null }[]) => {
+      const counted = new Map((await brain.brainFor({ personId: null }).personMemoryCounts(list.map((p) => p.id))).map((c) => [c.personId, c]));
+      return list.map((p) => ({ id: p.id, name: p.name, revoked: p.revokedAt !== null, memories: counted.get(p.id)?.memories ?? 0, trashed: counted.get(p.id)?.trashed ?? 0 }));
     };
-    const row = (p: { id: number; name: string; revokedAt: number | null }, c: { memories: number; trashed: number }) => ({ id: p.id, name: p.name, revoked: p.revokedAt !== null, ...c });
     if (sort === 'name') {
       const got = await people.list({ q, sort: 'name', dir, page, pageSize: size });
-      return void res.json({ ok: true, total: got.total, page: got.page, pageSize: got.pageSize, sort, dir, rows: await Promise.all(got.rows.map(async (p) => row(p, await counts(p.id)))) });
+      return void res.json({ ok: true, total: got.total, page: got.page, pageSize: got.pageSize, sort, dir, rows: await rowsOf(got.rows) });
     }
     // A count has to be known for every person to order by it, so the people are read once, at most MAX_COUNTED of them.
     const got = await people.list({ q, sort: 'name', dir: 'asc', page: 1, pageSize: MAX_COUNTED });
-    const all = await Promise.all(got.rows.map(async (p) => row(p, await counts(p.id))));
+    const all = await rowsOf(got.rows);
     const sign = dir === 'asc' ? 1 : -1;
     all.sort((a, b) => sign * (a[sort] - b[sort]) || a.name.localeCompare(b.name));
     res.json({ ok: true, total: got.total, page, pageSize: size, sort, dir, rows: all.slice((page - 1) * size, page * size), ...(got.total > all.length ? { counted: all.length } : {}) });
@@ -243,10 +277,10 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   // ---- a person's memories: a told read ----------------------------------------------------------------------------------------------------------------------------------------------------
 
   /** A listed memory as the Admin gets it: where it is and what it says, no body, no weight, no use. */
-  const personRow = (m: ListedMemory, names: Map<number, string>) => ({
+  const personRow = (m: ListedMemory, names: Map<number, string>, limits: BrainLimits) => ({
     id: m.id, project: m.projectId === null ? null : { id: m.projectId, name: names.get(m.projectId) ?? '' }, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags,
     createdAt: m.createdAt, updatedAt: m.updatedAt, checkedAt: m.checkedAt,
-    ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limitsOf()) }),
+    ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...(m.trashReason === null ? {} : { trashReason: m.trashReason }) }),
   });
 
   router.get('/brain/people/:personId/memories', run(async (req, res) => {
@@ -277,7 +311,8 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
       : [{ n: total, fetch: everyone, reverse: dir === 'asc' }];
     const rowsIn = await rowsOf(segs, size, lo, hi);
     const names = await projectNames(rowsIn.map((m) => m.projectId));
-    res.json({ ok: true, person: owner, total, page, pageSize: size, sort, dir, counts: { memories: nLive, trashed: nTrashed }, rows: rowsIn.map((m) => personRow(m, names)), told: toldWords(audience), sessions: audience.sessions });
+    const limits = await limitsNow();
+    res.json({ ok: true, person: owner, total, page, pageSize: size, sort, dir, counts: { memories: nLive, trashed: nTrashed }, rows: rowsIn.map((m) => personRow(m, names, limits)), told: toldWords(audience), sessions: audience.sessions });
   }));
 
   // The Admin's open read pings this every 15 seconds, so the person keeps seeing that it is being read. It records nothing new: a read that was never made is not kept alive.
@@ -310,7 +345,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     if (!header) throw new Refusal(404, 'not-found', 'No such memory');
     // A purged memory is a tombstone with no text: the page says so and reads nothing, so there is no one to tell.
     if (header.state === 'deleted') {
-      return void res.json({ ok: true, memory: { id: header.id, kind: header.kind, state: 'deleted', deletedAt: header.deletedAt, deletedByName: header.deletedByName, reason: header.deleteReason } });
+      return void res.json({ ok: true, memory: { id: header.id, kind: header.kind, state: 'deleted', deletedAt: header.deletedAt, deletedByName: header.deletedByName, reason: header.trashReason, code: header.deleteReason } });
     }
     const target = await ownerOfMemory(header);
     const audience = await brain.memoryReads.audience(me, target);
@@ -330,7 +365,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
         resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })),
         references: view.current.references,
         ...(maintainer ? { weight: round2(brain.weightAt(view.id)), lastUsed: view.lastUsed } : {}),
-        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, limitsOf()) }),
+        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, await limitsNow()), ...(view.trashReason === null ? {} : { trashReason: view.trashReason }) }),
       },
       versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
       told: toldWords(audience),
@@ -446,8 +481,9 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const reason = reasonOf(req.body, !audience.quiet);
     if (header.state === 'trashed') throw new Refusal(409, 'trashed', 'This memory is already in Recently deleted');
     const told = await brain.memoryReads.actOn(me, 'memory_deleted', target, reason);
-    const row = await brain.brainFor({ personId: me.personId }).trashMemory(header.id, actorOf(me), now());
-    res.json({ ok: true, id: row.id, trashedAt: row.trashedAt, endsAt: row.trashedAt === null ? null : trashEndsAt(row.trashedAt, limitsOf()), told: told.told, sessions: told.sessions, asMaintainer: audience.quiet });
+    // The typed reason is kept on the memory so its owner or maintainers see it (#1584); a maintainer who gave none leaves none.
+    const row = await brain.brainFor({ personId: me.personId }).trashMemory(header.id, actorOf(me), now(), undefined, reason === '' ? undefined : reason);
+    res.json({ ok: true, id: row.id, trashedAt: row.trashedAt, endsAt: row.trashedAt === null ? null : trashEndsAt(row.trashedAt, await limitsNow()), told: told.told, sessions: told.sessions, asMaintainer: audience.quiet });
   }));
 
   // Purge for an exposed secret: every copy goes at once and outranks every retention rule, and nothing of it can be restored. It is logged and told in those words. It does not reach files already on a person's machine,
@@ -457,7 +493,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const { header, target, audience } = await actTarget(req, me);
     const reason = reasonOf(req.body, true);
     const told = await brain.memoryReads.actOn(me, 'memory_purged', target, reason);
-    const out = await brain.brainFor({ personId: me.personId }).purgeExposedSecret(header.id, actorOf(me), now());
+    const out = await brain.brainFor({ personId: me.personId }).purgeExposedSecret(header.id, actorOf(me), now(), reason);
     res.json({ ok: true, id: header.id, versions: out.versions, requests: out.requests, told: told.told, sessions: told.sessions, asMaintainer: audience.quiet, note: 'The memory is gone from the server. A copy already on a person’s machine is not reached: rotate the secret.' });
   }));
 

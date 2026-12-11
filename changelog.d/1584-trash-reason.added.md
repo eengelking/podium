@@ -1,0 +1,1 @@
+The reason an Admin types when they delete or purge a memory is now kept on the memory (a new `trash_reason` column in SQLite, PostgreSQL and MariaDB), so its owner sees it in Recently deleted and on the memory's page, and a purged memory's page shows it. It is the Admin's words and never a memory's text, and a restore clears it.

@@ -65,6 +65,8 @@ export interface ListedMemory {
   project?: { id: number; name: string } | null;
   trashedAt?: number;
   trashedByName?: string | null;
+  /** What an Admin typed when deleting it, for one in Recently deleted that has one. */
+  trashReason?: string;
   endsAt?: number | null;
   /** For a project's list: who wrote it, and for a member the weight and the last use. */
   writtenByName?: string | null;
@@ -130,11 +132,22 @@ interface BrainMemory {
   lastUsed?: number | null;
   trashedAt?: number;
   trashedByName?: string | null;
+  trashReason?: string;
   endsAt?: number | null;
   deletedAt?: number | null;
   deletedByName?: string | null;
+  /** On a purged memory: what the Admin typed, or null when nobody did. */
   reason?: string | null;
+  /** On a purged memory: why the store removed it. */
+  code?: "expired" | "person" | "secret" | null;
 }
+
+/** What a purged memory's code means, for a record that has no typed reason. */
+export const PURGE_CODE_WORDS: Record<string, string> = {
+  secret: "Purged for an exposed secret.",
+  expired: "Purged when its time in Recently deleted ran out.",
+  person: "Purged when its owner was deleted.",
+};
 export interface BrainMemoryRead {
   memory: BrainMemory;
   versions?: MemoryVersion[];
@@ -183,6 +196,12 @@ export interface BrainSettings {
   on: boolean;
   weights: WeightAmounts | null;
   limits: Record<string, number>;
+  /** What each limit takes, from the server: a whole number from `min` to `max`. */
+  ranges?: Record<string, LimitRange>;
+}
+export interface LimitRange {
+  min: number;
+  max: number;
 }
 export interface WeightAmounts {
   use: number;

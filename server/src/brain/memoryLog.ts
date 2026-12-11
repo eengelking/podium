@@ -68,6 +68,9 @@ export const BRAIN_METHODS = {
   onWeight: 'internal',
   weightSettings: 'system',
   setWeightSettings: 'system',
+  brainLimits: 'metadata',
+  setBrainLimits: 'system',
+  personMemoryCounts: 'metadata',
 } as const satisfies Record<keyof BrainStore, BrainMethodClass>;
 
 /** The names of the store's methods of one class. */
@@ -276,9 +279,9 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (version) await noteById('open', log.now(), version.memoryId);
       return version;
     },
-    async trashMemory(id, by, now, version) {
+    async trashMemory(id, by, now, version, reason) {
       const was = await store.memoryHeader(id);
-      const row = await store.trashMemory(id, by, now, version);
+      const row = await store.trashMemory(id, by, now, version, reason);
       // Trashing what is in the trash changes nothing: the first delete is the one on record.
       if (was?.state !== 'trashed') note('delete', now, row);
       return row;
@@ -311,8 +314,8 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       note('change', now, row);
       return row;
     },
-    async purgeExposedSecret(id, by, now) {
-      const out = await store.purgeExposedSecret(id, by, now);
+    async purgeExposedSecret(id, by, now, reason) {
+      const out = await store.purgeExposedSecret(id, by, now, reason);
       await noteById('purge', now, id);
       return out;
     },
@@ -384,6 +387,8 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     projectLog: store.projectLog,
     personLog: store.personLog,
     memoryLog: store.memoryLog,
+    brainLimits: store.brainLimits,
+    personMemoryCounts: store.personMemoryCounts,
     sessionLoaded: (a) => log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded)),
     searched: (a) => log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned)),
     async changeMemory(id, build, now) {

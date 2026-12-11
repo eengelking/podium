@@ -3,9 +3,9 @@
 // the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
 import { pageIn } from './projectRows.js';
 import {
-  BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
+  BRAIN_LIMIT_RANGES, TRASH_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
-  type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
+  type BrainLimitsResult, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SweepOptions, type VersionRow,
 } from './brainRows.js';
 import {
@@ -49,6 +49,8 @@ export interface DbMemory {
   checked_by_name: string | null;
   /** When the person pinned the memory (#1402), and null when it is not pinned. */
   pinned_at: number | null;
+  /** The reason an Admin typed for a trash or a purge (#1584), and null for none. */
+  trash_reason: string | null;
 }
 export interface DbVersion {
   id: string;
@@ -233,6 +235,11 @@ export interface BrainDb {
   /** The saved weight settings as JSON, and undefined when none were saved. */
   weightSettingsRow(): Promise<string | undefined>;
   saveWeightSettingsRow(json: string): Promise<void>;
+  /** The Admin's saved limits as JSON (#1584), and undefined when none were saved. The same `settings` table as the weights, under its own key. */
+  brainLimitsRow(): Promise<string | undefined>;
+  saveBrainLimitsRow(json: string): Promise<void>;
+  /** For each of these people (at most 1000), by person id: their personal memories that are active or flagged, and those in the trash. A person with none has no row. */
+  personMemoryCountRows(ownerIds: number[]): Promise<{ owner_id: number; live: number; trashed: number }[]>;
   /** The weight columns of these memories, in no order the caller relies on. At most one batch of ids. */
   weightRows(ids: string[]): Promise<DbWeight[]>;
   /** Sets the weight columns of a memory. It is not a change of the memory, so its change counter and time stay. */
@@ -276,6 +283,8 @@ const QUERY_RESULTS_MAX = 50;
 const INDEX_BATCH_MAX = 200;
 /** The most memories a page of search results is checked and summarized for at once. */
 const SUMMARIES_MAX = 200;
+/** The most people one `personMemoryCounts` call counts. */
+const PERSON_COUNTS_MAX = 1000;
 /** The most memories a list by weight reads to order them: the index holds the faded weight, so the database cannot sort by it. */
 const WEIGHT_SORT_MAX = 5000;
 /** The most tags a list returns. */
@@ -286,7 +295,7 @@ const memoryRow = (r: DbMemory): MemoryRow => ({
   writtenBy: r.written_by, writtenByName: r.written_by_name, approvedBy: r.approved_by, approvedAt: r.approved_at, sourceMemory: r.source_memory, sourceVersion: r.source_version,
   createdAt: r.created_at, updatedAt: r.updated_at, lastUsed: r.last_used, trashedAt: r.trashed_at, trashedBy: r.trashed_by, trashedByName: r.trashed_by_name, deletedAt: r.deleted_at,
   deletedBy: r.deleted_by, deletedByName: r.deleted_by_name, deleteReason: r.delete_reason as BrainDeleteReason | null, rev: r.rev, lastChange: r.last_change,
-  checkedAt: r.checked_at, checkedBy: r.checked_by, checkedByName: r.checked_by_name, pinnedAt: r.pinned_at,
+  checkedAt: r.checked_at, checkedBy: r.checked_by, checkedByName: r.checked_by_name, pinnedAt: r.pinned_at, trashReason: r.trash_reason,
 });
 
 const requestOf = (r: DbRequest): BrainRequest => ({
@@ -352,6 +361,27 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       saved = null;
     }
     return weightStateOf(saved);
+  };
+  /** The limits the Admin saved (#1584), only the ones that were changed; a row that is missing, not JSON or holds a value out of range is taken as the defaults for that field. */
+  const savedLimits = async (): Promise<Partial<BrainLimits>> => {
+    const json = await db.brainLimitsRow();
+    if (json === undefined) return {};
+    try {
+      const saved = JSON.parse(json) as Record<string, unknown>;
+      const out: Partial<BrainLimits> = {};
+      for (const k of Object.keys(BRAIN_LIMIT_RANGES) as (keyof BrainLimits)[]) if (brainLimitError(k, saved[k]) === null) out[k] = saved[k] as number;
+      return out;
+    } catch {
+      return {};
+    }
+  };
+  /** The limits a write is checked against: the defaults, over them the Admin's, over them what the caller passes. */
+  const limitsFor = async (o?: Partial<BrainLimits>): Promise<BrainLimits> => limitsOf({ ...(await savedLimits()), ...o });
+  /** A reason an Admin typed, checked: none, or one to `TRASH_REASON_MAX` characters. It is free text the route has already refused a secret in, never a memory's text. */
+  const checkedTrashReason = (reason: string | undefined): string | undefined => {
+    if (reason === undefined) return undefined;
+    if (typeof reason !== 'string' || reason.length === 0 || reason.length > TRASH_REASON_MAX) throw new BrainError('invalid', `A reason is 1 to ${TRASH_REASON_MAX} characters`);
+    return reason;
   };
   const storedOf = (r: DbWeight): StoredWeight => ({ use: Number(r.weight_use), vote: Number(r.weight_vote), at: Number(r.weight_at) });
   const voteRowOf = (v: DbVote): DbVote => ({ ...v, person_id: Number(v.person_id), amount: Number(v.amount), t: Number(v.t) });
@@ -456,7 +486,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   }
 
   /** Makes a memory a tombstone in the step that removes its text, every old version, the proposed text of its requests and its edges. */
-  async function tombstone(row: DbMemory, reason: BrainDeleteReason, by: BrainActor | null, now: number): Promise<{ versions: number; requests: number }> {
+  async function tombstone(row: DbMemory, reason: BrainDeleteReason, by: BrainActor | null, now: number, typed?: string): Promise<{ versions: number; requests: number }> {
     const versions = await db.deleteVersionsOf(row.id);
     const requests = await db.blankRequestsOf(row.id);
     await db.deleteEdgesOf(row.id);
@@ -468,6 +498,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     row.deleted_by = by ? actorRef(by) : null;
     row.deleted_by_name = by ? by.name : null;
     row.delete_reason = reason;
+    // The Admin's typed reason (#1584) is kept beside the store's code, which is what the rest of the server reads; a tombstone with no typed reason keeps the one its trash had.
+    if (typed !== undefined) row.trash_reason = typed;
     // A tombstone keeps only what 13.2 lists, so who last checked the text goes with the text.
     row.checked_at = null;
     row.checked_by = null;
@@ -585,7 +617,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   return {
     async createMemory(input: NewMemory, now, o) {
       checkTime(now);
-      const limits = limitsOf(o);
+      const limits = await limitsFor(o);
       const content = checkedContent(input.content, limits);
       const projectId = input.projectId ?? null;
       let ownerId: number | null = null;
@@ -611,7 +643,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           id, kind: input.kind, owner_id: ownerId, project_id: projectId, type: content.type, state: 'active', version_id: versionId, written_by: actorRef(input.author), written_by_name: input.author.name,
           approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
           last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
-          versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null,
+          versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null, trash_reason: null,
         };
         await db.insertMemoryRow(row);
         await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
@@ -624,7 +656,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async saveMemory(id, input: SaveMemory, now, o) {
       checkTime(now);
-      const limits = limitsOf(o);
+      const limits = await limitsFor(o);
       const saved = await db.tx(async () => {
         const row = await db.memoryRow(id);
         if (!row || row.state === 'deleted') throw notFound();
@@ -742,8 +774,9 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       });
     },
 
-    trashMemory: async (id, by, now, version) => {
+    trashMemory: async (id, by, now, version, reason) => {
       checkTime(now);
+      const typed = checkedTrashReason(reason);
       const out = await db.tx(async () => {
         const row = await livingRow(id);
         // In the transaction that trashes, so a save between the check and the delete cannot slip by.
@@ -751,6 +784,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         if (row.state === 'trashed') return memoryRow(row);
         row.trashed_from = row.state;
         row.state = 'trashed';
+        row.trash_reason = typed ?? null;
         row.trashed_at = now;
         row.trashed_by = actorRef(by);
         row.trashed_by_name = by.name;
@@ -763,11 +797,12 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     restoreMemory: async (id, now, o) => {
       checkTime(now);
-      const limits = limitsOf(o);
+      const limits = await limitsFor(o);
       const out = await db.tx(async () => {
         const row = await livingRow(id);
         if (row.state !== 'trashed' || trashEndsAt(row.trashed_at!, limits) <= now) throw new BrainError('not-found', 'No such memory in the trash');
         row.state = row.trashed_from === 'flagged' ? 'flagged' : 'active';
+        row.trash_reason = null;
         row.trashed_at = null;
         row.trashed_by = null;
         row.trashed_by_name = null;
@@ -817,13 +852,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return db.setLastUsed(id, at);
     },
 
-    purgeExposedSecret: async (id, by, now) => {
+    purgeExposedSecret: async (id, by, now, reason) => {
       checkTime(now);
+      const typed = checkedTrashReason(reason);
       const out = await db.tx(async () => {
         const row = await db.memoryRow(id);
         if (!row) throw notFound();
         // A tombstone has no text left, and a purge of one is the same answer.
-        return row.state === 'deleted' ? { versions: 0, requests: 0 } : tombstone(row, 'secret', by, now);
+        return row.state === 'deleted' ? { versions: 0, requests: 0 } : tombstone(row, 'secret', by, now, typed);
       });
       await changed([id]);
       await weightChanged({ ids: [id] });
@@ -839,7 +875,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async sweepBrain(now, o?: SweepOptions): Promise<BrainSweep> {
       checkTime(now);
-      const limits = limitsOf(o?.limits);
+      const limits = await limitsFor(o?.limits);
       const size = { batch: Math.max(1, o?.batch ?? 100), maxBatches: Math.max(1, o?.maxBatches ?? 50) };
       // A change of the half-life that did not finish (the server stopped) goes on here.
       const faded = await finishFade(size.batch, size.maxBatches);
@@ -931,7 +967,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async openRequest(input, now, o) {
       checkTime(now);
-      const limits = limitsOf(o);
+      const limits = await limitsFor(o);
       if (!REQUEST_ACTIONS.includes(input.action)) throw new BrainError('invalid', 'A request is to add, update, remove or link');
       checkId(input.projectId, 'A project');
       checkId(input.requesterId, 'A person');
@@ -1209,6 +1245,37 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async weightSettings() {
       return settingsOf(await weightStateRow());
+    },
+
+    async brainLimits() {
+      return limitsFor();
+    },
+
+    async setBrainLimits(patch, now): Promise<BrainLimitsResult> {
+      checkTime(now);
+      const keys = Object.keys(patch);
+      if (keys.length === 0) return { ok: false, error: 'nothing to change' };
+      const next: Partial<BrainLimits> = {};
+      for (const k of keys) {
+        if (!Object.hasOwn(BRAIN_LIMIT_RANGES, k)) return { ok: false, error: `unknown limit: ${k}` };
+        const err = brainLimitError(k as keyof BrainLimits, patch[k]);
+        if (err) return { ok: false, error: err };
+        next[k as keyof BrainLimits] = patch[k] as number;
+      }
+      return db.tx(async () => {
+        const saved = await savedLimits();
+        const before = limitsOf(saved);
+        await db.saveBrainLimitsRow(JSON.stringify({ ...saved, ...next }));
+        return { ok: true, before, limits: limitsOf({ ...saved, ...next }) } as const;
+      });
+    },
+
+    async personMemoryCounts(personIds) {
+      if (personIds.length > PERSON_COUNTS_MAX) throw new BrainError('invalid', `Counts are for at most ${PERSON_COUNTS_MAX} people at a time`);
+      const ids = [...new Set(personIds)].sort((a, b) => a - b);
+      if (ids.length === 0) return [];
+      const rows = new Map((await db.personMemoryCountRows(ids)).map((r) => [Number(r.owner_id), r]));
+      return ids.map((personId) => ({ personId, memories: Number(rows.get(personId)?.live ?? 0), trashed: Number(rows.get(personId)?.trashed ?? 0) }));
     },
 
     async setWeightSettings(patch, now, o): Promise<WeightSettingsResult> {

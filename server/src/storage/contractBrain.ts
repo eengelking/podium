@@ -569,6 +569,97 @@ export function brainCases(o: Openers): void {
     expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'deleted', pinnedAt: null });
   });
 
+  onEachAdapter(o, 'the Admin\'s limits are read and saved over the settings, each checked, and the next write and the trash window use them (#1584)', async (s) => {
+    const ed = await person(s, 'ed');
+    const defaults = await s.brain.brainLimits();
+    expect(defaults).toMatchObject({ body: 10_000, resources: 10, resource: 8_000, name: 120, description: 300, tags: 10, perPerson: 5_000, perProject: 20_000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180 });
+    const first = await s.brain.setBrainLimits({ body: 20, perPerson: 2 }, T0 + 1);
+    expect(first).toEqual({ ok: true, before: defaults, limits: { ...defaults, body: 20, perPerson: 2 } });
+    expect(await s.brain.brainLimits()).toEqual({ ...defaults, body: 20, perPerson: 2 });
+    // The next write is checked against what was saved: a body over it and a person at the count are refused, and the one at the limit is kept.
+    await refused(personal(s, ed.id, { content: text({ body: 'x'.repeat(21) }) }), 'over-limit', 'body');
+    const kept = await personal(s, ed.id, { content: text({ body: 'x'.repeat(20) }) });
+    await personal(s, ed.id);
+    await refused(personal(s, ed.id), 'over-limit', 'perPerson');
+    // A limit the caller passes still wins over the saved one, and a second change keeps the first.
+    expect((await s.brain.saveMemory(kept.id, { version: at(kept), content: text({ body: 'y'.repeat(25) }), author: AGENT }, T0 + 2, { body: 30 })).changed).toBe(true);
+    const second = await s.brain.setBrainLimits({ trashDays: 1 }, T0 + 3);
+    expect(second).toEqual({ ok: true, before: first.ok ? first.limits : null, limits: { ...defaults, body: 20, perPerson: 2, trashDays: 1 } });
+    // The window is the saved one: a memory trashed now cannot be restored a day on, and one inside the day can.
+    await s.brain.trashMemory(kept.id, ADMIN, T0 + 4);
+    await refused(s.brain.restoreMemory(kept.id, T0 + 4 + DAY_MS), 'not-found');
+    expect(await s.brain.restoreMemory(kept.id, T0 + 5)).toMatchObject({ state: 'active' });
+    // A refusal saves nothing, whatever else was in the change.
+    const bad: Record<string, unknown>[] = [{}, { nope: 1 }, { body: 0 }, { body: 1.5 }, { body: '5' }, { body: 100_001 }, { trashDays: 301 }, { perProject: 200_001 }, { tombstoneDays: 1_801 }, { description: 3_001 }, { body: 30, trashDays: 0 }];
+    for (const patch of bad) expect(await s.brain.setBrainLimits(patch, T0 + 6)).toMatchObject({ ok: false });
+    expect(await s.brain.setBrainLimits({}, T0 + 6)).toEqual({ ok: false, error: 'nothing to change' });
+    expect(await s.brain.setBrainLimits({ nope: 1 }, T0 + 6)).toEqual({ ok: false, error: 'unknown limit: nope' });
+    expect(await s.brain.setBrainLimits({ body: 0 }, T0 + 6)).toEqual({ ok: false, error: 'body is a whole number from 1 to 100000' });
+    expect(await s.brain.brainLimits()).toEqual({ ...defaults, body: 20, perPerson: 2, trashDays: 1 });
+  });
+
+  onEachAdapter(o, 'an Admin\'s typed reason is kept on the trashed memory beside the store\'s code, cleared by a restore and kept by a purge and by an expiry (#1584)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id);
+    expect(m.trashReason).toBeNull();
+    // A reason is 1 to 300 characters, and a refused call changes nothing.
+    await refused(s.brain.trashMemory(m.id, ADMIN, T0 + 1, undefined, ''), 'invalid');
+    await refused(s.brain.trashMemory(m.id, ADMIN, T0 + 1, undefined, 'r'.repeat(301)), 'invalid');
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ state: 'active', trashReason: null });
+    const trashed = await s.brain.trashMemory(m.id, ADMIN, T0 + 2, undefined, 'Duplicate of the team note');
+    expect(trashed).toMatchObject({ state: 'trashed', trashReason: 'Duplicate of the team note', trashedByName: 'Root' });
+    expect(await s.brain.memoryHeader(m.id)).toMatchObject({ trashReason: 'Duplicate of the team note' });
+    expect((await s.brain.listMemories({ kind: 'personal', ownerId: ed.id, states: ['trashed'] })).rows[0]).toMatchObject({ trashReason: 'Duplicate of the team note' });
+    // Trashing what is in the trash changes nothing, so the first reason stays.
+    expect(await s.brain.trashMemory(m.id, ADMIN, T0 + 3, undefined, 'Another')).toMatchObject({ trashReason: 'Duplicate of the team note', trashedAt: T0 + 2 });
+    expect(await s.brain.restoreMemory(m.id, T0 + 4)).toMatchObject({ state: 'active', trashReason: null });
+    // A person's own trash has none.
+    expect(await s.brain.trashMemory(m.id, { kind: 'person', id: String(ed.id), name: 'ed' }, T0 + 5)).toMatchObject({ trashReason: null });
+    // A purge from the trash keeps the reason the trash had when it is given none, and the store's code is its own.
+    await s.brain.trashMemory((await personal(s, ed.id)).id, ADMIN, T0 + 6, undefined, 'kept through expiry');
+    const gone = await personal(s, ed.id);
+    await s.brain.trashMemory(gone.id, ADMIN, T0 + 6, undefined, 'first');
+    await s.brain.purgeExposedSecret(gone.id, ADMIN, T0 + 7);
+    expect(await s.brain.memoryView(gone.id)).toMatchObject({ state: 'deleted', deleteReason: 'secret', trashReason: 'first' });
+    // A purge with a reason keeps it, from an active memory too, and the code stays `secret`.
+    const live = await personal(s, ed.id);
+    await refused(s.brain.purgeExposedSecret(live.id, ADMIN, T0 + 8, ''), 'invalid');
+    await s.brain.purgeExposedSecret(live.id, ADMIN, T0 + 8, 'A key was pasted');
+    expect(await s.brain.memoryView(live.id)).toMatchObject({ state: 'deleted', deleteReason: 'secret', trashReason: 'A key was pasted', current: null });
+    // A purge of a tombstone changes nothing, the typed reason included.
+    await s.brain.purgeExposedSecret(live.id, ADMIN, T0 + 9, 'Another');
+    expect(await s.brain.memoryHeader(live.id)).toMatchObject({ deleteReason: 'secret', trashReason: 'A key was pasted', deletedAt: T0 + 8 });
+    // A trash that runs out is a tombstone with the code `expired` and the Admin's reason still on it.
+    await s.brain.sweepBrain(T0 + 40 * DAY_MS);
+    const rows = (await s.brain.listMemories({ kind: 'personal', ownerId: ed.id, states: ['deleted'] })).rows;
+    expect(rows.map((r) => `${r.deleteReason}:${r.trashReason}`).sort()).toEqual(['expired:kept through expiry', 'expired:null', 'secret:A key was pasted', 'secret:first']);
+  });
+
+  onEachAdapter(o, 'the counts of the personal memories of a list of people come from one call: live, in the trash, none for a tombstone or a project memory, a zero row for nobody (#1584)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const nobody = await person(s, 'nobody');
+    const alpha = await s.projects.create('alpha', T0);
+    await personal(s, ed.id);
+    const flagged = await personal(s, ed.id);
+    await s.brain.flagMemory(flagged.id, true, T0 + 1);
+    await s.brain.trashMemory((await personal(s, ed.id)).id, ADMIN, T0 + 2);
+    await s.brain.purgeExposedSecret((await personal(s, ed.id)).id, ADMIN, T0 + 3);
+    await personal(s, dana.id);
+    await project(s, alpha.id);
+    // One row for each person asked about, once, in person-id order, whatever the order or repeats asked.
+    const asked = [dana.id, nobody.id, ed.id, ed.id];
+    expect(await s.brain.personMemoryCounts(asked)).toEqual([
+      { personId: ed.id, memories: 2, trashed: 1 },
+      { personId: dana.id, memories: 1, trashed: 0 },
+      { personId: nobody.id, memories: 0, trashed: 0 },
+    ]);
+    expect(await s.brain.personMemoryCounts([])).toEqual([]);
+    expect(await s.brain.personMemoryCounts([999_999])).toEqual([{ personId: 999_999, memories: 0, trashed: 0 }]);
+    await refused(s.brain.personMemoryCounts(Array.from({ length: 1001 }, (_, i) => i + 1)), 'invalid');
+    expect(await s.brain.personMemoryCounts(Array.from({ length: 1000 }, (_, i) => i + 1))).toHaveLength(1000);
+  });
+
   onEachAdapter(o, 'a console list is the readable memories, filtered and ordered by the database with pinned ones first and a null last, paged, with a weight order from the caller (#1402)', async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');

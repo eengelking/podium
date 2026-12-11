@@ -1539,6 +1539,13 @@ ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;`,
     sql: `
 ALTER TABLE brain_reporters ADD COLUMN access TEXT NOT NULL DEFAULT 'read';`,
   },
+  {
+    version: 83,
+    // The reason an Admin typed for a delete or a purge (#1584, SPEC 13.3), kept on the memory so its owner or maintainers see it: nullable text, NULL for a memory nobody has given one to. A memory that exists has no such
+    // reason, which is NULL, so no row is rewritten and no upgrade case is needed. The Admin's changed limits need no step: they are a row of `settings`. The same step is PostgreSQL step 58 and MariaDB step 58.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN trash_reason TEXT;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

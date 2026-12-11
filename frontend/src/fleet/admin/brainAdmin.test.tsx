@@ -68,7 +68,10 @@ function server(o: Opts = {}) {
         told: o.member ? { names: [], more: 0 } : { names: ["Sam"], more: 0 },
       };
     }
-    if (url === "/brain/memories/gone") return { ok: true, memory: { id: "gone", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: "Dana", reason: "a key leaked" } };
+    if (url === "/brain/memories/gone") return { ok: true, memory: { id: "gone", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: "Dana", reason: "a key leaked", code: "secret" } };
+    if (url === "/brain/memories/gone2") return { ok: true, memory: { id: "gone2", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: null, reason: null, code: "expired" } };
+    if (url === "/brain/memories/gone3") return { ok: true, memory: { id: "gone3", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: "Sam", reason: null, code: "person" } };
+    if (url === "/brain/memories/gone4") return { ok: true, memory: { id: "gone4", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: null, reason: null, code: null } };
     if (url === "/brain/memories/p1/log") {
       need(path, o.member);
       return { ok: true, total: 2, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW - 1e6, act: "weird", memoryId: "p1", personId: null, agentName: null, loadedCount: null }] };
@@ -319,6 +322,35 @@ describe("People's memories", () => {
     expect(screen.getByText("a key leaked")).toBeInTheDocument();
     expect(screen.getByText(/Rotate the secret/)).toBeInTheDocument();
     expect(screen.queryByTestId("memory-body")).toBeNull();
+  });
+
+  it("says why a purged memory was removed in plain words when nobody typed a reason, and never says to rotate a secret that was not one", async () => {
+    const cases: [string, string, string | null][] = [
+      ["gone2", "Purged when its time in Recently deleted ran out", "Purged when its time in Recently deleted ran out."],
+      ["gone3", "Purged when its owner was deleted", "Purged when its owner was deleted."],
+      ["gone4", "Purged", null],
+    ];
+    for (const [id, heading, words] of cases) {
+      const s = server({ memories: [row(id)] });
+      render(<PeopleMemoriesTab api={s.api} onLocked={noop} />);
+      await readSam();
+      fireEvent.click(screen.getByTestId(`memory-open-${id}`));
+      expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+      if (words) expect(screen.getByText(words)).toBeInTheDocument();
+      else expect(screen.queryByText("Reason")).toBeNull();
+      expect(screen.queryByText(/Rotate the secret/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("shows the reason an Admin gave on a trashed memory, on its row and on its page", async () => {
+    const s = server({ memories: [row("m2", { state: "trashed", trashedAt: NOW - 1e6, trashedByName: "Dana", trashReason: "named a supplier's price", endsAt: NOW + 1e9 })], memory: { state: "trashed", trashedAt: NOW - 1e6, trashedByName: "Dana", trashReason: "named a supplier's price", endsAt: NOW + 1e9 } });
+    render(<PeopleMemoriesTab api={s.api} onLocked={noop} />);
+    await readSam();
+    expect(screen.getByText("Reason: named a supplier's price")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("memory-open-m2"));
+    await yes();
+    expect(await screen.findByTestId("memory-deleted")).toHaveTextContent("Reason: named a supplier's price");
   });
 
   it("deletes from the Actions menu with a reason that is required, told to the person, refusing a reason that looks like a secret", async () => {
@@ -656,7 +688,8 @@ describe("a project's memories and log", () => {
 describe("Memory settings", () => {
   const settings = (over: Record<string, unknown> = {}) => ({
     ok: true, on: false, weights: { use: 1, up: 3, notRelevant: -1, down: -4, useCap: 10, halfLifeDays: 90 },
-    limits: { body: 10000, resources: 10, resource: 8000, name: 120, description: 300, tags: 10, perPerson: 5000, perProject: 20000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180 }, ...over,
+    limits: { body: 10000, resources: 10, resource: 8000, name: 120, description: 300, tags: 10, perPerson: 5000, perProject: 20000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180 },
+    ranges: Object.fromEntries(Object.entries({ body: 100000, resources: 100, resource: 80000, name: 1200, description: 3000, tags: 100, perPerson: 50000, perProject: 200000, openRequestsPerPerson: 1000, versionsPerMemory: 1000, trashDays: 300, tombstoneDays: 1800 }).map(([k, max]) => [k, { min: 1, max }])), ...over,
   });
   function settingsServer(over: Record<string, unknown> = {}, failPut?: AdminError) {
     const calls: string[] = [];
@@ -666,8 +699,9 @@ describe("Memory settings", () => {
       if (path === "/brain/settings" && method === "GET") return state;
       if (failPut && method === "PUT") throw failPut;
       if (path === "/brain/settings") {
-        state = { ...state, weights: { ...(state.weights ?? {}), ...((body as { weights: Record<string, number> }).weights) } };
-        return { ok: true, weights: state.weights, more: (body as { weights: Record<string, number> }).weights.halfLifeDays !== undefined, limits: state.limits };
+        const b = body as { weights?: Record<string, number>; limits?: Record<string, number> };
+        state = { ...state, weights: { ...(state.weights ?? {}), ...b.weights }, limits: { ...state.limits, ...b.limits } };
+        return { ok: true, weights: state.weights, more: b.weights?.halfLifeDays !== undefined, limits: state.limits };
       }
       if (path === "/settings") {
         state = { ...state, on: (body as { features: { brain: boolean } }).features.brain };
@@ -678,16 +712,109 @@ describe("Memory settings", () => {
     return { api, calls };
   }
 
-  it("shows the weights, the limits and the fixed values, and reads limits as read only", async () => {
+  it("shows the weights, the limits with the range each takes, the retention and the fixed values", async () => {
     const s = settingsServer();
     render(<MemorySettingsTab api={s.api} onLocked={noop} />);
     expect(await screen.findByLabelText("A use")).toHaveValue(1);
     expect(screen.getByLabelText("Weight half-life, in days")).toHaveValue(90);
-    expect(screen.getByTestId("limit-body")).toHaveTextContent("10,000");
-    expect(screen.getByTestId("limit-trashDays")).toHaveTextContent("30");
-    expect(screen.getByText(/changing them is not available yet/)).toBeInTheDocument();
+    const body = screen.getByLabelText("Longest memory text, in characters");
+    expect(body).toHaveValue(10000);
+    expect(body).toHaveAttribute("min", "1");
+    expect(body).toHaveAttribute("max", "100000");
+    expect(screen.getByText("A save of a longer text is refused. From 1 to 100,000.")).toBeInTheDocument();
+    // The range is the server's: the retention days have their own top.
+    expect(screen.getByLabelText("Days a deleted memory can be restored")).toHaveAttribute("max", "300");
+    expect(screen.getByLabelText("Days the record of a purged memory is kept")).toHaveAttribute("max", "1800");
+    expect(screen.getByLabelText("Days a deleted memory can be restored")).toHaveValue(30);
+    expect(screen.getByLabelText("Days the record of a purged memory is kept")).toHaveValue(180);
+    expect(screen.queryByText(/not available yet/)).toBeNull();
     expect(screen.getByText("About 25 KB of summaries")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Longest memory text, in characters")).toBeNull();
+    // A weight has no top, so it has no range.
+    expect(screen.getByLabelText("A use")).not.toHaveAttribute("max");
+  });
+
+  it("saves a limit under limits when its box is left or on Enter, and reads it back", async () => {
+    const s = settingsServer();
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const body = await screen.findByLabelText("Longest memory text, in characters");
+    fireEvent.change(body, { target: { value: "20000" } });
+    fireEvent.blur(body);
+    await waitFor(() => expect(s.calls).toContain('PUT /brain/settings {"limits":{"body":20000}}'));
+    const days = screen.getByLabelText("Days a deleted memory can be restored");
+    fireEvent.change(days, { target: { value: "60" } });
+    fireEvent.keyDown(days, { key: "Enter" });
+    await waitFor(() => expect(s.calls).toContain('PUT /brain/settings {"limits":{"trashDays":60}}'));
+    await waitFor(() => expect(s.calls.filter((c) => c === "GET /brain/settings").length).toBe(3));
+    expect(screen.getByLabelText("Longest memory text, in characters")).toHaveValue(20000);
+    expect(screen.queryByText(/still being faded/)).toBeNull();
+  });
+
+  it("says a saved change out loud, once for a limit and once for a weight", async () => {
+    const s = settingsServer();
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const say = await screen.findByTestId("saved-say");
+    expect(say).toHaveAttribute("aria-live", "polite");
+    expect(say).toHaveTextContent("");
+    fireEvent.change(screen.getByLabelText("Tags on one memory"), { target: { value: "20" } });
+    fireEvent.blur(screen.getByLabelText("Tags on one memory"));
+    await waitFor(() => expect(screen.getByTestId("saved-say")).toHaveTextContent("Saved."));
+    fireEvent.change(screen.getByLabelText("A use"), { target: { value: "2" } });
+    fireEvent.blur(screen.getByLabelText("A use"));
+    await waitFor(() => expect(s.calls).toContain('PUT /brain/settings {"weights":{"use":2}}'));
+    await waitFor(() => expect(screen.getByTestId("saved-say")).toHaveTextContent("Saved."));
+  });
+
+  it("sends one change when Enter is pressed and the box is then left", async () => {
+    const s = settingsServer();
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const tags = await screen.findByLabelText("Tags on one memory");
+    fireEvent.change(tags, { target: { value: "20" } });
+    fireEvent.keyDown(tags, { key: "Enter" });
+    fireEvent.blur(tags);
+    await waitFor(() => expect(s.calls.filter((c) => c.startsWith("PUT")).length).toBe(1));
+    await waitFor(() => expect(screen.getByTestId("saved-say")).toHaveTextContent("Saved."));
+    expect(s.calls.filter((c) => c.startsWith("PUT")).length).toBe(1);
+  });
+
+  it("checks a limit against its range before it asks the server, and says it in the mockup's words", async () => {
+    const s = settingsServer();
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const sentence = "Enter a whole number from 1 to 100. Nothing was saved. The saved value, 10, still applies.";
+    const tags = await screen.findByLabelText("Tags on one memory");
+    for (const bad of ["101", "0", "", "1.5", "-3", "x"]) {
+      fireEvent.change(tags, { target: { value: bad } });
+      fireEvent.blur(tags);
+      expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+    }
+    expect(tags).toHaveAttribute("aria-invalid", "true");
+    expect(tags).toHaveAttribute("aria-describedby", "set-tags-e");
+    expect(s.calls.some((c) => c.startsWith("PUT"))).toBe(false);
+  });
+
+  it("says the same sentence when the server refuses a limit, and keeps the box's saved value", async () => {
+    const s = settingsServer({}, new AdminError(400, "body must be a whole number from 1 to 100000"));
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const body = await screen.findByLabelText("Longest memory text, in characters");
+    fireEvent.change(body, { target: { value: "50000" } });
+    fireEvent.blur(body);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Enter a whole number from 1 to 100,000. Nothing was saved. The saved value, 10,000, still applies.");
+    expect(alert).not.toHaveTextContent("body must");
+    expect(s.calls.filter((c) => c.startsWith("PUT")).length).toBe(1);
+    expect(screen.queryByText("Saved.")).toBeNull();
+  });
+
+  it("falls back to a whole-number check and the server's words for a limit the server gave no range for", async () => {
+    const s = settingsServer({ ranges: undefined }, new AdminError(500, "the save failed"));
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const tags = await screen.findByLabelText("Tags on one memory");
+    expect(tags).not.toHaveAttribute("max");
+    fireEvent.change(tags, { target: { value: "1.5" } });
+    fireEvent.blur(tags);
+    expect(await screen.findByText("Tags on one memory is a whole number.")).toBeInTheDocument();
+    fireEvent.change(tags, { target: { value: "20" } });
+    fireEvent.blur(tags);
+    expect(await screen.findByText("the save failed")).toBeInTheDocument();
   });
 
   it("saves a weight when its box is left or on Enter, says a half-life change goes on in the background, and refuses a word", async () => {

@@ -1245,6 +1245,13 @@ ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS pinned_at INT;
 ALTER TABLE brain_reporters ADD COLUMN IF NOT EXISTS access K(16) NOT NULL DEFAULT 'read';
 `),
   },
+  {
+    version: 58,
+    // The reason an Admin typed for a delete or a purge (#1584): one nullable column. See SQLite migration 83. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS trash_reason TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

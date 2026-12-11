@@ -199,6 +199,23 @@ describe('what a person does to their own memory', () => {
     expect((await w.as.ed.put(url).send({ version: ok.body.version, body: 'x' })).status).toBe(403);
   });
 
+  it('checks an edit and says the window of a delete against the limits the Admin saved (#1584)', async () => {
+    const w = await setup();
+    const url = `${BRAIN}/memories/${w.a.id}`;
+    const big = 'x'.repeat(10_500);
+    expect((await w.as.ed.put(url).set(H).send({ version: w.a.versionId, body: big })).body).toMatchObject({ code: 'over-limit', limit: 'body' });
+    await w.storage.brain.setBrainLimits({ body: 12_000, trashDays: 3 }, NOW);
+    const ok = await w.as.ed.put(url).set(H).send({ version: w.a.versionId, body: big });
+    expect(ok.body).toMatchObject({ ok: true, changed: true });
+    await w.storage.brain.setBrainLimits({ body: 100 }, NOW);
+    expect((await w.as.ed.put(url).set(H).send({ version: ok.body.version, body: 'y'.repeat(101) })).body).toMatchObject({ code: 'over-limit', limit: 'body' });
+    const gone = await w.as.ed.delete(`${url}?version=${ok.body.version}`).set(H);
+    expect(gone.body).toMatchObject({ ok: true, endsAt: NOW + 3 * 86_400_000 });
+    expect((await w.as.ed.get(`${BRAIN}/trash`)).body.rows).toEqual([expect.objectContaining({ id: w.a.id, endsAt: NOW + 3 * 86_400_000 })]);
+    expect((await w.as.ed.get(url)).body.memory).toMatchObject({ state: 'trashed', endsAt: NOW + 3 * 86_400_000 });
+    expect((await w.as.ed.get(url)).body.memory).not.toHaveProperty('trashReason');
+  });
+
   it('trashes from the version seen, lists it in Recently deleted with the day it is gone, and restores it', async () => {
     const w = await setup();
     const url = `${BRAIN}/memories/${w.a.id}`;

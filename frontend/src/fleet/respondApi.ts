@@ -515,6 +515,7 @@ export interface MemoryListRow {
   writtenByName: string;
   trashedAt?: number;
   trashedByName?: string | null;
+  trashReason?: string;
   endsAt?: number;
 }
 
@@ -569,6 +570,7 @@ export interface MemoryDetail {
     weight: number;
     trashedAt?: number;
     trashedByName?: string | null;
+    trashReason?: string;
     endsAt?: number;
   };
   links: { id: string; kind: "related" | "supersedes"; direction: "to" | "from"; memoryId: string; name: string; description: string }[];

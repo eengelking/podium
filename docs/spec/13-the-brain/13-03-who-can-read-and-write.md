@@ -112,7 +112,7 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 - **How a person is told.** A red notice in the console names the Admin while the read is live, a permanent record line stays and
   never holds the text, and `podium-reporter` shows the person a callout the model never receives. A person with no live session is
   told the way DECISIONS 69 closed that gap.
-- **An Admin's delete trashes the memory** ([13.2](13-02-the-memory.md)) and never deletes a file on a person's machine. The reason the Admin types is kept in the Admin log, the record and the person's notice. Keeping it on the trashed memory is not built yet (#1403), so Recently deleted does not show it.
+- **An Admin's delete trashes the memory** ([13.2](13-02-the-memory.md)) and never deletes a file on a person's machine. The reason the Admin types is kept in the Admin log, the record and the person's notice, and on the trashed memory (`trash_reason`, #1584), so Recently deleted shows it as "Reason: ..." to the person, to a project's members and to an Admin. A restore clears it.
 - **An Admin cannot turn a notice off.**
 - **A purge for an exposed secret** removes every copy at once and is logged and told in those words
   ([13.9](13-09-storage-limits-and-retention.md)). It does not reach files already on a person's machine, so the secret is also

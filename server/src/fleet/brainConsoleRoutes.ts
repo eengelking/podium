@@ -15,8 +15,8 @@ import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import {
-  BrainError, LIST_SORTS, limitsOf, trashEndsAt,
-  type BrainActor, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
+  BrainError, LIST_SORTS, trashEndsAt,
+  type BrainActor, type BrainLimits, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
 } from '../storage/brainRows.js';
 
 const BRAIN_TYPES: readonly string[] = ['user', 'feedback', 'project', 'reference'];
@@ -83,10 +83,10 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   const notMember = (): Refused => new Refused(403, 'not-a-member', NOT_A_MEMBER_WORDS);
 
   /** The memory as its list row: no body. The weight is the index's, faded to now. */
-  const rowOf = (m: ListedMemory) => ({
+  const rowOf = (limits: BrainLimits) => (m: ListedMemory) => ({
     id: m.id, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
     lastUsed: m.lastUsed, checkedAt: m.checkedAt, weight: round2(fleet.brainSearch.index.weightAt(m.id, fleet.now())), writtenByName: m.writtenByName,
-    ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limitsOf()) }),
+    ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...(m.trashReason === null ? {} : { trashReason: m.trashReason }) }),
   });
 
   const pageOf = (req: Request): Partial<{ page: number; pageSize: number }> => ({ page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
@@ -173,7 +173,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       (memoryId) => fleet.brainSearch.index.weightAt(memoryId, fleet.now()),
     );
     await logged(who, page.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])));
-    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: page.rows.map(rowOf) });
+    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits())) });
     });
   }));
 
@@ -215,7 +215,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!who) return;
     await attempt(res, async () => {
     const page = await fleet.brainFor({ personId: who.id }).listReadable(who.reader, { sort: 'trashed', states: ['trashed'], kind: 'personal' }, pageOf(req));
-    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows: page.rows.map(rowOf) });
+    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits())) });
     });
   }));
 
@@ -247,7 +247,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
         resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })),
         references: view.current.references,
         weight: round2(fleet.brainSearch.index.weightAt(view.id, fleet.now())),
-        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, limitsOf()) }),
+        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, await brain.brainLimits()), ...(view.trashReason === null ? {} : { trashReason: view.trashReason }) }),
       },
       links: edges.flatMap((e) => {
         const s = linked.get(otherOf(e));
@@ -287,10 +287,12 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const f = fieldsOf(body);
     const stale = (): BrainError => new BrainError('version-mismatch', 'The memory has a newer version: open it again and make the change to that one');
     if (version !== header.versionId) throw stale();
-    const out = await fleet.brainFor({ personId: who.id }).changeMemory(header.id, (current) => {
+    const brain = fleet.brainFor({ personId: who.id });
+    const limits = await brain.brainLimits();
+    const out = await brain.changeMemory(header.id, (current) => {
       if (current.id !== version) throw stale();
       const content = mergedContent(f, current.content);
-      checkContent(content, current.content);
+      checkContent(content, limits, current.content);
       return { version, content, author: who.author };
     }, fleet.now());
     res.json({ ok: true, id: header.id, version: out.memory.versionId, changed: out.changed });
@@ -305,8 +307,9 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const header = await own(who, id(req));
     const version = req.query.version;
     if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
-    const row = await fleet.brainFor({ personId: who.id }).trashMemory(header.id, who.author, fleet.now(), version);
-    res.json({ ok: true, id: row.id, trashedAt: row.trashedAt, endsAt: row.trashedAt === null ? null : trashEndsAt(row.trashedAt, limitsOf()) });
+    const brain = fleet.brainFor({ personId: who.id });
+    const row = await brain.trashMemory(header.id, who.author, fleet.now(), version);
+    res.json({ ok: true, id: row.id, trashedAt: row.trashedAt, endsAt: row.trashedAt === null ? null : trashEndsAt(row.trashedAt, await brain.brainLimits()) });
     });
   }));
 

@@ -128,7 +128,7 @@ describe('My memories', () => {
     cy.contains('button', 'Delete…').click();
     cy.contains('[role=alertdialog] button', 'Delete').click();
     cy.location('hash').should('eq', '#/me/memories/trash');
-    cy.get('[data-testid=trash-list]').should('contain.text', 'user_short-commits').and('contain.text', '30 days');
+    cy.get('[data-testid=trash-list]').should('contain.text', 'user_short-commits').and('contain.text', '30 days').and('not.contain.text', 'Reason: ');
     cy.get('nav[aria-label="My memories"]').contains('a', 'Recently deleted').should('contain.text', '1');
     cy.contains('a', 'Global').click();
     cy.get('[data-testid=memory-list] tbody tr').should('have.length', 1);

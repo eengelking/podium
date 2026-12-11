@@ -71,7 +71,7 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.signIn('Alex');
     cy.request(`${BRAIN}/access`).its('body.reporters').then((rs) => {
       const alex = rs.find((r) => r.machine === 'alex-laptop');
-      cy.request({ method: 'PUT', url: `${BRAIN}/access/${encodeURIComponent(alex.key)}`, headers: H, body: { mode: 'sync' } }).its('status').should('eq', 200);
+      cy.request({ method: 'PUT', url: `${BRAIN}/access/${encodeURIComponent(alex.key)}`, headers: H, body: { mode: 'sync', access: 'readwrite' } }).its('status').should('eq', 200);
     });
     cy.then(() => {
       save('feedback_prefer-tabs', 'Use tabs. Never spaces in the tabs file.', { tags: ['style'] });
@@ -198,7 +198,7 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.get('#remove-why').type(DELETE_WHY);
     cy.tid('remove-memory-yes').click();
     cy.get('[role=alertdialog]').should('not.exist');
-    cy.tid('memory-deleted').should('contain.text', 'Deleted. Gone for good on').and('contain.text', 'Dana deleted it.').and('contain.text', 'Only Alex can restore it.');
+    cy.tid('memory-deleted').should('contain.text', 'Deleted. Gone for good on').and('contain.text', 'Dana deleted it.').and('contain.text', 'Only Alex can restore it.').and('contain.text', `Reason: ${DELETE_WHY}`);
     cy.tid('memory-delete').should('not.exist');
     cy.openNotices().contains('.cnote', 'Deleted').should('contain.text', 'feedback_prefer-tabs is in Recently deleted').and('contain.text', '1 person is told.');
   });
@@ -225,8 +225,8 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.get('h1').should('have.text', 'Purged memory');
     cy.contains('Only a record is left. It has no text and cannot be restored.');
     cy.contains('dt', 'Purged by').next().should('contain.text', 'Dana');
-    // The tombstone's Reason row shows the store's own word ('secret'), not the reason the Admin typed (which only the people told see): not asserted, reported to the maintainer.
-    cy.contains('dt', /^Reason$/).should('exist');
+    // The tombstone's Reason row shows the reason the Admin typed (#1584); the plain words for the store's code show only when nobody typed one (not reachable here: a time-out needs the clock).
+    cy.contains('dt', /^Reason$/).next().should('have.text', PURGE_WHY);
     cy.contains('Rotate the secret.');
     cy.get('main[aria-label=Admin]').should('not.contain.text', 'Short commits are kept short.');
     cy.openNotices().contains('.cnote', 'Purged. Now rotate the secret').should('contain.text', 'Every copy Podium holds is gone.');
@@ -249,6 +249,24 @@ describe('admin: People\'s memories, and every read told', () => {
     // The deleted memory is in Alex's Recently deleted, where Alex alone can restore it; the purged one is gone.
     cy.openConsole('#/me/memories/trash');
     cy.get('[data-testid=trash-list]').should('contain.text', 'feedback_prefer-tabs').and('not.contain.text', 'user_short-commits');
+    // The Admin's typed reason is kept with the memory, so Alex sees it in the list and on the memory's page (#1584).
+    cy.get('[data-testid=trash-list]').should('contain.text', `Reason: ${DELETE_WHY}`);
+    cy.contains('a.mm-open', 'feedback_prefer-tabs').click();
+    cy.get('[role=region][aria-label=Deleted]').should('contain.text', `Reason: ${DELETE_WHY}`);
+  });
+
+  it('shows the typed reason of a deleted memory in the Admin\'s read of the person\'s list, and not on a memory still live', () => {
+    openPeople();
+    cy.tid('people-memories').contains('tr', 'Alex').within(() => {
+      cy.get('[data-l=Memories]').should('have.text', '1');
+      cy.get('[data-l="Recently deleted"]').should('have.text', '1');
+    });
+    readButton('Alex').click();
+    confirmRead();
+    cy.get('table[aria-label="Memories of Alex"] tbody tr').should('have.length', 2);
+    cy.contains('table[aria-label="Memories of Alex"] tr', 'feedback_prefer-tabs').should('contain.text', `Reason: ${DELETE_WHY}`);
+    cy.contains('table[aria-label="Memories of Alex"] tr', 'feedback_freeze-date').should('not.contain.text', 'Reason: ');
+    cy.contains('button', 'Stop reading').click();
   });
 
   it('keeps every read, delete and purge in the Memory record with who was told and no text, and its Show choice picks one kind', () => {

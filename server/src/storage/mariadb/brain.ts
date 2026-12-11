@@ -3,11 +3,12 @@ import type { BrainDb, DbEdge, DbFilter, DbList, DbLog, DbMemory, DbReference, D
 import type { MariaDbConn } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
-  trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at`;
+  trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
 const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded';
 const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
 const WEIGHT_SETTINGS_KEY = 'brain_weight';
+const LIMITS_SETTINGS_KEY = 'brain_limits';
 const REQUEST = 'id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by';
 
 type Arg = string | number | null;
@@ -61,18 +62,18 @@ export function mariaBrainDb(db: MariaDbConn): BrainDb {
   return {
     tx: (fn) => db.tx(fn),
     insertMemoryRow: async (m) =>
-      void (await run(`INSERT INTO brain_memories (${MEMORY}) VALUES (${marks(31)})`, [
+      void (await run(`INSERT INTO brain_memories (${MEMORY}) VALUES (${marks(32)})`, [
         m.id, m.kind, m.owner_id, m.project_id, m.type, m.state, m.version_id, m.written_by, m.written_by_name, m.approved_by, m.approved_at, m.source_memory, m.source_version, m.created_at, m.updated_at,
-        m.last_used, m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at,
+        m.last_used, m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.trash_reason,
       ])),
     updateMemoryRow: async (m) =>
       void (await run(
         `UPDATE brain_memories SET kind = ?, owner_id = ?, project_id = ?, type = ?, state = ?, version_id = ?, written_by = ?, written_by_name = ?, approved_by = ?, approved_at = ?, source_memory = ?, source_version = ?,
           created_at = ?, updated_at = ?, last_used = ?, trashed_at = ?, trashed_by = ?, trashed_by_name = ?, trashed_from = ?, deleted_at = ?, deleted_by = ?, deleted_by_name = ?, delete_reason = ?, rev = ?, last_change = ?,
-          versions_checked_at = ?, checked_at = ?, checked_by = ?, checked_by_name = ?, pinned_at = ? WHERE id = ?`,
+          versions_checked_at = ?, checked_at = ?, checked_by = ?, checked_by_name = ?, pinned_at = ?, trash_reason = ? WHERE id = ?`,
         [
           m.kind, m.owner_id, m.project_id, m.type, m.state, m.version_id, m.written_by, m.written_by_name, m.approved_by, m.approved_at, m.source_memory, m.source_version, m.created_at, m.updated_at, m.last_used,
-          m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.id,
+          m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.trash_reason, m.id,
         ],
       )),
     setLastUsed: async (id, at) => void (await run("UPDATE brain_memories SET last_used = ? WHERE id = ? AND state <> 'deleted'", [at, id])),
@@ -178,6 +179,11 @@ export function mariaBrainDb(db: MariaDbConn): BrainDb {
     deleteLogRows: async (seqs) => void (await run(`DELETE FROM brain_log WHERE seq IN (${marks(seqs.length)})`, seqs)),
     weightSettingsRow: async () => (await db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [WEIGHT_SETTINGS_KEY]))?.value,
     saveWeightSettingsRow: async (json) => void (await run('INSERT INTO settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [WEIGHT_SETTINGS_KEY, json])),
+    brainLimitsRow: async () => (await db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [LIMITS_SETTINGS_KEY]))?.value,
+    saveBrainLimitsRow: async (json) => void (await run('INSERT INTO settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [LIMITS_SETTINGS_KEY, json])),
+    // order-insensitive: the store reads the rows into a map by person id and answers in person-id order itself.
+    personMemoryCountRows: (ownerIds) => db.all<{ owner_id: number; live: number; trashed: number }>(`SELECT owner_id, SUM(CASE WHEN state IN ('active', 'flagged') THEN 1 ELSE 0 END) AS live, SUM(CASE WHEN state = 'trashed' THEN 1 ELSE 0 END) AS trashed FROM brain_memories
+      WHERE kind = 'personal' AND owner_id IN (${marks(ownerIds.length)}) GROUP BY owner_id`, ownerIds),
     // order-insensitive: the weights are read into a map by id.
     weightRows: (ids) => db.all<DbWeight>(`SELECT id, state, weight_use, weight_vote, weight_at FROM brain_memories WHERE id IN (${marks(ids.length)})`, ids),
     setWeightRow: async (id, use, vote, at) => void (await run('UPDATE brain_memories SET weight_use = ?, weight_vote = ?, weight_at = ? WHERE id = ?', [use, vote, at, id])),

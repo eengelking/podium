@@ -1,6 +1,6 @@
 // SPEC 13.9, Admin > Memories > Memory settings (#1403, mockup/podium-admin-memories.html "settings"): the Brain switch, the same flag as Admin > Settings > Feature flags, asks before it changes and names what
 // happens (turned on: nothing until a person turns a mode on; turned off: every agent call and sync stops, stored memories are kept); the weight amounts save when a box is left or on Enter and a refusal says why
-// under the box; the limits and what is fixed are shown and not editable. Nothing on the page holds a memory.
+// under the box; the limits and retention amounts are number boxes with their range stated that save the same way, are read back after a reload, are refused out of range with the server's words and are written to the Admin log (#1584); what is fixed has no box. Nothing on the page holds a memory.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left; the file resets the server once, in `before`.
 const flag = () => cy.request('/api/fleet/state').its('body.features.brain');
 
@@ -56,10 +56,60 @@ describe('admin: memory settings', () => {
     cy.get('#set-up').clear().type('1.5').blur();
     cy.get('#set-up-e').should('contain.text', 'is a whole number.');
     cy.get('#set-up').should('have.attr', 'aria-invalid', 'true');
-    cy.get('#h-lim').closest('section').find('input').should('not.exist');
-    cy.contains('dt', 'Longest memory text, in characters').next().should('not.be.empty');
-    cy.get('#h-lim').closest('section').should('contain.text', 'changing them is not available yet');
     cy.contains('dt', 'Stored search queries').next().should('have.text', '30 days, then deleted');
     cy.get('main[aria-label=Admin]').find('input[type=search]').should('not.exist');
+  });
+
+  it('shows each limit and retention amount in a number box with its range stated, and the fixed values with none', () => {
+    cy.get('#h-lim').closest('section').should('not.contain.text', 'not available yet');
+    const tops = { body: 100000, resources: 100, resource: 80000, name: 1200, description: 3000, tags: 100, perPerson: 50000, perProject: 200000, openRequestsPerPerson: 1000, versionsPerMemory: 1000, trashDays: 300, tombstoneDays: 1800 };
+    for (const [key, top] of Object.entries(tops)) {
+      cy.get(`#set-${key}`).should('have.attr', 'type', 'number').and('have.attr', 'min', '1').and('have.attr', 'max', String(top));
+      cy.get(`#set-${key}`).closest('.srow').should('contain.text', `From 1 to ${top.toLocaleString('en-US')}.`);
+    }
+    cy.get('#h-fix').closest('section').find('input').should('not.exist');
+  });
+
+  it('saves a limit when its box is left, reads it back after a reload, and writes the change to the Admin log', () => {
+    cy.intercept('PUT', '**/api/admin/brain/settings').as('limit');
+    cy.get('#set-versionsPerMemory').should('have.value', '100');
+    cy.get('#set-versionsPerMemory').clear().type('99').blur();
+    cy.wait('@limit').its('response.statusCode').should('eq', 200);
+    cy.tid('saved-say').should('contain.text', 'Saved.');
+    cy.request('/api/admin/brain/settings').its('body.limits.versionsPerMemory').should('eq', 99);
+    cy.reload();
+    cy.adminPage('Memory settings');
+    cy.get('#set-versionsPerMemory').should('have.value', '99');
+    // Enter saves too.
+    cy.get('#set-tags').clear().type('9{enter}');
+    cy.wait('@limit').its('response.statusCode').should('eq', 200);
+    // Leaving the box after Enter sends nothing more: one PUT for the Enter, one before it for the blur.
+    cy.get('#set-tags').blur();
+    cy.get('@limit.all').should('have.length', 2);
+    cy.request('/api/admin/brain/settings').its('body.limits.tags').should('eq', 9);
+    cy.adminPage('Admin log');
+    cy.contains('td', 'Brain limits changed: versionsPerMemory 100 to 99').should('exist');
+    cy.contains('td', 'Brain limits changed: tags 10 to 9').should('exist');
+  });
+
+  it('refuses a limit out of its range under the box without asking the server, says the saved value still applies, and the server refuses it too', () => {
+    cy.intercept('PUT', '**/api/admin/brain/settings').as('limit');
+    cy.get('#set-perPerson').clear().type('50001').blur();
+    cy.get('#set-perPerson-e').should('have.text', 'Enter a whole number from 1 to 50,000. Nothing was saved. The saved value, 5,000, still applies.');
+    cy.get('#set-perPerson').should('have.attr', 'aria-invalid', 'true');
+    cy.get('#set-trashDays').clear().type('0').blur();
+    cy.get('#set-trashDays-e').should('have.text', 'Enter a whole number from 1 to 300. Nothing was saved. The saved value, 30, still applies.');
+    cy.get('@limit.all').should('have.length', 0);
+    // The server refuses the same amounts when they are sent past the page.
+    cy.request({ method: 'PUT', url: '/api/admin/brain/settings', headers: { 'X-Podium-Admin': '1' }, body: { limits: { perPerson: 50001 } }, failOnStatusCode: false }).its('status').should('eq', 400);
+    cy.request({ method: 'PUT', url: '/api/admin/brain/settings', headers: { 'X-Podium-Admin': '1' }, body: { limits: { trashDays: 0 } }, failOnStatusCode: false }).its('status').should('eq', 400);
+    cy.request('/api/admin/brain/settings').its('body.limits').should((l) => {
+      expect(l.perPerson).to.eq(5000);
+      expect(l.trashDays).to.eq(30);
+    });
+    cy.reload();
+    cy.adminPage('Memory settings');
+    cy.get('#set-perPerson').should('have.value', '5000');
+    cy.get('#set-trashDays').should('have.value', '30');
   });
 });
