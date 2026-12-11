@@ -1,0 +1,1 @@
+New `scripts/gh-mentions.mjs` lists the unread GitHub mentions, review requests and assignments, and new comments from other people on open issues (it needs no mention and no subscription), and a session-start hook in `.claude/settings.json` shows them.
