@@ -55,6 +55,8 @@ const LINK_KINDS: readonly string[] = ['related', 'supersedes'];
 const notMember = (): Refused => new Refused(403, 'not-a-member', NOT_A_MEMBER);
 const notMaintainer = (): Refused => new Refused(403, 'not-a-maintainer', NOT_A_MAINTAINER);
 const noRequest = (): Refused => new Refused(404, 'not-found', 'No such request');
+/** `links` on an add or an update of a project memory: a project memory is linked by a link request (SPEC 13.2), so the list is refused and not dropped. An empty list is no links. */
+const linksByRequest = (): Refused => new Refused(400, 'links-by-link-request', 'Nothing was changed: a project memory is not linked in an add or an update, so links are not accepted here. Link it with a link request (action link, with the memory, its version, targetMemory and linkKind), and send the text change without links.');
 const stale = (): Refused => new Refused(409, 'stale-request', 'This request is out of date: the memory changed after it was made. A maintainer can only reject it, and its sender can send it again from the new version.');
 
 /** A request as the console and the tools get it: no proposed text. */
@@ -210,9 +212,9 @@ export class BrainRequests {
   }
 
   /** An Admin's read of a project's requests is recorded before it is answered: a member's in the Admin log, a non-member's with the maintainers told. A read that cannot be recorded is not made. */
-  private async record(v: ChatViewer, projectId: number): Promise<void> {
+  async record(v: ChatViewer, projectId: number, kind: 'requests' | 'memories' = 'requests'): Promise<void> {
     try {
-      await this.fleet.projectReads.note(v, projectId, { kind: 'requests' });
+      await this.fleet.projectReads.note(v, projectId, { kind });
     } catch (err) {
       this.d.logger.error('brain.read_not_recorded', `podium: an Admin read of a project could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
       throw new Refused(503, 'not-recorded', 'This read cannot be recorded, so it was not made.');
@@ -399,6 +401,7 @@ export class BrainRequests {
     const reason = textField(body, 'reason')?.trim();
     if (reason !== undefined && reason.length > REQUEST_REASON_MAX) throw invalid(`reason is at most ${REQUEST_REASON_MAX} characters`);
     if (reason && secretPatternNames(reason).length > 0) throw new Refused(422, 'secret-found', `Nothing was sent: the reason looks like it holds a secret (${secretPatternNames(reason).join(', ')}). Remove it and send again.`);
+    if ((act === 'add' || act === 'update') && body.links !== undefined && !(Array.isArray(body.links) && body.links.length === 0)) throw linksByRequest();
     const out = { action: act, memoryId: null as string | null, content: undefined as BrainContentIn | undefined, ...(reason ? { reason } : {}), memory: '' };
     const brain = this.fleet.brainFor(a.toucher);
     const reader = a.reader;
@@ -612,9 +615,9 @@ export class BrainRequests {
     if (r.becameHidden) await this.fleet.projectNotices.tell(told.people, { ...noticeWords.hidden(project?.name ?? '', name, r.flaggers, { ...link, label: 'Review it' }), key: `hidden:${memoryId}`, memoryId });
   }
 
-  /** An unsafe vote is its person's flag too: it is told as a flag is when it added one. A vote that changed nothing, or that flagged nothing, tells no one. */
-  async voted(a: Actor, memoryId: string, r: { event: string; flagged: boolean; flaggers: number; becameHidden: boolean }): Promise<void> {
-    if (r.event === 'unchanged' || !r.flagged) return;
+  /** An unsafe vote is its person's flag too: it is told as a flag is when it added one, whether or not it was the flag that first marked the memory (`flagAdded`, not `flagged`). A vote that changed nothing, or that added no flag, tells no one. */
+  async voted(a: Actor, memoryId: string, r: { event: string; flagAdded: boolean; flaggers: number; becameHidden: boolean }): Promise<void> {
+    if (r.event === 'unchanged' || !r.flagAdded) return;
     const header = await this.fleet.brainFor(a.toucher).memoryHeader(memoryId);
     if (header) await this.flagged(a, memoryId, { memory: header, flaggers: r.flaggers, added: true, becameHidden: r.becameHidden });
   }

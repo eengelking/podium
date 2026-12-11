@@ -17,7 +17,7 @@ export const PERSON_REASONS = ['up', 'wrong', 'outdated', 'unsafe'] as const;
 /** What an agent's vote did: it was left out of the session only (`rejected` with `counted` false, a summary's "not relevant" or a second one of the day), or it moved the weight. */
 export type AgentVoteOutcome =
   | { kind: 'rejected'; counted: boolean; weight: number | null }
-  | { kind: 'voted'; event: VoteResult['event']; flagged: boolean; weight: number; flaggers: number; hidden: boolean; becameHidden: boolean };
+  | { kind: 'voted'; event: VoteResult['event']; flagged: boolean; flagAdded: boolean; weight: number; flaggers: number; hidden: boolean; becameHidden: boolean };
 
 export class BrainWeights {
   constructor(

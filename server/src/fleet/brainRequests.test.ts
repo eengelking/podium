@@ -512,6 +512,28 @@ describe("a maintainer's own acts on a project's memories", () => {
     expect((await w.as.dana.post(`${WEB}/projects/${w.shop.id}/memories`).set(H).send({ type: 'project', name: 'fresh2', description: 'd', body: 'b' })).status).toBe(403);
   });
 
+  it('refuses links on a project memory with a plain refusal, on a request, a maintainer\'s change in the console and a maintainer\'s agent, and changes nothing (#1404)', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const other = await w.shared('other');
+    const links = [{ kind: 'related', id: other.id }];
+    const expected = { ok: false, code: 'links-by-link-request', error: expect.stringContaining('link request') };
+    const sent = await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'x', links });
+    expect([sent.status, sent.body]).toEqual([400, expect.objectContaining(expected)]);
+    const added = await w.send('dana', w.shop.id, { action: 'add', type: 'reference', name: 'with links', description: 'd', body: 'b', links });
+    expect([added.status, added.body]).toEqual([400, expect.objectContaining(expected)]);
+    const console = await w.as.ed.put(`${WEB}/memories/${m.id}`).set(H).send({ version: m.versionId, body: 'by ed', links });
+    expect([console.status, console.body]).toEqual([400, expect.objectContaining(expected)]);
+    await w.permit('ed', w.ed.person.id, w.shop.id);
+    const agent = await w.agents.ed.put(`memories/${m.id}`, { version: m.versionId, body: 'by agent', links });
+    expect([agent.status, agent.body]).toEqual([400, expect.objectContaining(expected)]);
+    const agentAdd = await w.agents.ed.post('requests', { action: 'add', type: 'reference', name: 'with links', description: 'd', body: 'b', links });
+    expect([agentAdd.status, agentAdd.body]).toEqual([400, expect.objectContaining(expected)]);
+    // Nothing was written: the memory is as it was, and an empty list is no links.
+    expect((await w.storage.brain.memoryHeader(m.id))!.versionId).toBe(m.versionId);
+    expect((await w.as.ed.put(`${WEB}/memories/${m.id}`).set(H).send({ version: m.versionId, body: 'by ed', links: [] })).body).toMatchObject({ ok: true, changed: true });
+  });
+
   it("lets a maintainer's agent with the permission make the change at once, logged with agent and person, and refuses it without", async () => {
     const w = await setup();
     const m = await w.shared('deploys');
@@ -552,6 +574,22 @@ describe("a maintainer's own acts on a project's memories", () => {
 });
 
 describe('flags on a project memory', () => {
+  it("logs an Admin who is a member and reads the flagged list as a maintainer, tells no one, and does not log a maintainer who is not an Admin (#1404)", async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    await w.as.dana.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    const reads = async () => (await w.logged()).filter(([kind, detail]) => kind === 'project_memory_read' && detail.includes('as a maintainer'));
+    expect((await w.as.ed.get(`${WEB}/projects/${w.shop.id}/flagged`)).status).toBe(200);
+    expect(await reads()).toEqual([]);
+    const got = await w.as.rita.get(`${WEB}/projects/${w.shop.id}/flagged`);
+    expect(got.status).toBe(200);
+    const log = await reads();
+    expect(log).toHaveLength(1);
+    expect(log[0][1]).toContain('Rita');
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toEqual([]);
+    expect(JSON.stringify(log)).not.toContain('deploys');
+  });
+
   it('hides it at three different people, once for each person, tells the maintainers of each flag and of the hiding, and keeps every flag in the log', async () => {
     const w = await setup();
     const m = await w.shared('deploys');
@@ -596,10 +634,13 @@ describe('flags on a project memory', () => {
     const m = await w.shared('deploys');
     expect((await w.as.dana.post(`${WEB}/memories/${m.id}/vote`).set(H).send({ reason: 'unsafe' })).body).toMatchObject({ ok: true, flagged: true, flaggers: 1 });
     expect((await w.notices('ed')).map((n) => n.head)).toContain('Dana flagged a memory in shop.');
+    // A second person's unsafe vote on a memory that is flagged already (its state does not change) is a new flag all the same, so the maintainers are told of it too.
+    expect((await w.as.mara.post(`${WEB}/memories/${m.id}/vote`).set(H).send({ reason: 'unsafe' })).body).toMatchObject({ ok: true, flagged: false, flaggers: 2 });
+    expect((await w.notices('ed')).map((n) => n.head)).toContain('Mara flagged a memory in shop.');
     expect(await w.fleet.brainWeights.opened({ personId: w.dana.person.id, sessionId: 's2' }, 's2', m.id)).toBe(true);
     expect((await w.agents.dana.post(`memories/${m.id}/flag`)).body).toMatchObject({ ok: true, state: 'flagged' });
-    // The agent's person is the same person: one flag, so one notice.
-    expect((await w.notices('ed')).filter((n) => n.kind === 'flag')).toHaveLength(1);
+    // The agent's person is the same person: one flag, so one notice for Dana and one for Mara.
+    expect((await w.notices('ed')).filter((n) => n.kind === 'flag')).toHaveLength(2);
     expect((await w.agents.ed.delete(`memories/${m.id}/flag`)).body).toMatchObject({ code: 'not-a-maintainer' });
     await w.permit('ed', w.ed.person.id, w.shop.id);
     expect((await w.agents.ed.delete(`memories/${m.id}/flag`)).body).toMatchObject({ ok: true, state: 'active' });

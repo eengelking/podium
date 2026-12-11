@@ -128,6 +128,7 @@ The `code` of a refusal, with its status:
 | `bad-read` | 400 | Closing a memory notice with a body that does not name one (#1403) |
 | `own-request` | 403 | An agent deciding a request from its own person |
 | `stale-request` | 409 | A request whose version is no longer current: one sent from an old version, a maintainer's change from one, and an approval of a request whose memory moved, which applies nothing |
+| `links-by-link-request` | 400 | `links` (not empty) on an add or an update of a project memory, in a request, a maintainer's change in the console or a maintainer's agent. A project memory is linked only by a `link` request, so the list is refused and nothing is changed (#1404) |
 | `already-asked`, `already-maintainer` | 409 | An ask to maintain a project by a person who has one open, or who is a maintainer already (#1404) |
 | `no-project` | 422 | A save that needs a project, from a directory that has none |
 | `not-a-member` | 403 | A request or an offer in a project the person is not a member of |

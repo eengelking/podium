@@ -102,6 +102,8 @@ export function mountProjectStateRoutes(browser: Router, d: PeerDeps, h: Browser
   browser.get('/brain/projects/:projectId/flagged', viewer(async (a, req, res) => {
     const projectId = projectOf(req);
     await requests.mustMaintain(a, projectId);
+    // Only a maintainer gets here, so an Admin is a member acting as one: the Admin log says it and no one is told (DECISIONS 82). A read that cannot be recorded is not made.
+    if (a.admin && a.viewer) await requests.record(a.viewer, projectId, 'memories');
     const brain = fleet.brainFor(a.toucher);
     const rows: { id: string; name: string; flaggers: number; hidden: boolean; state: string; updatedAt: number; flaggedBy: { personId: number; person: string; at: number }[] }[] = [];
     for (let page = 1; page <= SCAN_PAGES; page++) {

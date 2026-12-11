@@ -216,7 +216,7 @@ export const NOT_A_READ: Record<string, string> = {
   unseenOutcomes: "the requests of one person that ended and whose outcome they have not seen, with no text, for that person's own notices only (#1404)",
   openAsks: 'the people who asked to maintain a project and when, with no text: read by its maintainers and the Admins, who appoint (#1404)',
   askHistory: "every ask to maintain a project, open and ended: who asked, when and how it ended, with no text and no reason; read in the project's log by its maintainers, and by an Admin who is not a member only after the confirmation that tells them (#1404)",
-  flaggers: "the people who flag a memory now, their names and times and never a reason; read by the maintainers of the project in their flagged list, and by no member or Admin who is not a maintainer (#1404)",
+  flaggers: "the people who flag a memory now, their names and times and never a reason; read by the maintainers of the project in their flagged list, and by no member or Admin who is not a maintainer; an Admin who is a member reads it as a maintainer, recorded in the Admin log before the answer with no one told, through `projectReads.note` in `fleet/brainProjectRoutes.ts` (#1404, DECISIONS 82)",
   askOf: "one person's latest ask to maintain a project, with no text, read by that person (#1404)",
   versionRow: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',
   versionRows: 'inside the adapters, for the memory store; no route calls the store yet (#1397)',

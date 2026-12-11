@@ -367,7 +367,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       const out = await store.castVote(a, now);
       // A vote that changed nothing touched nothing. One that flagged the memory is two acts, a vote and a flag: who voted is in the memory log and in no other table.
       if (out.event !== 'unchanged') await noteById('vote', now, a.memoryId);
-      if (out.flagged) await noteById('flag', now, a.memoryId);
+      if (out.flagAdded) await noteById('flag', now, a.memoryId);
       return out;
     },
     async withdrawVote(memoryId, personId, now) {

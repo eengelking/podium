@@ -262,6 +262,19 @@ export function brainProjectCases(o: Openers): void {
     expect([await s.brain.flaggerCount(pm.id), await adapter.countWhere(s, 'brain_flags', 'memory_id', pm.id)]).toEqual([0, 0]);
   });
 
+  onEachAdapter(o, 'two flags by the same person made at once add one flag: exactly one call reports added, and one row is kept (#1404)', async (s, name) => {
+    const adapter = o.adapters.find((a) => a.name === name)!;
+    const a = await person(s, 'a');
+    const alpha = await s.projects.create('alpha', T0);
+    for (let round = 0; round < 5; round++) {
+      const pm = await project(s, alpha.id);
+      const out = await Promise.all([s.brain.flag(pm.id, a.id, T0 + 1), s.brain.flag(pm.id, a.id, T0 + 1), s.brain.flag(pm.id, a.id, T0 + 1)]);
+      expect(out.filter((r) => r.added), `round ${round}`).toHaveLength(1);
+      expect(out.map((r) => r.flaggers)).toEqual([1, 1, 1]);
+      expect([await s.brain.flaggerCount(pm.id), await adapter.countWhere(s, 'brain_flags', 'memory_id', pm.id)]).toEqual([1, 1]);
+    }
+  });
+
   onEachAdapter(o, 'the number of flaggers that hides a memory is the Admin\'s limit, and a change of it hides and shows memories and tells the index (#1404)', async (s) => {
     const [a, b, c] = [await person(s, 'a'), await person(s, 'b'), await person(s, 'c')] as [{ id: number }, { id: number }, { id: number }];
     const alpha = await s.projects.create('alpha', T0);

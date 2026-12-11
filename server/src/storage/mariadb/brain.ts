@@ -237,7 +237,9 @@ export function mariaBrainDb(db: MariaDbConn): BrainDb {
     insertUseMark: async (m) => void (await run('INSERT INTO brain_use_marks (memory_id, person_id, day, kind) VALUES (?, ?, ?, ?)', [m.memory_id, m.person_id, m.day, m.kind])),
     useMarkSeqsBefore: async (day, limit) => (await db.all<{ seq: number }>('SELECT seq FROM brain_use_marks WHERE day < ? ORDER BY day, seq LIMIT ?', [day, limit])).map((r) => Number(r.seq)),
     deleteUseMarkRows: async (seqs) => void (await run(`DELETE FROM brain_use_marks WHERE seq IN (${marks(seqs.length)})`, seqs)),
-    // A flag is new when no row for the person was there: the count is of rows, because the rows a duplicate-key update reports depend on the connection's settings.
+    // A flag is new when no row for the person was there: the count is of rows, because the rows a duplicate-key update reports depend on the connection's settings (this driver's foundRows
+    // defaults to true, so a no-op update reports 1 like an insert, and INSERT IGNORE is not allowed, see upserts.test.ts). The read and the insert are one step because every transaction takes
+    // its turn at `MariaDbConn.gate` and the caller (flagIn) always holds one, so two flags by the same person never interleave; the contract case "two flags ... made at once" holds that.
     insertFlagRow: async (memoryId, personId, t) => {
       const was = (await db.get('SELECT 1 AS x FROM brain_flags WHERE memory_id = ? AND person_id = ?', [memoryId, personId])) !== undefined;
       await run('INSERT INTO brain_flags (memory_id, person_id, t) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE memory_id = memory_id', [memoryId, personId, t]);

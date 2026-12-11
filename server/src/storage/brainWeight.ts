@@ -130,6 +130,8 @@ export interface VoteResult {
   event: VoteEvent | 'unchanged';
   flagged: boolean;
   weight: number;
+  /** Whether this vote added its person's flag (an unsafe vote is its person's flag, even when the memory was flagged by someone else already), which `flagged` does not say: that is only true when the memory's state changed. */
+  flagAdded: boolean;
   /** How many different people have flagged the memory now (an unsafe vote is its person's flag), whether that hides it, and whether this vote is the flag that did (#1404). */
   flaggers: number;
   hidden: boolean;

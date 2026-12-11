@@ -429,7 +429,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     // An open request's detail also keeps the read the sender is told of live. It is the sender of that request of this project, and no one else is kept alive.
     const requestId = (req.body as { requestId?: unknown } | undefined)?.requestId;
     if (what === 'requests' && typeof requestId === 'string' && /^[0-9a-f-]{8,64}$/i.test(requestId)) {
-      const found = await fleet.storage.brain.getRequest(requestId);
+      const found = await fleet.brainFor({ personId: v.personId }).getRequest(requestId);
       if (found && found.projectId === projectId && found.requesterId !== v.personId) await fleet.memoryReads.readPersonal(viewer, { id: found.requesterId, name: found.requesterName }, 'request', true);
     }
     res.json({ ok: true });

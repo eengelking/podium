@@ -1583,7 +1583,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkId(a.personId, 'A person');
       if (!(VOTE_REASONS as readonly string[]).includes(a.reason)) throw new BrainError('invalid', 'A vote is up, wrong, outdated or unsafe');
       const limits = await limitsFor();
-      const out = await db.tx(async (): Promise<VoteResult & { flagAdded: boolean }> => {
+      const out = await db.tx(async (): Promise<VoteResult> => {
         const row = await readableRow(a.memoryId);
         const state = await weightStateRow();
         const w = await weightOfRow(row.id);
@@ -1616,7 +1616,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       if (out.event !== 'unchanged') await weightChanged({ ids: [a.memoryId] });
       // A flag that is new, even when the memory was flagged already, can hide it, so the index is told.
       if (out.flagged || out.flagAdded) await changed([a.memoryId]);
-      return { event: out.event, flagged: out.flagged, weight: out.weight, flaggers: out.flaggers, hidden: out.hidden, becameHidden: out.becameHidden };
+      return { event: out.event, flagged: out.flagged, weight: out.weight, flagAdded: out.flagAdded, flaggers: out.flaggers, hidden: out.hidden, becameHidden: out.becameHidden };
     },
 
     async withdrawVote(memoryId, personId, now) {
