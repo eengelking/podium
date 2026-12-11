@@ -7,7 +7,7 @@ import { BRAIN_ACCESS, type BrainAccess } from '../storage/types.js';
 import { asyncHandler } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
-import { NO_PERSON_WORDS, type BrainRefusal } from '../brain/switches.js';
+import { NO_PERSON_WORDS, type BrainGrant, type BrainRefusal } from '../brain/switches.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import { BrainError, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
 import type { Paged } from '../storage/rows.js';
@@ -20,6 +20,10 @@ import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCal
 import { secretPatternNames } from './secretPatterns.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
+import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
+import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
+import { mountProjectStateRoutes } from './brainProjectRoutes.js';
+import type { Toucher } from '../brain/memoryLog.js';
 import { mountMemoryNoticeRoutes } from './memoryNoticeRoutes.js';
 import type { SessionRow } from '../storage/rows.js';
 import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
@@ -42,6 +46,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   const { fleet, logger } = d;
   const refuse = refuser(logger, 'brain.refused', { session: true });
   const limits = new RateWindows(fleet.now);
+  const requests = new BrainRequests(d);
 
   /** The three-version window (SPEC 13.7): every brain call is judged by the version the session's reporter sent. The reporter's name only chooses the words that say how to update. */
   const outdated = async (row: SessionRow, personId: number, reporterKey: string) => {
@@ -98,6 +103,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
       refuse(req, res, old.status, old.error, { code: old.code });
       return null;
     }
+    // The reporter this session reports through, which a maintainer's permission is set for (#1404): the tools that act as a maintainer read it from here and never from an argument.
+    (res.locals as { brainGrant?: BrainGrant }).brainGrant = out;
     if (write) {
       const ro = fleet.brain.writeRefusal(out);
       if (ro) return no(ro);
@@ -182,6 +189,9 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     const session = String(req.params.id);
     try {
       const out = await fleet.brainWeights.agentVote({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, session, memoryId, reason as AgentReason);
+      // An unsafe vote is its person's flag too: the maintainers of a project memory are told, as for a flag (#1404).
+      const a = out.kind === 'voted' && reason === 'unsafe' ? agentActorOf(d, res, who, session) : null;
+      if (a && out.kind === 'voted') await requests.voted(a, memoryId, out);
       res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
     } catch (err) {
       // A refused vote flagged nothing, so it is not one of the day's flags.
@@ -204,10 +214,32 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (!mayFlag(req, res, who)) return;
     const session = String(req.params.id);
     try {
-      const row = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
-      res.set('Cache-Control', 'no-store').json({ ok: true, state: row.state });
+      const out = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
+      const a = agentActorOf(d, res, who, session);
+      if (a) await requests.flagged(a, memoryId, out);
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
     } catch (err) {
       limits.giveBack(flagsOf(who));
+      failed(req, res, err);
+    }
+  }));
+
+  // A maintainer's agent with the permission clears every flag of a project memory, and an agent of the owner clears those of a personal one (#1404). The flags stay in the project's memory log.
+  router.delete('/sessions/:id/brain/memories/:memoryId/flag', toolCall(logger, 'podium_brain_flag'), d.requireCertificate, asyncHandler(async (req, res) => {
+    const who = await reader(req, res, true);
+    if (!who) return;
+    const memoryId = memoryOf(req, res);
+    if (memoryId === null) return;
+    const session = String(req.params.id);
+    const a = agentActorOf(d, res, who, session);
+    if (!a) return void res.status(404).json(NOT_FOUND);
+    try {
+      const flaggers = await requests.flaggerIds(a, memoryId);
+      const out = await fleet.brainWeights.clearFlag(a.toucher as Toucher & { personId: number }, await requests.readerOf(a), memoryId, (projectId) => requests.maintains(a, projectId));
+      if ('refused' in out) return void refuse(req, res, 403, "Only a maintainer's agent with the permission set in My reporters clears the flags of a project memory.", { code: 'not-a-maintainer' });
+      await requests.cleared(a, out.memory, flaggers);
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
+    } catch (err) {
       failed(req, res, err);
     }
   }));
@@ -219,16 +251,19 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   }));
 
   // The routes that read, save, delete and check a memory (#1398) are behind the same gate.
-  mountBrainMemoryRoutes(router, d, reader, limits);
+  mountBrainMemoryRoutes(router, d, reader, limits, requests);
+  // The requests to a project's maintainers and a maintainer's agent acting as one (#1404) are behind it too.
+  mountAgentRequestRoutes(router, d, reader, limits);
 }
 
 export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet, logger } = d;
   const store = fleet.storage.brainAccess;
   const now = fleet.now;
+  const requests = new BrainRequests(d);
 
   /** The signed-in person; the admin secret has no reporters of its own. Otherwise answers and returns null. */
-  const viewer = async (req: Request, res: Response): Promise<{ id: number; actor: string } | null> => {
+  const viewer = async (req: Request, res: Response): Promise<{ id: number; actor: string; name: string; admin: boolean } | null> => {
     const v = await h.viewerOf(req);
     if (!v) {
       res.status(401).json({ ok: false, error: 'sign in to see your reporters' });
@@ -238,7 +273,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
       res.status(403).json({ ok: false, error: 'the admin secret has no reporters of its own: sign in with your own name and token' });
       return null;
     }
-    return { id: v.personId, actor: v.actor };
+    return { id: v.personId, actor: v.actor, name: v.name, admin: v.admin };
   };
 
   /** One of the person's own reporters by key, or a 404 that does not say whether another person has it. */
@@ -256,6 +291,10 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   mountBrainConsoleRoutes(browser, d, h);
   // What Admins did to the person's memories, told to the person (#1403).
   mountMemoryNoticeRoutes(browser, d, h);
+  // The requests to a project's maintainers, a maintainer's own acts, and what the person is told of them (#1404).
+  mountConsoleRequestRoutes(browser, d, h);
+  // A project's page for its members, the asks to maintain it, and the maintainers' view of what is flagged (#1404).
+  mountProjectStateRoutes(browser, d, h);
 
   browser.get('/brain/access', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
@@ -321,7 +360,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!me.admin) return true;
     // An Admin who is not a member reads only after a confirmation that names who will be told (#1403): the page asks, and sends `confirm=1` once the Admin has said yes. A member reads as a maintainer, with no question.
     if (req.query.confirm !== '1' && !(await fleet.storage.projects.memberOf(projectId, me.personId))) {
-      res.status(409).json({ ok: false, error: 'An Admin who is not a member reads a project\'s log only after a confirmation: its maintainers are told. Send the request again with confirm=1 once the Admin has said yes.', code: 'confirm' });
+      res.status(409).json({ ok: false, error: 'An Admin who is not a member reads a project\'s log only after a confirmation: its maintainers are told. Send the request again with confirm=1 once the Admin has said yes.', code: 'confirm', project: { id: projectId, name: (await fleet.storage.projects.get(projectId))?.name ?? '' } });
       return false;
     }
     try {
@@ -340,8 +379,19 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const { loaded, ...rest } = e;
     return ids ? { ...rest, loaded } : { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length };
   };
-  const send = (res: Response, log: Paged<LogEntry>, ids: boolean): void => {
-    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids)) });
+  const send = (res: Response, log: Paged<LogEntry>, ids: boolean, asks?: unknown): void => {
+    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids)), ...(asks === undefined ? {} : { asks }) });
+  };
+  /**
+   * The ask history of a project, for its log (#1404, board Q21): each ask to maintain with who made it and when, and how it ended (`asked` while it is open, then `appointed`, `other-appointed` or `withdrawn`), newest first and paged
+   * by `askPage` and `askPageSize`. Names and times only, no text and no reason.
+   */
+  const askHistory = async (req: Request, projectId: number) => {
+    const got = await fleet.storage.projects.askHistory(projectId, { page: Number(req.query.askPage), pageSize: Number(req.query.askPageSize) });
+    return {
+      total: got.total, page: got.page, pageSize: got.pageSize,
+      rows: got.rows.map((a) => ({ id: a.id, personId: a.personId, person: a.personName, askedAt: a.createdAt, endedAt: a.endedAt, outcome: a.howEnded ?? 'asked', madeWhenNoMaintainer: a.madeWhenNoMaintainer })),
+    };
   };
 
   browser.get('/brain/log', asyncHandler(async (req, res) => {
@@ -360,7 +410,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId)) && !me.admin) return notYours(res, 'not-a-maintainer');
     if (!(await recorded(req, res, me, projectId, { kind: 'log' }))) return;
     await fleet.memoryLog.flush();
-    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false);
+    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false, await askHistory(req, projectId));
   }));
 
   // An Admin's open read of a project's log pings this every 15 seconds so the maintainers keep seeing that it is being read (#1433). It records nothing new: a read that was never made is not kept alive.
@@ -373,8 +423,15 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!v.admin) return void res.status(403).json({ ok: false, error: 'only an Admin reads a project that is not their own', code: 'not-an-admin' });
     // The ping names what is open, so every read can be kept alive: the log, one memory's log or the memories (#1403). Without a name it is the log's, as before.
     const what = (req.body as { what?: unknown } | undefined)?.what ?? 'log';
-    if (what !== 'log' && what !== 'memory-log' && what !== 'memories') return void res.status(400).json({ ok: false, error: 'what is log, memory-log or memories', code: 'invalid' });
-    await fleet.projectReads.note({ name: v.name, actor: v.actor, admin: v.admin, personId: v.personId }, projectId, { kind: what }, true);
+    if (what !== 'log' && what !== 'memory-log' && what !== 'memories' && what !== 'requests') return void res.status(400).json({ ok: false, error: 'what is log, memory-log, memories or requests', code: 'invalid' });
+    const viewer = { name: v.name, actor: v.actor, admin: v.admin, personId: v.personId };
+    await fleet.projectReads.note(viewer, projectId, { kind: what }, true);
+    // An open request's detail also keeps the read the sender is told of live. It is the sender of that request of this project, and no one else is kept alive.
+    const requestId = (req.body as { requestId?: unknown } | undefined)?.requestId;
+    if (what === 'requests' && typeof requestId === 'string' && /^[0-9a-f-]{8,64}$/i.test(requestId)) {
+      const found = await fleet.brainFor({ personId: v.personId }).getRequest(requestId);
+      if (found && found.projectId === projectId && found.requesterId !== v.personId) await fleet.memoryReads.readPersonal(viewer, { id: found.requesterId, name: found.requesterName }, 'request', true);
+    }
     res.json({ ok: true });
   }));
 
@@ -392,7 +449,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const now = fleet.now();
     const got = await fleet.storage.projects.record(projectId, pageOf(req));
     const rows = got.rows.map((r) => (r.source === 'alert' ? { ...r, ...recordAlertWords(r, name, projectId), active: now - r.t < ACCESS_ALERT_SHOWN_MS } : r));
-    res.set('Cache-Control', 'no-store').json({ ok: true, serverTime: now, project: name, total: got.total, page: got.page, pageSize: got.pageSize, rows });
+    res.set('Cache-Control', 'no-store').json({ ok: true, serverTime: now, project: name, total: got.total, page: got.page, pageSize: got.pageSize, rows, asks: await askHistory(req, projectId) });
   }));
 
   browser.get('/brain/memories/:id/log', asyncHandler(async (req, res) => {
@@ -415,8 +472,15 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   // and sees nothing of the memory. Who voted is in the memory log, which the owner or the maintainers read.
   /** A person as a reader of the console: their own memories and those of the projects they are a member of. */
   const readerOf = async (personId: number): Promise<{ who: { personId: number }; reader: BrainReader }> => {
-    const memberOf = (await fleet.storage.projects.projectsOf(personId)).map((p) => p.id);
-    return { who: { personId }, reader: { personId, projectId: null, memberOf, console: true } };
+    const mine = await fleet.storage.projects.projectsOf(personId);
+    const reader: BrainReader = { personId, projectId: null, memberOf: mine.map((p) => p.id), console: true, maintainerOf: mine.filter((p) => p.maintainer).map((p) => p.id) };
+    return { who: { personId }, reader };
+  };
+  /** The signed-in person as an actor of the console, for the notices a flag or an unsafe vote owes the maintainers of a project (#1404). */
+  const actorOf = async (v: { id: number; name: string; actor: string; admin: boolean } | null): Promise<{ who: { personId: number }; reader: BrainReader; actor: Actor } | null> => {
+    if (!v) return null;
+    const me = await readerOf(v.id);
+    return { ...me, actor: consoleActorOf({ id: v.id, name: v.name, viewer: { name: v.name, actor: v.actor, admin: v.admin, personId: v.id }, reader: me.reader, author: { kind: 'person', id: String(v.id), name: v.name } }) };
   };
   const memoryId = (req: Request, res: Response): string | null => {
     const id = String(req.params.id);
@@ -431,13 +495,15 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
 
   browser.post('/brain/memories/:id/vote', asyncHandler(async (req, res) => {
     const v = await viewer(req, res);
-    const me = v && (await readerOf(v.id));
+    const me = await actorOf(v);
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
     const reason = ((req.body ?? {}) as { reason?: unknown }).reason;
     if (!(PERSON_REASONS as readonly unknown[]).includes(reason)) return void res.status(400).json({ ok: false, error: 'reason is up, wrong, outdated or unsafe', code: 'invalid', path: '$.reason' });
     try {
-      res.set('Cache-Control', 'no-store').json({ ok: true, ...(await fleet.brainWeights.personVote(me.who, me.reader, id, reason as VoteReason)) });
+      const out = await fleet.brainWeights.personVote(me.who, me.reader, id, reason as VoteReason);
+      if (reason === 'unsafe') await requests.voted(me.actor, id, out);
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
     } catch (err) {
       refused(res, err);
     }
@@ -457,11 +523,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
 
   browser.post('/brain/memories/:id/flag', asyncHandler(async (req, res) => {
     const v = await viewer(req, res);
-    const me = v && (await readerOf(v.id));
+    const me = await actorOf(v);
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
     try {
-      res.set('Cache-Control', 'no-store').json({ ok: true, state: (await fleet.brainWeights.flag(me.who, me.reader, id)).state });
+      const out = await fleet.brainWeights.flag(me.who, me.reader, id);
+      await requests.flagged(me.actor, id, out);
+      // A member sees the memory's flag as a count: how many people flagged it is the maintainers' to read (#1404).
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
     } catch (err) {
       refused(res, err);
     }
@@ -470,12 +539,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   // A flag is cleared by the owner of a personal memory or a maintainer of the project.
   browser.delete('/brain/memories/:id/flag', asyncHandler(async (req, res) => {
     const v = await viewer(req, res);
-    const me = v && (await readerOf(v.id));
+    const me = await actorOf(v);
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
     try {
+      const flaggers = await requests.flaggerIds(me.actor, id);
       const out = await fleet.brainWeights.clearFlag(me.who, me.reader, id);
       if ('refused' in out) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: out.refused });
+      await requests.cleared(me.actor, out.memory, flaggers);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
     } catch (err) {
       refused(res, err);
@@ -517,6 +588,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (typeof allow !== 'boolean') return void res.status(400).json({ ok: false, error: 'allow must be true or false', path: '$.allow' });
     // Only a maintainer of the project gives it, and only while they are one. Taking it back needs no role, so a stale grant of a person who left the project can still be cleared.
     if (allow && !(await fleet.storage.projects.maintainerOf(projectId, me.id))) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: 'not-a-maintainer' });
+    // An agent of a reporter set to Read cannot use the maintainer tools (a write), so the permission is not given there: the person turns the reporter to Read and write first (#1404, decided with #1401).
+    if (allow && (await store.modeOf(key)).access !== 'readwrite') return void res.status(403).json({ ok: false, error: 'this reporter is set to Read, and its agents cannot act as a maintainer there: choose Read and write for it first', code: 'read-only' });
     const changed = await store.setAgentMayAct(me.id, key, projectId, allow, now());
     if (changed) fleet.brainAccessChanged();
     if (changed) logger.info('brain.agent_permission', `podium: ${me.actor} ${allow ? 'allowed' : 'stopped'} agents of one of their reporters acting as maintainer`, { person_id: me.id, reporter: key, project_id: projectId, allow });

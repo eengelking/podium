@@ -82,7 +82,7 @@ export function toldSentence(c: ReadConfirm, what: string): string {
 }
 
 /** The confirmation before a told read: who is told, what they see in the console and in the reporter, and what the Admin log keeps. */
-export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: ReactNode; confirm: ReadConfirm; yes: string; onYes: () => void; onClose: () => void }) {
+export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: ReactNode; confirm: ReadConfirm; yes: string; /** What the record line never holds: "memory text" unless the read is of something else, such as "request text". */ noun?: string; onYes: () => void; onClose: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const c = props.confirm;
   return (
@@ -98,7 +98,7 @@ export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: R
             <div className="kvrow">
               <dt>In the console</dt>
               <dd>
-                A red notice while you read: <b>{c.console}</b> A record line stays afterward, with no memory text.
+                A red notice while you read: <b>{c.console}</b> A record line stays afterward, with no {props.noun ?? "memory text"}.
               </dd>
             </div>
             <div className="kvrow">

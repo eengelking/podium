@@ -4,10 +4,10 @@
 import { useEffect, useMemo, useState } from "react";
 import "./admin/admin.css";
 import { Pager } from "./admin/Pager";
-import { IconBack } from "./components/Icons";
+import { IconBack, IconCheck, IconClock, IconX } from "./components/Icons";
 import { PageHeader, Panel } from "./admin/Page";
 import { AlertLines, wordsOf, whenOf, type AlertLine } from "./recordLines";
-import { RespondError, type AccessNoticesApi, type ProjectRecordRead } from "./respondApi";
+import { RespondError, type AccessNoticesApi, type AskLine, type ProjectRecordRead } from "./respondApi";
 
 /** The "Project log" button of a project's page, for a maintainer who is not an Admin. An Admin reads the same lines in Admin > Memories > Memory record. */
 export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
@@ -18,6 +18,45 @@ export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** How an ask to maintain stands, as a shape, a word and a colour: Asked is waiting, Appointed and Another person appointed are done, and Withdrawn is closed without one (board 7d). */
+function OutcomePill({ outcome }: { outcome: AskLine["outcome"] }) {
+  if (outcome === "asked")
+    return (
+      <span className="badge soon">
+        <IconClock />
+        Asked
+      </span>
+    );
+  if (outcome === "withdrawn")
+    return (
+      <span className="badge off">
+        <IconX />
+        Withdrawn
+      </span>
+    );
+  return (
+    <span className="badge off">
+      <IconCheck />
+      {outcome === "appointed" ? "Appointed" : "Another person appointed"}
+    </span>
+  );
+}
+
+/** What an ask says in a sentence: names and times, never a reason. The person appointed is not in the ask, so "another person" says only what is known. */
+function askWords(a: AskLine): string {
+  const closed = a.endedAt === null ? "" : `Closed ${whenOf(a.endedAt)}. `;
+  switch (a.outcome) {
+    case "asked":
+      return a.madeWhenNoMaintainer ? "Asked to maintain. It waits for a maintainer to be appointed." : "Asked to maintain. It waits for a decision from the maintainers.";
+    case "appointed":
+      return `${closed}${a.person} was appointed a maintainer.`;
+    case "other-appointed":
+      return `${closed}Another person was appointed a maintainer.`;
+    default:
+      return `${closed}Withdrawn by the person who made it.`;
+  }
+}
+
 const refusal = (e: unknown): string =>
   e instanceof RespondError && e.body.code === "not-a-maintainer" ? "You are not a maintainer of this project, so its log is not yours to read." : e instanceof Error ? e.message : "the server did not answer";
 
@@ -25,11 +64,13 @@ const refusal = (e: unknown): string =>
 export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: Pick<AccessNoticesApi, "record">; projectId: number; rev: number; back?: { href: string; label: string }; embedded?: boolean }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [askPage, setAskPage] = useState(1);
+  const [askSize, setAskSize] = useState(50);
   const [data, setData] = useState<ProjectRecordRead | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.record(projectId, page, pageSize).then(
+    api.record(projectId, page, pageSize, askPage, askSize).then(
       (d) => {
         if (!live) return;
         setData(d);
@@ -42,7 +83,7 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
     return () => {
       live = false;
     };
-  }, [api, projectId, page, pageSize, rev]);
+  }, [api, projectId, page, pageSize, askPage, askSize, rev]);
   const name = data?.project ?? "";
   const alerts = useMemo(
     (): AlertLine[] => (data?.rows ?? []).flatMap((r) => (r.source === "alert" ? [{ seq: r.seq, t: r.t, head: r.head, rest: r.rest, active: r.active, byName: r.byName }] : [])),
@@ -116,6 +157,63 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
               </div>
             )}
           </Panel>
+          {data.asks.total > 0 && (
+            <Panel>
+              <div className="mm-pad mm-headrow">
+                <h2 className="mm-h3 mm-nomargin">Asks to maintain {name}</h2>
+                <span className="hint">Who asked, and how each ask ended. An ask stays here after it ends.</span>
+              </div>
+              <div className="mm-tbox">
+                <div className="tw2">
+                  <table className="ptab mm-list mm-fixed" aria-label={`Asks to maintain ${name}`} data-testid="project-asks">
+                    <colgroup>
+                      <col className="mm-w130" />
+                      <col className="mm-w190" />
+                      <col className="mm-w130" />
+                      <col />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th scope="col">Asked</th>
+                        <th scope="col">Outcome</th>
+                        <th scope="col">Who</th>
+                        <th scope="col">What happened</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.asks.rows.map((a) => (
+                        <tr key={a.id}>
+                          <td className="mm-c" data-l="Asked">
+                            {whenOf(a.askedAt)}
+                          </td>
+                          <td className="mm-c" data-l="Outcome">
+                            <OutcomePill outcome={a.outcome} />
+                          </td>
+                          <td className="mm-c" data-l="Who">
+                            {a.person}
+                          </td>
+                          <td className="name" data-l="What happened">
+                            {askWords(a)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager
+                  id="project-asks-pager"
+                  page={data.asks.page}
+                  pageSize={data.asks.pageSize}
+                  total={data.asks.total}
+                  onPage={setAskPage}
+                  onSize={(s) => {
+                    setAskSize(s);
+                    setAskPage(1);
+                  }}
+                />
+              </div>
+            </Panel>
+          )}
         </>
       )}
     </>

@@ -149,7 +149,7 @@ jobs:
     # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }} # skipped only on a docs-only PR
     runs-on: ubuntu-latest
-    timeout-minutes: 40 # three test attempts of up to 10 minutes, plus install
+    timeout-minutes: 60 # three test attempts of up to 15 minutes, plus install
     services:
       mariadb:
         image: mariadb:11.4
@@ -179,7 +179,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Test the server with MariaDB behind it
-        run: scripts/ci-retry.sh --name "Test the server with MariaDB behind it" --timeout 10m -- npm test -w server
+        run: scripts/ci-retry.sh --name "Test the server with MariaDB behind it" --timeout 15m -- npm test -w server
 
   # The reporters' shared code (#934). `npm test` above also runs these files through the server's config; this job runs them
   # on their own, with no harness CLI and no harness API types, which is how a change to plugin/core/ is judged for every harness.

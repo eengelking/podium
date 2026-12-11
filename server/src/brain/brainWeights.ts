@@ -1,7 +1,7 @@
 // What a person or an agent may do to a memory's weight and flag, and what it takes (#1400, SPEC 13.3 and 13.4). The store (`recordUse`, `castVote`, `withdrawVote`, `flagMemory`) does the counting; this
 // decides who may: a voter votes only on a memory they may read, an agent votes only after it has opened the memory in the same session, a rejection stays out of the session that made it, and a flag on a project
 // memory reaches its maintainers through the project's memory log, where every act on it is recorded with who did it (the weight history holds no voter). A route reaches the store only through here and `brainFor`.
-import { BrainError, type BrainReader, type MemoryRow } from '../storage/brainRows.js';
+import { BrainError, type BrainReader, type FlagResult, type MemoryRow } from '../storage/brainRows.js';
 import type { VoteReason, VoteResult } from '../storage/brainWeight.js';
 import type { BrainStore } from '../storage/types.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
@@ -17,7 +17,7 @@ export const PERSON_REASONS = ['up', 'wrong', 'outdated', 'unsafe'] as const;
 /** What an agent's vote did: it was left out of the session only (`rejected` with `counted` false, a summary's "not relevant" or a second one of the day), or it moved the weight. */
 export type AgentVoteOutcome =
   | { kind: 'rejected'; counted: boolean; weight: number | null }
-  | { kind: 'voted'; event: VoteResult['event']; flagged: boolean; weight: number };
+  | { kind: 'voted'; event: VoteResult['event']; flagged: boolean; flagAdded: boolean; weight: number; flaggers: number; hidden: boolean; becameHidden: boolean };
 
 export class BrainWeights {
   constructor(
@@ -79,25 +79,25 @@ export class BrainWeights {
   }
 
   /**
-   * A flag (`podium_brain_flag`, and the console's). The memory is returned still, marked `flagged`. A flag on a project memory goes to its maintainers: the act is in the project's memory log, with who did it, which
-   * they read there. The notice that tells them in the console and in `podium-reporter` is built with the rest of the told reads (#1433) and is not here.
+   * A flag (`podium_brain_flag`, and the console's). The memory is returned still, marked `flagged`, until as many different people as the Admin's limit have flagged a project memory, which hides it from members and
+   * agents until a maintainer clears the flags (#1404). The same person flagging again counts once. A flag on a project memory is in the project's memory log with who made it, and the routes tell its maintainers.
    */
-  async flag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string): Promise<MemoryRow> {
+  async flag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string): Promise<FlagResult> {
     await this.readable(reader, memoryId);
-    const row = await this.brainFor(who).flagMemory(memoryId, true, this.now());
-    if (row.kind === 'project') this.logger.info('brain.project_memory_flagged', 'podium: a project memory was flagged: its maintainers read it in the project log', { project_id: row.projectId, memory_id: row.id });
-    return row;
+    const out = await this.brainFor(who).flag(memoryId, who.personId, this.now());
+    if (out.memory.kind === 'project') this.logger.info('brain.project_memory_flagged', 'podium: a project memory was flagged: its maintainers read it in the project log', { project_id: out.memory.projectId, memory_id: out.memory.id, flaggers: out.flaggers });
+    return out;
   }
 
   /**
-   * Clears a flag: the owner of a personal memory, or a maintainer of the project, and no one else. `not-a-maintainer` is for someone who may read a project memory and is not a maintainer of it; a memory
-   * the person may not read at all is `not-found`.
+   * Clears every flag: the owner of a personal memory, or a maintainer of the project (`mayMaintain`, which says whether this caller acts as one: an agent only with the permission), and no one else. The flags stay in the
+   * project's memory log (#1404). `not-a-maintainer` is for someone who may read a project memory and is not a maintainer of it; a memory the person may not read at all is `not-found`.
    */
-  async clearFlag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string): Promise<{ memory: MemoryRow } | { refused: 'not-a-maintainer' }> {
+  async clearFlag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string, mayMaintain: (projectId: number) => Promise<boolean> = (projectId) => this.maintainerOf(projectId, who.personId)): Promise<{ memory: MemoryRow } | { refused: 'not-a-maintainer' }> {
     await this.readable(reader, memoryId);
     const header = await this.brainFor(who).memoryHeader(memoryId);
     if (!header) throw new BrainError('not-found', 'No such memory');
-    if (header.kind === 'project' && !(await this.maintainerOf(header.projectId!, who.personId))) return { refused: 'not-a-maintainer' };
-    return { memory: await this.brainFor(who).flagMemory(memoryId, false, this.now()) };
+    if (header.kind === 'project' && !(await mayMaintain(header.projectId!))) return { refused: 'not-a-maintainer' };
+    return { memory: await this.brainFor(who).clearFlags(memoryId, this.now()) };
   }
 }

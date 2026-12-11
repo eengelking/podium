@@ -3,10 +3,10 @@
 // the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
 import { pageIn } from './projectRows.js';
 import {
-  BRAIN_LIMIT_RANGES, TRASH_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
+  BRAIN_LIMIT_RANGES, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, referencesOf, trashEndsAt,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
-  type SaveMemory, type SweepOptions, type VersionRow,
+  type SaveMemory, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
 } from './brainRows.js';
 import {
   addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
@@ -84,14 +84,39 @@ export interface DbRequest {
   created_at: number;
   decided_at: number | null;
   decided_by: string | null;
+  source_memory: string | null;
+  target_memory: string | null;
+  link_kind: string | null;
+  outcome_seen_at: number | null;
+  decision_reason: string | null;
+  request_reason: string | null;
+  memory_name: string | null;
+  requested_by_agent: string | null;
+  requested_by_agent_name: string | null;
+  decided_by_agent: string | null;
+  decided_by_agent_name: string | null;
 }
+export interface DbProjectNotice {
+  id: string; kind: string; project_id: number; person_id: number; memory_id: string | null; severity: string; head: string; rest: string; terminal: string | null; link_json: string | null; notice_key: string | null;
+  created_at: number; acknowledged_at: number | null;
+}
+/** A list of requests: a project's, a person's, or both, in the states given (any when none). */
+export interface DbRequestFilter { project_id?: number; requester_id?: number; states: string[] }
 export interface DbEdge { id: string; kind: string; from_id: string; to_id: string; created_at: number; created_by: string }
 interface DbQuery { id: string; owner_id: number; t: number; session_id: string; project_id: number | null; text: string; result_ids: string; ms: number }
 interface DbChange { id: string; memory_id: string; t: number; kind: string; rev: number }
 /** A filter of memories. `states` is never empty. */
 export interface DbFilter { kind?: string; owner_id?: number; project_id?: number; states: string[] }
 /** The memories a reader may read, as a query holds it (SPEC 13.3): their own personal ones (those with no project or in `project_id` only, unless `console`) and the project memories of `member_of`. */
-export interface DbScope { person_id: number; project_id: number | null; console: boolean; member_of: number[] }
+export interface DbScope {
+  person_id: number;
+  project_id: number | null;
+  console: boolean;
+  member_of: number[];
+  /** The projects whose hidden memories the reader still reads, and how many different flaggers hide a project memory (#1404). */
+  maintainer_of: number[];
+  hide_at: number;
+}
 /** A console list (#1402): the memories the scope may read, filtered and ordered by the database. `project_id` null is the Global memories. Pinned ones lead whatever the sort, and a sort by a time that may be null puts the null last. */
 export interface DbList {
   scope: DbScope;
@@ -172,7 +197,13 @@ export interface BrainDb {
   /** The requests about one memory, oldest first. */
   requestRows(memoryId: string): Promise<DbRequest[]>;
   countOpenRequests(requesterId: number): Promise<number>;
-  /** Removes the proposed text of every request about a memory, open or not. Resolves with how many held some. */
+  /** The requests of a filter, newest first, then the later insertion first. */
+  requestList(f: DbRequestFilter, limit: number, offset: number): Promise<DbRequest[]>;
+  countRequestList(f: DbRequestFilter): Promise<number>;
+  /** A person's requests that ended approved, rejected or stale and whose outcome they have not seen, the later decided first. */
+  unseenOutcomeRows(requesterId: number, limit: number, offset: number): Promise<DbRequest[]>;
+  countUnseenOutcomes(requesterId: number): Promise<number>;
+  /** Removes the proposed text of every request about a memory or copied from it (its `source_memory`), open or not. Resolves with how many held some. */
   blankRequestsOf(memoryId: string): Promise<number>;
   deleteRequestsOf(memoryId: string): Promise<void>;
   /** Requests decided before the time, oldest first. */
@@ -206,11 +237,11 @@ export interface BrainDb {
   /** The rows of these memories, in no order the caller relies on. At most one batch of ids. */
   memoryRowsByIds(ids: string[]): Promise<DbMemory[]>;
   /** The memories that are active or flagged whose `seq` is above `after`, by `seq`. */
-  indexMemoryRows(after: number, limit: number): Promise<(DbMemory & DbSeq)[]>;
+  indexMemoryRows(after: number, limit: number, hideAt: number): Promise<(DbMemory & DbSeq)[]>;
   /** The id and change counter of the memories that are active or flagged whose `seq` is above `after`, by `seq`. */
-  indexRevRows(after: number, limit: number): Promise<({ id: string; rev: number } & DbSeq)[]>;
+  indexRevRows(after: number, limit: number, hideAt: number): Promise<({ id: string; rev: number } & DbSeq)[]>;
   /** The `supersedes` edges whose two ends are active or flagged and whose `seq` is above `after`, by `seq`. */
-  supersedesRows(after: number, limit: number): Promise<({ from_id: string; to_id: string } & DbSeq)[]>;
+  supersedesRows(after: number, limit: number, hideAt: number): Promise<({ from_id: string; to_id: string } & DbSeq)[]>;
   /** The edge with this id. */
   edgeById(id: string): Promise<DbEdge | undefined>;
   /** These versions, by version id. At most one batch of ids. */
@@ -263,6 +294,31 @@ export interface BrainDb {
   /** The `seq` of the marks of days before `day`, oldest first. */
   useMarkSeqsBefore(day: number, limit: number): Promise<number[]>;
   deleteUseMarkRows(seqs: number[]): Promise<void>;
+  /** Records that the person flagged the memory. Resolves with whether it was a new row (the same person again is none). */
+  insertFlagRow(memoryId: string, personId: number, t: number): Promise<boolean>;
+  /** Removes every flag of a memory. Resolves with how many. */
+  deleteFlagRows(memoryId: string): Promise<number>;
+  flagCount(memoryId: string): Promise<number>;
+  insertNoticeRow(n: DbProjectNotice): Promise<void>;
+  noticeExists(key: string, personId: number): Promise<boolean>;
+  /** A person's unacknowledged notices raised after `since`, newest first, then by id. */
+  noticeRows(personId: number, since: number, limit: number): Promise<DbProjectNotice[]>;
+  /** Marks the person's own unacknowledged notice. Resolves with whether it was one. */
+  acknowledgeNoticeRow(id: string, personId: number, now: number): Promise<boolean>;
+  deleteUnacknowledgedNotices(key: string): Promise<number>;
+  /** Removes the notices raised at or before `at`. Resolves with how many. */
+  deleteNoticesBefore(at: number): Promise<number>;
+  /** Removes every notice that names the memory. */
+  deleteNoticesOf(memoryId: string): Promise<number>;
+  /** The ids among these people that exist, and whether a project exists. */
+  knownPeople(ids: number[]): Promise<number[]>;
+  projectKnown(id: number): Promise<boolean>;
+  /** The people who flag a memory, by when each flagged, then by person id. */
+  flaggerRows(memoryId: string): Promise<{ person_id: number; person_name: string; t: number }[]>;
+  /** How many different people flagged each of these memories; a memory with none has no row. At most one batch of ids. */
+  flagCounts(ids: string[]): Promise<{ memory_id: string; n: number }[]>;
+  /** The ids of the memories flagged by at least `min` people, above `after`, by id. */
+  flaggedIds(min: number, after: string, limit: number): Promise<string[]>;
   /** At once, removes the weight of a memory, its votes, vote events, daily counts and marks, and sets the weight to 0. */
   purgeWeightOf(memoryId: string): Promise<void>;
 }
@@ -271,6 +327,10 @@ const LIVE: BrainState[] = ['active', 'flagged', 'trashed'];
 const checkTime = (t: number): void => {
   if (!Number.isSafeInteger(t)) throw new RangeError('A time must be a whole number');
 };
+/** Who reads, as a query holds it: the reader's memberships, the projects they maintain (they still read a hidden memory), and how many flaggers hide a project memory. */
+const scopeOf = (reader: BrainReader, hideAt: number): DbScope => ({
+  person_id: reader.personId, project_id: reader.projectId, console: reader.console === true, member_of: [...new Set(reader.memberOf)], maintainer_of: [...new Set(reader.maintainerOf ?? [])], hide_at: hideAt,
+});
 const checkId = (n: number, what: string): void => {
   if (!Number.isSafeInteger(n) || n < 1) throw new BrainError('invalid', `${what} is a person or project id`);
 };
@@ -301,7 +361,30 @@ const memoryRow = (r: DbMemory): MemoryRow => ({
 const requestOf = (r: DbRequest): BrainRequest => ({
   id: r.id, action: r.action as BrainRequestAction, memoryId: r.memory_id, projectId: r.project_id, requesterId: r.requester_id, requesterName: r.requester_name, baseVersion: r.base_version,
   content: r.content_json === null ? null : (JSON.parse(r.content_json) as BrainContent), state: r.state as BrainRequestState, createdAt: r.created_at, decidedAt: r.decided_at, decidedBy: r.decided_by,
+  sourceMemory: r.source_memory, targetMemory: r.target_memory, linkKind: r.link_kind as BrainEdge['kind'] | null, outcomeSeenAt: r.outcome_seen_at, decisionReason: r.decision_reason, requestReason: r.request_reason,
+  memoryName: r.memory_name, requestedByAgent: r.requested_by_agent, requestedByAgentName: r.requested_by_agent_name, decidedByAgent: r.decided_by_agent, decidedByAgentName: r.decided_by_agent_name,
 });
+
+/** A request for a caller that did not ask for its text: the proposed content is left out. */
+const withoutText = (r: BrainRequest): BrainRequest => ({ ...r, content: null });
+/** An agent as a request keeps it: its id and the name it had, each of 1 to 120 characters; none when no agent is given. */
+function checkedAgent(agent: { id: string; name: string } | undefined): { id: string; name: string } | null {
+  if (agent === undefined) return null;
+  if (typeof agent.id !== 'string' || agent.id === '' || agent.id.length > 120 || typeof agent.name !== 'string' || agent.name === '' || agent.name.length > 120) throw new BrainError('invalid', 'An agent has an id and a name of 1 to 120 characters');
+  return { id: agent.id, name: agent.name };
+}
+
+/** What a requester typed as their reason, trimmed: none when it is empty, and `invalid` over the longest. */
+function checkedRequestReason(reason: string | undefined): string | null {
+  if (reason === undefined) return null;
+  if (typeof reason !== 'string') throw new BrainError('invalid', 'A reason is text');
+  const trimmed = reason.trim();
+  if (trimmed.length > REQUEST_REASON_MAX) throw new BrainError('invalid', `A reason is at most ${REQUEST_REASON_MAX} characters`);
+  return trimmed === '' ? null : trimmed;
+}
+
+/** The states a request ends in that its requester is told of: not a withdrawal, which they made themselves. */
+const OUTCOME_STATES = ['approved', 'rejected', 'stale'];
 
 const logEntryOf = (r: DbLog): LogEntry => ({
   id: Number(r.seq), t: Number(r.t), act: r.act as MemoryAct, memoryId: r.memory_id, ownerId: r.owner_id, projectId: r.project_id, personId: r.person_id, agentId: r.agent_id, agentName: r.agent_name,
@@ -492,6 +575,9 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     await db.deleteEdgesOf(row.id);
     // The memory's weight, votes, vote events, daily counts and marks go with its text, whatever the retention (SPEC 13.4: the history is purged with the memory).
     await db.purgeWeightOf(row.id);
+    // Who flagged it is purged with the memory, like who voted, and so are the notices that name it.
+    await db.deleteFlagRows(row.id);
+    await db.deleteNoticesOf(row.id);
     row.state = 'deleted';
     row.version_id = null;
     row.deleted_at = now;
@@ -614,42 +700,131 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     return row;
   }
 
+  /** Makes a memory and its first version, inside the transaction the caller holds. Resolves with the view, and the caller tells the index. */
+  async function createIn(input: NewMemory, now: number, limits: BrainLimits): Promise<MemoryView> {
+    const content = checkedContent(input.content, limits);
+    const projectId = input.projectId ?? null;
+    let ownerId: number | null = null;
+    if (input.kind === 'personal') {
+      if (input.ownerId === undefined) throw new BrainError('invalid', 'A personal memory has an owner');
+      checkId(input.ownerId, 'An owner');
+      ownerId = input.ownerId;
+      if (projectId !== null) checkId(projectId, 'A project');
+      checkGlobal('personal', projectId, content.type);
+    } else {
+      if (input.kind !== 'project' || input.ownerId !== undefined) throw new BrainError('invalid', 'A project memory has no owner');
+      if (projectId === null) throw new BrainError('invalid', 'A project memory belongs to a project');
+      checkId(projectId, 'A project');
+    }
+    const held = ownerId !== null ? await db.countMemoryRows({ kind: 'personal', owner_id: ownerId, states: LIVE }) : await db.countMemoryRows({ kind: 'project', project_id: projectId!, states: LIVE });
+    if (ownerId !== null && held >= limits.perPerson) throw new BrainError('over-limit', `A person has at most ${limits.perPerson} memories`, 'perPerson');
+    if (ownerId === null && held >= limits.perProject) throw new BrainError('over-limit', `A project has at most ${limits.perProject} memories`, 'perProject');
+    const id = randomId();
+    const versionId = randomId();
+    const approved = input.approvedBy ? actorRef(input.approvedBy) : null;
+    const row: DbMemory = {
+      id, kind: input.kind, owner_id: ownerId, project_id: projectId, type: content.type, state: 'active', version_id: versionId, written_by: actorRef(input.author), written_by_name: input.author.name,
+      approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
+      last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
+      versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null, trash_reason: null,
+    };
+    await db.insertMemoryRow(row);
+    await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
+    await change(row, 'create', now);
+    return viewOf(row);
+  }
+
+  /** Saves a new version of the memory, inside the transaction the caller holds. */
+  async function saveIn(id: string, input: SaveMemory, now: number, limits: BrainLimits): Promise<{ memory: MemoryView; changed: boolean }> {
+    const row = await db.memoryRow(id);
+    if (!row || row.state === 'deleted') throw notFound();
+    if (row.state === 'trashed') throw new BrainError('invalid', 'A trashed memory is restored before it is changed');
+    if (input.version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
+    const current = await loadVersion((await db.versionRow(row.version_id!))!);
+    const content = checkedContent(input.content, limits, current.content);
+    const hash = contentHash(content);
+    if (hash === current.hash) return { memory: await viewOf(row), changed: false };
+    checkGlobal(row.kind, row.project_id, content.type);
+    if (input.mergedFrom !== undefined && (await db.versionRow(input.mergedFrom))?.memory_id !== id) throw new BrainError('invalid', 'A merge names a version of the same memory');
+    const versionId = randomId();
+    const approved = input.approvedBy ? actorRef(input.approvedBy) : null;
+    await insertVersion(versionOf(versionId, id, current.id, input.mergedFrom ?? null, input.author, input.asked ?? null, approved, now, content), content);
+    row.version_id = versionId;
+    row.type = content.type;
+    if (approved) {
+      row.approved_by = approved;
+      row.approved_at = now;
+    }
+    await change(row, 'save', now);
+    await trimVersions(id, versionId, now, limits);
+    return { memory: await viewOf(row), changed: true };
+  }
+
+  /** Moves a memory to the trash, inside the transaction the caller holds. */
+  async function trashIn(id: string, by: BrainActor, now: number, version: string | undefined, typed: string | undefined): Promise<MemoryRow> {
+    const row = await livingRow(id);
+    // In the transaction that trashes, so a save between the check and the delete cannot slip by.
+    if (version !== undefined && version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
+    if (row.state === 'trashed') return memoryRow(row);
+    row.trashed_from = row.state;
+    row.state = 'trashed';
+    row.trash_reason = typed ?? null;
+    row.trashed_at = now;
+    row.trashed_by = actorRef(by);
+    row.trashed_by_name = by.name;
+    await change(row, 'trash', now);
+    return memoryRow(row);
+  }
+
+  /** Links two memories that are not tombstones, inside the transaction the caller holds. */
+  async function edgeIn(e: { kind: string; fromId: string; toId: string; by: BrainActor }, now: number): Promise<{ edge: BrainEdge; made: boolean }> {
+    if (!EDGE_KINDS.includes(e.kind) || e.fromId === e.toId) throw new BrainError('invalid', 'An edge is related or supersedes, between two memories');
+    await livingRow(e.fromId);
+    await livingRow(e.toId);
+    const was = await db.edgeRow(e.kind, e.fromId, e.toId);
+    if (was) return { edge: edgeOf(was), made: false };
+    const row: DbEdge = { id: randomId(), kind: e.kind, from_id: e.fromId, to_id: e.toId, created_at: now, created_by: actorRef(e.by) };
+    await db.insertEdgeRow(row);
+    return { edge: edgeOf(row), made: true };
+  }
+
+  /** Flags a memory for a person, inside the transaction the caller holds: the same person again changes nothing. Resolves with whether the flag is new and how many people have flagged the memory now. */
+  async function flagIn(row: DbMemory, personId: number, now: number): Promise<{ added: boolean; flaggers: number }> {
+    const added = await db.insertFlagRow(row.id, personId, now);
+    if (row.state === 'active') {
+      row.state = 'flagged';
+      await change(row, 'flag', now);
+    }
+    return { added, flaggers: Number(await db.flagCount(row.id)) };
+  }
+
+  /** Ids of the memories whose flaggers are at least `min`, all of them, a page at a time. */
+  async function flaggedAtLeast(min: number): Promise<string[]> {
+    const out: string[] = [];
+    for (;;) {
+      const page = await db.flaggedIds(min, out[out.length - 1] ?? '', 500);
+      out.push(...page);
+      if (page.length < 500) return out;
+    }
+  }
+
+  /** The memories among these rows that members and their agents do not read: project memories flagged by as many people as `hideAt`. */
+  async function hiddenAmong(rows: { id: string; kind: string }[], hideAt: number): Promise<Set<string>> {
+    const ids = rows.filter((r) => r.kind === 'project').map((r) => r.id);
+    if (ids.length === 0) return new Set();
+    return new Set([...(await flaggersOf(ids))].filter(([, n]) => n >= hideAt).map(([id]) => id));
+  }
+
+  /** How many different people flagged each of these memories, one entry for each that has any. */
+  async function flaggersOf(ids: string[]): Promise<Map<string, number>> {
+    return ids.length === 0 ? new Map() : new Map((await db.flagCounts(ids)).map((c) => [c.memory_id, Number(c.n)]));
+  }
+
   return {
     async createMemory(input: NewMemory, now, o) {
       checkTime(now);
       const limits = await limitsFor(o);
-      const content = checkedContent(input.content, limits);
-      const projectId = input.projectId ?? null;
-      let ownerId: number | null = null;
-      if (input.kind === 'personal') {
-        if (input.ownerId === undefined) throw new BrainError('invalid', 'A personal memory has an owner');
-        checkId(input.ownerId, 'An owner');
-        ownerId = input.ownerId;
-        if (projectId !== null) checkId(projectId, 'A project');
-        checkGlobal('personal', projectId, content.type);
-      } else {
-        if (input.kind !== 'project' || input.ownerId !== undefined) throw new BrainError('invalid', 'A project memory has no owner');
-        if (projectId === null) throw new BrainError('invalid', 'A project memory belongs to a project');
-        checkId(projectId, 'A project');
-      }
-      const view = await db.tx(async () => {
-        const held = ownerId !== null ? await db.countMemoryRows({ kind: 'personal', owner_id: ownerId, states: LIVE }) : await db.countMemoryRows({ kind: 'project', project_id: projectId!, states: LIVE });
-        if (ownerId !== null && held >= limits.perPerson) throw new BrainError('over-limit', `A person has at most ${limits.perPerson} memories`, 'perPerson');
-        if (ownerId === null && held >= limits.perProject) throw new BrainError('over-limit', `A project has at most ${limits.perProject} memories`, 'perProject');
-        const id = randomId();
-        const versionId = randomId();
-        const approved = input.approvedBy ? actorRef(input.approvedBy) : null;
-        const row: DbMemory = {
-          id, kind: input.kind, owner_id: ownerId, project_id: projectId, type: content.type, state: 'active', version_id: versionId, written_by: actorRef(input.author), written_by_name: input.author.name,
-          approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
-          last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
-          versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null, trash_reason: null,
-        };
-        await db.insertMemoryRow(row);
-        await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
-        await change(row, 'create', now);
-        return viewOf(row);
-      });
+      const view = await db.tx(() => createIn(input, now, limits));
       await changed([view.id]);
       return view;
     },
@@ -657,30 +832,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     async saveMemory(id, input: SaveMemory, now, o) {
       checkTime(now);
       const limits = await limitsFor(o);
-      const saved = await db.tx(async () => {
-        const row = await db.memoryRow(id);
-        if (!row || row.state === 'deleted') throw notFound();
-        if (row.state === 'trashed') throw new BrainError('invalid', 'A trashed memory is restored before it is changed');
-        if (input.version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
-        const current = await loadVersion((await db.versionRow(row.version_id!))!);
-        const content = checkedContent(input.content, limits, current.content);
-        const hash = contentHash(content);
-        if (hash === current.hash) return { memory: await viewOf(row), changed: false };
-        checkGlobal(row.kind, row.project_id, content.type);
-        if (input.mergedFrom !== undefined && (await db.versionRow(input.mergedFrom))?.memory_id !== id) throw new BrainError('invalid', 'A merge names a version of the same memory');
-        const versionId = randomId();
-        const approved = input.approvedBy ? actorRef(input.approvedBy) : null;
-        await insertVersion(versionOf(versionId, id, current.id, input.mergedFrom ?? null, input.author, input.asked ?? null, approved, now, content), content);
-        row.version_id = versionId;
-        row.type = content.type;
-        if (approved) {
-          row.approved_by = approved;
-          row.approved_at = now;
-        }
-        await change(row, 'save', now);
-        await trimVersions(id, versionId, now, limits);
-        return { memory: await viewOf(row), changed: true };
-      });
+      const saved = await db.tx(() => saveIn(id, input, now, limits));
       if (saved.changed) await changed([id]);
       return saved;
     },
@@ -705,8 +857,9 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const { page: n, pageSize } = pageIn(page ?? {});
       const states = q.states && q.states.length > 0 ? q.states : ['active', 'flagged'];
       if (q.project !== undefined && q.project !== null) checkId(q.project, 'A project');
+      const hideAt = (await limitsFor()).flagsToHide;
       const by: DbList = {
-        scope: { person_id: reader.personId, project_id: reader.projectId, console: reader.console === true, member_of: [...new Set(reader.memberOf)] },
+        scope: scopeOf(reader, hideAt),
         states,
         sort: q.sort === 'weight' ? 'changed' : q.sort,
         ...(q.kind === undefined ? {} : { kind: q.kind }),
@@ -731,11 +884,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const byVersion = new Map(versions.map((v) => [v.id, v]));
       const tagsOf = new Map<string, string[]>();
       for (const t of tags) tagsOf.set(t.version_id, [...(tagsOf.get(t.version_id) ?? []), t.tag]);
+      const flaggers = await flaggersOf(rows.map((r) => r.id));
       return {
         total, page: n, pageSize,
         rows: rows.map((r): ListedMemory => {
           const v = r.version_id === null ? undefined : byVersion.get(r.version_id);
-          return { ...memoryRow(r), name: v?.name ?? '', description: v?.description ?? '', tags: (tagsOf.get(r.version_id ?? '') ?? []).sort(byCodeUnit) };
+          const count = flaggers.get(r.id) ?? 0;
+          return { ...memoryRow(r), name: v?.name ?? '', description: v?.description ?? '', tags: (tagsOf.get(r.version_id ?? '') ?? []).sort(byCodeUnit), flaggers: count, hidden: r.kind === 'project' && count >= hideAt };
         }),
       };
     },
@@ -777,20 +932,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     trashMemory: async (id, by, now, version, reason) => {
       checkTime(now);
       const typed = checkedTrashReason(reason);
-      const out = await db.tx(async () => {
-        const row = await livingRow(id);
-        // In the transaction that trashes, so a save between the check and the delete cannot slip by.
-        if (version !== undefined && version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
-        if (row.state === 'trashed') return memoryRow(row);
-        row.trashed_from = row.state;
-        row.state = 'trashed';
-        row.trash_reason = typed ?? null;
-        row.trashed_at = now;
-        row.trashed_by = actorRef(by);
-        row.trashed_by_name = by.name;
-        await change(row, 'trash', now);
-        return memoryRow(row);
-      });
+      const out = await db.tx(() => trashIn(id, by, now, version, typed));
       await changed([id]);
       return out;
     },
@@ -820,6 +962,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         const row = await livingRow(id);
         if (row.state === 'trashed') throw notFound();
         const state = flagged ? 'flagged' : 'active';
+        // Clearing the mark clears who flagged it too, so a memory that was hidden is read again.
+        if (!flagged) await db.deleteFlagRows(row.id);
         if (row.state !== state) {
           row.state = state;
           await change(row, flagged ? 'flag' : 'unflag', now);
@@ -925,11 +1069,12 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       );
       // A mark that a person's use of a memory was counted on a day lasts two days, which is longer than the day it keeps a second count out.
       const marks = await batches(async (n) => (await db.useMarkSeqsBefore(dayOf(now) - 1, n)).map(String), (ids) => db.tx(async () => (await db.deleteUseMarkRows(ids.map(Number)), ids.length)), size);
+      const notices = await db.deleteNoticesBefore(now - PROJECT_NOTICE_SHOWN_MS);
       const requests = await batches((n) => db.decidedRequestIds(now - REQUEST_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteRequestRows(ids), ids.length)), size);
       const queries = await batches((n) => db.queryIdsBefore(now - QUERY_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteQueryRows(ids), ids.length)), size);
       const changes = await batches((n) => db.changeIdsBefore(now - limits.tombstoneDays * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteChangeRows(ids), ids.length)), size);
       return {
-        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, queries: queries.n, changes: changes.n, log: logged + loads.n, marks: marks.n, faded: faded.n,
+        trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, notices, queries: queries.n, changes: changes.n, log: logged + loads.n, marks: marks.n, faded: faded.n,
         more: [faded, trashed, ownerless, tombstones, loads, versions, requests, marks, queries, changes].some((b) => b.more),
       };
     },
@@ -940,16 +1085,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     addEdge: async (e, now) => {
       checkTime(now);
-      if (!EDGE_KINDS.includes(e.kind) || e.fromId === e.toId) throw new BrainError('invalid', 'An edge is related or supersedes, between two memories');
-      const { edge, made } = await db.tx(async () => {
-        await livingRow(e.fromId);
-        await livingRow(e.toId);
-        const was = await db.edgeRow(e.kind, e.fromId, e.toId);
-        if (was) return { edge: edgeOf(was), made: false };
-        const row: DbEdge = { id: randomId(), kind: e.kind, from_id: e.fromId, to_id: e.toId, created_at: now, created_by: actorRef(e.by) };
-        await db.insertEdgeRow(row);
-        return { edge: edgeOf(row), made: true };
-      });
+      const { edge, made } = await db.tx(() => edgeIn(e, now));
       if (made) await changed([e.fromId, e.toId]);
       return edge;
     },
@@ -965,28 +1101,62 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return (await db.edgeRows(memoryId)).map(edgeOf);
     },
 
-    async openRequest(input, now, o) {
+    async openRequest(input: NewRequest, now, o) {
       checkTime(now);
       const limits = await limitsFor(o);
       if (!REQUEST_ACTIONS.includes(input.action)) throw new BrainError('invalid', 'A request is to add, update, remove or link');
       checkId(input.projectId, 'A project');
       checkId(input.requesterId, 'A person');
       if ((input.action === 'add') !== (input.memoryId === null)) throw new BrainError('invalid', 'A request to add names no memory, and any other names one');
-      if ((input.action === 'add' || input.action === 'update') && !input.content) throw new BrainError('invalid', 'A request to add or update proposes content');
+      const requestReason = checkedRequestReason(input.requestReason);
+      const agent = checkedAgent(input.agent);
+      if (input.baseVersion !== undefined && (typeof input.baseVersion !== 'string' || input.baseVersion === '' || (input.memoryId === null && input.sourceMemory === undefined))) throw new BrainError('invalid', 'A version is named for a request about a memory or a copy');
+      const link = input.action === 'link';
+      if (link !== (input.targetMemory !== undefined) || link !== (input.linkKind !== undefined)) throw new BrainError('invalid', 'A request to link names the memory at its other end and the kind, and any other names neither');
+      if (link && (!EDGE_KINDS.includes(input.linkKind!) || input.targetMemory === input.memoryId)) throw new BrainError('invalid', 'A link is related or supersedes, between two memories');
+      if (input.sourceMemory !== undefined) {
+        if (input.action !== 'add' || input.content) throw new BrainError('invalid', 'A copy of a personal memory is a request to add that brings no text of its own');
+      } else if ((input.action === 'add' || input.action === 'update') && !input.content) throw new BrainError('invalid', 'A request to add or update proposes content');
+      const reader = input.reader;
+      if (reader && !reader.memberOf.includes(input.projectId)) throw notFound();
       return db.tx(async () => {
+        // A memory is named only if it is one of this project's that is not in the trash, and, for a reader, not hidden from them.
+        const projectRow = async (id: string): Promise<DbMemory> => {
+          const row = await livingRow(id);
+          if (row.kind !== 'project' || row.project_id !== input.projectId || row.state === 'trashed') throw notFound();
+          if (reader && !(reader.maintainerOf ?? []).includes(input.projectId) && (await hiddenAmong([row], limits.flagsToHide)).has(row.id)) throw notFound();
+          return row;
+        };
         let base: string | null = null;
         let current: BrainContent | undefined;
+        let memoryName: string | null = null;
         if (input.memoryId !== null) {
-          const row = await livingRow(input.memoryId);
-          if (row.kind !== 'project' || row.project_id !== input.projectId || row.state === 'trashed') throw notFound();
+          const row = await projectRow(input.memoryId);
           base = row.version_id;
+          if (input.baseVersion !== undefined && input.baseVersion !== base) throw new BrainError('version-mismatch', 'The memory has a newer version');
           current = (await loadVersion((await db.versionRow(row.version_id!))!)).content;
+          memoryName = current.name;
         }
-        const content = input.content ? checkedContent(input.content, limits, current) : null;
+        if (input.targetMemory !== undefined) await projectRow(input.targetMemory);
+        let proposed: BrainContentIn | undefined = input.content;
+        if (input.sourceMemory !== undefined) {
+          // A copy is of a memory of the requester's own that they may read; its text goes into the request and the memory stays as it is.
+          const source = await db.memoryRow(input.sourceMemory);
+          if (!source || source.kind !== 'personal' || source.owner_id !== input.requesterId || (source.state !== 'active' && source.state !== 'flagged')) throw notFound();
+          base = source.version_id;
+          if (input.baseVersion !== undefined && input.baseVersion !== base) throw new BrainError('version-mismatch', 'The memory has a newer version');
+          const text = (await loadVersion((await db.versionRow(source.version_id!))!)).content;
+          memoryName = text.name;
+          proposed = { ...text, resources: text.resources.map((r) => ({ name: r.name, description: r.description, content: r.content })) };
+        }
+        const content = proposed ? checkedContent(proposed, limits, current) : null;
+        if (input.memoryId === null) memoryName = content?.name ?? null;
         if ((await db.countOpenRequests(input.requesterId)) >= limits.openRequestsPerPerson) throw new BrainError('over-limit', `A person has at most ${limits.openRequestsPerPerson} open requests`, 'openRequestsPerPerson');
         const row: DbRequest = {
           id: randomId(), action: input.action, memory_id: input.memoryId, project_id: input.projectId, requester_id: input.requesterId, requester_name: input.requesterName, base_version: base,
           content_json: content ? JSON.stringify(content) : null, state: 'open', created_at: now, decided_at: null, decided_by: null,
+          source_memory: input.sourceMemory ?? null, target_memory: input.targetMemory ?? null, link_kind: input.linkKind ?? null, outcome_seen_at: null, decision_reason: null, request_reason: requestReason,
+          memory_name: memoryName, requested_by_agent: agent?.id ?? null, requested_by_agent_name: agent?.name ?? null, decided_by_agent: null, decided_by_agent_name: null,
         };
         await db.insertRequestRow(row);
         return requestOf(row);
@@ -997,26 +1167,253 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return (await db.requestRows(memoryId)).map(requestOf);
     },
 
-    decideRequest: async (id, outcome, by, now) => {
+    async listRequests(q: RequestQuery, page, o) {
+      if (q.projectId === undefined && q.requesterId === undefined) throw new BrainError('invalid', 'A list of requests is of a project, a person or both');
+      if (q.projectId !== undefined) checkId(q.projectId, 'A project');
+      if (q.requesterId !== undefined) checkId(q.requesterId, 'A person');
+      const { page: n, pageSize } = pageIn(page ?? {});
+      const f: DbRequestFilter = { states: q.states ?? [], ...(q.projectId === undefined ? {} : { project_id: q.projectId }), ...(q.requesterId === undefined ? {} : { requester_id: q.requesterId }) };
+      const total = await db.countRequestList(f);
+      const rows = (await db.requestList(f, pageSize, (n - 1) * pageSize)).map(requestOf);
+      return { total, page: n, pageSize, rows: o?.withContent ? rows : rows.map(withoutText) };
+    },
+
+    async getRequest(id, o) {
+      const row = await db.requestRow(id);
+      return row ? (o?.withContent ? requestOf(row) : withoutText(requestOf(row))) : undefined;
+    },
+
+    decideRequest: async (id, outcome, by, now, o) => {
       checkTime(now);
-      return db.tx(async () => {
+      // A rejection has a reason and nothing else does, so a reason on an approval or a withdrawal is a mistake and not ignored.
+      const reason = typeof o?.reason === 'string' ? o.reason.trim() : o?.reason;
+      if (outcome === 'rejected' ? typeof reason !== 'string' || reason.length < DECISION_REASON_MIN || reason.length > DECISION_REASON_MAX : reason !== undefined) {
+        throw new BrainError('invalid', outcome === 'rejected' ? `A rejection has a reason of ${DECISION_REASON_MIN} to ${DECISION_REASON_MAX} characters` : 'Only a rejection has a reason');
+      }
+      const limits = await limitsFor(o?.limits);
+      const out = await db.tx(async (): Promise<{ request: BrainRequest; applied: MemoryView | null; edge: BrainEdge | null; touched: string[] }> => {
         const row = await db.requestRow(id);
         if (!row) throw new BrainError('not-found', 'No such request');
         if (row.state !== 'open') throw new BrainError('invalid', 'The request is decided already');
         let state: BrainRequestState = outcome;
-        if (outcome === 'approved' && row.memory_id !== null) {
-          // An approval of a request made from a version that is no longer current is refused: the request ends `stale` and the caller says so.
-          const memory = await db.memoryRow(row.memory_id);
-          if (!memory || memory.version_id !== row.base_version) state = 'stale';
+        let applied: MemoryView | null = null;
+        let edge: BrainEdge | null = null;
+        const touched: string[] = [];
+        if (outcome === 'approved') {
+          // A request is applied only as it was made: its text is still there (a purge removes it), the memory it is about is active or flagged and at the version it was made from, and so is the other end of a link.
+          const live = async (memoryId: string | null): Promise<DbMemory | undefined> => {
+            const m = memoryId === null ? undefined : await db.memoryRow(memoryId);
+            return m && (m.state === 'active' || m.state === 'flagged') ? m : undefined;
+          };
+          const memory = await live(row.memory_id);
+          const fresh = row.action === 'add' || (memory !== undefined && memory.version_id === row.base_version);
+          const target = row.action === 'link' ? await live(row.target_memory) : undefined;
+          const ready = fresh && (row.action === 'remove' || row.action === 'link' || row.content_json !== null) && (row.action !== 'link' || target !== undefined);
+          if (!ready) {
+            state = 'stale';
+          } else {
+            const author: BrainActor = { kind: 'request', id: row.id, name: row.requester_name };
+            const asked = `person:${row.requester_id}`;
+            const proposed = row.content_json === null ? null : (JSON.parse(row.content_json) as BrainContent);
+            if (row.action === 'add') {
+              // The text a request holds carries ids for its resources, which belong to a version that exists already; a new memory gives its own.
+              const input: BrainContentIn = { ...proposed!, resources: proposed!.resources.map((r) => ({ name: r.name, description: r.description, content: r.content })) };
+              applied = await createIn({ kind: 'project', projectId: row.project_id, content: input, author, asked, approvedBy: by, ...(row.source_memory === null ? {} : { source: { memoryId: row.source_memory, versionId: row.base_version! } }) }, now, limits);
+              touched.push(applied.id);
+            } else if (row.action === 'update') {
+              const saved = await saveIn(row.memory_id!, { version: row.base_version!, content: proposed!, author, asked, approvedBy: by }, now, limits);
+              applied = saved.memory;
+              if (saved.changed) touched.push(applied.id);
+            } else if (row.action === 'remove') {
+              await trashIn(row.memory_id!, by, now, row.base_version!, undefined);
+              applied = await viewOf((await db.memoryRow(row.memory_id!))!);
+              touched.push(row.memory_id!);
+            } else {
+              const made = await edgeIn({ kind: row.link_kind!, fromId: row.memory_id!, toId: row.target_memory!, by }, now);
+              edge = made.edge;
+              if (made.made) touched.push(row.memory_id!, row.target_memory!);
+            }
+          }
         }
         row.state = state;
         row.decided_at = now;
-        row.decided_by = by;
+        row.decided_by = actorRef(by);
+        row.decision_reason = outcome === 'rejected' ? reason! : null;
+        // An agent that decides is the one named, or the one that is the decider.
+        const decider = outcome === 'withdrawn' ? null : (checkedAgent(o?.agent) ?? (by.kind === 'agent' ? checkedAgent({ id: by.id, name: by.name }) : null));
+        row.decided_by_agent = decider?.id ?? null;
+        row.decided_by_agent_name = decider?.name ?? null;
         row.content_json = null;
         await db.updateRequestRow(row);
-        return requestOf(row);
+        return { request: requestOf(row), applied, edge, touched };
+      });
+      if (out.touched.length > 0) await changed(out.touched);
+      return { ...out.request, applied: out.applied, edge: out.edge } satisfies DecidedRequest;
+    },
+
+    markOutcomeSeen: async (requestId, personId, now) => {
+      checkTime(now);
+      checkId(personId, 'A person');
+      return db.tx(async () => {
+        const row = await db.requestRow(requestId);
+        // Only the requester's own request that has ended in an outcome they are told of.
+        if (!row || row.requester_id !== personId || !OUTCOME_STATES.includes(row.state)) throw new BrainError('not-found', 'No such request');
+        if (row.outcome_seen_at === null) {
+          row.outcome_seen_at = now;
+          await db.updateRequestRow(row);
+        }
+        return withoutText(requestOf(row));
       });
     },
+
+    async unseenOutcomes(personId, page) {
+      checkId(personId, 'A person');
+      const { page: n, pageSize } = pageIn(page ?? {});
+      const total = await db.countUnseenOutcomes(personId);
+      const rows = await db.unseenOutcomeRows(personId, pageSize, (n - 1) * pageSize);
+      return { total, page: n, pageSize, rows: rows.map((r) => withoutText(requestOf(r))) };
+    },
+
+    async actProject(act: ProjectAct, by: BrainActor, now, o) {
+      checkTime(now);
+      const limits = await limitsFor(o);
+      // A maintainer's act is on a project memory that is not a tombstone; an act on a personal memory, or on one of another project than its other end, is on one that is not there.
+      const projectRow = async (id: string, projectId?: number): Promise<DbMemory> => {
+        const row = await livingRow(id);
+        if (row.kind !== 'project' || (projectId !== undefined && row.project_id !== projectId)) throw notFound();
+        return row;
+      };
+      const out = await db.tx(async () => {
+        let memory: MemoryView | null = null;
+        let edge: BrainEdge | null = null;
+        const touched: string[] = [];
+        if (act.action === 'add') {
+          checkId(act.projectId, 'A project');
+          memory = await createIn({ kind: 'project', projectId: act.projectId, content: act.content, author: by, ...(act.source ? { source: act.source } : {}) }, now, limits);
+          touched.push(memory.id);
+        } else if (act.action === 'update') {
+          const row = await projectRow(act.memoryId);
+          const saved = await saveIn(row.id, { version: act.version, content: act.content, author: by }, now, limits);
+          memory = saved.memory;
+          if (saved.changed) touched.push(row.id);
+        } else if (act.action === 'remove') {
+          const row = await projectRow(act.memoryId);
+          await trashIn(row.id, by, now, act.version, undefined);
+          memory = await viewOf((await db.memoryRow(row.id))!);
+          touched.push(row.id);
+        } else {
+          if (act.memoryId === act.targetMemory) throw new BrainError('invalid', 'An edge is related or supersedes, between two memories');
+          const from = await projectRow(act.memoryId);
+          await projectRow(act.targetMemory, from.project_id!);
+          const made = await edgeIn({ kind: act.linkKind, fromId: from.id, toId: act.targetMemory, by }, now);
+          edge = made.edge;
+          if (made.made) touched.push(from.id, act.targetMemory);
+        }
+        return { memory, edge, touched };
+      });
+      if (out.touched.length > 0) await changed(out.touched);
+      return { memory: out.memory, edge: out.edge, changed: out.touched.length > 0 };
+    },
+
+    async flag(memoryId, personId, now, o): Promise<FlagResult> {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const limits = await limitsFor(o);
+      const out = await db.tx(async () => {
+        const row = await readableRow(memoryId);
+        const { added, flaggers } = await flagIn(row, personId, now);
+        const hidden = row.kind === 'project' && flaggers >= limits.flagsToHide;
+        return { memory: memoryRow(row), flaggers, added, hidden, becameHidden: hidden && added && flaggers - 1 < limits.flagsToHide };
+      });
+      // The index drops a memory that this flag hid, and reads one that is only flagged again, whether or not its state changed.
+      await changed([memoryId]);
+      return out;
+    },
+
+    async clearFlags(memoryId, now) {
+      checkTime(now);
+      const out = await db.tx(async () => {
+        const row = await readableRow(memoryId);
+        await db.deleteFlagRows(row.id);
+        if (row.state === 'flagged') {
+          row.state = 'active';
+          await change(row, 'unflag', now);
+        }
+        return memoryRow(row);
+      });
+      await changed([memoryId]);
+      return out;
+    },
+
+    async raiseProjectNotice(input: ProjectNoticeIn, now) {
+      checkTime(now);
+      const text = (v: unknown, what: string, min: number, max: number): string => {
+        if (typeof v !== 'string' || v.length < min || v.length > max) throw new BrainError('invalid', `${what} is ${min === 0 ? 'at most' : `${min} to`} ${max} characters`);
+        return v;
+      };
+      const optional = (v: string | null | undefined, what: string, max: number): string | null => (v == null ? null : text(v, what, 1, max));
+      const kind = text(input.kind, 'A notice kind', 1, 40);
+      if (input.severity !== 'info' && input.severity !== 'warning') throw new BrainError('invalid', 'A notice is info or warning');
+      const head = text(input.head, 'A notice head', 1, 300);
+      const rest = text(input.rest, 'A notice body', 0, 1000);
+      const terminal = optional(input.terminal, 'The words for a terminal', 1000);
+      const linkJson = optional(input.linkJson, 'A notice link', 2000);
+      const key = optional(input.key, 'A notice key', 64);
+      checkId(input.projectId, 'A project');
+      for (const id of input.personIds) checkId(id, 'A person');
+      return db.tx(async () => {
+        if (!(await db.projectKnown(input.projectId))) throw new BrainError('not-found', 'No such project');
+        if (input.memoryId != null && ((await db.memoryRow(input.memoryId))?.state ?? 'deleted') === 'deleted') throw notFound();
+        const people = [...new Set(input.personIds)];
+        const known = new Set(people.length === 0 ? [] : (await db.knownPeople(people)).map(Number));
+        const made: { personId: number; id: string }[] = [];
+        for (const personId of people) {
+          if (!known.has(personId) || (key !== null && (await db.noticeExists(key, personId)))) continue;
+          const id = randomId();
+          await db.insertNoticeRow({
+            id, kind, project_id: input.projectId, person_id: personId, memory_id: input.memoryId ?? null, severity: input.severity, head, rest, terminal, link_json: linkJson, notice_key: key, created_at: now, acknowledged_at: null,
+          });
+          made.push({ personId, id });
+        }
+        return made;
+      });
+    },
+
+    async projectNoticesOwed(personId, now) {
+      checkTime(now);
+      const rows = await db.noticeRows(personId, now - PROJECT_NOTICE_SHOWN_MS, PROJECT_NOTICE_OWED_MAX);
+      return rows.map((r) => ({
+        id: r.id, kind: r.kind, projectId: Number(r.project_id), personId: Number(r.person_id), severity: r.severity as 'info' | 'warning', head: r.head, rest: r.rest, terminal: r.terminal, linkJson: r.link_json, key: r.notice_key,
+        memoryId: r.memory_id, createdAt: Number(r.created_at), acknowledgedAt: r.acknowledged_at === null ? null : Number(r.acknowledged_at),
+      }));
+    },
+
+    async acknowledgeProjectNotice(id, personId, now) {
+      checkTime(now);
+      return db.acknowledgeNoticeRow(id, personId, now);
+    },
+
+    async takeBackProjectNotices(key, now) {
+      checkTime(now);
+      return db.deleteUnacknowledgedNotices(key);
+    },
+
+    async sweepProjectNotices(now) {
+      checkTime(now);
+      return db.deleteNoticesBefore(now - PROJECT_NOTICE_SHOWN_MS);
+    },
+
+    flaggerCount: async (memoryId) => Number(await db.flagCount(memoryId)),
+
+    async flaggers(memoryId) {
+      return (await db.flaggerRows(memoryId)).map((r) => ({ personId: Number(r.person_id), personName: r.person_name, t: Number(r.t) }));
+    },
+
+    async isHidden(memoryId) {
+      const row = await db.memoryRow(memoryId);
+      return row !== undefined && row.state !== 'deleted' && (await hiddenAmong([row], (await limitsFor()).flagsToHide)).has(row.id);
+    },
+
 
     async recordQuery(q) {
       checkTime(q.t);
@@ -1037,24 +1434,26 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async indexBatch(after, limit) {
       const size = batchSize(limit, INDEX_BATCH_MAX, 'A batch');
-      const rows = await db.indexMemoryRows(after, size);
+      const rows = await db.indexMemoryRows(after, size, (await limitsFor()).flagsToHide);
       return { items: await indexedOf(rows), next: nextOf(rows, size) };
     },
 
     async indexedMemory(id) {
       const row = await db.memoryRow(id);
-      return row ? ((await indexedOf([row]))[0] ?? null) : null;
+      // A project memory hidden by flags is not in the index: it leaves it when the last flag that hides it is made, and returns when they are cleared or the limit is raised.
+      if (!row || (await hiddenAmong([row], (await limitsFor()).flagsToHide)).has(row.id)) return null;
+      return (await indexedOf([row]))[0] ?? null;
     },
 
     async indexRevs(after, limit) {
       const size = batchSize(limit, INDEX_BATCH_MAX * 10, 'A batch');
-      const rows = await db.indexRevRows(after, size);
+      const rows = await db.indexRevRows(after, size, (await limitsFor()).flagsToHide);
       return { items: rows.map((r) => ({ id: r.id, rev: r.rev })), next: nextOf(rows, size) };
     },
 
     async supersedesEdges(after, limit) {
       const size = batchSize(limit, INDEX_BATCH_MAX * 10, 'A batch');
-      const rows = await db.supersedesRows(after, size);
+      const rows = await db.supersedesRows(after, size, (await limitsFor()).flagsToHide);
       return { items: rows.map((r) => ({ fromId: r.from_id, toId: r.to_id })), next: nextOf(rows, size) };
     },
 
@@ -1063,10 +1462,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const wanted = [...new Set(ids)];
       if (wanted.length === 0) return [];
       const rows = new Map((await db.memoryRowsByIds(wanted)).map((r) => [r.id, r]));
-      const readable = wanted.flatMap((id) => {
+      const mayReadRows = wanted.flatMap((id) => {
         const row = rows.get(id);
         return row && mayRead(reader, memoryRow(row)) ? [row] : [];
       });
+      // A project memory hidden by flags is read only by those who maintain its project.
+      const hidden = await hiddenAmong(mayReadRows, (await limitsFor()).flagsToHide);
+      const readable = mayReadRows.filter((r) => !hidden.has(r.id) || (reader.maintainerOf ?? []).includes(r.project_id!));
       const text = new Map((await textOf(readable)).map((t) => [t.row.id, t]));
       return readable.flatMap((r): MemorySummary[] => {
         const t = text.get(r.id);
@@ -1080,7 +1482,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     },
 
     async tagCounts(reader, limit = TAGS_MAX) {
-      const rows = await db.tagCountRows({ person_id: reader.personId, project_id: reader.projectId, console: reader.console === true, member_of: [...new Set(reader.memberOf)] });
+      const rows = await db.tagCountRows(scopeOf(reader, (await limitsFor()).flagsToHide));
       // The database counts; the order is made here, so that a tag with the same count sorts the same on every database.
       return rows
         .map((r) => ({ tag: r.tag, count: Number(r.n) }))
@@ -1180,13 +1582,17 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkTime(now);
       checkId(a.personId, 'A person');
       if (!(VOTE_REASONS as readonly string[]).includes(a.reason)) throw new BrainError('invalid', 'A vote is up, wrong, outdated or unsafe');
+      const limits = await limitsFor();
       const out = await db.tx(async (): Promise<VoteResult> => {
         const row = await readableRow(a.memoryId);
         const state = await weightStateRow();
         const w = await weightOfRow(row.id);
         const prev = await db.voteRow(row.id, a.personId);
         // One vote for one person and memory: the same vote again, from this agent or another, changes nothing.
-        if (prev && prev.reason === a.reason) return { event: 'unchanged', flagged: false, weight: weightAt(w, now, state) };
+        if (prev && prev.reason === a.reason) {
+          const flaggers = Number(await db.flagCount(row.id));
+          return { event: 'unchanged', flagged: false, weight: weightAt(w, now, state), flagAdded: false, flaggers, hidden: row.kind === 'project' && flaggers >= limits.flagsToHide, becameHidden: false };
+        }
         const amount = voteAmount(settingsOf(state), a.reason);
         // A vote that is changed takes back what is left of it, not what it was, so voting, waiting and changing cannot drive a memory down.
         const takeBack = prev ? fadeTo(Number(prev.amount), Number(prev.t), now, state) : 0;
@@ -1197,17 +1603,20 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         await db.upsertVoteRow({ memory_id: row.id, person_id: a.personId, vote_id: voteId, agent_id: a.agent?.id ?? '', reason: a.reason, amount, t: now });
         await db.insertVoteEventRow({ vote_id: voteId, memory_id: row.id, event, reason: a.reason, amount, t: now });
         let flagged = false;
-        // An unsafe vote also flags the memory, through the same state a flag sets, in the same transaction.
-        if (a.reason === 'unsafe' && row.state === 'active') {
-          row.state = 'flagged';
-          await change(row, 'flag', now);
-          flagged = true;
+        // An unsafe vote also flags the memory, through the same state a flag sets, in the same transaction, and is its person's flag: one for each person whatever flags and votes they made.
+        if (a.reason === 'unsafe') {
+          flagged = row.state === 'active';
+          const { added, flaggers } = await flagIn(row, a.personId, now);
+          const hidden = row.kind === 'project' && flaggers >= limits.flagsToHide;
+          return { event, flagged, weight: weightAt(next, now, state), flagAdded: added, flaggers, hidden, becameHidden: hidden && added && flaggers - 1 < limits.flagsToHide };
         }
-        return { event, flagged, weight: weightAt(next, now, state) };
+        const flaggers = Number(await db.flagCount(row.id));
+        return { event, flagged, weight: weightAt(next, now, state), flagAdded: false, flaggers, hidden: row.kind === 'project' && flaggers >= limits.flagsToHide, becameHidden: false };
       });
       if (out.event !== 'unchanged') await weightChanged({ ids: [a.memoryId] });
-      if (out.flagged) await changed([a.memoryId]);
-      return out;
+      // A flag that is new, even when the memory was flagged already, can hide it, so the index is told.
+      if (out.flagged || out.flagAdded) await changed([a.memoryId]);
+      return { event: out.event, flagged: out.flagged, weight: out.weight, flagAdded: out.flagAdded, flaggers: out.flaggers, hidden: out.hidden, becameHidden: out.becameHidden };
     },
 
     async withdrawVote(memoryId, personId, now) {
@@ -1262,12 +1671,18 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         if (err) return { ok: false, error: err };
         next[k as keyof BrainLimits] = patch[k] as number;
       }
-      return db.tx(async () => {
+      const out = await db.tx(async () => {
         const saved = await savedLimits();
         const before = limitsOf(saved);
         await db.saveBrainLimitsRow(JSON.stringify({ ...saved, ...next }));
         return { ok: true, before, limits: limitsOf({ ...saved, ...next }) } as const;
       });
+      // A new number of flaggers that hides a memory hides or shows the memories it falls between, so the index reads those again.
+      if (out.ok && out.before.flagsToHide !== out.limits.flagsToHide) {
+        const ids = await flaggedAtLeast(Math.min(out.before.flagsToHide, out.limits.flagsToHide));
+        if (ids.length > 0) await changed(ids);
+      }
+      return out;
     },
 
     async personMemoryCounts(personIds) {

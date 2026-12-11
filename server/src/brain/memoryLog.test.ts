@@ -12,6 +12,7 @@ import { BRAIN_METHODS, MemoryLog, auditedBrain, type AuditedBrain, type Of, typ
 import type { Logger } from '../logging/logger.js';
 
 const T0 = 1_800_000_000_000;
+const WHY = 'it does not fit our rules';
 const AGENT: BrainActor = { kind: 'agent', id: '7', name: 'worker' };
 const ADMIN: BrainActor = { kind: 'person', id: '1', name: 'Root' };
 
@@ -277,17 +278,19 @@ describe('the audited store', () => {
     const add = await f.a.openRequest({ action: 'add', memoryId: null, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('new') }, T0);
     const upd = await f.a.openRequest({ action: 'update', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('shared 2') }, T0 + 1);
     const third = await f.a.openRequest({ action: 'remove', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0 + 2);
-    await f.a.decideRequest(add.id, 'rejected', 'person:1', T0 + 3);
-    await f.a.decideRequest(upd.id, 'approved', 'person:1', T0 + 4);
-    await f.a.decideRequest(third.id, 'withdrawn', 'person:1', T0 + 5);
+    await f.a.decideRequest(add.id, 'rejected', ADMIN, T0 + 3, { reason: WHY });
+    await f.a.decideRequest(upd.id, 'approved', ADMIN, T0 + 4);
+    await f.a.decideRequest(third.id, 'withdrawn', ADMIN, T0 + 5);
     // The update was bound to a version that is still current, so it is approved; a stale one is a rejection.
     const acts = (await f.entries()).reverse().map((e) => [e.act, e.memoryId === m.id ? 'memory' : e.memoryId, e.projectId]);
     expect(acts).toEqual([
       ['request', null, f.project], ['request', 'memory', f.project], ['request', 'memory', f.project], ['rejection', null, f.project], ['approval', 'memory', f.project], ['request', 'memory', f.project],
     ]);
     const stale = await f.a.openRequest({ action: 'update', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('shared 3') }, T0 + 6);
-    await f.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('shared changed'), author: AGENT }, T0 + 7);
-    await f.a.decideRequest(stale.id, 'approved', 'person:1', T0 + 8);
+    // The approved update made a version of its own, which is the one the next save is over.
+    const current = (await f.storage.brain.memoryView(m.id))!;
+    await f.storage.brain.saveMemory(m.id, { version: current.versionId!, content: text('shared changed'), author: AGENT }, T0 + 7);
+    await f.a.decideRequest(stale.id, 'approved', ADMIN, T0 + 8);
     expect((await f.entries())[0]).toMatchObject({ act: 'rejection', memoryId: m.id });
   });
 
@@ -311,10 +314,25 @@ describe('the audited store', () => {
     ]);
   });
 
+  it('an act of a maintainer is one entry for each memory it touched, a flag by the same person again is none, and a read of request text without the text is none', async () => {
+    const f = await fixture();
+    const m = await f.shared();
+    const other = await f.shared();
+    await f.a.actProject({ action: 'add', projectId: f.project, content: text('new') }, ADMIN, T0 + 1);
+    await f.a.actProject({ action: 'link', memoryId: m.id, targetMemory: other.id, linkKind: 'related' }, ADMIN, T0 + 2);
+    await f.a.actProject({ action: 'link', memoryId: m.id, targetMemory: other.id, linkKind: 'related' }, ADMIN, T0 + 3);
+    await f.a.actProject({ action: 'remove', memoryId: other.id }, ADMIN, T0 + 4);
+    await f.a.flag(m.id, f.ed, T0 + 5);
+    await f.a.flag(m.id, f.ed, T0 + 6);
+    await f.storage.brain.openRequest({ action: 'update', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('x') }, T0 + 7);
+    await f.a.listRequests({ projectId: f.project });
+    expect((await f.entries()).reverse().map((e) => [e.act, e.t])).toEqual([['create', T0 + 1], ['link', T0 + 2], ['link', T0 + 2], ['delete', T0 + 4], ['flag', T0 + 5]]);
+  });
+
   it('is given only the methods that return no text or leave an entry', async () => {
     const f = await fixture();
     const given = Object.keys(f.a).sort();
-    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory'].sort();
+    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory', 'requestsWithText'].sort();
     expect(given).toEqual(expected);
     for (const [name, c] of Object.entries(BRAIN_METHODS)) if (c === 'internal' || c === 'system') expect(given, `${name} is for the server's own services`).not.toContain(name);
   });
@@ -349,12 +367,17 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   },
   openRequest: { acts: ['request'], run: async (f) => f.a.openRequest({ action: 'remove', memoryId: (await f.shared()).id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0 + 1) },
   requestsFor: { acts: ['open'], run: async (f) => { const m = await f.shared(); await f.storage.brain.openRequest({ action: 'remove', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0); return f.a.requestsFor(m.id); } },
+  listRequests: { acts: ['open'], run: async (f) => { const m = await f.shared(); await f.storage.brain.openRequest({ action: 'remove', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0); await f.storage.brain.openRequest({ action: 'update', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('x') }, T0); return f.a.listRequests({ projectId: f.project }, undefined, { withContent: true }); } },
+  getRequest: { acts: ['open'], run: async (f) => { const m = await f.shared(); const r = await f.storage.brain.openRequest({ action: 'update', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('x') }, T0); return f.a.getRequest(r.id, { withContent: true }); } },
+  actProject: { acts: ['change'], run: async (f) => { const m = await f.shared(); return f.a.actProject({ action: 'update', memoryId: m.id, version: m.versionId!, content: text('by a maintainer') }, ADMIN, T0 + 1); } },
+  flag: { acts: ['flag'], run: async (f) => f.a.flag((await f.shared()).id, f.ed, T0 + 1) },
+  clearFlags: { acts: ['change'], run: async (f) => f.a.clearFlags((await f.shared()).id, T0 + 1) },
   decideRequest: {
     acts: ['approval'],
     run: async (f) => {
       const m = await f.shared();
       const r = await f.storage.brain.openRequest({ action: 'remove', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed' }, T0);
-      return f.a.decideRequest(r.id, 'approved', 'person:1', T0 + 1);
+      return f.a.decideRequest(r.id, 'approved', ADMIN, T0 + 1);
     },
   },
 };

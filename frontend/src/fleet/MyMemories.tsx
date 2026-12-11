@@ -11,7 +11,8 @@ import { MemoryListPage, type ProjectInfo } from "./MemoryList";
 import { MemoryPage } from "./MemoryPage";
 import { ProjectLogPage } from "./ProjectLog";
 import { agoOf, daysLeft, hashOf, plural, refusalOf, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
-import type { AccessNoticesApi, MemoriesApi, MemoryListRow, MemoryLogEntry, MemoryOverview } from "./respondApi";
+import { RequestsPage } from "./RequestsPage";
+import { requestsApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type RequestsApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
 
@@ -25,6 +26,8 @@ interface Props {
   /** The Admin's Brain flag. */
   brainOn: boolean;
   api: MemoriesApi;
+  /** The project requests, flags and asks to maintain (#1404). */
+  requests?: RequestsApi;
   access: Pick<AccessNoticesApi, "record">;
   /** The stream's `brain` counter and `access-notices` counter. */
   rev: number;
@@ -48,7 +51,8 @@ export function MyMemoriesPage(props: Props) {
       setErr(refusalOf(e));
     }
   }, [api, person, brainOn]);
-  useLive(props.rev, loadOverview, String(person));
+  // The Admin's flag arrives with the stream a moment after the page opens: the page reads again when it does, and not only when the counter next moves.
+  useLive(props.rev, loadOverview, `${person}|${brainOn}`);
 
   let body;
   if (!me) body = <p className="hint">Loading…</p>;
@@ -57,7 +61,7 @@ export function MyMemoriesPage(props: Props) {
   else if (!brainOn) body = <Blank title="The brain is off">An Admin has turned the brain off for this server, so nothing is saved or shown here.</Blank>;
   else if (err && !overview) body = <div className="errbox" role="alert">Could not load your memories: {err}</div>;
   else if (!overview) body = <p className="hint">Loading…</p>;
-  else body = <Body {...props} view={view} overview={overview} admin={me.admin} meId={me.id} />;
+  else body = <Body {...props} view={view} overview={overview} admin={me.admin} meId={me.id} meName={me.name ?? ""} />;
 
   return (
     <main className="adminv" aria-label="My memories">
@@ -91,7 +95,7 @@ function Nav({ view, overview }: { view: MemoriesView; overview: MemoryOverview 
       {count !== undefined && <span className="n">{count}</span>}
     </a>
   );
-  const onProject = (id: number) => (view.view === "project" || view.view === "projectLog") && view.id === id;
+  const onProject = (id: number) => (view.view === "project" || view.view === "projectLog" || view.view === "requests") && view.id === id;
   return (
     <nav className="nav" aria-label="My memories">
       <div className="navin">
@@ -120,8 +124,9 @@ function Nav({ view, overview }: { view: MemoriesView; overview: MemoryOverview 
   );
 }
 
-function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; admin: boolean; meId: number | null }) {
+function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; admin: boolean; meId: number | null; meName: string }) {
   const { view, overview, api } = props;
+  const requests = props.requests ?? requestsApi;
   const projects: ProjectInfo[] = overview.projects.map((p) => ({ id: p.id, name: p.name, maintainer: p.maintainer }));
   const go = (v: MemoriesView) => () => {
     window.location.hash = hashOf(v);
@@ -132,11 +137,28 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
     case "project": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
-        <MemoryListPage key={p.id} api={api} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
+        <MemoryListPage key={p.id} api={api} requests={requests} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
       ) : (
         <NotYours go={go({ view: "overview" })} />
       );
     }
+    case "requests":
+      // An Admin who is not a member of the project is not in the person's own list, and reads after a confirmation; anyone else the project is not in is told so by the route.
+      return (
+        <RequestsPage
+          key={view.id}
+          api={requests}
+          projectId={view.id}
+          projectName={projects.find((x) => x.id === view.id)?.name ?? null}
+          meName={props.meName}
+          meId={props.meId}
+          admin={props.admin}
+          rev={props.rev}
+          now={props.now}
+          open={view.request}
+          leave={projects.some((x) => x.id === view.id) ? go({ view: "project", id: view.id }) : () => (window.location.hash = "#/admin/projects")}
+        />
+      );
     case "projectLog": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
@@ -146,7 +168,7 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
       );
     }
     case "memory":
-      return <MemoryPage key={view.id} api={api} id={view.id} me={props.meId} projects={projects} rev={props.rev} now={props.now} onGone={go({ view: "trash" })} />;
+      return <MemoryPage key={view.id} api={api} requests={requests} id={view.id} me={props.meId} projects={projects} rev={props.rev} now={props.now} onGone={go({ view: "trash" })} />;
     case "trash":
       return <TrashPage api={api} rev={props.rev} now={props.now} projects={projects} />;
     case "log":

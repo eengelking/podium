@@ -8,11 +8,14 @@ import "./myMemories.css";
 import { Pager } from "./admin/Pager";
 import { Panel } from "./admin/Page";
 import { ChEye } from "./components/ChatIcons";
-import { IconBack, IconCheck, IconPin } from "./components/Icons";
+import { IconBack, IconCheck, IconPin, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { agoOf, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
-import type { MemoriesApi, MemoryDetail, MemoryLogEntry, MemoryLogPage } from "./respondApi";
+import type { MemoriesApi, MemoryDetail, MemoryLogEntry, MemoryLogPage, RequestsApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
+import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
+import { decidePhrase, toldPhrase } from "./requestParts";
+import { ClearFlagsDialog, FlagDialog, SubmitToProject, SuggestChange } from "./RequestForms";
 
 const REASONS = [
   ["up", "Up", "It was right and useful."],
@@ -28,8 +31,9 @@ const ACT_WORDS: Record<string, string> = {
 
 const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
 
-export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: MemoriesApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
+export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
   const [data, setData] = useState<MemoryDetail | null>(null);
+  const [dialog, setDialog] = useState<"flag" | "clear" | "submit" | null>(null);
   const [err, setErr] = useState("");
   const [fail, setFail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,6 +80,11 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
   const m = data?.memory;
   const own = m?.kind === "personal";
   const trashed = m?.state === "trashed";
+  // A project memory belongs to its project: a maintainer manages it, and a member reads it, votes, flags it and asks for a change (#1404).
+  const projectState = useProjectState(requests, m?.kind === "project" ? (m.project?.id ?? null) : null, rev);
+  const ps = projectState.state;
+  const shared = m?.kind === "project" && !trashed;
+  const maintains = shared && (ps ? ps.you.actsAsMaintainer : projects.some((p) => p.id === m?.project?.id && p.maintainer));
 
   const act = async (what: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -137,6 +146,19 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
     );
 
   const back = m.project ? hashOf({ view: "project", id: m.project.id }) : hashOf({ view: "global" });
+  // The memory's own answer says how many different people flagged it (to every reader) and the limit that hides a project memory; a maintainer also reads who and when. A member never reaches a hidden memory.
+  const flaggers = data.flags;
+  const hidden = m.kind === "project" && data.flags >= data.flagsToHide;
+  const versionNumber = data.versions.length;
+  const currentVersion = data.versions.find((v) => v.current);
+  const decides = decidePhrase(decidersOf(ps), ps?.noMaintainer);
+  const told = toldPhrase(decidersOf(ps), ps?.noMaintainer);
+  const memoryForRequest = { id: m.id, name: m.name, description: m.description, type: m.type, body: m.body, tags: m.tags, version: m.version };
+  const done = (words: string) => {
+    setDialog(null);
+    setSaid(words);
+    void reload();
+  };
   const mine = data.votes.mine;
   const movable = projects.filter((p) => p.id !== m.project?.id);
   const who = (e: MemoryLogEntry): string => (e.agentName ? `${e.agentName}, an agent` : e.personId !== null && e.personId === me ? "You, in the console" : "A person");
@@ -177,7 +199,8 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
           <h1 className="mono">{m.name}</h1>
           <p className="lead">{m.description}</p>
           <p className="mm-badges">
-            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} /> <span className="badge off">{m.type}</span>
+            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} flaggers={flaggers > 0 ? flaggers : undefined} hidden={hidden} flaggedBy={data.flaggedBy} /> <span className="badge off">{m.type}</span>
+            {m.kind === "project" && <span className="chip">Version {versionNumber}</span>}
             {m.pinned && (
               <span className="badge off">
                 <IconPin /> Pinned
@@ -186,6 +209,14 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
           </p>
         </div>
       </div>
+      {shared && ps && <NoMaintainerBar state={ps} />}
+      {maintains && hidden && (
+        <div className="warnbar" role="status" data-testid="hidden-bar">
+          <span className="tx">
+            <b>Hidden from members and agents.</b> {plural(flaggers, "different person", "different people")} flagged it. Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.
+          </span>
+        </div>
+      )}
       {said && (
         <p className="hint" role="status">
           {said}
@@ -265,6 +296,11 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
                     <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setMoving(true))}>
                       Change project
                     </button>
+                    {requests && (projects.length > 0 || m.project !== null) && (
+                      <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("submit"))}>
+                        Submit to a project…
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn bad"
@@ -279,7 +315,51 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
                     </button>
                   </>
                 )}
-                {!own && !trashed && <span className="hint">A project memory. A change to it is a request to its maintainers.</span>}
+                {maintains && (
+                  <>
+                    {(flaggers > 0 || m.state === "flagged") && (
+                      <button type="button" className={hidden ? "btn pri" : "btn"} disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("clear"))}>
+                        Clear flags
+                      </button>
+                    )}
+                    <button type="button" className="btn" onClick={startEdit} disabled={busy}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn bad"
+                      disabled={busy}
+                      aria-haspopup="dialog"
+                      onClick={(e) => {
+                        dialogOpener.current = e.currentTarget;
+                        setAsking(true);
+                      }}
+                    >
+                      Remove…
+                    </button>
+                    {flaggers > 0 && <span className="hint mm-nomargin">The people who flagged it are in the flag count's tip and the Project log.</span>}
+                  </>
+                )}
+                {shared && !maintains && !requests && <span className="hint">A project memory. A change to it is a request to its maintainers.</span>}
+                {shared && !maintains && requests && m.project && (
+                  <>
+                    <SuggestChange
+                      requests={requests}
+                      memories={api}
+                      projectId={m.project.id}
+                      projectName={m.project.name}
+                      memory={memoryForRequest}
+                      versionNumber={versionNumber}
+                      latest={currentVersion ? { by: currentVersion.authorName, ago: agoOf(currentVersion.t, now) === "today" ? "today" : agoOf(currentVersion.t, now) } : undefined}
+                      decides={decides}
+                      onSent={done}
+                    />
+                    <button type="button" className="btn bad" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("flag"))}>
+                      <IconWarn /> Flag…
+                    </button>
+                    {ps && <AskToMaintain api={requests} state={ps} onChanged={projectState.set} onSaid={setSaid} />}
+                  </>
+                )}
               </div>
             )}
           </Panel>
@@ -426,6 +506,9 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
           <Panel>
             <dl className="kv mm-pad">
               <Row k="Project">{m.project?.name ?? "Global"}</Row>
+              {m.kind === "project" && <Row k="Owner">None. It belongs to {m.project?.name ?? "the project"}.</Row>}
+              {m.kind === "project" && ps && <Row k="Maintainers">{ps.maintainers.count === 0 ? "None" : ps.maintainers.names.join(", ")}</Row>}
+              {m.kind === "project" && <Row k="Version">{versionNumber}</Row>}
               <Row k="Written by">{m.writtenByName}</Row>
               <Row k="Created">{dayOf(m.createdAt)}</Row>
               <Row k="Changed">{agoOf(m.updatedAt, now)}</Row>
@@ -467,15 +550,28 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
       </div>
 
       {asking && (
-        <Modal titleId="del-title" title="Delete this memory?" role="alertdialog" describedBy="del-desc" className="sm" wrapClass="adminv" onClose={() => (setAsking(false), dialogOpener.current?.focus())}>
+        <Modal titleId="del-title" title={m.kind === "project" ? "Remove this memory?" : "Delete this memory?"} role="alertdialog" describedBy="del-desc" className="sm" wrapClass="adminv" onClose={() => (setAsking(false), dialogOpener.current?.focus())}>
           <div className="sbody">
             <p id="del-desc" className="mm-q">
-              “{m.name}” moves to Recently deleted. You can restore it for 30 days, and after that it is gone for good. Agents do not find it meanwhile.
+              “{m.name}” moves to Recently deleted.{" "}
+              {m.kind === "project" ? "Members and agents do not find it, and the project's log keeps who removed it." : "You can restore it for 30 days, and after that it is gone for good. Agents do not find it meanwhile."}
             </p>
           </div>
           <div className="sfoot row2">
-            <button type="button" className="btn bad" disabled={busy} onClick={() => void act(async () => { await api.remove(m.id, m.version); setAsking(false); onGone(); })}>
-              Delete
+            <button
+              type="button"
+              className="btn bad"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await api.remove(m.id, m.version);
+                  setAsking(false);
+                  if (m.kind === "project") window.location.hash = back;
+                  else onGone();
+                })
+              }
+            >
+              {m.kind === "project" ? "Remove" : "Delete"}
             </button>
             <button type="button" className="btn" onClick={() => (setAsking(false), dialogOpener.current?.focus())}>
               Keep it
@@ -505,6 +601,19 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
             </ul>
           </div>
         </Modal>
+      )}
+      {dialog === "flag" && requests && (
+        <FlagDialog memories={api} memory={{ id: m.id, name: m.name }} told={told} limit={ps?.limits.flagsToHide} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />
+      )}
+      {dialog === "clear" && <ClearFlagsDialog memories={api} memory={{ id: m.id, name: m.name }} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />}
+      {dialog === "submit" && requests && (
+        <SubmitToProject
+          requests={requests}
+          memory={{ id: m.id, name: m.name, body: m.body, version: m.version, project: m.project }}
+          projects={projects.map((p) => ({ id: p.id, name: p.name }))}
+          onClose={() => (setDialog(null), dialogOpener.current?.focus())}
+          onSent={done}
+        />
       )}
       {shown && (
         <Modal titleId="ver-title" title={shown.name} sub={`The version of ${dayOf(shown.t)} by ${shown.authorName}`} className="sm mm-wide" wrapClass="adminv" onClose={() => setShown(null)}>

@@ -45,7 +45,8 @@ Open a project to see its sections.
 - **Assigned groups.** Everyone in an assigned group is a member, and a person is a member of every project assigned to any of their groups. A group you
   delete leaves every project it was assigned to.
 - **Maintainers.** Appoint a maintainer from the members. An Administrator who is a member is always one and cannot be removed here. Someone who is no
-  longer a member stops being a maintainer. A project can have none.
+  longer a member stops being a maintainer. A project can have none. A member can ask to maintain, and every Admin is told with a link to appoint;
+  asking changes nobody's role. The project log lists the asks. What maintainers decide is in [Project memory requests](../04-reading-the-console/19-project-memory-requests.md).
 - **Rename.** This changes only the name shown. Its repository names, groups and maintainers stay as they are. A member can rename a project from their own console too.
 - **Delete project.** A project that holds memories cannot be deleted. Deleting one with none removes its names, group assignments and maintainers.
 
@@ -72,11 +73,11 @@ An Admin never reads a person's memories in silence. **Read memories** first ask
 
 Opening one memory asks again. You can **delete** it with a reason, which moves it to Recently deleted, or **purge** it for an exposed secret with a reason, which removes every copy (rotate the secret too, because files already on a person's machine stay). Both are told to the people they belong to, naming you and the reason, as a Critical notice that stays until they close it. The reason is kept in the Admin log, the Memory record and the person's notice, and on the memory itself: its owner sees "Reason: ..." on Recently deleted and on the memory's page, a project's members see it too, and so do you. A purged memory's page shows the reason you typed. Restoring the memory clears it.
 
-A project's memories and log are read from its page (**Open memories** and **Project log**). When you are a member, you read as a maintainer: no question, no notice, and a line in the Admin log. When you are not, you are asked first, and its maintainers are told (with none, its members and the other Admins).
+A project's memories and log are read from its page (**Open memories** and **Project log**). When you are a member, you read as a maintainer: no question, no notice, and a line in the Admin log. When you are not, you are asked first, and its maintainers are told (with none, its members and the other Admins). The same holds for a project's requests: an Admin who is not a member reads them after a confirmation and decides none, and opening one request in detail also tells its sender, in the console and in `podium-reporter`.
 
 ## Memory settings
 
-**Memory settings** has the **Brain** switch, the same flag as Admin > Settings > Feature flags. Turning it on or off asks first ("Turn the brain on?" or "Turn the brain off?"), and **Cancel** changes nothing. The **weight amounts** save when you leave their box. The **limits** (the lengths, the counts, the trash days and the tombstone days) are number boxes that save when you leave them or press Enter. Each says its range, a whole number from 1 to its top. If the server refuses a number, its reason shows under the box and nothing is saved. A new limit applies to the next write: a memory already over a lowered limit is kept, and only a later change that stays over it is refused. Each change is a line in the Admin log.
+**Memory settings** has the **Brain** switch, the same flag as Admin > Settings > Feature flags. Turning it on or off asks first ("Turn the brain on?" or "Turn the brain off?"), and **Cancel** changes nothing. The **weight amounts** save when you leave their box. The **limits** (the lengths, the counts, the trash days and the tombstone days, and **Flags that hide a project memory**, how many different people flag a project memory before it is hidden, 3 by default and 1 to 20) are number boxes that save when you leave them or press Enter. Each says its range, a whole number from 1 to its top. If the server refuses a number, its reason shows under the box and nothing is saved. A new limit applies to the next write: a memory already over a lowered limit is kept, and only a later change that stays over it is refused. Each change is a line in the Admin log.
 
 ## Memory record
 

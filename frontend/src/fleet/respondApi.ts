@@ -433,6 +433,17 @@ export type ProjectRecordLine =
   | { source: "access"; seq: number; t: number; kind: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
   | { source: "alert"; seq: number; t: number; via: string; groupId: number | null; groupName: string | null; personId: number; personName: string; byId: number | null; byName: string; gainedAt: number; reads: number; memories: number; head: string; rest: string; text: string; active: boolean };
 
+/** One ask to maintain a project, newest first in the log (#1404, board Q21): who made it, when, and how it ended (`asked` while it is open). Names and times only. */
+export interface AskLine {
+  id: number;
+  personId: number;
+  person: string;
+  askedAt: number;
+  endedAt: number | null;
+  outcome: "asked" | "appointed" | "other-appointed" | "withdrawn";
+  madeWhenNoMaintainer: boolean;
+}
+
 export interface ProjectRecordRead {
   ok: true;
   serverTime: number;
@@ -441,6 +452,8 @@ export interface ProjectRecordRead {
   page: number;
   pageSize: number;
   rows: ProjectRecordLine[];
+  /** The ask history, paged by its own `askPage` and `askPageSize`. */
+  asks: { total: number; page: number; pageSize: number; rows: AskLine[] };
 }
 
 export const accessNoticesApi = {
@@ -453,7 +466,8 @@ export const accessNoticesApi = {
   /** Closes the group notice a combined removal notice stands for. */
   acknowledge: (id: number) => callRespond<{ ok: true }>("POST", `/group-notices/${id}/acknowledge`),
   /** The record of one project, for its maintainers (403 `not-a-maintainer` for anyone else). */
-  record: (projectId: number, page: number, pageSize: number) => callRespond<ProjectRecordRead>("GET", `/brain/projects/${projectId}/record?page=${page}&pageSize=${pageSize}`),
+  record: (projectId: number, page: number, pageSize: number, askPage = 1, askPageSize = 25) =>
+    callRespond<ProjectRecordRead>("GET", `/brain/projects/${projectId}/record?page=${page}&pageSize=${pageSize}&askPage=${askPage}&askPageSize=${askPageSize}`),
 };
 
 export type AccessNoticesApi = typeof accessNoticesApi;
@@ -517,6 +531,9 @@ export interface MemoryListRow {
   trashedByName?: string | null;
   trashReason?: string;
   endsAt?: number;
+  /** How many different people flagged a project memory, and whether that holds it back from members: sent to the project's maintainers only (#1404). */
+  flaggers?: number;
+  hidden?: boolean;
 }
 
 export interface MemoryListPage {
@@ -577,6 +594,10 @@ export interface MemoryDetail {
   versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean }[];
   votes: { mine: { reason: string; t: number } | null; events: number; uses: number };
   adminReading: { admin: string; since: number; until: number }[];
+  /** How many different people flagged it, for every reader; the Admin's limit that hides a project memory; and, for the project's maintainers only, who flagged it and when (names and times, never a reason). */
+  flags: number;
+  flagsToHide: number;
+  flaggedBy?: { personId: number; person: string; at: number }[];
 }
 
 /** One entry of the memory log: who, when and what, never any text. */
@@ -639,6 +660,182 @@ export const memoriesApi = {
   withdrawVote: (id: string) => callRespond<{ ok: true }>("DELETE", `${mem(id)}/vote`),
   log: (id: string | null, page = 1, pageSize = 25) => callRespond<MemoryLogPage>("GET", `${id === null ? "/brain/log" : `${mem(id)}/log`}${query({ page, pageSize })}`),
   projects: () => callRespond<{ projects: { id: number; name: string; maintainer?: boolean }[] }>("GET", "/brain/projects"),
+  /** A member flags a project memory with the reason they chose (#1404); the maintainers are told, and at the Admin's limit of different people it is held back from members. */
+  flag: (id: string, reason: string) => callRespond<{ ok: true; state: string }>("POST", `${mem(id)}/flag`, { reason }),
+  /** A maintainer clears every flag of a project memory. The flags stay in the project's log. */
+  clearFlags: (id: string) => callRespond<{ ok: true; state: string }>("DELETE", `${mem(id)}/flag`),
 };
 
 export type MemoriesApi = typeof memoriesApi;
+
+/** What a network address or a home folder path finding is, as the server words a request's warnings (#1404). */
+export interface RequestWarning {
+  kind: "address" | "path";
+  value: string;
+  line: number;
+  field: "name" | "description" | "body" | "tags" | "resources";
+}
+
+/** The text of a memory a request proposes or was made from. */
+export interface RequestContent {
+  type: string;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  resources: { id?: string; name: string; description: string; content: string }[];
+}
+
+type RequestStateWord ="open" | "approved" | "rejected" | "withdrawn" | "stale";
+
+/** A request as the Requests page lists it: no proposed text. The names of agents and the version numbers are optional because the server adds them in a later change; the page reads them when they are there. */
+export interface RequestRow {
+  id: string;
+  action: "add" | "update" | "remove" | "link";
+  projectId: number;
+  memoryId: string | null;
+  name: string | null;
+  requester: { id: number; name: string };
+  mine: boolean;
+  baseVersion: string | null;
+  sourceMemory: string | null;
+  targetMemory: string | null;
+  linkKind: string | null;
+  state: RequestStateWord;
+  stale: boolean;
+  requestReason: string | null;
+  decisionReason: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  outcomeSeen: boolean;
+  warnings: { address: number; path: number } | null;
+  /** The agent that sent it, or decided it, for the person, by the name it had; null for a person's own act. */
+  requestedByAgentName: string | null;
+  decidedByAgentName: string | null;
+  /** The ordinal of the version it was made from and of the memory's current one ("Version 4"); null for an add. */
+  baseVersionNumber: number | null;
+  currentVersionNumber: number | null;
+}
+
+type RequestRole = "maintainer" | "member" | "reader";
+
+export interface RequestList {
+  ok: true;
+  project: { id: number; name: string };
+  role: RequestRole;
+  readOnly: boolean;
+  counts: { pending: number; decided: number };
+  total: number;
+  page: number;
+  pageSize: number;
+  rows: RequestRow[];
+}
+
+/** One line of "Who can decide this": a maintainer, or one of their agents by the machine it reports from, whether it may decide this request, and in words why not. Names only. */
+interface Decider {
+  /** Who the line is about, so the console says "(you)" by id and never by a name two people may share. */
+  personId: number;
+  person: string;
+  agent: string | null;
+  may: boolean;
+  why: string;
+}
+
+export interface RequestDetail {
+  ok: true;
+  request: RequestRow;
+  project: { id: number; name: string };
+  proposed: RequestContent | null;
+  base: RequestContent | null;
+  current: { version: string; content: RequestContent } | null;
+  warnings: RequestWarning[];
+  canDecide: boolean;
+  readOnly: boolean;
+  reasons: { approve: string | null };
+  deciders: Decider[];
+}
+
+export interface RequestQuery {
+  state?: "pending" | "decided" | "all";
+  q?: string;
+  sort?: string;
+  dir?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+  mine?: boolean;
+  confirm?: boolean;
+}
+
+export type AskState =
+  | { state: "none" }
+  | { state: "waiting"; askedAt: number; waitingFor: string; madeWhenNoMaintainer: boolean }
+  | { state: "ended"; askedAt: number; endedAt: number; howEnded: string | null };
+
+/** A project's page as its member, maintainer or an Admin reads it (#1404). */
+export interface ProjectState {
+  ok: true;
+  project: { id: number; name: string };
+  you: { member: boolean; maintainer: boolean; actsAsMaintainer: boolean; admin: boolean; canAsk: boolean; canSendRequests: boolean; canDecide: boolean };
+  maintainers: { count: number; names: string[] };
+  noMaintainer: boolean;
+  requests: { pending: number; mine?: number };
+  held: number;
+  ask: AskState;
+  openAsks?: number;
+  /** The Admin's limit of different people who flag a project memory before it is hidden. */
+  limits: { flagsToHide: number };
+}
+
+/** One lower-right notice of the requests, flags and asks (#1404): words only, and where its link goes. */
+export interface ProjectNoticeView {
+  id: string;
+  at: number;
+  kind: string;
+  severity: "info" | "warning";
+  projectId: number;
+  project: string;
+  head: string;
+  rest: string;
+  text: string;
+  link: { label: string; page: "request" | "project" | "memory"; projectId: number; requestId?: string; memoryId?: string } | null;
+  requestId?: string;
+}
+
+export interface SubmitBody {
+  action: "add" | "update" | "remove" | "link";
+  memoryId?: string;
+  version?: string;
+  sourceMemory?: string;
+  targetMemory?: string;
+  linkKind?: "related" | "supersedes";
+  reason?: string;
+  type?: string;
+  name?: string;
+  description?: string;
+  body?: string;
+  tags?: string[];
+}
+
+const rq = (id: number) => `/brain/projects/${id}`;
+
+/** The project requests of the brain in the console (#1404, SPEC 13.3 and 13.8): sending, deciding, the project's page, the asks to maintain and the notices. The text of a request is data and is drawn as text. */
+export const requestsApi = {
+  project: (id: number) => callRespond<ProjectState>("GET", rq(id)),
+  list: (id: number, q: RequestQuery = {}) => callRespond<RequestList>("GET", `${rq(id)}/requests${query({ ...q, confirm: q.confirm ? 1 : undefined, mine: q.mine ? 1 : undefined })}`),
+  get: (requestId: string, confirm = false) => callRespond<RequestDetail>("GET", `/brain/requests/${encodeURIComponent(requestId)}${query({ confirm: confirm ? 1 : undefined })}`),
+  send: (id: number, body: SubmitBody) => callRespond<{ ok: true; request: RequestRow; warnings: RequestWarning[] }>("POST", `${rq(id)}/requests`, body),
+  warnings: (id: number, body: SubmitBody) => callRespond<{ ok: true; warnings: RequestWarning[]; stale: boolean }>("POST", `${rq(id)}/requests/warnings`, body),
+  approve: (requestId: string, version?: string) => callRespond<{ ok: true; request: RequestRow }>("POST", `/brain/requests/${encodeURIComponent(requestId)}/decide`, { outcome: "approve", ...(version ? { version } : {}) }),
+  reject: (requestId: string, reason: string) => callRespond<{ ok: true; request: RequestRow }>("POST", `/brain/requests/${encodeURIComponent(requestId)}/decide`, { outcome: "reject", reason }),
+  withdraw: (requestId: string) => callRespond<{ ok: true; request: RequestRow }>("POST", `/brain/requests/${encodeURIComponent(requestId)}/withdraw`),
+  seen: (requestId: string) => callRespond<{ ok: true }>("POST", `/brain/requests/${encodeURIComponent(requestId)}/seen`),
+  ask: (id: number) => callRespond<{ ok: true; ask: AskState }>("POST", `${rq(id)}/ask`),
+  withdrawAsk: (id: number) => callRespond<{ ok: true; ask: AskState }>("DELETE", `${rq(id)}/ask`),
+  /** An open read of a project's requests by an Admin who is not a member keeps its maintainers' notice alive; sent every 15 seconds while the page is open. */
+  reading: (id: number, requestId?: string) => callRespond<{ ok: true }>("POST", `${rq(id)}/reading`, { what: "requests", ...(requestId ? { requestId } : {}) }),
+  notices: () => callRespond<{ ok: true; serverTime: number; notices: ProjectNoticeView[] }>("GET", "/brain/project-notices"),
+};
+
+export type RequestsApi = typeof requestsApi;

@@ -21,7 +21,7 @@ export const isTypedName = (name: string): boolean => TYPED_NAME.test(name);
 /** The key a repository name is found by: ASCII only, so the lower case is the same in every database. Call it on a name `isRepoName` accepted. */
 export const repoKey = (name: string): string => name.toLowerCase();
 
-export type ProjectErrorCode = 'invalid' | 'not-found' | 'name-taken' | 'last-name' | 'holds-memories' | 'not-a-member' | 'admin-maintainer' | 'over-limit';
+export type ProjectErrorCode = 'already-asked' | 'already-maintainer' | 'invalid' | 'not-found' | 'name-taken' | 'last-name' | 'holds-memories' | 'not-a-member' | 'admin-maintainer' | 'over-limit';
 
 /** A refusal of a project call. `owner` names the project that already has a name, for `name-taken`. */
 export class ProjectError extends Error {
@@ -66,6 +66,18 @@ export interface ProjectGroupRow {
   name: string;
   people: number;
   assignedAt: number;
+}
+
+/** A member's ask to be a maintainer of a project (#1404): open until `endedAt`, and `howEnded` says how it ended. `madeWhenNoMaintainer` is whether the project had no maintainer when it was made. It holds no text. */
+export interface MaintainAsk {
+  id: string;
+  projectId: number;
+  personId: number;
+  personName: string;
+  createdAt: number;
+  endedAt: number | null;
+  howEnded: 'appointed' | 'other-appointed' | 'withdrawn' | null;
+  madeWhenNoMaintainer: boolean;
 }
 
 /** A maintainer: appointed by an Admin, or an Admin who is a member. Either way a member whose token is not revoked. */

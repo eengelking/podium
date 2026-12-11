@@ -17,6 +17,7 @@ it returned and never the query or a filter, and is written for a search that fo
 person who searched, who may read every one of them. A project's log shows how many a search returned and not
 which, as it does for a session's load. A session load and a search name no one memory, so they last as long as a tombstone is kept.
 
+- A project's log also lists its ask history (who asked to maintain it, when and how each ask ended: appointed, another person appointed or withdrawn) and, for its maintainers only, who flagged a memory and when. Names and times, never a reason; a member sees a count of what is held.
 - Maintainers read a project's log. A person reads the log of their own memories.
 - No console action removes an entry. Entries last as long as the memory and its tombstone.
 - Writes are batched so that a session start does not hold the database queue.

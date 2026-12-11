@@ -14,7 +14,8 @@ import { CONCLUDED_NOTICE_ID, closedNotice, type ClosedNotice } from "./componen
 import { fmtUsd } from "./format";
 import { splitDetached } from "./logic";
 import { ADMIN } from "./people";
-import { accessNoticesApi as liveAccessNoticesApi, memoryNoticesApi as liveMemoryNoticesApi, type MemoryNoticesApi, credentialsApi as liveCredentialsApi, groupNoticesApi as liveGroupNoticesApi, type AccessNoticesApi, type CredentialsApi, type GroupNoticesApi, type RespondApi } from "./respondApi";
+import { ProjectNotices } from "./ProjectNotices";
+import { accessNoticesApi as liveAccessNoticesApi, memoryNoticesApi as liveMemoryNoticesApi, requestsApi as liveRequestsApi, type RequestsApi, type MemoryNoticesApi, credentialsApi as liveCredentialsApi, groupNoticesApi as liveGroupNoticesApi, type AccessNoticesApi, type CredentialsApi, type GroupNoticesApi, type RespondApi } from "./respondApi";
 import type { FleetState } from "./store";
 import { useConcluded, type ConcludedRead } from "./useConcluded";
 import { closeNotice, closeUpdateNotice, setShowBackgroundSessions, SharedFleet, useFleet, type UseFleetOptions } from "./useFleet";
@@ -39,6 +40,8 @@ export interface ConsoleProps {
   groupNoticesApi?: GroupNoticesApi;
   accessNoticesApi?: AccessNoticesApi;
   memoryNoticesApi?: MemoryNoticesApi;
+  /** The notices of the project requests, flags and asks to maintain (#1404). */
+  projectNoticesApi?: RequestsApi;
   /** Null reads no credential notices. */
   credentialsApi?: CredentialsApi | null;
   /** Chat is on screen: its list of concluded messages is read for a signed-in Admin too, as the page needs it. */
@@ -103,7 +106,7 @@ function useSignInTurn(me: RespondMe | null | undefined): number {
 }
 
 /** Every place that raises a notice a person must see on any page. */
-function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = liveGroupNoticesApi, accessNoticesApi = liveAccessNoticesApi, memoryNoticesApi = liveMemoryNoticesApi, credentialsApi = liveCredentialsApi }: ConsoleProps) {
+function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = liveGroupNoticesApi, accessNoticesApi = liveAccessNoticesApi, memoryNoticesApi = liveMemoryNoticesApi, projectNoticesApi = liveRequestsApi, credentialsApi = liveCredentialsApi }: ConsoleProps) {
   const fleet = useContext(SharedFleet)!;
   const signedIn = useRespond()?.me;
   // A person only: the admin secret has no notices of its own.
@@ -121,6 +124,7 @@ function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = live
           <GroupNotices key={`group ${turn}`} api={groupNoticesApi} on={me} rev={fleet.groupNoticesRev} />
           <AccessNotices key={`access ${turn}`} api={accessNoticesApi} on={me} rev={fleet.accessNoticesRev} />
           <MemoryReadNotices key={`memory ${turn}`} api={memoryNoticesApi} on={me} rev={fleet.accessNoticesRev} />
+          <ProjectNotices key={`project ${turn}`} api={projectNoticesApi} on={me} rev={fleet.accessNoticesRev} />
           <CredentialNotices key={`credential ${turn}`} api={credentialsApi ?? undefined} on={person} rev={fleet.credentialsRev} />
           {children}
         </ConcludedContext.Provider>

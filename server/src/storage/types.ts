@@ -21,10 +21,10 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainRequestAction, BrainSweep, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
-  DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
+  DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
   ProjectRecordRow, ProjectRow, RULE_SORTS, SessionProject, SessionStart,
 } from './projectRows.js';
 
@@ -1301,14 +1301,32 @@ export interface ProjectStoreApi {
   maintainersOf(id: number, opts: ListIn<(typeof MAINTAINER_SORTS)[number]>): Promise<Paged<ProjectMaintainerRow>>;
   /** Members who are not maintainers yet, to pick from. */
   pickMaintainers(id: number, opts: { q?: string; limit?: number }): Promise<Picks<ProjectPick>>;
-  /** Appoints a member. Rejects with `not-a-member`. An Admin who is a member is one already, so nothing changes. */
-  appoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean }>;
+  /** Appoints a member. Rejects with `not-a-member`. An Admin who is a member is one already, so nothing changes. `endedAsks` are the asks the appointment ended, read in its own transaction (none when nothing changed), so the caller tells them without reading again. */
+  appoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean; endedAsks: MaintainAsk[] }>;
   /** Ends an appointment. Rejects with `admin-maintainer` for an Admin who is a member. */
   unappoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean }>;
   /** The projects a person is a member of: every project assigned to any of their groups. */
   projectsOf(personId: number): Promise<MemberProject[]>;
   memberOf(id: number, personId: number): Promise<boolean>;
   maintainerOf(id: number, personId: number): Promise<boolean>;
+  /**
+   * A member asks to be a maintainer of the project (#1404). `not-found` for a project or person that is not there, a person who is not a member (or whose token is revoked), `already-maintainer` for one who is a maintainer, and `already-asked`
+   * for one with an ask open. The ask says whether the project had no maintainer then. Open asks of people who are no longer members are ended `withdrawn` first, in the same transaction.
+   */
+  askToMaintain(projectId: number, personId: number, now: number): Promise<MaintainAsk>;
+  /** A person withdraws their own open ask: it ends `withdrawn`. `not-found` when they have none open (or are no longer a member). */
+  withdrawAsk(projectId: number, personId: number, now: number): Promise<MaintainAsk>;
+  /** The open asks of the project's members, oldest first: the people, and no text. A person who left the project is not listed. */
+  openAsks(projectId: number): Promise<MaintainAsk[]>;
+  /** Every ask of the project, open and ended, newest first and paged: the people, how each ended and whether the project had a maintainer then; no text. A person who was deleted has none (their asks went with them). `not-found` for a project that is not there. */
+  askHistory(projectId: number, page?: Partial<PageIn>): Promise<Paged<MaintainAsk>>;
+  /** The person's latest ask for the project, open or ended; undefined when they never asked. */
+  askOf(projectId: number, personId: number): Promise<MaintainAsk | undefined>;
+  /**
+   * Ends the open asks an appointment settles, in the transaction the caller holds (`appoint` calls it): the appointed person's own ask ends `appointed`, and every other open ask made while the project had no maintainer ends
+   * `other-appointed`; asks made while it had one stay open. Resolves with the asks it ended. `not-found` for a project that is not there.
+   */
+  endAsksOnAppointment(projectId: number, personId: number, now: number): Promise<MaintainAsk[]>;
   /** Every change of access to a project, newest first. */
   changes(opts: Partial<PageIn>): Promise<Paged<ProjectChangeRow>>;
   /**
@@ -1435,7 +1453,7 @@ export interface CredentialHistoryApi {
  * The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82). A memory is personal, with an owner, or a project's, with none; its text is in versions, and a version carries its
  * tags, resources and references. Every method that changes a memory writes the change, a random change id and the memory's change counter in one transaction. A refusal is a `BrainError`.
  * Times are the server's clock and are passed in. `limits` are the Admin's limits where they differ from the defaults: a write over one is refused, and what is there is kept.
- * Not here yet: the requests' workflow (#1404) and the offers, proposals and import uploads, whose purge hooks come with their tables. The search index (#1399) is fed through `onChange` and the
+ * Not here yet: the offers, proposals and import uploads, whose purge hooks come with their tables. The search index (#1399) is fed through `onChange` and the
  * methods that read for it, and `readableSummaries` and `tagCounts` apply the access rules of SPEC 13.3 to what a search returns.
  */
 export interface BrainStore {
@@ -1491,16 +1509,61 @@ export interface BrainStore {
   removeEdge(id: string): Promise<boolean>;
   /** The edges at either end of a memory whose other end is active or flagged, oldest first. */
   edgesOf(memoryId: string): Promise<BrainEdge[]>;
-  /** Opens a request, bound to the version of the memory it was made from. Rejects with `over-limit` for a person with too many open. */
-  openRequest(
-    input: { action: BrainRequestAction; memoryId: string | null; projectId: number; requesterId: number; requesterName: string; content?: BrainContentIn },
-    now: number,
-    limits?: Partial<BrainLimits>,
-  ): Promise<BrainRequest>;
-  /** The requests about one memory, oldest first. */
+  /**
+   * Opens a request, bound to the version of the memory it was made from (#1404). A `link` names the memory at its other end and the kind; a copy of a personal memory (`sourceMemory`, an `add` with no text of its own) puts that
+   * memory's current text into the request, binds it to its version and leaves the memory as it is. Rejects with `over-limit` for a person with too many open, `not-found` for a memory that is not this project's, is in the trash, is not
+   * the requester's own (a copy), or, when `reader` is given, that the reader may not read (a project they are not in, a memory hidden by flags that they do not maintain), and `invalid` for a request that names what its action does not.
+   */
+  openRequest(input: NewRequest, now: number, limits?: Partial<BrainLimits>): Promise<BrainRequest>;
+  /** The requests about one memory, oldest first, with their proposed text while they are open. */
   requestsFor(memoryId: string): Promise<BrainRequest[]>;
-  /** Ends an open request and removes its proposed text. An approval of a request whose version is no longer current ends it `stale`, not `approved`. */
-  decideRequest(id: string, outcome: 'approved' | 'rejected' | 'withdrawn', by: string, now: number): Promise<BrainRequest>;
+  /** The requests of a project, a person or both (`invalid` for neither), in the given states, newest first. Their text is left out (`content` is null) unless `withContent` is set. */
+  listRequests(q: RequestQuery, page?: Partial<PageIn>, o?: { withContent?: boolean }): Promise<Paged<BrainRequest>>;
+  /** One request, with its text only when `withContent` is set; undefined when there is none. */
+  getRequest(id: string, o?: { withContent?: boolean }): Promise<BrainRequest | undefined>;
+  /**
+   * Ends an open request and removes its proposed text, recording who decided. A rejection needs `o.reason`, 10 to 200 characters after trimming (`invalid` otherwise, and for a reason on any other outcome); it is kept trimmed on the request as `decisionReason`,
+   * is read with it, lasts as long as the decided row, and is not blanked by a purge (it is what a maintainer typed, and the route refuses a secret in it, as for a trash reason). An approval applies the request in the same transaction (an add makes a project memory with no owner, an update a new version, a remove moves the memory to
+   * the trash, a link makes the edge), by the request and approved by `by`, and answers with what it made. A request that can no longer be applied (the memory changed, is in the trash or was purged, the other end of its link is gone, or its text was
+   * purged) ends `stale` and applies nothing; a refusal while applying (a limit) leaves it open. The index is told after the commit.
+   */
+  decideRequest(id: string, outcome: 'approved' | 'rejected' | 'withdrawn', by: BrainActor, now: number, o?: { limits?: Partial<BrainLimits>; reason?: string; agent?: { id: string; name: string } }): Promise<DecidedRequest>;
+  /** Records that the requester saw how their request ended (approved, rejected or stale), once: a second call keeps the first time. `not-found` for another person's request and for one with no outcome. */
+  markOutcomeSeen(requestId: string, personId: number, now: number): Promise<BrainRequest>;
+  /** A person's requests that ended and whose outcome they have not seen, the later decided first, with no text. */
+  unseenOutcomes(personId: number, page?: Partial<PageIn>): Promise<Paged<BrainRequest>>;
+  /**
+   * A maintainer's act on a project's memories, in one transaction: add (a project memory with no owner), update, remove (to the trash) or link. Only a project memory: `not-found` for any other, and for the other end of a link in
+   * another project. Whether the person may act is the route's, and so is the log: the audited store notes the entry. `version-mismatch` for an update or remove over a version that is no longer current. `changed` is false when
+   * nothing was written (an update with the same text, a link that was there).
+   */
+  actProject(act: ProjectAct, by: BrainActor, now: number, limits?: Partial<BrainLimits>): Promise<{ memory: MemoryView | null; edge: BrainEdge | null; changed: boolean }>;
+  /**
+   * Flags an active or flagged memory for a person, once for each person: the same person again adds none, and an unsafe vote is its person's flag too. It marks the memory flagged. A project memory flagged by as many different
+   * people as the limit `flagsToHide` is hidden: hidden is worked out from the count, never stored. The index is told.
+   */
+  flag(memoryId: string, personId: number, now: number, limits?: Partial<BrainLimits>): Promise<FlagResult>;
+  /** A maintainer clears every flag of an active or flagged memory: the flaggers are emptied, a flagged memory is active again, and a memory that was hidden is read again. The index is told. */
+  clearFlags(memoryId: string, now: number): Promise<MemoryRow>;
+  /**
+   * Raises one notice for each of these people, in one transaction (#1404): the words, the memory's name in them (never its text) and where they go, kept for 30 days until the person acknowledges them. A person already given a notice with the same
+   * `key` is given none (acknowledged or not), and a person who is not there is skipped. Resolves with the notices it made. `not-found` for a project or memory that is not there, `invalid` for words, a kind or a key over their length.
+   */
+  raiseProjectNotice(input: ProjectNoticeIn, now: number): Promise<{ personId: number; id: string }[]>;
+  /** The notices a person is owed: not acknowledged and raised less than 30 days before `now`, newest first, at most 100. */
+  projectNoticesOwed(personId: number, now: number): Promise<ProjectNoticeRow[]>;
+  /** The person acknowledges a notice: true when it was theirs and owed, false for another person's, one already acknowledged and one that is not there. */
+  acknowledgeProjectNotice(id: string, personId: number, now: number): Promise<boolean>;
+  /** Removes the notices with this key that nobody has acknowledged (an ask that was withdrawn). Resolves with how many. */
+  takeBackProjectNotices(key: string, now: number): Promise<number>;
+  /** Removes the notices raised 30 days or more before `now`, acknowledged or not. Resolves with how many. `sweepBrain` does it too. */
+  sweepProjectNotices(now: number): Promise<number>;
+  /** The people who currently flag a memory, by when each flagged and then by person id: their names and times, never a reason. Empty for a memory that has none or is not there. */
+  flaggers(memoryId: string): Promise<{ personId: number; personName: string; t: number }[]>;
+  /** How many different people have flagged the memory. */
+  flaggerCount(memoryId: string): Promise<number>;
+  /** Whether members and their agents do not read the memory: a project memory flagged by as many people as the limit says. */
+  isHidden(memoryId: string): Promise<boolean>;
   /** Stores what a person searched for, for them alone, for 30 days or until the person is deleted. Resolves with its id. */
   recordQuery(q: { ownerId: number; t: number; sessionId: string; projectId: number | null; text: string; resultIds: string[]; ms: number }): Promise<string>;
   queryCount(ownerId: number): Promise<number>;

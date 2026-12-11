@@ -69,11 +69,30 @@ a memory the reader may not read answers `404`, as one that does not exist.
   cannot be approved.**
 - **Submitting a personal memory sends a copy** into the request. The personal memory stays.
 - **A maintainer's agent acts only with permission,** off by default, set per reporter and project in My reporters. It never
-  approves a request from any session of its own person. Each act is logged with the agent and the person.
-- **A requester sees the outcome** in the console and as a callout in the reporter. A rejected request stays in the memory log.
-- **Before a submission or an approval** the console warns when the text holds a network address or a home folder path.
-- **Members vote and flag.** A flag goes to the maintainers. Three different people flagging hides a project memory until a
-  maintainer clears it.
+  approves a request from any session of its own person. Each act is logged with the agent and the person. The permission is
+  refused, and its switch is off, while the reporter is set to Read, because an agent at Read cannot use a maintainer's tools.
+- **A person decides a request that came from their own agent,** and a maintainer decides one that came from the console.
+  With no maintainer only an Admin who is a member decides; members can still send, and requests wait. An Admin who is not a
+  member reads the requests after a confirmation and decides none. The maintainers are told while the Admin reads. Opening
+  one request shows its sender's own words (the reason, the proposed text and any copy of the sender's personal memory), so
+  the sender is told too, in the console and in a callout in their reporter session, as for any Admin read of a person's
+  content; the record line holds the Admin, the person and the time, never the text. A list holds no sender's reason, and shows an
+  add request as "a new memory" in place of the name the sender proposed (its search and its sort see that label, not the
+  name); it tells no sender. A request to change, remove or link a project memory shows that memory's own name. An Admin who is a member decides as a maintainer and tells no sender (DECISIONS 82).
+- **A rejection has a reason of 10 to 200 characters,** which the sender is told; an approval has none. The sender's own reason
+  is optional, up to 300. A reason that looks like a secret is refused, as a delete's is.
+- **A requester sees the outcome** once, in the console and as a callout in the reporter: approved, rejected with its reason,
+  or out of date. A rejected request stays in the memory log.
+- **Before a submission or an approval** the console warns when the text holds a network address or a home folder path. The
+  server lists what it found, with its kind and line, and blocks nothing.
+- **Members vote and flag.** A flag goes to the maintainers, with who flagged and how many of the limit. Three different people
+  flagging (the Admin limit `flagsToHide`; the same person twice counts once) hides a project memory from members and their
+  agents until a maintainer clears the flags. The maintainers are told of each flag, of the hiding and of the clearing; a
+  member sees only a count of what is held. Clearing keeps every flag in the memory log.
+- **A member can ask to maintain a project,** whether or not it has maintainers. Asking changes nobody's role: only an Admin
+  appoints. Every Admin is told, with a link to appoint, and so are the maintainers when there are any, without one. An ask
+  made with no maintainer ends when any maintainer is appointed, and one made with maintainers ends when that person is
+  appointed or withdraws it; each ends once, and its notices are taken back.
 
 ## 13.3 Offering a memory to one person
 

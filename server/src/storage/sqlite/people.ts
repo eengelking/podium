@@ -18,6 +18,7 @@ import {
 } from '../rows.js';
 import { ARCHIVED_BY, ARCHIVED_COLS, ARCHIVED_FROM, ARCHIVED_WHERE, NO_PERSON, renameNames, toArchivedChannel, type DbArchivedChannel, type NoticeAction } from '../groupChannelRows.js';
 import { nameBeforeArchive } from '../channelDeleteRows.js';
+import { SETTLE_ASKS } from './projects.js';
 import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
 import { answerChannelDelete, cancelChannelDelete, clearForUnarchive, expireChannelDeletes, getChannelDelete, requestChannelDelete, requestsOf } from './channelDelete.js';
 
@@ -230,7 +231,10 @@ export class PeopleStore {
   revoke(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): boolean {
     return this.atomic(() => {
       const revoked = Number(this.stmt('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now, id).changes) > 0;
-      if (revoked) this.announceInGroups(id, 'revoked', now, by);
+      if (revoked) {
+        this.settleAsks(now);
+        this.announceInGroups(id, 'revoked', now, by);
+      }
       return revoked;
     });
   }
@@ -368,8 +372,14 @@ export class PeopleStore {
     recordTold(this.db, { changeId, groupId: g.id, action, subject: personId === NO_PERSON ? null : personId, by: by.id, gone });
   }
 
+  /** Ends the open asks to maintain a project that this change of membership settles (#1404), in the step that made it: those of people who are no longer members, and of members who became Admins. */
+  private settleAsks(now: number): void {
+    for (const sql of SETTLE_ASKS) this.stmt(sql).run(now);
+  }
+
   private join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): void {
     this.stmt('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)').run(personId, g.id, now);
+    this.settleAsks(now);
     const changeId = this.recordChange(personId, g, 'added', now, by);
     // A group that now has two members has a channel, and keeps it however few it has after (#1486); it is told once it has one.
     ensureChannel(this.db, g.id, g.name, now);
@@ -402,6 +412,7 @@ export class PeopleStore {
       if (c.member) {
         if (groupId === this.administratorsGroupId()) this.assertNotLastAdministrator(personId);
         this.stmt('DELETE FROM person_groups WHERE person_id = ? AND group_id = ?').run(personId, groupId);
+        this.settleAsks(now);
         this.announce(personId, c.group, 'removed', now, by);
       }
       return { personName: c.person.name, groupName: c.group.name, changed: c.member };
@@ -601,6 +612,7 @@ export class PeopleStore {
       const members = this.stmt('SELECT p.id AS id, p.name AS name FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? ORDER BY p.name_lower, p.id').all(id) as unknown as { id: number; name: string }[];
       const archivedName = `${group.name}-${now}`;
       this.stmt('UPDATE groups SET name = ?, name_lower = ?, archived_at = ? WHERE id = ?').run(archivedName, archivedName, now, id);
+      this.settleAsks(now);
       // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it is unarchived and listed like any other, and its maintainers and the Admins are told (#1433).
       this.stmt('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL').run(now, by.id, by.name.slice(0, 80), id);
       this.announce(NO_PERSON, group, 'archived', now, by);

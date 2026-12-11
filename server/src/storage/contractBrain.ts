@@ -8,6 +8,7 @@ import { DAY_MS, type BrainActor, type BrainContentIn, type MemoryView, type New
 import type { Storage } from './types.js';
 
 const T0 = 1_800_000_000_000;
+const WHY = 'it does not fit our rules';
 const AGENT: BrainActor = { kind: 'agent', id: '7', name: 'worker' };
 const ADMIN: BrainActor = { kind: 'person', id: '1', name: 'Root' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -171,7 +172,7 @@ export function brainCases(o: Openers): void {
     const m = await personal(s, ed.id, { content: text({ tags: ['t'], resources: [{ name: 'r', description: '', content: 'c' }] }) });
     const version = m.versionId!;
     await s.brain.trashMemory(m.id, ADMIN, T0);
-    const none = { trashed: 0, ownerless: 0, tombstones: 0, versions: 0, requests: 0, queries: 0, changes: 0, log: 0, marks: 0, faded: 0, more: false };
+    const none = { trashed: 0, ownerless: 0, tombstones: 0, versions: 0, requests: 0, notices: 0, queries: 0, changes: 0, log: 0, marks: 0, faded: 0, more: false };
     expect(await s.brain.sweepBrain(T0 + 30 * DAY_MS)).toEqual(none);
     const swept = T0 + 30 * DAY_MS + 1;
     expect(await s.brain.sweepBrain(swept)).toEqual({ ...none, trashed: 1 });
@@ -374,20 +375,26 @@ export function brainCases(o: Openers): void {
     expect(await s.brain.requestsFor(pm.id)).toEqual([first]);
     // A maintainer saves a new version: an approval of the request made from the old one ends it stale, and its text is gone.
     await edit(s, pm, 'newer', T0 + 2);
-    const stale = await s.brain.decideRequest(first.id, 'approved', 'person:1', T0 + 3);
+    const stale = await s.brain.decideRequest(first.id, 'approved', ADMIN, T0 + 3);
     expect(stale).toMatchObject({ state: 'stale', decidedAt: T0 + 3, decidedBy: 'person:1', content: null, baseVersion: pm.versionId });
-    await refused(s.brain.decideRequest(first.id, 'rejected', 'person:1', T0 + 4), 'invalid');
-    await refused(s.brain.decideRequest('nope', 'rejected', 'person:1', T0 + 4), 'not-found');
+    await refused(s.brain.decideRequest(first.id, 'rejected', ADMIN, T0 + 4, { reason: WHY }), 'invalid');
+    await refused(s.brain.decideRequest('nope', 'rejected', ADMIN, T0 + 4, { reason: WHY }), 'not-found');
     // Made from the current version it is approved, and the others end as they are decided.
     const current = (await s.brain.memoryView(pm.id))!;
     const second = await ask({}, T0 + 5);
     expect(second.baseVersion).toBe(current.versionId);
-    expect(await s.brain.decideRequest(second.id, 'approved', 'person:1', T0 + 6)).toMatchObject({ state: 'approved', content: null });
+    expect(await s.brain.decideRequest(second.id, 'approved', ADMIN, T0 + 6)).toMatchObject({ state: 'approved', content: null });
     const third = await ask({ action: 'remove', content: undefined }, T0 + 7);
     expect(third.content).toBeNull();
-    expect(await s.brain.decideRequest(third.id, 'rejected', 'person:1', T0 + 8)).toMatchObject({ state: 'rejected' });
-    const fourth = await ask({ action: 'link', content: undefined }, T0 + 9);
-    expect(await s.brain.decideRequest(fourth.id, 'withdrawn', 'person:' + sam.id, T0 + 10)).toMatchObject({ state: 'withdrawn' });
+    expect(await s.brain.decideRequest(third.id, 'rejected', ADMIN, T0 + 8, { reason: WHY })).toMatchObject({ state: 'rejected' });
+    const fourth = await ask({ action: 'link', targetMemory: (await project(s, alpha.id)).id, linkKind: 'related', content: undefined }, T0 + 9);
+    // A link names the memory at its other end and the kind, and no other action does.
+    await refused(ask({ action: 'link', content: undefined }), 'invalid');
+    await refused(ask({ action: 'link', targetMemory: pm.id, linkKind: 'related', content: undefined }), 'invalid');
+    await refused(ask({ action: 'link', targetMemory: 'nope', linkKind: 'related', content: undefined }), 'not-found');
+    await refused(ask({ action: 'link', targetMemory: fourth.targetMemory!, linkKind: 'bogus' as never, content: undefined }), 'invalid');
+    await refused(ask({ targetMemory: fourth.targetMemory! }), 'invalid');
+    expect(await s.brain.decideRequest(fourth.id, 'withdrawn', { kind: 'person', id: String(sam.id), name: 'sam' }, T0 + 10)).toMatchObject({ state: 'withdrawn' });
     // A request to add names no memory and holds the base of none.
     const added = await ask({ action: 'add', memoryId: null }, T0 + 11);
     expect(added).toMatchObject({ action: 'add', memoryId: null, baseVersion: null, state: 'open' });

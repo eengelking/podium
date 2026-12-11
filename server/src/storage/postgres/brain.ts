@@ -1,5 +1,5 @@
 // The queries of the memory store (#1397) on PostgreSQL: the same statements as SQLite's `brain.ts`, over `PgDb`. The logic is `brainStoreOver` in `../brainStore.ts`.
-import type { BrainDb, DbEdge, DbFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
+import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
 import type { PgDb } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
@@ -9,7 +9,19 @@ const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_i
 const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
 const WEIGHT_SETTINGS_KEY = 'brain_weight';
 const LIMITS_SETTINGS_KEY = 'brain_limits';
-const REQUEST = 'id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by';
+const REQUEST = 'id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by, source_memory, target_memory, link_kind, outcome_seen_at, decision_reason, request_reason, memory_name, requested_by_agent, requested_by_agent_name, decided_by_agent, decided_by_agent_name';
+/** A project memory is not hidden: it has fewer flaggers than the limit (#1404). Binds the limit once. Other kinds are never hidden. */
+const notHidden = (a: string): string => `(${a}.kind <> 'project' OR (SELECT COUNT(*) FROM brain_flags f WHERE f.memory_id = ${a}.id) < ?)`;
+/** The WHERE of a list of requests, on `brain_requests`, and the values it binds. */
+function requestWhere(f: DbRequestFilter): { sql: string; args: Arg[] } {
+  const terms: string[] = ['1 = 1'];
+  const args: Arg[] = [];
+  if (f.project_id !== undefined) (terms.push('project_id = ?'), args.push(f.project_id));
+  if (f.requester_id !== undefined) (terms.push('requester_id = ?'), args.push(f.requester_id));
+  if (f.states.length > 0) (terms.push(`state IN (${f.states.map(() => '?').join(', ')})`), args.push(...f.states));
+  return { sql: terms.join(' AND '), args };
+}
+const OUTCOME_WHERE = "requester_id = ? AND state IN ('approved', 'rejected', 'stale') AND outcome_seen_at IS NULL";
 
 type Arg = string | number | null;
 
@@ -31,7 +43,12 @@ function scopeWhere(s: DbScope): { sql: string; args: Arg[] } {
   const args: Arg[] = [s.person_id];
   if (!s.console && s.project_id !== null) args.push(s.project_id);
   if (s.member_of.length === 0) return { sql: own, args };
-  return { sql: `(${own} OR (m.kind = 'project' AND m.project_id IN (${marks(s.member_of.length)})))`, args: [...args, ...s.member_of] };
+  // A hidden memory is read only by those who maintain its project (#1404).
+  const mine = s.maintainer_of.length === 0 ? '' : `m.project_id IN (${marks(s.maintainer_of.length)}) OR `;
+  return {
+    sql: `(${own} OR (m.kind = 'project' AND m.project_id IN (${marks(s.member_of.length)}) AND (${mine}(SELECT COUNT(*) FROM brain_flags f WHERE f.memory_id = m.id) < ?)))`,
+    args: [...args, ...s.member_of, ...s.maintainer_of, s.hide_at],
+  };
 }
 
 /** The WHERE of a console list (#1402): the memories the scope may read, with the list's states and filters, on `brain_memories` as `m`, and the values it binds. */
@@ -111,14 +128,30 @@ export function pgBrainDb(db: PgDb): BrainDb {
     deleteVersionRows: async (list) => void (await run(`DELETE FROM brain_versions WHERE id IN (${marks(list.length)})`, list)),
     deleteVersionsOf: (memoryId) => run('DELETE FROM brain_versions WHERE memory_id = ?', [memoryId]),
     insertRequestRow: async (r) =>
-      void (await run(`INSERT INTO brain_requests (${REQUEST}) VALUES (${marks(12)})`, [
-        r.id, r.action, r.memory_id, r.project_id, r.requester_id, r.requester_name, r.base_version, r.content_json, r.state, r.created_at, r.decided_at, r.decided_by,
+      void (await run(`INSERT INTO brain_requests (${REQUEST}) VALUES (${marks(23)})`, [
+        r.id, r.action, r.memory_id, r.project_id, r.requester_id, r.requester_name, r.base_version, r.content_json, r.state, r.created_at, r.decided_at, r.decided_by, r.source_memory, r.target_memory, r.link_kind, r.outcome_seen_at, r.decision_reason, r.request_reason, r.memory_name, r.requested_by_agent, r.requested_by_agent_name, r.decided_by_agent, r.decided_by_agent_name,
       ])),
-    updateRequestRow: async (r) => void (await run('UPDATE brain_requests SET base_version = ?, content_json = ?, state = ?, decided_at = ?, decided_by = ? WHERE id = ?', [r.base_version, r.content_json, r.state, r.decided_at, r.decided_by, r.id])),
+    updateRequestRow: async (r) => void (await run('UPDATE brain_requests SET base_version = ?, content_json = ?, state = ?, decided_at = ?, decided_by = ?, outcome_seen_at = ?, decision_reason = ?, decided_by_agent = ?, decided_by_agent_name = ? WHERE id = ?', [r.base_version, r.content_json, r.state, r.decided_at, r.decided_by, r.outcome_seen_at, r.decision_reason, r.decided_by_agent, r.decided_by_agent_name, r.id])),
     requestRow: (id) => db.get<DbRequest>(`SELECT ${REQUEST} FROM brain_requests WHERE id = ?`, [id]),
     requestRows: (memoryId) => db.all<DbRequest>(`SELECT ${REQUEST} FROM brain_requests WHERE memory_id = ? ORDER BY created_at, seq`, [memoryId]),
     countOpenRequests: async (requesterId) => Number((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM brain_requests WHERE requester_id = ? AND state = 'open'", [requesterId]))?.n ?? 0),
-    blankRequestsOf: (memoryId) => run('UPDATE brain_requests SET content_json = NULL WHERE memory_id = ? AND content_json IS NOT NULL', [memoryId]),
+    requestList: (f, limit, offset) => {
+      const w = requestWhere(f);
+      return db.all<DbRequest>(`SELECT ${REQUEST} FROM brain_requests WHERE ${w.sql} ORDER BY created_at DESC, seq DESC LIMIT ? OFFSET ?`, [...w.args, limit, offset]);
+    },
+    countRequestList: async (f) => {
+      const w = requestWhere(f);
+      return Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_requests WHERE ${w.sql}`, w.args))?.n ?? 0);
+    },
+    unseenOutcomeRows: (requesterId, limit, offset) => db.all<DbRequest>(`SELECT ${REQUEST} FROM brain_requests WHERE ${OUTCOME_WHERE} ORDER BY COALESCE(decided_at, 0) DESC, seq DESC LIMIT ? OFFSET ?`, [requesterId, limit, offset]),
+    countUnseenOutcomes: async (requesterId) => Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_requests WHERE ${OUTCOME_WHERE}`, [requesterId]))?.n ?? 0),
+    // The text of a request about the memory, and of a copy made from it, goes, with the reason its requester typed (it may hold the text): a purge leaves none of it in a request, whatever its state.
+    blankRequestsOf: async (memoryId) => {
+      // How many held text: the proposed text or the reason the requester typed. The memory's name goes with them, from every request about it or copied from it.
+      const n = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_requests WHERE (memory_id = ? OR source_memory = ?) AND (content_json IS NOT NULL OR request_reason IS NOT NULL)', [memoryId, memoryId]))?.n ?? 0);
+      await run('UPDATE brain_requests SET content_json = NULL, request_reason = NULL, memory_name = NULL WHERE (memory_id = ? OR source_memory = ?) AND (content_json IS NOT NULL OR request_reason IS NOT NULL OR memory_name IS NOT NULL)', [memoryId, memoryId]);
+      return n;
+    },
     deleteRequestsOf: async (memoryId) => void (await run('DELETE FROM brain_requests WHERE memory_id = ?', [memoryId])),
     decidedRequestIds: async (before, limit) => idList(await db.all<{ id: string }>("SELECT id FROM brain_requests WHERE state <> 'open' AND decided_at < ? ORDER BY seq LIMIT ?", [before, limit])),
     deleteRequestRows: async (list) => void (await run(`DELETE FROM brain_requests WHERE id IN (${marks(list.length)})`, list)),
@@ -149,14 +182,16 @@ export function pgBrainDb(db: PgDb): BrainDb {
     versionCheckIds: async (before, limit) =>
       idList(await db.all<{ id: string }>("SELECT m.id AS id FROM brain_memories m WHERE m.state <> 'deleted' AND m.versions_checked_at < ? AND (SELECT COUNT(*) FROM brain_versions v WHERE v.memory_id = m.id) > 1 ORDER BY m.versions_checked_at, m.id LIMIT ?", [before, limit])),
     memoryRowsByIds: (ids) => db.all<DbMemory>(`SELECT ${MEMORY} FROM brain_memories WHERE id IN (${marks(ids.length)}) ORDER BY seq`, ids),
-    indexMemoryRows: (after, limit) => db.all<DbMemory & { seq: number }>(`SELECT ${MEMORY}, seq FROM brain_memories WHERE state IN ('active', 'flagged') AND seq > ? ORDER BY seq LIMIT ?`, [after, limit]),
-    indexRevRows: (after, limit) => db.all<{ id: string; rev: number; seq: number }>("SELECT id, rev, seq FROM brain_memories WHERE state IN ('active', 'flagged') AND seq > ? ORDER BY seq LIMIT ?", [after, limit]),
-    supersedesRows: (after, limit) =>
+    indexMemoryRows: (after, limit, hideAt) =>
+      db.all<DbMemory & { seq: number }>(`SELECT ${MEMORY}, seq FROM brain_memories m WHERE m.state IN ('active', 'flagged') AND ${notHidden('m')} AND m.seq > ? ORDER BY m.seq LIMIT ?`, [hideAt, after, limit]),
+    indexRevRows: (after, limit, hideAt) =>
+      db.all<{ id: string; rev: number; seq: number }>(`SELECT m.id AS id, m.rev AS rev, m.seq AS seq FROM brain_memories m WHERE m.state IN ('active', 'flagged') AND ${notHidden('m')} AND m.seq > ? ORDER BY m.seq LIMIT ?`, [hideAt, after, limit]),
+    supersedesRows: (after, limit, hideAt) =>
       db.all<{ from_id: string; to_id: string; seq: number }>(
         `SELECT e.from_id AS from_id, e.to_id AS to_id, e.seq AS seq FROM brain_edges e
          JOIN brain_memories a ON a.id = e.from_id JOIN brain_memories b ON b.id = e.to_id
-         WHERE e.kind = 'supersedes' AND a.state IN ('active', 'flagged') AND b.state IN ('active', 'flagged') AND e.seq > ? ORDER BY e.seq LIMIT ?`,
-        [after, limit],
+         WHERE e.kind = 'supersedes' AND a.state IN ('active', 'flagged') AND b.state IN ('active', 'flagged') AND ${notHidden('a')} AND ${notHidden('b')} AND e.seq > ? ORDER BY e.seq LIMIT ?`,
+        [hideAt, hideAt, after, limit],
       ),
     edgeById: (id) => db.get<DbEdge>('SELECT id, kind, from_id, to_id, created_at, created_by FROM brain_edges WHERE id = ?', [id]),
     versionsByIds: (ids) => db.all<DbVersion>(`SELECT ${VERSION} FROM brain_versions WHERE id IN (${marks(ids.length)}) ORDER BY seq`, ids),
@@ -202,6 +237,26 @@ export function pgBrainDb(db: PgDb): BrainDb {
     insertUseMark: async (m) => void (await run('INSERT INTO brain_use_marks (memory_id, person_id, day, kind) VALUES (?, ?, ?, ?)', [m.memory_id, m.person_id, m.day, m.kind])),
     useMarkSeqsBefore: async (day, limit) => (await db.all<{ seq: number }>('SELECT seq FROM brain_use_marks WHERE day < ? ORDER BY day, seq LIMIT ?', [day, limit])).map((r) => Number(r.seq)),
     deleteUseMarkRows: async (seqs) => void (await run(`DELETE FROM brain_use_marks WHERE seq IN (${marks(seqs.length)})`, seqs)),
+    insertFlagRow: async (memoryId, personId, t) => (await run('INSERT INTO brain_flags (memory_id, person_id, t) VALUES (?, ?, ?) ON CONFLICT (memory_id, person_id) DO NOTHING', [memoryId, personId, t])) > 0,
+    deleteFlagRows: (memoryId) => run('DELETE FROM brain_flags WHERE memory_id = ?', [memoryId]),
+    flagCount: async (memoryId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_flags WHERE memory_id = ?', [memoryId]))?.n ?? 0),
+    flaggerRows: (memoryId) => db.all<{ person_id: number; person_name: string; t: number }>('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id', [memoryId]),
+    // order-insensitive: the counts are read into a map by memory id.
+    flagCounts: (ids) => db.all<{ memory_id: string; n: number }>(`SELECT memory_id, COUNT(*) AS n FROM brain_flags WHERE memory_id IN (${marks(ids.length)}) GROUP BY memory_id`, ids),
+    flaggedIds: async (min, after, limit) =>
+      idList(await db.all<{ id: string }>('SELECT memory_id AS id FROM brain_flags WHERE memory_id > ? GROUP BY memory_id HAVING COUNT(*) >= ? ORDER BY memory_id LIMIT ?', [after, min, limit])),
+    insertNoticeRow: async (n) =>
+      void (await run('INSERT INTO brain_project_notices (id, kind, project_id, person_id, memory_id, severity, head, rest, terminal, link_json, notice_key, created_at, acknowledged_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [n.id, n.kind, n.project_id, n.person_id, n.memory_id, n.severity, n.head, n.rest, n.terminal, n.link_json, n.notice_key, n.created_at, n.acknowledged_at])),
+    noticeExists: async (key, personId) => (await db.get('SELECT 1 AS x FROM brain_project_notices WHERE notice_key = ? AND person_id = ?', [key, personId])) !== undefined,
+    noticeRows: (personId, since, limit) =>
+      db.all<DbProjectNotice>('SELECT id, kind, project_id, person_id, memory_id, severity, head, rest, terminal, link_json, notice_key, created_at, acknowledged_at FROM brain_project_notices WHERE person_id = ? AND acknowledged_at IS NULL AND created_at > ? ORDER BY created_at DESC, id DESC LIMIT ?', [personId, since, limit]),
+    acknowledgeNoticeRow: async (id, personId, now) => (await run('UPDATE brain_project_notices SET acknowledged_at = ? WHERE id = ? AND person_id = ? AND acknowledged_at IS NULL', [now, id, personId])) > 0,
+    deleteUnacknowledgedNotices: (key) => run('DELETE FROM brain_project_notices WHERE notice_key = ? AND acknowledged_at IS NULL', [key]),
+    deleteNoticesBefore: (at) => run('DELETE FROM brain_project_notices WHERE created_at <= ?', [at]),
+    deleteNoticesOf: (memoryId) => run('DELETE FROM brain_project_notices WHERE memory_id = ?', [memoryId]),
+    // order-insensitive: the ids are read into a set.
+    knownPeople: async (ids) => (await db.all<{ id: number }>(`SELECT id FROM people WHERE id IN (${marks(ids.length)})`, ids)).map((r) => Number(r.id)),
+    projectKnown: async (id) => (await db.get('SELECT 1 AS x FROM projects WHERE id = ?', [id])) !== undefined,
     purgeWeightOf: async (memoryId) => {
       for (const t of ['brain_votes', 'brain_vote_events', 'brain_use_days', 'brain_use_marks']) await run(`DELETE FROM ${t} WHERE memory_id = ?`, [memoryId]);
       await run('UPDATE brain_memories SET weight_use = 0, weight_vote = 0, weight_at = 0 WHERE id = ?', [memoryId]);

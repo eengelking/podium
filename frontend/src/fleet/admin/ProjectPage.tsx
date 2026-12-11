@@ -144,6 +144,10 @@ export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => vo
             <button type="button" className="btn" aria-haspopup={p.viewerMember ? undefined : "dialog"} data-testid="project-open-log" onClick={() => props.onRead("log", p.name)}>
               Project log
             </button>
+            {/* A project's requests hold text its members proposed: an Admin who is not a member confirms first on the Requests page, and its maintainers are told (#1404). */}
+            <a className="btn" href={`#/me/memories/project/${props.id}/requests`} data-testid="project-open-requests">
+              Requests
+            </a>
             <button type="button" className="btn" aria-haspopup="dialog" data-testid="project-rename" onClick={() => show({ kind: "rename" })}>
               Rename…
             </button>

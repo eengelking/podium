@@ -45,6 +45,7 @@ Drag the handles between the columns to resize them.
 - [History](16-history.md): Look up the sessions that ended on a day you pick, with their agent detail.
 - [What the numbers mean](17-what-the-numbers-mean.md): Look up how cost and the other numbers on the console are worked out.
 - [My usage](18-my-usage.md): See your own spend, sessions, failures and tool calls, and nobody else's.
+- [Project memory requests](19-project-memory-requests.md): Suggest a change to a project's memory, decide the requests that others send, and ask to maintain a project.
 <!-- entries:end -->
 
 <!-- nav:start -->

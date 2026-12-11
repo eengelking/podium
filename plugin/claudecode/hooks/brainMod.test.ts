@@ -115,8 +115,8 @@ describe('the brain tools are registered only with the machine\'s brain option o
     expect(brainCalls(w)).toEqual([])
   })
 
-  // One world holds both checks: the report fails first (no tools), then goes through (the nine). Each step has its own message.
-  test('the nine tools, as core defines them, only once a report went through with the option on', ON, async ($, on) => {
+  // One world holds both checks: the report fails first (no tools), then goes through (all twelve, the request tools too: a harness cannot take one back, so the server refuses). Each step has its own message.
+  test('the twelve tools, as core defines them, only once a report went through with the option on', ON, async ($, on) => {
     const w = world(on)
     w.server.reportStatus = 500
     expect(w.registered, 'before the session started').toEqual([])
@@ -161,6 +161,37 @@ describe('a brain tool call', () => {
     const refused = await callTool($, w, 'podium_brain_search', { query: 'a' })
     expect(refused, 'a refusal in the server\'s own words').toBe('Not found. The brain is read-only for this session. Do not retry this call.')
     expect(since(), 'a refusal is not retried').toHaveLength(1)
+  })
+})
+
+describe('the request tools (#1404) make their own calls and show the server\'s refusals', () => {
+  test('a request, the list, a decision, a withdrawal and a flag cleared, each one call; a refusal is in the server\'s words and not retried', ON, async ($, on) => {
+    const w = world(on)
+    w.server.routes['POST /brain/requests'] = { status: 201, body: { ok: true, applied: false, request: { id: 'rq1', action: 'update' }, warnings: [] } }
+    w.server.routes['GET /brain/requests'] = { status: 200, body: { ok: true, project: { id: 4, name: 'podium' }, counts: { pending: 1, decided: 0 }, total: 1, page: 1, pageSize: 25, rows: [{ id: 'rq1', action: 'update', memoryId: 'm1', name: 'N', requester: { id: 2, name: 'Maya' }, baseVersion: 'v1', state: 'open', stale: false }] } }
+    w.server.routes['POST /brain/requests/rq1/decide'] = { status: 403, body: { ok: false, code: 'own-request', error: 'An agent never decides a request that its own person sent.' } }
+    w.server.routes['POST /brain/requests/rq1/withdraw'] = { status: 200, body: { ok: true, request: { id: 'rq1', state: 'withdrawn' } } }
+    w.server.routes['DELETE /brain/memories/m1/flag'] = { status: 200, body: { ok: true, state: 'active' } }
+    await started($, w)
+    let seen = 0
+    const since = () => {
+      const all = brainCalls(w)
+      const fresh = all.slice(seen)
+      seen = all.length
+      return fresh.map((c) => `${c.method} ${c.path.replace(BASE, '')}${c.search}`)
+    }
+
+    expect(await callTool($, w, 'podium_brain_request', { action: 'update', id: 'm1', version: 'v1', body: 'new' }), 'a request waits').toContain('Sent: request rq1')
+    expect(since(), 'a request is a POST').toEqual(['POST /requests'])
+    expect(await callTool($, w, 'podium_brain_requests', { state: 'pending' })).toContain('Requests from Podium')
+    expect(since(), 'the list is a GET with its state').toEqual(['GET /requests?state=pending'])
+    expect(await callTool($, w, 'podium_brain_approve', { requestId: 'rq1', outcome: 'approve' }), 'own-request is final').toBe('Not decided. An agent never decides a request that its own person sent. Do not retry this call.')
+    expect(since()).toEqual(['POST /requests/rq1/decide'])
+    expect(await callTool($, w, 'podium_brain_request', { action: 'withdraw', requestId: 'rq1' })).toContain('Withdrawn')
+    expect(await callTool($, w, 'podium_brain_flag', { id: 'm1', clear: true })).toContain('Cleared')
+    expect(since()).toEqual(['POST /requests/rq1/withdraw', 'DELETE /memories/m1/flag'])
+    expect(await callTool($, w, 'podium_brain_approve', { requestId: 'rq1', outcome: 'reject', reason: 'short', agentId: 'a-sub' }), 'a subagent is refused').toContain('Only an orchestrator')
+    expect(since(), 'nothing leaves the machine for a subagent').toEqual([])
   })
 })
 

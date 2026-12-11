@@ -121,7 +121,7 @@ describe('the settings', () => {
     const w = await setup();
     // Both answers carry the range of each of the twelve limits, from the store's own list (#1584).
     const ranges = Object.fromEntries(Object.entries(BRAIN_LIMIT_RANGES).map(([k, r]) => [k, { min: 1, max: r.max }]));
-    expect(Object.keys(ranges)).toHaveLength(12);
+    expect(Object.keys(ranges)).toHaveLength(13);
     expect((await w.admin.dana.get(`${A}/settings`)).body.ranges).toEqual(ranges);
     const put = await w.admin.dana.put(`${A}/settings`).set(HA).send({ limits: { body: 20_000, trashDays: 7 } });
     expect(put.body.ranges).toEqual(ranges);

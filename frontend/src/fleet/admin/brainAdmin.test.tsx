@@ -688,8 +688,8 @@ describe("a project's memories and log", () => {
 describe("Memory settings", () => {
   const settings = (over: Record<string, unknown> = {}) => ({
     ok: true, on: false, weights: { use: 1, up: 3, notRelevant: -1, down: -4, useCap: 10, halfLifeDays: 90 },
-    limits: { body: 10000, resources: 10, resource: 8000, name: 120, description: 300, tags: 10, perPerson: 5000, perProject: 20000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180 },
-    ranges: Object.fromEntries(Object.entries({ body: 100000, resources: 100, resource: 80000, name: 1200, description: 3000, tags: 100, perPerson: 50000, perProject: 200000, openRequestsPerPerson: 1000, versionsPerMemory: 1000, trashDays: 300, tombstoneDays: 1800 }).map(([k, max]) => [k, { min: 1, max }])), ...over,
+    limits: { body: 10000, resources: 10, resource: 8000, name: 120, description: 300, tags: 10, perPerson: 5000, perProject: 20000, openRequestsPerPerson: 100, versionsPerMemory: 100, flagsToHide: 3, trashDays: 30, tombstoneDays: 180 },
+    ranges: Object.fromEntries(Object.entries({ body: 100000, resources: 100, resource: 80000, name: 1200, description: 3000, tags: 100, perPerson: 50000, perProject: 200000, openRequestsPerPerson: 1000, versionsPerMemory: 1000, flagsToHide: 20, trashDays: 300, tombstoneDays: 1800 }).map(([k, max]) => [k, { min: 1, max }])), ...over,
   });
   function settingsServer(over: Record<string, unknown> = {}, failPut?: AdminError) {
     const calls: string[] = [];
@@ -731,6 +731,21 @@ describe("Memory settings", () => {
     expect(screen.getByText("About 25 KB of summaries")).toBeInTheDocument();
     // A weight has no top, so it has no range.
     expect(screen.getByLabelText("A use")).not.toHaveAttribute("max");
+  });
+
+  it("lists the thirteenth limit, how many different people flag a project memory before it is hidden, from 1 to 20 (#1404)", async () => {
+    const s = settingsServer();
+    render(<MemorySettingsTab api={s.api} onLocked={noop} />);
+    const box = await screen.findByLabelText("Different people who flag a project memory before it is hidden");
+    expect(box).toHaveValue(3);
+    expect(box).toHaveAttribute("min", "1");
+    expect(box).toHaveAttribute("max", "20");
+    expect(screen.getByText(/One person flagging twice counts once\. From 1 to 20\./)).toBeInTheDocument();
+    // The twelve other limits and the retention keep their place: a limit has a range, so thirteen boxes have a top.
+    expect(screen.getAllByRole("spinbutton").filter((b) => b.hasAttribute("max"))).toHaveLength(13);
+    fireEvent.change(box, { target: { value: "25" } });
+    fireEvent.blur(box);
+    expect(await screen.findByText(/Enter a whole number from 1 to 20\./)).toBeInTheDocument();
   });
 
   it("saves a limit under limits when its box is left or on Enter, and reads it back", async () => {

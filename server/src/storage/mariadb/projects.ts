@@ -1,11 +1,22 @@
 // The queries of the project store (#1396) on MariaDB: the same statements as SQLite's `projects.ts`, over `MariaDbConn`. The logic is `projectStoreOver` in `../projectStore.ts`.
-import type { DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, DbTouch, ProjectDb } from '../projectStore.js';
+import type { DbAsk, DbAppointment, DbAssigned, DbChange, DbMaintainer, DbMember, DbName, DbProject, DbRule, DbSession, DbTouch, ProjectDb } from '../projectStore.js';
 import type { DbAccessAlert } from '../accessAlertRows.js';
 import type { DbAccessNotice } from '../accessNoticeRows.js';
 import type { MariaDbConn } from './conn.js';
 
 /** What makes a person an Administrator: they are in the built-in group. */
 const IS_ADMIN = `(SELECT COUNT(*) FROM person_groups ag JOIN "groups" g ON g.id = ag.group_id WHERE ag.person_id = ID AND g.built_in = 1)`;
+
+/** A person is a member of the project of an ask: in a live group the project is given, with a token that is not revoked. */
+const ASK_MEMBER = 'EXISTS (SELECT 1 FROM person_groups mg JOIN groups ml ON ml.id = mg.group_id AND ml.archived_at IS NULL JOIN project_groups mp ON mp.group_id = mg.group_id JOIN people mpe ON mpe.id = mg.person_id AND mpe.revoked_at IS NULL WHERE mp.project_id = brain_maintainer_asks.project_id AND mg.person_id = brain_maintainer_asks.person_id)';
+/**
+ * The statements that keep the open asks to maintain true to who is a member and who is a maintainer, each given the time once (#1404). They are the one place that says it: the project store and the people store (which ends a membership) both run them,
+ * in the transaction of the change, so an ask ends at the moment its person leaves, and a member who becomes an Admin (a maintainer with no appointment) has their ask end `appointed`.
+ */
+export const SETTLE_ASKS: readonly string[] = [
+  `UPDATE brain_maintainer_asks SET ended_at = ?, how_ended = 'withdrawn' WHERE ended_at IS NULL AND NOT ${ASK_MEMBER}`,
+  `UPDATE brain_maintainer_asks SET ended_at = ?, how_ended = 'appointed' WHERE ended_at IS NULL AND ${ASK_MEMBER} AND EXISTS (SELECT 1 FROM person_groups ag JOIN groups ad ON ad.id = ag.group_id WHERE ag.person_id = brain_maintainer_asks.person_id AND ad.built_in = 1)`,
+];
 
 export function mariaProjectDb(db: MariaDbConn): ProjectDb {
   const run = (sql: string, params: (string | number | null)[]): Promise<number> => db.run(sql, params);
@@ -64,6 +75,17 @@ export function mariaProjectDb(db: MariaDbConn): ProjectDb {
     insertAppointment: async (projectId, personId, now, byId, byName) =>
       void (await run('INSERT INTO project_maintainers (project_id, person_id, appointed_at, by_id, by_name) VALUES (?, ?, ?, ?, ?)', [projectId, personId, now, byId, byName])),
     deleteAppointment: async (projectId, personId) => void (await run('DELETE FROM project_maintainers WHERE project_id = ? AND person_id = ?', [projectId, personId])),
+    insertAsk: async (a) => void (await run('INSERT INTO brain_maintainer_asks (id, project_id, person_id, created_at, made_when_no_maintainer) VALUES (?, ?, ?, ?, ?)', [a.id, a.project_id, a.person_id, a.created_at, a.made_when_no_maintainer])),
+    openAskRows: (projectId) => db.all<DbAsk>('SELECT a.id AS id, a.project_id AS project_id, a.person_id AS person_id, p.name AS person_name, a.created_at AS created_at, a.ended_at AS ended_at, a.how_ended AS how_ended, a.made_when_no_maintainer AS made_when_no_maintainer FROM brain_maintainer_asks a JOIN people p ON p.id = a.person_id WHERE a.project_id = ? AND a.ended_at IS NULL ORDER BY a.created_at, a.person_id', [projectId]),
+    latestAskRow: (projectId, personId) =>
+      db.get<DbAsk>('SELECT a.id AS id, a.project_id AS project_id, a.person_id AS person_id, p.name AS person_name, a.created_at AS created_at, a.ended_at AS ended_at, a.how_ended AS how_ended, a.made_when_no_maintainer AS made_when_no_maintainer FROM brain_maintainer_asks a JOIN people p ON p.id = a.person_id WHERE a.project_id = ? AND a.person_id = ? ORDER BY a.created_at DESC, COALESCE(a.ended_at, 9007199254740991) DESC, a.id DESC LIMIT 1', [projectId, personId]),
+    askRows: (projectId, limit, offset) =>
+      db.all<DbAsk>('SELECT a.id AS id, a.project_id AS project_id, a.person_id AS person_id, p.name AS person_name, a.created_at AS created_at, a.ended_at AS ended_at, a.how_ended AS how_ended, a.made_when_no_maintainer AS made_when_no_maintainer FROM brain_maintainer_asks a JOIN people p ON p.id = a.person_id WHERE a.project_id = ? ORDER BY a.created_at DESC, a.person_id DESC, COALESCE(a.ended_at, 9007199254740991) DESC, a.id DESC LIMIT ? OFFSET ?', [projectId, limit, offset]),
+    countAsks: async (projectId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_maintainer_asks a JOIN people p ON p.id = a.person_id WHERE a.project_id = ?', [projectId]))?.n ?? 0),
+    settleAsks: async (now) => {
+      for (const sql of SETTLE_ASKS) await run(sql, [now]);
+    },
+    endAskRow: async (id, now, how) => void (await run('UPDATE brain_maintainer_asks SET ended_at = ?, how_ended = ? WHERE id = ? AND ended_at IS NULL', [now, how, id])),
     groupName: async (groupId) => (await db.get<{ name: string }>('SELECT name FROM "groups" WHERE id = ?', [groupId]))?.name,
     person: async (personId) => {
       const r = await db.get<{ name: string; revoked_at: number | null; admin: number }>(`SELECT p.name AS name, p.revoked_at AS revoked_at, ${IS_ADMIN.replace('ID', 'p.id')} AS admin FROM people p WHERE p.id = ?`, [personId]);

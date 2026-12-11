@@ -38,6 +38,7 @@ const LIMITS: Item[] = [
   { key: "perProject", label: "Memories in one project", hint: "Counts the project's memories, shared by its members." },
   { key: "openRequestsPerPerson", label: "Open requests from one person", hint: "Asks to change a project memory that nobody has answered yet." },
   { key: "versionsPerMemory", label: "Versions kept of one memory", hint: "The oldest version goes when a new one would pass this." },
+  { key: "flagsToHide", label: "Different people who flag a project memory before it is hidden", hint: "Members and agents no longer get it until a maintainer clears the flags. One person flagging twice counts once." },
 ];
 const RETENTION: Item[] = [
   { key: "trashDays", label: "Days a deleted memory can be restored", hint: "Then its text and versions are purged, and a record without text stays." },

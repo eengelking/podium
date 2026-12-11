@@ -367,7 +367,7 @@ describe("the live API", () => {
       ["POST", "/api/fleet/respond/group-channel-reads/seen"],
       ["POST", "/api/fleet/respond/project-reads/seen"],
       ["POST", "/api/fleet/respond/group-notices/12/acknowledge"],
-      ["GET", "/api/fleet/respond/brain/projects/3/record?page=2&pageSize=25"],
+      ["GET", "/api/fleet/respond/brain/projects/3/record?page=2&pageSize=25&askPage=1&askPageSize=25"],
     ]);
   });
 });

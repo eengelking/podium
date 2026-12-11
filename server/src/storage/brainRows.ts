@@ -45,10 +45,12 @@ export interface BrainLimits {
   trashDays: number;
   /** Days a tombstone, and the change ids of the memory, are kept. */
   tombstoneDays: number;
+  /** How many different people flag a project memory before it is hidden from its members and their agents until a maintainer clears the flags (#1404, SPEC 13.2). Hidden is worked out from the count, never stored. */
+  flagsToHide: number;
 }
 
 const DEFAULT_BRAIN_LIMITS: BrainLimits = {
-  body: 10_000, resources: 10, resource: 8_000, name: 120, description: 300, tags: 10, perPerson: 5_000, perProject: 20_000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180,
+  body: 10_000, resources: 10, resource: 8_000, name: 120, description: 300, tags: 10, perPerson: 5_000, perProject: 20_000, openRequestsPerPerson: 100, versionsPerMemory: 100, trashDays: 30, tombstoneDays: 180, flagsToHide: 3,
 };
 
 /** Fixed by DECISIONS 82 and not settings: an older version is kept this many days and the newest ones this many, a request this long once decided, a stored query this long. */
@@ -68,11 +70,16 @@ export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT
 
 /** The longest reason an Admin's delete or purge keeps on the memory (the same as the route's `REASON_MAX`). */
 export const TRASH_REASON_MAX = 300;
+/** The length of the reason a maintainer gives for rejecting a request, after it is trimmed (#1404): long enough that no one types "N/A". */
+export const DECISION_REASON_MIN = 10;
+export const DECISION_REASON_MAX = 200;
+/** The longest reason a requester gives for a request, after it is trimmed (#1404). */
+export const REQUEST_REASON_MAX = 300;
 
 /** The range an Admin may set each limit to (#1584): a whole number from 1 to the top. The tops are a guard against a typo, not a measurement (SPEC 13.9: a limit moves on a measurement). */
 export const BRAIN_LIMIT_RANGES: Record<keyof BrainLimits, { max: number }> = {
   body: { max: 100_000 }, resources: { max: 100 }, resource: { max: 80_000 }, name: { max: 1_200 }, description: { max: 3_000 }, tags: { max: 100 }, perPerson: { max: 50_000 }, perProject: { max: 200_000 },
-  openRequestsPerPerson: { max: 1_000 }, versionsPerMemory: { max: 1_000 }, trashDays: { max: 300 }, tombstoneDays: { max: 1_800 },
+  openRequestsPerPerson: { max: 1_000 }, versionsPerMemory: { max: 1_000 }, trashDays: { max: 300 }, tombstoneDays: { max: 1_800 }, flagsToHide: { max: 20 },
 };
 
 /** The text of why a limit's new value is refused, or null when it is a whole number in the limit's range. */
@@ -271,11 +278,13 @@ export interface ReadableList {
   sort: ListSort;
 }
 
-/** A listed memory: its header and the words of its current version, no body. */
+/** A listed memory: its header and the words of its current version, no body. `flaggers` is how many different people flagged it, and `hidden` that a project memory has as many as the limit hides at (#1404). */
 export interface ListedMemory extends MemoryRow {
   name: string;
   description: string;
   tags: string[];
+  flaggers: number;
+  hidden: boolean;
 }
 
 export interface BrainEdge {
@@ -297,12 +306,121 @@ export interface BrainRequest {
   requesterName: string;
   /** The version the request was made from: an approval is refused when it is no longer current (#1404). */
   baseVersion: string | null;
-  /** The proposed content; present while the request is open, and gone once it is decided. */
+  /** The proposed content; present while the request is open and the caller asked for it (a list does not), and gone once it is decided or the memory it copies or is about was purged. */
   content: BrainContent | null;
   state: BrainRequestState;
   createdAt: number;
   decidedAt: number | null;
   decidedBy: string | null;
+  /** For a copy of a personal memory (an `add`): that memory. Its version is `baseVersion`. */
+  sourceMemory: string | null;
+  /** For a `link`: the memory at the other end and the kind of link. */
+  targetMemory: string | null;
+  linkKind: BrainEdge['kind'] | null;
+  /** When the requester saw how the request ended, and null while they have not or it is open. */
+  outcomeSeenAt: number | null;
+  /** Why a maintainer rejected it, 10 to 200 characters: every rejection has one, and no other outcome does. It is what a maintainer typed, not a memory's text. */
+  decisionReason: string | null;
+  /** Why the requester asks, up to `REQUEST_REASON_MAX` characters, or null. It is read with the request without its text, and a purge blanks it with the text, because a requester can paste memory text into it. */
+  requestReason: string | null;
+  /** The memory's name (a title, never text): the current one for an update, a remove and a link, the proposed one for an add, the source's for a copy. A purge of the memory or its source blanks it. */
+  memoryName: string | null;
+  /** The agent that sent the request (its id, and the name it had), when one did; null for a person's own. */
+  requestedByAgent: string | null;
+  requestedByAgentName: string | null;
+  /** The agent that made the decision (its id, and the name it had), when one did. */
+  decidedByAgent: string | null;
+  decidedByAgentName: string | null;
+}
+
+/** A notice of a request, a flag or an ask to maintain, to be raised for each of the people it is for. The words hold a memory's name and never its text. */
+export interface ProjectNoticeIn {
+  personIds: number[];
+  /** What it is about, as the server names it (`flag`, `hidden`, `ask-maintainer`…): 1 to 40 characters. */
+  kind: string;
+  projectId: number;
+  severity: 'info' | 'warning';
+  /** The bold first sentence (at most 300 characters) and the rest (at most 1000). */
+  head: string;
+  rest: string;
+  /** What `podium-reporter` shows when it is not the console's words (at most 1000). */
+  terminal?: string | null;
+  /** Where it goes, as JSON the server writes and reads (at most 2000 characters). */
+  linkJson?: string | null;
+  /** Names the thing it is about, at most 64 characters, so it is raised once for a person and taken back together (`ask:<id>`). */
+  key?: string | null;
+  /** The memory it names, so a purge of that memory removes it. */
+  memoryId?: string | null;
+}
+
+/** A notice as it is kept for one person. */
+export interface ProjectNoticeRow {
+  id: string;
+  kind: string;
+  projectId: number;
+  personId: number;
+  severity: 'info' | 'warning';
+  head: string;
+  rest: string;
+  terminal: string | null;
+  linkJson: string | null;
+  key: string | null;
+  memoryId: string | null;
+  createdAt: number;
+  acknowledgedAt: number | null;
+}
+
+/** How long a project notice is owed, and the most one person is owed at once. */
+export const PROJECT_NOTICE_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
+export const PROJECT_NOTICE_OWED_MAX = 100;
+
+/** A request as it is opened: what it asks, in whose name, and for a copy or a link the memory it names. */
+export interface NewRequest {
+  action: BrainRequestAction;
+  memoryId: string | null;
+  projectId: number;
+  requesterId: number;
+  requesterName: string;
+  content?: BrainContentIn;
+  /** A personal memory of the requester that is sent as a copy (action `add`, no `content`): its current text goes into the request and the memory stays. */
+  sourceMemory?: string;
+  /** For a `link`: the memory at the other end and the kind, which are the edge's. */
+  targetMemory?: string;
+  linkKind?: BrainEdge['kind'];
+  /** The agent that sends the request for its person: its id and name, kept on the request. */
+  agent?: { id: string; name: string };
+  /** The version of the memory the sender saw (for a copy, of the personal memory): the request binds to exactly it, and is refused with `version-mismatch` when the memory's current version differs. None binds to the current one. For an add with no source it is `invalid`. */
+  baseVersion?: string;
+  /** Why the requester asks: optional, trimmed, none when empty, at most `REQUEST_REASON_MAX` characters (`invalid` over it). On every action. */
+  requestReason?: string;
+  /** When given, the project must be one the reader is a member of, and a hidden memory is only for one who maintains it: otherwise the memory is `not-found`. */
+  reader?: BrainReader;
+}
+
+/** Which requests a list holds: a project's, a person's, or both, in the given states (every state when none are). */
+export interface RequestQuery {
+  projectId?: number;
+  requesterId?: number;
+  states?: BrainRequestState[];
+}
+
+/** A request that was decided, and what an approval did: the memory it made or changed (null for a removal and a link, and for a request that did not apply), and the edge a link made. */
+export type DecidedRequest = BrainRequest & { applied: MemoryView | null; edge: BrainEdge | null };
+
+/** What a maintainer does to a project's memories directly (#1404). */
+export type ProjectAct =
+  | { action: 'add'; projectId: number; content: BrainContentIn; source?: { memoryId: string; versionId: string } }
+  | { action: 'update'; memoryId: string; version: string; content: BrainContentIn }
+  | { action: 'remove'; memoryId: string; version?: string }
+  | { action: 'link'; memoryId: string; targetMemory: string; linkKind: BrainEdge['kind'] };
+
+/** What a flag did: the memory, how many different people have flagged it now, whether this call added the person's flag, whether the memory is hidden now, and whether this flag is the one that hid it. */
+export interface FlagResult {
+  memory: MemoryRow;
+  flaggers: number;
+  added: boolean;
+  hidden: boolean;
+  becameHidden: boolean;
 }
 
 /** What a touch of a memory is, in the memory log (#1427, SPEC 13.13): `open` is a full open (the text was returned), `search` the one entry per memory search with the ids it returned and never its query, `session-load` the one entry per session for what was loaded at its start. */
@@ -343,6 +461,8 @@ export interface BrainSweep {
   tombstones: number;
   versions: number;
   requests: number;
+  /** Project notices raised 30 days ago or more, removed. */
+  notices: number;
   queries: number;
   changes: number;
   /** Memory log entries removed: those of a memory whose tombstone was removed, and `session-load` and `search` entries as old as a tombstone is kept. */
@@ -460,6 +580,10 @@ export interface BrainReader {
   memberOf: number[];
   /** The console reads the person's own memories of every project. */
   console?: boolean;
+  /**
+   * The projects the reader maintains: a project memory hidden by flags (#1404) is still read by them, to clear the flags, and by no one else. The route decides it, like `memberOf`; none by default.
+   */
+  maintainerOf?: number[];
 }
 
 /** The access rules of SPEC 13.3 for a memory that is not a tombstone or in the trash: a project memory by membership, a personal one by its owner, in the project the session works in or Global. */

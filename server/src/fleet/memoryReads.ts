@@ -92,13 +92,13 @@ export class MemoryReads {
    * An Admin reads a person's own memories (the list, or one of them). Recorded first, so a read that cannot be recorded is not made: this rejects. A read of the Admin's own tells no one. `ping` keeps an open read live.
    * Writes the Admin log line once for each reading session. Returns how many live sessions of the person show it now.
    */
-  async readPersonal(viewer: ChatViewer, owner: { id: number; name: string }, what: 'list' | 'memory', ping = false): Promise<number> {
+  async readPersonal(viewer: ChatViewer, owner: { id: number; name: string }, what: 'list' | 'memory' | 'request', ping = false): Promise<number> {
     if (!viewer.admin || viewer.personId === null || viewer.personId === owner.id) return 0;
     const thread = personMemoryThread(owner.id);
     const subject = readSubject('pmem', thread, MEMORY_READ_LIVE, { names: [owner.name], ids: [owner.id] });
     const got = await this.d.reads.noteProject(viewer, subject, ping);
     if (got.changed) this.d.changed();
-    if (got.started && !ping) await this.d.log('memory_read', `${viewer.actor} ${what === 'list' ? `read ${owner.name}’s memory list` : `opened a memory of ${owner.name}’s`}`, viewer.actor);
+    if (got.started && !ping) await this.d.log('memory_read', `${viewer.actor} ${what === 'list' ? `read ${owner.name}’s memory list` : what === 'request' ? `opened a request of ${owner.name}’s` : `opened a memory of ${owner.name}’s`}`, viewer.actor);
     return this.d.reads.sessionsOf(owner.id).length;
   }
 
