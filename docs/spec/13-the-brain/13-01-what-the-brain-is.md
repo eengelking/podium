@@ -35,7 +35,7 @@ Everything is off until someone turns it on, as responding, messaging and the Ad
 1. **The Admin** turns on **Brain** in Admin > Settings, assigns projects to groups and appoints maintainers
    ([13.3](13-03-who-can-read-and-write.md)).
 2. **The person**, for each reporter in My reporters, sets the **mode**: `off` (the default), `sync` or `memory`. Beside it they
-   set what the tools may do, `read` or `readwrite`, and which way sync goes, `pull` or `both`.
+   set what the tools may do, `read` (the default) or `readwrite`, and which way sync goes, `pull` or `both`. The console shows the two as one row, Off, Read and Read and write: Off is the mode `off`. A session set to `read` is refused `read-only` by the tools that write ([13.7](13-07-the-reporters-tools.md), [13.11](13-11-interfaces.md)).
 3. **The person** also decides, each off by default: **Reviewer** ([13.6](13-06-the-reviewer.md)), and, for a maintainer, whether
    a reporter's agents may act as maintainer in one project.
 4. **The machine has the last word.** A reporter has its own `brain` option (`off`, `sync` or `memory`), set on the machine as

@@ -1174,6 +1174,13 @@ CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_s
 ALTER TABLE brain_memories ADD COLUMN pinned_at INT;
 `),
   },
+  {
+    version: 57,
+    // What a reporter's agents may do with the brain, `read` or `readwrite` (#1401). See SQLite migration 82.
+    sql: typed(`
+ALTER TABLE brain_reporters ADD COLUMN access TXT NOT NULL DEFAULT 'read';
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

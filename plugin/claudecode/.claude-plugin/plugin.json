@@ -112,7 +112,7 @@
     "brain": {
       "type": "string",
       "title": "Allow the brain",
-      "description": "What this machine allows Podium's brain to do for its sessions. off: Nothing. The default. sync: Agents can search and save memories with tools, and memory files are synced, while Claude Code keeps its own memory. memory: The brain takes the place of Claude Code's own memory. Memories are loaded when a session starts and every prompt you submit is searched. A session does the lowest of this option, the Podium server's Brain switch, and the mode you set for this machine in Podium > My reporters, and one with no person behind it never has the brain. The tools and the sync come in later releases; this option only says what the machine allows.",
+      "description": "What this machine allows Podium's brain to do for its sessions. off: Nothing. The default. sync: Agents can search and save memories with tools, and memory files are synced, while Claude Code keeps its own memory. memory: The brain takes the place of Claude Code's own memory. Memories are loaded when a session starts and every prompt you submit is searched. A session does the lowest of this option, the Podium server's Brain switch, and the mode you set for this machine in Podium > My reporters, and one with no person behind it never has the brain. The nine podium_brain tools are offered while this is not off; file sync comes in a later release.",
       "options": [
         "off",
         "sync",

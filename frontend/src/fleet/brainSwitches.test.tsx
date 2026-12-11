@@ -10,7 +10,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, effective: "off" };
+const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, access: "read", effective: "off", canWrite: false };
 
 function api(initial: BrainAccess, fail = false) {
   let data = initial;
@@ -18,7 +18,7 @@ function api(initial: BrainAccess, fail = false) {
   const eff = (r: BrainReporter) => (data.on && r.on && r.option ? (r.option === "sync" || r.mode === "sync" ? "sync" : "memory") : "off");
   const put = (key: string, to: Partial<BrainReporter>) => {
     data = { ...data, reporters: data.reporters.map((r) => (r.key === key ? { ...r, ...to } : r)) };
-    data = { ...data, reporters: data.reporters.map((r) => ({ ...r, effective: eff(r) })) };
+    data = { ...data, reporters: data.reporters.map((r) => ({ ...r, effective: eff(r), canWrite: eff(r) !== "off" && r.access === "readwrite" })) };
   };
   const a: BrainSwitchesApi = {
     access: vi.fn(async () => data),
@@ -33,6 +33,12 @@ function api(initial: BrainAccess, fail = false) {
       if (fail) throw new Error("The server said no");
       put(key, { on });
       return { ok: true as const, mode: data.reporters.find((r) => r.key === key)!.mode, on };
+    }),
+    setAccess: vi.fn(async (key, access, turnOn) => {
+      calls.push(`access ${key} ${access} ${turnOn}`);
+      if (fail) throw new Error("The server said no");
+      put(key, turnOn ? { access, on: true } : { access });
+      return { ok: true as const, mode: data.reporters.find((r) => r.key === key)!.mode, on: true, access };
     }),
     setAgent: vi.fn(async (key, projectId, allow) => {
       calls.push(`agent ${key} ${projectId} ${allow}`);
@@ -150,7 +156,7 @@ describe("the page notes", () => {
   it("says the brain is off on all machines until one is on, and not once one is", async () => {
     const { unmount } = render(<Page a={api(base).a} />);
     expect(await screen.findByTestId("brain-intro")).toHaveTextContent("The brain is off on all your machines");
-    expect(screen.getByTestId("brain-intro")).toHaveTextContent("Turn it on for one machine with its Memories button.");
+    expect(screen.getByTestId("brain-intro")).toHaveTextContent("Turn it on for one machine with its Memories button. Its agents can then find memories (Read), or find and save them (Read and write).");
     unmount();
     render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, effective: "sync" }] }).a} />);
     await screen.findByTestId("brain-table");
@@ -200,8 +206,8 @@ describe("the Memories window", () => {
     expect(within(dlg).getByRole("button", { name: "Sync", pressed: true })).toBeInTheDocument();
     expect(dlg).toHaveTextContent("Turn Brain on first.");
     expect(dlg).toHaveTextContent("Agents there have no memory tools. The harness keeps its own memory, and no file is read or written.");
-    fireEvent.click(within(dlg).getByRole("button", { name: "On" }));
-    await waitFor(() => expect(x.calls).toContain("on m1 true"));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Read" }));
+    await waitFor(() => expect(x.calls).toContain("access m1 read true"));
     fireEvent.click(await within(dlg).findByRole("button", { name: "Memory" }));
     await waitFor(() => expect(x.calls).toContain("mode m1 memory"));
     await waitFor(() => expect(screen.getByTestId("brain-cell")).toHaveTextContent("Memory"));
@@ -212,7 +218,7 @@ describe("the Memories window", () => {
     // Off keeps Memory, and the reason sits under the control as a block.
     await waitFor(() => expect(within(dlg).getByRole("button", { name: "Memory", pressed: true })).toBeDisabled());
     expect(dlg.querySelector(".mm-dd")).toHaveTextContent("Turn Brain on first.");
-    fireEvent.click(within(dlg).getByRole("button", { name: "On" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Read" }));
     await waitFor(() => expect(within(dlg).getByRole("button", { name: "Memory", pressed: true })).toBeEnabled());
   });
   it("does not offer Memory on a machine that allows only Sync, and says how to change the machine, the command in mono", async () => {
@@ -228,7 +234,7 @@ describe("the Memories window", () => {
     const { unmount } = render(<Page a={api({ ...base, reporters: [{ ...laptop, option: "off" }] }).a} />);
     let dlg = await openWindow();
     expect(dlg).toHaveTextContent("This machine has not allowed the brain.");
-    expect(within(dlg).getByRole("button", { name: "On" })).toBeDisabled();
+    expect(within(dlg).getByRole("button", { name: "Read" })).toBeDisabled();
     unmount();
     render(<Page a={api({ ...base, on: false, reporters: [{ ...laptop, mode: "memory", on: true, effective: "off" }] }).a} adminOn={false} />);
     dlg = await openWindow();
@@ -241,7 +247,7 @@ describe("the Memories window", () => {
   });
   it("puts the change back and says so when it was not saved", async () => {
     render(<Page a={api(base, true).a} />);
-    fireEvent.click(within(await openWindow()).getByRole("button", { name: "On" }));
+    fireEvent.click(within(await openWindow()).getByRole("button", { name: "Read" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the change: The server said no. Nothing changed.");
   });
   it("closes with Close and puts the focus back on the button that opened it", async () => {
@@ -294,8 +300,53 @@ describe("the Memories window", () => {
     expect(dlg.querySelector("#brain-panel")).toHaveTextContent("Only memory mode replaces the harness's own memory, and sessions on this machine do not use it.");
   });
 
+  it("offers Off, Read and Read and write, says what each does in the mockup's words, and sends the access alone while the brain is on (#1401)", async () => {
+    const x = api({ ...base, reporters: [{ ...laptop, on: true, access: "read", effective: "sync" }] });
+    render(<Page a={x.a} />);
+    const dlg = await openWindow();
+    const brain = within(dlg).getByRole("group", { name: "Brain on laptop" });
+    expect(within(brain).getAllByRole("button").map((b) => b.textContent)).toEqual(["Off", "Read", "Read and write"]);
+    expect(within(brain).getByRole("button", { name: "Read", pressed: true })).toBeInTheDocument();
+    expect(dlg).toHaveTextContent("Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag.");
+    fireEvent.click(within(brain).getByRole("button", { name: "Read and write" }));
+    await waitFor(() => expect(x.calls).toContain("access m1 readwrite false"));
+    await waitFor(() => expect(within(brain).getByRole("button", { name: "Read and write", pressed: true })).toBeInTheDocument());
+    expect(dlg).toHaveTextContent("Agents search, open, save, change, delete, check, vote and flag, on your own memories.");
+    expect(within(dlg).getByRole("status")).toHaveTextContent("Brain on laptop: Read and write.");
+    // Off keeps the access chosen, and choosing one again turns the brain on in the same call.
+    fireEvent.click(within(brain).getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(x.calls).toContain("on m1 false"));
+    await waitFor(() => expect(within(brain).getByRole("button", { name: "Off", pressed: true })).toBeInTheDocument());
+    fireEvent.click(within(brain).getByRole("button", { name: "Read and write" }));
+    await waitFor(() => expect(x.calls).toContain("access m1 readwrite true"));
+  });
+  it("shows the Maintainer tab's switches only for Read and write (#1401)", async () => {
+    const reporter = { ...laptop, on: true, mode: "sync" as const, effective: "sync" as const };
+    const x = api({ ...base, reporters: [{ ...reporter, access: "read", canWrite: false }], projects: [{ id: 7, name: "shop" }] });
+    render(<Page a={x.a} />);
+    const dlg = await openWindow();
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
+    expect(within(dlg).getByRole("switch", { name: /shop/ })).toBeDisabled();
+    expect(dlg).toHaveTextContent("Needs Brain: Read and write on this machine.");
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Read and write" }));
+    await waitFor(() => expect(x.calls).toContain("access m1 readwrite false"));
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
+    await waitFor(() => expect(within(dlg).getByRole("switch", { name: /shop/ })).toBeEnabled());
+    expect(dlg).not.toHaveTextContent("Needs Brain: Read and write");
+  });
+  it("works out Read and write from the new on and mode while the server has not answered, so a brain that was Off does not show the old warning (#1401)", async () => {
+    const x = api({ ...base, reporters: [{ ...laptop, on: false, mode: "sync", access: "read", effective: "off", canWrite: false }], projects: [{ id: 7, name: "shop" }] });
+    x.a.setAccess = vi.fn(() => new Promise<never>(() => undefined));
+    render(<Page a={x.a} />);
+    const dlg = await openWindow();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Read and write" }));
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
+    expect(within(dlg).getByRole("switch", { name: /shop/ })).toBeEnabled();
+    expect(dlg).not.toHaveTextContent("Needs Brain: Read and write");
+  });
   it("offers a maintainer a switch for each project, off until they turn it on, and says which projects they do not maintain", async () => {
-    const x = api({ ...base, reporters: [{ ...laptop, on: true, mode: "sync", effective: "sync" }], projects: [{ id: 7, name: "shop" }], others: ["docs"] });
+    const x = api({ ...base, reporters: [{ ...laptop, on: true, mode: "sync", access: "readwrite", effective: "sync", canWrite: true }], projects: [{ id: 7, name: "shop" }], others: ["docs"] });
     render(<Page a={x.a} />);
     const dlg = await openWindow();
     fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
@@ -314,7 +365,7 @@ describe("the Memories window", () => {
     let dlg = await openWindow();
     fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
     expect(within(dlg).getByRole("switch", { name: /shop/ })).toBeDisabled();
-    expect(dlg).toHaveTextContent("Needs the brain on for this machine. What you chose here is kept.");
+    expect(dlg).toHaveTextContent("Needs Brain: Read and write on this machine. What you chose here is kept.");
     unmount();
     render(<Page a={api(base).a} />);
     dlg = await openWindow();

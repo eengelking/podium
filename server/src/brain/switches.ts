@@ -7,12 +7,12 @@
 // What a report said (the option, and which reporter and person sent it) is held in memory and read again from the next report, so a server that has just started knows nothing of a
 // session's option until it reports, and refuses until then rather than guess.
 import { lowerBrainMode, type BrainMode } from '../../../plugin/core/protocol.js';
-import type { BrainAccessApi } from '../storage/types.js';
+import type { BrainAccess, BrainAccessApi } from '../storage/types.js';
 
 /** The most sessions held, so a flood of ids cannot grow the map without end; the oldest is forgotten first and is known again by its next report. */
 const MAX_SESSIONS = 5000;
 
-type BrainRefusalCode = 'brain-off' | 'no-person';
+type BrainRefusalCode = 'brain-off' | 'no-person' | 'read-only';
 
 /** A refused brain call: `error` is in words the model can be shown (SPEC 13.11). */
 export interface BrainRefusal {
@@ -28,9 +28,13 @@ export interface BrainGrant {
   mode: Exclude<BrainMode, 'off'>;
   reporterKey: string;
   personId: number;
+  /** What the person let this reporter's agents do (#1401): `read` until they choose `readwrite` in My reporters. */
+  access: BrainAccess;
 }
 
 export const NO_PERSON_WORDS = 'The brain is for a person: this session has no person behind it.';
+/** What a model is shown when a session that may only read tries to save, delete, check, vote or flag (SPEC 13.11). */
+const READ_ONLY_WORDS = "The brain is read-only for this machine: its person has set it to Read in My reporters, so nothing can be saved, changed, deleted, checked, voted on or flagged. Searching and opening memories still work. Ask your person to choose Read and write.";
 const ADMIN_OFF_WORDS = 'The brain is off: the Podium Admin has not turned it on.';
 const OPTION_OFF_WORDS = "The brain is off on this machine: set the reporter's brain option to sync or memory.";
 const MODE_OFF_WORDS = 'The brain is off for this machine: its person has not turned it on in My reporters.';
@@ -89,6 +93,11 @@ export class BrainSwitches {
     return this.flagOn() && option !== null ? lowerBrainMode(option, personMode) : 'off';
   }
 
+  /** The refusal of a write by a session that may only read, or null when it may write (#1401). The access is the person's own choice, read by `decide`. */
+  writeRefusal(grant: BrainGrant): BrainRefusal | null {
+    return grant.access === 'readwrite' ? null : { ok: false, status: 403, code: 'read-only', error: READ_ONLY_WORDS };
+  }
+
   /**
    * Whether this session may use the brain now, and how far. `ownerId` is the person the session belongs to as the server stored it, never anything the caller sent.
    * The first switch that is off decides the refusal: no person, then the Admin's, the machine's and the person's.
@@ -107,7 +116,7 @@ export class BrainSwitches {
     if (mode === 'off') return refuse('brain-off', MODE_OFF_WORDS);
     const lowest = lowerBrainMode(held.option, mode);
     if (lowest === 'off') return refuse('brain-off', MODE_OFF_WORDS);
-    return { ok: true, mode: lowest, reporterKey: held.reporterKey, personId: ownerId };
+    return { ok: true, mode: lowest, reporterKey: held.reporterKey, personId: ownerId, access: set.access };
   }
 
   /**

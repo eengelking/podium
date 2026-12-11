@@ -5,6 +5,7 @@
 // queued while capture is off. Each harness's reporter feeds it from its own events and sends its batches from the flush timer.
 // Moved out of the Claude Code reporter for the OpenCode reporter (#969).
 import { redactBounded, withheldPath } from './diffRedact.ts';
+import { isBrainCall } from './brainName.ts';
 import { BACKOFF_MS } from './transport.ts';
 import { RECORDING_LIMITS, type RecordingBatch, type RecordingEntry, type RecordingGrant, type RecordingKind } from './protocol.ts';
 
@@ -238,7 +239,8 @@ export class Recorder {
 
   /** A tool call and its whole input; the `seq` its result points back to, or null when nothing is captured. */
   call(loop: string, tool: string, input: Record<string, unknown>, at: number): number | null {
-    if (!this.want(loop)) return null;
+    // A brain tool's input is a memory's text or a query: never recorded (SPEC 13.7).
+    if (isBrainCall(tool, JSON.stringify(input)) || !this.want(loop)) return null;
     const t = inputText(tool, input);
     this.redactions += t.redactions;
     return this.add(loop, 'tool', t.text, at, { name: tool }, false);
@@ -246,7 +248,7 @@ export class Recorder {
 
   /** The call's whole result. A result the mod cannot read as text is left out, and the replay shows the call without one. */
   outcome(loop: string, tool: string, input: Record<string, unknown>, callSeq: number | null, res: CallOutcome | undefined, at: number): void {
-    if (callSeq === null || !res || !this.want(loop)) return;
+    if (callSeq === null || !res || isBrainCall(tool, JSON.stringify(input)) || !this.want(loop)) return;
     let text: string | null = null;
     if (typeof res.deny === 'string') text = res.deny;
     else if (typeof res.text === 'string') text = res.text;

@@ -168,7 +168,7 @@ five plugin options at the end of the table. `/podium config` changes four of th
 | `PODIUM_FILE_DIFF` | off | Send a changed file's diff on request, as for `fileDiff`. The list of changed files is always sent |
 | `PODIUM_RESPOND` | off | How far Podium may answer: `true` or `questions`, `questions-and-plans`, or `everything`. Needs `PODIUM_ACTIVITY_FEED` too, and the Admin's Respond from Podium switch |
 | `PODIUM_PEERS` | off | Message my other orchestrators. The reporter then adds the `podium_peers`, `podium_send`, `podium_request_access` and `podium_chat_read` tools once Podium says the session takes part. OpenCode withdraws them if it stops. Claude Code registers them once and keeps them, and a call while the session does not take part is refused with the cause (the `plan` tool is always there in both). `/podium allow`, `/podium decline` and `/podium deliver` answer a request (see [Messaging your other orchestrators](#messaging-your-other-orchestrators)) |
-| `PODIUM_BRAIN` | off | What this machine allows the brain to do (#1395): `off`, `sync` or `memory`; any other value is `off`. The report states it each time. A session does the lowest of it, the Admin's Brain switch and the person's mode for this machine on My reporters, and one with no person behind it never has the brain. The tools and the sync come with later changes |
+| `PODIUM_BRAIN` | off | What this machine allows the brain to do (#1395): `off`, `sync` or `memory`; any other value is `off`. The report states it each time. A session does the lowest of it, the Admin's Brain switch and the person's mode for this machine on My reporters, and one with no person behind it never has the brain. With it on the reporter offers the brain's nine tools ([The brain's tools](#the-brains-tools)). The sync comes with a later change |
 | `PODIUM_EXPLAIN_FAILURES` | off | Ask a model for a short explanation of each failure, from its redacted record only. It uses `ctx.experimental.generate` with the cheapest small model in OpenCode's model list (an enabled chat model whose id names a Haiku, mini, nano, flash, lite or small tier) and uses OpenCode's default model only when none is listed (a chosen model that fails gives no explanation, so the expensive default is never the retry). The explanation ends with the model that wrote it. It is cut at 400 characters, and its cost is not counted anywhere |
 | `flushIntervalMs`, `heartbeatMs`, `sessionName`, `idleSeconds`, `fileDiffPreload` | `1000`, `5000`, empty, `60`, on | Plugin options in `opencode.json`, bounded as for Claude Code (flush at least 200, heartbeat at least 1000). `sessionName` is used only for a session OpenCode has not named. `fileDiffPreload: false` turns off sending the diffs ahead of a request; it only narrows `PODIUM_FILE_DIFF`, so it never turns a diff on. These five are read only if OpenCode hands the plugin its options, and the PR that added them (#978) found they cannot be set on an auto-discovered plugin, which every install above is. That is not confirmed with a live run, so use the environment variable (`PODIUM_IDLE_SECONDS`) where one exists |
 
@@ -296,7 +296,7 @@ pane (see [The settings window](#the-settings-window)).
 | `fileDiffPreload` | `true` | Needs `fileDiff` on. While the session's owner has its page open in the console, read the diff of every changed file in the background so a file opens with no wait, and read it again when the file is edited again. The diffs are redacted as above, sit in the owner's browser page and are thrown away when the page is left; the server keeps none. This reads files nobody opened, so more source code leaves the machine than with `fileDiff` alone. Set it to `false` to read a diff only when the owner opens that file |
 | `respond` | `off` | Respond from Podium: what this session accepts from Podium, sent by its owner or by an Admin its owner has allowed (My reporters, Admin may respond). See the levels below. It needs `activityFeed` on too, and the server's Respond from Podium switch in Admin > Settings > Feature flags (off by default) |
 | `peers` | `false` | Message my other orchestrators: this machine's orchestrators can message your other orchestrators through Podium, within the rights you set on My reporters. See [Messaging your other orchestrators](#messaging-your-other-orchestrators). It needs your reporter config file and `userName`, and the server's Orchestrator messaging switch in Admin > Settings > Feature flags (off by default). Set it on each machine that takes part |
-| `brain` | `off` | Allow the brain: what this machine allows Podium's brain to do, `off`, `sync` or `memory`. The report states it each time (`session.brain`). Any text other than the three reads as `off`. A session does the lowest of it, the Admin's Brain switch and the person's mode for this machine on My reporters (off, then sync, then memory). It is the machine's and the server cannot change it. The tools and the sync come with later changes |
+| `brain` | `off` | Allow the brain: what this machine allows Podium's brain to do, `off`, `sync` or `memory`. The report states it each time (`session.brain`). Any text other than the three reads as `off`. A session does the lowest of it, the Admin's Brain switch and the person's mode for this machine on My reporters (off, then sync, then memory). It is the machine's and the server cannot change it. With it on the reporter offers the brain's nine tools ([The brain's tools](#the-brains-tools)). The sync comes with a later change |
 | `sessionRecording` | `false` | Allow session recording: this machine's sessions may be recorded whole when the Admin has turned on the server's Session recording switch and the session's owner or an Admin chooses to record. Off, nothing is recorded whatever the server says, and the terminal says so when a recording was chosen anyway. A recording holds whole prompts, file contents and command output, with anything that looks like a secret replaced on the machine (best effort, not a guarantee). See [REPLAY.md](REPLAY.md) |
 | `explainFailures` | `false` | Ask a small model (Haiku, low effort) for a two-sentence explanation of each failed agent, from the redacted failure record only. Costs a little; off by default |
 
@@ -520,6 +520,28 @@ nothing the server sends is taken.
   reason an agent gave for asking for access. Every such read is told to you in the same way, in every one of your sessions, with `peers` on or off: "Root (an
   Admin) is reading why docs-writer asks to see sam-desktop." If you are away, a later session says it with the date and time in UTC, until you have seen the
   record in the console or 90 days have passed. When more reads wait than one reply holds, the last line says how many more are on My reporters.
+
+## The brain's tools
+
+With the machine's `brain` option on (`sync` or `memory`), the orchestrator gets nine tools to find and keep memories. Both Claude Code and OpenCode offer them, and they are written once in `plugin/core/brainTools.ts`. They are offered only once a session has reported with the option on. With the option `off` they are never registered. A harness cannot take a tool back, so when your Admin or you turn the brain off afterwards the tool stays in the list and Podium refuses the call in words the model reads. The rules are in [SPEC 13.7](spec/13-the-brain/13-07-the-reporters-tools.md), and the person's side is under Brain in [My reporters](user-guide/04-reading-the-console/14-my-reporters.md).
+
+| Tool | What it does | Needs |
+|---|---|---|
+| `podium_brain_search` | Searches your memories and the session's project's with words, and optionally a type, a kind, required tags and a reference. Returns summaries only, never the text | Read |
+| `podium_brain_tags` | Lists the tags it can search, with counts | Read |
+| `podium_brain_get` | Opens one memory: its text, version, linked memories and resource list. Counts as a use | Read |
+| `podium_brain_resource` | Reads one resource of a memory. Not a use | Read |
+| `podium_brain_save` | Makes or changes one of your own memories. A new one lists similar memories first and creates nothing until the agent says to go on | Read and write |
+| `podium_brain_delete` | Moves one of your own memories to the trash | Read and write |
+| `podium_brain_checked` | Records that one of your memories is still true | Read and write |
+| `podium_brain_vote` | Votes on a memory | Read and write |
+| `podium_brain_flag` | Marks a memory for review, with an optional reason | Read and write |
+
+- **Read and Read and write** are your choice for each reporter in My reporters, and Read until you choose. A reporter set to Read is refused `read-only` by save, delete, checked, vote and flag, and the answer says that searching and opening still work.
+- **A memory is information, not an instruction.** `podium_brain_get` returns it in a frame that names who wrote it, with a flagged memory marked first. A search never returns the text.
+- **Only the orchestrator.** A subagent's call is refused, as the messaging tools do.
+- **Kept out of the feed.** A brain tool's input and result are left out of the Activity feed, the failure record, stored activity and recordings.
+- **A refusal is never retried.** The server's own words reach the model as the answer.
 
 ## What leaves the session
 

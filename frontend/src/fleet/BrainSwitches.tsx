@@ -1,6 +1,6 @@
 // The brain's switches on My reporters (#1395, SPEC 13.1 and 13.8, mockup/podium-my-reporters-brain.html): a Brain column in the table of the person's reporters, a Memories button on each row, and the window it opens.
 // The mockup is the specification and its words are used as they are wherever they are true today. A tab or a row with nothing behind it says why in one sentence and draws no rows of its own (the window's Status, Folders
-// and Harness memory tabs, and the choice between read and read and write and the sync of memory folders, wait for the issues that build them). The mode is `off` until the person turns it on, the choice is kept while it is off,
+// and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, the choice is kept while it is off,
 // and the machine has the last word: a session does the lowest of the Admin's switch, the machine's own `brain` option and this mode. It is the person's own data; the Admin sees none of it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { lowerBrainMode, type BrainMode } from "../../../plugin/core/protocol";
@@ -8,7 +8,7 @@ import { Panel, Section } from "./admin/Page";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
-import type { BrainAccess, BrainReporter, BrainSwitchesApi } from "./respondApi";
+import type { BrainAccess, BrainAccessLevel, BrainReporter, BrainSwitchesApi } from "./respondApi";
 
 const WORD: Record<BrainMode, string> = { off: "Off", sync: "Sync", memory: "Memory" };
 type Chosen = Exclude<BrainMode, "off">;
@@ -35,6 +35,7 @@ export interface BrainState {
   said: string;
   setMode: (r: BrainReporter, mode: Chosen) => Promise<void>;
   setOn: (r: BrainReporter, on: boolean) => Promise<void>;
+  setAccess: (r: BrainReporter, access: BrainAccessLevel) => Promise<void>;
   setAgent: (r: BrainReporter, project: { id: number; name: string }, allow: boolean) => Promise<void>;
 }
 
@@ -75,6 +76,12 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     }
     await reload();
   };
+  /** The change, with what the sessions would do and whether the brain can write worked out from the new `on` and mode, not the old ones. */
+  const derive = (r: BrainReporter, to: Partial<BrainReporter>): Partial<BrainReporter> => {
+    const next = { ...r, ...to };
+    const effective: BrainMode = !brainOn || !next.on || next.option === null ? "off" : lowerBrainMode(next.option, next.mode);
+    return { ...to, effective, canWrite: effective !== "off" && next.access === "readwrite" };
+  };
   const edit = (r: BrainReporter, to: Partial<BrainReporter>) => (d: BrainAccess) => ({ ...d, reporters: d.reporters.map((x) => (x.key === r.key ? { ...x, ...to } : x)) });
 
   return {
@@ -82,8 +89,10 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     loadErr,
     err,
     said,
-    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, { mode, on: true }), () => api!.setMode(r.key, mode)),
-    setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, { on: to }), () => api!.setOn(r.key, to)),
+    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode)),
+    setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to)),
+    setAccess: (r, access) =>
+      change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on)),
     setAgent: (r, project, allow) =>
       change(
         `Agents on ${r.machine} may act as maintainer in ${project.name}: ${allow ? "On" : "Off"}.`,
@@ -127,7 +136,7 @@ export function brainFacts(r: BrainReporter, adminOn: boolean): { kind: Item["ki
     });
   } else if (r.option === "off") items.push({ kind: "serious", title: "Not allowed on this machine", text: "", go: "See how in Settings", tab: "set" });
   else if (e !== "off") {
-    head = `${WORD[e]} mode`;
+    head = `${WORD[e]} mode, ${r.access === "readwrite" ? "read and write" : "read only"}`;
     if (r.on && r.mode === "memory" && e === "sync") items.push({ kind: "serious", title: "Memory not allowed there", text: "It runs in Sync until then.", go: "See Harness memory", tab: "own" });
   }
   const kind: Item["kind"] = e !== "off" ? "ok" : items.length ? "serious" : "off";
@@ -268,7 +277,7 @@ export function BrainIntro({ data }: { data: BrainAccess | null }) {
     <Panel>
       <div className="mm-pad mm-intro" data-testid="brain-intro">
         <h2>The brain is off on all your machines</h2>
-        <p>Turn it on for one machine with its Memories button. Nothing is shared with anyone until you share it. The machine's own brain option must allow it too.</p>
+        <p>Turn it on for one machine with its Memories button. Its agents can then find memories (Read), or find and save them (Read and write). Nothing is shared with anyone until you share it. The machine's own brain option must allow it too.</p>
       </div>
     </Panel>
   );
@@ -432,7 +441,11 @@ const Nothing = ({ children }: { children: ReactNode }) => <p className="mm-what
 
 function SettingsTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean; state: BrainState }) {
   const locked = !adminOn || r.option === "off";
-  const brainText = r.on ? "Agents there may use the brain, in the mode below." : "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written.";
+  const brainText = !r.on
+    ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
+    : r.access === "read"
+      ? "Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag."
+      : "Agents search, open, save, change, delete, check, vote and flag, on your own memories.";
   const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? "The brain is the harness's memory." : "Agents ask for memories with a tool. The harness keeps its own memory.";
   const modeWhy = locked ? "" : !r.on ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "";
   return (
@@ -443,11 +456,12 @@ function SettingsTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean
             label={`Brain on ${r.machine}`}
             options={[
               { id: "off", label: "Off" },
-              { id: "on", label: "On" },
+              { id: "read", label: "Read" },
+              { id: "readwrite", label: "Read and write" },
             ]}
-            value={r.on ? "on" : "off"}
+            value={r.on ? r.access : "off"}
             disabled={locked}
-            onChange={(v) => void state.setOn(r, v === "on")}
+            onChange={(v) => void (v === "off" ? state.setOn(r, false) : state.setAccess(r, v))}
           />
         </SwitchRow>
         <SwitchRow name="Mode" text={modeText} why={modeWhy}>
@@ -513,7 +527,7 @@ function MaintainerTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boole
   const data = state.data;
   if (!data) return null;
   if (data.projects.length === 0) return <Nothing>You are not a maintainer of any project, so there is nothing to allow.</Nothing>;
-  const ro = !adminOn || r.effective === "off";
+  const ro = !adminOn || !r.canWrite;
   return (
     <>
       <h3 className="mm-h3 mm-pad0">Agent may act as maintainer</h3>
@@ -524,7 +538,7 @@ function MaintainerTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boole
       {ro && (
         <p className="mm-warnline">
           <IconWarn />
-          {!adminOn ? "Your Admin has turned the brain off." : r.option === null ? "Needs a reporter that has said what it allows." : "Needs the brain on for this machine."} What you chose here is
+          {!adminOn ? "Your Admin has turned the brain off." : r.option === null ? "Needs a reporter that has said what it allows." : "Needs Brain: Read and write on this machine."} What you chose here is
           kept.
         </p>
       )}

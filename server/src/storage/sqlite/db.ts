@@ -1532,6 +1532,13 @@ CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_s
     sql: `
 ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;`,
   },
+  {
+    version: 82,
+    // What a reporter's agents may do with the brain, chosen by the person in My reporters (#1401, SPEC 13.1): `read` or `readwrite`, `read` until they choose. A row that exists keeps its mode and gets `read`, the safe side; no
+    // value is rewritten from another, so no upgrade case is needed. The same step is PostgreSQL step 57 and MariaDB step 57.
+    sql: `
+ALTER TABLE brain_reporters ADD COLUMN access TEXT NOT NULL DEFAULT 'read';`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

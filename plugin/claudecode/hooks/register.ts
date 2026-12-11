@@ -98,6 +98,7 @@ import {
   shortId,
 } from '../../core/peers.ts';
 import { peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
+import { BRAIN_TOOL_NAMES, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolName } from '../../core/brainTools.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeLine, adminNoticeToast } from '../../core/adminNotice.ts';
 import { connectionLine, messagingLine, optionProblem, messagingOffReason, nonBooleanOptions, type MessagingFacts } from './messagingStatus.ts';
 import {
@@ -344,7 +345,7 @@ const EXPLAIN_MODEL = 'haiku';
 
 /** A call a messaging tool waits on, made by the flush timer (Esc aborts a hook's own fetches). */
 interface PeerCall {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   body?: unknown;
   /** The timer has started the request: the hook can no longer take it back. */
@@ -362,6 +363,8 @@ const PEER_KICK_MS = 50;
 let peerCalls: PeerCall[] = [];
 /** The tools were registered in this load: once the reply first says the session takes part. */
 let peerToolsRegistered = false;
+/** The brain's tools were registered in this load: once the session has reported with the `brain` option on (#1401). */
+let brainToolsRegistered = false;
 /** The requests seen in this load: each new one is toasted once. */
 let peerRequests = new RequestBook();
 /** The callouts an Admin's reading earned, shown already (#1034). */
@@ -609,6 +612,7 @@ async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Pr
     handleDiffs($, r);
     handleAdminNotices($, r);
     handlePeers($, r);
+    handleBrain($, r);
     messagesLine($, r);
     takeRecording($, r.transport.recording);
   }
@@ -1514,6 +1518,39 @@ function handlePeers($: Engine, r: Runtime): void {
   showRequests($, requests);
 }
 
+/**
+ * The brain's tools (#1401, SPEC 13.1 and 13.7): offered only while the machine's `brain` option is not `off`, and registered once, after the session has reported once (`transport.sent`, as OpenCode's `offersBrain` does). A harness cannot take a tool back,
+ * so one that stays after the option or the console turns the brain off is refused by the server in words the model reads. With the option off at the start they are never registered.
+ */
+function handleBrain($: Engine, r: Runtime): void {
+  if (brainToolsRegistered || !brainOn(r) || r.transport.sent === 0) return;
+  brainToolsRegistered = true;
+  void (async () => {
+    try {
+      for (const def of brainToolDefinitions()) await $.tool.register(def);
+    } catch (err) {
+      brainToolsRegistered = false;
+      record($, 'tool.register', err);
+    }
+  })();
+}
+
+/** Whether the brain's tools may run now: the machine's option is on and the session is live. The server judges the rest (the console's switch, the Admin flag, the person). */
+function brainOn(r: Runtime | null): r is Runtime {
+  return !!r && opts.brain !== 'off' && !r.state.ended;
+}
+
+/** One brain tool's call: what each does is `core/brainTools.ts`; here it is the hook's own (who called, whether the brain is on, the call by the flush timer). */
+async function brainTool($: Engine, name: BrainToolName, e: { agentId?: unknown }): Promise<string> {
+  const r = rt;
+  const io = brainOn(r) ? { sessionId: r.state.id, call: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => peerCall($, method, path, body) } : null;
+  return runBrainTool(name, e, {
+    subagent: fromSubagent(e),
+    io,
+    off: (prefix) => `${prefix} The brain is off on this machine (the reporter's brain option), or the session has not reported yet.`,
+  });
+}
+
 /** One message or notice, acted on once (responding's dedupe). A message only ever becomes a framed prompt. */
 function peerDelivery($: Engine, r: Runtime, d: PeerDelivery): void {
   if (!markActed($, d.id)) return;
@@ -1659,7 +1696,7 @@ async function sendPeerCalls($: Engine, r: Runtime, now: number): Promise<void> 
  * Queues a call for the flush timer and waits for its answer, at most PEER_CALL_WAIT_MS. One the timer never started
  * is taken back (nothing left the machine); one it started and that has not come back is `unanswered`.
  */
-async function peerCall($: Engine, method: 'GET' | 'POST', path: string, body?: unknown): Promise<PeerCallOutcome> {
+async function peerCall($: Engine, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<PeerCallOutcome> {
   let resolve: PeerCall['resolve'] = () => {};
   const answered = new Promise<{ status: number; text: string } | null>((res) => (resolve = res));
   const call: PeerCall = { method, path, body, sent: false, abandoned: false, resolve };
@@ -2096,6 +2133,7 @@ export const register: Register = (on, rawOptions) => {
   for (const c of peerCalls) c.resolve(null);
   peerCalls = [];
   peerToolsRegistered = false;
+  brainToolsRegistered = false;
   peerRequests = new RequestBook();
   adminNoticesSeen = new AdminNoticeSeen();
 
@@ -2281,7 +2319,8 @@ export const register: Register = (on, rawOptions) => {
     const input = e as unknown as Record<string, unknown>;
     safe('tool.call', (r) => {
       r.state = toolStarted(r.state, e.agentId, tool, nowMs());
-      if (opts.activityFeed && isWatched(r.state, e.agentId)) {
+      // A brain tool's input is a memory's text or a query: it is never in the feed (SPEC 13.7); the recorder leaves it out too.
+      if (opts.activityFeed && isWatched(r.state, e.agentId) && !isBrainTool(tool)) {
         const entry = activityEntry(tool, input, e.tool_use_id, nowMs());
         const st = steps.get(loopKey(e.agentId));
         if (st) st.held.push(entry);
@@ -2375,6 +2414,12 @@ export const register: Register = (on, rawOptions) => {
   on('tool.call', { tool: 'mcp__podium-reporter__podium_send' }, async ($, e) => ({ result: await peerTool($, 'podium_send', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_chat_read' }, async ($, e) => ({ result: await peerTool($, 'podium_chat_read', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_request_access' }, async ($, e) => ({ result: await peerTool($, 'podium_request_access', e as never) })).catch(() => peerFallback);
+
+  // The brain's tools (#1401): answered here the same way. A refusal from the server is the answer in its own words and is never retried.
+  const brainFallback = { result: 'podium-reporter could not finish this call, so the brain may not have taken it. /podium shows the connection.' };
+  for (const name of BRAIN_TOOL_NAMES) {
+    on('tool.call', { tool: `mcp__podium-reporter__${name}` }, async ($, e) => ({ result: await brainTool($, name, e as never) })).catch(() => brainFallback);
+  }
 
   on('skill.prompt', async ($, e, next) => {
     seen('skill.prompt', e);

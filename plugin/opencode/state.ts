@@ -1,6 +1,7 @@
 // What the OpenCode reporter knows about its sessions (#855). Pure: no engine API, no clock of its own, no network.
 // `apply` folds one bus event into a Store; report.ts turns a Root into a v2 report. A root session and the child
 // sessions it launched are one Root and one report; a child is an agent in that report.
+import { isBrainCall } from '../core/brainName.ts';
 import { isLaunchId } from '../core/launch.ts';
 import { activityText, clip, whole, excerpt, cap, candidateFrom, classify, buildFailure, evidence, fullText, tailLines, LIMITS, type FailureCandidate } from '../core/failures.ts';
 import { BACKGROUND_KEPT_FINISHED, loopChain as chainOf } from '../core/background.ts';
@@ -696,7 +697,8 @@ export function apply(store: Store, ev: BusEvent, at: number): Root | null {
       call.ranAt ??= t;
       s.calls.set(id, call);
       if (call.recSeq === undefined) {
-        addActivity(root, s, entryFor(call.tool, call.input, id, t));
+        // A brain tool's input (also one run through the execute tool) is a memory's text or a query: it is never in the feed (SPEC 13.7); the recorder leaves it out too.
+        if (!isBrainCall(call.tool, JSON.stringify(call.input))) addActivity(root, s, entryFor(call.tool, call.input, id, t));
         call.recSeq = root.recorder.call(loopKey(root, s), call.tool, call.input, t);
       }
       s.lastTool = call.tool;

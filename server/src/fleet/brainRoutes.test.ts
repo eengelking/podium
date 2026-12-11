@@ -179,7 +179,7 @@ describe('My reporters: the person sets the mode of their own reporters', () => 
     const read = await w.edA.get('/api/fleet/respond/brain/access');
     expect(read.body).toMatchObject({ on: true, reporters: [{ key, machine: 'ed-mbp', option: 'sync', mode: 'sync', on: false, effective: 'off' }], projects: [], agents: [] });
     expect(read.headers['cache-control']).toBe('no-store');
-    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true });
+    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true, access: 'read' });
     expect((await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0]).toMatchObject({ mode: 'memory', on: true, option: 'sync', effective: 'sync' });
     // The admin flag off: what sessions do is off, and the choice is kept.
     await w.fleet.features.setFeature(BRAIN, false);
@@ -189,6 +189,33 @@ describe('My reporters: the person sets the mode of their own reporters', () => 
     expect((await danaA.put(`/api/fleet/respond/brain/access/${encodeURIComponent(key)}`).set(H).send({ mode: 'sync' })).status).toBe(404);
     expect((await danaA.get('/api/fleet/respond/brain/access')).body.reporters).toEqual([]);
     expect((await w.storage.brainAccess.modeOf(key)).mode).toBe('memory');
+  });
+
+  it('reads and sets what the agents of a reporter may do, read until chosen, apart from the mode, and tells the Maintainer tab whether the reporter can write (#1401)', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    const key = await keyOf(w);
+    const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}`;
+    const row = async () => (await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0];
+    expect(await row()).toMatchObject({ access: 'read', on: false, canWrite: false });
+    // The access alone is a choice that turns nothing on, and it keeps the mode.
+    expect((await w.edA.put(url).set(H).send({ access: 'readwrite' })).body).toEqual({ ok: true, mode: 'sync', on: false, access: 'readwrite' });
+    expect(await row()).toMatchObject({ access: 'readwrite', on: false, effective: 'off', canWrite: false });
+    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true, access: 'readwrite' });
+    expect(await row()).toMatchObject({ access: 'readwrite', mode: 'memory', on: true, effective: 'memory', canWrite: true });
+    // Mode and access together, and Read takes the writing away at once.
+    expect((await w.edA.put(url).set(H).send({ mode: 'sync', access: 'read' })).body).toEqual({ ok: true, mode: 'sync', on: true, access: 'read' });
+    expect(await row()).toMatchObject({ access: 'read', canWrite: false });
+    // The grant a session gets carries it, and Off keeps the choice.
+    await w.fleet.brain.noteReport('s1', { reporterKey: key, personId: w.ed.person.id, option: 'memory' });
+    expect(await w.fleet.brain.decide('s1', w.ed.person.id)).toMatchObject({ ok: true, access: 'read' });
+    await w.edA.put(url).set(H).send({ access: 'readwrite', on: false });
+    expect((await w.storage.brainAccess.modeOf(key))).toMatchObject({ on: false, access: 'readwrite' });
+    // A value that is neither, and another person's reporter.
+    expect((await w.edA.put(url).set(H).send({ access: 'write' })).status).toBe(400);
+    expect((await w.edA.put(url).set(H).send({ access: 7 })).body).toMatchObject({ path: '$.access' });
+    const danaA = await w.signIn('Dana', w.dana.token);
+    expect((await danaA.put(url).set(H).send({ access: 'readwrite' })).status).toBe(404);
   });
 
   it('refuses a bad mode, a missing header, no sign-in and the admin secret', async () => {

@@ -60,6 +60,8 @@ export interface SearchRequest {
 export interface SearchItem extends MemorySummary {
   weight: number;
   supersededBy: string[];
+  /** The name of each memory in `supersededBy`, in the same order (SPEC 13.4). */
+  supersededByNames: string[];
 }
 
 export interface SearchPage {
@@ -381,12 +383,14 @@ export class BrainSearch {
     for (const { summary } of kept) {
       const claimed = this.index.supersededBy(summary.id);
       let supersededBy: string[] = [];
+      let supersededByNames: string[] = [];
       if (claimed.length > 0) {
         const edges = new Set((await this.store.edgesOf(summary.id)).filter((e) => e.kind === 'supersedes' && e.toId === summary.id).map((e) => e.fromId));
-        const readable = new Set((await this.store.readableSummaries(reader, claimed.filter((id) => edges.has(id)).slice(0, 200))).map((s) => s.id));
+        const readable = new Map((await this.store.readableSummaries(reader, claimed.filter((id) => edges.has(id)).slice(0, 200))).map((s) => [s.id, s.name]));
         supersededBy = claimed.filter((id) => readable.has(id));
+        supersededByNames = supersededBy.map((id) => readable.get(id)!);
       }
-      items.push({ ...summary, weight: Math.round(this.index.weightAt(summary.id, at) * 100) / 100, supersededBy });
+      items.push({ ...summary, weight: Math.round(this.index.weightAt(summary.id, at) * 100) / 100, supersededBy, supersededByNames });
     }
     return items;
   }
