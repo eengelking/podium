@@ -288,6 +288,11 @@ describe("run: new comments", () => {
     expect(store.saves).toBe(0);
     expect(go(["--no-save"], some, store).out).toHaveLength(1);
   });
+  it("--limit is a peek: it leaves the cursor alone, so a comment it cut off is shown next time", () => {
+    const store = memStore();
+    expect(go(["--limit", "1"], some, store).out).toHaveLength(1);
+    expect(store.saves).toBe(0);
+  });
   it("--since overrides the cursor, and a bad value falls back to it", () => {
     const store = memStore({ repos: { "o/r": "2026-12-10T13:00:00.000Z" } });
     expect(go(["--since", "2d", "--no-save"], some, store).calls.find((c) => c[1].includes("/issues/comments"))?.[1]).toContain("since=2026-12-08T14:00:00.000Z");

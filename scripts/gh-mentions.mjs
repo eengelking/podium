@@ -22,7 +22,7 @@ The newest comment time already looked at is kept per repo in $XDG_STATE_HOME/po
 ~/.local/state/podium/), outside the repo, so a comment is shown once. The first run looks back 7 days.
   --json      print the items as JSON ({ mentions, comments }) instead of the block
   --hook      print the block as a Claude Code SessionStart hook's JSON (shown to the person, and given to the agent)
-  --limit N   show at most N mentions and N comments, newest first
+  --limit N   show at most N mentions and N comments, newest first (a peek: the kept time is not moved, as with --no-save)
   --repo R    the repo for the comments (default: the repo of the current folder, from gh)
   --since S   look back this far for comments instead of from the kept time: 7d, 12h or a date
   --no-save   leave the kept time alone (a peek)
@@ -177,7 +177,8 @@ export function run(argv, { gh = ghCall, store = fileStore(), now = Date.now, ou
     const open = collect(gh(["api", `repos/${repo}/issues?state=open&per_page=100`, ...PAGES])).map((i) => ({ number: i.number, title: i.title, url: i.url, pull_request: i.pull_request }));
     const all = collect(gh(["api", `repos/${repo}/issues/comments?since=${since}&sort=created&direction=desc&per_page=100`, ...PAGES]));
     comments = selectComments(all, { open, me, since, skip: mentions.map((m) => m.url) }, limit);
-    if (!argv.includes("--no-save")) {
+    // --limit cuts the list short, and a kept time would then hide what it cut, so it is a peek like --no-save.
+    if (!argv.includes("--no-save") && !argv.includes("--limit")) {
       const state = store.load();
       const repos = state && typeof state.repos === "object" && state.repos ? state.repos : {};
       store.save({ ...state, repos: { ...repos, [repo]: new Date(start).toISOString() } });
