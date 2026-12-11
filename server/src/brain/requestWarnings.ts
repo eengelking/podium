@@ -24,10 +24,17 @@ const PATH = /(?:\/(?:Users|home)\/[^\s/'"`<>)]+(?:\/[^\s'"`<>)]*)?|[A-Za-z]:\\U
 
 const cut = (s: string): string => (s.length > EXCERPT_MAX ? s.slice(0, EXCERPT_MAX) : s);
 
+/** A path ends where the sentence does: the full stop, comma, semicolon or colon after it is not part of it. A loop, not a pattern, so a long run of them costs one pass. */
+function withoutTrailingPunctuation(s: string): string {
+  let end = s.length;
+  while (end > 0 && '.,;:'.includes(s.charAt(end - 1))) end--;
+  return s.slice(0, end);
+}
+
 function scan(field: RequestWarning['field'], text: string, out: RequestWarning[]): void {
   text.split('\n').forEach((line, i) => {
     const found: { kind: WarningKind; at: number; value: string }[] = [];
-    for (const m of line.matchAll(PATH)) found.push({ kind: 'path', at: m.index, value: m[0].replace(/[.,;:]+$/, '') });
+    for (const m of line.matchAll(PATH)) found.push({ kind: 'path', at: m.index, value: withoutTrailingPunctuation(m[0]) });
     for (const m of line.matchAll(ADDRESS)) found.push({ kind: 'address', at: m.index, value: m[0] });
     found.sort((a, b) => a.at - b.at);
     for (const f of found) out.push({ kind: f.kind, value: cut(f.value), line: i + 1, field });

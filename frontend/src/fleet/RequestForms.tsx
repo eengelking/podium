@@ -206,7 +206,7 @@ export function SuggestChange({ requests, memories, projectId, projectName, memo
         Suggest a change…
       </button>
       {menu && (
-        <div ref={box} className="menubox" role="menu" aria-label="Suggest a change" onKeyDown={moveInMenu}>
+        <div ref={box} className="menubox" role="menu" tabIndex={-1} aria-label="Suggest a change" onKeyDown={moveInMenu}>
           <div className="mgh" aria-hidden="true">
             Suggest a change to this memory
           </div>
@@ -409,14 +409,14 @@ function LinkForm({ requests, memories, projectId, projectName, memory, versionN
           <label>
             <input type="radio" name="lk" checked={kind === "related"} onChange={() => setKind("related")} />
             <span>
-              <b>Related</b>
+              Related
               <span className="hint"> They are about the same thing.</span>
             </span>
           </label>
           <label>
             <input type="radio" name="lk" checked={kind === "supersedes"} onChange={() => setKind("supersedes")} />
             <span>
-              <b>Replaces</b>
+              Replaces
               <span className="hint"> This memory replaces the other one.</span>
             </span>
           </label>
@@ -544,7 +544,7 @@ export function FlagDialog({ memories, memory, told, limit, onClose, onDone }: {
             <label key={k}>
               <input type="radio" name="fr" checked={reason === k} onChange={() => setReason(k)} />
               <span>
-                <b>{label}</b>
+                {label}
                 <span className="hint"> {help}</span>
               </span>
             </label>

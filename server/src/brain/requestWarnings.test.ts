@@ -24,6 +24,11 @@ describe('the warnings of a request text', () => {
     expect(warningsOf(text({ body: long }))[0]!.value.length).toBeLessThanOrEqual(80);
   });
 
+  it('leaves the full stop, comma, semicolon or colon that ends a sentence out of the path, however many there are', () => {
+    const w = warningsOf(text({ body: 'It is in /home/sam/seed.sql... and in /Users/sam/notes,; then C:\\Users\\Sam\\x.:' }));
+    expect(w.map((x) => x.value)).toEqual(['/home/sam/seed.sql', '/Users/sam/notes', 'C:\\Users\\Sam\\x']);
+  });
+
   it('counts the findings by kind for a list that shows no text', () => {
     expect(warningCounts(warningsOf(text({ body: '/home/a/b 10.1.1.1 /home/c/d' })))).toEqual({ address: 1, path: 2 });
     expect(warningCounts([])).toEqual({ address: 0, path: 0 });

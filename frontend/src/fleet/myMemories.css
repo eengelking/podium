@@ -133,7 +133,8 @@
 :is(.adminv, .sg-adm) .mm-opts { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
 :is(.adminv, .sg-adm) .mm-opts legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
 :is(.adminv, .sg-adm) .mm-opts label { display: flex; gap: 8px; align-items: flex-start; }
-:is(.adminv, .sg-adm) .mm-opts .hint { margin: 0; }
+:is(.adminv, .sg-adm) .mm-opts label > span { font-weight: 600; }
+:is(.adminv, .sg-adm) .mm-opts .hint { margin: 0; font-weight: 400; }
 :is(.adminv, .sg-adm) .mm-countline { display: block; margin: 0; max-width: none; }
 :is(.adminv, .sg-adm) .mm-chars { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
 :is(.adminv, .sg-adm) .mm-chars.bad { color: var(--crit-text); font-weight: 600; }
