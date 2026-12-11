@@ -834,6 +834,39 @@ describe('what the person is told', () => {
     expect(JSON.stringify((await w.as.mara.get(`${WEB}/projects/${w.shop.id}`)).body)).not.toContain('Mara');
   });
 
+  it('reads the text of the rows on the page only, and leaves one open entry for each memory shown (#1404)', async () => {
+    const w = await setup();
+    const ms: Awaited<ReturnType<W['shared']>>[] = [];
+    for (let i = 0; i < 30; i++) ms.push(await w.shared(`rule ${String(i).padStart(2, '0')}`));
+    for (const m of ms) for (const who of ['dana', 'mara'] as const) expect((await w.send(who, w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: `new by ${who}` })).status).toBe(201);
+    const readOpens = async () => {
+      await w.fleet.memoryLog.flush();
+      const opens = new Map<string, number>();
+      for (const m of ms) opens.set(m.id, (await w.storage.brain.memoryLog(m.id, { pageSize: 100 })).rows.filter((e) => e.act === 'open').length);
+      return opens;
+    };
+    const before = await readOpens();
+    const read = { withText: 0 };
+    for (const name of ['listRequests', 'getRequest'] as const) {
+      const real = w.storage.brain[name].bind(w.storage.brain) as (...a: unknown[]) => Promise<unknown>;
+      vi.spyOn(w.storage.brain, name).mockImplementation(async (...a: unknown[]) => {
+        const out = (await real(...a)) as { rows?: { content: unknown }[]; content?: unknown };
+        read.withText += out.rows ? out.rows.filter((r) => r.content !== null).length : out.content ? 1 : 0;
+        return out as never;
+      });
+    }
+    const res = await w.as.ed.get(`${WEB}/projects/${w.shop.id}/requests?pageSize=25`);
+    expect(res.body).toMatchObject({ total: 60, pageSize: 25 });
+    expect(res.body.rows).toHaveLength(25);
+    // The warnings of a row on the page are still counted from its text.
+    expect(res.body.rows[0].warnings).not.toBeNull();
+    const shown = new Set(res.body.rows.map((r: { memoryId: string }) => r.memoryId));
+    expect(read.withText).toBeLessThanOrEqual(25);
+    const after = await readOpens();
+    // One entry for each memory on the page, and none for a memory that is not shown.
+    for (const [id, n] of after) expect(n - before.get(id)!).toBe(shown.has(id) ? 1 : 0);
+  });
+
   it('lists the requests with search, sort, state and pages, and a member sees theirs only', async () => {
     const w = await setup();
     const ms = [await w.shared('alpha rule'), await w.shared('beta rule'), await w.shared('gamma rule')];

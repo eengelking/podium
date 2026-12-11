@@ -112,6 +112,11 @@ export type AuditedBrain = Pick<BrainStore, Of<'logged'> | Of<'metadata'>> & {
    * the current text is for building the save and is never answered to anyone. A `build` that throws saves and records nothing.
    */
   changeMemory(id: string, build: (current: VersionRow) => SaveMemory, now: number): ReturnType<BrainStore['saveMemory']>;
+  /**
+   * These requests with their proposed text, as a list shows its page: the ids are the rows on the page. One `open` entry for each memory they are about, once, and one for the project of a request to add. A request that
+   * is gone is left out.
+   */
+  requestsWithText(ids: string[]): Promise<BrainRequest[]>;
 };
 
 const DEFAULT_DELAY_MS = 250;
@@ -268,14 +273,15 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
   };
   /** The entry for a memory known by its id, which the call did not return. */
   const noteById = async (act: MemoryAct, t: number, id: string): Promise<void> => note(act, t, await store.memoryHeader(id));
+  /** The memories (and projects, for a request to add) a list of requests has made its `open` entry for through this store, so reading a memory's versions for the same page does not write a second one. */
+  const listed = new Set<string>();
   /** The proposed text of these requests was read: an entry for each memory they are about, once, and one for the project of a request to add. */
   const noteRequestsRead = async (requests: BrainRequest[]): Promise<void> => {
-    const seen = new Set<string>();
     for (const r of requests) {
       if (r.content === null) continue;
       const key = r.memoryId ?? `project:${r.projectId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      if (listed.has(key)) continue;
+      listed.add(key);
       if (r.memoryId !== null) await noteById('open', log.now(), r.memoryId);
       else log.note(entryOf(who, 'open', log.now(), { id: null, kind: 'project', ownerId: null, projectId: r.projectId }));
     }
@@ -298,7 +304,10 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     },
     async memoryVersions(id) {
       const versions = await store.memoryVersions(id);
-      if (versions.length > 0) await noteById('open', log.now(), id);
+      if (versions.length > 0 && !listed.has(id)) {
+        listed.add(id);
+        await noteById('open', log.now(), id);
+      }
       return versions;
     },
     async memoryVersion(versionId) {
@@ -460,6 +469,15 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     personMemoryCounts: store.personMemoryCounts,
     sessionLoaded: (a) => log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded)),
     searched: (a) => log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned)),
+    async requestsWithText(ids) {
+      const found: BrainRequest[] = [];
+      for (const id of ids) {
+        const request = await store.getRequest(id, { withContent: true });
+        if (request) found.push(request);
+      }
+      await noteRequestsRead(found);
+      return found;
+    },
     async changeMemory(id, build, now) {
       const current = (await store.memoryView(id))?.current;
       if (!current) throw new BrainError('not-found', 'No such memory');

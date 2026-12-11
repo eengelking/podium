@@ -10,7 +10,7 @@
 import { BrainError, DECISION_REASON_MAX, DECISION_REASON_MIN, REQUEST_REASON_MAX, type BrainActor, type BrainContent, type BrainContentIn, type BrainReader, type BrainRequest, type BrainRequestAction, type BrainRequestState, type MemoryRow, type ProjectAct } from '../storage/brainRows.js';
 import type { MaintainAsk } from '../storage/projectRows.js';
 import { warningCounts, warningsOf, type RequestWarning } from '../brain/requestWarnings.js';
-import type { Toucher } from '../brain/memoryLog.js';
+import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
 import { MEMORY_ID } from './brainCall.js';
 import { Refused, checkContent, fieldsOf, invalid, isObject, mergedContent, textField } from './brainMemoryRoutes.js';
 import { noticeWords, type NoticeLink } from './projectNotices.js';
@@ -281,8 +281,9 @@ export class BrainRequests {
   }
 
   /** Puts the version ordinals on these views: how many versions the memory has had up to the one the request was made from, and how many it has now. Read from the memory's own history, once for each memory. */
-  private async numbered(a: Actor, views: RequestView[]): Promise<RequestView[]> {
-    const brain = this.fleet.brainFor(a.toucher);
+  private async numbered(a: Actor, views: RequestView[], through?: AuditedBrain): Promise<RequestView[]> {
+    // A list passes the store it read the page's text through, so a memory opened for both has one entry.
+    const brain = through ?? this.fleet.brainFor(a.toucher);
     const history = new Map<string, string[]>();
     for (const v of views) {
       if (v.memoryId === null || history.has(v.memoryId)) continue;
@@ -300,17 +301,21 @@ export class BrainRequests {
     const scope = await this.scopeOf(a, projectId, confirm);
     const own = scope.role === 'member' || q.mine;
     const brain = this.fleet.brainFor(a.toucher);
+    // The text of a request is read only where the list needs it. A search or a sort by memory goes by the name a request proposes, which an update that renames holds only in its text, so those read every row's text (and each
+    // memory they are about gets its `open` entry, for the text was read). Any other list sorts and pages on what is stored beside the text, and reads the text of the rows on its page alone.
+    const everyText = q.q !== '' || q.sort === 'memory';
     const fetch = async (states: BrainRequestState[], cap: number): Promise<BrainRequest[]> => {
       const rows: BrainRequest[] = [];
       for (let page = 1; rows.length < cap; page++) {
-        const got = await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states }, { page, pageSize: MAX_PAGE_SIZE }, { withContent: true });
+        const got = await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states }, { page, pageSize: MAX_PAGE_SIZE }, { withContent: everyText });
         rows.push(...got.rows);
         if (page * got.pageSize >= got.total) break;
       }
       return rows.slice(0, cap);
     };
     // A list shows names, kinds, states and counts. The sender's own reason, and the name an add request proposes, are their content, so an Admin who reads without being a member gets them only in a request's detail, which tells the sender. The label replaces the name before the search and the sort, so neither can be probed for it.
-    const rows = (await this.views(a, await fetch(STATES[q.state], LIST_CAP))).map((v) => (scope.role === 'reader' ? { ...v, requestReason: null, ...(v.action === 'add' ? { name: 'a new memory' } : {}) } : v));
+    const shape = (v: RequestView): RequestView => (scope.role === 'reader' ? { ...v, requestReason: null, ...(v.action === 'add' ? { name: 'a new memory' } : {}) } : v);
+    const rows = (await this.views(a, await fetch(STATES[q.state], LIST_CAP))).map(shape);
     const pending = q.state === 'pending' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: ['open'] }, { page: 1, pageSize: 1 })).total;
     const decided = q.state === 'decided' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: STATES.decided }, { page: 1, pageSize: 1 })).total;
     const hit = q.q === '' ? rows : rows.filter((r) => [r.name ?? '', r.requester.name, r.decidedByName ?? ''].some((t) => t.toLowerCase().includes(q.q)));
@@ -329,7 +334,13 @@ export class BrainRequests {
     const sorted = [...hit].sort((x, y) => (key(x) < key(y) ? -q.dir : key(x) > key(y) ? q.dir : 0) || y.createdAt - x.createdAt || x.id.localeCompare(y.id));
     const last = Math.max(1, Math.ceil(sorted.length / q.pageSize));
     const page = Math.min(q.page, last);
-    return { scope, total: sorted.length, page, pageSize: q.pageSize, rows: await this.numbered(a, sorted.slice((page - 1) * q.pageSize, page * q.pageSize)), counts: { pending, decided }, readOnly: scope.role === 'reader' };
+    let shown = sorted.slice((page - 1) * q.pageSize, page * q.pageSize);
+    if (!everyText && shown.length > 0) {
+      const texts = new Map((await brain.requestsWithText(shown.map((v) => v.id))).map((r) => [r.id, r]));
+      const read = new Map((await this.views(a, shown.flatMap((v) => (texts.has(v.id) ? [texts.get(v.id)!] : [])))).map((v) => [v.id, shape(v)]));
+      shown = shown.map((v) => read.get(v.id) ?? v);
+    }
+    return { scope, total: sorted.length, page, pageSize: q.pageSize, rows: await this.numbered(a, shown, brain), counts: { pending, decided }, readOnly: scope.role === 'reader' };
   }
 
   /** One request with what a maintainer needs to decide it: the proposed text, the text it was made from and the current text, the warnings, and what the actor may do with it. */

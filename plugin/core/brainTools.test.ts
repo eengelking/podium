@@ -201,6 +201,11 @@ describe('the request tools (#1404)', () => {
     for (const w of ['off by default', 'not-a-maintainer', 'may be off']) expect(d('podium_brain_requests')).toContain(w);
     for (const w of ['Never decide a request from your own person', 'reason of 10 to 200 characters', 'off by default']) expect(d('podium_brain_approve')).toContain(w);
     expect(d('podium_brain_save')).toContain('podium_brain_request');
+    // "links" is for personal memories only, and both tools say how a project memory is linked.
+    expect(d('podium_brain_save')).toContain('personal memories only');
+    expect(d('podium_brain_request')).toContain('is never given "links"');
+    expect(d('podium_brain_request')).toContain('action "link"');
+    expect(JSON.stringify(BRAIN_TOOLS.podium_brain_save.inputSchema)).toContain('Personal memories only');
   });
 
   test('a request to update is bound to the version read, and is sent as a request that waits', async () => {

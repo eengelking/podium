@@ -240,6 +240,7 @@ const NOT_SENT = 'Not sent.';
 const NOT_LISTED = 'Not listed.';
 const NOT_DECIDED = 'Not decided.';
 const REQUEST_ACTIONS = ['add', 'update', 'remove', 'link', 'withdraw'];
+/** `links` stays in the list so that a call that gives them is sent as it was made and the server refuses it in words (`links-by-link-request`): a project memory is linked with action link, never with `links`. */
 const REQUEST_FIELDS = ['type', 'name', 'description', 'body', 'tags', 'resources', 'links'] as const;
 const STALE_REQUEST = { 'stale-request': 'Open the memory again with podium_brain_get, check that your change still fits, and send the request again from its new version.' };
 const requestPath = (io: BrainToolIo, id: string, rest = ''): string => brainPath(io, `/requests/${encodeURIComponent(id)}${rest}`);
@@ -387,7 +388,7 @@ export const BRAIN_TOOLS = {
     },
   },
   podium_brain_save: {
-    description: `Saves a memory of your person's own, or changes one. To make a new memory give type, name, description and body; to change one give its id and the version podium_brain_get showed (a field you leave out is kept; "resources" and "links", when given, are the whole list of resources and the links to add). A new memory is saved in this session's project, or Global (only for type user or feedback) with "global": true. If your person already has memories that look like a new one, they are listed and nothing is created until you update one of them or call again with "anyway": true. Links connect it to other memories of your person's (related, or supersedes when this one replaces the other), never to a project memory. This never changes a project memory: to change one, ask its maintainers. Text that looks like a secret is refused. ${HABITS}${OUTLINE}${NOTE}`,
+    description: `Saves a memory of your person's own, or changes one. To make a new memory give type, name, description and body; to change one give its id and the version podium_brain_get showed (a field you leave out is kept; "resources" and "links", when given, are the whole list of resources and the links to add). A new memory is saved in this session's project, or Global (only for type user or feedback) with "global": true. If your person already has memories that look like a new one, they are listed and nothing is created until you update one of them or call again with "anyway": true. Links connect it to other memories of your person's (related, or supersedes when this one replaces the other), never to a project memory ("links" is for personal memories only: a project memory is linked with podium_brain_request, action link). This never changes a project memory: to change one, ask its maintainers. Text that looks like a secret is refused. ${HABITS}${OUTLINE}${NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -406,7 +407,7 @@ export const BRAIN_TOOLS = {
         links: {
           type: 'array',
           items: { type: 'object', properties: { kind: { type: 'string', enum: ['related', 'supersedes'] }, id: { type: 'string' } }, required: ['kind', 'id'] },
-          description: "Links from this memory to others of your person's: related, or supersedes (this replaces that one)",
+          description: "Personal memories only: links from this memory to others of your person's, related or supersedes (this replaces that one). A project memory is linked with podium_brain_request, action link",
         },
         global: { type: 'boolean', description: "A new memory only: save it as the person's Global memory (type user or feedback) instead of in this session's project" },
         anyway: { type: 'boolean', description: 'A new memory only: create it although similar memories exist' },
@@ -497,7 +498,7 @@ export const BRAIN_TOOLS = {
     },
   },
   podium_brain_request: {
-    description: `Asks the maintainers of this session's project to add, update, remove or link a project memory, or takes your own request back (action "withdraw", with its requestId). A change to a project memory is always a request: never edit one directly, and podium_brain_save and podium_brain_delete never touch one. Open the memory with podium_brain_get first, and send the version you read: if the memory changed after that, Podium refuses the request as out of date and you read it again. Give a short "reason" (at most 300 characters, no secrets) that tells the maintainers why. To add a copy of one of your person's own memories, give "sourceMemory" instead of the text. A request waits for a maintainer to approve or reject it, and your person is told when it is decided; the memory stays as it is until then. The maintainer permission is off by default: only a maintainer's agent that its person allowed to act as one in My reporters has its request applied at once (Podium then says Applied), as a maintainer's act that names you and your person. This tool is offered whenever the brain is on, and Podium refuses a call that is not allowed, in words you can read.${NOTE}`,
+    description: `Asks the maintainers of this session's project to add, update, remove or link a project memory, or takes your own request back (action "withdraw", with its requestId). A change to a project memory is always a request: never edit one directly, and podium_brain_save and podium_brain_delete never touch one. Open the memory with podium_brain_get first, and send the version you read: if the memory changed after that, Podium refuses the request as out of date and you read it again. Give a short "reason" (at most 300 characters, no secrets) that tells the maintainers why. To add a copy of one of your person's own memories, give "sourceMemory" instead of the text. "links" is for your person's own memories (podium_brain_save) only: a project memory is never given "links", Podium refuses a request that has them, and it is linked with action "link" (id, targetMemory and linkKind). A request waits for a maintainer to approve or reject it, and your person is told when it is decided; the memory stays as it is until then. The maintainer permission is off by default: only a maintainer's agent that its person allowed to act as one in My reporters has its request applied at once (Podium then says Applied), as a maintainer's act that names you and your person. This tool is offered whenever the brain is on, and Podium refuses a call that is not allowed, in words you can read.${NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {

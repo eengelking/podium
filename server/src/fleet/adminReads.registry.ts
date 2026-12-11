@@ -205,6 +205,7 @@ export const NOT_A_READ: Record<string, string> = {
   openMessageRequest: 'a write: opens the request for a message being sent and answers it to the sender\'s path',
   openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView`, a read of its own, and through `adminView`, which leaves the words behind (an Admin reads them with `requestWords`)',
   getRequest: "one request by id: the peers' is read inside the adapters while a request is answered and no route calls it; the brain's is called by the requests service (#1404) only behind `requests.detail`, `requests.list` and a decision, which are listed above",
+  requestsWithText: "the proposed text of the requests on the page of a list, read by the requests service (#1404) in `requests.list` only, after `scopeOf` has recorded and told for the read, as `listRequests` does; it leaves one `open` entry for each memory the page is about",
   createMemory: "a write: the agent's save route answers the writer the new memory's id and version, and no text (#1398)",
   saveMemory: "a write: the agent's save route answers the writer the id and version, and no text (#1398)",
   changeMemory: 'a write: `saveMemory` made from the current version, whose text builds the save and is answered to no one (#1398)',
