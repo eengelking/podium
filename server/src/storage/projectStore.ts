@@ -71,6 +71,9 @@ export interface ProjectDb {
   /** A person's latest ask: the one open if there is one, else the newest that ended. */
   latestAskRow(projectId: number, personId: number): Promise<DbAsk | undefined>;
   endAskRow(id: string, now: number, how: string): Promise<void>;
+  /** Every ask of a project, newest first, then the higher person id first, then the one that ended last. */
+  askRows(projectId: number, limit: number, offset: number): Promise<DbAsk[]>;
+  countAsks(projectId: number): Promise<number>;
   /** Ends every open ask whose person is no longer a member (`withdrawn`) or is a member who is an Admin, so a maintainer with no appointment (`appointed`), at `now`. The people store runs the same statements when it ends a membership. */
   settleAsks(now: number): Promise<void>;
   groupName(groupId: number): Promise<string | undefined>;
@@ -220,6 +223,13 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
       const out: MaintainAsk[] = [];
       for (const r of rows) if (await isMember(projectId, r.person_id)) out.push(toAsk(r));
       return out;
+    },
+
+    async askHistory(projectId, page) {
+      await need(projectId);
+      const { page: n, pageSize } = pageIn(page ?? {});
+      const total = await db.countAsks(projectId);
+      return { total, page: n, pageSize, rows: (await db.askRows(projectId, pageSize, (n - 1) * pageSize)).map(toAsk) };
     },
 
     async askOf(projectId, personId) {

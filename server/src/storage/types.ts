@@ -1318,6 +1318,8 @@ export interface ProjectStoreApi {
   withdrawAsk(projectId: number, personId: number, now: number): Promise<MaintainAsk>;
   /** The open asks of the project's members, oldest first: the people, and no text. A person who left the project is not listed. */
   openAsks(projectId: number): Promise<MaintainAsk[]>;
+  /** Every ask of the project, open and ended, newest first and paged: the people, how each ended and whether the project had a maintainer then; no text. A person who was deleted has none (their asks went with them). `not-found` for a project that is not there. */
+  askHistory(projectId: number, page?: Partial<PageIn>): Promise<Paged<MaintainAsk>>;
   /** The person's latest ask for the project, open or ended; undefined when they never asked. */
   askOf(projectId: number, personId: number): Promise<MaintainAsk | undefined>;
   /**
@@ -1543,6 +1545,8 @@ export interface BrainStore {
   flag(memoryId: string, personId: number, now: number, limits?: Partial<BrainLimits>): Promise<FlagResult>;
   /** A maintainer clears every flag of an active or flagged memory: the flaggers are emptied, a flagged memory is active again, and a memory that was hidden is read again. The index is told. */
   clearFlags(memoryId: string, now: number): Promise<MemoryRow>;
+  /** The people who currently flag a memory, by when each flagged and then by person id: their names and times, never a reason. Empty for a memory that has none or is not there. */
+  flaggers(memoryId: string): Promise<{ personId: number; personName: string; t: number }[]>;
   /** How many different people have flagged the memory. */
   flaggerCount(memoryId: string): Promise<number>;
   /** Whether members and their agents do not read the memory: a project memory flagged by as many people as the limit says. */

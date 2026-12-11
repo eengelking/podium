@@ -338,6 +338,8 @@ export interface NewRequest {
   /** For a `link`: the memory at the other end and the kind, which are the edge's. */
   targetMemory?: string;
   linkKind?: BrainEdge['kind'];
+  /** The version of the memory the sender saw (for a copy, of the personal memory): the request binds to exactly it, and is refused with `version-mismatch` when the memory's current version differs. None binds to the current one. For an add with no source it is `invalid`. */
+  baseVersion?: string;
   /** Why the requester asks: optional, trimmed, none when empty, at most `REQUEST_REASON_MAX` characters (`invalid` over it). On every action. */
   requestReason?: string;
   /** When given, the project must be one the reader is a member of, and a hidden memory is only for one who maintains it: otherwise the memory is `not-found`. */

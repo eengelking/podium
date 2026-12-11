@@ -143,7 +143,7 @@ export function pgBrainDb(db: PgDb): BrainDb {
       const w = requestWhere(f);
       return Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_requests WHERE ${w.sql}`, w.args))?.n ?? 0);
     },
-    unseenOutcomeRows: (requesterId, limit, offset) => db.all<DbRequest>(`SELECT ${REQUEST} FROM brain_requests WHERE ${OUTCOME_WHERE} ORDER BY decided_at DESC, seq DESC LIMIT ? OFFSET ?`, [requesterId, limit, offset]),
+    unseenOutcomeRows: (requesterId, limit, offset) => db.all<DbRequest>(`SELECT ${REQUEST} FROM brain_requests WHERE ${OUTCOME_WHERE} ORDER BY COALESCE(decided_at, 0) DESC, seq DESC LIMIT ? OFFSET ?`, [requesterId, limit, offset]),
     countUnseenOutcomes: async (requesterId) => Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_requests WHERE ${OUTCOME_WHERE}`, [requesterId]))?.n ?? 0),
     // The text of a request about the memory, and of a copy made from it, goes, with the reason its requester typed (it may hold the text): a purge leaves none of it in a request, whatever its state.
     blankRequestsOf: (memoryId) => run('UPDATE brain_requests SET content_json = NULL, request_reason = NULL WHERE (memory_id = ? OR source_memory = ?) AND (content_json IS NOT NULL OR request_reason IS NOT NULL)', [memoryId, memoryId]),
@@ -235,6 +235,7 @@ export function pgBrainDb(db: PgDb): BrainDb {
     insertFlagRow: async (memoryId, personId, t) => (await run('INSERT INTO brain_flags (memory_id, person_id, t) VALUES (?, ?, ?) ON CONFLICT (memory_id, person_id) DO NOTHING', [memoryId, personId, t])) > 0,
     deleteFlagRows: (memoryId) => run('DELETE FROM brain_flags WHERE memory_id = ?', [memoryId]),
     flagCount: async (memoryId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_flags WHERE memory_id = ?', [memoryId]))?.n ?? 0),
+    flaggerRows: (memoryId) => db.all<{ person_id: number; person_name: string; t: number }>('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id', [memoryId]),
     // order-insensitive: the counts are read into a map by memory id.
     flagCounts: (ids) => db.all<{ memory_id: string; n: number }>(`SELECT memory_id, COUNT(*) AS n FROM brain_flags WHERE memory_id IN (${marks(ids.length)}) GROUP BY memory_id`, ids),
     flaggedIds: async (min, after, limit) =>

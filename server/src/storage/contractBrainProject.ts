@@ -431,4 +431,50 @@ export function brainProjectCases(o: Openers): void {
     expect(await s.brain.getRequest(link.id)).toMatchObject({ requestReason: 'they go together' });
   });
 
+  onEachAdapter(o, 'the people who flag a memory are listed by when they flagged and by person, with names only, and an unsafe vote is one of them (#1404)', async (s) => {
+    const [a, b, c] = [await person(s, 'a'), await person(s, 'b'), await person(s, 'c')] as [{ id: number }, { id: number }, { id: number }];
+    const alpha = await s.projects.create('alpha', T0);
+    const pm = await project(s, alpha.id);
+    expect(await s.brain.flaggers(pm.id)).toEqual([]);
+    await s.brain.flag(pm.id, c.id, T0 + 1);
+    await s.brain.flag(pm.id, a.id, T0 + 2);
+    await s.brain.flag(pm.id, a.id, T0 + 9);
+    await s.brain.castVote({ memoryId: pm.id, personId: b.id, agent: { id: '9' }, reason: 'unsafe' }, T0 + 2);
+    // By when each flagged, then by person id (a and b made theirs in the same millisecond), and a second flag by the same person keeps the first.
+    expect(await s.brain.flaggers(pm.id)).toEqual([{ personId: c.id, personName: 'c', t: T0 + 1 }, { personId: a.id, personName: 'a', t: T0 + 2 }, { personId: b.id, personName: 'b', t: T0 + 2 }]);
+    expect(Object.keys((await s.brain.flaggers(pm.id))[0]!).sort((x, y) => x.localeCompare(y))).toEqual(['personId', 'personName', 't']);
+    await s.brain.clearFlags(pm.id, T0 + 10);
+    expect(await s.brain.flaggers(pm.id)).toEqual([]);
+    expect(await s.brain.flaggers('nope')).toEqual([]);
+  });
+
+  onEachAdapter(o, 'a request binds to the version its sender saw: it is refused as a version mismatch when the memory has moved, in the same step that makes it (#1404)', async (s) => {
+    const sam = await person(s, 'sam');
+    const alpha = await s.projects.create('alpha', T0);
+    const pm = await project(s, alpha.id);
+    const other = await project(s, alpha.id, { content: text({ name: 'Other' }) });
+    const mine = await personal(s, sam.id, { projectId: alpha.id });
+    const ask = (over: Partial<Parameters<Storage['brain']['openRequest']>[0]>, now = T0 + 1) =>
+      s.brain.openRequest({ action: 'update', memoryId: pm.id, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', content: text({ body: 'x' }), ...over }, now);
+    const saw = pm.versionId!;
+    expect(await ask({ baseVersion: saw })).toMatchObject({ baseVersion: saw });
+    expect(await ask({ action: 'remove', content: undefined, baseVersion: saw })).toMatchObject({ baseVersion: saw });
+    expect(await ask({ action: 'link', targetMemory: other.id, linkKind: 'related', content: undefined, baseVersion: saw })).toMatchObject({ baseVersion: saw });
+    // A maintainer saves in between: what the sender saw is not current, so no request is made, whatever the action.
+    await s.brain.saveMemory(pm.id, { version: saw, content: text({ body: 'newer' }), author: ADMIN }, T0 + 2);
+    const before = (await s.brain.listRequests({ requesterId: sam.id })).total;
+    for (const over of [{}, { action: 'remove' as const, content: undefined }, { action: 'link' as const, targetMemory: other.id, linkKind: 'related' as const, content: undefined }]) {
+      await refused(ask({ ...over, baseVersion: saw }, T0 + 3), 'version-mismatch');
+    }
+    expect((await s.brain.listRequests({ requesterId: sam.id })).total).toBe(before);
+    // Without it the request binds to the current version, as before, and with the current one it is the same.
+    const current = (await s.brain.memoryView(pm.id))!.versionId!;
+    expect(await ask({}, T0 + 4)).toMatchObject({ baseVersion: current });
+    expect(await ask({ baseVersion: current }, T0 + 4)).toMatchObject({ baseVersion: current });
+    // A copy is bound to the version of the personal memory the sender saw, and an add of its own names none.
+    await refused(s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', sourceMemory: mine.id, baseVersion: 'not-it' }, T0 + 5), 'version-mismatch');
+    expect(await s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', sourceMemory: mine.id, baseVersion: mine.versionId! }, T0 + 5)).toMatchObject({ baseVersion: mine.versionId });
+    await refused(s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', content: text(), baseVersion: saw }, T0 + 5), 'invalid');
+  });
+
 }

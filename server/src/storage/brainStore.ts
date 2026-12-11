@@ -290,6 +290,8 @@ export interface BrainDb {
   /** Removes every flag of a memory. Resolves with how many. */
   deleteFlagRows(memoryId: string): Promise<number>;
   flagCount(memoryId: string): Promise<number>;
+  /** The people who flag a memory, by when each flagged, then by person id. */
+  flaggerRows(memoryId: string): Promise<{ person_id: number; person_name: string; t: number }[]>;
   /** How many different people flagged each of these memories; a memory with none has no row. At most one batch of ids. */
   flagCounts(ids: string[]): Promise<{ memory_id: string; n: number }[]>;
   /** The ids of the memories flagged by at least `min` people, above `after`, by id. */
@@ -1074,6 +1076,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkId(input.requesterId, 'A person');
       if ((input.action === 'add') !== (input.memoryId === null)) throw new BrainError('invalid', 'A request to add names no memory, and any other names one');
       const requestReason = checkedRequestReason(input.requestReason);
+      if (input.baseVersion !== undefined && (typeof input.baseVersion !== 'string' || input.baseVersion === '' || (input.memoryId === null && input.sourceMemory === undefined))) throw new BrainError('invalid', 'A version is named for a request about a memory or a copy');
       const link = input.action === 'link';
       if (link !== (input.targetMemory !== undefined) || link !== (input.linkKind !== undefined)) throw new BrainError('invalid', 'A request to link names the memory at its other end and the kind, and any other names neither');
       if (link && (!EDGE_KINDS.includes(input.linkKind!) || input.targetMemory === input.memoryId)) throw new BrainError('invalid', 'A link is related or supersedes, between two memories');
@@ -1095,6 +1098,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         if (input.memoryId !== null) {
           const row = await projectRow(input.memoryId);
           base = row.version_id;
+          if (input.baseVersion !== undefined && input.baseVersion !== base) throw new BrainError('version-mismatch', 'The memory has a newer version');
           current = (await loadVersion((await db.versionRow(row.version_id!))!)).content;
         }
         if (input.targetMemory !== undefined) await projectRow(input.targetMemory);
@@ -1104,6 +1108,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           const source = await db.memoryRow(input.sourceMemory);
           if (!source || source.kind !== 'personal' || source.owner_id !== input.requesterId || (source.state !== 'active' && source.state !== 'flagged')) throw notFound();
           base = source.version_id;
+          if (input.baseVersion !== undefined && input.baseVersion !== base) throw new BrainError('version-mismatch', 'The memory has a newer version');
           const text = (await loadVersion((await db.versionRow(source.version_id!))!)).content;
           proposed = { ...text, resources: text.resources.map((r) => ({ name: r.name, description: r.description, content: r.content })) };
         }
@@ -1298,6 +1303,10 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     },
 
     flaggerCount: async (memoryId) => Number(await db.flagCount(memoryId)),
+
+    async flaggers(memoryId) {
+      return (await db.flaggerRows(memoryId)).map((r) => ({ personId: Number(r.person_id), personName: r.person_name, t: Number(r.t) }));
+    },
 
     async isHidden(memoryId) {
       const row = await db.memoryRow(memoryId);

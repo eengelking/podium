@@ -180,4 +180,37 @@ export function maintainerAskCases(o: Openers): void {
     expect(await s.projects.openAsks(p.id)).toMatchObject([{ personName: 'cy' }]);
   });
 
+  onEachAdapter(o, 'the history of a project\'s asks is every ask, open and ended, newest first and paged, with its people and no text; the latest ask of a person is the open one, then the one that ended last (#1404)', async (s) => {
+    const p = await s.projects.create('shop', T0);
+    const crew = await s.people.createGroup('crew', T0);
+    const ann = await person(s, 'ann', [crew.id]);
+    const bob = await person(s, 'bob', [crew.id]);
+    const cy = await person(s, 'cy', [crew.id]);
+    await s.projects.assignGroup(p.id, crew.id, T0, BY);
+    const a1 = await s.projects.askToMaintain(p.id, ann.id, T0 + 1);
+    await s.projects.withdrawAsk(p.id, ann.id, T0 + 2);
+    // The same millisecond as the one it follows: the open ask is the latest, whatever the order they were made in.
+    const a2 = await s.projects.askToMaintain(p.id, ann.id, T0 + 2);
+    await s.projects.askToMaintain(p.id, bob.id, T0 + 3);
+    await s.projects.askToMaintain(p.id, cy.id, T0 + 3);
+    expect(await s.projects.askOf(p.id, ann.id)).toMatchObject({ id: a2.id, endedAt: null });
+    // Bob is appointed to a project that had no maintainer when the others asked: his ask ends appointed, theirs other-appointed.
+    await s.projects.appoint(p.id, bob.id, T0 + 4, BY);
+    expect(await s.projects.askOf(p.id, ann.id)).toMatchObject({ id: a2.id, endedAt: T0 + 4, howEnded: 'other-appointed' });
+    const history = await s.projects.askHistory(p.id);
+    expect(history.total).toBe(4);
+    expect(history.rows.map((a) => [a.personName, a.createdAt, a.endedAt, a.howEnded, a.madeWhenNoMaintainer])).toEqual([
+      ['cy', T0 + 3, T0 + 4, 'other-appointed', true], ['bob', T0 + 3, T0 + 4, 'appointed', true], ['ann', T0 + 2, T0 + 4, 'other-appointed', true], ['ann', T0 + 1, T0 + 2, 'withdrawn', true],
+    ]);
+    expect(history.rows[3]!.id).toBe(a1.id);
+    expect(Object.keys(history.rows[0]!).sort((x, y) => x.localeCompare(y))).toEqual(['createdAt', 'endedAt', 'howEnded', 'id', 'madeWhenNoMaintainer', 'personId', 'personName', 'projectId']);
+    const second = await s.projects.askHistory(p.id, { page: 2, pageSize: 3 });
+    expect([second.total, second.page, second.pageSize, second.rows.map((a) => a.id)]).toEqual([4, 2, 3, [a1.id]]);
+    // A person who is deleted takes their asks with them, and a project that is not there is not found.
+    await s.people.deleteMany([cy.id], T0 + 6);
+    expect((await s.projects.askHistory(p.id)).rows.map((a) => a.personName)).toEqual(['bob', 'ann', 'ann']);
+    expect((await s.projects.askHistory(p.id)).total).toBe(3);
+    await refused(s.projects.askHistory(9999), 'not-found');
+  });
+
 }
