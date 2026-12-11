@@ -4,7 +4,7 @@
 // is never held for more than one batch. `auditedBrain` is the store a route is given: each of its methods that returns a memory's text or changes a memory notes the entry for it, so a route cannot touch a memory
 // and leave none. `BRAIN_METHODS` names, for every method of `BrainStore`, which of four things it is. It is typed by the store's own keys, so a method added to the store does not compile until someone says which it is,
 // and `memoryLog.test.ts` and `brainGuard.test.ts` fail a method or a route that reaches a memory another way (DoD of #1427).
-import { BrainError, LOG_LOADED_MAX, type MemoryAct, type MemoryRow, type NewLogEntry, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
+import { BrainError, LOG_LOADED_MAX, type BrainRequest, type MemoryAct, type MemoryRow, type NewLogEntry, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
 import type { BrainStore } from '../storage/types.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 
@@ -43,6 +43,15 @@ export const BRAIN_METHODS = {
   openRequest: 'logged',
   requestsFor: 'logged',
   decideRequest: 'logged',
+  listRequests: 'logged',
+  getRequest: 'logged',
+  markOutcomeSeen: 'metadata',
+  unseenOutcomes: 'metadata',
+  actProject: 'logged',
+  flag: 'logged',
+  clearFlags: 'logged',
+  flaggerCount: 'metadata',
+  isHidden: 'metadata',
   recordQuery: 'metadata',
   queryCount: 'metadata',
   onChange: 'internal',
@@ -253,6 +262,18 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
   };
   /** The entry for a memory known by its id, which the call did not return. */
   const noteById = async (act: MemoryAct, t: number, id: string): Promise<void> => note(act, t, await store.memoryHeader(id));
+  /** The proposed text of these requests was read: an entry for each memory they are about, once, and one for the project of a request to add. */
+  const noteRequestsRead = async (requests: BrainRequest[]): Promise<void> => {
+    const seen = new Set<string>();
+    for (const r of requests) {
+      if (r.content === null) continue;
+      const key = r.memoryId ?? `project:${r.projectId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (r.memoryId !== null) await noteById('open', log.now(), r.memoryId);
+      else log.note(entryOf(who, 'open', log.now(), { id: null, kind: 'project', ownerId: null, projectId: r.projectId }));
+    }
+  };
   const logged: Pick<BrainStore, Of<'logged'>> = {
     async createMemory(input, now, limits) {
       const view = await store.createMemory(input, now, limits);
@@ -360,8 +381,41 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (requests.length > 0) await noteById('open', log.now(), memoryId);
       return requests;
     },
-    async decideRequest(id, outcome, by, now) {
-      const request = await store.decideRequest(id, outcome, by, now);
+    async listRequests(q, page, o) {
+      const out = await store.listRequests(q, page, o);
+      // Proposed text read is a read of the memory it is about; a request to add is about none, and shows in its project.
+      if (o?.withContent) await noteRequestsRead(out.rows);
+      return out;
+    },
+    async getRequest(id, o) {
+      const request = await store.getRequest(id, o);
+      if (o?.withContent && request) await noteRequestsRead([request]);
+      return request;
+    },
+    async actProject(act, by, now, limits) {
+      const out = await store.actProject(act, by, now, limits);
+      if (!out.changed) return out;
+      if (act.action === 'link') {
+        if (out.edge) await Promise.all([noteById('link', now, out.edge.fromId), noteById('link', now, out.edge.toId)]);
+      } else {
+        note(act.action === 'add' ? 'create' : act.action === 'update' ? 'change' : 'delete', now, out.memory ?? undefined);
+      }
+      return out;
+    },
+    async flag(memoryId, personId, now, limits) {
+      const out = await store.flag(memoryId, personId, now, limits);
+      // The same person flagging again touched nothing.
+      if (out.added) note('flag', now, out.memory);
+      return out;
+    },
+    async clearFlags(memoryId, now) {
+      const row = await store.clearFlags(memoryId, now);
+      // Clearing the flags changes what the memory says about itself, like a check: a `change`.
+      note('change', now, row);
+      return row;
+    },
+    async decideRequest(id, outcome, by, now, o) {
+      const request = await store.decideRequest(id, outcome, by, now, o);
       // An approval that went stale approved nothing, and a withdrawal is the requester's own: the first is a rejection of the request, the second a request act.
       const act: MemoryAct = request.state === 'approved' ? 'approval' : request.state === 'withdrawn' ? 'request' : 'rejection';
       const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
@@ -371,6 +425,10 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
   };
   return {
     ...logged,
+    markOutcomeSeen: store.markOutcomeSeen,
+    unseenOutcomes: store.unseenOutcomes,
+    flaggerCount: store.flaggerCount,
+    isHidden: store.isHidden,
     listMemories: store.listMemories,
     listReadable: store.listReadable,
     markUsed: store.markUsed,

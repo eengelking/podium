@@ -1188,6 +1188,30 @@ ALTER TABLE brain_reporters ADD COLUMN access TXT NOT NULL DEFAULT 'read';
 ALTER TABLE brain_memories ADD COLUMN trash_reason TXT;
 `),
   },
+  {
+    version: 59,
+    // Project memories, their requests and their flags (#1404): six nullable columns on a request, two indexes and the flags table. See SQLite migration 84.
+    sql: typed(`
+ALTER TABLE brain_requests ADD COLUMN source_memory TXT;
+ALTER TABLE brain_requests ADD COLUMN target_memory TXT;
+ALTER TABLE brain_requests ADD COLUMN link_kind TXT;
+ALTER TABLE brain_requests ADD COLUMN outcome_seen_at INT;
+ALTER TABLE brain_requests ADD COLUMN decision_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN request_reason TXT;
+CREATE INDEX brain_requests_source ON brain_requests(source_memory);
+CREATE INDEX brain_requests_project ON brain_requests(project_id, state, created_at, seq);
+CREATE TABLE brain_flags (
+  memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INT NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_flags_person ON brain_flags(person_id);
+CREATE TABLE brain_maintainer_asks (
+  id TXT PRIMARY KEY, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, created_at INT NOT NULL, ended_at INT, how_ended TXT,
+  made_when_no_maintainer INT NOT NULL
+);
+CREATE INDEX brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
+CREATE INDEX brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

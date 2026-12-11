@@ -112,6 +112,8 @@ export interface LegacyExtras {
   ownerSettings?: { owner: string; trust: boolean }[];
   /** People as a database from before a person could be in several groups stores them (#1390): each with the one group they are in, made once however many are in it. */
   members?: { name: string; group: string | null; createdAt: number; revoked?: boolean }[];
+  /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
+  brainRequests?: { id: string; action: string; memoryId: string | null; projectId: number; requesterId: number; requesterName: string; baseVersion: string | null; contentJson: string | null; state: string; createdAt: number; decidedAt: number | null; decidedBy: string | null }[];
 }
 
 /**
@@ -1064,6 +1066,49 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const next = await c.post(CID, { authorKind: 'person', authorRef: '1', authorName: 'Ed', authorId: 1, text: 'after', targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] }, T0 + 10);
       expect(next?.deliveries).toEqual([{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true, state: 'queued', stateAt: T0 + 10 }]);
       expect((await c.page(CID, { limit: 50 })).messages.map((m) => [m.text, m.deliveries.length])).toEqual([['before', 0], ['an answer', 0], ['after', 1]]);
+    } finally {
+      await s.close();
+    }
+  });
+  it('keeps the requests for a project\'s memories an older database holds, with the new fields empty, and works on them as on new ones, when the database is upgraded (#1404)', async () => {
+    const proposal = JSON.stringify({ type: 'project', name: 'From before', description: 'd', body: 'an old proposal', tags: [], resources: [] });
+    const row = (id: string, state: string, createdAt: number, decidedAt: number | null) => ({ id, action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: state === 'open' ? proposal : null, state, createdAt, decidedAt, decidedBy: decidedAt === null ? null : 'person:1' });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], { brainRequests: [row('r-open', 'open', T0, null), row('r-approved', 'approved', T0 + 1, T0 + 5), row('r-rejected', 'rejected', T0 + 2, T0 + 6)] });
+    try {
+      const listed = await s.brain.listRequests({ projectId: 7 }, undefined, { withContent: true });
+      expect(listed.rows.map((r) => [r.id, r.state, r.sourceMemory, r.targetMemory, r.linkKind, r.outcomeSeenAt])).toEqual([['r-rejected', 'rejected', null, null, null, null], ['r-approved', 'approved', null, null, null, null], ['r-open', 'open', null, null, null, null]]);
+      expect(listed.rows[2]!.content).toMatchObject({ body: 'an old proposal' });
+      // A request an older database rejected has no reason, which a new rejection requires.
+      expect(listed.rows.map((r) => r.decisionReason)).toEqual([null, null, null]);
+      expect(listed.rows.map((r) => r.requestReason)).toEqual([null, null, null]);
+      // The two that ended are outcomes their requester has not seen, the later decided first, and one is seen.
+      expect((await s.brain.unseenOutcomes(5)).rows.map((r) => r.id)).toEqual(['r-rejected', 'r-approved']);
+      expect(await s.brain.markOutcomeSeen('r-approved', 5, T0 + 10)).toMatchObject({ outcomeSeenAt: T0 + 10 });
+      expect((await s.brain.unseenOutcomes(5)).rows.map((r) => r.id)).toEqual(['r-rejected']);
+      // The open one is approved as a new request is, and what it made is flagged by people, hidden at three.
+      const decided = await s.brain.decideRequest('r-open', 'approved', { kind: 'person', id: '1', name: 'Root' }, T0 + 11);
+      expect(decided).toMatchObject({ state: 'approved', applied: { kind: 'project', projectId: 7, current: { content: { body: 'an old proposal' } } } });
+      const id = decided.applied!.id;
+      for (const name of ['a', 'b', 'c']) await s.brain.flag(id, (await s.people.createPerson(name, [], T0)).person.id, T0 + 12);
+      expect(await s.brain.isHidden(id)).toBe(true);
+      expect(await s.brain.flaggerCount(id)).toBe(3);
+    } finally {
+      await s.close();
+    }
+  });
+  it('makes the table of asks to maintain, empty and working, beside the requests an older database holds, when the database is upgraded (#1404)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], { brainRequests: [{ id: 'r-1', action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: null, state: 'approved', createdAt: T0, decidedAt: T0 + 1, decidedBy: 'person:1' }] });
+    try {
+      const p = await s.projects.create('shop', T0);
+      const crew = await s.people.createGroup('crew', T0);
+      const ann = (await s.people.createPerson('ann', [crew.id], T0)).person;
+      await s.projects.assignGroup(p.id, crew.id, T0, { id: 1, name: 'Root' });
+      expect(await s.projects.openAsks(p.id)).toEqual([]);
+      expect(await s.projects.askToMaintain(p.id, ann.id, T0 + 1)).toMatchObject({ madeWhenNoMaintainer: true, endedAt: null });
+      await s.projects.appoint(p.id, ann.id, T0 + 2, { id: 1, name: 'Root' });
+      expect(await s.projects.askOf(p.id, ann.id)).toMatchObject({ howEnded: 'appointed' });
+      // The upgraded request is still read.
+      expect((await s.brain.getRequest('r-1'))).toMatchObject({ state: 'approved', decisionReason: null });
     } finally {
       await s.close();
     }

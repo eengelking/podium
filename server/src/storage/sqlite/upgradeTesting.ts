@@ -150,5 +150,14 @@ export function openUpgradedSqlite(rows: LegacyRequest[], reporters: LegacyRepor
     }
     late.close();
   }
+  if (extras.brainRequests?.length) {
+    // The memory of the brain comes from migration 75; migration 84 gave a request the memory it was copied from, the other end of a link and when its outcome was seen (#1404), so the rows go in at the schema before it.
+    const late = openDb(file, 83);
+    const insertRequest = late.prepare(
+      'INSERT INTO brain_requests (id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (const r of extras.brainRequests) insertRequest.run(r.id, r.action, r.memoryId, r.projectId, r.requesterId, r.requesterName, r.baseVersion, r.contentJson, r.state, r.createdAt, r.decidedAt, r.decidedBy);
+    late.close();
+  }
   return { storage: openSqliteStorage(file, 0), dir };
 }

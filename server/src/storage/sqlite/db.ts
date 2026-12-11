@@ -1546,6 +1546,33 @@ ALTER TABLE brain_reporters ADD COLUMN access TEXT NOT NULL DEFAULT 'read';`,
     sql: `
 ALTER TABLE brain_memories ADD COLUMN trash_reason TEXT;`,
   },
+  {
+    version: 84,
+    // Project memories, their requests and their flags (#1404, SPEC 13.2 and 13.3). A request gets the personal memory a copy was made from (`source_memory`, indexed, so a purge of that memory finds the copies), the memory
+    // at the other end of a `link` and its kind, when the requester saw the outcome, the reason a maintainer gave for a rejection, and the reason the requester gave; all are NULL for a request that exists, which names none of them, so no row is rewritten and no upgrade case is needed beyond the
+    // one that opens a database holding requests. `brain_flags` holds one row for each person who flagged a memory: a memory is hidden when it has as many rows as the Admin's limit says, which is worked out and never stored.
+    // `brain_maintainer_asks` holds a member's ask to be a maintainer (one open ask for each project and person, kept by the store in its transaction, because MariaDB has no partial unique index).
+    // The same step is PostgreSQL step 59 and MariaDB step 59.
+    sql: `
+ALTER TABLE brain_requests ADD COLUMN source_memory TEXT;
+ALTER TABLE brain_requests ADD COLUMN target_memory TEXT;
+ALTER TABLE brain_requests ADD COLUMN link_kind TEXT;
+ALTER TABLE brain_requests ADD COLUMN outcome_seen_at INTEGER;
+ALTER TABLE brain_requests ADD COLUMN decision_reason TEXT;
+ALTER TABLE brain_requests ADD COLUMN request_reason TEXT;
+CREATE INDEX brain_requests_source ON brain_requests(source_memory);
+CREATE INDEX brain_requests_project ON brain_requests(project_id, state, created_at, seq);
+CREATE TABLE brain_flags (
+  memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INTEGER NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_flags_person ON brain_flags(person_id);
+CREATE TABLE brain_maintainer_asks (
+  id TEXT PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, ended_at INTEGER, how_ended TEXT,
+  made_when_no_maintainer INTEGER NOT NULL
+);
+CREATE INDEX brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
+CREATE INDEX brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

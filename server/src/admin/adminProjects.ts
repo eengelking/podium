@@ -11,7 +11,7 @@ import { ACCESS_ALERT_SHOWN_MS } from '../storage/accessAlertRows.js';
 import { alertWords } from '../fleet/accessNotices.js';
 
 const PROJECT_STATUS: Record<ProjectError['code'], number> = {
-  invalid: 400, 'over-limit': 422, 'not-found': 404, 'name-taken': 409, 'last-name': 409, 'holds-memories': 409, 'not-a-member': 403, 'admin-maintainer': 409,
+  invalid: 400, 'over-limit': 422, 'not-found': 404, 'name-taken': 409, 'last-name': 409, 'holds-memories': 409, 'not-a-member': 403, 'admin-maintainer': 409, 'already-asked': 409, 'already-maintainer': 409,
 };
 
 /** Answers a refusal of the project store with its status and words; false for any other error, which the caller answers. */

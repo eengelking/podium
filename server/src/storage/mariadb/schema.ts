@@ -1252,6 +1252,34 @@ ALTER TABLE brain_reporters ADD COLUMN IF NOT EXISTS access K(16) NOT NULL DEFAU
 ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS trash_reason TXT;
 `),
   },
+  {
+    version: 59,
+    // Project memories, their requests and their flags (#1404): six nullable columns on a request, two indexes and the flags table. See SQLite migration 84. A step that stopped half way runs again: each is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS source_memory K(36);
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS target_memory K(36);
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS link_kind K(16);
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS outcome_seen_at INT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decision_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS request_reason TXT;
+CREATE INDEX IF NOT EXISTS brain_requests_source ON brain_requests(source_memory);
+CREATE INDEX IF NOT EXISTS brain_requests_project ON brain_requests(project_id, state, created_at, seq);
+CREATE TABLE IF NOT EXISTS brain_flags (
+  memory_id K(36) NOT NULL, person_id INT NOT NULL, t INT NOT NULL,
+  PRIMARY KEY (memory_id, person_id),
+  CONSTRAINT fk_brain_flags_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_flags_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_flags_person ON brain_flags(person_id);
+CREATE TABLE IF NOT EXISTS brain_maintainer_asks (
+  id K(36) PRIMARY KEY, project_id INT NOT NULL, person_id INT NOT NULL, created_at INT NOT NULL, ended_at INT, how_ended K(16), made_when_no_maintainer INT NOT NULL,
+  CONSTRAINT fk_brain_maintainer_asks_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_maintainer_asks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
+CREATE INDEX IF NOT EXISTS brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

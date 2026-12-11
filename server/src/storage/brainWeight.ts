@@ -130,6 +130,10 @@ export interface VoteResult {
   event: VoteEvent | 'unchanged';
   flagged: boolean;
   weight: number;
+  /** How many different people have flagged the memory now (an unsafe vote is its person's flag), whether that hides it, and whether this vote is the flag that did (#1404). */
+  flaggers: number;
+  hidden: boolean;
+  becameHidden: boolean;
 }
 
 /** What `recordUse` did: `counted` is false when the person's use of the memory was counted already on this UTC day. */

@@ -17,6 +17,7 @@ import {
 } from '../rows.js';
 import { ARCHIVED_BY, ARCHIVED_COLS, ARCHIVED_FROM, ARCHIVED_WHERE, NO_PERSON, renameNames, toArchivedChannel, type DbArchivedChannel, type NoticeAction } from '../groupChannelRows.js';
 import { nameBeforeArchive } from '../channelDeleteRows.js';
+import { SETTLE_ASKS } from './projects.js';
 import { acknowledgeNotice, forgetNotices, noticesOwed, recordTold } from './groupNotices.js';
 import { answerChannelDelete, cancelChannelDelete, clearForUnarchive, expireChannelDeletes, getChannelDelete, requestChannelDelete, requestsOf } from './channelDelete.js';
 import type { PeopleStoreApi } from '../types.js';
@@ -206,7 +207,10 @@ class PgPeopleStore implements PeopleStoreApi {
   revoke(id: number, now = Date.now(), by: ChangeBy = SERVER_CHANGE): Promise<boolean> {
     return this.db.tx(async () => {
       const revoked = (await this.db.run('UPDATE people SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [now, id])) > 0;
-      if (revoked) await this.announceInGroups(id, 'revoked', now, by);
+      if (revoked) {
+        await this.settleAsks(now);
+        await this.announceInGroups(id, 'revoked', now, by);
+      }
       return revoked;
     });
   }
@@ -336,8 +340,14 @@ class PgPeopleStore implements PeopleStoreApi {
     await recordTold(this.db, { changeId, groupId: g.id, action, subject: personId === NO_PERSON ? null : personId, by: by.id, gone });
   }
 
+  /** Ends the open asks to maintain a project that this change of membership settles (#1404), in the step that made it: those of people who are no longer members, and of members who became Admins. */
+  private async settleAsks(now: number): Promise<void> {
+    for (const sql of SETTLE_ASKS) await this.db.run(sql, [now]);
+  }
+
   private async join(personId: number, g: { id: number; name: string }, now: number, by: ChangeBy): Promise<void> {
     await this.db.run('INSERT INTO person_groups (person_id, group_id, added_at) VALUES (?, ?, ?)', [personId, g.id, now]);
+    await this.settleAsks(now);
     const changeId = await this.recordChange(personId, g, 'added', now, by);
     // A group that now has two members has a channel, and keeps it however few it has after (#1486); it is told once it has one.
     await ensureChannel(this.db, g.id, g.name, now);
@@ -370,6 +380,7 @@ class PgPeopleStore implements PeopleStoreApi {
       if (c.member) {
         if (groupId === (await this.administratorsGroupId())) await this.assertNotLastAdministrator(personId);
         await this.db.run('DELETE FROM person_groups WHERE person_id = ? AND group_id = ?', [personId, groupId]);
+        await this.settleAsks(now);
         await this.announce(personId, c.group, 'removed', now, by);
       }
       return { personName: c.person.name, groupName: c.group.name, changed: c.member };
@@ -582,6 +593,7 @@ class PgPeopleStore implements PeopleStoreApi {
       const members = await this.db.all<{ id: number; name: string }>('SELECT p.id AS id, p.name AS name FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE pg.group_id = ? ORDER BY p.name_lower, p.id', [id]);
       const archivedName = `${group.name}-${now}`;
       await this.db.run('UPDATE groups SET name = ?, name_lower = ?, archived_at = ? WHERE id = ?', [archivedName, archivedName, now, id]);
+      await this.settleAsks(now);
       // A group of fewer than two members has no channel and is archived all the same, so its id stays for its spend history; it is unarchived and listed like any other, and its maintainers and the Admins are told (#1433).
       await this.db.run('UPDATE gchannels SET archived_at = ?, archived_by_id = ?, archived_by_name = ? WHERE id = ? AND archived_at IS NULL', [now, by.id, by.name.slice(0, 80), id]);
       await this.announce(NO_PERSON, group, 'archived', now, by);

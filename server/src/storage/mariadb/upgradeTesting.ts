@@ -170,6 +170,13 @@ async function build(td: TestDatabase, rows: LegacyRequest[], reporters: LegacyR
         await old.run('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), id, m.createdAt, m.revoked ? m.createdAt + 1 : null]);
       }
     }
+    if (extras.brainRequests?.length) {
+      // The memory of the brain is older; step 59 gave a request the memory it was copied from, the other end of a link and when its outcome was seen (#1404), so the rows go in at the schema before it.
+      await migrate(old, MAIN_MIGRATIONS, MAIN_STEPS.filter((s) => s.version <= 58));
+      for (const r of extras.brainRequests) {
+        await old.run('INSERT INTO brain_requests (id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [r.id, r.action, r.memoryId, r.projectId, r.requesterId, r.requesterName, r.baseVersion, r.contentJson, r.state, r.createdAt, r.decidedAt, r.decidedBy]);
+      }
+    }
   } finally {
     await old.close();
   }

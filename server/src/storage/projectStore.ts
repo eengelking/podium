@@ -1,11 +1,12 @@
 // The logic of the project store (#1396), once for every adapter. An adapter writes `ProjectDb`, one plain query for each method below, and
 // `projectStoreOver` builds the store from it. Nothing here names a database or holds a statement: the rules (what a name may be, which name finds
 // which project, who is a maintainer, what is recorded for #1433), the ordering and the paging are the same code on every adapter.
+import { randomUUID } from 'node:crypto';
 import { SERVER_CHANGE, searchOf, type ChangeBy, type ListIn, type Paged, type PageIn, type Picks } from './rows.js';
 import {
   DIRECTORIES_OFFERED, DIRECTORY_MAX, DIRECTORY_RULES_MAX, LAST_NAME_WORDS, MAINTAINER_SORTS, PROJECT_GROUP_SORTS, PROJECT_SORTS, REPO_NAME_WORDS, RULE_SORTS, TYPED_NAME_WORDS,
   ProjectError, compareText, found, holdsMemoriesWords, isRepoName, isTypedName, pageIn, pagedOf, repoKey, repoNameOf,
-  type DirectoryRuleRow, type MemberProject, type ProjectChangeKind, type ProjectChangeRow, type ProjectDetail, type ProjectGroupRow, type ProjectListRow, type ProjectMaintainerRow,
+  type DirectoryRuleRow, type MaintainAsk, type MemberProject, type ProjectChangeKind, type ProjectChangeRow, type ProjectDetail, type ProjectGroupRow, type ProjectListRow, type ProjectMaintainerRow,
   type MembershipAction, type ProjectPick, type ProjectRecordRow, type ProjectRow, type SessionProject, type SessionStart,
 } from './projectRows.js';
 import { toAccessAlert, type DbAccessAlert } from './accessAlertRows.js';
@@ -18,6 +19,8 @@ export interface DbAssigned { project_id: number; id: number; name: string; assi
 export interface DbMember { id: number; name: string }
 /** A maintainer of a project: `appointed` is 1 for a row an Admin made, `admin` 1 for a member in Administrators. Only members whose token is not revoked are listed. */
 export interface DbMaintainer { project_id: number; person_id: number; name: string; appointed: number; admin: number; appointed_at: number | null; by_name: string | null }
+/** An ask to maintain with the name its person has now. `made_when_no_maintainer` is 1 or 0. */
+export interface DbAsk { id: string; project_id: number; person_id: number; person_name: string; created_at: number; ended_at: number | null; how_ended: string | null; made_when_no_maintainer: number }
 export interface DbAppointment { person_id: number; name: string | null }
 export interface DbChange { id: number; t: number; kind: string; project_id: number; project_name: string; group_id: number | null; group_name: string | null; person_id: number | null; person_name: string | null; by_id: number | null; by_name: string }
 /** One touch of a project memory in the memory log, with the name of its person now. `memory_id` is null for a touch of a personal memory (a session load names none). */
@@ -62,6 +65,14 @@ export interface ProjectDb {
   appointedAt(projectId: number, personId: number): Promise<number | undefined>;
   insertAppointment(projectId: number, personId: number, now: number, byId: number | null, byName: string): Promise<void>;
   deleteAppointment(projectId: number, personId: number): Promise<void>;
+  insertAsk(a: { id: string; project_id: number; person_id: number; created_at: number; made_when_no_maintainer: number }): Promise<void>;
+  /** The open asks of a project, oldest first, then by person id. */
+  openAskRows(projectId: number): Promise<DbAsk[]>;
+  /** A person's latest ask: the one open if there is one, else the newest that ended. */
+  latestAskRow(projectId: number, personId: number): Promise<DbAsk | undefined>;
+  endAskRow(id: string, now: number, how: string): Promise<void>;
+  /** Ends every open ask whose person is no longer a member (`withdrawn`) or is a member who is an Admin, so a maintainer with no appointment (`appointed`), at `now`. The people store runs the same statements when it ends a membership. */
+  settleAsks(now: number): Promise<void>;
   groupName(groupId: number): Promise<string | undefined>;
   /** A person's name, and whether they are an Administrator with a token that is not revoked. */
   person(personId: number): Promise<{ name: string; admin: boolean; revoked: boolean } | undefined>;
@@ -167,7 +178,71 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
     return Promise.all(projects.map(async (p) => ({ ...toProject(p), names: nameOf.get(p.id) ?? [], groupCount: groups.get(p.id) ?? 0, groupNames: groupNames.get(p.id) ?? [], memberCount: mem.get(p.id) ?? 0, maintainerCount: maint.get(p.id) ?? 0, maintainerNames: maintainerNames.get(p.id) ?? [], memories: await memoryCount(p.id) })));
   };
 
+  const toAsk = (r: DbAsk): MaintainAsk => ({
+    id: r.id, projectId: Number(r.project_id), personId: Number(r.person_id), personName: r.person_name, createdAt: Number(r.created_at), endedAt: r.ended_at === null ? null : Number(r.ended_at),
+    howEnded: r.how_ended as MaintainAsk['howEnded'], madeWhenNoMaintainer: Number(r.made_when_no_maintainer) === 1,
+  });
+  /** A member of the project whose token is not revoked. */
+  const isMember = async (projectId: number, personId: number): Promise<boolean> => {
+    const who = await db.person(personId);
+    return who !== undefined && !who.revoked && (await db.memberOf(projectId, personId));
+  };
+  /** Ends the open asks of people who are not members any more or are Admin members, at `now`. The caller holds the transaction. */
+  const settleAsks = (now: number): Promise<void> => db.settleAsks(now);
+
   const store: ProjectStoreApi = {
+    async askToMaintain(projectId, personId, now) {
+      checkTime(now);
+      return db.tx(async () => {
+        await need(projectId);
+        if (!(await isMember(projectId, personId))) throw new ProjectError('not-found', 'No such member of the project');
+        const maintainers = await db.maintainers(projectId);
+        if (maintainers.some((m) => m.person_id === personId)) throw new ProjectError('already-maintainer', 'The person is a maintainer of the project already');
+        if ((await db.latestAskRow(projectId, personId))?.ended_at === null) throw new ProjectError('already-asked', 'The person has asked to maintain the project already');
+        await db.insertAsk({ id: randomUUID(), project_id: projectId, person_id: personId, created_at: now, made_when_no_maintainer: maintainers.length === 0 ? 1 : 0 });
+        return toAsk((await db.latestAskRow(projectId, personId))!);
+      });
+    },
+
+    async withdrawAsk(projectId, personId, now) {
+      checkTime(now);
+      return db.tx(async () => {
+        await need(projectId);
+        const open = (await isMember(projectId, personId)) ? await db.latestAskRow(projectId, personId) : undefined;
+        if (!open || open.ended_at !== null) throw new ProjectError('not-found', 'The person has no open ask for the project');
+        await db.endAskRow(open.id, now, 'withdrawn');
+        return toAsk({ ...open, ended_at: now, how_ended: 'withdrawn' });
+      });
+    },
+
+    async openAsks(projectId) {
+      const rows = await db.openAskRows(projectId);
+      const out: MaintainAsk[] = [];
+      for (const r of rows) if (await isMember(projectId, r.person_id)) out.push(toAsk(r));
+      return out;
+    },
+
+    async askOf(projectId, personId) {
+      const r = await db.latestAskRow(projectId, personId);
+      return r && toAsk(r);
+    },
+
+    async endAsksOnAppointment(projectId, personId, now) {
+      checkTime(now);
+      return db.tx(async () => {
+        await need(projectId);
+        await settleAsks(now);
+        const ended: MaintainAsk[] = [];
+        for (const a of await db.openAskRows(projectId)) {
+          const how = a.person_id === personId ? 'appointed' : Number(a.made_when_no_maintainer) === 1 ? 'other-appointed' : null;
+          if (how === null) continue;
+          await db.endAskRow(a.id, now, how);
+          ended.push(toAsk({ ...a, ended_at: now, how_ended: how }));
+        }
+        return ended;
+      });
+    },
+
     resolveName: (rawName, now) => {
       checkTime(now);
       return resolve(rawName, now);
@@ -337,6 +412,8 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
         if ((await db.assignedAt(id, groupId)) === undefined) return { projectName: p.name, groupName, changed: false };
         await db.deleteAssignment(id, groupId);
         await record('group-removed', p, now, by, { group: { id: groupId, name: groupName } });
+        // The people who were members only through the group are not any more: their asks end.
+        await settleAsks(now);
         return { projectName: p.name, groupName, changed: true };
       });
     },
@@ -351,6 +428,7 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
           const p = await need(a.project_id);
           await db.deleteAssignment(a.project_id, groupId);
           await record('group-removed', p, now, by, { group: { id: groupId, name } });
+          await settleAsks(now);
         }
         return projects.length;
       });
@@ -384,6 +462,7 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
         if (who.admin || (await db.appointedAt(id, personId)) !== undefined) return { projectName: p.name, personName: who.name, changed: false };
         await db.insertAppointment(id, personId, now, by.id, by.name);
         await record('maintainer-appointed', p, now, by, { person: { id: personId, name: who.name } });
+        await store.endAsksOnAppointment(id, personId, now);
         return { projectName: p.name, personName: who.name, changed: true };
       });
     },
