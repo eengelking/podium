@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podium Brain Explained</title>
+<meta name="claude:search" content="An animated explainer of the Podium brain, where agents save notes and share them. Four scenes show one person's agents sharing notes across machines, offering a note to a teammate, a maintainer-approved project note, and notes that stay within their project. Light and dark themes, with pause, replay and a play-the-whole-tour switch. Also known as a product demo or animated walkthrough.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Marketing standard (.claude/skills/podium-marketing-design): the atlas palette, the chat explainer's layout, type and components.
+   Layout: brand, hero, scene tabs, one note, a stage (people, Podium hub, agents) beside a synced conversation, controls at the bottom. */
+:root {
+  --bg: #F3F5F9; --surface: #FFFFFF; --sunk: #E9EDF4; --ink: #0D1424; --ink2: #46506A; --mute: #6B7690; --line: #D8DEEA;
+  --accent: #2F4BFF; --accent-ink: #FFFFFF; --hot: #D61F69; --ok: #14804A; --bad: #C0262D; --warn: #9A5B00;
+  --p-ed: #9A6200; --p-maya: #087A70; --p-raj: #B42A5F;
+  --mark: #9A6200;
+  --shadow: 0 1px 2px rgba(13,20,36,.06), 0 8px 24px -12px rgba(13,20,36,.18);
+  --band-top: color-mix(in srgb, var(--accent) 14%, var(--surface)); --band-bottom: color-mix(in srgb, var(--accent) 3%, var(--surface));
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --sans: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #090E1B; --surface: #121A2E; --sunk: #0E1526; --ink: #E8ECF6; --ink2: #A5AFC6; --mute: #8791AB; --line: #25304A;
+  --accent: #8CA0FF; --accent-ink: #0A1030; --hot: #FF5C9A; --ok: #4CC38A; --bad: #FF7A80; --warn: #E8B64A;
+  --p-ed: #F2B544; --p-maya: #3AD6C5; --p-raj: #FF7FA5;
+  --mark: #F2B544;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 12px 28px -14px rgba(0,0,0,.6); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #090E1B; --surface: #121A2E; --sunk: #0E1526; --ink: #E8ECF6; --ink2: #A5AFC6; --mute: #8791AB; --line: #25304A;
+  --accent: #8CA0FF; --accent-ink: #0A1030; --hot: #FF5C9A; --ok: #4CC38A; --bad: #FF7A80; --warn: #E8B64A;
+  --p-ed: #F2B544; --p-maya: #3AD6C5; --p-raj: #FF7FA5;
+  --mark: #F2B544;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 12px 28px -14px rgba(0,0,0,.6); color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font-family: var(--sans); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+[data-owner="ed"] { --c: var(--p-ed); }
+[data-owner="maya"] { --c: var(--p-maya); }
+[data-owner="raj"]  { --c: var(--p-raj); }
+
+.page { max-width: 1480px; margin: 0 auto; padding: 22px 28px 20px; }
+.concept { font-size: 12.5px; font-weight: 600; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--warn); color: var(--ink); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.dock { margin: 10px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.speed { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); }
+.speed input { width: 130px; accent-color: var(--accent); }
+.speed b { color: var(--ink); min-width: 2.6em; font-variant-numeric: tabular-nums; }
+
+/* top bar */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -0.01em; }
+.brand svg { color: var(--mark); }
+.top p { margin: 0; color: var(--ink2); font-size: 13px; }
+
+/* hero */
+.hero { padding: 12px 0 14px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; align-items: end; }
+h1 { margin: 0; font-family: var(--display); font-weight: 700; font-stretch: 85%; font-size: clamp(30px, 3.6vw, 48px); line-height: 1; letter-spacing: -0.025em; text-wrap: balance; }
+.hero p { margin: 0; color: var(--ink2); font-size: 16px; max-width: 46ch; text-align: right; justify-self: end; }
+.hero p b { color: var(--ink); font-weight: 600; }
+
+/* scenario tabs */
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tab { position: relative; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px 13px; overflow: hidden; transition: background .2s, border-color .2s; }
+.tab:hover { background: var(--surface); }
+.tab b { display: block; font-family: var(--display); font-size: 16px; font-weight: 600; letter-spacing: -0.005em; }
+.tab span { display: block; color: var(--ink2); font-size: 13px; }
+.tab[aria-selected="true"] { background: var(--surface); border-color: var(--mute); }
+.tab .bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--ink); border-radius: 0 3px 3px 0; }
+.tab:not([aria-selected="true"]) .bar { display: none; }
+
+/* controls */
+.controls { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.btn { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; transition: background .2s; }
+.btn:hover { background: var(--sunk); }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); cursor: pointer; user-select: none; }
+.switch input { appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--line); position: relative; margin: 0; cursor: pointer; transition: background .2s; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transition: transform .2s; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { transform: translateX(14px); }
+.controls.bottom { margin: 16px 0 0; }
+
+.note { margin: 0 0 14px; padding: 8px 12px; border-left: 3px solid var(--mute); background: var(--surface); border-radius: 0 8px 8px 0; color: var(--ink2); font-size: 14px; }
+.note b { color: var(--ink); font-weight: 600; }
+footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+.themebtn { margin-left: auto; }
+
+/* brain layout: machines, a terminal beside a knowledge base */
+.hero p { max-width: 50ch; }
+.tabs { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.tag-next { display: inline-block; margin-left: 6px; font-family: var(--sans); font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); vertical-align: 2px; }
+.machines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.mach { display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; transition: border-color .25s, box-shadow .25s; }
+.mach .ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--sunk); border: 1px solid var(--line); flex: none; }
+.mach b { display: block; font-family: var(--display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.mach span { display: block; font-family: var(--mono); font-size: 11.5px; color: var(--ink2); }
+.mach.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.mach.on .ic { border-color: var(--accent); }
+.mach .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: stretch; height: 600px; grid-template-rows: minmax(0, 1fr); }
+.pane { background: var(--sunk); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.list, .term { scrollbar-width: none; }
+.list::-webkit-scrollbar, .term::-webkit-scrollbar { display: none; }
+.pane-h { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.pane-h h2 { margin: 0; font-family: var(--display); font-size: 16px; font-weight: 600; }
+.pane-h .sub { color: var(--ink2); font-size: 12.5px; margin-left: auto; font-family: var(--mono); }
+.term { flex: 1; padding: 14px 16px; font-family: var(--mono); font-size: 13px; line-height: 1.55; overflow-y: auto; scroll-behavior: smooth; }
+.ln { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 5px; animation: rise .3s ease-out; color: var(--ink2); }
+.ln.cmd { color: var(--ink); }
+.ln.cmd::before { content: "$ "; color: var(--mute); }
+.ln.prompt { color: var(--ink); font-weight: 500; }
+.ln.prompt::before { content: "> "; color: var(--accent); }
+.ln.hook { color: var(--accent); }
+.ln.tool { color: var(--ink); padding: 6px 9px; border: 1px dashed var(--mute); border-radius: 8px; background: var(--surface); }
+.ln.tool::before { content: "tool "; color: var(--mute); }
+.ln.agent { color: var(--ink); font-family: var(--sans); font-size: 14px; }
+.ln.agent::before { content: "agent "; font-family: var(--mono); font-size: 11.5px; color: var(--mute); }
+.ln.ok { color: var(--ok); }
+.ln.alert { color: var(--warn); }
+.ln.sep { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 10px; color: var(--mute); }
+.kb-top { display: grid; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.search { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); transition: border-color .2s; }
+.search.live { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.search svg { color: var(--ink2); flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14.5px; }
+.search input::placeholder { color: var(--mute); }
+.search .n { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scopes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sc { font-size: 12.5px; font-weight: 600; padding: 3px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink2); display: inline-flex; align-items: center; gap: 5px; }
+.sc[aria-selected="true"] { background: var(--surface); color: var(--ink); border-color: var(--mute); }
+.sc.tagf { font-family: var(--mono); font-weight: 500; font-size: 11.5px; }
+.sc.tagf.on { border-color: var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.stats { margin-left: auto; display: flex; gap: 8px; }
+.list { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+.entry { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; padding: 11px 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; transition: border-color 1s ease, box-shadow 1s ease, opacity .8s ease; animation: fadein .8s ease-out; }
+.entry.flash { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, var(--surface)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 24%, transparent); }
+.list { position: relative; min-height: 0; }
+.term { min-height: 0; }
+.ln { padding: 2px 6px; border-radius: 6px; transition: background .9s ease; }
+.ln.last { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+[hidden] { display: none !important; }
+.tab b { font-size: 15px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.lg { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.lg.up, .dl.up { color: var(--ok); }
+.lg.down, .dl.down { color: var(--bad); }
+.lg.fade, .dl.fade { color: var(--warn); }
+.dl { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guard { padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; animation: fadein .8s ease-out; transition: border-color 1s ease, background 1s ease, box-shadow 1s ease; }
+.guard + .guard { margin-top: 9px; }
+.guard.flash { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, var(--surface)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 24%, transparent); }
+.guard .t { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.guard .nm { font-family: var(--display); font-weight: 600; font-size: 15.5px; }
+.guard p { margin: 4px 0 0; font-size: 13.5px; color: var(--ink2); }
+.gb { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--mute); background: var(--sunk); color: var(--ink); }
+.gb.built { border-color: var(--ok); }
+.res { margin-top: 8px; display: grid; gap: 5px; }
+.rs { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 4px 9px; align-items: center; padding: 6px 9px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12.5px; color: var(--ink2); transition: border-color 1s ease, background 1s ease; }
+.rs b { color: var(--ink); font-family: var(--mono); font-weight: 500; font-size: 12px; }
+.rs .rd { grid-column: 2; grid-row: 2; font-size: 12px; }
+.rs .rz { font-family: var(--mono); font-size: 11px; }
+.rs .rp { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); }
+.rs.loaded { border-style: solid; border-color: var(--mute); background: var(--sunk); color: var(--ink); }
+.rs.loaded .rp { color: var(--ink); border-color: var(--ok); }
+.rs.fc { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, var(--surface)); }
+.rs svg { grid-row: 1 / span 2; color: var(--mute); }
+.rbody { grid-column: 1 / -1; margin: 4px 0 0; padding: 7px 9px; border-radius: 6px; background: var(--bg); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; color: var(--ink); border: 1px solid var(--line); }
+.ctx { font-family: var(--mono); font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); color: var(--ink); margin-left: auto; }
+.ctx + .sub { margin-left: 0; }
+.entry.dim { opacity: .55; }
+.entry.old .nm { text-decoration: line-through; text-decoration-color: var(--mute); }
+.vote { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-right: 1px solid var(--line); padding-right: 10px; }
+.vote b { font-family: var(--display); font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.vote i { display: block; width: 28px; height: 4px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
+.vote i::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 0%); background: var(--accent); border-radius: 4px; transition: width .8s ease; }
+.vote span { font-size: 10.5px; color: var(--ink2); }
+.ebody .t { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.ebody .nm { font-family: var(--display); font-weight: 600; font-size: 15.5px; letter-spacing: -0.005em; }
+.ebody p { margin: 2px 0 6px; font-size: 13.5px; color: var(--ink2); }
+.ebody mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--ink); border-radius: 3px; padding: 0 1px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mute); background: var(--sunk); }
+.pill.mk { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, var(--surface)); margin-left: auto; opacity: 0; transition: opacity .9s ease; }
+.pill.mk.show { opacity: 1; }
+.pill.ok { border-color: var(--ok); }
+.meta2 { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; font-size: 12px; color: var(--ink2); }
+.meta2 code { font-family: var(--mono); font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--sunk); border: 1px solid var(--line); color: var(--ink); }
+.reader { margin-top: 8px; padding: 9px 11px; border-left: 3px solid var(--accent); background: var(--sunk); border-radius: 0 8px 8px 0; font-size: 13px; color: var(--ink); animation: rise .3s ease-out; }
+.reader pre { margin: 0; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; color: var(--ink); }
+.reader small { display: block; margin-top: 5px; color: var(--ink2); font-size: 11.5px; }
+.outcome { margin: 0 14px 14px; display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, var(--sunk)); animation: rise .4s ease-out; }
+.outcome svg { color: var(--ok); flex: none; margin-top: 2px; }
+.outcome p { margin: 0; font-size: 14px; }
+.outcome b { font-family: var(--display); font-weight: 600; display: block; font-size: 15px; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.chip b { font-weight: 700; }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 1100px) {
+  .main { grid-template-columns: minmax(0, 1fr); height: auto; grid-template-rows: none; }
+  .pane { min-height: 420px; }
+    .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero p { text-align: left; justify-self: start; }
+}
+@media (max-width: 760px) {
+  .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .machines { grid-template-columns: minmax(0, 1fr); }
+  .page { padding: 16px; }
+  .stats { display: none; }
+}
+@media (max-width: 440px) { .tabs { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"/></svg>
+      Podium
+    </div>
+    <span class="concept">Concept demo. It shows how the brain could work, not the final UI design.</span>
+  </div>
+
+  <section class="hero">
+    <h1>Give your agents a memory that lasts.</h1>
+    <p>The <b>brain</b> is one searchable knowledge base for every agent you run. It loads when a session starts, it is the same on every machine, and agents add to it as they learn.</p>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Scenarios" id="tabs"></div>
+  <p class="note" id="caption" aria-live="polite"></p>
+
+  <div class="machines" id="machines"></div>
+
+  <div class="main">
+    <section class="pane" aria-label="Agent session">
+      <div class="pane-h"><h2 id="termtitle">Session</h2><span class="ctx" id="ctx" hidden></span><span class="sub" id="termsub"></span></div>
+      <div class="term" id="term" role="log" aria-live="polite"></div>
+    </section>
+    <section class="pane" aria-label="The brain, a knowledge base">
+      <div class="pane-h"><h2>Podium brain</h2><span class="sub" id="kbsub">orders-api</span></div>
+      <div class="kb-top" id="kbtop">
+        <label class="search" id="searchbox">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+          <input id="q" type="text" placeholder="Search memories" autocomplete="off" aria-label="Search memories">
+          <span class="n" id="qn"></span>
+        </label>
+        <div class="scopes" id="scopes"></div>
+        <div class="legend" id="legend" hidden><span class="lg up">▲ +1 a use, up to 10</span><span class="lg up">▲ +3 an upvote</span><span class="lg down">▼ −4 wrong, outdated or unsafe</span><span class="lg fade">▼ halves every 90 days untouched</span></div>
+      </div>
+      <div class="list" id="list"></div>
+      <div id="outcomebox"></div>
+    </section>
+  </div>
+
+  <footer>
+    <span>Illustrative scenarios. Names, notes, numbers and times are invented.</span>
+    <span>Off until the Admin turns Brain on and each person turns it on for their own reporters.</span>
+  </footer>
+
+  <div class="controls dock">
+    <button class="btn" id="playpause" type="button">Pause</button>
+    <button class="btn" id="replay" type="button">Replay</button>
+    <label class="switch"><input type="checkbox" id="auto" checked> Play the whole tour</label>
+    <label class="speed">Speed <input type="range" id="speed" min="0.5" max="3" step="0.25" value="1.5" aria-label="Animation speed"><b id="speedv">1.5×</b></label>
+    <button class="btn themebtn" id="themebtn" type="button">Theme: system</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var CHECK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>';
+  var TICK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+  var PC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+
+  var MACH = {
+    laptop:  { name: "Laptop",       harness: "Claude Code" },
+    build:   { name: "Build server", harness: "OpenCode" },
+    desktop: { name: "Desktop",      harness: "Claude Code" }
+  };
+
+  /* every memory the page shows: weight 0-10, uses, and where it was written */
+  var E = {
+    mig:   { title: "Dry-run staging migrations first", desc: "Run the migration with --dry-run on staging before the real one. The lock table is shared.", type: "feedback", scope: "Project", tags: ["staging", "migrations"], w: 8.4, uses: 23, by: "dev-agent", on: "laptop", pinned: true, body: "Why: a real run on staging once held the lock table for 20 minutes.\nHow to apply: always --dry-run first, then the real run." },
+    rate:  { title: "Rate limit is 120 a minute per key", desc: "/v2/orders allows 120 requests a minute per key, with a burst of 20.", type: "reference", scope: "Project", tags: ["api", "limits"], w: 6.9, uses: 17, by: "api-agent", on: "desktop" },
+    retry: { title: "Retry client backs off with jitter", desc: "Start at 500 ms, double each try, add up to 20% jitter, give up after 5 tries.", type: "project", scope: "Project", tags: ["api", "retries"], w: 5.2, uses: 9, by: "dev-agent", on: "laptop" },
+    ledger:{ title: "Refunds go through the ledger table", desc: "Never update an order's total. Add a ledger row with a negative amount.", type: "project", scope: "Project", tags: ["billing", "orders"], w: 4.6, uses: 6, by: "data-agent", on: "build" },
+    mig2:  { title: "Migrations run only through data-agent", desc: "Other agents ask data-agent, so two migrations never overlap.", type: "project", scope: "Project", tags: ["migrations", "process"], w: 3.1, uses: 4, by: "data-agent", on: "build" },
+    commit:{ title: "Commit messages in the imperative mood", desc: "Write the subject as a command: Add retry backoff, not Added retry backoff.", type: "feedback", scope: "Global", tags: ["git", "style"], w: 5.8, uses: 31, by: "Ed", on: "laptop" },
+    disk:  { title: "runner-04 fills its disk about monthly", desc: "If build-linux sits queued, check runner-04's disk first and prune old images.", type: "project", scope: "Personal", tags: ["ci", "runners"], w: 1.0, uses: 0, by: "dev-agent", on: "laptop" },
+    retry2:{ title: "Retry client: 5 tries, then queue the job", desc: "After five failed tries put the request on the retry queue instead of failing the order.", type: "project", scope: "Project", tags: ["api", "retries"], w: 4.0, uses: 0, by: "dev-agent", on: "laptop" },
+    std:   { title: "Team CLAUDE.md", desc: "How the team works: branches, tests, reviews and what never to commit.", type: "file", scope: "File", path: "CLAUDE.md", tags: ["standard", "team"], w: 9.0, uses: 41, by: "Raj", on: "desktop",
+             body: "# Team standards\n- One branch per issue, squash merge\n- Tests pass before a PR opens\n- No secrets in a commit, ever" },
+    std2:  { title: "Release checklist", desc: "The steps and checks before any release is tagged.", type: "file", scope: "File", path: "docs/release-checklist.md", tags: ["standard", "release"], w: 6.0, uses: 12, by: "Raj", on: "desktop" },
+    deploy:{ title: "Deploy the orders API to staging", desc: "The steps, the rollback and the smoke test for a staging deploy. Open only the resources you need.", type: "project", scope: "Project", tags: ["deploy", "staging"], w: 7.3, uses: 12, by: "dev-agent", on: "laptop",
+             body: "Run the deploy script, watch the health check for two minutes, and roll back if it fails.",
+             res: [
+               { name: "rollback.md", desc: "How to roll back a failed staging deploy", size: "1.5 KB", content: "1. Run ./rollback.sh orders-api\n2. Confirm /health returns 200\n3. Post in #releases" },
+               { name: "env-vars.md", desc: "Every environment variable the service reads", size: "4.1 KB", content: "ORDERS_DB_URL, LEDGER_URL, RATE_LIMIT ..." },
+               { name: "smoke-test.sh", desc: "Ten requests that prove the deploy works", size: "6.0 KB", content: "curl -fsS $HOST/health\ncurl -fsS $HOST/v2/orders?limit=1" } ] },
+    std3:  { title: "Release skill", desc: "A skill that walks an agent through cutting a release.", type: "file", scope: "File", path: ".claude/skills/release/SKILL.md", tags: ["skill", "release"], w: 5.0, uses: 7, by: "Raj", on: "desktop" }
+  };
+
+  /* ---------- scheduler (pause-aware clock) ---------- */
+  var SPEED = 1.5, T = 0, paused = false, last = performance.now(), token = 0, tasks = new Set(), CANCEL = { cancel: true };
+  var prog = null; /* { t0, dur, bar }: the tab's bar follows the same clock as the scene, so it is exact */
+  function tick(now) {
+    var dt = Math.min(64, now - last); last = now;
+    if (!paused) T += dt * SPEED;
+    if (prog) prog.bar.style.width = Math.min(100, Math.max(0, 100 * (T - prog.t0) / prog.dur)) + "%";
+    tasks.forEach(function (k) { k(T); });
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  function wait(ms, tok) {
+    if (REDUCED) ms = 0;
+    return new Promise(function (res, rej) {
+      var end = T + ms;
+      var k = function (t) {
+        if (tok !== token) { tasks.delete(k); rej(CANCEL); return; }
+        if (t >= end) { tasks.delete(k); res(); }
+      };
+      tasks.add(k);
+    });
+  }
+
+  var $ = function (s) { return document.querySelector(s); };
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+  /* ---------- machines and terminal ---------- */
+  var machEls = {};
+  Object.keys(MACH).forEach(function (id) {
+    var m = MACH[id], el = document.createElement("div");
+    el.className = "mach";
+    el.innerHTML = '<span class="ic">' + PC + '</span><div><b>' + m.name + '</b><span>' + m.harness + '</span></div><i class="dot" aria-hidden="true"></i>';
+    $("#machines").appendChild(el); machEls[id] = el;
+  });
+  var term = $("#term");
+  function setMachine(id) {
+    Object.keys(machEls).forEach(function (k) { machEls[k].classList.toggle("on", k === id); });
+    $("#termtitle").textContent = MACH[id].name; $("#termsub").textContent = MACH[id].harness;
+    term.innerHTML = "";
+  }
+  function ln(cls, text) {
+    var p = document.createElement("div"); p.className = "ln " + cls + (cls === "sep" ? "" : " last"); p.textContent = text;
+    if (cls !== "sep") term.querySelectorAll(".last").forEach(function (x) { x.classList.remove("last"); });
+    if (cls !== "sep") { kb.flash = {}; kb.fres = ""; render(); }
+    term.appendChild(p); term.scrollTop = term.scrollHeight; return p;
+  }
+
+  /* ---------- the knowledge base ---------- */
+  var kb = { ids: [], q: "", tag: "", scope: "All", marks: {}, flash: {}, open: null, extra: {}, scopes: ["All", "Project", "Global", "Personal"], shown: {}, old: {}, res: {}, fres: "", delta: {} };
+  var statsEl = null;
+  function scopeLabel(s) { return s === "All" ? "All" : s; }
+  function renderScopes() {
+    var el = $("#scopes"); el.innerHTML = "";
+    kb.scopes.forEach(function (s) {
+      var b = document.createElement("span"); b.className = "sc"; b.setAttribute("aria-selected", s === kb.scope ? "true" : "false");
+      b.innerHTML = scopeLabel(s); el.appendChild(b);
+    });
+    ["staging", "api"].forEach(function (t) {
+      var b = document.createElement("span"); b.className = "sc tagf" + (kb.tag === t ? " on" : ""); b.textContent = "#" + t; el.appendChild(b);
+    });
+    statsEl = document.createElement("span"); statsEl.className = "stats"; el.appendChild(statsEl); renderStats();
+  }
+  var stats = { week: "", mem: 0, uses: 0 };
+  function renderStats() {
+    if (!statsEl) return;
+    statsEl.innerHTML = (stats.week ? '<span class="chip"><b>' + stats.week + '</b></span>' : "") +
+      '<span class="chip"><b>' + stats.mem + '</b> memories</span>' + (stats.uses ? '<span class="chip"><b>' + stats.uses + '</b> uses</span>' : "");
+  }
+  function visible(id) {
+    var e = E[id], q = kb.q.toLowerCase();
+    if (kb.scope !== "All" && e.scope !== kb.scope) return false;
+    if (kb.tag && e.tags.indexOf(kb.tag) < 0) return false;
+    if (!q) return true;
+    var hay = (e.title + " " + e.desc + " " + e.tags.join(" ") + " " + (e.body || "")).toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }
+  function hl(text) {
+    var t = esc(text); if (!kb.q) return t;
+    var i = text.toLowerCase().indexOf(kb.q.toLowerCase()); if (i < 0) return t;
+    return esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + kb.q.length)) + "</mark>" + esc(text.slice(i + kb.q.length));
+  }
+  function weightOf(id) { return (kb.extra[id] && kb.extra[id].w != null) ? kb.extra[id].w : E[id].w; }
+  function usesOf(id) { return (kb.extra[id] && kb.extra[id].uses != null) ? kb.extra[id].uses : E[id].uses; }
+  var rows = {};
+  var DOC = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>';
+  function setCtx(t) { var c = $("#ctx"); if (!c) return; c.hidden = !t; c.textContent = t ? "brain context: " + t : ""; }
+  function resHtml(id) {
+    var e = E[id], s = kb.res[id]; if (!e.res || !s) return "";
+    return '<div class="res">' + e.res.map(function (r) {
+      var ld = s.loaded[r.name];
+      return '<div class="rs' + (ld ? " loaded" : "") + (kb.fres === r.name ? " fc" : "") + '">' + DOC + "<b>" + esc(r.name) + '</b><span class="rz">' + (s.sized ? r.size : "") + '</span><span class="rp">' + (ld ? "loaded" : "not loaded") + '</span><span class="rd">' + esc(r.desc) + "</span>" + (ld && s.last === r.name ? '<pre class="rbody">' + esc(r.content) + "</pre>" : "") + "</div>";
+    }).join("") + "</div>";
+  }
+  function render() {
+    var list = $("#list"), ids = kb.ids.filter(visible);
+    var before = {}; Object.keys(rows).forEach(function (id) { before[id] = rows[id].offsetTop; });
+    ids.sort(function (a, b) { return (E[b].pinned ? 1 : 0) - (E[a].pinned ? 1 : 0) || weightOf(b) - weightOf(a); });
+    Object.keys(rows).forEach(function (id) { if (ids.indexOf(id) < 0) { rows[id].remove(); delete rows[id]; } });
+    ids.forEach(function (id, pos) {
+      var e = E[id], el = rows[id], w = weightOf(id), mk = kb.marks[id];
+      if (!el) { el = rows[id] = document.createElement("article"); el.className = "entry"; }
+      if (el._w !== undefined && el._w !== w) kb.flash[id] = true;
+      el._w = w;
+      el.classList.toggle("flash", !!kb.flash[id]); el.classList.toggle("old", !!kb.old[id]); el.classList.toggle("dim", !!kb.old[id]);
+      var sig = [JSON.stringify(kb.delta[id] || 0), JSON.stringify(kb.res[id] || 0), kb.res[id] ? kb.fres : "", w, kb.q, usesOf(id), kb.open === id, !!kb.old[id], !!e.pinned, e.body].join("|");
+      if (el._sig !== sig) { el._sig = sig; el.innerHTML = '<div class="vote"><b>' + w.toFixed(1) + '</b><i style="--w:' + Math.min(100, w * 10) + '%"></i>' + (kb.delta[id] ? '<span class="dl ' + kb.delta[id].dir + '">' + kb.delta[id].txt + '</span>' : "<span>weight</span>") + '</div>' +
+        '<div class="ebody"><div class="t"><span class="nm">' + hl(e.title) + '</span>' +
+        '<span class="pill">' + e.scope + '</span>' + (e.pinned ? '<span class="pill">Pinned</span>' : "") + (kb.old[id] ? '<span class="pill">Replaced</span>' : "") +
+        '<span class="pill mk"></span></div>' +
+        '<p>' + hl(e.desc) + '</p><div class="meta2">' + e.tags.map(function (t) { return "<code>" + t + "</code>"; }).join("") +
+        '<span>' + e.type + '</span>' + (e.path ? '<span>file: <code>' + esc(e.path) + '</code></span>' : "") + '<span>written by ' + esc(e.by) + '</span><span>used ' + usesOf(id) + '×</span></div>' +
+        (kb.open === id && e.body ? '<div class="reader"><pre>' + esc(e.body) + '</pre><small>' + (e.scope === "File" ? "Written to disk by sync" : "Opened in full only when asked for") + '</small></div>' : "") + resHtml(id) + '</div>';
+      }
+      var pill = el.querySelector(".mk");
+      if (mk) { pill.innerHTML = TICK + esc(mk); }
+      pill.classList.toggle("show", !!mk);
+      if (list.children[pos] !== el) list.insertBefore(el, list.children[pos] || null);
+    });
+    if (!REDUCED) ids.forEach(function (id) { var el = rows[id]; if (before[id] !== undefined && el.animate) { var d = before[id] - el.offsetTop; if (Math.abs(d) > 2) el.animate([{ transform: "translateY(" + d + "px)" }, { transform: "none" }], { duration: 800, easing: "ease" }); } });
+    $("#qn").textContent = (kb.q || kb.tag || kb.scope !== "All") ? ids.length + " of " + kb.ids.length : kb.ids.length + " memories";
+    $("#searchbox").classList.toggle("live", !!kb.q);
+  }
+  function reset(scopes) {
+    $("#list").innerHTML = ""; rows = {};
+    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
+    kb.scopes = scopes || ["All", "Project", "Global", "Personal"]; $("#q").value = "";
+    stats = { week: "", mem: 0, uses: 0 }; renderScopes();
+  }
+  function setIds(ids) { kb.ids = ids.slice(); stats.mem = ids.length; renderStats(); render(); }
+  function addId(id) { kb.ids.push(id); stats.mem = kb.ids.length; renderStats(); render(); }
+  /* the row that just changed keeps an accent highlight until the next event, so the eye can follow it */
+  function reveal(id) {
+    var el = rows[id], l = $("#list"); if (!el) return;
+    var lr = l.getBoundingClientRect(), er = el.getBoundingClientRect(), beh = REDUCED ? "auto" : "smooth";
+    /* keep the whole memory in view, with its title and weight, whenever it fits in the list */
+    if (er.height <= l.clientHeight - 16) {
+      if (er.top < lr.top + 8 || er.bottom > lr.bottom - 8) l.scrollTo({ top: Math.max(0, l.scrollTop + (er.top - lr.top) - 8), behavior: beh });
+      return;
+    }
+    var t = el.querySelector(".rs.fc") || el, r = t.getBoundingClientRect();
+    if (r.top < lr.top + 8 || r.bottom > lr.bottom - 8) l.scrollTo({ top: Math.max(0, l.scrollTop + (r.top - lr.top) - 70), behavior: beh });
+  }
+  /* a weight change shows beside the number and stays until that memory changes again */
+  function dl(id, dir, txt) { kb.delta[id] = { dir: dir, txt: txt }; render(); }
+  var guards = {};
+  var GUARDS = {
+    save:   { t: "Refused when saved", s: "built", b: "Built", d: "Every part of a memory is scanned: its name, description, tags, body, resources and even a flag reason. The server refuses a match and names the pattern, never the text." },
+    prompt: { t: "Never searched", s: "spec", b: "Planned · #1430", d: "In memory mode, a prompt that matches a secret pattern is not sent to search." },
+    sync:   { t: "Never synced", s: "spec", b: "Planned · #1408, #1411", d: "A file that matches is not uploaded. The person sees its name and the pattern, never the value, and the server scans again. A first sync is a dry run that shows each file's result." },
+    purge:  { t: "Purged everywhere", s: "built", b: "Built · more copies in #1404, #1408", d: "An Admin's purge removes every copy at once, tells the owner, and warns to rotate the secret, because files already on a machine are out of reach." },
+    limits: { t: "Honest about its limits", s: "built", b: "Built", d: "Matching is best effort. A secret can take any shape, and some harmless text, such as “Password: must be at least 12 characters.”, is refused too." }
+  };
+  function guard(id) {
+    var g = GUARDS[id], el = guards[id], l = $("#list");
+    Object.keys(guards).forEach(function (k) { guards[k].classList.remove("flash"); });
+    if (!el) {
+      el = guards[id] = document.createElement("article"); el.className = "guard";
+      el.innerHTML = '<div class="t"><span class="nm">' + g.t + '</span><span class="gb ' + g.s + '">' + (g.s === "built" ? TICK : "") + g.b + "</span></div><p>" + g.d + "</p>";
+      l.appendChild(el);
+    }
+    el.classList.add("flash");
+    var lr = l.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.bottom > lr.bottom - 8) l.scrollTo({ top: l.scrollTop + (r.bottom - lr.bottom) + 16, behavior: REDUCED ? "auto" : "smooth" });
+  }
+  function mark(id, text, add) { if (!add) kb.flash = {}; kb.flash[id] = true; kb.marks[id] = text; render(); reveal(id); }
+  function clearMarks() { kb.marks = {}; render(); }
+  async function pulse(id, W, ms) { kb.flash[id] = true; render(); reveal(id); await W(ms || 1500); }
+  async function typeQuery(text, W) {
+    for (var i = 1; i <= text.length; i++) { kb.q = text.slice(0, i); $("#q").value = kb.q; render(); await W(110); }
+  }
+
+  var CAP = {};
+  function out(el, id) { return el; }
+
+  /* ---------- scenes ---------- */
+  var SC = [
+    {
+      tab: "Loads at the start", sub: "Sessions begin informed",
+      caption: "In <b>memory mode</b>, a hook loads the project's memory summaries when a session starts, and each prompt pulls in what matches.",
+      needs: "",
+      run: async function (W) {
+        reset(); setMachine("desktop"); setIds(["mig", "rate", "retry", "ledger", "mig2", "commit"]);
+        $("#kbsub").textContent = "orders-api";
+        await W(700); ln("cmd", "claude"); await W(900);
+        ln("hook", "SessionStart · podium-reporter"); await W(900);
+        var ids = ["mig", "commit", "rate", "retry", "ledger", "mig2"];
+        for (var i = 0; i < ids.length; i++) { mark(ids[i], "loaded"); await W(420); }
+        setCtx("2.1 KB"); ln("out", "Loaded 6 summaries for orders-api (2.1 KB), pinned first. Names and descriptions only; a note opens in full when the agent asks."); await W(1800);
+        ln("ok", "Brain status: live"); await W(1400);
+        clearMarks();
+        ln("prompt", "add retries to the orders client"); await W(1100);
+        ln("hook", "prompt submitted · 2 matching summaries attached"); mark("rate", "attached"); mark("retry", "attached", true); await W(2000);
+        ln("agent", "Using the 120 a minute limit and the jittered backoff from the project's notes."); await W(2200);
+      },
+      outcome: ["Nobody pasted anything in.", "The agent started the task already knowing the limit and the retry rules."]
+    },
+    {
+      tab: "Search and read", sub: "One place to look",
+      caption: "<b>Search</b> by words or tags, in the console or from an agent. Results are summaries, ranked by match and by how useful each note has been.",
+      needs: "",
+      run: async function (W) {
+        reset(); setMachine("laptop"); setIds(["mig", "rate", "retry", "ledger", "mig2", "commit", "disk"]);
+        await W(900);
+        await typeQuery("migrat", W); await W(1500);
+        kb.tag = "staging"; renderScopes(); render(); await W(1600);
+        ln("cmd", "# the same search, from the agent"); await W(500);
+        ln("tool", 'podium_brain_search  query: "migrat"  tags: ["staging"]'); await W(1400);
+        ln("out", "1 summary: Dry-run staging migrations first (weight 8.4)"); await W(1600);
+        ln("tool", 'podium_brain_get  "Dry-run staging migrations first"'); await W(1000);
+        kb.open = "mig"; kb.extra.mig = { uses: 24 }; render(); mark("mig", "opened"); await W(2200);
+        ln("agent", "Dry run first, then the real run. Starting on staging now."); await W(2000);
+      },
+      outcome: ["Found in one search, opened in one call.", "Summaries come first, so an agent's context holds only what it needs, however many notes there are."]
+    },
+    {
+      tab: "Resources on demand", sub: "Read it like a skill",
+      caption: "A memory can carry <b>attached resources</b>. Like a skill, they stay on the shelf until the agent asks for one.",
+      needs: "",
+      run: async function (W) {
+        reset(); setMachine("laptop"); setIds(["deploy", "mig", "rate", "commit"]);
+        await W(900);
+        ln("prompt", "deploy the orders API to staging"); await W(1100);
+        ln("hook", "prompt submitted · 1 matching summary attached"); mark("deploy", "attached"); kb.res.deploy = { loaded: {}, sized: false }; render(); setCtx("0.3 KB"); await W(2400);
+        ln("out", "The summary lists 3 resources by name. None of their content is loaded."); await W(2400);
+        ln("tool", 'podium_brain_get  "Deploy the orders API to staging"'); mark("deploy", "opened"); kb.res.deploy.sized = true; render(); setCtx("0.9 KB"); await W(2200);
+        ln("agent", "I need the rollback steps before I start."); await W(1500);
+        ln("tool", 'podium_brain_resource  "rollback.md"'); kb.res.deploy.loaded["rollback.md"] = true; kb.res.deploy.last = "rollback.md"; kb.fres = "rollback.md"; render(); reveal("deploy"); setCtx("2.4 KB"); await W(3000);
+        ln("out", "env-vars.md and smoke-test.sh stay on the shelf. 2.4 KB loaded, not 12.5 KB."); await W(2600);
+        ln("agent", "Deploy is healthy. Running the smoke test now."); await W(1500);
+        ln("tool", 'podium_brain_resource  "smoke-test.sh"'); kb.res.deploy.loaded["smoke-test.sh"] = true; kb.res.deploy.last = "smoke-test.sh"; kb.fres = "smoke-test.sh"; render(); reveal("deploy"); setCtx("8.4 KB"); await W(3000);
+      },
+      outcome: ["Only what the task needs.", "The agent paid for the summary, the body and two resources. The rest cost nothing until it was asked for."]
+    },
+    {
+      tab: "Across machines", sub: "Laptop writes, server reads",
+      caption: "With Read and write on, <b>one call</b> saves a note. A different machine, running a different harness, finds it straight away.",
+      needs: "",
+      run: async function (W) {
+        reset(); setMachine("laptop"); setIds(["mig", "rate", "retry", "ledger", "mig2", "commit"]);
+        await W(800);
+        ln("agent", "runner-04 ran out of disk and build-linux sat queued. Pruning old images fixed it."); await W(2200);
+        ln("tool", 'podium_brain_save  name: "runner-04 fills its disk about monthly"  tags: ["ci", "runners"]'); await W(1600);
+        ln("ok", "Saved as a personal memory of orders-api."); addId("disk"); mark("disk", "new"); await pulse("disk", W, 1800);
+        ln("sep", "Later, on another machine"); await W(900);
+        setMachine("build"); kb.marks = {}; render(); await W(900);
+        ln("cmd", "opencode"); await W(700);
+        ln("hook", "Brain: live, 7 summaries loaded"); await W(1400);
+        ln("prompt", "build-linux is stuck in the queue"); await W(1200);
+        ln("hook", "1 matching summary attached"); mark("disk", "found"); await pulse("disk", W, 1600);
+        ln("agent", "runner-04's disk is the usual cause. Checking it before anything else."); await W(2200);
+      },
+      outcome: ["Saved on one machine, used on another.", "The memory belongs to the person and the project, not to a machine, a session or a harness."]
+    },
+    {
+      tab: "Weights rise and fall", sub: "Use lifts it, neglect fades it",
+      caption: "A memory's <b>weight</b> moves both ways. Regular use lifts it. A memory nobody opens <b>fades</b> over time, and a wrong one drops fast.",
+      needs: "",
+      run: async function (W) {
+        reset(); setMachine("laptop"); $("#legend").hidden = false;
+        kb.extra = { rate: { w: 2.0, uses: 1 }, retry: { w: 6.0, uses: 9 }, ledger: { w: 5.0, uses: 4 } };
+        stats.week = "Day 0"; setIds(["rate", "retry", "ledger"]); renderStats();
+        await W(2600);
+        ln("sep", "Day 1 to 30: agents keep opening one memory");
+        ln("tool", 'podium_brain_get  "Rate limit is 120 a minute per key"'); await W(1300);
+        ln("out", "A use: +1 (once per person per day, uses add up to 10 at most)."); kb.extra.rate = { w: 3.0, uses: 2 }; dl("rate", "up", "▲ +1"); mark("rate", "used"); await W(2800);
+        stats.week = "Day 30"; renderStats();
+        kb.extra.rate = { w: 8.0, uses: 21 }; dl("rate", "up", "▲ used"); kb.extra.retry = { w: 4.8, uses: 9 }; dl("retry", "fade", "▼ fades"); kb.extra.ledger = { w: 4.6, uses: 4 }; dl("ledger", "fade", "▼ fades");
+        render(); await W(1400);
+        ln("out", "The retry and ledger notes were not opened, so they fade a little each day."); await W(3200);
+        ln("tool", 'podium_brain_vote  "Rate limit is 120 a minute per key"  up'); await W(1300);
+        ln("out", "An upvote: +3."); kb.extra.rate = { w: 11.0, uses: 21 }; dl("rate", "up", "▲ +3"); mark("rate", "upvoted"); await W(3000);
+        ln("sep", "Day 90"); stats.week = "Day 90"; renderStats();
+        kb.extra.retry = { w: 3.0, uses: 9 }; dl("retry", "fade", "▼ halved"); kb.extra.ledger = { w: 2.3, uses: 4 }; dl("ledger", "fade", "▼ halved"); kb.extra.rate = { w: 11.0, uses: 70 }; render();
+        ln("out", "Untouched for 90 days, a memory's weight halves (an Admin setting)."); await W(3400);
+        ln("tool", 'podium_brain_get  "Refunds go through the ledger table"'); await W(900);
+        ln("agent", "The ledger changed last month. This note is out of date."); await W(1700);
+        ln("tool", 'podium_brain_vote  "Refunds go through the ledger table"  outdated'); await W(1300);
+        ln("out", "Wrong, outdated or unsafe: -4."); kb.extra.ledger = { w: 0.0, uses: 5 }; dl("ledger", "down", "▼ −4"); mark("ledger", "outdated"); await W(3400);
+        ln("sep", "Day 180"); stats.week = "Day 180"; renderStats();
+        kb.extra.retry = { w: 1.5, uses: 9 }; dl("retry", "fade", "▼ faded"); kb.extra.ledger = { w: 0.0, uses: 5 }; render();
+        ln("out", "Nothing is deleted. A low weight only ranks the memory lower."); await W(3200);
+        ln("tool", 'podium_brain_get  "Retry client backs off with jitter"'); await W(1000);
+        ln("out", "Opened again: +1. A memory that matters comes back up."); kb.extra.retry = { w: 2.5, uses: 10 }; dl("retry", "up", "▲ +1"); mark("retry", "back in use"); await W(3200);
+      },
+      outcome: ["Useful rises, neglected fades.", "Use and votes push a weight up or down. Time pulls an untouched one toward zero, and nothing is lost."]
+    },
+    {
+      tab: "Secrets stay out", sub: "Refused, scanned, purged",
+      caption: "A memory must never hold a <b>secret</b>. Podium checks the places text can carry one. Each card says what is built today and what is planned.",
+      needs: "",
+      run: async function (W) {
+        reset(); setMachine("laptop"); setIds([]); $("#kbtop").hidden = true; $("#kbsub").textContent = "secrets";
+        await W(1000);
+        ln("agent", "Saving a note about the staging deploy."); await W(1500);
+        ln("tool", 'podium_brain_save  name: "Staging deploy"  body: "… AWS_ACCESS_KEY_ID=AKIA················ …"'); await W(1700);
+        ln("alert", "422 secret-found: Nothing was saved. The text looks like it holds a secret (AWS access key ID). Remove it and save again."); guard("save"); await W(3600);
+        ln("agent", "Removed the key. Saving again."); await W(1300);
+        ln("ok", "Saved."); await W(1500);
+        ln("sep", "The same check, wherever text could carry a secret");
+        ln("prompt", "deploy with the key AKIA················"); await W(1500);
+        ln("hook", "prompt scanned: matches a secret pattern, so it is not searched"); guard("prompt"); await W(3600);
+        ln("hook", "sync: skipped .claude/notes/aws.md (AWS access key ID). Not uploaded."); guard("sync"); await W(3600);
+        ln("sep", "If one gets through anyway");
+        ln("out", "An Admin purges the memory for an exposed secret: every copy is removed at once, its owner is told, and the console says to rotate the secret."); guard("purge"); await W(3800);
+        ln("out", "The check is best effort. It can also refuse harmless text, so rephrase and save again."); guard("limits"); await W(3200);
+      },
+      outcome: ["Secrets stay out of the brain.", "Refused at save, skipped in prompts and sync, and purged everywhere if one slips through. Rotate anything that leaks."]
+    },
+    {
+      tab: "Becomes a file", sub: "Sync writes it to disk",
+      caption: "With <b>sync</b> on, a memory can become a real file in your project: a CLAUDE.md, a checklist, a skill, any file you keep.",
+      needs: "",
+      run: async function (W) {
+        reset(["All", "Project", "Global", "Personal", "File"]); setMachine("desktop"); kb.scope = "File"; renderScopes();
+        setIds(["mig", "commit", "std", "std2", "std3"]); $("#kbsub").textContent = "team files";
+        E.std.body = "# Team standards\n- One branch per issue, squash merge\n- Tests pass before a PR opens\n- No secrets in a commit, ever"; kb.extra.std = {};
+        await W(1200); kb.open = "std"; kb.flash = { std: true }; render(); await W(2600);
+        ln("sep", "A new project, a fresh clone"); await W(700);
+        ln("cmd", "claude"); await W(800);
+        ln("hook", "SessionStart · podium-reporter · sync pull"); await W(1100);
+        ln("out", "wrote  CLAUDE.md"); mark("std", "synced to disk"); await W(900);
+        ln("out", "wrote  docs/release-checklist.md"); mark("std2", "synced to disk"); await W(900);
+        ln("out", "wrote  .claude/skills/release/SKILL.md"); mark("std3", "synced to disk"); await W(1200);
+        ln("ok", "3 files in sync with the brain"); await W(1600);
+        ln("sep", "Raj improves the standard in the brain"); await W(800);
+        E.std.body = "# Team standards\n- One branch per issue, squash merge\n- Tests pass before a PR opens\n- No secrets in a commit, ever\n- New: every PR names its issue"; kb.extra.std = { uses: 42 }; render(); await pulse("std", W, 1600);
+        ln("hook", "sync pull · CLAUDE.md updated"); await W(1400);
+        ln("agent", "Following the updated CLAUDE.md: this PR names its issue."); await W(2000);
+      },
+      outcome: ["Keep it once, get it everywhere.", "Edit a memory and the files that come from it follow, in every project that syncs it."]
+    }
+  ];
+
+  /* ---------- play ---------- */
+  var cur = 0, auto = !REDUCED, tabsEl = $("#tabs");
+  /* a scene's length is the sum of its waits, found by running it once with no delay, so the tab's bar is exact */
+  async function measure(sc) {
+    var total = 0, W = function (ms) { total += REDUCED ? 0 : ms; return Promise.resolve(); };
+    await sc.run(W); return Math.max(1, total);
+  }
+  async function play(idx) {
+    prog = null; token++; var tok = token; cur = idx; var sc = SC[idx];
+    document.querySelectorAll(".tab").forEach(function (t, i) { t.setAttribute("aria-selected", i === idx ? "true" : "false"); t.querySelector(".bar").style.width = "0"; });
+    $("#caption").innerHTML = sc.caption;
+    var W = function (ms) { return wait(ms, tok); }; W.tok = tok;
+    $("#outcomebox").innerHTML = "";
+    var bar = document.querySelector('.tab[aria-selected="true"] .bar');
+    try {
+      prog = { t0: T, dur: sc.dur, bar: bar };
+      await sc.run(W);
+      prog = null; bar.style.width = "100%";
+      var el = document.createElement("div"); el.className = "outcome";
+      el.innerHTML = CHECK + "<p><b>" + sc.outcome[0] + "</b>" + sc.outcome[1] + "</p>";
+      $("#outcomebox").appendChild(el);
+      /* the list is now shorter: keep what just changed in view, and never scroll past its title */
+      if (Object.keys(guards).length) $("#list").scrollTop = $("#list").scrollHeight; else { var fk = Object.keys(kb.flash)[0]; if (fk) reveal(fk); }
+      if (auto) { await wait(5000, tok); if (auto) play((idx + 1) % SC.length); }
+    } catch (e) { if (e !== CANCEL) throw e; }
+  }
+  SC.forEach(function (sc, i) {
+    var b = document.createElement("button");
+    b.className = "tab"; b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", "false");
+    b.innerHTML = "<b>" + sc.tab + "</b><span>" + sc.sub + '</span><i class="bar"></i>';
+    b.addEventListener("click", function () { paused = false; $("#playpause").textContent = "Pause"; play(i); });
+    tabsEl.appendChild(b);
+  });
+  $("#playpause").addEventListener("click", function () { paused = !paused; this.textContent = paused ? "Play" : "Pause"; });
+  $("#replay").addEventListener("click", function () { paused = false; $("#playpause").textContent = "Pause"; play(cur); });
+  $("#auto").checked = auto;
+  $("#auto").addEventListener("change", function () { auto = this.checked; });
+  var theme = "system";
+  try { theme = localStorage.getItem("podium-marketing-theme") || "system"; } catch (e) { /* storage may be blocked */ }
+  function applyTheme() { var r = document.documentElement; if (theme === "system") r.removeAttribute("data-theme"); else r.setAttribute("data-theme", theme); $("#themebtn").textContent = "Theme: " + theme; }
+  $("#themebtn").addEventListener("click", function () {
+    theme = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+    try { localStorage.setItem("podium-marketing-theme", theme); } catch (e) { /* storage may be blocked */ }
+    applyTheme();
+  });
+  applyTheme();
+  window.addEventListener("keydown", function (e) {
+    if (e.target.closest("button, input")) return;
+    if (e.key === "ArrowRight") play((cur + 1) % SC.length);
+    if (e.key === "ArrowLeft") play((cur + SC.length - 1) % SC.length);
+  });
+  $("#speed").addEventListener("input", function () { SPEED = parseFloat(this.value); $("#speedv").textContent = SPEED + "×"; });
+  (async function () {
+    for (var i = 0; i < SC.length; i++) SC[i].dur = await measure(SC[i]);
+    reset(); setMachine("desktop"); renderScopes();
+    play(0);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -17,6 +17,12 @@ To explain Chat before or instead of a live demo, open `demo/podium-chat-explain
 that plays four scenes with invented people and agents, and it needs no server. It loads its fonts from Google Fonts, so
 it needs a network connection to look right.
 
+To explain the brain, open `demo/podium-brain-explained.html` the same way. It plays seven scenes: a session loading its
+memories at the start, search, attached resources that load only when asked for, memories shared across machines, weights that
+rise and fall, how secrets are kept out, and memories that sync to files. It is a concept demo and says so on the page: the screens
+are not the final UI, and each secrets guard is marked built or planned. Its controls, including a speed slider, sit below the part
+you record.
+
 Contents:
 
 - [What the demo shows](#what-the-demo-shows)
