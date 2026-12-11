@@ -396,6 +396,43 @@ describe('an Admin and the requests of a project', () => {
     expect(JSON.stringify(log)).not.toContain('the NEW body');
   });
 
+  it("tells the sender, in the console and in their reporter session, when an Admin who is not a member opens their request, and not for a list, a member Admin or the sender's own read", async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const sent = await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body', reason: 'Support asked twice.' });
+    const id = sent.body.request.id as string;
+    const reply = async () => (((await w.report('s2', 'shop', w.sessions.dana)).body as { adminNotices?: { text: string }[] }).adminNotices ?? []).map((n) => n.text);
+    const readsOfDana = async () => (await w.fleet.memoryReads.readsOf(w.dana.person.id)).live;
+    // A list shows names, kinds, states and counts: the sender is not told, and the sender's own words are not in it.
+    const list = await w.as.root.get(`${WEB}/projects/${w.shop.id}/requests?confirm=1`);
+    expect(list.status).toBe(200);
+    expect(list.body.rows[0].requestReason).toBeNull();
+    expect(await readsOfDana()).toEqual([]);
+    expect((await reply()).filter((t) => t.includes('reading your memories'))).toEqual([]);
+    // A member Admin acts as a maintainer, and the sender is not told. The sender reading their own is not told either.
+    expect((await w.as.rita.get(`${WEB}/requests/${id}`)).status).toBe(200);
+    expect((await w.as.dana.get(`${WEB}/requests/${id}`)).status).toBe(200);
+    expect(await readsOfDana()).toEqual([]);
+    // An Admin who is not a member opens it after the confirmation: the sender is told, with the Admin's name and no text.
+    expect((await w.as.root.get(`${WEB}/requests/${id}`)).status).toBe(409);
+    expect(await readsOfDana()).toEqual([]);
+    const one = await w.as.root.get(`${WEB}/requests/${id}?confirm=1`);
+    expect(one.status).toBe(200);
+    expect(one.body.request.requestReason).toBe('Support asked twice.');
+    const live = await readsOfDana();
+    expect(live).toEqual([expect.objectContaining({ admin: 'Root', severity: 'critical', text: 'Root (an Admin) is reading your memories.', thread: `pmr:${w.dana.person.id}` })]);
+    expect(await reply()).toContain('Root (an Admin) is reading your memories.');
+    expect(JSON.stringify(live)).not.toContain('the NEW body');
+    expect(JSON.stringify(live)).not.toContain('Support asked twice.');
+    // The Admin log has who, whose and when, never the text; the same read is one line however often it is opened or pinged.
+    expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toEqual([['memory_read', 'Root opened a request of Dana’s']]);
+    await w.as.root.get(`${WEB}/requests/${id}?confirm=1`);
+    expect((await w.as.root.post(`${WEB}/projects/${w.shop.id}/reading`).set(H).send({ what: 'requests', requestId: id })).status).toBe(200);
+    expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toHaveLength(1);
+    // The maintainers are told too, as before.
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toHaveLength(1);
+  });
+
   it('with no maintainer lets only an Admin who is a member decide, while members can still send', async () => {
     const w = await setup();
     const waiting = await w.shared('seed notes', {}, w.lab.id);

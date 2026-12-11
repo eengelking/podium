@@ -424,7 +424,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     // The ping names what is open, so every read can be kept alive: the log, one memory's log or the memories (#1403). Without a name it is the log's, as before.
     const what = (req.body as { what?: unknown } | undefined)?.what ?? 'log';
     if (what !== 'log' && what !== 'memory-log' && what !== 'memories' && what !== 'requests') return void res.status(400).json({ ok: false, error: 'what is log, memory-log, memories or requests', code: 'invalid' });
-    await fleet.projectReads.note({ name: v.name, actor: v.actor, admin: v.admin, personId: v.personId }, projectId, { kind: what }, true);
+    const viewer = { name: v.name, actor: v.actor, admin: v.admin, personId: v.personId };
+    await fleet.projectReads.note(viewer, projectId, { kind: what }, true);
+    // An open request's detail also keeps the read the sender is told of live. It is the sender of that request of this project, and no one else is kept alive.
+    const requestId = (req.body as { requestId?: unknown } | undefined)?.requestId;
+    if (what === 'requests' && typeof requestId === 'string' && /^[0-9a-f-]{8,64}$/i.test(requestId)) {
+      const found = await fleet.storage.brain.getRequest(requestId);
+      if (found && found.projectId === projectId && found.requesterId !== v.personId) await fleet.memoryReads.readPersonal(viewer, { id: found.requesterId, name: found.requesterName }, 'request', true);
+    }
     res.json({ ok: true });
   }));
 

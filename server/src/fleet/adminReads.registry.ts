@@ -146,6 +146,10 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainRequests.test.ts',
     "tells the maintainers while an Admin who is not a member reads a project's requests, after a confirmation, and records it before answering",
   ], 'fleet/brainRequests.ts'),
+  told({ call: 'tellSender', files: ['fleet/brainRequests.ts'], what: "the sender's own words in one request (the reason, the proposed text and a copy of their personal memory), when an Admin who is not a member opens it: the sender is told in the console and in every reporter session, recorded before the answer, no text (#1404); a list holds none of them, and a member Admin acts as a maintainer and tells no sender (DECISIONS 82)" }, 'memoryReads.readPersonal', [
+    'fleet/brainRequests.test.ts',
+    "tells the sender, in the console and in their reporter session, when an Admin who is not a member opens their request",
+  ], 'fleet/brainRequests.ts'),
   told({ call: 'listRequests', files: ['fleet/brainRequests.ts', 'fleet/brainProjectRoutes.ts'], what: "the store's list of a project's requests, with their proposed text while they are open; the project's page asks it only for a count (#1404)" }, 'projectReads.note', [
     'fleet/brainRequests.test.ts',
     "tells the maintainers while an Admin who is not a member reads a project's requests, after a confirmation, and records it before answering",

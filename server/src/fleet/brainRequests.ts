@@ -202,8 +202,8 @@ export class BrainRequests {
     if (!confirm) {
       const told = await this.maintainerNames(project.id);
       throw new Refused(409, 'confirm', told.length > 0
-        ? `You are not a member of ${project.name}. Its maintainers, ${words(told)}, are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories. Send the request again with confirm=1 once you have said yes.`
-        : `You are not a member of ${project.name}, which has no maintainer, so its members and the other Admins are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories. Send the request again with confirm=1 once you have said yes.`, { project: scope });
+        ? `You are not a member of ${project.name}. Its maintainers, ${words(told)}, are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories, and opening one request also tells the member who sent it. Send the request again with confirm=1 once you have said yes.`
+        : `You are not a member of ${project.name}, which has no maintainer, so its members and the other Admins are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories, and opening one request also tells the member who sent it. Send the request again with confirm=1 once you have said yes.`, { project: scope });
     }
     await this.record(a.viewer, project.id);
     return { project: scope, role: 'reader' };
@@ -215,6 +215,20 @@ export class BrainRequests {
       await this.fleet.projectReads.note(v, projectId, { kind: 'requests' });
     } catch (err) {
       this.d.logger.error('brain.read_not_recorded', `podium: an Admin read of a project could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
+      throw new Refused(503, 'not-recorded', 'This read cannot be recorded, so it was not made.');
+    }
+  }
+
+  /**
+   * An Admin who is not a member opens one request: its detail shows the sender's own words (the reason, the proposed text and a copy of the sender's personal memory), so the sender is told too, in the console and in
+   * their reporter sessions, as when an Admin reads a person's memories (`memoryReads`, #1403). Recorded before anything is answered; a read that cannot be recorded is not made. A list shows no such words.
+   */
+  private async tellSender(a: Actor, requesterId: number, requesterName: string): Promise<void> {
+    if (!a.viewer || requesterId === a.personId) return;
+    try {
+      await this.fleet.memoryReads.readPersonal(a.viewer, { id: requesterId, name: requesterName }, 'request');
+    } catch (err) {
+      this.d.logger.error('brain.read_not_recorded', `podium: an Admin read of a request could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
       throw new Refused(503, 'not-recorded', 'This read cannot be recorded, so it was not made.');
     }
   }
@@ -293,7 +307,8 @@ export class BrainRequests {
       }
       return rows.slice(0, cap);
     };
-    const rows = await this.views(a, await fetch(STATES[q.state], LIST_CAP));
+    // A list shows names, kinds, states and counts. The sender's own reason is their content, so an Admin who reads without being a member gets it only in a request's detail, which tells the sender.
+    const rows = (await this.views(a, await fetch(STATES[q.state], LIST_CAP))).map((v) => (scope.role === 'reader' ? { ...v, requestReason: null } : v));
     const pending = q.state === 'pending' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: ['open'] }, { page: 1, pageSize: 1 })).total;
     const decided = q.state === 'decided' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: STATES.decided }, { page: 1, pageSize: 1 })).total;
     const hit = q.q === '' ? rows : rows.filter((r) => [r.name ?? '', r.requester.name, r.decidedByName ?? ''].some((t) => t.toLowerCase().includes(q.q)));
@@ -327,6 +342,7 @@ export class BrainRequests {
     if (!member && !a.admin) throw noRequest();
     const scope = await this.scopeOf(a, found.projectId, confirm);
     if (scope.role === 'member' && found.requesterId !== a.personId) throw noRequest();
+    if (scope.role === 'reader') await this.tellSender(a, found.requesterId, found.requesterName);
     const [view] = await this.numbered(a, await this.views(a, [found]));
     const memoryId = found.memoryId;
     const current = memoryId === null ? undefined : (await brain.memoryView(memoryId)) ?? undefined;
