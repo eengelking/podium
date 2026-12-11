@@ -367,7 +367,7 @@
 
 /* The members stack in the thread header and the panel it opens (#1236, mockup/podium-chat-redesign.html). Names are prefixed ch-mem and
    ch-stack; `.podium button` (fleet.css) zeroes padding, border and background at 0,1,1, so every button rule here names .podium. */
-.ch-head-top { display: flex; align-items: flex-start; gap: 12px; }
+.ch-head-top { display: flex; align-items: center; gap: 12px; }
 .ch-head-top h2 { flex: 1; min-width: 0; }
 .ch-head h2 .ch-av-pair { flex: none; }
 .podium .ch-stack { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 6px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--ink2); font-size: 12px; font-weight: 600; cursor: pointer; }
