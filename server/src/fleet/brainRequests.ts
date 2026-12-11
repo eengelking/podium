@@ -309,8 +309,8 @@ export class BrainRequests {
       }
       return rows.slice(0, cap);
     };
-    // A list shows names, kinds, states and counts. The sender's own reason is their content, so an Admin who reads without being a member gets it only in a request's detail, which tells the sender.
-    const rows = (await this.views(a, await fetch(STATES[q.state], LIST_CAP))).map((v) => (scope.role === 'reader' ? { ...v, requestReason: null } : v));
+    // A list shows names, kinds, states and counts. The sender's own reason, and the name an add request proposes, are their content, so an Admin who reads without being a member gets them only in a request's detail, which tells the sender. The label replaces the name before the search and the sort, so neither can be probed for it.
+    const rows = (await this.views(a, await fetch(STATES[q.state], LIST_CAP))).map((v) => (scope.role === 'reader' ? { ...v, requestReason: null, ...(v.action === 'add' ? { name: 'a new memory' } : {}) } : v));
     const pending = q.state === 'pending' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: ['open'] }, { page: 1, pageSize: 1 })).total;
     const decided = q.state === 'decided' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: STATES.decided }, { page: 1, pageSize: 1 })).total;
     const hit = q.q === '' ? rows : rows.filter((r) => [r.name ?? '', r.requester.name, r.decidedByName ?? ''].some((t) => t.toLowerCase().includes(q.q)));

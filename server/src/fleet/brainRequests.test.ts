@@ -433,6 +433,39 @@ describe('an Admin and the requests of a project', () => {
     expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toHaveLength(1);
   });
 
+  it("hides a member's proposed name for an add request from an Admin who is not a member in the list, its search and its sort, and keeps it in the detail, which tells the sender", async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const added = await w.send('dana', w.shop.id, { action: 'add', type: 'reference', name: 'zebra secret plan', description: 'd', body: 'b' });
+    expect(added.status).toBe(201);
+    const upd = await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body' });
+    const rm = await w.send('mara', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId });
+    const url = (q: string) => `${WEB}/projects/${w.shop.id}/requests?confirm=1${q}`;
+    const names = (rows: { action: string; name: string | null }[]) => rows.map((r) => `${r.action}:${r.name}`).sort();
+    // The reader gets a neutral label for the add, the project memory's own name for the others.
+    const read = await w.as.root.get(url(''));
+    expect(names(read.body.rows)).toEqual(['add:a new memory', 'remove:deploys', 'update:deploys']);
+    expect(JSON.stringify(read.body)).not.toContain('zebra');
+    // A search by the proposed name finds nothing for the reader (the label is all it can match); the project memory's name still does.
+    expect((await w.as.root.get(url('&q=zebra'))).body.total).toBe(0);
+    expect((await w.as.root.get(url('&q=a%20new%20memory'))).body.total).toBe(1);
+    expect((await w.as.root.get(url('&q=deploys'))).body.total).toBe(2);
+    // A sort by memory cannot order by the hidden name: the add sorts as the label does ("a new memory" before "deploys").
+    const sorted = (await w.as.root.get(url('&sort=memory&dir=asc'))).body.rows as { action: string }[];
+    expect(sorted[0]!.action).toBe('add');
+    // A maintainer finds it by its real name and sees it.
+    const mine = await w.as.ed.get(`${WEB}/projects/${w.shop.id}/requests?q=zebra`);
+    expect(mine.body).toMatchObject({ total: 1, rows: [{ action: 'add', name: 'zebra secret plan' }] });
+    // The detail keeps the real name, and tells the sender.
+    const told = async () => (await w.fleet.memoryReads.readsOf(w.dana.person.id)).live;
+    expect(await told()).toEqual([]);
+    const one = await w.as.root.get(`${WEB}/requests/${added.body.request.id}?confirm=1`);
+    expect(one.body.request.name).toBe('zebra secret plan');
+    expect(await told()).toEqual([expect.objectContaining({ admin: 'Root', text: 'Root (an Admin) is reading your memories.' })]);
+    expect(upd.status).toBe(201);
+    expect(rm.status).toBe(201);
+  });
+
   it('with no maintainer lets only an Admin who is a member decide, while members can still send', async () => {
     const w = await setup();
     const waiting = await w.shared('seed notes', {}, w.lab.id);

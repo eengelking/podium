@@ -76,8 +76,9 @@ a memory the reader may not read answers `404`, as one that does not exist.
   member reads the requests after a confirmation and decides none. The maintainers are told while the Admin reads. Opening
   one request shows its sender's own words (the reason, the proposed text and any copy of the sender's personal memory), so
   the sender is told too, in the console and in a callout in their reporter session, as for any Admin read of a person's
-  content; the record line holds the Admin, the person and the time, never the text. A list holds no sender's reason and
-  tells no sender. An Admin who is a member decides as a maintainer and tells no sender (DECISIONS 82).
+  content; the record line holds the Admin, the person and the time, never the text. A list holds no sender's reason, and shows an
+  add request as "a new memory" in place of the name the sender proposed (its search and its sort see that label, not the
+  name); it tells no sender. A request to change, remove or link a project memory shows that memory's own name. An Admin who is a member decides as a maintainer and tells no sender (DECISIONS 82).
 - **A rejection has a reason of 10 to 200 characters,** which the sender is told; an approval has none. The sender's own reason
   is optional, up to 300. A reason that looks like a secret is refused, as a delete's is.
 - **A requester sees the outcome** once, in the console and as a callout in the reporter: approved, rejected with its reason,
