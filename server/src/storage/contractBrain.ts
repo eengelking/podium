@@ -172,7 +172,7 @@ export function brainCases(o: Openers): void {
     const m = await personal(s, ed.id, { content: text({ tags: ['t'], resources: [{ name: 'r', description: '', content: 'c' }] }) });
     const version = m.versionId!;
     await s.brain.trashMemory(m.id, ADMIN, T0);
-    const none = { trashed: 0, ownerless: 0, tombstones: 0, versions: 0, requests: 0, queries: 0, changes: 0, log: 0, marks: 0, faded: 0, more: false };
+    const none = { trashed: 0, ownerless: 0, tombstones: 0, versions: 0, requests: 0, notices: 0, queries: 0, changes: 0, log: 0, marks: 0, faded: 0, more: false };
     expect(await s.brain.sweepBrain(T0 + 30 * DAY_MS)).toEqual(none);
     const swept = T0 + 30 * DAY_MS + 1;
     expect(await s.brain.sweepBrain(swept)).toEqual({ ...none, trashed: 1 });

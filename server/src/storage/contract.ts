@@ -33,6 +33,7 @@ import { credentialHistoryCases } from './contractCredentialHistory.js';
 import { brainCases } from './contractBrain.js';
 import { brainProjectCases } from './contractBrainProject.js';
 import { maintainerAskCases } from './contractMaintainerAsks.js';
+import { projectNoticeCases } from './contractProjectNotices.js';
 import { brainLogCases } from './contractBrainLog.js';
 import { brainWeightCases } from './contractBrainWeight.js';
 import { brainSearchStoreCases } from './contractBrainSearch.js';
@@ -149,6 +150,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     brainCases(against);
     brainProjectCases(against);
     maintainerAskCases(against);
+    projectNoticeCases(against);
     brainLogCases(against);
     brainWeightCases(against);
     brainSearchStoreCases(against);

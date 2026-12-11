@@ -139,7 +139,7 @@ describe('openDb', () => {
     for (const t of ['brain_agent_maintainers', 'brain_reporters']) old.exec(`DROP TABLE ${t}`);
     // Migrations 79 and 80 make the join, read and leave alert and the notices of a change to who can read a project (#1433); the older database has none of it.
     for (const t of ['access_notice_told', 'access_notices', 'access_alert_told', 'access_alerts', 'access_windows']) old.exec(`DROP TABLE ${t}`);
-    for (const t of ['brain_maintainer_asks', 'project_changes', 'directory_rules', 'session_projects', 'project_maintainers', 'project_groups', 'project_names', 'projects']) old.exec(`DROP TABLE ${t}`);
+    for (const t of ['brain_project_notices', 'brain_maintainer_asks', 'project_changes', 'directory_rules', 'session_projects', 'project_maintainers', 'project_groups', 'project_names', 'projects']) old.exec(`DROP TABLE ${t}`);
     // Migration 77 makes the weight, votes and daily counts of the brain (#1400), and 84 the flags (#1404); the older database has none of it.
     for (const t of ['brain_flags', 'brain_use_marks', 'brain_use_days', 'brain_vote_events', 'brain_votes']) old.exec(`DROP TABLE ${t}`);
     // Migration 76 makes the memory log (#1427), and 75 the memory of the brain (#1397); the older database has none of it.

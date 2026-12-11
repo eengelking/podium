@@ -1254,7 +1254,7 @@ ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS trash_reason TXT;
   },
   {
     version: 59,
-    // Project memories, their requests and their flags (#1404): six nullable columns on a request, two indexes and the flags table. See SQLite migration 84. A step that stopped half way runs again: each is made only if missing.
+    // Project memories, their requests and their flags (#1404): eleven nullable columns on a request, two indexes, the flags table and the notices table. See SQLite migration 84. A step that stopped half way runs again: each is made only if missing.
     statements: steps(`
 ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS source_memory K(36);
 ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS target_memory K(36);
@@ -1262,6 +1262,11 @@ ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS link_kind K(16);
 ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS outcome_seen_at INT;
 ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decision_reason TXT;
 ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS request_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS memory_name TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS requested_by_agent TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS requested_by_agent_name TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decided_by_agent TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decided_by_agent_name TXT;
 CREATE INDEX IF NOT EXISTS brain_requests_source ON brain_requests(source_memory);
 CREATE INDEX IF NOT EXISTS brain_requests_project ON brain_requests(project_id, state, created_at, seq);
 CREATE TABLE IF NOT EXISTS brain_flags (
@@ -1278,6 +1283,18 @@ CREATE TABLE IF NOT EXISTS brain_maintainer_asks (
 ) TABLE_OPTIONS;
 CREATE INDEX IF NOT EXISTS brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
 CREATE INDEX IF NOT EXISTS brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);
+CREATE TABLE IF NOT EXISTS brain_project_notices (
+  id K(36) PRIMARY KEY, kind K(40) NOT NULL, project_id INT NOT NULL, person_id INT NOT NULL, memory_id K(36), severity K(16) NOT NULL, head TXT NOT NULL, rest TXT NOT NULL, terminal TXT, link_json TXT, notice_key K(64),
+  created_at INT NOT NULL, acknowledged_at INT,
+  CONSTRAINT fk_brain_project_notices_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_project_notices_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_project_notices_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_project_notices_person ON brain_project_notices(person_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_project_notices_key ON brain_project_notices(notice_key, person_id);
+CREATE INDEX IF NOT EXISTS brain_project_notices_created ON brain_project_notices(created_at);
+CREATE INDEX IF NOT EXISTS brain_project_notices_memory ON brain_project_notices(memory_id);
+CREATE INDEX IF NOT EXISTS brain_project_notices_project ON brain_project_notices(project_id);
 `),
   },
 ];

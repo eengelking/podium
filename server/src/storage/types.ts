@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1527,7 +1527,7 @@ export interface BrainStore {
    * the trash, a link makes the edge), by the request and approved by `by`, and answers with what it made. A request that can no longer be applied (the memory changed, is in the trash or was purged, the other end of its link is gone, or its text was
    * purged) ends `stale` and applies nothing; a refusal while applying (a limit) leaves it open. The index is told after the commit.
    */
-  decideRequest(id: string, outcome: 'approved' | 'rejected' | 'withdrawn', by: BrainActor, now: number, o?: { limits?: Partial<BrainLimits>; reason?: string }): Promise<DecidedRequest>;
+  decideRequest(id: string, outcome: 'approved' | 'rejected' | 'withdrawn', by: BrainActor, now: number, o?: { limits?: Partial<BrainLimits>; reason?: string; agent?: { id: string; name: string } }): Promise<DecidedRequest>;
   /** Records that the requester saw how their request ended (approved, rejected or stale), once: a second call keeps the first time. `not-found` for another person's request and for one with no outcome. */
   markOutcomeSeen(requestId: string, personId: number, now: number): Promise<BrainRequest>;
   /** A person's requests that ended and whose outcome they have not seen, the later decided first, with no text. */
@@ -1545,6 +1545,19 @@ export interface BrainStore {
   flag(memoryId: string, personId: number, now: number, limits?: Partial<BrainLimits>): Promise<FlagResult>;
   /** A maintainer clears every flag of an active or flagged memory: the flaggers are emptied, a flagged memory is active again, and a memory that was hidden is read again. The index is told. */
   clearFlags(memoryId: string, now: number): Promise<MemoryRow>;
+  /**
+   * Raises one notice for each of these people, in one transaction (#1404): the words, the memory's name in them (never its text) and where they go, kept for 30 days until the person acknowledges them. A person already given a notice with the same
+   * `key` is given none (acknowledged or not), and a person who is not there is skipped. Resolves with the notices it made. `not-found` for a project or memory that is not there, `invalid` for words, a kind or a key over their length.
+   */
+  raiseProjectNotice(input: ProjectNoticeIn, now: number): Promise<{ personId: number; id: string }[]>;
+  /** The notices a person is owed: not acknowledged and raised less than 30 days before `now`, newest first, at most 100. */
+  projectNoticesOwed(personId: number, now: number): Promise<ProjectNoticeRow[]>;
+  /** The person acknowledges a notice: true when it was theirs and owed, false for another person's, one already acknowledged and one that is not there. */
+  acknowledgeProjectNotice(id: string, personId: number, now: number): Promise<boolean>;
+  /** Removes the notices with this key that nobody has acknowledged (an ask that was withdrawn). Resolves with how many. */
+  takeBackProjectNotices(key: string, now: number): Promise<number>;
+  /** Removes the notices raised 30 days or more before `now`, acknowledged or not. Resolves with how many. `sweepBrain` does it too. */
+  sweepProjectNotices(now: number): Promise<number>;
   /** The people who currently flag a memory, by when each flagged and then by person id: their names and times, never a reason. Empty for a memory that has none or is not there. */
   flaggers(memoryId: string): Promise<{ personId: number; personName: string; t: number }[]>;
   /** How many different people have flagged the memory. */

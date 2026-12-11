@@ -477,4 +477,45 @@ export function brainProjectCases(o: Openers): void {
     await refused(s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', content: text(), baseVersion: saw }, T0 + 5), 'invalid');
   });
 
+  onEachAdapter(o, 'a request keeps the memory\'s name and the agent that sent it, and a decision the agent that made it, all read without the text; a purge blanks the name with the text (#1404)', async (s) => {
+    const sam = await person(s, 'sam');
+    const alpha = await s.projects.create('alpha', T0);
+    const pm = await project(s, alpha.id, { content: text({ name: 'Tabs rule' }) });
+    const other = await project(s, alpha.id, { content: text({ name: 'Other rule' }) });
+    const mine = await personal(s, sam.id, { projectId: alpha.id, content: text({ type: 'feedback', name: 'My own note' }) });
+    const agent = { id: '7', name: 'worker' };
+    const ask = (over: Partial<Parameters<Storage['brain']['openRequest']>[0]>, now = T0 + 1) =>
+      s.brain.openRequest({ action: 'update', memoryId: pm.id, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', content: text({ name: 'Tabs rule', body: 'x' }), ...over }, now);
+    // The name is the memory's current one for an update, a remove and a link, the proposed one for an add and the source's for a copy; the agent is kept as its id and the name it had.
+    const update = await ask({ agent });
+    expect(update).toMatchObject({ memoryName: 'Tabs rule', requestedByAgent: '7', requestedByAgentName: 'worker', decidedByAgent: null, decidedByAgentName: null });
+    const remove = await ask({ action: 'remove', content: undefined, memoryId: other.id });
+    expect(remove).toMatchObject({ memoryName: 'Other rule', requestedByAgent: null, requestedByAgentName: null });
+    const link = await ask({ action: 'link', targetMemory: other.id, linkKind: 'related', content: undefined, agent });
+    expect(link.memoryName).toBe('Tabs rule');
+    const add = await ask({ action: 'add', memoryId: null, content: text({ name: 'Brand new' }) });
+    expect(add.memoryName).toBe('Brand new');
+    const copy = await ask({ action: 'add', memoryId: null, content: undefined, sourceMemory: mine.id });
+    expect(copy.memoryName).toBe('My own note');
+    // Read in a list and by id with no text, and through a decision, which also keeps who decided: a person, or an agent acting for a maintainer.
+    const rows = async () => Object.fromEntries((await s.brain.listRequests({ requesterId: sam.id }, { pageSize: 50 })).rows.map((r) => [r.id, r]));
+    expect(await rows()).toMatchObject({ [update.id]: { memoryName: 'Tabs rule', requestedByAgent: '7', requestedByAgentName: 'worker', content: null } });
+    expect(await s.brain.getRequest(link.id)).toMatchObject({ memoryName: 'Tabs rule', requestedByAgentName: 'worker' });
+    const by = await s.brain.decideRequest(add.id, 'rejected', ADMIN, T0 + 2, { reason: WHY, agent: { id: '9', name: 'helper' } });
+    expect(by).toMatchObject({ decidedBy: 'person:1', decidedByAgent: '9', decidedByAgentName: 'helper', memoryName: 'Brand new' });
+    const viaAgent = await s.brain.decideRequest(remove.id, 'rejected', { kind: 'agent', id: '11', name: 'auditor' }, T0 + 3, { reason: WHY });
+    expect(viaAgent).toMatchObject({ decidedBy: 'agent:11', decidedByAgent: '11', decidedByAgentName: 'auditor' });
+    expect(await s.brain.decideRequest(link.id, 'withdrawn', ADMIN, T0 + 4)).toMatchObject({ decidedByAgent: null, decidedByAgentName: null });
+    expect((await s.brain.unseenOutcomes(sam.id)).rows.map((r) => [r.id, r.memoryName, r.decidedByAgentName])).toEqual([[remove.id, 'Other rule', 'auditor'], [add.id, 'Brand new', 'helper']]);
+    // A purge of the memory a request is about, or of the one a copy was made from, blanks the name with the text; the others keep theirs.
+    await s.brain.purgeExposedSecret(other.id, ADMIN, T0 + 5);
+    expect(await s.brain.getRequest(remove.id)).toMatchObject({ memoryName: null, decidedByAgentName: 'auditor' });
+    await s.brain.purgeExposedSecret(mine.id, ADMIN, T0 + 6);
+    expect(await s.brain.getRequest(copy.id)).toMatchObject({ memoryName: null });
+    expect(await s.brain.getRequest(update.id)).toMatchObject({ memoryName: 'Tabs rule' });
+    // A name and an agent are text of a bounded length: an agent with no id or a name of more than 120 characters is refused.
+    await refused(ask({ agent: { id: '', name: 'x' } }), 'invalid');
+    await refused(ask({ agent: { id: '7', name: 'n'.repeat(121) } }), 'invalid');
+  });
+
 }

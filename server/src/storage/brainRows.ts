@@ -323,7 +323,56 @@ export interface BrainRequest {
   decisionReason: string | null;
   /** Why the requester asks, up to `REQUEST_REASON_MAX` characters, or null. It is read with the request without its text, and a purge blanks it with the text, because a requester can paste memory text into it. */
   requestReason: string | null;
+  /** The memory's name (a title, never text): the current one for an update, a remove and a link, the proposed one for an add, the source's for a copy. A purge of the memory or its source blanks it. */
+  memoryName: string | null;
+  /** The agent that sent the request (its id, and the name it had), when one did; null for a person's own. */
+  requestedByAgent: string | null;
+  requestedByAgentName: string | null;
+  /** The agent that made the decision (its id, and the name it had), when one did. */
+  decidedByAgent: string | null;
+  decidedByAgentName: string | null;
 }
+
+/** A notice of a request, a flag or an ask to maintain, to be raised for each of the people it is for. The words hold a memory's name and never its text. */
+export interface ProjectNoticeIn {
+  personIds: number[];
+  /** What it is about, as the server names it (`flag`, `hidden`, `ask-maintainer`…): 1 to 40 characters. */
+  kind: string;
+  projectId: number;
+  severity: 'info' | 'warning';
+  /** The bold first sentence (at most 300 characters) and the rest (at most 1000). */
+  head: string;
+  rest: string;
+  /** What `podium-reporter` shows when it is not the console's words (at most 1000). */
+  terminal?: string | null;
+  /** Where it goes, as JSON the server writes and reads (at most 2000 characters). */
+  linkJson?: string | null;
+  /** Names the thing it is about, at most 64 characters, so it is raised once for a person and taken back together (`ask:<id>`). */
+  key?: string | null;
+  /** The memory it names, so a purge of that memory removes it. */
+  memoryId?: string | null;
+}
+
+/** A notice as it is kept for one person. */
+export interface ProjectNoticeRow {
+  id: string;
+  kind: string;
+  projectId: number;
+  personId: number;
+  severity: 'info' | 'warning';
+  head: string;
+  rest: string;
+  terminal: string | null;
+  linkJson: string | null;
+  key: string | null;
+  memoryId: string | null;
+  createdAt: number;
+  acknowledgedAt: number | null;
+}
+
+/** How long a project notice is owed, and the most one person is owed at once. */
+export const PROJECT_NOTICE_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
+export const PROJECT_NOTICE_OWED_MAX = 100;
 
 /** A request as it is opened: what it asks, in whose name, and for a copy or a link the memory it names. */
 export interface NewRequest {
@@ -338,6 +387,8 @@ export interface NewRequest {
   /** For a `link`: the memory at the other end and the kind, which are the edge's. */
   targetMemory?: string;
   linkKind?: BrainEdge['kind'];
+  /** The agent that sends the request for its person: its id and name, kept on the request. */
+  agent?: { id: string; name: string };
   /** The version of the memory the sender saw (for a copy, of the personal memory): the request binds to exactly it, and is refused with `version-mismatch` when the memory's current version differs. None binds to the current one. For an add with no source it is `invalid`. */
   baseVersion?: string;
   /** Why the requester asks: optional, trimmed, none when empty, at most `REQUEST_REASON_MAX` characters (`invalid` over it). On every action. */
@@ -410,6 +461,8 @@ export interface BrainSweep {
   tombstones: number;
   versions: number;
   requests: number;
+  /** Project notices raised 30 days ago or more, removed. */
+  notices: number;
   queries: number;
   changes: number;
   /** Memory log entries removed: those of a memory whose tombstone was removed, and `session-load` and `search` entries as old as a tombstone is kept. */

@@ -1081,6 +1081,7 @@ export function upgradeCases(o: UpgradeOpeners): void {
       // A request an older database rejected has no reason, which a new rejection requires.
       expect(listed.rows.map((r) => r.decisionReason)).toEqual([null, null, null]);
       expect(listed.rows.map((r) => r.requestReason)).toEqual([null, null, null]);
+      expect(listed.rows.map((r) => [r.memoryName, r.requestedByAgent, r.requestedByAgentName, r.decidedByAgent, r.decidedByAgentName])).toEqual([[null, null, null, null, null], [null, null, null, null, null], [null, null, null, null, null]]);
       // The two that ended are outcomes their requester has not seen, the later decided first, and one is seen.
       expect((await s.brain.unseenOutcomes(5)).rows.map((r) => r.id)).toEqual(['r-rejected', 'r-approved']);
       expect(await s.brain.markOutcomeSeen('r-approved', 5, T0 + 10)).toMatchObject({ outcomeSeenAt: T0 + 10 });
@@ -1109,6 +1110,20 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect(await s.projects.askOf(p.id, ann.id)).toMatchObject({ howEnded: 'appointed' });
       // The upgraded request is still read.
       expect((await s.brain.getRequest('r-1'))).toMatchObject({ state: 'approved', decisionReason: null });
+    } finally {
+      await s.close();
+    }
+  });
+  it('makes the table of project notices, empty and working, with the requests an older database holds, when the database is upgraded (#1404)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], { brainRequests: [{ id: 'r-1', action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: null, state: 'rejected', createdAt: T0, decidedAt: T0 + 1, decidedBy: 'agent:9' }] });
+    try {
+      const p = await s.projects.create('shop', T0);
+      const ann = (await s.people.createPerson('ann', [], T0)).person;
+      expect(await s.brain.projectNoticesOwed(ann.id, T0)).toEqual([]);
+      expect(await s.brain.raiseProjectNotice({ personIds: [ann.id], projectId: p.id, kind: 'flag', severity: 'info', head: 'Bo flagged a memory.', rest: 'Tabs rule.', key: 'k' }, T0 + 1)).toHaveLength(1);
+      expect(await s.brain.sweepProjectNotices(T0 + 2)).toBe(0);
+      // A request from before keeps no agent and no name, and a decision made by an agent before had no name for it.
+      expect(await s.brain.getRequest('r-1')).toMatchObject({ decidedBy: 'agent:9', decidedByAgent: null, decidedByAgentName: null, memoryName: null, requestedByAgent: null });
     } finally {
       await s.close();
     }
