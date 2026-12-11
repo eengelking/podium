@@ -66,17 +66,17 @@ Every change to who can read a project is told, in the lower-right notice of the
 
 ## People's memories
 
-**People's memories** lists each person with counts of their memories and nothing else. It has one search, for a person, and no cost column yet.
+**People's memories** lists each person with counts of their memories and nothing else. It has one search, for a person, and no cost column.
 
 An Admin never reads a person's memories in silence. **Read memories** first asks, naming who is told and what they will see in the console and in `podium-reporter`. **Cancel** reads nothing and records nothing. After you confirm, the read is recorded and the person is told at once, in the lower-right notice (Critical, with no X, while you read) and in each of their running sessions. A person with no running session is told from the record instead. The list sorts by a date or by state. It has no search, no filter and no edit, and an Admin never edits a memory. A red line shows while you read, with **Stop reading**, and the person is told again every 15 seconds while it is open. When it ends the person's notice becomes an Info notice they can close.
 
-Opening one memory asks again. You can **delete** it with a reason, which moves it to Recently deleted, or **purge** it for an exposed secret with a reason, which removes every copy (rotate the secret too, because files already on a person's machine stay). Both are told to the people they belong to, naming you and the reason, as a Critical notice that stays until they close it. The reason is kept in the Admin log, the Memory record and the person's notice. It is not kept on the memory itself yet.
+Opening one memory asks again. You can **delete** it with a reason, which moves it to Recently deleted, or **purge** it for an exposed secret with a reason, which removes every copy (rotate the secret too, because files already on a person's machine stay). Both are told to the people they belong to, naming you and the reason, as a Critical notice that stays until they close it. The reason is kept in the Admin log, the Memory record and the person's notice, and on the memory itself: its owner sees "Reason: ..." on Recently deleted and on the memory's page, a project's members see it too, and so do you. A purged memory's page shows the reason you typed. Restoring the memory clears it.
 
 A project's memories and log are read from its page (**Open memories** and **Project log**). When you are a member, you read as a maintainer: no question, no notice, and a line in the Admin log. When you are not, you are asked first, and its maintainers are told (with none, its members and the other Admins).
 
 ## Memory settings
 
-**Memory settings** has the **Brain** switch, the same flag as Admin > Settings > Feature flags. Turning it on or off asks first ("Turn the brain on?" or "Turn the brain off?"), and **Cancel** changes nothing. The **weight amounts** save when you leave their box. The **limits** are shown and cannot be changed yet.
+**Memory settings** has the **Brain** switch, the same flag as Admin > Settings > Feature flags. Turning it on or off asks first ("Turn the brain on?" or "Turn the brain off?"), and **Cancel** changes nothing. The **weight amounts** save when you leave their box. The **limits** (the lengths, the counts, the trash days and the tombstone days) are number boxes that save when you leave them or press Enter. Each says its range, a whole number from 1 to its top. If the server refuses a number, its reason shows under the box and nothing is saved. A new limit applies to the next write: a memory already over a lowered limit is kept, and only a later change that stays over it is refused. Each change is a line in the Admin log.
 
 ## Memory record
 

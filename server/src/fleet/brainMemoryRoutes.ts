@@ -15,8 +15,8 @@ import { IndexingError } from '../brain/brainSearch.js';
 import { tokenize } from '../brain/memoryIndex.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
 import {
-  BrainError, checkedContent, cleanText, limitsOf, mayRead,
-  type BrainActor, type BrainContent, type BrainContentIn, type BrainReader, type MemoryView,
+  BrainError, checkedContent, cleanText, mayRead,
+  type BrainActor, type BrainContent, type BrainContentIn, type BrainLimits, type BrainReader, type MemoryView,
 } from '../storage/brainRows.js';
 import type { PeerDeps } from './peerRoutes.js';
 
@@ -136,8 +136,8 @@ export function mergedContent(f: Fields, base: BrainContent): BrainContentIn {
  * The server's own check of what is about to be stored (SPEC 13.2 and 13.7): the lengths, control characters and tags, then the secret patterns over every text as it will be stored.
  * A refusal names the patterns and never the text.
  */
-export function checkContent(input: BrainContentIn, current?: BrainContent): void {
-  const c = checkedContent(input, limitsOf(), current);
+export function checkContent(input: BrainContentIn, limits: BrainLimits, current?: BrainContent): void {
+  const c = checkedContent(input, limits, current);
   // The tags are also read as sent, before they were lowercased: a pattern can depend on the case.
   const texts = [c.name, c.description, c.body, ...c.tags, ...input.tags.map(cleanText), ...c.resources.flatMap((r) => [r.name, r.description, r.content])];
   const found = [...new Set(texts.flatMap((t) => secretPatternNames(t)))];
@@ -303,7 +303,7 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     // The store refuses this too; said here so that no list of similar memories comes first for a save that cannot be made.
     if (global && type !== 'user' && type !== 'feedback') throw invalid('A Global memory is of type user or feedback');
     const content = mergedContent(f, { type, name, description, body: text, tags: [], resources: [] });
-    checkContent(content);
+    checkContent(content, await who.brain.brainLimits());
     await checkLinks(who, f.links, null);
     if (!anyway) {
       const similar = await similarTo(who, name);
@@ -330,10 +330,11 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     const stale = (): BrainError => new BrainError('version-mismatch', 'The memory has a newer version: open it again and make the change to that one');
     if (version !== header.versionId) throw stale();
     await checkLinks(who, f.links, id);
+    const limits = await who.brain.brainLimits();
     const out = await who.brain.changeMemory(id, (current) => {
       if (current.id !== version) throw stale();
       const content = mergedContent(f, current.content);
-      checkContent(content, current.content);
+      checkContent(content, limits, current.content);
       return { version, content, author: who.author };
     }, fleet.now());
     res.json({ ok: true, created: false, id, version: out.memory.versionId!, changed: out.changed, ...(await addLinks(who, f.links, id)) } satisfies BrainSaveAnswer);

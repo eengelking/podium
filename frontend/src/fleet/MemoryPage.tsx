@@ -169,6 +169,7 @@ export function MemoryPage({ api, id, me, projects, rev, now, onGone }: { api: M
           <p className="mm-delline hint">
             {m.trashedByName ?? "Someone"} deleted it {agoOf(m.trashedAt ?? now, now)}. Until then you can restore it, and agents do not find it.
           </p>
+          {m.trashReason && <p className="mm-delline hint">Reason: {m.trashReason}</p>}
         </div>
       )}
       <div className="page-h">

@@ -367,6 +367,19 @@ describe("Recently deleted and My log", () => {
     fireEvent.click(within(table).getByRole("button", { name: "Restore Prefer tabs" }));
     await waitFor(() => expect(api.restore).toHaveBeenCalled());
   });
+  it("shows the reason an Admin gave on a deleted memory, in the list and on its page, and nothing when there is none", async () => {
+    const gave = { state: "trashed", trashedAt: NOW - DAY, trashedByName: "Dana", trashReason: "held a supplier's price", endsAt: NOW + 29 * DAY } as const;
+    const api = fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 1, page: 1, pageSize: 50, sort: "trashed", rows: [row(gave)] })), get: vi.fn(async () => detail(gave)) });
+    show("#/me/memories/trash", api);
+    expect(await screen.findByText("Reason: held a supplier's price")).toBeInTheDocument();
+    cleanup();
+    show("#/me/memories/memory/11111111-1111-1111-1111-111111111111", api);
+    expect(await screen.findByText("Reason: held a supplier's price")).toBeInTheDocument();
+    cleanup();
+    show("#/me/memories/trash", fakeApi());
+    await screen.findByTestId("trash-list");
+    expect(screen.queryByText(/^Reason: /)).toBeNull();
+  });
   it("says nothing is deleted, and lists the person's own log", async () => {
     show("#/me/memories/trash", fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 50, sort: "trashed", rows: [] })) }));
     expect(await screen.findByText("Nothing deleted lately")).toBeInTheDocument();

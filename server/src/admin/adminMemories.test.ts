@@ -1,6 +1,6 @@
 // Admin > Memories (#1403, SPEC 13.3, 13.8, 13.11 and 13.13, DECISIONS 82 and 83, PROJECT.md "An Admin Never Reads in Silence"): an Admin reads and deletes and never edits, and never reads in silence. These cases sign in as an
 // Admin, make each read, delete and purge, and assert who is told, in the console and in `podium-reporter`, with no text anywhere in a record, a log line or a notice.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -12,7 +12,7 @@ import { standIn } from '../fleet/testCertificates.js';
 import { createAdminRouter } from './adminRouter.js';
 import { fixtureReport } from '../fleet/testing.js';
 import type { Report } from '../fleet/protocol.js';
-import type { BrainContentIn } from '../storage/brainRows.js';
+import { BRAIN_LIMIT_RANGES, type BrainContentIn } from '../storage/brainRows.js';
 
 const SECRET = 'admin-secret-for-the-memories';
 const NOW = 1_800_000_000_000;
@@ -116,9 +116,49 @@ describe('the settings', () => {
     expect((await w.admin.dana.put(`${A}/settings`).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
     expect((await w.logged()).map((l) => l[0])).toContain('brain_weights_changed');
   });
+
+  it('changes the limits, checks each, logs the change like the weights, and the next write and the trash window use them (#1584)', async () => {
+    const w = await setup();
+    // Both answers carry the range of each of the twelve limits, from the store's own list (#1584).
+    const ranges = Object.fromEntries(Object.entries(BRAIN_LIMIT_RANGES).map(([k, r]) => [k, { min: 1, max: r.max }]));
+    expect(Object.keys(ranges)).toHaveLength(12);
+    expect((await w.admin.dana.get(`${A}/settings`)).body.ranges).toEqual(ranges);
+    const put = await w.admin.dana.put(`${A}/settings`).set(HA).send({ limits: { body: 20_000, trashDays: 7 } });
+    expect(put.body.ranges).toEqual(ranges);
+    expect(put.body.ranges.body).toEqual({ min: 1, max: 100_000 });
+    expect(put.body).toMatchObject({ ok: true, limits: { body: 20_000, trashDays: 7, perPerson: 5_000 }, weights: { up: 3 } });
+    expect((await w.admin.dana.get(`${A}/settings`)).body.limits).toMatchObject({ body: 20_000, trashDays: 7 });
+    expect((await w.logged()).filter((l) => l[0] === 'brain_limits_changed')).toEqual([['brain_limits_changed', 'Brain limits changed: body 10000 to 20000, trashDays 30 to 7']]);
+    // A save over the old default is kept now, and the window of a delete is the saved one.
+    const big = await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: text('big', 'feedback', { body: 'x'.repeat(15_000) }), author: AGENT }, NOW + 5);
+    expect(big.state).toBe('active');
+    const gone = await w.admin.dana.delete(`${A}/memories/${big.id}`).set(HA).send({ reason: 'Too big.' });
+    expect(gone.body).toMatchObject({ ok: true, endsAt: NOW + 7 * 86_400_000 });
+    // Both at once change both, and the amounts and the limits are each refused with nothing saved.
+    expect((await w.admin.dana.put(`${A}/settings`).set(HA).send({ weights: { up: 4 }, limits: { name: 200 } })).body).toMatchObject({ ok: true, weights: { up: 4 }, limits: { name: 200 } });
+    for (const bad of [{ limits: {} }, { limits: [] }, { limits: 5 }, { limits: { nope: 1 } }, { limits: { body: 0 } }, { limits: { body: 'a lot' } }, { limits: { trashDays: 99_999 } }, { weights: { up: 9 }, limits: { body: 0 } }, { weights: 5 }, {}]) {
+      expect((await w.admin.dana.put(`${A}/settings`).set(HA).send(bad)).body).toMatchObject({ ok: false, code: 'invalid' });
+    }
+    expect((await w.admin.dana.get(`${A}/settings`)).body).toMatchObject({ weights: { up: 4 }, limits: { body: 20_000, name: 200 } });
+    expect((await w.logged()).filter((l) => l[0] === 'brain_limits_changed')).toHaveLength(2);
+  });
 });
 
 describe('the people, with counts only', () => {
+  it('reads the counts of a whole page of people, or of every person to sort by a count, in one store call (#1584)', async () => {
+    const w = await setup();
+    const counts = vi.spyOn(w.storage.brain, 'personMemoryCounts');
+    const list = vi.spyOn(w.storage.brain, 'listMemories');
+    const byName = await w.admin.dana.get(`${A}/people?pageSize=100`);
+    expect(byName.body.rows.length).toBeGreaterThan(3);
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect(counts.mock.calls[0]![0]).toEqual(expect.arrayContaining(byName.body.rows.map((r: { id: number }) => r.id)));
+    const byCount = await w.admin.dana.get(`${A}/people?sort=trashed&dir=desc`);
+    expect(byCount.body.rows.length).toBe(byName.body.rows.length);
+    expect(counts).toHaveBeenCalledTimes(2);
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it('counts the memories and those in Recently deleted of each person, and names no memory', async () => {
     const w = await setup();
     await w.storage.brain.trashMemory(w.global.id, { kind: 'person', id: '1', name: 'Ed' }, NOW + 9);
@@ -347,6 +387,13 @@ describe("an Admin's delete and purge", () => {
     expect(gone.body).toMatchObject({ ok: true, id: w.secret.id, trashedAt: NOW, endsAt: NOW + 30 * 86_400_000, told: 1, sessions: 1, asMaintainer: false });
     const header = (await w.storage.brain.memoryHeader(w.secret.id))!;
     expect([header.state, header.trashedByName]).toEqual(['trashed', 'Dana']);
+    // The typed reason is on the memory (#1584): the owner sees it in Recently deleted and on the memory's page, the Admin on the page and in the person's list, and it is words and never a memory's text.
+    expect(header.trashReason).toBe('Held a password hint.');
+    const ownersTrash = await w.as.ed.get(`${RESPOND}/brain/trash`).set(H);
+    expect(ownersTrash.body.rows).toEqual([expect.objectContaining({ id: w.secret.id, trashedByName: 'Dana', trashReason: 'Held a password hint.' })]);
+    expect((await w.as.ed.get(`${RESPOND}/brain/memories/${w.secret.id}`).set(H)).body.memory).toMatchObject({ state: 'trashed', trashReason: 'Held a password hint.' });
+    expect((await w.admin.dana.get(`${A}/memories/${w.secret.id}?confirm=1`)).body.memory).toMatchObject({ state: 'trashed', trashReason: 'Held a password hint.' });
+    expect((await w.admin.dana.get(`${A}/people/${w.ed.person.id}/memories?confirm=1`)).body.rows).toEqual(expect.arrayContaining([expect.objectContaining({ id: w.secret.id, trashReason: 'Held a password hint.' })]));
     const words = 'Dana (an Admin) deleted one of your memories. Reason: Held a password hint.';
     expect((await feed(w, 'ed')).acts).toEqual([expect.objectContaining({ admin: 'Dana', kind: 'memory_deleted', text: words, at: NOW, thread: `mact:${w.ed.person.id}` })]);
     expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain(words);
@@ -359,6 +406,7 @@ describe("an Admin's delete and purge", () => {
     expect((await feed(w, 'ed')).acts).toEqual([]);
     // The owner restores it, as they can any memory of theirs in the trash.
     expect((await w.as.ed.post(`${RESPOND}/brain/memories/${w.secret.id}/restore`).set(H)).body).toMatchObject({ ok: true, state: 'active' });
+    expect((await w.storage.brain.memoryHeader(w.secret.id))!.trashReason).toBeNull();
     expect((await w.admin.dana.delete(`${A}/memories/not-an-id`).set(HA).send({ reason: 'x' })).status).toBe(404);
   });
 
@@ -395,7 +443,8 @@ describe("an Admin's delete and purge", () => {
     expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain(words);
     expect((await w.logged()).filter((l) => l[0] === 'memory_purged').map((l) => l[1])).toEqual(['Dana purged, for an exposed secret, a memory of Ed’s. Reason: A password was pasted.']);
     const page = await w.admin.dana.get(`${A}/memories/${w.secret.id}`);
-    expect(page.body.memory).toEqual(expect.objectContaining({ id: w.secret.id, state: 'deleted' }));
+    // The page shows the reason the Admin typed, and the store's own code apart from it (#1584).
+    expect(page.body.memory).toEqual(expect.objectContaining({ id: w.secret.id, state: 'deleted', reason: 'A password was pasted.', code: 'secret' }));
     noText(page.body, await w.logged());
     expect(JSON.stringify(page.body)).not.toContain(NAME);
     // A tombstone is gone for a second purge and a delete.
@@ -408,6 +457,11 @@ describe("an Admin's delete and purge", () => {
     // An Admin who is a member purges as a maintainer, with a reason all the same.
     const third = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('third'), author: AGENT }, NOW + 30);
     expect((await w.admin.rita.post(`${A}/purge/${third.id}`).set(HA).send({})).body).toMatchObject({ code: 'invalid' });
+    // A maintainer's delete with no reason leaves none on the memory (#1584).
+    const fourth = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('fourth'), author: AGENT }, NOW + 31);
+    expect((await w.admin.rita.delete(`${A}/memories/${fourth.id}`).set(HA).send({})).body).toMatchObject({ ok: true, asMaintainer: true });
+    expect((await w.storage.brain.memoryHeader(fourth.id))!.trashReason).toBeNull();
+    expect((await w.admin.rita.get(`${A}/memories/${fourth.id}`)).body.memory).not.toHaveProperty('trashReason');
     expect((await w.admin.rita.post(`${A}/purge/${third.id}`).set(HA).send({ reason: 'Key pasted.' })).body).toMatchObject({ ok: true, told: 0, asMaintainer: true });
   });
 

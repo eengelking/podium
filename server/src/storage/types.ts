@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainReader, BrainRequest, BrainRequestAction, BrainSweep, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainContentIn, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainRequestAction, BrainSweep, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1459,9 +1459,10 @@ export interface BrainStore {
   memoryVersion(versionId: string): Promise<VersionRow | undefined>;
   /**
    * Moves an active or flagged memory to the trash, with its text, for the trash window. Trashing a trashed one changes nothing. With `version`, the one the caller saw, it rejects with `version-mismatch` when that is no longer
-   * the current one, checked in the same transaction.
+   * the current one, checked in the same transaction. `reason` is what an Admin typed for the delete (#1584, 1 to 300 characters, `invalid` otherwise): it is kept on the memory as `trashReason` until it is restored.
+   * A person's own trash has none.
    */
-  trashMemory(id: string, by: BrainActor, now: number, version?: string): Promise<MemoryRow>;
+  trashMemory(id: string, by: BrainActor, now: number, version?: string, reason?: string): Promise<MemoryRow>;
   /** Records that an active or flagged memory was confirmed to be still true, by whom and when (SPEC 13.2). It is not a change: no version, change id or `updatedAt`. Rejects with `not-found` for any other memory. */
   markChecked(id: string, by: BrainActor, now: number): Promise<MemoryRow>;
   /** Brings a trashed memory back, to the state it had, within the trash window. Rejects with `not-found` after it. */
@@ -1472,8 +1473,11 @@ export interface BrainStore {
   moveMemory(id: string, projectId: number | null, now: number): Promise<MemoryRow>;
   /** Sets when an agent last opened the body. It is not a change. */
   markUsed(id: string, at: number): Promise<void>;
-  /** At once and whatever the retention, removes every version, the proposed text of every request and every edge of a memory, and leaves a tombstone. Offers, proposals, import uploads and the index are purged by their own stores. */
-  purgeExposedSecret(id: string, by: BrainActor, now: number): Promise<{ versions: number; requests: number }>;
+  /**
+   * At once and whatever the retention, removes every version, the proposed text of every request and every edge of a memory, and leaves a tombstone. Offers, proposals, import uploads and the index are purged by their own
+   * stores. `reason` is what the Admin typed (#1584): the tombstone keeps it as `trashReason`, apart from `deleteReason`, the store's own code (`secret`).
+   */
+  purgeExposedSecret(id: string, by: BrainActor, now: number, reason?: string): Promise<{ versions: number; requests: number }>;
   /** Makes tombstones of a deleted person's personal memories, a batch at a time; project memories are not touched. Resolves with how many. */
   purgePerson(personId: number, now: number, o?: { batch?: number }): Promise<number>;
   /** Applies the retention of SPEC 13.9 in bounded batches and resolves with the counts it removed, never a memory. */
@@ -1572,6 +1576,18 @@ export interface BrainStore {
    * (100 by default) at a time, each its own transaction, and the answer comes when the last is done, or after `maxBatches` with `more: true`; `sweepBrain` finishes one that was stopped.
    */
   setWeightSettings(patch: Record<string, unknown>, now: number, o?: { batch?: number; maxBatches?: number }): Promise<WeightSettingsResult>;
+  /** The limits every write is checked against (#1584, SPEC 13.9): the defaults with the Admin's changes over them. Kept in the `settings` table, so no new table. */
+  brainLimits(): Promise<BrainLimits>;
+  /**
+   * Saves the given limits, each a whole number from 1 to its top (`BRAIN_LIMIT_RANGES`), and nothing is saved when one is refused. A limit lowered below what exists keeps what exists: only a later write over it is refused.
+   * It applies to the next write. `before` is what the limits were.
+   */
+  setBrainLimits(patch: Record<string, unknown>, now: number): Promise<BrainLimitsResult>;
+  /**
+   * The counts of the personal memories of these people (at most 1000, else `invalid`): `memories` is the ones that are active or flagged, `trashed` the ones in Recently deleted, tombstones in neither. One row for each person,
+   * by person id, with zeros for a person with none. It returns counts and no content.
+   */
+  personMemoryCounts(personIds: number[]): Promise<{ personId: number; memories: number; trashed: number }[]>;
 }
 
 /** All the stores over one backing database. */

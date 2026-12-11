@@ -79,6 +79,7 @@ export function MemoryTable(props: {
                       </button>
                     </span>
                     <span className="mm-desc">{m.description}</span>
+                    {m.trashReason && <span className="mm-desc">Reason: {m.trashReason}</span>}
                     {m.tags.length > 0 && (
                       <span className="mm-rowtags">
                         {m.tags.map((t) => (

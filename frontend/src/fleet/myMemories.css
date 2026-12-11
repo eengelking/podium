@@ -45,7 +45,7 @@
 .adminv .mm-intro p, .adminv .mm-intro ul { margin: 0; color: var(--ink2); max-width: 75ch; }
 .adminv .mm-intro ul { padding-left: 20px; display: grid; gap: 2px; }
 .adminv .mm-q { margin: 0; color: var(--ink); }
-.adminv .mm-delline { margin: 0; color: var(--ink); }
+.adminv .mm-delline { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .adminv .mm-delline.hint { color: var(--muted); }
 .adminv .btn.mm-vote { position: relative; }
 .adminv .mm-wall { display: flex; flex-wrap: wrap; gap: 12px; }

@@ -492,6 +492,14 @@ describe('podium_brain_save: a new memory', () => {
     expect(await w.ed_.create('s1', fresh('Deploy to staging', { global: true, type: 'reference' }))).toMatchObject({ status: 400, body: { code: 'invalid' } });
   });
 
+  it('checks a save against the limits the Admin saved, a raised one accepted and a lowered one refused, with the limit named (#1584)', async () => {
+    const w = await setup();
+    expect(await w.ed_.create('s1', fresh('n'.repeat(121)))).toMatchObject({ status: 422, body: { limit: 'name' } });
+    await w.storage.brain.setBrainLimits({ name: 200, body: 5 }, NOW);
+    expect(await w.ed_.create('s1', fresh('n'.repeat(121), { body: 'short' }))).toMatchObject({ status: 201, body: { ok: true } });
+    expect(await w.ed_.create('s1', fresh('other', { body: 'too long now' }))).toMatchObject({ status: 422, body: { code: 'over-limit', limit: 'body' } });
+  });
+
   it('checks the lengths, control characters and tags on the server, naming the limit', async () => {
     const w = await setup();
     expect(await w.ed_.create('s1', fresh('n'.repeat(121)))).toMatchObject({ status: 422, body: { code: 'over-limit', limit: 'name' } });

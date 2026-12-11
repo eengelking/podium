@@ -66,6 +66,24 @@ const TAG = /^[a-z0-9-]{1,40}$/;
 
 export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT_BRAIN_LIMITS, ...o });
 
+/** The longest reason an Admin's delete or purge keeps on the memory (the same as the route's `REASON_MAX`). */
+export const TRASH_REASON_MAX = 300;
+
+/** The range an Admin may set each limit to (#1584): a whole number from 1 to the top. The tops are a guard against a typo, not a measurement (SPEC 13.9: a limit moves on a measurement). */
+export const BRAIN_LIMIT_RANGES: Record<keyof BrainLimits, { max: number }> = {
+  body: { max: 100_000 }, resources: { max: 100 }, resource: { max: 80_000 }, name: { max: 1_200 }, description: { max: 3_000 }, tags: { max: 100 }, perPerson: { max: 50_000 }, perProject: { max: 200_000 },
+  openRequestsPerPerson: { max: 1_000 }, versionsPerMemory: { max: 1_000 }, trashDays: { max: 300 }, tombstoneDays: { max: 1_800 },
+};
+
+/** The text of why a limit's new value is refused, or null when it is a whole number in the limit's range. */
+export function brainLimitError(name: keyof BrainLimits, value: unknown): string | null {
+  const { max } = BRAIN_LIMIT_RANGES[name];
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max ? null : `${name} is a whole number from 1 to ${max}`;
+}
+
+/** What `setBrainLimits` answers: the limits before and after, or why nothing was saved. */
+export type BrainLimitsResult = { ok: true; before: BrainLimits; limits: BrainLimits } | { ok: false; error: string };
+
 /** Orders text by code unit, the same on every machine and every adapter (a locale compare would not be). */
 export const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -163,6 +181,11 @@ export interface MemoryRow {
   deletedBy: string | null;
   deletedByName: string | null;
   deleteReason: BrainDeleteReason | null;
+  /**
+   * The reason an Admin typed when they trashed or purged the memory (#1584): free text of at most `TRASH_REASON_MAX` characters, never a memory's text, and null when the person trashed it, the window ended it, or it
+   * was restored. It is not `deleteReason`, the store's own code. A tombstone keeps it.
+   */
+  trashReason: string | null;
   /** The change counter: how many changes the memory has had. */
   rev: number;
   /** The random id of the last change. */

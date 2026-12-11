@@ -309,6 +309,7 @@ function TrashPage({ api, rev, now, projects }: { api: MemoriesApi; rev: number;
                             {m.name}
                           </a>
                           <span className="mm-desc">{m.description}</span>
+                          {m.trashReason && <span className="mm-desc">Reason: {m.trashReason}</span>}
                         </div>
                       </td>
                       <td className="mm-c" data-l="Project">
