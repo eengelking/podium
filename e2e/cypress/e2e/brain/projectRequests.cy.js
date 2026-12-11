@@ -25,7 +25,7 @@ describe('project requests', () => {
   before(() => {
     cy.resetServer();
     cy.setFlags({ brain: true });
-    w = makeProject(['Sam', 'Kim'], { maintainer: true });
+    w = makeProject(['Sam', 'Kim'], { maintainer: true, apart: ['Dana'] });
     cy.then(() => as(w, 'Alex'));
     // The project's id is known only once the commands above have run, so the paths are built after them.
     cy.then(() => addMemory(w, 'release_checklist', 'Tag the release.\nRun the checks.\nPublish the notes.')).then((b) => { ID.checklist = b.memoryId; });
@@ -101,6 +101,7 @@ describe('project requests', () => {
     cy.tid('requests-link').click();
     cy.contains('h1', 'Requests to shop').should('exist');
     cy.contains('button', 'Pending 1').should('have.attr', 'aria-pressed', 'true');
+    cy.get('#rq-pager-size').should('have.value', '50').closest('.apager').should('contain.text', 'Showing 1 to 1 of 1');
     row('release_checklist').should('contain.text', 'Sam').and('contain.text', 'Update').and('contain.text', 'Version 1').and('contain.text', 'Pending').and('contain.text', 'path');
     row('release_checklist').find('button.mm-open').click();
     cy.get('#rq-title').should('have.text', 'Request to update release_checklist');
@@ -136,6 +137,7 @@ describe('project requests', () => {
     // The member's own list keeps a decided request, with its result and the reason (sheet 1d).
     open(requestsPage());
     cy.tid('my-requests').contains('li', 'Reason: Keep the paths out of the checklist.').should('contain.text', 'release_checklist').and('contain.text', 'Rejected');
+    cy.get('#rq-mine-pager-size').closest('.apager').should('contain.text', 'Showing 1 to 2 of 2');
   });
 
   it('approves a request: the memory becomes version 2, the sender is told and the page that opened it shows who decided', () => {
@@ -238,6 +240,8 @@ describe('project requests', () => {
     cy.get('#rq-title').should('have.text', 'Request to remove deploy_notes');
     cy.contains('dt', 'Kind').next().should('contain.text', 'Remove a memory of shop. Approving moves it to Recently deleted.');
     cy.contains('button', 'Approve').click();
+    // Both approvals say the same words, so the page is left only once the list has been read again and nothing waits.
+    cy.contains('button', 'Pending 0').should('exist');
     cy.tid('requests-said').should('have.text', 'Approved. Sam is told.');
     open(page());
     cy.tid('memory-list').should('contain.text', 'release_checklist').and('not.contain.text', 'deploy_notes');
@@ -255,5 +259,29 @@ describe('project requests', () => {
     });
     open(page());
     cy.tid('requests-link').should('contain.text', 'Your requests').find('.n').should('have.text', '0');
+  });
+
+  it('tells the sender when an Admin who is not a member opens their request, and tells them nothing when the Admin only reads the list', () => {
+    versionNow(ID.checklist).then((v) => otherCall(w, 'Sam', 'POST', `/projects/${w.pid}/requests`, { action: 'update', memoryId: ID.checklist, version: v, body: 'Tag the release.\nRun every check.\nPublish the notes.\nAnnounce it.\nClose the milestone.\nThank the team.', reason: LONG_WHY })).its('status').should('eq', 201);
+    as(w, 'Dana');
+    open(requestsPage());
+    cy.get('[role=alertdialog]').should('contain.text', 'Read shop\'s requests?').and('contain.text', 'and opening one request also tells the member who sent it.');
+    cy.contains('[role=alertdialog] button', 'Cancel').should('be.visible');
+    cy.tid('read-confirm-yes').should('have.text', 'Read the requests').click();
+    cy.tid('read-banner').should('contain.text', 'Reading shop\'s requests as an Admin who is not a member');
+    cy.contains('button', 'Pending 1').should('exist');
+    // The list holds the sender's own reason to no Admin who is not a member.
+    cy.request({ url: `/api/fleet/respond/brain/projects/${w.pid}/requests?confirm=1`, log: false }).its('body.rows').should((rows) => {
+      expect(rows).to.have.length(1);
+      expect(rows[0].requestReason).to.eq(null);
+    });
+    // Reading the list has told Sam nothing: the server records a read before it answers, so this is read after the list was answered.
+    otherCall(w, 'Sam', 'GET', '/admin-reads').its('body').should((b) => expect(JSON.stringify(b)).not.to.contain('Dana'));
+    row('release_checklist').find('button.mm-open').click();
+    cy.get('#rq-title').should('have.text', 'Request to update release_checklist');
+    cy.contains('dt', 'Why').next().should('have.text', LONG_WHY);
+    as(w, 'Sam');
+    open('#/');
+    cy.openNotices().contains('.cnote', 'Dana (an Admin) is reading your memories', { timeout: 20000 }).should('exist');
   });
 });

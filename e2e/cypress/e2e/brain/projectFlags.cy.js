@@ -84,6 +84,7 @@ describe('project maintainers, asks and flags', () => {
     open(`${page()}/log`);
     asks().should('be.visible');
     asks().find('tbody tr').should('have.length', 2);
+    cy.get('#project-asks-pager-size').should('have.value', '50').closest('.apager').should('contain.text', 'Showing 1 to 2 of 2');
     asks().contains('tr', 'Withdrawn').should('contain.text', 'Sam').and('contain.text', 'Withdrawn by the person who made it.');
     asks().contains('tr', 'Another person appointed').should('contain.text', 'Sam').and('contain.text', 'Another person was appointed a maintainer.');
   });
@@ -109,7 +110,7 @@ describe('project maintainers, asks and flags', () => {
     cy.get('#fl-title').should('have.text', 'Flag this memory?');
     cy.contains('legend', 'Why?').should('exist');
     cy.contains('label', 'Wrong').find('input').should('be.checked');
-    cy.contains('Alex is told, with your name and your reason. It stays visible. When 3 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.').should('exist');
+    cy.contains('Alex is told, with your name. It stays visible. When 3 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.').should('exist');
     cy.contains('label', 'Outdated').find('input').check();
     cy.contains('[role=dialog] button', 'Flag').click();
     cy.contains('Flagged. Alex is told.').should('exist');
@@ -126,7 +127,7 @@ describe('project maintainers, asks and flags', () => {
     cy.tid('flag-badge').should('contain.text', '2 Flagged');
     cy.tid('flag-badge').find('.tip').trigger('mouseover');
     cy.tid('flag-badge').find('[role=tooltip]').should('be.visible').and('contain.text', 'Flagged by 2 people.').and('contain.text', 'Sam, ').and('contain.text', 'Kim, ').and('not.contain.text', 'Outdated');
-    cy.contains('.hint', 'Point at the flag count above to see who flagged it.').should('exist');
+    cy.contains('.hint', "The people who flagged it are in the flag count's tip and the Project log.").should('exist');
     as(w, 'Lee');
     open(memoryPage(ID.deploy));
     cy.tid('flag-badge').should('have.text', '2 Flagged');
@@ -161,5 +162,21 @@ describe('project maintainers, asks and flags', () => {
     open(page());
     cy.tid('memory-list').should('contain.text', 'deploy_notes');
     cy.tid('held-line').should('not.exist');
+  });
+
+  it('asks a maintainer before removing a project memory, says what members and agents see, and returns to the project\'s list', () => {
+    as(w, 'Alex');
+    open(memoryPage(ID.deploy));
+    cy.contains('button', 'Delete…').should('not.exist');
+    cy.contains('button', 'Remove…').click();
+    cy.get('#del-title').should('have.text', 'Remove this memory?');
+    cy.get('[role=alertdialog]').should('contain.text', 'Members and agents do not find it, and the project\'s log keeps who removed it.');
+    cy.contains('[role=alertdialog] button', 'Keep it').click();
+    cy.get('[role=alertdialog]').should('not.exist');
+    cy.contains('button', 'Remove…').click();
+    cy.contains('[role=alertdialog] button', 'Remove').click();
+    cy.location('hash').should('eq', page());
+    cy.contains('b', 'No memories yet').should('exist');
+    cy.tid('memory-list').should('not.exist');
   });
 });
