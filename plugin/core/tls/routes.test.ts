@@ -48,6 +48,28 @@ describe("routes.mjs: the reporter routes and nothing else", () => {
     expect(reporterTarget("GET", "/api/fleet/sessions/s1/chat/channels/../x")).toBeNull();
   });
 
+  test("lets a reporter use the brain's request routes (#1404) by their own methods only, and clear a flag by DELETE", () => {
+    const base = "/api/fleet/sessions/s1/brain";
+    for (const [m, u] of [
+      ["GET", `${base}/requests`],
+      ["GET", `${base}/requests/rq1`],
+      ["POST", `${base}/requests`],
+      ["POST", `${base}/requests/rq1/decide`],
+      ["POST", `${base}/requests/rq1/withdraw`],
+      ["DELETE", `${base}/memories/m1/flag`],
+    ]) expect(reporterTarget(m, u), `${m} ${u}`).toEqual({ method: m, path: u });
+    for (const [m, u] of [
+      ["PUT", `${base}/requests`],
+      ["DELETE", `${base}/requests/rq1`],
+      ["GET", `${base}/requests/rq1/decide`],
+      ["PUT", `${base}/requests/rq1/withdraw`],
+      ["POST", `${base}/requests/../decide`],
+      ["POST", `${base}/requests/a%2Fb/decide`],
+      ["GET", `${base}/memories/m1/flag`],
+      ["PUT", `${base}/memories/m1/flag`],
+    ]) expect(reporterTarget(m, u), `${m} ${u}`).toBeNull();
+  });
+
   test("says no to another route, method, address form, or an id that could change where the request goes", () => {
     for (const [m, u] of [
       ["GET", "/api/fleet/ping"],

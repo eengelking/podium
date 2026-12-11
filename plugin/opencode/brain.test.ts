@@ -135,13 +135,14 @@ describe('the brain tools are offered only with the machine\'s brain option on',
     expect(x.calls).toEqual([]);
   });
 
-  it('offers the nine tools once a session reported with the option on, and not before', async () => {
+  it('offers the twelve tools once a session reported with the option on, and not before, the request tools too (the server refuses a call that is not allowed)', async () => {
     const x = rig({ PODIUM_BRAIN: 'sync' });
     expect(x.r.offersBrain).toBe(false);
     await x.r.tick();
     expect(x.r.offersBrain).toBe(true);
     expect(names(x).filter((n) => n.startsWith('podium_brain_'))).toEqual([...BRAIN_TOOL_NAMES]);
-    expect(BRAIN_TOOL_NAMES).toHaveLength(9);
+    expect(BRAIN_TOOL_NAMES).toHaveLength(12);
+    expect(names(x)).toEqual(expect.arrayContaining(['podium_brain_request', 'podium_brain_requests', 'podium_brain_approve']));
     for (const t of podiumTools(x.r)) expect(t.input).toMatchObject({ type: 'object' });
   });
 });
@@ -164,6 +165,23 @@ describe('a brain tool call', () => {
     x.answer = { status: 200, text: '{"ok":true,"id":"m1","trashedAt":5}' };
     await x.r.brainTool('podium_brain_delete', ROOT, { id: 'm1', version: 'v2' });
     expect(x.calls.map((c) => `${c.method} ${c.path.replace(`/api/fleet/sessions/${ROOT}`, '')}`)).toEqual(['PUT /brain/memories/m1', 'DELETE /brain/memories/m1?version=v2']);
+  });
+
+  it('makes the request tools\' own calls, and shows the server\'s refusals without a retry', async () => {
+    const x = rig({ PODIUM_BRAIN: 'sync' });
+    await x.r.tick();
+    const at = (c: { method: string; path: string }) => `${c.method} ${c.path.replace(`/api/fleet/sessions/${ROOT}`, '')}`;
+    x.answer = { status: 201, text: '{"ok":true,"applied":false,"request":{"id":"rq1","action":"update"},"warnings":[]}' };
+    expect(await x.r.brainTool('podium_brain_request', ROOT, { action: 'update', id: 'm1', version: 'v1', body: 'new' })).toContain('Sent: request rq1');
+    x.answer = { status: 200, text: '{"ok":true,"project":{"id":4,"name":"podium"},"counts":{"pending":0,"decided":0},"total":0,"page":1,"pageSize":25,"rows":[]}' };
+    expect(await x.r.brainTool('podium_brain_requests', ROOT, { state: 'pending' })).toContain('No request matched.');
+    x.answer = { status: 403, text: '{"ok":false,"code":"own-request","error":"An agent never decides a request that its own person sent."}' };
+    expect(await x.r.brainTool('podium_brain_approve', ROOT, { requestId: 'rq1', outcome: 'approve' })).toBe('Not decided. An agent never decides a request that its own person sent. Do not retry this call.');
+    x.answer = { status: 200, text: '{"ok":true,"state":"active"}' };
+    expect(await x.r.brainTool('podium_brain_flag', ROOT, { id: 'm1', clear: true })).toContain('Cleared');
+    expect(x.calls.map(at)).toEqual(['POST /brain/requests', 'GET /brain/requests?state=pending', 'POST /brain/requests/rq1/decide', 'DELETE /brain/memories/m1/flag']);
+    expect(await x.r.brainTool('podium_brain_approve', KID, { requestId: 'rq1', outcome: 'approve' })).toContain('Only an orchestrator');
+    expect(x.calls).toHaveLength(4);
   });
 
   it('refuses a subagent\'s call and makes none', async () => {
