@@ -259,7 +259,7 @@ describe("flags (sheet 6)", () => {
     await screen.findByText("Priya Raman, Sam Okafor");
     fireEvent.click(await screen.findByRole("button", { name: /Flag…/ }));
     const dlg = await screen.findByRole("dialog", { name: "Flag this memory?" });
-    expect(dlg).toHaveTextContent("Priya Raman and Sam Okafor are told, with your name and your reason. It stays visible.");
+    expect(dlg).toHaveTextContent("Priya Raman and Sam Okafor are told, with your name. It stays visible.");
     fireEvent.click(within(dlg).getByLabelText(/Outdated/));
     fireEvent.click(within(dlg).getByRole("button", { name: "Flag" }));
     await waitFor(() => expect(api.flag).toHaveBeenCalledWith(MEM, "outdated"));
@@ -627,17 +627,21 @@ describe("who can decide a request (sheet 4a)", () => {
   it("lists the person and each agent that may or may not decide, with the reason", async () => {
     const r = row({ requestedByAgentName: "orchard-1" });
     const deciders = [
-      { person: "Priya Raman", agent: null, may: true, why: "" },
-      { person: "Priya Raman", agent: "laptop-1", may: false, why: "agent permission is off" },
-      { person: "Sam Okafor", agent: null, may: true, why: "sent this request, which a person may decide" },
-      { person: "Sam Okafor", agent: "build-box", may: true, why: "" },
-      { person: "Sam Okafor", agent: "old-mac", may: false, why: "the reporter is set to Read" },
-      { person: "Noor Haddad", agent: null, may: false, why: "an Admin who is not a member reads only" },
+      { personId: 4, person: "Priya Raman", agent: null, may: true, why: "" },
+      { personId: 4, person: "Priya Raman", agent: "laptop-1", may: false, why: "agent permission is off" },
+      { personId: 7, person: "Sam Okafor", agent: null, may: true, why: "sent this request, which a person may decide" },
+      { personId: 7, person: "Sam Okafor", agent: "build-box", may: true, why: "" },
+      { personId: 7, person: "Sam Okafor", agent: "old-mac", may: false, why: "the reporter is set to Read" },
+      { personId: 9, person: "Noor Haddad", agent: null, may: false, why: "an Admin who is not a member reads only" },
+      // Another person with the same name: "(you)" follows the id, never the name.
+      { personId: 12, person: "Priya Raman", agent: null, may: true, why: "" },
     ];
     show(`#/me/memories/project/3/requests/${REQ}`, { me: { ...ME, name: "Priya Raman" }, requests: fakeRequests({ get: vi.fn(async () => dOf(r, { deciders })) }) });
     const panel = await screen.findByTestId("deciders");
     const rows = within(panel).getAllByRole("listitem");
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(7);
+    expect(rows[6]).toHaveTextContent("Priya Raman");
+    expect(rows[6]).not.toHaveTextContent("(you)");
     expect(rows[0]).toHaveTextContent("Priya Raman (you)");
     expect(rows[0]).toHaveTextContent("A person. Decides in the console.");
     expect(rows[0]).toHaveTextContent("May decide");
@@ -734,13 +738,18 @@ describe("an Admin opens a project's requests (sheet 8)", () => {
   const reader = (over: Partial<RequestList> = {}) => listOf([row()], { role: "reader", readOnly: true, ...over });
 
   it("asks first when the Admin is not a member, naming who is told, and reads nothing before the yes", async () => {
-    const list = vi.fn(async (_id: number, q: { confirm?: boolean } = {}) => (q.confirm ? reader() : Promise.reject(new RespondError(409, { code: "confirm", project: { id: 3, name: "garden-api" }, error: "Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record. Send the request again with confirm=1 once you have said yes." }))));
+    const list = vi.fn(async (_id: number, q: { confirm?: boolean } = {}) => (q.confirm ? reader() : Promise.reject(new RespondError(409, { code: "confirm", project: { id: 3, name: "garden-api" }, error: "Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record, and opening one request also tells the member who sent it. Send the request again with confirm=1 once you have said yes." }))));
     show("#/me/memories/project/3/requests", { me: ADMIN_ME, requests: fakeRequests({ list }), api: fakeApi({ overview: vi.fn(async () => ({ ...OVERVIEW, projects: [] })) }) });
     const dlg = await screen.findByRole("alertdialog", { name: "Read garden-api's requests?" });
-    expect(dlg).toHaveTextContent("Its maintainers, Priya Raman and Sam Okafor, are told while you read");
+    // The server's whole sentence, to its last words, and none of its instruction to the caller.
+    expect(dlg).toHaveTextContent("Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record, and opening one request also tells the member who sent it.");
     expect(dlg).not.toHaveTextContent("confirm=1");
     const see = within(dlg).getByTestId("read-confirm-see");
-    expect(see).toHaveTextContent("A red notice while you read: Noor Haddad, an Admin, is reading garden-api's requests.");
+    expect(see).toHaveTextContent("A red notice while you read: Noor Haddad, an Admin, is reading garden-api's requests. A record line stays afterward, with no request text.");
+    // The Admin read dialog of Admin > Memories, with its footer order: Cancel, then the primary button.
+    const foot = within(dlg).getAllByRole("button").filter((b) => ["Cancel", "Read the requests"].includes(b.textContent ?? ""));
+    expect(foot.map((b) => b.textContent)).toEqual(["Cancel", "Read the requests"]);
+    expect(foot[0]).toHaveFocus();
     expect(see).toHaveTextContent("podium-reporter shows them: Noor Haddad, an Admin, is reading garden-api's requests. The agent never gets this message.");
     expect(see).toHaveTextContent("They see it the next time they open the console or start a session.");
     expect(screen.queryByTestId("requests-table")).toBeNull();
@@ -766,7 +775,8 @@ describe("an Admin opens a project's requests (sheet 8)", () => {
     expect(requests.reading).not.toHaveBeenCalled();
     await act(async () => void vi.advanceTimersByTime(15_000));
     expect(requests.reading).toHaveBeenCalledTimes(1);
-    expect(requests.reading).toHaveBeenCalledWith(3);
+    // A request's window is open, so the ping names it: the member who sent it keeps seeing that it is being read.
+    expect(requests.reading).toHaveBeenCalledWith(3, REQ);
     await act(async () => void vi.advanceTimersByTime(30_000));
     expect(requests.reading).toHaveBeenCalledTimes(3);
     fireEvent.click(within(banner).getByRole("button", { name: "Stop reading" }));
@@ -774,6 +784,31 @@ describe("an Admin opens a project's requests (sheet 8)", () => {
     cleanup();
     await act(async () => void vi.advanceTimersByTime(60_000));
     expect(requests.reading).toHaveBeenCalledTimes(3);
+  });
+
+  it("pings without a request while no window is open, and names the request once one is", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const requests = fakeRequests({ list: vi.fn(async () => reader({ rows: [row({ requestReason: null })] })), get: vi.fn(async () => dOf(row({ requestReason: null }), { canDecide: false, readOnly: true, reasons: { approve: "not-a-member" } })) });
+    show("#/me/memories/project/3/requests", { me: ADMIN_ME, requests, api: fakeApi({ overview: vi.fn(async () => ({ ...OVERVIEW, projects: [] })) }) });
+    await act(async () => void (await Promise.resolve()));
+    await screen.findByTestId("read-banner");
+    await act(async () => void vi.advanceTimersByTime(15_000));
+    expect(requests.reading).toHaveBeenLastCalledWith(3, undefined);
+    // A row of such a request has no reason: it is drawn without one, and its window has no Why line.
+    act(() => void (window.location.hash = `#/me/memories/project/3/requests/${REQ}`));
+    const dlg = await screen.findByRole("dialog", { name: "Request to update feedback_api-errors" });
+    expect(within(dlg).queryByText("Why")).toBeNull();
+    expect(dlg).not.toHaveTextContent("null");
+    await act(async () => void vi.advanceTimersByTime(15_000));
+    expect(requests.reading).toHaveBeenLastCalledWith(3, REQ);
+  });
+
+  it("says in words that a read of a request could not be recorded and so was not made, when the window's read is refused with 503", async () => {
+    const requests = fakeRequests({ list: vi.fn(async () => reader()), get: rejection(503, "not-recorded", "This read cannot be recorded, so it was not made.") });
+    show(`#/me/memories/project/3/requests/${REQ}`, { me: ADMIN_ME, requests, api: fakeApi({ overview: vi.fn(async () => ({ ...OVERVIEW, projects: [] })) }) });
+    const dlg = await screen.findByRole("dialog");
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("This read cannot be recorded, so it was not made. Try again in a moment.");
+    expect(within(dlg).queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("cancels the confirmation without reading", async () => {

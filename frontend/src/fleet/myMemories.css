@@ -91,6 +91,7 @@
 .adminv table.mm-fixed col.mm-w110 { width: 110px; }
 .adminv table.mm-fixed col.mm-w120 { width: 120px; }
 .adminv table.mm-fixed col.mm-w130 { width: 130px; }
+.adminv table.mm-fixed col.mm-w190 { width: 190px; }
 .adminv textarea.field.mm-tall { min-height: 320px; font-family: var(--font-mono); font-size: 12px; }
 .adminv .modal.sm.mm-wide { width: min(1100px, 100%); }
 .adminv .mm-list td.mm-c[data-l="When"] { white-space: nowrap; }

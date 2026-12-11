@@ -551,7 +551,7 @@ export function FlagDialog({ memories, memory, told, limit, onClose, onDone }: {
           ))}
         </fieldset>
         <p className="hint mm-nomargin">
-          {told}, with your name and your reason. It stays visible. When {enough} have flagged it, members and agents no longer get it until a maintainer clears the flags.
+          {told}, with your name. It stays visible. When {enough} have flagged it, members and agents no longer get it until a maintainer clears the flags.
         </p>
         <Failed text={err} />
       </div>

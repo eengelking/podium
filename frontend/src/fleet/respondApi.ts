@@ -735,6 +735,8 @@ export interface RequestList {
 
 /** One line of "Who can decide this": a maintainer, or one of their agents by the machine it reports from, whether it may decide this request, and in words why not. Names only. */
 interface Decider {
+  /** Who the line is about, so the console says "(you)" by id and never by a name two people may share. */
+  personId: number;
   person: string;
   agent: string | null;
   may: boolean;
@@ -832,7 +834,7 @@ export const requestsApi = {
   ask: (id: number) => callRespond<{ ok: true; ask: AskState }>("POST", `${rq(id)}/ask`),
   withdrawAsk: (id: number) => callRespond<{ ok: true; ask: AskState }>("DELETE", `${rq(id)}/ask`),
   /** An open read of a project's requests by an Admin who is not a member keeps its maintainers' notice alive; sent every 15 seconds while the page is open. */
-  reading: (id: number) => callRespond<{ ok: true }>("POST", `${rq(id)}/reading`, { what: "requests" }),
+  reading: (id: number, requestId?: string) => callRespond<{ ok: true }>("POST", `${rq(id)}/reading`, { what: "requests", ...(requestId ? { requestId } : {}) }),
   notices: () => callRespond<{ ok: true; serverTime: number; notices: ProjectNoticeView[] }>("GET", "/brain/project-notices"),
 };
 

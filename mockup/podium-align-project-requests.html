@@ -152,11 +152,6 @@ body.al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
 .al-chars { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
 .al-chars.al-bad { color: var(--crit-text); font-weight: 600; }
 .al-count-line { display: block; margin: 0; max-width: none; }
-/* An empty area is a dashed box with muted text (patterns.html, Empty, loading and error states). */
-.podium .al-frame .none { border: 1px dashed var(--axis); border-radius: 8px; padding: 24px 16px; }
-.podium .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
-.mm-ferr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12.5px; }
-.mm-ferr svg.i { margin-top: 1px; flex: none; }
 .al-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--grid); }
 .al-head h2 { margin: 0; font-size: 14px; }
 .al-sub { padding: 10px 16px; }
@@ -165,23 +160,9 @@ body.al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
 .al-lt li:last-child { border-bottom: 0; }
 .al-lt li > div { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
 .al-lt .sub { display: block; color: var(--muted); font-size: 12px; }
-.adminv svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.adminv .callout svg.wicon { width: 18px; height: 18px; margin-top: 1px; color: var(--warn); }
-.adminv .callout.mm-ask { margin: 0; }
-.adminv .read-notes.above .ch-nav.ro { flex-wrap: wrap; margin-bottom: 0; }
-.adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.adminv .read-notes .ch-nav > .btn { flex: none; margin-left: auto; }
-.mm-warnline { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--warn-text); font-size: 12.5px; }
-.mm-warnline svg.i { margin-top: 1px; }
 @media (max-width: 720px) {
   .al-wrap { padding: 16px 10px 48px; }
   .podium .adminv.al-frame { padding: 10px; }
-  .adminv .mm-list thead { display: none; }
-  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
-  .adminv .mm-list tr { padding: 10px 12px; border-bottom: 1px solid var(--grid); }
-  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
-  .adminv .mm-list td.name { display: block; padding-right: 0; }
-  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
   .al-dlg .modal .sfoot .grow { flex-basis: 100%; order: 9; }
 }
 </style>
@@ -300,7 +281,7 @@ Never return the stack trace to the caller.</textarea></div>
 <figcaption><b>1d. Your requests, with the version note</b>Every member sees their own requests on the project's Requests page (the maintainers' page in section 3 shows all of them). A request that no longer matches says so and what to do.</figcaption>
 <div class="adminv al-frame">
   <div class="panel">
-    <div class="al-head"><h2>Your requests to garden-api</h2><span class="hint" role="status">Showing 1 to 3 of 3</span></div>
+    <div class="al-head"><h2>Your requests to garden-api</h2></div>
     <ul class="al-lt">
       <li><div><span class="al-mono">feedback_api-errors-say-what-to-do</span><span class="sub">Update, sent Dec 10, made from version 4</span></div><span class="badge soon"><svg class="i" data-i="soon"></svg>Waiting for a maintainer</span></li>
       <li><div><span class="al-mono">reference_rate-limits</span><span class="sub">Update, sent Dec 8, made from version 6. The memory is now version 7.</span>
@@ -308,6 +289,7 @@ Never return the stack trace to the caller.</textarea></div>
         <span class="al-acts"><span class="badge serious"><svg class="i" data-i="serious"></svg>Out of date</span><button type="button" class="btn sm">Send again from version 7</button></span></li>
       <li><div><span class="al-mono">feedback_old-deploy-checklist</span><span class="sub">Remove, sent Dec 2, decided Dec 3 by Sam Okafor</span></div><span class="badge off"><svg class="i" data-i="bad"></svg>Rejected</span></li>
     </ul>
+    <div class="apager" aria-label="Your requests pages"><span class="hint" role="status">Showing 1 to 3 of 3</span><span class="row2"><label class="hint" for="mine-size">Rows per page</label><select class="field sm" id="mine-size"><option>25</option><option selected>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 1</span><button type="button" class="btn sm" disabled>Next</button></span></div>
   </div>
 </div>
 </figure>
@@ -376,7 +358,7 @@ Reset it before each test run.</pre></div>
 <div class="al-rule"><p><b>Rule (13.3, 13.8).</b> A maintainer sees every request to the project, pending or decided, and decides it with a diff. Approve and Reject are the only decisions. A request made from a version that is no longer current cannot be approved. The address and home path warning shows again before an approval.</p><p>The page is the project's page in My memories, at <span class="al-code">#/me/memories/project/&lt;id&gt;/requests</span>, as Project log is. It is the same page for a member, who sees only their own requests (1d).</p></div>
 
 <figure class="al-state">
-<figcaption><b>3a. Pending, as Priya Raman</b>Search is a box, not a dropdown. Headings sort. Columns keep their width. The whole list is paged 25, 50 or 100 once it is longer than 25. A row with a finding or a stale version says so in words and shape, before it is opened. One row has a very long memory name, which wraps.</figcaption>
+<figcaption><b>3a. Pending, as Priya Raman</b>Search is a box, not a dropdown. Headings sort. Columns keep their width. The whole list is paged 25, 50 or 100, 50 to start, and the pager is always there. A row with a finding or a stale version says so in words and shape, before it is opened. One row has a very long memory name, which wraps.</figcaption>
 <div class="adminv al-frame">
   <div class="mm-backrow"><a class="back" href="#s3"><svg class="i" data-i="back"></svg>garden-api</a></div>
   <div class="page-h"><div><h1>Requests to garden-api</h1><p class="hint">Members and their agents ask for changes here. You decide them. Nothing changes until you approve.</p></div></div>
@@ -402,7 +384,8 @@ Reset it before each test run.</pre></div>
         <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">feedback_old-deploy-checklist</button></td><td class="mm-c" data-l="From">Mara Quist</td><td class="mm-c" data-l="Kind">Remove</td><td class="mm-c" data-l="Made from">Version 2</td><td class="mm-c" data-l="Sent">Dec 8</td><td class="mm-c" data-l="State"><span class="badge serious"><svg class="i" data-i="serious"></svg>Out of date</span></td></tr>
         <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">reference_rate-limits</button></td><td class="mm-c" data-l="From">Sam Okafor</td><td class="mm-c" data-l="Kind">Link</td><td class="mm-c" data-l="Made from">Version 6</td><td class="mm-c" data-l="Sent">Dec 8</td><td class="mm-c" data-l="State"><span class="badge soon"><svg class="i" data-i="soon"></svg>Pending</span></td></tr>
         <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">project_checkout-retry-policy-for-payment-provider-timeouts-and-duplicate-charges-after-the-march-incident</button></td><td class="mm-c" data-l="From">Priya Raman, by agent orchard-1</td><td class="mm-c" data-l="Kind">Update</td><td class="mm-c" data-l="Made from">Version 3</td><td class="mm-c" data-l="Sent">Dec 7</td><td class="mm-c" data-l="State"><span class="badge soon"><svg class="i" data-i="soon"></svg>Pending</span></td></tr>
-      </tbody></table></div></div>
+      </tbody></table></div>
+      <div class="apager" aria-label="Pending requests pages"><span class="hint" role="status">Showing 1 to 5 of 5</span><span class="row2"><label class="hint" for="rq-psize">Rows per page</label><select class="field sm" id="rq-psize"><option>25</option><option selected>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 1</span><button type="button" class="btn sm" disabled>Next</button></span></div></div>
     <div class="mm-tbox" data-pane-of="s3a" data-pane-id="done" hidden><div class="tw2"><table class="ptab mm-list mm-fixed" data-name="decided">
       <caption class="vh">Decided requests, sorted by decided, newest first</caption>
       <colgroup><col><col class="mm-w130"><col class="mm-w90"><col class="mm-w110"><col class="mm-w130"><col class="mm-w130"></colgroup>
@@ -422,7 +405,7 @@ Reset it before each test run.</pre></div>
       <div class="apager" aria-label="Decided requests pages"><span class="hint" role="status">Showing 1 to 50 of 212</span><span class="row2"><label class="hint" for="rq-size">Rows per page</label><select class="field sm" id="rq-size"><option>25</option><option selected>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 5</span><button type="button" class="btn sm">Next</button></span></div></div>
   </div>
 </div>
-<p class="hint" style="max-width:92ch">Use the Decided button above to see the decided tab with its pager. The pager appears once a list is longer than 25, as in every Admin list. Where the list stacks (a box of 900 px or less, or a narrow window), the headings go and a Sort by choice takes their place, as in My memories.</p>
+<p class="hint" style="max-width:92ch">Use the Decided button above to see the decided tab with its pager. The pager is always drawn, as in every Admin list, and starts at 50 rows. Where the list stacks (a box of 900 px or less, or a narrow window), the headings go and a Sort by choice takes their place, as in My memories.</p>
 </figure>
 
 <figure class="al-state">
@@ -503,7 +486,7 @@ Reset it before each test run.</pre></div>
 <div class="al-rule"><p><b>Rule (13.3, 13.7).</b> A maintainer's agent acts only with permission, off by default, set per reporter and project in My reporters. It never decides a request from any session of its own person. Every act is logged with the agent and the person. A person decides in the console.</p></div>
 
 <figure class="al-state">
-<figcaption><b>4a. Who can decide this request</b>The request came from a session of Priya Raman's. Her agent orchard-2 holds the permission and is shown with its control off and the reason beside it. Sam Okafor's agent docs-bot is allowed, so Sam Okafor's agent can decide it and Priya cannot be the one whose agent does. Priya herself can decide it in the console. <span class="al-new">New panel, not in the standards.</span></figcaption>
+<figcaption><b>4a. Who can decide this request</b>The server lists each maintainer and each of their agents, an agent by the machine it reports from, with whether it may decide this request and, in words, why not. Names only. The request came from a session of Priya Raman's, so her agent cannot decide it, and she can decide it herself in the console. Approve and Reject are in the window's footer. <span class="al-new">New panel, not in the standards.</span></figcaption>
 <div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t4a">
   <div class="mh"><div class="ttl"><h2 id="t4a">Request to update project_checkout-retry-policy</h2><div class="sub2">From Priya Raman (agent orchard-1), version 3</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
   <div class="sbody">
@@ -512,16 +495,17 @@ Reset it before each test run.</pre></div>
       <div class="r"><span>−</span><span>Never retry a charge.</span></div>
       <div class="a"><span>+</span><span>Retry a charge only with its idempotency key.</span></div></div>
     <div>
-      <div class="lab" style="font-weight:600;margin-bottom:4px">Who can decide this</div>
-      <div class="panel"><ul class="al-lt">
-        <li><div>Priya Raman (you)<span class="sub">A person. Decides here.</span></div><span class="al-acts"><button type="button" class="btn pri">Approve</button><button type="button" class="btn">Reject…</button></span></li>
-        <li><div>Sam Okafor's agent docs-bot<span class="sub">Has Sam Okafor's permission for garden-api. An approval is logged as "docs-bot, for Sam Okafor".</span></div><span class="badge off"><svg class="i" data-i="ok"></svg>May decide</span></li>
-        <li><div>Priya Raman's agent orchard-2<span class="sub">Has Priya Raman's permission for garden-api.</span><span class="mm-warnline al-gap"><svg class="i" data-i="warn"></svg>It cannot decide this request. The request came from a session of Priya Raman's, and an agent never decides its own person's request.</span></div>
-          <span class="al-acts"><button type="button" class="btn" aria-disabled="true">Approve</button><button type="button" class="btn" aria-disabled="true">Reject</button></span></li>
+      <h3 class="mm-h3 mm-lab">Who can decide this</h3>
+      <div class="panel"><ul class="mm-rows">
+        <li><div class="mm-rmain"><span>Priya Raman (you)</span><span class="sub">A person. Decides in the console.</span></div><span class="badge off"><svg class="i" data-i="ok"></svg>May decide</span></li>
+        <li><div class="mm-rmain"><span>Priya Raman's agent on laptop-1</span><span class="mm-warnline"><svg class="i" data-i="warn"></svg>Cannot decide: an agent never decides its own person's request.</span></div></li>
+        <li><div class="mm-rmain"><span>Sam Okafor</span><span class="sub">A person. Decides in the console.</span></div><span class="badge off"><svg class="i" data-i="ok"></svg>May decide</span></li>
+        <li><div class="mm-rmain"><span>Sam Okafor's agent on build-box</span><span class="sub">An approval is logged with the agent and Sam Okafor.</span></div><span class="badge off"><svg class="i" data-i="ok"></svg>May decide</span></li>
+        <li><div class="mm-rmain"><span>Sam Okafor's agent on old-mac</span><span class="mm-warnline"><svg class="i" data-i="warn"></svg>Cannot decide: the reporter is set to Read.</span></div></li>
       </ul></div>
     </div>
   </div>
-  <div class="sfoot"><span class="grow"></span><button type="button" class="btn">Close</button></div>
+  <div class="sfoot"><button type="button" class="btn pri">Approve</button><button type="button" class="btn" aria-haspopup="dialog">Reject…</button><span class="grow"></span><button type="button" class="btn">Close</button></div>
 </div></div>
 </figure>
 
@@ -610,21 +594,21 @@ Your agent docs-bot approved a request for garden-api, as you. reference_ci-cach
       <label><input type="radio" name="fr" checked> <span><b>Wrong</b><span class="hint"> It says something that is not true.</span></span></label>
       <label><input type="radio" name="fr"> <span><b>Outdated</b><span class="hint"> It was true, and is not now.</span></span></label>
       <label><input type="radio" name="fr"> <span><b>Unsafe</b><span class="hint"> It could lead an agent to do harm.</span></span></label></fieldset>
-    <p class="hint" style="margin:0">Priya Raman and Sam Okafor are told, with your name and your reason. It stays visible. When 3 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.</p>
+    <p class="hint" style="margin:0">Priya Raman and Sam Okafor are told, with your name. It stays visible. When 3 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.</p>
   </div>
   <div class="sfoot"><button type="button" class="btn bad">Flag</button><button type="button" class="btn">Cancel</button></div>
 </div></div>
 </figure>
 
 <figure class="al-state">
-<figcaption><b>6b. Flagged by 1 or 2 people: still visible</b>The memory stays visible and says just how many people flagged it, as a state badge in the same row as Active. A member sees the count and nothing else (decided as Q15). A maintainer sees the same text with the app's dotted underline for "has a tip", and the people and their reasons open on mouseover. The tip is the app's Tip: it opens on hover and on keyboard focus (Tab to it, Escape closes), and its text is always in the page for a screen reader. On touch, and in a narrow window where there is no hover, a tap focuses it and opens the same box, and a tap elsewhere closes it. The names are also in the project log.</figcaption>
+<figcaption><b>6b. Flagged by 1 or 2 people: still visible</b>The memory stays visible and says just how many people flagged it, as a state badge in the same row as Active. A member sees the count and nothing else (decided as Q15). A maintainer sees the same text with the app's dotted underline for "has a tip", and who flagged it and when (names and times, never a reason) open on mouseover. The tip is the app's Tip: it opens on hover and on keyboard focus (Tab to it, Escape closes), and its text is always in the page for a screen reader. On touch, and in a narrow window where there is no hover, a tap focuses it and opens the same box, and a tap elsewhere closes it. The names are also in the project log.</figcaption>
 <div class="al-two">
   <div class="adminv al-frame"><div class="hint al-gap" style="margin:0 0 8px">As a member (Lee Tran): the count only, no underline, no tip.</div>
     <div class="row2"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg>1 Flagged</span><span class="chip">Version 8</span></div>
     <div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg>2 Flagged</span><span class="chip">Version 8</span></div></div>
   <div class="adminv al-frame"><div class="hint al-gap" style="margin:0 0 8px">As a maintainer (Priya Raman): hover or focus "2 Flagged".</div>
-    <div class="row2"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg><span class="tip tt" tabindex="0" aria-describedby="tp-flag1">1 Flagged<span id="tp-flag1" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 1 person</b></span><span class="mm-titem">Lee Tran: Wrong</span></span></span></span><span class="chip">Version 8</span></div>
-    <div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg><span class="tip tt" tabindex="0" aria-describedby="tp-flag2">2 Flagged<span id="tp-flag2" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 2 people</b></span><span class="mm-titem">Lee Tran: Wrong</span><span class="mm-titem">Mara Quist: Outdated</span></span></span></span><span class="chip">Version 8</span></div></div>
+    <div class="row2"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg><span class="tip tt" tabindex="0" aria-describedby="tp-flag1">1 Flagged<span id="tp-flag1" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 1 person</b></span><span class="mm-titem">Lee Tran, Dec 10, 2:02 PM</span></span></span></span><span class="chip">Version 8</span></div>
+    <div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg><span class="tip tt" tabindex="0" aria-describedby="tp-flag2">2 Flagged<span id="tp-flag2" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 2 people</b></span><span class="mm-titem">Lee Tran, Dec 10, 2:02 PM</span><span class="mm-titem">Mara Quist, Dec 10, 3:15 PM</span></span></span></span><span class="chip">Version 8</span></div></div>
 </div>
 </figure>
 
@@ -643,11 +627,11 @@ Your agent docs-bot approved a request for garden-api, as you. reference_ci-cach
 </figure>
 
 <figure class="al-state">
-<figcaption><b>6d. The maintainer's view of a hidden memory</b>It is in the maintainer's list with its state, and its page says how many different people flagged it and gives the reasons. Clear flags is the one action, a confirmation first, and it is a line in the log. The names are on mouseover of "3 Flagged" (same tip as 6b) and in the project log, not on the bar. Remove stays with the other maintainer actions. <span class="al-new">New state and button, not in the standards.</span></figcaption>
+<figcaption><b>6d. The maintainer's view of a hidden memory</b>It is in the maintainer's list with its state, and its page says how many different people flagged it. Clear flags is the one action, a confirmation first, and it is a line in the log. The names are on mouseover of "3 Flagged" (same tip as 6b) and in the project log, not on the bar. Remove stays with the other maintainer actions. <span class="al-new">New state and button, not in the standards.</span></figcaption>
 <div class="adminv al-frame">
   <div class="page-h"><div><h1 class="mono">reference_ci-cache-keys</h1><div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge bad"><svg class="i" data-i="bad"></svg>Hidden, <span class="tip tt" tabindex="0" aria-describedby="tp-flag3">3 Flagged<span id="tp-flag3" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 3 people</b></span><span class="mm-titem">Lee Tran: Wrong</span><span class="mm-titem">Mara Quist: Wrong</span><span class="mm-titem">Dana Whitlock: Outdated</span></span></span></span><span class="chip">Version 8</span></div></div></div>
-  <div class="panel al-gap"><div class="warnbar" role="status"><span class="tx"><b>Hidden from members and agents.</b> 3 different people flagged it: Wrong (2), Outdated (1). Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.</span></div>
-    <div class="al-acts al-pad"><button type="button" class="btn pri" aria-haspopup="dialog">Clear flags</button><button type="button" class="btn">Edit</button><button type="button" class="btn bad">Remove…</button><span class="hint" style="margin:0">Flag names and reasons are in the Project log.</span></div></div>
+  <div class="panel al-gap"><div class="warnbar" role="status"><span class="tx"><b>Hidden from members and agents.</b> 3 different people flagged it. Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.</span></div>
+    <div class="al-acts al-pad"><button type="button" class="btn pri" aria-haspopup="dialog">Clear flags</button><button type="button" class="btn">Edit</button><button type="button" class="btn bad">Remove…</button><span class="hint" style="margin:0">The people who flagged it are in the flag count's tip and the Project log.</span></div></div>
 </div>
 </figure>
 
@@ -655,13 +639,13 @@ Your agent docs-bot approved a request for garden-api, as you. reference_ci-cach
 <figcaption><b>6e. The notice to the maintainers</b>The lower-right notice and the reporter callout, built like the other maintainer notices. A flag and the hiding read as one story: the first says how many are left, the third says the memory is hidden and where to clear it. The two are separate notices. Neither names a memory's text. "Open the memory" and "Review it" are links, because an action in a notice is a link (patterns.html, Wall notices) and the app's lower-right notices draw theirs as links (<code>.cnote .acts a</code>).</figcaption>
 <div class="al-corner">
   <section class="cnote" role="status" aria-label="Info: A member flagged a project memory"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:02 PM</time><button type="button" class="x" aria-label="Close notice: A member flagged a project memory"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
-    <p><b>Lee Tran flagged a memory in garden-api.</b> feedback_api-errors-say-what-to-do, reason: Wrong. 1 of 3 flags. It is still visible.</p><div class="acts"><a href="#s6">Open the memory</a></div></section>
+    <p><b>Lee Tran flagged a memory in garden-api.</b> feedback_api-errors-say-what-to-do. 1 of 3 flags. It is still visible.</p><div class="acts"><a href="#s6">Open the memory</a></div></section>
   <section class="cnote warn" role="status" aria-label="Warning: A project memory is hidden"><svg viewBox="0 0 16 16" data-i-raw="swarn"></svg><div class="sev"><span>Warning</span><time>1:40 PM</time><button type="button" class="x" aria-label="Close notice: A project memory is hidden"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
     <p><b>reference_ci-cache-keys in garden-api is hidden.</b> 3 different people flagged it. Members and agents no longer get it until you clear the flags.</p><div class="acts"><a href="#s6">Review it</a></div></section>
 </div>
 <div class="al-stack al-gap">
 <pre class="al-term" aria-label="Terminal sample: a flag"><span class="al-mute">podium-reporter, only you see this</span>
-Lee Tran flagged a memory in garden-api: feedback_api-errors-say-what-to-do, reason Wrong. 1 of 3 flags. It is still visible.</pre>
+Lee Tran flagged a memory in garden-api. feedback_api-errors-say-what-to-do. 1 of 3 flags. It is still visible.</pre>
 <pre class="al-term" aria-label="Terminal sample: hidden"><span class="al-mute">podium-reporter, only you see this</span>
 reference_ci-cache-keys in garden-api is hidden after 3 flags. Members and agents no longer get it until you clear the flags in the console.</pre>
 </div>
@@ -705,18 +689,19 @@ reference_ci-cache-keys in garden-api is hidden after 3 flags. Members and agent
 </figure>
 
 <figure class="al-state">
-<figcaption><b>7d. What an Admin sees of the ask, and how asks end</b>Decided as Q21 and Q23. Every Admin, a member of the project or not, gets a lower-right notice that names the person and the project. Its action is a link to the project page, where the appoint box is, because an action in a notice is a link (patterns.html). The ask is also a line in the project's log, with its outcome as a pill in its own column, and a callout in the Admin's terminal. Dana Whitlock is an Admin who is a member of garden-api, so she gets the same notice for a project she is in. An ask stays in the log after it ends, and the Outcome column says how: Appointed, Another person appointed, or Withdrawn.</figcaption>
+<figcaption><b>7d. What an Admin sees of the ask, and how asks end</b>Decided as Q21 and Q23. Every Admin, a member of the project or not, gets a lower-right notice that names the person and the project. Its action is a link to the project page, where the appoint box is, because an action in a notice is a link (patterns.html). The asks are also in the project's log, in a table of their own, "Asks to maintain", next to the memory log, with the outcome as a pill in its own column (columns Asked, Outcome, Who, What happened; paged like every list), and a callout in the Admin's terminal. Dana Whitlock is an Admin who is a member of garden-api, so she gets the same notice for a project she is in. An ask stays in the table after it ends, and the Outcome column says how: Appointed, Another person appointed, or Withdrawn. The person appointed is not named for another person's ask, because the server does not say who it was.</figcaption>
 <div class="al-corner"><section class="cnote" role="status" aria-label="Info: Lee Tran asked to maintain orchard-site"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:30 PM</time><button type="button" class="x" aria-label="Close notice: Lee Tran asked to maintain orchard-site"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
   <p><b>Lee Tran asked to maintain orchard-site.</b> It has no maintainer, and 3 requests wait.</p><div class="acts"><a href="#s7">Appoint a maintainer</a></div></section></div>
-<div class="adminv al-frame al-gap"><div class="panel"><div class="al-head"><h2>Project log of orchard-site</h2></div>
-<div class="tw2"><table class="ptab mm-fixed mm-list"><caption class="vh">Project log, newest first</caption>
-<colgroup><col class="mm-w130"><col class="mm-w130"><col><col class="mm-w130"></colgroup>
-<thead><tr><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">What</th><th scope="col">Who</th></tr></thead><tbody>
-<tr><td class="mm-c" data-l="When">Dec 12, 9:10 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Appointed</span></td><td class="mm-c name" data-l="What">Ask closed. Lee Tran was appointed a maintainer.</td><td class="mm-c" data-l="Who">Dana Whitlock</td></tr>
-<tr><td class="mm-c" data-l="When">Dec 11, 3:20 PM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Another person appointed</span></td><td class="mm-c name" data-l="What">Ask by Mara Quist closed. Sam Okafor was appointed a maintainer.</td><td class="mm-c" data-l="Who">Dana Whitlock</td></tr>
-<tr><td class="mm-c" data-l="When">Dec 11, 11:00 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="bad"></svg>Withdrawn</span></td><td class="mm-c name" data-l="What">Ask withdrawn by the person who made it.</td><td class="mm-c" data-l="Who">Priya Raman</td></tr>
-<tr><td class="mm-c" data-l="When">Dec 10, 2:30 PM</td><td class="mm-c" data-l="Outcome"><span class="badge soon"><svg class="i" data-i="soon"></svg>Asked</span></td><td class="mm-c name" data-l="What">Asked to maintain. The Admins were told.</td><td class="mm-c" data-l="Who">Lee Tran</td></tr>
-</tbody></table></div></div></div>
+<div class="adminv al-frame al-gap"><div class="panel"><div class="mm-pad mm-headrow"><h2 class="mm-h3 mm-nomargin">Asks to maintain orchard-site</h2><span class="hint">Who asked, and how each ask ended. An ask stays here after it ends.</span></div>
+<div class="mm-tbox"><div class="tw2"><table class="ptab mm-list mm-fixed" aria-label="Asks to maintain orchard-site">
+<colgroup><col class="mm-w130"><col class="mm-w190"><col class="mm-w130"><col></colgroup>
+<thead><tr><th scope="col">Asked</th><th scope="col">Outcome</th><th scope="col">Who</th><th scope="col">What happened</th></tr></thead><tbody>
+<tr><td class="mm-c" data-l="Asked">Dec 10, 2:30 PM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Appointed</span></td><td class="mm-c" data-l="Who">Lee Tran</td><td class="name" data-l="What happened">Closed Dec 12, 9:10 AM. Lee Tran was appointed a maintainer.</td></tr>
+<tr><td class="mm-c" data-l="Asked">Dec 10, 4:05 PM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Another person appointed</span></td><td class="mm-c" data-l="Who">Mara Quist</td><td class="name" data-l="What happened">Closed Dec 11, 3:20 PM. Another person was appointed a maintainer.</td></tr>
+<tr><td class="mm-c" data-l="Asked">Dec 9, 9:00 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="bad"></svg>Withdrawn</span></td><td class="mm-c" data-l="Who">Priya Raman</td><td class="name" data-l="What happened">Closed Dec 11, 11:00 AM. Withdrawn by the person who made it.</td></tr>
+<tr><td class="mm-c" data-l="Asked">Dec 12, 10:15 AM</td><td class="mm-c" data-l="Outcome"><span class="badge soon"><svg class="i" data-i="soon"></svg>Asked</span></td><td class="mm-c" data-l="Who">Sam Okafor</td><td class="name" data-l="What happened">Asked to maintain. It waits for a maintainer to be appointed.</td></tr>
+</tbody></table></div>
+<div class="apager" aria-label="Asks pages"><span class="hint" role="status">Showing 1 to 4 of 4</span><span class="row2"><label class="hint" for="ask-size">Rows per page</label><select class="field sm" id="ask-size"><option>25</option><option selected>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 1</span><button type="button" class="btn sm" disabled>Next</button></span></div></div></div></div>
 <pre class="al-term al-gap" aria-label="Terminal sample: an ask"><span class="al-mute">podium-reporter, only you see this</span>
 Lee Tran asked to maintain orchard-site. It has no maintainer, and 3 requests wait. Appoint one in the console.</pre>
 </figure>
@@ -753,14 +738,15 @@ Lee Tran asked to maintain garden-api. It has 2 maintainers. Appoint a maintaine
 <div class="al-dlg adminv sg-adm"><div class="modal sm" role="dialog" aria-labelledby="t8a">
   <div class="mh"><div class="ttl"><h2 id="t8a">Read garden-api's requests?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
   <div class="sbody">
-    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><p>You are not a member of garden-api. Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories.</p></div>
-    <div><div class="lab" style="font-weight:600;margin-bottom:4px">What they see</div>
-    <dl class="kv" style="border:1px solid var(--grid);border-radius:6px;background:var(--bg);padding:10px 14px">
+    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><p>You are not a member of garden-api. Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record, and opening one request also tells the member who sent it. Requests hold text that members proposed, so this counts as reading the project's memories.</p></div>
+    <h3 class="mm-h3">What they see</h3>
+    <div class="mm-quote">
+    <dl class="kv">
       <div class="kvrow"><dt>In the console</dt><dd>A red notice while you read: <b>Noor Haddad, an Admin, is reading garden-api's requests.</b> A record line stays afterward, with no request text.</dd></div>
-      <div class="kvrow"><dt>In their session</dt><dd>podium-reporter shows them: <b>Noor Haddad, an Admin, is reading garden-api's requests.</b> The agent never gets this message.</dd></div>
+      <div class="kvrow"><dt>In their session</dt><dd><code>podium-reporter</code> shows them: <b>Noor Haddad, an Admin, is reading garden-api's requests.</b> The agent never gets this message.</dd></div>
       <div class="kvrow"><dt>With no session</dt><dd>They see it the next time they open the console or start a session.</dd></div></dl></div>
   </div>
-  <div class="sfoot"><button type="button" class="btn pri">Read the requests</button><button type="button" class="btn">Cancel</button></div>
+  <div class="sfoot"><span class="grow"></span><button type="button" class="btn">Cancel</button><button type="button" class="btn pri">Read the requests</button></div>
 </div></div>
 </figure>
 

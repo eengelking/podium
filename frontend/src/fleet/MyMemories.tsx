@@ -151,6 +151,7 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
           projectId={view.id}
           projectName={projects.find((x) => x.id === view.id)?.name ?? null}
           meName={props.meName}
+          meId={props.meId}
           admin={props.admin}
           rev={props.rev}
           now={props.now}

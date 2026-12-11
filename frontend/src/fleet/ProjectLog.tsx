@@ -168,7 +168,7 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                   <table className="ptab mm-list mm-fixed" aria-label={`Asks to maintain ${name}`} data-testid="project-asks">
                     <colgroup>
                       <col className="mm-w130" />
-                      <col className="mm-w130" />
+                      <col className="mm-w190" />
                       <col className="mm-w130" />
                       <col />
                     </colgroup>

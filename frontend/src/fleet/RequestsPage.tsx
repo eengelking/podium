@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./admin/admin.css";
 import "./myMemories.css";
-import { KEEP_ALIVE_MS, ReadBanner } from "./admin/ToldRead";
+import { ConfirmReadDialog, KEEP_ALIVE_MS, ReadBanner } from "./admin/ToldRead";
 import type { Sorting } from "./admin/adminApi";
 import { Pager } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
@@ -26,6 +26,7 @@ function requestRefusal(e: unknown): string {
   const code = codeOf(e);
   if (code === "stale-request") return "Not approved. This request is out of date. The memory changed after it was sent. Reject it, and the sender can send it again.";
   if (code === "not-found") return "That request is not found. It may have been decided or removed. Reload the list.";
+  if (code === "not-recorded") return `${refusalOf(e)} Try again in a moment.`;
   return refusalOf(e);
 }
 
@@ -96,6 +97,8 @@ interface Props {
   projectName: string | null;
   /** The signed-in person's name, for the confirmation an Admin who is not a member answers. */
   meName: string;
+  /** The signed-in person's id, to mark their own line in "Who can decide this". */
+  meId: number | null;
   admin: boolean;
   rev: number;
   now: number;
@@ -141,8 +144,9 @@ export function RequestsPage(props: Props) {
 
   // An Admin who is not a member keeps the maintainers' notice alive while the page is open: a ping every 15 seconds, and never for a read nobody is told of.
   const reading = data?.role === "reader";
-  const ping = useRef(() => api.reading(projectId));
-  ping.current = () => api.reading(projectId);
+  // While a request's window is open the ping names it, so the member who sent it keeps seeing that it is being read.
+  const ping = useRef(() => api.reading(projectId, props.open));
+  ping.current = () => api.reading(projectId, props.open);
   useEffect(() => {
     if (!reading) return;
     const id = setInterval(() => void ping.current().catch(() => undefined), KEEP_ALIVE_MS);
@@ -163,7 +167,7 @@ export function RequestsPage(props: Props) {
       <>
         {back}
         {heading}
-        <ConfirmDialog words={need.words} meName={props.meName} project={name} onYes={() => setConfirmed(true)} onClose={props.leave} />
+        <ConfirmRead words={need.words} meName={props.meName} project={name} onYes={() => setConfirmed(true)} onClose={props.leave} />
       </>
     );
   }
@@ -331,7 +335,7 @@ export function RequestsPage(props: Props) {
           id={props.open}
           role={data.role}
           project={name}
-          meName={props.meName}
+          meId={props.meId}
           confirm={confirmed}
           onClose={close}
           onDecided={(words) => {
@@ -459,48 +463,23 @@ function MemberList({ api, data, onChanged, onPage, onSize }: { api: RequestsApi
   );
 }
 
-/** The confirmation an Admin who is not a member answers before anything is read. The server's own sentence names who is told. */
-function ConfirmDialog({ words, meName, project, onYes, onClose }: { words: string; meName: string; project: string; onYes: () => void; onClose: () => void }) {
-  const cancel = useRef<HTMLButtonElement>(null);
+/**
+ * The confirmation an Admin who is not a member answers before anything is read: the Admin read dialog of Admin > Memories, with the server's own sentence from the 409 and the project it names. The two lines of "What they see"
+ * are the notice the maintainers get, in the console and in their session; who is told, and whether any has a live session, is in the server's sentence.
+ */
+function ConfirmRead({ words, meName, project, onYes, onClose }: { words: string; meName: string; project: string; onYes: () => void; onClose: () => void }) {
   const line = `${meName}, an Admin, is reading ${project}'s requests.`;
   return (
-    <Modal titleId="rq-confirm" title={`Read ${project}'s requests?`} onClose={onClose} className="sm sg-adm" role="alertdialog" describedBy="rq-confirm-d" initialFocus={cancel}>
-      <div className="sbody">
-        <div className="callout mm-ask" id="rq-confirm-d">
-          <IconWarn className="wicon" />
-          <p>{words.replace(/ Send the request again with confirm=1 once you have said yes\.$/, "")}</p>
-        </div>
-        <h3 className="mm-h3">What they see</h3>
-        <div className="mm-quote" data-testid="read-confirm-see">
-          <dl className="kv">
-            <div className="kvrow">
-              <dt>In the console</dt>
-              <dd>
-                A red notice while you read: <b>{line}</b> A record line stays afterward, with no request text.
-              </dd>
-            </div>
-            <div className="kvrow">
-              <dt>In their session</dt>
-              <dd>
-                <code>podium-reporter</code> shows them: <b>{line}</b> The agent never gets this message.
-              </dd>
-            </div>
-            <div className="kvrow">
-              <dt>With no session</dt>
-              <dd>They see it the next time they open the console or start a session.</dd>
-            </div>
-          </dl>
-        </div>
-      </div>
-      <div className="sfoot">
-        <button type="button" className="btn pri" data-testid="read-confirm-yes" onClick={onYes}>
-          Read the requests
-        </button>
-        <button ref={cancel} type="button" className="btn" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-    </Modal>
+    <ConfirmReadDialog
+      id="rq-confirm"
+      title={`Read ${project}'s requests?`}
+      text={words.replace(/ Send the request again with confirm=1 once you have said yes\.$/, "")}
+      confirm={{ who: { names: [], more: 0 }, console: line, reporter: line, sessions: 0, empty: false, noSession: false }}
+      yes="Read the requests"
+      noun="request text"
+      onYes={onYes}
+      onClose={onClose}
+    />
   );
 }
 
@@ -518,7 +497,7 @@ const OFF_WORDS = (code: string | null, project: string, current: number | null 
 };
 
 /** One request opened: what it asks for, the diff, the warning again before an approval, who can decide it, and Approve and Reject. */
-function RequestWindow({ api, id, role, project, meName, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; meName: string; confirm: boolean; onClose: () => void; onDecided: (said: string) => void; onStale: () => void }) {
+function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; meId: number | null; confirm: boolean; onClose: () => void; onDecided: (said: string) => void; onStale: () => void }) {
   const [d, setD] = useState<RequestDetail | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -647,7 +626,7 @@ function RequestWindow({ api, id, role, project, meName, confirm, onClose, onDec
                         <li key={`${x.person}|${x.agent ?? ""}`}>
                           <div className="mm-rmain">
                             <span>
-                              {x.agent === null ? `${x.person}${x.person === meName ? " (you)" : ""}` : `${x.person}'s agent on ${x.agent}`}
+                              {x.agent === null ? `${x.person}${meId !== null && x.personId === meId ? " (you)" : ""}` : `${x.person}'s agent on ${x.agent}`}
                             </span>
                             {x.may ? (
                               <span className="sub">{x.why || (x.agent === null ? "A person. Decides in the console." : `An approval is logged with the agent and ${x.person}.`)}</span>
