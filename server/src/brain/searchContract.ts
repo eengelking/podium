@@ -114,7 +114,7 @@ export function brainSearchCases(o: Openers): void {
     expect(trace.get('a fact only a resource holds')).toEqual(['old deploy checklist']);
     expect(trace.get('folded letters')).toEqual(['ünïcode Straße notes']);
     expect(trace.get('a tag with no words')).toEqual(['ed global habits', 'ed prefers tabs']);
-    const sorted = (label: string): unknown => [...(trace.get(label) as string[])].sort();
+    const sorted = (label: string): unknown => [...(trace.get(label) as string[])].sort((a, b) => a.localeCompare(b));
     expect(sorted('a file path required')).toEqual(['quokka private note', 'quokka routing']);
     expect(sorted('a file path typed with ./ and words')).toEqual(['quokka routing']);
     expect(sorted('an issue required as #N and as N')).toEqual(['quokka routing']);

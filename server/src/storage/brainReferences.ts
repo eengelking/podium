@@ -31,7 +31,9 @@ function addressOf(token: string): string | null {
   }
   if (url.hostname === '') return null;
   url.hash = '';
-  const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : '';
+  let end = url.pathname.length;
+  while (end > 0 && url.pathname[end - 1] === '/') end--;
+  const path = url.pathname.slice(0, end);
   return `${url.protocol}//${url.host}${path}${url.search}`;
 }
 
