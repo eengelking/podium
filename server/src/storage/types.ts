@@ -1301,8 +1301,8 @@ export interface ProjectStoreApi {
   maintainersOf(id: number, opts: ListIn<(typeof MAINTAINER_SORTS)[number]>): Promise<Paged<ProjectMaintainerRow>>;
   /** Members who are not maintainers yet, to pick from. */
   pickMaintainers(id: number, opts: { q?: string; limit?: number }): Promise<Picks<ProjectPick>>;
-  /** Appoints a member. Rejects with `not-a-member`. An Admin who is a member is one already, so nothing changes. */
-  appoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean }>;
+  /** Appoints a member. Rejects with `not-a-member`. An Admin who is a member is one already, so nothing changes. `endedAsks` are the asks the appointment ended, read in its own transaction (none when nothing changed), so the caller tells them without reading again. */
+  appoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean; endedAsks: MaintainAsk[] }>;
   /** Ends an appointment. Rejects with `admin-maintainer` for an Admin who is a member. */
   unappoint(id: number, personId: number, now: number, by?: ChangeBy): Promise<{ projectName: string; personName: string; changed: boolean }>;
   /** The projects a person is a member of: every project assigned to any of their groups. */

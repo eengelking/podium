@@ -22,7 +22,17 @@ const ID = /^\d{1,12}$/;
 const REQUEST_BODY_LIMIT = '1mb';
 const SMALL_BODY_LIMIT = '8kb';
 
-const idOf = (v: unknown): number => (typeof v === 'string' && ID.test(v) ? Number(v) : 0);
+/**
+ * The console routes that take a memory's own text, which may be up to the memory's limits (a body of 100,000 characters and its resources): the request, its warnings, a maintainer's add and a change of a memory. The browser
+ * router's 64 KB parser leaves these to the `jsonBody` each route carries, because a body is parsed once, by whichever parser reaches it first. Every other console route keeps the 64 KB.
+ */
+const OWN_BODY = [
+  { method: 'POST', path: /^\/brain\/projects\/\d{1,12}\/(requests|requests\/warnings|memories)$/ },
+  { method: 'PUT', path: /^\/brain\/memories\/[^/]+$/ },
+];
+export const hasOwnBody = (req: Request): boolean => OWN_BODY.some((r) => r.method === req.method && r.path.test(req.path));
+
+const idOf =(v: unknown): number => (typeof v === 'string' && ID.test(v) ? Number(v) : 0);
 const confirmed = (req: Request): boolean => req.query.confirm === '1';
 
 /** What a refusal of any layer is: its status, `code` and words. Anything else is the server's own failure and is thrown on. */

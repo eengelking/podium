@@ -244,15 +244,11 @@ export function mountProjectRoutes(d: ProjectRoutesDeps): void {
     if (personId === null) return void res.status(400).json({ ok: false, error: 'bad id' });
     try {
       const by = await adminRef(req);
-      // The asks open now, so that those the appointment ended are told afterwards (#1404): the store ends them in the appointment's own transaction.
-      const asking = appoint && onAsksEnded ? await projects.openAsks(id) : [];
-      const r = appoint ? await projects.appoint(id, personId, now(), by) : await projects.unappoint(id, personId, now(), by);
+      // The asks the appointment ended are told afterwards (#1404): the store ends them in the appointment's own transaction and answers them, so an ask opened meanwhile is not mistaken for one of them.
+      const r = appoint ? await projects.appoint(id, personId, now(), by) : { ...(await projects.unappoint(id, personId, now(), by)), endedAsks: [] as MaintainAsk[] };
       if (r.changed) onBrainAccessChanged?.();
       if (r.changed) onAccessNoticesChanged?.();
-      if (r.changed && asking.length > 0) {
-        const ended = (await Promise.all(asking.map((a) => projects.askOf(id, a.personId)))).filter((a): a is MaintainAsk => a !== undefined && a.endedAt !== null);
-        if (ended.length > 0) await onAsksEnded?.(id, ended, r.personName);
-      }
+      if (r.changed && r.endedAsks.length > 0) await onAsksEnded?.(id, r.endedAsks, r.personName);
       if (r.changed) await audit(req, appoint ? 'project_maintainer_appointed' : 'project_maintainer_removed', appoint ? `Appointed ${r.personName} a maintainer of the project ${r.projectName}` : `Ended ${r.personName}'s appointment as a maintainer of the project ${r.projectName}`, { project_id: id, person_id: personId });
       res.json({ ok: true, changed: r.changed });
     } catch (err) {

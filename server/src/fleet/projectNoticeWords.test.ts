@@ -1,3 +1,4 @@
+// The words of the project notices (`projectNotices.ts`, #1404): what a requester, the maintainers and an Admin are told of a request, a flag and an ask to maintain, with no memory text in any of them.
 import { describe, expect, test } from 'vitest';
 import { noticeWords, type NoticeLink } from './projectNotices.js';
 

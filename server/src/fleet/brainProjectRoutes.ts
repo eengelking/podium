@@ -41,7 +41,9 @@ export function mountProjectStateRoutes(browser: Router, d: PeerDeps, h: Browser
     const projectId = projectOf(req);
     const project = await projects.get(projectId);
     const member = a.reader.memberOf.includes(projectId);
-    if (!project || (!member && !a.admin)) throw new Refused(project ? 403 : 403, 'not-a-member', 'You are not a member of this project. An Admin adds you to one of its groups.');
+    // A project that is not there is not found to an Admin, who may read any project, and the same refusal as one the person may not read to everyone else, so the answer does not say whether it exists.
+    if (!project && a.admin) throw new Refused(404, 'not-found', 'No such project');
+    if (!project || (!member && !a.admin)) throw new Refused(403, 'not-a-member', 'You are not a member of this project. An Admin adds you to one of its groups.');
     const maintainers = await requests.maintainerNames(projectId);
     const maintainer = member && (await requests.maintains(a, projectId));
     const personMaintains = member && (await projects.maintainerOf(projectId, a.personId));

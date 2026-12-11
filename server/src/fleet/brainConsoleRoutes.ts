@@ -15,6 +15,7 @@ import { BrainRequests, consoleActorOf } from './brainRequests.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
+import { jsonBody } from '../jsonBody.js';
 import {
   BrainError, LIST_SORTS, trashEndsAt,
   type BrainActor, type BrainLimits, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
@@ -286,7 +287,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   }));
 
   /** An edit of one of the person's own memories from the version the person saw: a newer version is `version-mismatch`. */
-  browser.put('/brain/memories/:id', asyncHandler(async (req, res) => {
+  browser.put('/brain/memories/:id', jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {

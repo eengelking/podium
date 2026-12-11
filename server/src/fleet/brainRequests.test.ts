@@ -12,6 +12,7 @@ import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 import { BRAIN } from '../storage/features.js';
 import { RELEASE_LINES } from './releaseLines.js';
+import { createLogger } from '../logging/logger.js';
 import { BrainError, type BrainContentIn } from '../storage/brainRows.js';
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -34,13 +35,13 @@ const KEY = `AKIA${'Q3EGWXLZ7P2NRTVB'}`;
  * Crew has the project `shop`: Ed is its maintainer, Dana and Mara are members, Rita is an Admin and a member, so a maintainer. Root is an Admin in no group, Eve is in none. Solo has Dana and Mara and the project `lab`, which has no
  * maintainer. Ed's session s1, Dana's s2 and Rita's s3 are in `shop`, each of a reporter set to Read and write.
  */
-async function setup() {
+async function setup(lines: string[] = []) {
   const storage = openSqliteStorage(':memory:', NOW);
   const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger: createLogger({ format: 'json', level: 'debug', write: (l) => void lines.push(l) }), log: () => {} }));
   closers.push(() => fleet.close());
   const crew = await people.createGroup('Crew');
   const solo = await people.createGroup('Solo');
@@ -195,6 +196,23 @@ describe('sending a request', () => {
     expect((await w.send('dana', 99999, body)).status).toBe(403);
     expect((await w.as.secret.post(`${WEB}/projects/${w.shop.id}/requests`).set(H).send(body)).status).toBe(403);
     expect((await request(w.app).post(`${WEB}/projects/${w.shop.id}/requests`).set(H).send(body)).status).toBe(401);
+  });
+
+  it("takes a body up to the memory's own limit on the console door, and refuses one over it in the memory's own words, not as a 413 (#1404)", async () => {
+    const w = await setup();
+    // The Admin raised the limits to their tops: a memory may then be 100,000 characters long.
+    await w.storage.brain.setBrainLimits({ body: 100_000, perPerson: 50_000, perProject: 200_000 }, NOW);
+    const ok = { type: 'project', name: 'big', description: 'd', body: 'a'.repeat(100_000) };
+    expect((await w.as.ed.post(`${WEB}/projects/${w.shop.id}/memories`).set(H).send(ok)).status).toBe(201);
+    const over = await w.as.ed.post(`${WEB}/projects/${w.shop.id}/memories`).set(H).send({ ...ok, name: 'bigger', body: 'a'.repeat(100_001) });
+    expect([over.status, over.body.code]).toEqual([422, 'over-limit']);
+    const m = await w.shared('deploys');
+    expect((await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'b'.repeat(100_000), reason: 'A long one.' })).status).toBe(201);
+    expect((await w.as.dana.post(`${WEB}/projects/${w.shop.id}/requests/warnings`).set(H).send({ action: 'update', memoryId: m.id, version: m.versionId, body: 'b'.repeat(100_000) })).status).toBe(200);
+    const now = (await w.storage.brain.memoryHeader(m.id))!.versionId!;
+    expect((await w.as.ed.put(`${WEB}/memories/${m.id}`).set(H).send({ version: now, body: 'c'.repeat(100_000) })).status).toBe(200);
+    // Any other console route keeps the 64 KB limit.
+    expect((await w.as.ed.post(`${WEB}/requests/${GONE}/decide`).set(H).send({ x: 'a'.repeat(70_000) })).status).toBe(413);
   });
 });
 
@@ -416,6 +434,26 @@ describe('an Admin and the requests of a project', () => {
 });
 
 describe("a maintainer's own acts on a project's memories", () => {
+  it("does not undo an Admin member's act when its Admin log line cannot be written, and logs the failure with named fields and no text (#1404)", async () => {
+    const lines: string[] = [];
+    const w = await setup(lines);
+    const m = await w.shared('deploys');
+    const real = w.people.log.bind(w.people);
+    // Only the line of the act fails: the line that notes the Admin's read is its own, and a read that cannot be noted is not made.
+    const spy = vi.spyOn(w.people, 'log').mockImplementation((kind, ...rest) => (kind === 'project_memory_changed' || kind === 'project_request_decided' ? Promise.reject(new Error('disk full')) : real(kind, ...rest)));
+    const changed = await w.as.rita.put(`${WEB}/memories/${m.id}`).set(H).send({ version: m.versionId, body: 'by rita, SECRET-BODY' });
+    expect(changed.body).toMatchObject({ ok: true, changed: true });
+    expect((await w.storage.brain.memoryView(m.id))!.current!.content.body).toBe('by rita, SECRET-BODY');
+    const sent = await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: (await w.storage.brain.memoryHeader(m.id))!.versionId });
+    const decided = await w.decide('rita', sent.body.request.id, { outcome: 'approve' });
+    expect(decided.status).toBe(200);
+    spy.mockRestore();
+    const failed = lines.map((l) => JSON.parse(l) as { event?: string; kind?: string }).filter((l) => l.event === 'brain.act_not_logged');
+    expect(failed).toHaveLength(2);
+    expect(failed.map((l) => l.kind)).toEqual(['project_memory_changed', 'project_request_decided']);
+    expect(lines.join('\n')).not.toContain('SECRET-BODY');
+  });
+
   it('lets the maintainer in the console change and remove a project memory, an Admin who is a member too, logged, and refuses a member and an Admin who is not one', async () => {
     const w = await setup();
     const m = await w.shared('deploys');
@@ -565,6 +603,15 @@ describe('asking to maintain a project', () => {
     expect(await w.notices('mara')).toEqual([]);
     expect((await w.as.ed.get(`${WEB}/projects/${w.shop.id}`)).body).toMatchObject({ openAsks: 1, you: { maintainer: true } });
     expect((await w.as.mara.get(`${WEB}/projects/${w.shop.id}`)).body).not.toHaveProperty('openAsks');
+  });
+
+  it('answers a project that is not there as not found to an Admin, as not-a-member to anyone else, and a real project an Admin is not in as readable (#1404)', async () => {
+    const w = await setup();
+    expect((await w.as.root.get(`${WEB}/projects/99999`)).body).toMatchObject({ ok: false, code: 'not-found' });
+    expect((await w.as.root.get(`${WEB}/projects/99999`)).status).toBe(404);
+    expect((await w.as.eve.get(`${WEB}/projects/99999`)).body).toMatchObject({ code: 'not-a-member' });
+    expect((await w.as.eve.get(`${WEB}/projects/${w.shop.id}`)).status).toBe(403);
+    expect((await w.as.root.get(`${WEB}/projects/${w.shop.id}`)).status).toBe(200);
   });
 
   it('is for a member: a person in no group, an Admin who is not a member and the admin secret are refused, and a maintainer cannot ask', async () => {
@@ -735,25 +782,27 @@ describe('what the console needs of a request (round 3)', () => {
     const m = await w.shared('deploys');
     const fromDana = (await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId })).body.request.id as string;
     const fromEd = (await w.send('ed', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'mine' })).body.request.id as string;
-    const deciders = async (id: string, who: keyof W['as'] = 'ed', q = '') => (await w.as[who].get(`${WEB}/requests/${id}${q}`)).body.deciders as { person: string; agent: string | null; may: boolean; why: string }[];
+    const deciders = async (id: string, who: keyof W['as'] = 'ed', q = '') => (await w.as[who].get(`${WEB}/requests/${id}${q}`)).body.deciders as { personId: number; person: string; agent: string | null; may: boolean; why: string }[];
+    const ed = w.ed.person.id;
+    const rita = w.rita.person.id;
     expect(await deciders(fromDana)).toEqual([
-      { person: 'Ed', agent: null, may: true, why: '' },
-      { person: 'Ed', agent: 'ed-mbp', may: false, why: 'agent permission is off' },
-      { person: 'Rita', agent: null, may: true, why: '' },
-      { person: 'Rita', agent: 'rita-mbp', may: false, why: 'agent permission is off' },
+      { personId: ed, person: 'Ed', agent: null, may: true, why: '' },
+      { personId: ed, person: 'Ed', agent: 'ed-mbp', may: false, why: 'agent permission is off' },
+      { personId: rita, person: 'Rita', agent: null, may: true, why: '' },
+      { personId: rita, person: 'Rita', agent: 'rita-mbp', may: false, why: 'agent permission is off' },
     ]);
     await w.permit('ed', w.ed.person.id, w.shop.id);
-    expect((await deciders(fromDana)).find((d) => d.person === 'Ed' && d.agent)).toEqual({ person: 'Ed', agent: 'ed-mbp', may: true, why: '' });
+    expect((await deciders(fromDana)).find((d) => d.person === 'Ed' && d.agent)).toEqual({ personId: ed, person: 'Ed', agent: 'ed-mbp', may: true, why: '' });
     // What a person sent is decided by them in the console, and never by their own agent.
     expect((await deciders(fromEd)).filter((d) => d.person === 'Ed')).toEqual([
-      { person: 'Ed', agent: null, may: true, why: 'sent this request, which a person may decide' },
-      { person: 'Ed', agent: 'ed-mbp', may: false, why: 'the agent may not decide a request from its own person' },
+      { personId: ed, person: 'Ed', agent: null, may: true, why: 'sent this request, which a person may decide' },
+      { personId: ed, person: 'Ed', agent: 'ed-mbp', may: false, why: 'the agent may not decide a request from its own person' },
     ]);
     // A reporter set to Read cannot use the permission.
     await w.storage.brainAccess.setAccess(w.ed.person.id, await w.keyOf(w.ed.person.id), 'read', NOW);
     expect((await deciders(fromDana)).find((d) => d.person === 'Ed' && d.agent)).toMatchObject({ may: false, why: 'the reporter is set to Read' });
     // An Admin who is not a member is listed as reading only, after the confirmation.
-    expect((await deciders(fromDana, 'root', '?confirm=1')).find((d) => d.person === 'Root')).toEqual({ person: 'Root', agent: null, may: false, why: 'an Admin who is not a member reads only' });
+    expect((await deciders(fromDana, 'root', '?confirm=1')).find((d) => d.person === 'Root')).toEqual({ personId: w.root.person.id, person: 'Root', agent: null, may: false, why: 'an Admin who is not a member reads only' });
     // The same rule answers the decision itself.
     expect((await w.agents.ed.post(`requests/${fromDana}/decide`, { outcome: 'approve' })).status).toBe(403);
     expect(JSON.stringify(await deciders(fromDana))).not.toContain('the body of');

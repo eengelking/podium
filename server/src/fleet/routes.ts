@@ -19,6 +19,7 @@ import { mountPeerBrowserRoutes, mountPeerRoutes, peerReplyFor, type PeerDeps } 
 import { mountSessionReadRoutes } from './sessionReadRoutes.js';
 import { mountProjectBrowserRoutes } from './projectRoutes.js';
 import { mountBrainBrowserRoutes, mountBrainRoutes } from './brainRoutes.js';
+import { hasOwnBody } from './brainRequestRoutes.js';
 import { mountCredentialBrowserRoutes } from './credentialRoutes.js';
 import { mountGroupNoticeBrowserRoutes } from './groupNoticeRoutes.js';
 import { mountRecordingBrowserRoutes, mountRecordingRoutes, wireRecordingLogs } from './recordingRoutes.js';
@@ -632,6 +633,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     onSignIn: opts.onSignIn,
     requireCertificate,
     identityOf,
+    ownBody: hasOwnBody,
     extendBrowser: (browser, h) => {
       mountPeerBrowserRoutes(browser, peerDeps, h);
       mountChatBrowserRoutes(browser, peerDeps, h);

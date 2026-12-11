@@ -79,7 +79,9 @@ export function maintainerAskCases(o: Openers): void {
     await s.projects.askToMaintain(p.id, ann.id, T0 + 1);
     await s.projects.askToMaintain(p.id, bob.id, T0 + 2);
     expect((await s.projects.openAsks(p.id)).map((a) => a.madeWhenNoMaintainer)).toEqual([true, true]);
-    await s.projects.appoint(p.id, ann.id, T0 + 3, BY);
+    // The appointment answers the asks it ended, read inside its own transaction, so the caller never re-reads them.
+    const appointed = await s.projects.appoint(p.id, ann.id, T0 + 3, BY);
+    expect(appointed.endedAsks.map((a) => [a.personName, a.howEnded, a.endedAt])).toEqual([['ann', 'appointed', T0 + 3], ['bob', 'other-appointed', T0 + 3]]);
     expect(await s.projects.askOf(p.id, ann.id)).toMatchObject({ endedAt: T0 + 3, howEnded: 'appointed' });
     expect(await s.projects.askOf(p.id, bob.id)).toMatchObject({ endedAt: T0 + 3, howEnded: 'other-appointed' });
     // Asks made now, while ann maintains the project, stay open when another is appointed, and end only for their own person.

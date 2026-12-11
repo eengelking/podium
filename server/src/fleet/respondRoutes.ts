@@ -46,6 +46,8 @@ export interface RespondDeps {
   onSignIn?: RequestHandler;
   /** Mounts more routes on the browser router, behind its no-store, cross-site and body-size checks (#347). */
   extendBrowser?: (browser: Router, h: BrowserHelpers) => void;
+  /** Routes of the browser router that parse their own, larger JSON body: its 64 KB parser leaves them out, because it would read the body first and refuse it (#1404). */
+  ownBody?: (req: Request) => boolean;
 }
 
 const COOKIE = 'podium_respond';
@@ -340,7 +342,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     next();
   });
 
-  browser.use(json);
+  browser.use((req, res, next) => (d.ownBody?.(req) ? next() : json(req, res, next)));
 
   /** Who a request's cookie says is signed in, or null. A revoked or rotated token, or an idle sign-in, ends it. */
   const viewerOf = async (req: Request): Promise<Viewer | null> => {

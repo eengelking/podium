@@ -469,11 +469,11 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
         if (!who) throw new ProjectError('not-found', 'No such person');
         if (who.revoked || !(await db.memberOf(id, personId))) throw new ProjectError('not-a-member', `${who.name} is not a member of ${p.name}. Assign a group they are in first.`);
         // An Administrator who is a member is a maintainer already: nothing to appoint.
-        if (who.admin || (await db.appointedAt(id, personId)) !== undefined) return { projectName: p.name, personName: who.name, changed: false };
+        if (who.admin || (await db.appointedAt(id, personId)) !== undefined) return { projectName: p.name, personName: who.name, changed: false, endedAsks: [] };
         await db.insertAppointment(id, personId, now, by.id, by.name);
         await record('maintainer-appointed', p, now, by, { person: { id: personId, name: who.name } });
-        await store.endAsksOnAppointment(id, personId, now);
-        return { projectName: p.name, personName: who.name, changed: true };
+        const endedAsks = await store.endAsksOnAppointment(id, personId, now);
+        return { projectName: p.name, personName: who.name, changed: true, endedAsks };
       });
     },
 

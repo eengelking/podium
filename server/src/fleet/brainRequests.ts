@@ -95,6 +95,8 @@ export interface RequestView {
 
 /** One line of the panel of who can decide a request: a maintainer, or one of their agents (by the machine it reports from), whether they may decide it, and why not in words. */
 export interface Decider {
+  /** The id of the maintainer, so the console marks the signed-in person by id and never by name. */
+  personId: number;
   person: string;
   agent: string | null;
   may: boolean;
@@ -214,6 +216,15 @@ export class BrainRequests {
     } catch (err) {
       this.d.logger.error('brain.read_not_recorded', `podium: an Admin read of a project could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
       throw new Refused(503, 'not-recorded', 'This read cannot be recorded, so it was not made.');
+    }
+  }
+
+  /** The Admin log line of an act that has already been made. A line that cannot be written does not undo the act: the failure is logged with its kind and reason, never the line's words or any text. */
+  private async logAct(kind: string, detail: string, actor: string): Promise<void> {
+    try {
+      await this.fleet.storage.people.log(kind, detail, 'podium', this.fleet.now(), actor);
+    } catch (err) {
+      this.d.logger.error('brain.act_not_logged', `podium: an Admin's act as a maintainer could not be put in the Admin log: ${(err as Error).message}`, { kind, reason: (err as Error).message });
     }
   }
 
@@ -350,12 +361,12 @@ export class BrainRequests {
       const entry = async (agent: string | null, reporterKey: string | null): Promise<Decider> => {
         const why = found.state !== 'open' ? 'decided' : await this.verdict({ personId: p.id, reporterKey }, found.projectId, found.requesterId);
         const sent = agent === null && p.id === found.requesterId && why === null;
-        return { person: p.name, agent, may: why === null, why: why !== null ? wording[why] : sent ? 'sent this request, which a person may decide' : '' };
+        return { personId: p.id, person: p.name, agent, may: why === null, why: why !== null ? wording[why] : sent ? 'sent this request, which a person may decide' : '' };
       };
       out.push(await entry(null, null));
       for (const r of (await this.fleet.peers.reporters.ofOwner(p.id)).filter((x) => !x.adminSecret).sort((x, y) => x.machine.localeCompare(y.machine) || x.key.localeCompare(y.key))) out.push(await entry(r.machine, r.key));
     }
-    if (reading) out.push({ person: a.name, agent: null, may: false, why: 'an Admin who is not a member reads only' });
+    if (reading) out.push({ personId: a.personId, person: a.name, agent: null, may: false, why: 'an Admin who is not a member reads only' });
     return out;
   }
 
@@ -491,7 +502,7 @@ export class BrainRequests {
     const memory = found.memoryName ?? found.content?.name ?? 'the memory';
     // The decision is the person's: an agent that made it for them is kept beside it (the request's `decidedByAgent`), and the memory log names both.
     const done = await brain.decideRequest(found.id, outcome, this.personActor(a), this.fleet.now(), { ...(outcome === 'rejected' ? { reason: reason! } : {}), ...(a.agent ? { agent: { id: a.agent.id, name: a.agent.name } } : {}) });
-    if (a.admin && a.viewer) await this.fleet.storage.people.log('project_request_decided', `${a.viewer.actor} ${done.state === 'approved' ? 'approved' : done.state === 'rejected' ? 'rejected' : 'could not approve (out of date)'} a request in ${project}, as a maintainer`, 'podium', this.fleet.now(), a.viewer.actor).catch(() => undefined);
+    if (a.admin && a.viewer) await this.logAct('project_request_decided', `${a.viewer.actor} ${done.state === 'approved' ? 'approved' : done.state === 'rejected' ? 'rejected' : 'could not approve (out of date)'} a request in ${project}, as a maintainer`, a.viewer.actor);
     const state = done.state === 'approved' ? 'approved' : done.state === 'stale' ? 'stale' : 'rejected';
     const versions = done.applied ? (await brain.memoryVersions(done.applied.id)).length : null;
     // Whoever was told that this request waits is not shown it any more.
@@ -567,7 +578,7 @@ export class BrainRequests {
   async loggedAct(a: Actor, projectId: number, what: string): Promise<void> {
     if (!a.admin || !a.viewer) return;
     const name = (await this.projects.get(projectId))?.name ?? '';
-    await this.fleet.storage.people.log('project_memory_changed', `${a.viewer.actor} ${what} in ${name}, as a maintainer`, 'podium', this.fleet.now(), a.viewer.actor).catch(() => undefined);
+    await this.logAct('project_memory_changed', `${a.viewer.actor} ${what} in ${name}, as a maintainer`, a.viewer.actor);
   }
 
   // ---- flags -------------------------------------------------------------------------------------------------------------

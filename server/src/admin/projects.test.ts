@@ -48,6 +48,21 @@ describe('projects', () => {
     expect(ended).toHaveLength(1);
   });
 
+  it('tells the asks the appointment itself ended, never a re-read of the asks (#1404)', async () => {
+    const ended: string[][] = [];
+    const reread = () => { throw new Error('the route re-read the asks'); };
+    const { agent, storage } = await setup((s) => ({ ...s.projects, openAsks: reread, askOf: reread }) as unknown as ProjectStoreApi, undefined, (_id, asks) => void ended.push(asks.map((a) => `${a.personName}:${a.howEnded}`)));
+    const crew = await storage.people.createGroup('Crew');
+    const ann = await storage.people.createPerson('Ann', [crew.id]);
+    const bo = await storage.people.createPerson('Bo', [crew.id]);
+    const shop = await storage.projects.create('shop', 1);
+    await storage.projects.assignGroup(shop.id, crew.id, 1);
+    await storage.projects.askToMaintain(shop.id, ann.person.id, 2);
+    await storage.projects.askToMaintain(shop.id, bo.person.id, 3);
+    expect((await agent.put(`${P}/${shop.id}/maintainers/${ann.person.id}`).set(H)).body).toEqual({ ok: true, changed: true });
+    expect(ended).toEqual([['Ann:appointed', 'Bo:other-appointed']]);
+  });
+
   it('needs an unlocked Admin session, and is absent without a project store', async () => {
     const { app } = await setup();
     expect((await request(app).get(P).set(H)).status).toBe(401);

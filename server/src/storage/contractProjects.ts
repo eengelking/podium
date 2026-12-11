@@ -173,8 +173,8 @@ export function projectCases(o: Openers): void {
     await refused(s.projects.appoint(p.id, 9999, T0 + 1, BY), 'not-found');
     // An Admin who is not a member is not one.
     await refused(s.projects.appoint(p.id, root.id, T0 + 1, BY), 'not-a-member');
-    expect(await s.projects.appoint(p.id, ann.id, T0 + 2, BY)).toEqual({ projectName: 'shop', personName: 'ann', changed: true });
-    expect(await s.projects.appoint(p.id, ann.id, T0 + 3, BY)).toMatchObject({ changed: false });
+    expect(await s.projects.appoint(p.id, ann.id, T0 + 2, BY)).toEqual({ projectName: 'shop', personName: 'ann', changed: true, endedAsks: [] });
+    expect(await s.projects.appoint(p.id, ann.id, T0 + 3, BY)).toMatchObject({ changed: false, endedAsks: [] });
     expect(await s.projects.appoint(p.id, dee.id, T0 + 4, BY)).toMatchObject({ changed: false });
     expect((await s.projects.maintainersOf(p.id, {})).rows.map((m) => [m.name, m.appointed, m.admin, m.appointedAt, m.appointedBy])).toEqual([['ann', true, false, T0 + 2, 'Root'], ['dee', false, true, null, null]]);
     expect((await s.projects.maintainersOf(p.id, { sort: 'since', dir: 'desc' })).rows.map((m) => m.name)).toEqual(['dee', 'ann']);
