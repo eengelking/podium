@@ -1,6 +1,7 @@
 // The project requests in the console (#1404, mockup/podium-align-project-requests.html): the memory page of a member and of a maintainer, Suggest a change, Submit to a project, the Requests page and its window with the
 // diff and the warning, Reject with its required reason, a stale request, an Admin who is not a member (the confirmation, the red notice and the 15 second ping) and one who is, the no-maintainer states and the ask to
 // maintain, flags and the hidden state, the lower-right notices, and the empty and error states. Nothing asks on a timer except the Admin's read.
+import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MyMemoriesPage } from "./MyMemories";
@@ -9,7 +10,7 @@ import { NoticeCorner } from "./components/NoticeCorner";
 import { resetNoticeBoard, setListOpen } from "./components/noticeStore";
 import { diffLines } from "./requestParts";
 import { hashOf, viewOf } from "./memoriesView";
-import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryOverview, type ProjectNoticeView, type ProjectRecordLine, type ProjectState, type RequestDetail, type RequestList, type RequestRow, type RequestsApi } from "./respondApi";
+import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryOverview, type AskLine, type ProjectNoticeView, type ProjectRecordLine, type ProjectState, type RequestDetail, type RequestList, type RequestRow, type RequestsApi } from "./respondApi";
 import type { RespondMe } from "./types";
 
 const NOW = 1_800_000_000_000;
@@ -30,25 +31,28 @@ const detail = (over: Partial<MemoryDetail["memory"]> = {}, rest: Partial<Memory
   versions: [{ id: "v4", t: NOW - DAY, authorKind: "person", authorName: "Priya Raman", current: true }, { id: "v3", t: NOW - 5 * DAY, authorKind: "person", authorName: "Sam Okafor", current: false }, { id: "v2", t: NOW - 6 * DAY, authorKind: "person", authorName: "Sam Okafor", current: false }, { id: "v1", t: NOW - 9 * DAY, authorKind: "person", authorName: "Sam Okafor", current: false }],
   votes: { mine: null, events: 0, uses: 0 },
   adminReading: [],
+  flags: 0,
+  flagsToHide: 3,
   ...rest,
 });
 
 const state = (over: Partial<ProjectState> = {}): ProjectState => ({
   ok: true, project: { id: 5, name: "orchard-site" },
   you: { member: true, maintainer: false, actsAsMaintainer: false, admin: false, canAsk: true, canSendRequests: true, canDecide: false },
-  maintainers: { count: 2, names: ["Priya Raman", "Sam Okafor"] }, noMaintainer: false, requests: { pending: 3, mine: 1 }, held: 0, ask: { state: "none" }, ...over,
+  maintainers: { count: 2, names: ["Priya Raman", "Sam Okafor"] }, noMaintainer: false, requests: { pending: 3, mine: 1 }, held: 0, ask: { state: "none" }, limits: { flagsToHide: 3 }, ...over,
 });
 const maintainerState = (over: Partial<ProjectState> = {}): ProjectState => state({ project: { id: 3, name: "garden-api" }, you: { member: true, maintainer: true, actsAsMaintainer: true, admin: false, canAsk: true, canSendRequests: true, canDecide: true }, ...over });
 
 const row = (over: Partial<RequestRow> = {}): RequestRow => ({
   id: REQ, action: "update", projectId: 3, memoryId: MEM, name: "feedback_api-errors", requester: { id: 7, name: "Sam Okafor" }, mine: false, baseVersion: "v3", sourceMemory: null, targetMemory: null, linkKind: null, state: "open", stale: false,
-  requestReason: null, decisionReason: null, createdAt: NOW - DAY, decidedAt: null, decidedBy: null, decidedByName: null, outcomeSeen: false, warnings: null, ...over,
+  requestReason: null, decisionReason: null, createdAt: NOW - DAY, decidedAt: null, decidedBy: null, decidedByName: null, outcomeSeen: false, warnings: null,
+  requestedByAgentName: null, decidedByAgentName: null, baseVersionNumber: null, currentVersionNumber: null, ...over,
 });
 const listOf = (rows: RequestRow[], over: Partial<RequestList> = {}): RequestList => ({ ok: true, project: { id: 3, name: "garden-api" }, role: "maintainer", readOnly: false, counts: { pending: 5, decided: 212 }, total: rows.length, page: 1, pageSize: 25, rows, ...over });
 const body = { type: "feedback", name: "reference_seed", description: "d", body: "The seed lives at /home/sam/seed.sql.\nLoad it against 192.0.2.17.", tags: [], resources: [] };
 const dOf = (r: RequestRow, over: Partial<RequestDetail> = {}): RequestDetail => ({
   ok: true, request: r, project: { id: 3, name: "garden-api" }, proposed: { ...body, body: "Every error says what went wrong.\nReturn a request id.\nNever return a stack trace." },
-  base: null, current: { version: "v4", content: { ...body, body: "Every error says what went wrong.\nNever return a stack trace." } }, warnings: [], canDecide: true, readOnly: false, reasons: { approve: null }, ...over,
+  deciders: [], base: null, current: { version: "v4", content: { ...body, body: "Every error says what went wrong.\nNever return a stack trace." } }, warnings: [], canDecide: true, readOnly: false, reasons: { approve: null }, ...over,
 });
 
 function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): MemoriesApi {
@@ -90,14 +94,13 @@ function fakeRequests(over: Partial<Record<keyof RequestsApi, unknown>> = {}): R
     seen: ok({ ok: true }),
     ask: ok({ ok: true, ask: { state: "waiting", askedAt: NOW, waitingFor: "a decision from the maintainers", madeWhenNoMaintainer: false } }),
     withdrawAsk: ok({ ok: true, ask: { state: "ended", askedAt: NOW, endedAt: NOW, howEnded: "withdrawn" } }),
-    flagged: ok({ ok: true, total: 0, rows: [] }),
     reading: ok({ ok: true }),
     notices: ok({ ok: true, serverTime: NOW, notices: [] }),
     ...over,
   } as unknown as RequestsApi;
 }
 
-const access = () => ({ record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[] })) });
+const access = () => ({ record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[], asks: { total: 0, page: 1, pageSize: 25, rows: [] as AskLine[] } })) });
 
 function show(hash: string, extra: { api?: MemoriesApi; requests?: RequestsApi; me?: RespondMe; rev?: number } = {}) {
   window.location.hash = hash;
@@ -263,7 +266,7 @@ describe("flags (sheet 6)", () => {
   });
 
   it("shows a member only how many people flagged it: no underline, no tip, no names", async () => {
-    const api = fakeApi({ get: vi.fn(async () => detail({ state: "flagged", flaggers: 2 })) });
+    const api = fakeApi({ get: vi.fn(async () => detail({ state: "flagged" }, { flags: 2, flagsToHide: 3 })) });
     show(`#/me/memories/memory/${MEM}`, { api });
     const badge = await screen.findByTestId("flag-badge");
     expect(badge).toHaveTextContent("2 Flagged");
@@ -271,12 +274,14 @@ describe("flags (sheet 6)", () => {
     expect(screen.queryByText(/Mara Quist/)).toBeNull();
   });
 
-  it("shows a maintainer the people and their reasons on hover and on focus, and Escape closes it", async () => {
-    const api = fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged", flaggers: 2, flags: [{ name: "Lee Tran", reason: "wrong" }, { name: "Mara Quist", reason: "outdated" }] })) });
+  it("shows a maintainer who flagged it and when, on hover and on focus, and Escape closes it: names and times, no reasons", async () => {
+    const api = fakeApi({
+      get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 2, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW - DAY }, { personId: 9, person: "Mara Quist", at: NOW }] })),
+    });
     show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
     const tip = await screen.findByText("2 Flagged");
     const box = screen.getByRole("tooltip", { hidden: true });
-    expect(box).toHaveTextContent("Flagged by 2 people. Lee Tran: wrong. Mara Quist: outdated");
+    expect(box).toHaveTextContent(/^Flagged by 2 people\. Lee Tran, [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M\. Mara Quist, [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M$/);
     expect(box).not.toBeVisible();
     fireEvent.focus(tip.closest(".tip")!);
     expect(box).toBeVisible();
@@ -287,11 +292,14 @@ describe("flags (sheet 6)", () => {
     expect(box).toBeVisible();
   });
 
-  it("shows a maintainer the hidden state: who is held back, the reasons, and Clear flags after a confirmation", async () => {
-    const api = fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged", hidden: true, flaggers: 3, flags: [{ name: "Lee Tran", reason: "wrong" }, { name: "Mara Quist", reason: "wrong" }, { name: "Dana Whitlock", reason: "outdated" }] })) });
+  it("shows a maintainer the hidden state at the Admin's limit: who is held back, and Clear flags after a confirmation", async () => {
+    const api = fakeApi({
+      get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 3, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }, { personId: 9, person: "Mara Quist", at: NOW }, { personId: 6, person: "Dana Whitlock", at: NOW }] })),
+    });
     show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
     const bar = await screen.findByTestId("hidden-bar");
-    expect(bar).toHaveTextContent("Hidden from members and agents. 3 different people flagged it: Wrong (2), Outdated (1).");
+    expect(bar).toHaveTextContent("Hidden from members and agents. 3 different people flagged it.");
+    expect(bar).not.toHaveTextContent(/Wrong|Outdated|Unsafe/);
     expect(bar).toHaveTextContent("It stays hidden until you clear the flags. Clearing them does not change the memory.");
     expect(screen.getByTestId("flag-badge")).toHaveTextContent("Hidden, 3 Flagged");
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
@@ -304,12 +312,16 @@ describe("flags (sheet 6)", () => {
     expect(await screen.findByText("Flags cleared. Members and agents get the memory again.")).toBeInTheDocument();
   });
 
-  it("reads how many people flagged a memory from the project's list of what flags touched, when the memory's own answer has no count", async () => {
-    const requests = fakeRequests({ project: vi.fn(async () => maintainerState()), flagged: vi.fn(async () => ({ ok: true, total: 1, rows: [{ id: MEM, name: "feedback_api-errors", flaggers: 3, hidden: true, state: "flagged", updatedAt: NOW }] })) });
-    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" })) }), requests });
-    expect(await screen.findByTestId("hidden-bar")).toHaveTextContent("3 different people flagged it.");
-    expect(screen.getByTestId("flag-badge")).toHaveTextContent("Hidden, 3 Flagged");
-    expect(requests.flagged).toHaveBeenCalledWith(3);
+  it("does not call a memory hidden below the limit, and says how many different people the flag dialog counts", async () => {
+    const api = fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 2, flagsToHide: 3 })) });
+    show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+    expect(await screen.findByTestId("flag-badge")).toHaveTextContent("2 Flagged");
+    expect(screen.queryByTestId("hidden-bar")).toBeNull();
+    cleanup();
+    show(`#/me/memories/memory/${MEM}`, { requests: fakeRequests({ project: vi.fn(async () => state({ limits: { flagsToHide: 4 } })) }) });
+    await screen.findByText("Priya Raman, Sam Okafor");
+    fireEvent.click(await screen.findByRole("button", { name: /Flag…/ }));
+    expect(await screen.findByRole("dialog", { name: "Flag this memory?" })).toHaveTextContent("When 4 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.");
   });
 
   it("tells a member, under the list, that something is held for review, with a count and no name", async () => {
@@ -491,10 +503,11 @@ describe("a maintainer's Requests page (sheet 3)", () => {
     dlg = await screen.findByRole("dialog", { name: "Request to remove feedback_api-errors" });
     expect(within(within(dlg).getByTestId("request-diff")).getAllByText(/Removed:/)).toHaveLength(2);
     cleanup();
-    const lnk = row({ action: "link", linkKind: "related", targetMemory: "x", targetName: "reference_rate-limits", name: "feedback_api-errors" });
+    const lnk = row({ action: "link", linkKind: "related", targetMemory: "22222222-2222-2222-2222-222222222222", name: "feedback_api-errors" });
     show(`#/me/memories/project/3/requests/${REQ}`, { requests: fakeRequests({ get: vi.fn(async () => dOf(lnk, { proposed: null })) }) });
     dlg = await screen.findByRole("dialog", { name: "Request to link feedback_api-errors" });
-    expect(within(dlg).getByTestId("request-link")).toHaveTextContent("reference_rate-limits relates to feedback_api-errors, both of them current versions.");
+    expect(within(dlg).getByTestId("request-link")).toHaveTextContent("The other memory relates to feedback_api-errors, both of them current versions.");
+    expect(within(dlg).getByRole("link", { name: "The other memory" })).toHaveAttribute("href", "#/me/memories/memory/22222222-2222-2222-2222-222222222222");
     expect(within(dlg).queryByTestId("request-diff")).toBeNull();
   });
 });
@@ -552,6 +565,7 @@ describe("a request out of date (sheet 3d)", () => {
     const dlg = await screen.findByRole("dialog", { name: "Request to remove feedback_api-errors" });
     const stale0 = within(dlg).getByTestId("request-stale");
     expect(stale0).toHaveTextContent("This request is out of date.");
+    expect(stale0).toHaveTextContent("It was made from version 2, and the memory is now version 3.");
     expect(stale0).toHaveTextContent("A request from an old version cannot be approved, because you would be deciding on text Mara Quist never saw.");
     const approve = within(dlg).getByRole("button", { name: "Approve" });
     expect(approve).toHaveAttribute("aria-disabled", "true");
@@ -559,6 +573,35 @@ describe("a request out of date (sheet 3d)", () => {
     fireEvent.click(approve);
     expect(r.approve).not.toHaveBeenCalled();
     expect(within(dlg).getByRole("button", { name: "Reject…" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("shows what a stale remove asked for against the version it was made from, and compares that with the current one when the server sends the text", async () => {
+    const was = { ...body, body: "Run the smoke test.\nPost the version." };
+    const now = { ...body, body: "Run the smoke test.\nPost the version in the release channel." };
+    const r = fakeRequests({ get: vi.fn(async () => dOf(stale, { proposed: null, base: was, current: { version: "v3", content: now }, reasons: { approve: "out-of-date" } })) });
+    show(`#/me/memories/project/3/requests/${REQ}`, { requests: r });
+    const dlg = await screen.findByRole("dialog", { name: "Request to remove feedback_api-errors" });
+    expect(within(dlg).getByText("What it asked for, against the version it was made from")).toBeInTheDocument();
+    expect(within(within(dlg).getByTestId("request-diff")).getAllByText(/Removed:/)).toHaveLength(2);
+    const compare = within(dlg).getByRole("button", { name: "Compare with the current version" });
+    expect(compare).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(compare);
+    expect(compare).toHaveAttribute("aria-expanded", "true");
+    const diffs = within(dlg).getAllByTestId("request-diff");
+    expect(diffs).toHaveLength(2);
+    expect(within(diffs[1]!).getByText(/Post the version in the release channel\./)).toBeInTheDocument();
+  });
+
+  it("offers the comparison for a stale link too, and for no request the server sent no text for", async () => {
+    const lnk = row({ stale: true, action: "link", linkKind: "related", targetMemory: "22222222-2222-2222-2222-222222222222" });
+    const was = { ...body, body: "old" };
+    show(`#/me/memories/project/3/requests/${REQ}`, { requests: fakeRequests({ get: vi.fn(async () => dOf(lnk, { proposed: null, base: was, reasons: { approve: "out-of-date" } })) }) });
+    const dlg = await screen.findByRole("dialog", { name: "Request to link feedback_api-errors" });
+    expect(within(dlg).getByRole("button", { name: "Compare with the current version" })).toBeInTheDocument();
+    cleanup();
+    show(`#/me/memories/project/3/requests/${REQ}`, { requests: fakeRequests({ get: vi.fn(async () => dOf(stale, { proposed: null, base: null, reasons: { approve: "out-of-date" } })) }) });
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: "Compare with the current version" })).toBeNull();
   });
 
   it("says a request went out of date while the page was open, in words that say what to try", async () => {
@@ -580,23 +623,37 @@ describe("a request out of date (sheet 3d)", () => {
 describe("who can decide a request (sheet 4a)", () => {
   it("lists the person and each agent that may or may not decide, with the reason", async () => {
     const r = row({ requestedByAgentName: "orchard-1" });
-    show(`#/me/memories/project/3/requests/${REQ}`, {
-      requests: fakeRequests({
-        get: vi.fn(async () => dOf(r, { deciders: [{ person: "Sam Okafor", agent: "docs-bot", may: true }, { person: "Priya Raman", agent: "orchard-2", may: false, why: "It cannot decide this request. The request came from a session of Priya Raman's, and an agent never decides its own person's request." }] })),
-      }),
-    });
+    const deciders = [
+      { person: "Priya Raman", agent: null, may: true, why: "" },
+      { person: "Priya Raman", agent: "laptop-1", may: false, why: "agent permission is off" },
+      { person: "Sam Okafor", agent: null, may: true, why: "sent this request, which a person may decide" },
+      { person: "Sam Okafor", agent: "build-box", may: true, why: "" },
+      { person: "Sam Okafor", agent: "old-mac", may: false, why: "the reporter is set to Read" },
+      { person: "Noor Haddad", agent: null, may: false, why: "an Admin who is not a member reads only" },
+    ];
+    show(`#/me/memories/project/3/requests/${REQ}`, { me: { ...ME, name: "Priya Raman" }, requests: fakeRequests({ get: vi.fn(async () => dOf(r, { deciders })) }) });
     const panel = await screen.findByTestId("deciders");
-    expect(panel).toHaveTextContent("A person in the console");
-    expect(panel).toHaveTextContent("Decides here.");
-    expect(panel).toHaveTextContent("Sam Okafor's agent docs-bot");
-    expect(panel).toHaveTextContent('An approval is logged as "docs-bot, for Sam Okafor".');
-    expect(panel).toHaveTextContent("May decide");
-    expect(panel).toHaveTextContent("Priya Raman's agent orchard-2");
-    expect(panel).toHaveTextContent("an agent never decides its own person's request");
+    const rows = within(panel).getAllByRole("listitem");
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveTextContent("Priya Raman (you)");
+    expect(rows[0]).toHaveTextContent("A person. Decides in the console.");
+    expect(rows[0]).toHaveTextContent("May decide");
+    expect(rows[1]).toHaveTextContent("Priya Raman's agent on laptop-1");
+    expect(rows[1]).toHaveTextContent("Cannot decide: agent permission is off.");
+    expect(rows[1]).not.toHaveTextContent("May decide");
+    expect(rows[2]).toHaveTextContent("Sam Okafor");
+    expect(rows[2]).not.toHaveTextContent("(you)");
+    expect(rows[2]).toHaveTextContent("sent this request, which a person may decide");
+    expect(rows[3]).toHaveTextContent("Sam Okafor's agent on build-box");
+    expect(rows[3]).toHaveTextContent("May decide");
+    expect(rows[3]).toHaveTextContent("An approval is logged with the agent and Sam Okafor.");
+    expect(rows[4]).toHaveTextContent("Cannot decide: the reporter is set to Read.");
+    expect(rows[5]).toHaveTextContent("Cannot decide: an Admin who is not a member reads only.");
+    expect(within(panel).queryByText(/token|secret|certificate/i)).toBeNull();
   });
 
-  it("is not drawn when the server names no agent", async () => {
-    show(`#/me/memories/project/3/requests/${REQ}`, { requests: fakeRequests() });
+  it("is not drawn when the request is decided, or the server lists nobody", async () => {
+    show(`#/me/memories/project/3/requests/${REQ}`, { requests: fakeRequests({ get: vi.fn(async () => dOf(row({ state: "approved", decidedAt: NOW }), { deciders: [] })) }) });
     await screen.findByRole("dialog");
     expect(screen.queryByTestId("deciders")).toBeNull();
   });
@@ -654,7 +711,7 @@ describe("an Admin opens a project's requests (sheet 8)", () => {
   const reader = (over: Partial<RequestList> = {}) => listOf([row()], { role: "reader", readOnly: true, ...over });
 
   it("asks first when the Admin is not a member, naming who is told, and reads nothing before the yes", async () => {
-    const list = vi.fn(async (_id: number, q: { confirm?: boolean } = {}) => (q.confirm ? reader() : Promise.reject(new RespondError(409, { code: "confirm", error: "You are not a member of garden-api. Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record. Send the request again with confirm=1 once you have said yes." }))));
+    const list = vi.fn(async (_id: number, q: { confirm?: boolean } = {}) => (q.confirm ? reader() : Promise.reject(new RespondError(409, { code: "confirm", project: { id: 3, name: "garden-api" }, error: "Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record. Send the request again with confirm=1 once you have said yes." }))));
     show("#/me/memories/project/3/requests", { me: ADMIN_ME, requests: fakeRequests({ list }), api: fakeApi({ overview: vi.fn(async () => ({ ...OVERVIEW, projects: [] })) }) });
     const dlg = await screen.findByRole("alertdialog", { name: "Read garden-api's requests?" });
     expect(dlg).toHaveTextContent("Its maintainers, Priya Raman and Sam Okafor, are told while you read");
@@ -697,8 +754,9 @@ describe("an Admin opens a project's requests (sheet 8)", () => {
   });
 
   it("cancels the confirmation without reading", async () => {
-    const list = vi.fn(async () => Promise.reject(new RespondError(409, { code: "confirm", error: "You are not a member of garden-api. Send the request again with confirm=1 once you have said yes." })));
+    const list = vi.fn(async () => Promise.reject(new RespondError(409, { code: "confirm", project: { id: 3, name: "garden-api" }, error: "Send the request again with confirm=1 once you have said yes." })));
     show("#/me/memories/project/3/requests", { me: ADMIN_ME, requests: fakeRequests({ list }), api: fakeApi({ overview: vi.fn(async () => ({ ...OVERVIEW, projects: [] })) }) });
+    expect(await screen.findByRole("alertdialog", { name: "Read garden-api's requests?" })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(list).toHaveBeenCalledTimes(1);
     expect(window.location.hash).toBe("#/admin/projects");
@@ -783,26 +841,52 @@ describe("a project with no maintainer, and asking to maintain (sheet 7)", () =>
   });
 });
 
-describe("the project log's Outcome column (sheet 7d)", () => {
-  it("shows the outcome of an ask as a pill in its own column, in the server's words", async () => {
-    const rows: ProjectRecordLine[] = [
-      { source: "ask", seq: 4, t: NOW, outcome: "Appointed", what: "Ask closed. Lee Tran was appointed a maintainer.", who: "Dana Whitlock" },
-      { source: "ask", seq: 3, t: NOW - DAY, outcome: "Another person appointed", what: "Ask by Mara Quist closed. Sam Okafor was appointed a maintainer.", who: "Dana Whitlock" },
-      { source: "ask", seq: 2, t: NOW - 2 * DAY, outcome: "Withdrawn", what: "Ask withdrawn by the person who made it.", who: "Priya Raman" },
-      { source: "ask", seq: 1, t: NOW - 3 * DAY, outcome: "Asked", what: "Asked to maintain. The Admins were told.", who: "Lee Tran" },
-    ];
-    const accessApi = { record: vi.fn(async () => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 4, page: 1, pageSize: 25, rows })) };
+describe("the project log's ask table (sheet 7d)", () => {
+  const ask = (id: number, over: Partial<AskLine> = {}): AskLine => ({ id, personId: 8, person: "Lee Tran", askedAt: NOW - id * DAY, endedAt: null, outcome: "asked", madeWhenNoMaintainer: true, ...over });
+  const memoryLine: ProjectRecordLine = { source: "memory", seq: 9, t: NOW, act: "approval", memoryId: MEM, personId: 2, personName: "Priya Raman", agentName: null };
+  const record = (asks: AskLine[], total = asks.length) =>
+    vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 1, page: 1, pageSize: 25, rows: [memoryLine], asks: { total, page: 1, pageSize: 25, rows: asks } }));
+  const open = (accessApi: { record: ReturnType<typeof record> }) => {
     window.location.hash = "#/me/memories/project/3/log";
     render(<MyMemoriesPage me={ME} brainOn api={fakeApi()} requests={fakeRequests()} access={accessApi} rev={0} accessRev={0} now={NOW} />);
-    const table = await screen.findByTestId("project-log");
-    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Outcome", "Who", "What happened"]);
+  };
+
+  it("lists each ask in a table of its own with the outcome as a pill, and leaves the memory log's own columns as they are", async () => {
+    const asks = [
+      ask(1, { outcome: "appointed", endedAt: NOW }),
+      ask(2, { outcome: "other-appointed", person: "Mara Quist", endedAt: NOW - DAY }),
+      ask(3, { outcome: "withdrawn", person: "Priya Raman", endedAt: NOW - 2 * DAY }),
+      ask(4, { outcome: "asked" }),
+    ];
+    open({ record: record(asks) });
+    const table = await screen.findByTestId("project-asks");
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Asked", "Outcome", "Who", "What happened"]);
     const lines = within(table).getAllByRole("row").slice(1);
     expect(lines[0]).toHaveTextContent("Appointed");
+    expect(lines[0]).toHaveTextContent("Lee Tran was appointed a maintainer.");
     expect(lines[1]).toHaveTextContent("Another person appointed");
+    expect(lines[1]).toHaveTextContent("Mara Quist");
+    expect(lines[1]).toHaveTextContent("Another person was appointed a maintainer.");
     expect(lines[2]).toHaveTextContent("Withdrawn");
+    expect(lines[2]).toHaveTextContent("Withdrawn by the person who made it.");
     expect(lines[3]).toHaveTextContent("Asked");
-    expect(lines[3]).toHaveTextContent("Asked to maintain. The Admins were told.");
-    expect(lines[3]).toHaveTextContent("Lee Tran");
+    expect(lines[3]).toHaveTextContent("Asked to maintain. It waits for a maintainer to be appointed.");
+    const log = screen.getByTestId("project-log");
+    expect(within(log).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Who", "What happened"]);
+    expect(within(log).getByText(/Approved a change to the memory/)).toBeInTheDocument();
+  });
+
+  it("is not there when nobody has asked, and pages its own rows apart from the memory log's", async () => {
+    open({ record: record([]) });
+    await screen.findByTestId("project-log");
+    expect(screen.queryByTestId("project-asks")).toBeNull();
+    cleanup();
+    const rec = record([ask(1), ask(2)], 60);
+    open({ record: rec });
+    await screen.findByTestId("project-asks");
+    expect(screen.getByText("Showing 1 to 25 of 60")).toBeInTheDocument();
+    fireEvent.click(document.getElementById("project-asks-pager-next")!);
+    await waitFor(() => expect(rec).toHaveBeenLastCalledWith(3, 1, 25, 2, 25));
   });
 });
 
@@ -896,5 +980,133 @@ describe("errors say what went wrong and what to try", () => {
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       cleanup();
     }
+  });
+});
+
+/** axe over a piece of the page; jsdom has no layout, so the rules that need one are off (the real-browser pass covers contrast). */
+async function axeViolations(root: Element): Promise<string[]> {
+  const r = await axe.run(root as axe.ElementContext, {
+    runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] },
+    rules: { "color-contrast": { enabled: false }, "target-size": { enabled: false }, region: { enabled: false }, "scrollable-region-focusable": { enabled: false } },
+  });
+  return r.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
+}
+
+describe("accessibility of the project requests", () => {
+  it("has no axe violation on the memory page of a member and of a maintainer, with a dialog open", async () => {
+    show(`#/me/memories/memory/${MEM}`);
+    await screen.findByText("Priya Raman, Sam Okafor");
+    expect(await axeViolations(document.body)).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: /Flag…/ }));
+    await screen.findByRole("dialog", { name: "Flag this memory?" });
+    expect(await axeViolations(document.body)).toEqual([]);
+    cleanup();
+    const api = fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 3, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }] })) });
+    show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+    await screen.findByTestId("hidden-bar");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("has none on the Requests page, its window, the Reject dialog, the member's list and the Admin's confirmation", async () => {
+    show("#/me/memories/project/3/requests");
+    await screen.findByTestId("requests-table");
+    expect(await axeViolations(document.body)).toEqual([]);
+    cleanup();
+    show(`#/me/memories/project/3/requests/${REQ}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await screen.findByRole("dialog", { name: "Reject this request?" });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "N/A" } });
+    expect(await axeViolations(document.body)).toEqual([]);
+    cleanup();
+    show("#/me/memories/project/3/requests", { requests: fakeRequests({ list: vi.fn(async () => listOf([row({ mine: true }), row({ id: "e2", mine: true, stale: true })], { role: "member" })) }) });
+    await screen.findByTestId("my-requests");
+    expect(await axeViolations(document.body)).toEqual([]);
+    cleanup();
+    const list = vi.fn(async () => Promise.reject(new RespondError(409, { code: "confirm", project: { id: 3, name: "garden-api" }, error: "Its maintainers are told." })));
+    show("#/me/memories/project/3/requests", { me: ADMIN_ME, requests: fakeRequests({ list }), api: fakeApi({ overview: vi.fn(async () => ({ ...OVERVIEW, projects: [] })) }) });
+    await screen.findByRole("alertdialog");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("has none on the forms: Suggest an update, Remove, Link and Submit to a project", async () => {
+    show(`#/me/memories/memory/${MEM}`);
+    await screen.findByText("Priya Raman, Sam Okafor");
+    for (const [item, title] of [["Update its text…", "Suggest an update"], ["Remove it…", "Ask to remove this memory?"], ["Link it to another memory…", "Link this memory to another"]] as const) {
+      fireEvent.click(await screen.findByRole("button", { name: "Suggest a change…" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: item }));
+      await screen.findByRole("dialog", { name: title });
+      expect(await axeViolations(document.body), title).toEqual([]);
+      fireEvent.keyDown(document, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    cleanup();
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ kind: "personal", project: null })) }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Submit to a project…" }));
+    await screen.findByRole("dialog", { name: "Submit to a project" });
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("has none on the log with its ask table", async () => {
+    const asks = { total: 1, page: 1, pageSize: 25, rows: [{ id: 1, personId: 8, person: "Lee Tran", askedAt: NOW, endedAt: null, outcome: "asked" as const, madeWhenNoMaintainer: true }] };
+    const accessApi = { record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[], asks })) };
+    window.location.hash = "#/me/memories/project/3/log";
+    render(<MyMemoriesPage me={ME} brainOn api={fakeApi()} requests={fakeRequests()} access={accessApi} rev={0} accessRev={0} now={NOW} />);
+    await screen.findByTestId("project-asks");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("moves through the Suggest menu with the arrow keys, Home and End, and gives the focus back to its button on Escape", async () => {
+    show(`#/me/memories/memory/${MEM}`);
+    const trigger = await screen.findByRole("button", { name: "Suggest a change…" });
+    fireEvent.click(trigger);
+    const items = screen.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1]!, { key: "End" });
+    expect(items[2]).toHaveFocus();
+    fireEvent.keyDown(items[2]!, { key: "ArrowDown" });
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
+    expect(items[2]).toHaveFocus();
+    fireEvent.keyDown(items[2]!, { key: "Home" });
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0]!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("puts the focus back on the button that opened a dialog when Escape closes it", async () => {
+    show(`#/me/memories/memory/${MEM}`);
+    const flag = await screen.findByRole("button", { name: /Flag…/ });
+    flag.focus();
+    fireEvent.click(flag);
+    await screen.findByRole("dialog", { name: "Flag this memory?" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(flag).toHaveFocus();
+    cleanup();
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" } }, { flags: 1, flagsToHide: 3 })) }), requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+    const clear = await screen.findByRole("button", { name: "Clear flags" });
+    clear.focus();
+    fireEvent.click(clear);
+    await screen.findByRole("alertdialog", { name: "Clear the flags?" });
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(clear).toHaveFocus();
+  });
+
+  it("names the Pending and Decided switch and says which is on, and the flag tip is a tab stop that describes its box", async () => {
+    show("#/me/memories/project/3/requests");
+    const group = await screen.findByRole("group", { name: "Show requests" });
+    expect(within(group).getByRole("button", { name: "Pending 5" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "Decided 212" })).toHaveAttribute("aria-pressed", "false");
+    cleanup();
+    const api = fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 1, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }] })) });
+    show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+    const trigger = (await screen.findByText("1 Flagged")).closest(".tip")!;
+    expect(trigger).toHaveAttribute("tabindex", "0");
+    expect(trigger.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip", { hidden: true }).id);
   });
 });

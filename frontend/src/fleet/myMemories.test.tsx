@@ -24,6 +24,8 @@ const detail = (over: Partial<MemoryDetail["memory"]> = {}, rest: Partial<Memory
   versions: [{ id: "v1", t: NOW - 5 * DAY, authorKind: "agent", authorName: "worker", current: true }],
   votes: { mine: null, events: 0, uses: 1 },
   adminReading: [],
+  flags: 0,
+  flagsToHide: 3,
   ...rest,
 });
 
@@ -50,7 +52,7 @@ function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): Memori
   } as unknown as MemoriesApi;
 }
 
-const access = () => ({ record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "podium", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[] })) });
+const access = () => ({ record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "podium", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[], asks: { total: 0, page: 1, pageSize: 25, rows: [] } })) });
 
 function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null = ME, extra: { rev?: number; accessApi?: ReturnType<typeof access>; brainOn?: boolean } = {}) {
   window.location.hash = hash;
@@ -215,7 +217,7 @@ describe("a project's list", () => {
 describe("the Project log a maintainer who is not an Admin reads (#1433)", () => {
   it("shows the button and the alert lines on the project page, and opens the log with a way back", async () => {
     const alertRow = { source: "alert" as const, seq: 1, t: NOW - 60_000, via: "self", groupId: null, groupName: null, personId: 9, personName: "Dana", byId: null, byName: "Dana", gainedAt: NOW - 120_000, reads: 1, memories: 2, head: "Dana (an Admin) joined and read 2 memories.", rest: "It avoids the normal read notice.", text: "x", active: true };
-    const accessApi = { record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "podium", total: 1, page: 1, pageSize: 25, rows: [alertRow as unknown as ProjectRecordLine] })) };
+    const accessApi = { record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "podium", total: 1, page: 1, pageSize: 25, rows: [alertRow as unknown as ProjectRecordLine], asks: { total: 0, page: 1, pageSize: 25, rows: [] } })) };
     show("#/me/memories/project/3", fakeApi(), ME, { accessApi });
     expect(await screen.findByText(/Dana \(an Admin\) joined and read 2 memories/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("project-log-button"));

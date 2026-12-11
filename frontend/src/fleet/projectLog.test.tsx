@@ -12,7 +12,7 @@ afterEach(() => cleanup());
 const AT = new Date(2026, 11, 9, 14, 13).getTime();
 const base = { t: AT, groupId: 4, groupName: "platform", personId: 7, personName: "Sam", byId: 9, byName: "Dana" };
 const line = (over: Partial<ProjectRecordLine> & { source: ProjectRecordLine["source"] }): ProjectRecordLine => ({ seq: 1, ...base, ...over }) as ProjectRecordLine;
-const read = (rows: ProjectRecordLine[], over: Partial<ProjectRecordRead> = {}): ProjectRecordRead => ({ ok: true, serverTime: AT, project: "podium", total: rows.length, page: 1, pageSize: 25, rows, ...over });
+const read = (rows: ProjectRecordLine[], over: Partial<ProjectRecordRead> = {}): ProjectRecordRead => ({ ok: true, serverTime: AT, project: "podium", total: rows.length, page: 1, pageSize: 25, rows, asks: { total: 0, page: 1, pageSize: 25, rows: [] }, ...over });
 const api = (r: ProjectRecordRead | (() => Promise<ProjectRecordRead>)) => ({ record: vi.fn(typeof r === "function" ? r : async () => r) });
 
 describe("what one line says", () => {
@@ -82,10 +82,10 @@ describe("a project's log (#1433)", () => {
     expect(screen.getByText("Showing 1 to 25 of 60")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByRole("table", { name: "Log of podium" });
-    expect(a.record).toHaveBeenLastCalledWith(3, 2, 25);
+    expect(a.record).toHaveBeenLastCalledWith(3, 2, 25, 1, 25);
     fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "50" } });
     await screen.findByRole("table", { name: "Log of podium" });
-    expect(a.record).toHaveBeenLastCalledWith(3, 1, 50);
+    expect(a.record).toHaveBeenLastCalledWith(3, 1, 50, 1, 25);
   });
 
   it("tells a person who is not a maintainer so, and says plainly when the server did not answer", async () => {

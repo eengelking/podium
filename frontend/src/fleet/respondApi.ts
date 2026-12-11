@@ -426,24 +426,23 @@ export interface GroupChannelReadsRead {
   ended: GroupChannelReadEnded[];
 }
 
-interface WordedLine {
-  seq: number;
-  t: number;
-  outcome: string;
-  what: string;
-  who: string;
-}
-
 /** One line of a project's record for its maintainers (#1433): names, counts and times, never a memory's text. */
 export type ProjectRecordLine =
   | { source: "membership"; seq: number; t: number; action: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
   | { source: "memory"; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null }
   | { source: "access"; seq: number; t: number; kind: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
-  /** An ask to maintain, a flag or a request, worded by the server (#1404): `outcome` is the pill of the Outcome column (Asked, Appointed, Another person appointed, Withdrawn, Approved, Rejected, Flagged), `what` the sentence, `who` the person. */
-  | ({ source: "ask" } & WordedLine)
-  | ({ source: "flag" } & WordedLine)
-  | ({ source: "request" } & WordedLine)
   | { source: "alert"; seq: number; t: number; via: string; groupId: number | null; groupName: string | null; personId: number; personName: string; byId: number | null; byName: string; gainedAt: number; reads: number; memories: number; head: string; rest: string; text: string; active: boolean };
+
+/** One ask to maintain a project, newest first in the log (#1404, board Q21): who made it, when, and how it ended (`asked` while it is open). Names and times only. */
+export interface AskLine {
+  id: number;
+  personId: number;
+  person: string;
+  askedAt: number;
+  endedAt: number | null;
+  outcome: "asked" | "appointed" | "other-appointed" | "withdrawn";
+  madeWhenNoMaintainer: boolean;
+}
 
 export interface ProjectRecordRead {
   ok: true;
@@ -453,6 +452,8 @@ export interface ProjectRecordRead {
   page: number;
   pageSize: number;
   rows: ProjectRecordLine[];
+  /** The ask history, paged by its own `askPage` and `askPageSize`. */
+  asks: { total: number; page: number; pageSize: number; rows: AskLine[] };
 }
 
 export const accessNoticesApi = {
@@ -465,7 +466,8 @@ export const accessNoticesApi = {
   /** Closes the group notice a combined removal notice stands for. */
   acknowledge: (id: number) => callRespond<{ ok: true }>("POST", `/group-notices/${id}/acknowledge`),
   /** The record of one project, for its maintainers (403 `not-a-maintainer` for anyone else). */
-  record: (projectId: number, page: number, pageSize: number) => callRespond<ProjectRecordRead>("GET", `/brain/projects/${projectId}/record?page=${page}&pageSize=${pageSize}`),
+  record: (projectId: number, page: number, pageSize: number, askPage = 1, askPageSize = 25) =>
+    callRespond<ProjectRecordRead>("GET", `/brain/projects/${projectId}/record?page=${page}&pageSize=${pageSize}&askPage=${askPage}&askPageSize=${askPageSize}`),
 };
 
 export type AccessNoticesApi = typeof accessNoticesApi;
@@ -580,10 +582,6 @@ export interface MemoryDetail {
     checkedAt: number | null;
     checkedByName: string | null;
     writtenByName: string;
-    /** A project memory flags have touched (#1404): the number of different people, whether it is held back from members, and for its maintainers only who flagged it and why. */
-    flaggers?: number;
-    hidden?: boolean;
-    flags?: { name: string; reason: string }[];
     resources: { id: string; name: string; description: string; content: string }[];
     references: { kind: string; value: string }[];
     weight: number;
@@ -596,6 +594,10 @@ export interface MemoryDetail {
   versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean }[];
   votes: { mine: { reason: string; t: number } | null; events: number; uses: number };
   adminReading: { admin: string; since: number; until: number }[];
+  /** How many different people flagged it, for every reader; the Admin's limit that hides a project memory; and, for the project's maintainers only, who flagged it and when (names and times, never a reason). */
+  flags: number;
+  flagsToHide: number;
+  flaggedBy?: { personId: number; person: string; at: number }[];
 }
 
 /** One entry of the memory log: who, when and what, never any text. */
@@ -709,14 +711,15 @@ export interface RequestRow {
   decidedByName: string | null;
   outcomeSeen: boolean;
   warnings: { address: number; path: number } | null;
-  requestedByAgentName?: string | null;
-  decidedByAgentName?: string | null;
-  baseVersionNumber?: number | null;
-  currentVersionNumber?: number | null;
-  targetName?: string | null;
+  /** The agent that sent it, or decided it, for the person, by the name it had; null for a person's own act. */
+  requestedByAgentName: string | null;
+  decidedByAgentName: string | null;
+  /** The ordinal of the version it was made from and of the memory's current one ("Version 4"); null for an add. */
+  baseVersionNumber: number | null;
+  currentVersionNumber: number | null;
 }
 
-type RequestRole ="maintainer" | "member" | "reader";
+type RequestRole = "maintainer" | "member" | "reader";
 
 export interface RequestList {
   ok: true;
@@ -730,13 +733,12 @@ export interface RequestList {
   rows: RequestRow[];
 }
 
-/** An agent a maintainer has allowed to decide in the project, for the "Who can decide this" panel. The server adds it in a later change. */
+/** One line of "Who can decide this": a maintainer, or one of their agents by the machine it reports from, whether it may decide this request, and in words why not. Names only. */
 interface Decider {
   person: string;
-  agent: string;
+  agent: string | null;
   may: boolean;
-  /** Why it may not, in words. */
-  why?: string;
+  why: string;
 }
 
 export interface RequestDetail {
@@ -750,7 +752,7 @@ export interface RequestDetail {
   canDecide: boolean;
   readOnly: boolean;
   reasons: { approve: string | null };
-  deciders?: Decider[];
+  deciders: Decider[];
 }
 
 export interface RequestQuery {
@@ -780,15 +782,8 @@ export interface ProjectState {
   held: number;
   ask: AskState;
   openAsks?: number;
-}
-
-export interface FlaggedMemory {
-  id: string;
-  name: string;
-  flaggers: number;
-  hidden: boolean;
-  state: string;
-  updatedAt: number;
+  /** The Admin's limit of different people who flag a project memory before it is hidden. */
+  limits: { flagsToHide: number };
 }
 
 /** One lower-right notice of the requests, flags and asks (#1404): words only, and where its link goes. */
@@ -836,7 +831,6 @@ export const requestsApi = {
   seen: (requestId: string) => callRespond<{ ok: true }>("POST", `/brain/requests/${encodeURIComponent(requestId)}/seen`),
   ask: (id: number) => callRespond<{ ok: true; ask: AskState }>("POST", `${rq(id)}/ask`),
   withdrawAsk: (id: number) => callRespond<{ ok: true; ask: AskState }>("DELETE", `${rq(id)}/ask`),
-  flagged: (id: number) => callRespond<{ ok: true; total: number; rows: FlaggedMemory[] }>("GET", `${rq(id)}/flagged`),
   /** An open read of a project's requests by an Admin who is not a member keeps its maintainers' notice alive; sent every 15 seconds while the page is open. */
   reading: (id: number) => callRespond<{ ok: true }>("POST", `${rq(id)}/reading`, { what: "requests" }),
   notices: () => callRespond<{ ok: true; serverTime: number; notices: ProjectNoticeView[] }>("GET", "/brain/project-notices"),

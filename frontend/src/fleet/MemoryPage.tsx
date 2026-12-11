@@ -85,23 +85,6 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
   const ps = projectState.state;
   const shared = m?.kind === "project" && !trashed;
   const maintains = shared && (ps ? ps.you.actsAsMaintainer : projects.some((p) => p.id === m?.project?.id && p.maintainer));
-  // How many different people flagged it, and whether that holds it back, is the maintainers' to read: the memory's own answer when it has them, else the project's list of what flags touched.
-  const [touched, setTouched] = useState<{ flaggers: number; hidden: boolean } | null>(null);
-  const flagProject = maintains && m?.project ? m.project.id : null;
-  useLive(
-    rev,
-    useCallback(async () => {
-      if (!requests || flagProject === null) return;
-      try {
-        const r = await requests.flagged(flagProject);
-        const f = r.rows.find((x) => x.id === id);
-        setTouched(f ? { flaggers: f.flaggers, hidden: f.hidden } : null);
-      } catch {
-        setTouched(null);
-      }
-    }, [requests, flagProject, id]),
-    `${flagProject}|${id}`,
-  );
 
   const act = async (what: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -163,8 +146,9 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
     );
 
   const back = m.project ? hashOf({ view: "project", id: m.project.id }) : hashOf({ view: "global" });
-  const flaggers = m.flaggers ?? touched?.flaggers;
-  const hidden = m.hidden ?? touched?.hidden;
+  // The memory's own answer says how many different people flagged it (to every reader) and the limit that hides a project memory; a maintainer also reads who and when. A member never reaches a hidden memory.
+  const flaggers = data.flags;
+  const hidden = m.kind === "project" && data.flags >= data.flagsToHide;
   const versionNumber = data.versions.length;
   const currentVersion = data.versions.find((v) => v.current);
   const decides = decidePhrase(decidersOf(ps), ps?.noMaintainer);
@@ -215,7 +199,7 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
           <h1 className="mono">{m.name}</h1>
           <p className="lead">{m.description}</p>
           <p className="mm-badges">
-            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} flaggers={flaggers} hidden={hidden} flags={m.flags} /> <span className="badge off">{m.type}</span>
+            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} flaggers={flaggers > 0 ? flaggers : undefined} hidden={hidden} flaggedBy={data.flaggedBy} /> <span className="badge off">{m.type}</span>
             {m.kind === "project" && <span className="chip">Version {versionNumber}</span>}
             {m.pinned && (
               <span className="badge off">
@@ -226,11 +210,10 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
         </div>
       </div>
       {shared && ps && <NoMaintainerBar state={ps} />}
-      {maintains && hidden === true && (
+      {maintains && hidden && (
         <div className="warnbar" role="status" data-testid="hidden-bar">
           <span className="tx">
-            <b>Hidden from members and agents.</b> {plural(flaggers ?? 0, "different person", "different people")} flagged it
-            {m.flags && m.flags.length > 0 ? `: ${reasonCounts(m.flags)}` : ""}. Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.
+            <b>Hidden from members and agents.</b> {plural(flaggers, "different person", "different people")} flagged it. Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.
           </span>
         </div>
       )}
@@ -334,8 +317,8 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                 )}
                 {maintains && (
                   <>
-                    {(hidden === true || (flaggers ?? 0) > 0 || m.state === "flagged") && (
-                      <button type="button" className={hidden === true ? "btn pri" : "btn"} disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("clear"))}>
+                    {(flaggers > 0 || m.state === "flagged") && (
+                      <button type="button" className={hidden ? "btn pri" : "btn"} disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("clear"))}>
                         Clear flags
                       </button>
                     )}
@@ -354,7 +337,7 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                     >
                       Remove…
                     </button>
-                    {hidden === true && <span className="hint mm-nomargin">Flag names and reasons are in the Project log.</span>}
+                    {flaggers > 0 && <span className="hint mm-nomargin">Point at the flag count above to see who flagged it.</span>}
                   </>
                 )}
                 {shared && !maintains && !requests && <span className="hint">A project memory. A change to it is a request to its maintainers.</span>}
@@ -620,7 +603,7 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
         </Modal>
       )}
       {dialog === "flag" && requests && (
-        <FlagDialog memories={api} memory={{ id: m.id, name: m.name }} told={told} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />
+        <FlagDialog memories={api} memory={{ id: m.id, name: m.name }} told={told} limit={ps?.limits.flagsToHide} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />
       )}
       {dialog === "clear" && <ClearFlagsDialog memories={api} memory={{ id: m.id, name: m.name }} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />}
       {dialog === "submit" && requests && (
@@ -643,13 +626,6 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
       )}
     </>
   );
-}
-
-/** "Wrong (2), Outdated (1)": the reasons a maintainer reads for a flagged memory, by how many gave each. */
-function reasonCounts(flags: { name: string; reason: string }[]): string {
-  const by = new Map<string, number>();
-  for (const f of flags) by.set(f.reason, (by.get(f.reason) ?? 0) + 1);
-  return [...by].map(([reason, n]) => `${reason.charAt(0).toUpperCase()}${reason.slice(1)} (${n})`).join(", ");
 }
 
 function Row({ k, children }: { k: string; children: ReactNode }) {

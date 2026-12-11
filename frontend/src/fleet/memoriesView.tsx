@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconWarn, IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
+import { whenOf } from "./recordLines";
 import { RespondError, type MemoryListRow } from "./respondApi";
 
 const MEMORIES_HASH = "#/me/memories";
@@ -124,17 +125,17 @@ export function daysLeft(endsAt: number, now: number): string {
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The words a maintainer reads on "2 Flagged": who flagged it and why. A member never gets them. */
-const flagTip = (flags: { name: string; reason: string }[]): string => `Flagged by ${flags.length === 1 ? "1 person" : `${flags.length} people`}. ${flags.map((f) => `${f.name}: ${f.reason}`).join(". ")}`;
+/** The words a maintainer reads on "2 Flagged": who flagged it and when, never why. A member never gets them. */
+const flagTip = (by: { person: string; at: number }[]): string => `Flagged by ${by.length === 1 ? "1 person" : `${by.length} people`}. ${by.map((f) => `${f.person}, ${whenOf(f.at)}`).join(". ")}`;
 
 /**
  * State is a shape, a word and a colour, never colour alone. A flagged project memory says how many different people flagged it when the server told how many (#1404): a member reads the count and
  * nothing else, and a maintainer, who is sent the names, gets them on hover and on focus (the app's Tip, which Escape closes). A memory held back by the flags says Hidden and the count.
  */
-export function StateBadge({ state, flaggers, hidden, flags }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flags?: { name: string; reason: string }[] }): ReactNode {
+export function StateBadge({ state, flaggers, hidden, flaggedBy }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flaggedBy?: { person: string; at: number }[] }): ReactNode {
   if (state === "flagged" || hidden === true) {
     const count = flaggers === undefined ? "Flagged" : `${flaggers} Flagged`;
-    const word = flags && flags.length > 0 ? <Tip className="tt" text={flagTip(flags)}>{count}</Tip> : count;
+    const word = flaggedBy && flaggedBy.length > 0 ? <Tip className="tt" text={flagTip(flaggedBy)}>{count}</Tip> : count;
     return (
       <span className="badge bad" data-testid="flag-badge">
         <IconWarn />

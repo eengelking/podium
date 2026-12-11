@@ -7,7 +7,7 @@ import { Pager } from "./admin/Pager";
 import { IconBack, IconCheck, IconClock, IconX } from "./components/Icons";
 import { PageHeader, Panel } from "./admin/Page";
 import { AlertLines, wordsOf, whenOf, type AlertLine } from "./recordLines";
-import { RespondError, type AccessNoticesApi, type ProjectRecordRead } from "./respondApi";
+import { RespondError, type AccessNoticesApi, type AskLine, type ProjectRecordRead } from "./respondApi";
 
 /** The "Project log" button of a project's page, for a maintainer who is not an Admin. An Admin reads the same lines in Admin > Memories > Memory record. */
 export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
@@ -18,23 +18,43 @@ export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** The outcome of a line as a shape, a word and a colour: Asked is waiting, Appointed and Approved are done, and a withdrawn or rejected line is closed without one. */
-function OutcomePill({ outcome }: { outcome: string }) {
-  const done = /^(appointed|another person appointed|approved|cleared)$/i.test(outcome);
-  const open = /^(asked|sent|flagged)$/i.test(outcome);
-  if (open)
+/** How an ask to maintain stands, as a shape, a word and a colour: Asked is waiting, Appointed and Another person appointed are done, and Withdrawn is closed without one (board 7d). */
+function OutcomePill({ outcome }: { outcome: AskLine["outcome"] }) {
+  if (outcome === "asked")
     return (
       <span className="badge soon">
         <IconClock />
-        {outcome}
+        Asked
+      </span>
+    );
+  if (outcome === "withdrawn")
+    return (
+      <span className="badge off">
+        <IconX />
+        Withdrawn
       </span>
     );
   return (
     <span className="badge off">
-      {done ? <IconCheck /> : <IconX />}
-      {outcome}
+      <IconCheck />
+      {outcome === "appointed" ? "Appointed" : "Another person appointed"}
     </span>
   );
+}
+
+/** What an ask says in a sentence: names and times, never a reason. The person appointed is not in the ask, so "another person" says only what is known. */
+function askWords(a: AskLine): string {
+  const closed = a.endedAt === null ? "" : `Closed ${whenOf(a.endedAt)}. `;
+  switch (a.outcome) {
+    case "asked":
+      return a.madeWhenNoMaintainer ? "Asked to maintain. It waits for a maintainer to be appointed." : "Asked to maintain. It waits for a decision from the maintainers.";
+    case "appointed":
+      return `${closed}${a.person} was appointed a maintainer.`;
+    case "other-appointed":
+      return `${closed}Another person was appointed a maintainer.`;
+    default:
+      return `${closed}Withdrawn by the person who made it.`;
+  }
 }
 
 const refusal = (e: unknown): string =>
@@ -44,11 +64,13 @@ const refusal = (e: unknown): string =>
 export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: Pick<AccessNoticesApi, "record">; projectId: number; rev: number; back?: { href: string; label: string }; embedded?: boolean }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [askPage, setAskPage] = useState(1);
+  const [askSize, setAskSize] = useState(25);
   const [data, setData] = useState<ProjectRecordRead | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.record(projectId, page, pageSize).then(
+    api.record(projectId, page, pageSize, askPage, askSize).then(
       (d) => {
         if (!live) return;
         setData(d);
@@ -61,14 +83,12 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
     return () => {
       live = false;
     };
-  }, [api, projectId, page, pageSize, rev]);
+  }, [api, projectId, page, pageSize, askPage, askSize, rev]);
   const name = data?.project ?? "";
   const alerts = useMemo(
     (): AlertLine[] => (data?.rows ?? []).flatMap((r) => (r.source === "alert" ? [{ seq: r.seq, t: r.t, head: r.head, rest: r.rest, active: r.active, byName: r.byName }] : [])),
     [data],
   );
-  // The Outcome column is there when the log holds a line that has one: an ask to maintain, a flag or a request (#1404).
-  const outcomes = (data?.rows ?? []).some((r) => "outcome" in r);
   const body = (
     <>
       {back && (
@@ -99,7 +119,6 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                     <thead>
                       <tr>
                         <th scope="col">When</th>
-                        {outcomes && <th scope="col">Outcome</th>}
                         <th scope="col">Who</th>
                         <th scope="col">What happened</th>
                       </tr>
@@ -112,11 +131,6 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                             <td className="mm-c" data-l="When">
                               {whenOf(r.t)}
                             </td>
-                            {outcomes && (
-                              <td className="mm-c" data-l="Outcome">
-                                {"outcome" in r && <OutcomePill outcome={r.outcome} />}
-                              </td>
-                            )}
                             <td className="mm-c" data-l="Who">
                               {w.who}
                             </td>
@@ -143,6 +157,59 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
               </div>
             )}
           </Panel>
+          {data.asks.total > 0 && (
+            <Panel>
+              <div className="mm-pad mm-headrow">
+                <h2 className="mm-h3 mm-nomargin">Asks to maintain {name}</h2>
+                <span className="hint">Who asked, and how each ask ended. An ask stays here after it ends.</span>
+              </div>
+              <div className="mm-tbox">
+                <div className="tw2">
+                  <table className="ptab mm-list mm-namefirst" aria-label={`Asks to maintain ${name}`} data-testid="project-asks">
+                    <thead>
+                      <tr>
+                        <th scope="col">Asked</th>
+                        <th scope="col">Outcome</th>
+                        <th scope="col">Who</th>
+                        <th scope="col">What happened</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.asks.rows.map((a) => (
+                        <tr key={a.id}>
+                          <td className="mm-c" data-l="Asked">
+                            {whenOf(a.askedAt)}
+                          </td>
+                          <td className="mm-c" data-l="Outcome">
+                            <OutcomePill outcome={a.outcome} />
+                          </td>
+                          <td className="mm-c" data-l="Who">
+                            {a.person}
+                          </td>
+                          <td className="name" data-l="What happened">
+                            {askWords(a)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {data.asks.total > 25 && (
+                  <Pager
+                    id="project-asks-pager"
+                    page={data.asks.page}
+                    pageSize={data.asks.pageSize}
+                    total={data.asks.total}
+                    onPage={setAskPage}
+                    onSize={(s) => {
+                      setAskSize(s);
+                      setAskPage(1);
+                    }}
+                  />
+                )}
+              </div>
+            </Panel>
+          )}
         </>
       )}
     </>

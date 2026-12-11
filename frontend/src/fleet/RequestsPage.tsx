@@ -16,7 +16,7 @@ import { IconBack, IconCheck, IconClock, IconWarn, IconX } from "./components/Ic
 import { Modal } from "./components/Modal";
 import { codeOf, hashOf, refusalOf, useLive } from "./memoriesView";
 import { decidedWords, dayWords, diffOf, Findings, fromWords, KIND_LABEL, madeFrom, madeFromCell, reasonCount, TextDiff, titleOf } from "./requestParts";
-import type { RequestDetail, RequestList, RequestRow, RequestsApi } from "./respondApi";
+import { RespondError, type RequestDetail, type RequestList, type RequestRow, type RequestsApi } from "./respondApi";
 
 const REASON_MIN = 10;
 const REASON_MAX = 200;
@@ -27,6 +27,12 @@ function requestRefusal(e: unknown): string {
   if (code === "stale-request") return "Not approved. This request is out of date. The memory changed after it was sent. Reject it, and the sender can send it again.";
   if (code === "not-found") return "That request is not found. It may have been decided or removed. Reload the list.";
   return refusalOf(e);
+}
+
+/** The project a confirmation is about: the server names it in the refusal's body. */
+function projectOf(e: unknown): string {
+  const p = e instanceof RespondError ? e.body.project : undefined;
+  return typeof p === "object" && p !== null && typeof (p as { name?: unknown }).name === "string" ? (p as { name: string }).name : "this project";
 }
 
 /** The state of a request in the list: a shape, a word and a colour. */
@@ -108,7 +114,8 @@ export function RequestsPage(props: Props) {
   const [pageSize, setPageSize] = useState(25);
   const [data, setData] = useState<RequestList | null>(null);
   const [err, setErr] = useState("");
-  const [need, setNeed] = useState<string | null>(null);
+  /** The confirmation an Admin who is not a member answers: the server's words, and the project it is about. */
+  const [need, setNeed] = useState<{ words: string; project: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [said, setSaid] = useState("");
 
@@ -119,7 +126,7 @@ export function RequestsPage(props: Props) {
       setNeed(null);
       setErr("");
     } catch (e) {
-      if (codeOf(e) === "confirm") setNeed(refusalOf(e));
+      if (codeOf(e) === "confirm") setNeed({ words: refusalOf(e), project: projectOf(e) });
       else setErr(requestRefusal(e));
     }
   }, [api, projectId, tab, q, by, page, pageSize, confirmed]);
@@ -135,8 +142,8 @@ export function RequestsPage(props: Props) {
     return () => clearInterval(id);
   }, [reading]);
 
-  // An Admin who is not a member has no project in their own list: the confirmation's own sentence names it ("You are not a member of garden-api.").
-  const name = data?.project.name ?? props.projectName ?? /^You are not a member of ([^,.]+)/.exec(need ?? "")?.[1] ?? "this project";
+  // An Admin who is not a member has no project in their own list: the confirmation names it.
+  const name = data?.project.name ?? props.projectName ?? need?.project ?? "this project";
   const back = (
     <a className="back mm-backrow" href={props.admin && data?.role === "reader" ? "#/admin/projects" :hashOf({ view: "project", id: projectId })}>
       <IconBack /> {data?.role === "reader" ? "Back" : name}
@@ -149,7 +156,7 @@ export function RequestsPage(props: Props) {
       <>
         {back}
         {heading}
-        <ConfirmDialog words={need} meName={props.meName} project={name} onYes={() => setConfirmed(true)} onClose={props.leave} />
+        <ConfirmDialog words={need.words} meName={props.meName} project={name} onYes={() => setConfirmed(true)} onClose={props.leave} />
       </>
     );
   }
@@ -317,6 +324,7 @@ export function RequestsPage(props: Props) {
           id={props.open}
           role={data.role}
           project={name}
+          meName={props.meName}
           confirm={confirmed}
           onClose={close}
           onDecided={(words) => {
@@ -505,7 +513,7 @@ const OFF_WORDS = (code: string | null, project: string, current: number | null 
 };
 
 /** One request opened: what it asks for, the diff, the warning again before an approval, who can decide it, and Approve and Reject. */
-function RequestWindow({ api, id, role, project, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; confirm: boolean; onClose: () => void; onDecided: (said: string) => void; onStale: () => void }) {
+function RequestWindow({ api, id, role, project, meName, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; meName: string; confirm: boolean; onClose: () => void; onDecided: (said: string) => void; onStale: () => void }) {
   const [d, setD] = useState<RequestDetail | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -574,7 +582,7 @@ function RequestWindow({ api, id, role, project, confirm, onClose, onDecided, on
                 <div className="callout mm-ask" data-testid="request-stale">
                   <IconWarn className="wicon" />
                   <p>
-                    <b>This request is out of date.</b> It was made from {madeFrom(r).toLowerCase()}, and the memory has moved on. A request from an old version cannot be approved, because you would be deciding on text {sender} never saw. Reject it, and {sender} can send it again from the current version.
+                    <b>This request is out of date.</b> It was made from {madeFrom(r).toLowerCase()}, and the memory {r.currentVersionNumber ? `is now version ${r.currentVersionNumber}` : "has moved on"}. A request from an old version cannot be approved, because you would be deciding on text {sender} never saw. Reject it, and {sender} can send it again from the current version.
                   </p>
                 </div>
               )}
@@ -603,7 +611,7 @@ function RequestWindow({ api, id, role, project, confirm, onClose, onDecided, on
                 <div>
                   <div className="lab mm-lab">What changes</div>
                   <p className="mm-nomargin" data-testid="request-link">
-                    <span className="mm-code">{r.targetName ?? "another memory"}</span> {r.linkKind === "supersedes" ? "replaces" : "relates to"} <span className="mm-code">{r.name ?? "this memory"}</span>, both of them current versions.
+                    {r.targetMemory ? <a href={hashOf({ view: "memory", id: r.targetMemory })}>The other memory</a> : "Another memory"} {r.linkKind === "supersedes" ? "replaces" : "relates to"} <span className="mm-code">{r.name ?? "this memory"}</span>, both of them current versions.
                   </p>
                 </div>
               ) : (
@@ -623,28 +631,25 @@ function RequestWindow({ api, id, role, project, confirm, onClose, onDecided, on
               )}
               {compare && d.base && d.current && <TextDiff lines={diffOf({ action: "update" }, d.current.content, d.base, null) ?? []} label="Diff: the version it was made from to the current one" />}
               <Findings warnings={d.warnings} subject="The proposed text" reader="Every member and their agents will read it. Check that you want them in the memory." />
-              {decidable && r.state === "open" && d.deciders && d.deciders.length > 0 && (
+              {decidable && r.state === "open" && d.deciders.length > 0 && (
                 <div>
-                  <div className="lab mm-lab">Who can decide this</div>
+                  <h3 className="mm-h3 mm-lab" id="rq-deciders-h">
+                    Who can decide this
+                  </h3>
                   <Panel>
-                    <ul className="mm-rows" data-testid="deciders">
-                      <li>
-                        <div className="mm-rmain">
-                          <span>A person in the console</span>
-                          <span className="sub">Decides here.</span>
-                        </div>
-                      </li>
+                    <ul className="mm-rows" data-testid="deciders" aria-labelledby="rq-deciders-h">
                       {d.deciders.map((x) => (
-                        <li key={`${x.person}|${x.agent}`}>
+                        <li key={`${x.person}|${x.agent ?? ""}`}>
                           <div className="mm-rmain">
                             <span>
-                              {x.person}'s agent {x.agent}
+                              {x.agent === null ? `${x.person}${x.person === meName ? " (you)" : ""}` : `${x.person}'s agent on ${x.agent}`}
                             </span>
-                            <span className="sub">{x.may ? `Has ${x.person}'s permission for ${project}. An approval is logged as "${x.agent}, for ${x.person}".` : `Has ${x.person}'s permission for ${project}.`}</span>
-                            {!x.may && x.why && (
+                            {x.may ? (
+                              <span className="sub">{x.why || (x.agent === null ? "A person. Decides in the console." : `An approval is logged with the agent and ${x.person}.`)}</span>
+                            ) : (
                               <span className="mm-warnline">
                                 <IconWarn />
-                                {x.why}
+                                Cannot decide: {x.why}.
                               </span>
                             )}
                           </div>

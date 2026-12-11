@@ -177,6 +177,16 @@ export function SuggestChange({ requests, memories, projectId, projectName, memo
       document.removeEventListener("mousedown", outside);
     };
   }, [menu]);
+  /** Up, Down, Home and End move through the items, as in the app's other menu; Tab leaves it and closes it. */
+  const moveInMenu = (e: KeyboardEvent<HTMLElement>) => {
+    const items = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: (at + 1) % items.length, ArrowUp: (at - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key as "Home"];
+    if (to !== undefined) {
+      e.preventDefault();
+      items[to]?.focus();
+    } else if (e.key === "Tab") setMenu(false);
+  };
   const choose = (m: "update" | "remove" | "link") => {
     setMenu(false);
     setMode(m);
@@ -196,8 +206,10 @@ export function SuggestChange({ requests, memories, projectId, projectName, memo
         Suggest a change…
       </button>
       {menu && (
-        <div ref={box} className="menubox" role="menu" aria-label="Suggest a change">
-          <div className="mgh">Suggest a change to this memory</div>
+        <div ref={box} className="menubox" role="menu" aria-label="Suggest a change" onKeyDown={moveInMenu}>
+          <div className="mgh" aria-hidden="true">
+            Suggest a change to this memory
+          </div>
           <button type="button" className="mi" role="menuitem" onClick={() => choose("update")}>
             Update its text…
           </button>
