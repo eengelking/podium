@@ -74,8 +74,10 @@ import { activityText, cap, explainPrompt } from '../../core/failures.ts';
 import { activityEntry, finishedCall, type BashResult } from './activityDetail.ts';
 import { nameArg, pickIdentity, worthHolding, type Identity } from './identity.ts';
 import { pinnedMachineName, readOsName, type HostIO } from '../../core/machineHost.ts';
+import { OfflineSessions } from '../../core/brainOffline.ts';
+import { hostOfflineFs } from './offlineFs.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
-import { chooseMachineId, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
+import { chooseMachineId, sharedPodiumDir, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
 import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
 import { isRecordingGrant } from '../../core/transport.ts';
 import { forSession, makeHeld, withHeldContext } from './midTurn.ts';
@@ -175,6 +177,13 @@ interface Runtime {
    * the timer's does (#414). `first` runs just before it.
    */
   flushSoon: (first: () => void) => { cancel: () => void };
+  /**
+   * The brain's offline copy and outbox in `memory` mode (#1432, SPEC 13.12), kept in `~/.podium/brain`, the reporter's own folder and never Claude Code's; null where there is no home folder. Its files and its calls go
+   * through the engine the timers run on (session.start's), because what it sends from the outbox outlives the tool call that started it.
+   */
+  offline: OfflineSessions | null;
+  /** One call to Podium from that engine: what the offline copy sends with. */
+  callOn: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => Promise<PeerCallOutcome>;
   /** The flush a tool asked for, waiting to run; null when none waits (`kickFlush`). */
   kick: { cancel: () => void } | null;
   storedName: string | null;
@@ -1544,9 +1553,11 @@ function brainOn(r: Runtime | null): r is Runtime {
 async function brainTool($: Engine, name: BrainToolName, e: { agentId?: unknown }): Promise<string> {
   const r = rt;
   const io = brainOn(r) ? { sessionId: r.state.id, call: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => peerCall($, method, path, body) } : null;
+  // In `memory` mode a call that cannot reach Podium is answered from the offline copy, and a save waits in the outbox (#1432, SPEC 13.12).
+  const offline = r?.offline?.for(r.state.id, r.callOn) ?? null;
   return runBrainTool(name, e, {
     subagent: fromSubagent(e),
-    io,
+    io: io && offline ? { ...io, call: offline.call } : io,
     off: (prefix) => `${prefix} The brain is off on this machine (the reporter's brain option), or the session has not reported yet.`,
   });
 }
@@ -1836,6 +1847,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   const transport =
     rt?.transport ??
     new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
+  const offlineDir = sharedPodiumDir((await readHome($)).home);
   rt = {
     state,
     transport,
@@ -1848,6 +1860,8 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
         first();
         void flush($, true);
       }),
+    offline: offlineDir ? new OfflineSessions({ fs: hostOfflineFs(hostIO($)), dir: offlineDir, now: nowMs, mode: () => opts.brain, user: () => who.userName.trim(), server: () => serverBase() }) : null,
+    callOn: (method, path, body) => peerCall($, method, path, body),
     kick: null,
     storedName: await loadName($, id),
     claudeName: same && rt ? rt.claudeName : null,

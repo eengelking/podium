@@ -28,7 +28,8 @@ function world(on: On) {
   const posts: Report[] = []
   const registered: string[] = []
   const defs: { name: string; description?: string; inputSchema?: unknown }[] = []
-  const server = { routes: {} as Record<string, { status: number; body: unknown }>, grant: null as RecordingGrant | null, reportStatus: 200 }
+  const files = new Map<string, string>()
+  const server = { routes: {} as Record<string, { status: number; body: unknown }>, grant: null as RecordingGrant | null, reportStatus: 200, down: false }
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, {})
   const ok = (body: unknown, status = 200) => ({ value: { status, ok: status < 300, headers: {}, text: JSON.stringify(body) } })
@@ -44,7 +45,6 @@ function world(on: On) {
     'command.register': { command: 'podium' },
     'ui.status': undefined,
     'ui.toast': undefined,
-    'fs.write': undefined,
   }
   for (const [event, value] of Object.entries(values)) stub(event, () => ({ value }))
   on('session.id', () => ({ value: SID }))
@@ -55,7 +55,12 @@ function world(on: On) {
   })
   on('ui.log', () => ({ value: undefined }))
   installTls(on, 'Ed')
+  on('fs.write', (_$, e) => {
+    files.set(e.path, e.text)
+    return { value: undefined }
+  })
   on('fs.read', (_$, e) => {
+    if (files.has(e.path)) return { value: files.get(e.path)! }
     const t = tlsRead(e.path, 'Ed')
     if (t !== undefined) return { value: t }
     throw new Error('ENOENT')
@@ -65,6 +70,7 @@ function world(on: On) {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'
     const body = typeof e.init?.body === 'string' ? JSON.parse(e.init.body) : undefined
+    if (server.down && url.pathname.startsWith(BASE)) throw new Error('connect ECONNREFUSED')
     calls.push({ method, path: url.pathname, search: url.search, body })
     if (url.pathname === '/api/fleet/report') {
       posts.push(body as Report)
@@ -79,7 +85,7 @@ function world(on: On) {
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('tool.call', () => ({ result: { ok: true }, text: 'ok' }))
-  return { calls, posts, registered, defs, server, clock }
+  return { calls, posts, registered, defs, server, clock, files }
 }
 
 type World = ReturnType<typeof world>
@@ -224,5 +230,50 @@ describe('a brain tool leaves no trace in what the reporter sends (SPEC 13.7)', 
     expect(e.map((x) => x.kind), 'the recording keeps the Read and its result only').toEqual(['tool', 'result'])
     expect(JSON.stringify(e), 'the recording holds no needle').not.toContain(NEEDLE)
     expect(JSON.stringify(e), 'the recording names no brain tool').not.toContain('podium_brain')
+  })
+})
+
+describe('the offline copy (#1432, SPEC 13.12)', () => {
+  const MEMORY = { ...memoryBody, memory: { ...memoryBody.memory, body: 'the body' } }
+  const MEMORY_MODE = { options: { brain: 'memory', userName: 'Ed' } }
+  const COPY = '/Users/dev/.podium/brain/copy-ed_podium.lan-4318.json'
+
+  test('answers from a dated copy in the reporter\'s own folder when Podium is stopped, and queues a save that is sent, from the version read, when it is back', MEMORY_MODE, async ($, on) => {
+    const w = world(on)
+    w.server.routes['GET /brain/memories/m1'] = { status: 200, body: MEMORY }
+    w.server.routes['PUT /brain/memories/m1'] = { status: 200, body: { ok: true, created: false, id: 'm1', version: 'v2', changed: true } }
+    w.server.routes['GET /brain/status'] = { status: 200, body: { ok: true, mode: 'memory', access: 'readwrite', projectMemoryCount: null } }
+    await started($, w)
+    expect(await callTool($, w, 'podium_brain_get', { id: 'm1' })).not.toContain('offline copy')
+    await settle(w)
+    expect([...w.files.keys()].filter((p) => p.includes('/.podium/brain/') && !p.endsWith('.tmp')), 'the copy is in ~/.podium/brain').toContain(COPY)
+
+    w.server.down = true
+    const offline = await callTool($, w, 'podium_brain_get', { id: 'm1' })
+    expect(offline).toMatch(/offline copy of \d{4}-\d{2}-\d{2}/) // the date is the clock's own, which the world's mock clock does not move; core's tests pin it
+    expect(offline).toContain('the body')
+    expect(await callTool($, w, 'podium_brain_save', { id: 'm1', version: 'v1', body: 'later' })).toContain('Queued')
+    expect(await callTool($, w, 'podium_brain_vote', { id: 'm1', reason: 'up' }), 'a vote is never queued').toContain('cannot be reached')
+
+    w.server.down = false
+    await callTool($, w, 'podium_brain_tags', {})
+    for (let i = 0; i < 6; i++) {
+      await w.clock.advance(1000)
+      await settle(w)
+    }
+    const put = w.calls.find((c) => c.method === 'PUT')
+    expect(put?.path).toBe(`${BASE}/memories/m1`)
+    expect(put?.body).toEqual({ version: 'v1', body: 'later' })
+  })
+
+  test('keeps no copy with the option on sync', ON, async ($, on) => {
+    const w = world(on)
+    w.server.routes['GET /brain/memories/m1'] = { status: 200, body: MEMORY }
+    await started($, w)
+    await callTool($, w, 'podium_brain_get', { id: 'm1' })
+    await settle(w)
+    expect([...w.files.keys()].filter((p) => p.includes('/.podium/brain/'))).toEqual([])
+    w.server.down = true
+    expect(await callTool($, w, 'podium_brain_get', { id: 'm1' })).toContain('cannot be reached')
   })
 })

@@ -6,7 +6,9 @@ import { readFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import type { Plugin } from '@opencode/plugin';
 import type { Runner } from '../core/git.ts';
+import { sharedPodiumDir } from '../core/machine.ts';
 import { settingsPath } from '../core/settings.ts';
+import { nodeOfflineFs } from './offlineFs.ts';
 import { Attachments, tuiId } from './attachment.ts';
 import { BRIDGE, type AnswerEvent, type NoticeEvent, type StatusEvent } from './bridge.ts';
 import { configEvent, openConfigWindow, type ConfigEvent } from './configWindow.ts';
@@ -120,6 +122,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
         }),
       }
     : undefined;
+  const podiumDir = sharedPodiumDir(homeOf(process.env));
   // Everything sent to Podium, the answering calls included, goes through the link when there is one, and never falls back to http.
   const reporter = new Reporter(
     {
@@ -131,6 +134,8 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
       attached: () => !!bridge.emit && bridge.tuis.attached(Date.now()),
       notify: (line, o) => void show({ title: 'Podium', message: line, variant: 'info', ...(o?.durationMs ? { duration: o.durationMs } : {}), ...(o?.id ? { id: o.id } : {}), ...(o?.admin ? { admin: true } : {}) }),
       problem: link?.problem,
+      // The brain's offline copy and outbox live in the reporter's own folder, ~/.podium/brain, never in OpenCode's (#1432).
+      ...(podiumDir ? { offline: { fs: nodeOfflineFs(), dir: podiumDir } } : {}),
       answering,
       loadName: async (id) => { const v = await ctx.storage.get(`name:${id}`).catch(() => undefined); return typeof v === 'string' && v ? v : null; },
       loadTitle: async (id) => { const v = await ctx.storage.get(`title:${id}`).catch(() => undefined); return typeof v === 'string' && v ? v : null; },

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAIN_LOOP, type RecordingGrant, type Report } from '../core/protocol.ts';
 import { BRAIN_TOOL_NAMES } from '../core/brainTools.ts';
+import type { OfflineFs } from '../core/brainOffline.ts';
 import type { FetchLike } from '../core/transport.ts';
 import { optionsOf } from './options.ts';
 import { buildReport } from './report.ts';
@@ -103,21 +104,27 @@ interface Rig {
   answer: { status: number; text: string };
   status: { status: number; text: string };
   reports: Report[];
+  /** Podium cannot be reached: a call to the brain throws, as a refused connection does. */
+  down: boolean;
+  files: Map<string, string>;
 }
 
-function rig(env: Record<string, string>): Rig {
-  const x = { calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
+function rig(env: Record<string, string>, offline = false): Rig {
+  const files = new Map<string, string>();
+  const x = { files, down: false, calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
   const fetch: FetchLike = async (url, init) => {
     const path = url.replace('http://podium.test', '');
     if (path === '/api/fleet/report') {
       x.reports.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: '{}' };
     }
+    if (x.down) throw new Error('connect ECONNREFUSED');
     x.calls.push({ method: init.method, path, body: init.body ? JSON.parse(init.body) : undefined });
     const a = path.endsWith('/brain/status') ? x.status : x.answer;
     return { status: a.status, ok: a.status < 300, text: a.text };
   };
-  const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_USER: 'Ed', ...env }), idleMs: 600_000 });
+  const memFs: OfflineFs = { read: async (p) => files.get(p) ?? null, write: async (p, t) => void files.set(p, t), remove: async (p) => void files.delete(p) };
+  const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, ...(offline ? { offline: { fs: memFs, dir: '/home/me/.podium' } } : {}) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_USER: 'Ed', ...env }), idleMs: 600_000 });
   r.handle(ev('session.created', { sessionID: ROOT, version: '2.2.5' }, 10_000));
   r.handle(ev('session.created', { sessionID: KID, parentID: ROOT }, 10_000));
   return Object.assign(x, { r }) as Rig;
@@ -199,5 +206,53 @@ describe('a brain tool call', () => {
     expect(out).toContain('your person turned it off');
     expect(out).toContain('Do not retry');
     expect(x.calls).toHaveLength(1);
+  });
+});
+
+describe('the offline copy (#1432, SPEC 13.12)', () => {
+  const MEMORY = { id: 'm1', kind: 'personal', project: null, flagged: false, writtenBy: { kind: 'person', name: 'Ed' }, weight: 2, type: 'feedback', name: 'N', description: 'D', body: 'the body', tags: [], resources: [], version: 'v1', updatedAt: 0, checkedAt: null, links: [], supersededBy: [] };
+  const open = async (x: Rig) => {
+    x.answer = { status: 200, text: JSON.stringify({ ok: true, memory: MEMORY }) };
+    return x.r.brainTool('podium_brain_get', ROOT, { id: 'm1' });
+  };
+
+  it('answers from a dated copy in the reporter\'s own folder when Podium is stopped, in memory mode', async () => {
+    const x = rig({ PODIUM_BRAIN: 'memory' }, true);
+    await x.r.tick();
+    expect(await open(x)).not.toContain('offline copy');
+    expect([...x.files.keys()]).toEqual(['/home/me/.podium/brain/copy-ed_podium.test.json']);
+    x.down = true;
+    const out = await x.r.brainTool('podium_brain_get', ROOT, { id: 'm1' });
+    expect(out).toContain("offline copy of 1970-01-01");
+    expect(out).toContain('the body');
+  });
+
+  it('queues a save made while Podium is stopped, and sends it as a change from the version read when it is back', async () => {
+    const x = rig({ PODIUM_BRAIN: 'memory' }, true);
+    await x.r.tick();
+    await open(x);
+    x.down = true;
+    expect(await x.r.brainTool('podium_brain_save', ROOT, { id: 'm1', version: 'v1', body: 'later' })).toContain('Queued');
+    expect(await x.r.brainTool('podium_brain_vote', ROOT, { id: 'm1', reason: 'up' })).toContain('cannot be reached');
+    x.down = false;
+    x.calls.length = 0;
+    x.answer = { status: 200, text: '{"ok":true,"id":"m1","version":"v2","changed":true}' };
+    await x.r.brainTool('podium_brain_tags', ROOT, {});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(x.calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/fleet/sessions/' + ROOT + '/brain/memories/m1', body: { version: 'v1', body: 'later' } });
+  });
+
+  it('keeps no copy in sync mode, and none without the folder to keep it in', async () => {
+    const sync = rig({ PODIUM_BRAIN: 'sync' }, true);
+    await sync.r.tick();
+    await open(sync);
+    expect(sync.files.size).toBe(0);
+    sync.down = true;
+    expect(await sync.r.brainTool('podium_brain_get', ROOT, { id: 'm1' })).toContain('cannot be reached');
+    const none = rig({ PODIUM_BRAIN: 'memory' });
+    await none.r.tick();
+    await open(none);
+    none.down = true;
+    expect(await none.r.brainTool('podium_brain_get', ROOT, { id: 'm1' })).toContain('cannot be reached');
   });
 });
