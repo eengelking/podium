@@ -360,7 +360,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!me.admin) return true;
     // An Admin who is not a member reads only after a confirmation that names who will be told (#1403): the page asks, and sends `confirm=1` once the Admin has said yes. A member reads as a maintainer, with no question.
     if (req.query.confirm !== '1' && !(await fleet.storage.projects.memberOf(projectId, me.personId))) {
-      res.status(409).json({ ok: false, error: 'An Admin who is not a member reads a project\'s log only after a confirmation: its maintainers are told. Send the request again with confirm=1 once the Admin has said yes.', code: 'confirm' });
+      res.status(409).json({ ok: false, error: 'An Admin who is not a member reads a project\'s log only after a confirmation: its maintainers are told. Send the request again with confirm=1 once the Admin has said yes.', code: 'confirm', project: { id: projectId, name: (await fleet.storage.projects.get(projectId))?.name ?? '' } });
       return false;
     }
     try {

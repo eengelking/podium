@@ -263,6 +263,10 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
       votes: { mine: vote ? { reason: vote.reason, t: vote.t } : null, events: history.events.length, uses: history.days.reduce((n, day) => n + day.n, 0) },
       adminReading: reading,
+      // How many different people flagged it (a count, for every reader), who and when for the project's maintainers only (names and times, never a reason), and how many flags hide a project memory (the Admin's limit).
+      flags: await brain.flaggerCount(header.id),
+      flagsToHide: (await brain.brainLimits()).flagsToHide,
+      ...(header.kind === 'project' && header.projectId !== null && (who.reader.maintainerOf ?? []).includes(header.projectId) ? { flaggedBy: (await brain.flaggers(header.id)).map((x) => ({ personId: x.personId, person: x.personName, at: x.t })) } : {}),
     });
     });
   }));

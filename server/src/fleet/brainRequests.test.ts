@@ -611,7 +611,7 @@ describe('what the person is told', () => {
     expect((await w.decide('ed', id, { outcome: 'reject', reason: REASON })).status).toBe(200);
     expect((await again.projectNotices.owedTo(w.ed.person.id)).map((n) => n.kind)).toEqual(['flag']);
     expect((await again.projectNotices.owedTo(w.rita.person.id)).map((n) => n.kind).sort()).toEqual(['ask-admin', 'flag']);
-    const [out] = await again.projectNotices.owedTo(w.dana.person.id);
+    const out = (await again.projectNotices.owedTo(w.dana.person.id)).find((n) => n.kind === 'request-rejected');
     expect(out).toMatchObject({ kind: 'request-rejected', rest: `Ed rejected your request to remove deploys. Reason: ${REASON}`, requestId: id });
     await w.as.dana.post(`${WEB}/requests/${id}/seen`).set(H);
     expect((await again.projectNotices.owedTo(w.dana.person.id)).map((n) => n.kind)).toEqual(['ask-sent']);
@@ -692,5 +692,96 @@ describe('what the person is told', () => {
     expect((await w.as.dana.get(`${WEB}/projects/${w.shop.id}/requests`)).body).toMatchObject({ role: 'member', total: 2 });
     expect((await w.as.mara.get(`${WEB}/projects/${w.shop.id}/requests`)).body).toMatchObject({ role: 'member', total: 1 });
     expect((await w.as.eve.get(`${WEB}/projects/${w.shop.id}/requests`)).body).toMatchObject({ code: 'not-a-member' });
+  });
+});
+
+describe('what the console needs of a request (round 3)', () => {
+  const save = (w: W, id: string, version: string, body: string, now = NOW + 1) => w.storage.brain.saveMemory(id, { version, content: text('deploys', { body }), author: AGENT }, now);
+
+  it("gives the ordinal of the version a request was made from and of the memory's current one, on a row and on the detail, and none for an add", async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const v2 = (await save(w, m.id, m.versionId!, 'second')).memory;
+    const sent = await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: v2.versionId, body: 'third try' });
+    const add = await w.send('dana', w.shop.id, { action: 'add', type: 'reference', name: 'fresh', description: 'd', body: 'b' });
+    await save(w, m.id, v2.versionId!, 'third', NOW + 2);
+    const rows = (await w.as.ed.get(`${WEB}/projects/${w.shop.id}/requests`)).body.rows as { id: string; baseVersionNumber: number | null; currentVersionNumber: number | null }[];
+    expect(rows.find((r) => r.id === sent.body.request.id)).toMatchObject({ baseVersionNumber: 2, currentVersionNumber: 3 });
+    expect(rows.find((r) => r.id === add.body.request.id)).toMatchObject({ baseVersionNumber: null, currentVersionNumber: null });
+    const one = await w.as.ed.get(`${WEB}/requests/${sent.body.request.id}`);
+    expect(one.body.request).toMatchObject({ baseVersionNumber: 2, currentVersionNumber: 3, stale: true });
+    // A decided request keeps the number it was made from.
+    await w.decide('ed', sent.body.request.id, { outcome: 'reject', reason: REASON });
+    expect((await w.as.ed.get(`${WEB}/requests/${sent.body.request.id}`)).body.request).toMatchObject({ baseVersionNumber: 2, currentVersionNumber: 3 });
+  });
+
+  it('gives the text a remove and a link were made from when the memory has moved, as an update does, and none while it has not', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const other = await w.shared('other');
+    const rm = await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId });
+    const ln = await w.send('mara', w.shop.id, { action: 'link', memoryId: m.id, version: m.versionId, targetMemory: other.id, linkKind: 'related' });
+    expect((await w.as.ed.get(`${WEB}/requests/${rm.body.request.id}`)).body.base).toBeNull();
+    await save(w, m.id, m.versionId!, 'moved on');
+    for (const sent of [rm, ln]) {
+      const one = (await w.as.ed.get(`${WEB}/requests/${sent.body.request.id}`)).body;
+      expect(one.base).toMatchObject({ body: 'the body of deploys' });
+      expect(one.current.content.body).toBe('moved on');
+    }
+  });
+
+  it('lists who may decide this request and why not, from the same rules a decision is held to, with names only', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const fromDana = (await w.send('dana', w.shop.id, { action: 'remove', memoryId: m.id, version: m.versionId })).body.request.id as string;
+    const fromEd = (await w.send('ed', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'mine' })).body.request.id as string;
+    const deciders = async (id: string, who: keyof W['as'] = 'ed', q = '') => (await w.as[who].get(`${WEB}/requests/${id}${q}`)).body.deciders as { person: string; agent: string | null; may: boolean; why: string }[];
+    expect(await deciders(fromDana)).toEqual([
+      { person: 'Ed', agent: null, may: true, why: '' },
+      { person: 'Ed', agent: 'ed-mbp', may: false, why: 'agent permission is off' },
+      { person: 'Rita', agent: null, may: true, why: '' },
+      { person: 'Rita', agent: 'rita-mbp', may: false, why: 'agent permission is off' },
+    ]);
+    await w.permit('ed', w.ed.person.id, w.shop.id);
+    expect((await deciders(fromDana)).find((d) => d.person === 'Ed' && d.agent)).toEqual({ person: 'Ed', agent: 'ed-mbp', may: true, why: '' });
+    // What a person sent is decided by them in the console, and never by their own agent.
+    expect((await deciders(fromEd)).filter((d) => d.person === 'Ed')).toEqual([
+      { person: 'Ed', agent: null, may: true, why: 'sent this request, which a person may decide' },
+      { person: 'Ed', agent: 'ed-mbp', may: false, why: 'the agent may not decide a request from its own person' },
+    ]);
+    // A reporter set to Read cannot use the permission.
+    await w.storage.brainAccess.setAccess(w.ed.person.id, await w.keyOf(w.ed.person.id), 'read', NOW);
+    expect((await deciders(fromDana)).find((d) => d.person === 'Ed' && d.agent)).toMatchObject({ may: false, why: 'the reporter is set to Read' });
+    // An Admin who is not a member is listed as reading only, after the confirmation.
+    expect((await deciders(fromDana, 'root', '?confirm=1')).find((d) => d.person === 'Root')).toEqual({ person: 'Root', agent: null, may: false, why: 'an Admin who is not a member reads only' });
+    // The same rule answers the decision itself.
+    expect((await w.agents.ed.post(`requests/${fromDana}/decide`, { outcome: 'approve' })).status).toBe(403);
+    expect(JSON.stringify(await deciders(fromDana))).not.toContain('the body of');
+  });
+
+  it("carries a count of flags on a memory's page for everyone, who flagged for its maintainers only, and the flag limit", async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const own = await w.mine(w.dana.person.id, 'danas');
+    await w.as.mara.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    await w.as.dana.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    const member = (await w.as.mara.get(`${WEB}/memories/${m.id}`)).body;
+    expect(member).toMatchObject({ flags: 2, flagsToHide: 3 });
+    expect(member).not.toHaveProperty('flaggedBy');
+    expect(JSON.stringify(member)).not.toContain('Dana');
+    const maintainer = (await w.as.ed.get(`${WEB}/memories/${m.id}`)).body;
+    expect(maintainer).toMatchObject({ flags: 2, flagsToHide: 3 });
+    expect(maintainer.flaggedBy.map((x: { person: string }) => x.person).sort()).toEqual(['Dana', 'Mara']);
+    expect(maintainer.flaggedBy[0]).toEqual({ personId: expect.any(Number), person: expect.any(String), at: expect.any(Number) });
+    expect((await w.as.dana.get(`${WEB}/memories/${own.id}`)).body).toMatchObject({ flags: 0 });
+    expect((await w.as.mara.get(`${WEB}/projects/${w.shop.id}`)).body).toMatchObject({ limits: { flagsToHide: 3 } });
+  });
+
+  it('names the project in the confirmation an Admin who is not a member is asked for', async () => {
+    const w = await setup();
+    const asked = await w.as.root.get(`${WEB}/projects/${w.shop.id}/requests`);
+    expect(asked.body).toMatchObject({ ok: false, code: 'confirm', project: { id: w.shop.id, name: 'shop' } });
+    const log = await w.as.root.get(`${WEB}/projects/${w.shop.id}/log`);
+    expect(log.body).toMatchObject({ code: 'confirm' });
   });
 });

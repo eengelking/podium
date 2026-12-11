@@ -37,7 +37,8 @@ const PROJECT_MEMORY_WORDS = "This is a project memory: only your person's own m
 
 /** A refusal found while a request is read or checked, answered with its status and `code` (SPEC 13.11). */
 export class Refused extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  /** `extra` is more the answer says beside the words and the code (the project a confirmation is about). */
+  constructor(readonly status: number, readonly code: string, message: string, readonly extra: Record<string, unknown> = {}) {
     super(message);
   }
 }

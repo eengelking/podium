@@ -69,6 +69,8 @@ export function mountProjectStateRoutes(browser: Router, d: PeerDeps, h: Browser
       noMaintainer: maintainers.length === 0,
       requests: { pending: open.total, ...(mine ? { mine: mine.total } : {}) },
       held,
+      // The Admin's limit of flags that hide a project memory, for the dialogs that say so.
+      limits: { flagsToHide: (await brain.brainLimits()).flagsToHide },
       ask: askView(ask),
       ...(asks === null ? {} : { openAsks: asks.length }),
     });

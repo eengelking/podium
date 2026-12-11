@@ -26,8 +26,8 @@ const idOf = (v: unknown): number => (typeof v === 'string' && ID.test(v) ? Numb
 const confirmed = (req: Request): boolean => req.query.confirm === '1';
 
 /** What a refusal of any layer is: its status, `code` and words. Anything else is the server's own failure and is thrown on. */
-function refusal(err: unknown): { status: number; code: string; error: string; limit?: string; owner?: string } | null {
-  if (err instanceof Refused) return { status: err.status, code: err.code, error: err.message };
+function refusal(err: unknown): { status: number; code: string; error: string; limit?: string; owner?: string; extra?: Record<string, unknown> } | null {
+  if (err instanceof Refused) return { status: err.status, code: err.code, error: err.message, extra: err.extra };
   if (err instanceof BrainError) return { status: CODE_STATUS[err.code], code: err.code === 'version-mismatch' ? 'version-mismatch' : err.code, error: err.message, ...(err.limit ? { limit: err.limit } : {}) };
   if (err instanceof IndexingError) return { status: 503, code: 'indexing', error: err.message };
   return null;
@@ -70,7 +70,7 @@ export function consoleDoor(d: PeerDeps, h: BrowserHelpers) {
           if (projectRefusal(res, err)) return;
           throw err;
         }
-        res.status(r.status).json({ ok: false, error: r.error, code: r.code, ...(r.limit ? { limit: r.limit } : {}) });
+        res.status(r.status).json({ ok: false, error: r.error, code: r.code, ...(r.limit ? { limit: r.limit } : {}), ...r.extra });
       }
     });
   return { run };
@@ -163,7 +163,7 @@ export function mountAgentRequestRoutes(router: Router, d: PeerDeps, gate: Gate,
           if (projectRefusal(res, err)) return;
           throw err;
         }
-        refuse(req, res, r.status, r.error, { code: r.code, ...(r.limit ? { limit: r.limit } : {}) });
+        refuse(req, res, r.status, r.error, { code: r.code, ...(r.limit ? { limit: r.limit } : {}), ...r.extra });
       }
     });
 

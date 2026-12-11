@@ -86,9 +86,23 @@ export interface RequestView {
   decidedBy: string | null;
   decidedByName: string | null;
   outcomeSeen: boolean;
+  /** The ordinal of the version it was made from and of the memory's current one, as the console says 'Version N' (the first version is 1); null for an add that names no memory. */
+  baseVersionNumber: number | null;
+  currentVersionNumber: number | null;
   /** How many network addresses and home folder paths its text holds; null when the text is gone. */
   warnings: { address: number; path: number } | null;
 }
+
+/** One line of the panel of who can decide a request: a maintainer, or one of their agents (by the machine it reports from), whether they may decide it, and why not in words. */
+export interface Decider {
+  person: string;
+  agent: string | null;
+  may: boolean;
+  why: string;
+}
+
+/** The most maintainers the panel of who can decide lists. */
+const DECIDERS_MAX = 25;
 
 export interface ListQuery {
   state: 'pending' | 'decided' | 'all';
@@ -137,10 +151,21 @@ export class BrainRequests {
 
   /** Whether the actor acts as a maintainer of the project: they are one, and an agent also has the permission and the reporter at Read and write (the Read check is the route's gate for a write). */
   async maintains(a: Actor, projectId: number): Promise<boolean> {
-    if (!a.reader.memberOf.includes(projectId)) return false;
-    if (!(await this.projects.maintainerOf(projectId, a.personId))) return false;
-    if (a.agent === null) return true;
-    return this.fleet.brain.agentMayMaintain(a.agent.reporterKey, a.personId, projectId, (p, who) => this.projects.maintainerOf(p, who));
+    return a.reader.memberOf.includes(projectId) && (await this.verdict({ personId: a.personId, reporterKey: a.agent?.reporterKey ?? null }, projectId, null)) === null;
+  }
+
+  /**
+   * THE rule of who acts as a maintainer, and who may decide a request, in one place: what `maintains`, a decision and the list of who can decide a request all ask. It answers null when they may, else why not.
+   * A person is a maintainer of the project (an Admin who is a member among them). Their agent also needs its reporter at Read and write and the permission set in My reporters for this project, and never decides what
+   * any session of its own person sent (`requesterId`, none when no request is in question).
+   */
+  async verdict(who: { personId: number; reporterKey: string | null }, projectId: number, requesterId: number | null): Promise<'not-a-member' | 'not-a-maintainer' | 'read-only' | 'agent-permission' | 'own-request' | null> {
+    if (!(await this.projects.memberOf(projectId, who.personId))) return 'not-a-member';
+    if (!(await this.projects.maintainerOf(projectId, who.personId))) return 'not-a-maintainer';
+    if (who.reporterKey === null) return null;
+    if ((await this.fleet.storage.brainAccess.modeOf(who.reporterKey)).access !== 'readwrite') return 'read-only';
+    if (!(await this.fleet.brain.agentMayMaintain(who.reporterKey, who.personId, projectId, (p, w) => this.projects.maintainerOf(p, w)))) return 'agent-permission';
+    return requesterId === who.personId ? 'own-request' : null;
   }
 
   /** A reader that also reads the memories hidden by flags of the projects the actor maintains, which is how a maintainer clears them. */
@@ -176,7 +201,7 @@ export class BrainRequests {
       const told = await this.maintainerNames(project.id);
       throw new Refused(409, 'confirm', told.length > 0
         ? `You are not a member of ${project.name}. Its maintainers, ${words(told)}, are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories. Send the request again with confirm=1 once you have said yes.`
-        : `You are not a member of ${project.name}, which has no maintainer, so its members and the other Admins are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories. Send the request again with confirm=1 once you have said yes.`);
+        : `You are not a member of ${project.name}, which has no maintainer, so its members and the other Admins are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories. Send the request again with confirm=1 once you have said yes.`, { project: scope });
     }
     await this.record(a.viewer, project.id);
     return { project: scope, role: 'reader' };
@@ -222,10 +247,25 @@ export class BrainRequests {
         requester: { id: r.requesterId, name: r.requesterName }, mine: r.requesterId === a.personId, baseVersion: r.baseVersion, sourceMemory: r.sourceMemory, targetMemory: r.targetMemory, linkKind: r.linkKind,
         state: r.state, stale: r.state === 'open' && r.action !== 'add' && (header === undefined || !['active', 'flagged'].includes(header.state) || header.versionId !== r.baseVersion),
         requestReason: r.requestReason, decisionReason: r.decisionReason, createdAt: r.createdAt, decidedAt: r.decidedAt, decidedBy: r.decidedBy, decidedByName: await this.personName(r.decidedBy),
-        outcomeSeen: r.outcomeSeenAt !== null, warnings: r.content ? warningCounts(warningsOf(r.content)) : null,
+        outcomeSeen: r.outcomeSeenAt !== null, warnings: r.content ? warningCounts(warningsOf(r.content)) : null, baseVersionNumber: null, currentVersionNumber: null,
       });
     }
     return out;
+  }
+
+  /** Puts the version ordinals on these views: how many versions the memory has had up to the one the request was made from, and how many it has now. Read from the memory's own history, once for each memory. */
+  private async numbered(a: Actor, views: RequestView[]): Promise<RequestView[]> {
+    const brain = this.fleet.brainFor(a.toucher);
+    const history = new Map<string, string[]>();
+    for (const v of views) {
+      if (v.memoryId === null || history.has(v.memoryId)) continue;
+      history.set(v.memoryId, (await brain.memoryVersions(v.memoryId)).map((x) => x.id).reverse());
+    }
+    return views.map((v) => {
+      const ids = v.memoryId === null ? undefined : history.get(v.memoryId);
+      const at = ids && v.baseVersion !== null ? ids.indexOf(v.baseVersion) : -1;
+      return ids && ids.length > 0 ? { ...v, baseVersionNumber: at < 0 ? null : at + 1, currentVersionNumber: ids.length } : v;
+    });
   }
 
   /** The requests of a project that the actor reads, filtered, searched, sorted and paged. A member reads their own only; a maintainer and an Admin who reads read all of them. */
@@ -261,12 +301,12 @@ export class BrainRequests {
     const sorted = [...hit].sort((x, y) => (key(x) < key(y) ? -q.dir : key(x) > key(y) ? q.dir : 0) || y.createdAt - x.createdAt || x.id.localeCompare(y.id));
     const last = Math.max(1, Math.ceil(sorted.length / q.pageSize));
     const page = Math.min(q.page, last);
-    return { scope, total: sorted.length, page, pageSize: q.pageSize, rows: sorted.slice((page - 1) * q.pageSize, page * q.pageSize), counts: { pending, decided }, readOnly: scope.role === 'reader' };
+    return { scope, total: sorted.length, page, pageSize: q.pageSize, rows: await this.numbered(a, sorted.slice((page - 1) * q.pageSize, page * q.pageSize)), counts: { pending, decided }, readOnly: scope.role === 'reader' };
   }
 
   /** One request with what a maintainer needs to decide it: the proposed text, the text it was made from and the current text, the warnings, and what the actor may do with it. */
   async detail(a: Actor, requestId: string, confirm: boolean): Promise<{
-    request: RequestView; project: { id: number; name: string }; proposed: BrainContent | null; base: BrainContent | null; current: { version: string; content: BrainContent } | null; warnings: RequestWarning[]; canDecide: boolean; readOnly: boolean; reasons: { approve: string | null };
+    request: RequestView; project: { id: number; name: string }; proposed: BrainContent | null; base: BrainContent | null; current: { version: string; content: BrainContent } | null; warnings: RequestWarning[]; canDecide: boolean; readOnly: boolean; reasons: { approve: string | null }; deciders: Decider[];
   }> {
     const brain = this.fleet.brainFor(a.toucher);
     const found = MEMORY_ID.test(requestId) ? await brain.getRequest(requestId, { withContent: true }) : undefined;
@@ -276,19 +316,47 @@ export class BrainRequests {
     if (!member && !a.admin) throw noRequest();
     const scope = await this.scopeOf(a, found.projectId, confirm);
     if (scope.role === 'member' && found.requesterId !== a.personId) throw noRequest();
-    const [view] = await this.views(a, [found]);
+    const [view] = await this.numbered(a, await this.views(a, [found]));
     const memoryId = found.memoryId;
     const current = memoryId === null ? undefined : (await brain.memoryView(memoryId)) ?? undefined;
     const live = current?.current && (current.state === 'active' || current.state === 'flagged') ? current : undefined;
-    const base = found.action === 'update' && found.baseVersion !== null && live && found.baseVersion !== live.versionId ? (await brain.memoryVersion(found.baseVersion))?.content ?? null : null;
-    const own = found.requesterId === a.personId;
-    const mayDecide = scope.role === 'maintainer' && !(a.surface === 'agent' && own) && found.state === 'open';
+    // The text the request was made from, whenever the memory has moved since (or is gone): the diff of an update, and what a remove or a link was about.
+    const moved = found.action !== 'add' && found.baseVersion !== null && (!live || found.baseVersion !== live.versionId);
+    const base = moved ? (await brain.memoryVersion(found.baseVersion!))?.content ?? null : null;
+    const why = found.state !== 'open' ? 'decided' : await this.verdict({ personId: a.personId, reporterKey: a.agent?.reporterKey ?? null }, found.projectId, found.requesterId);
     return {
       request: view!, project: scope.project, proposed: found.content, base,
       current: live?.current ? { version: live.current.id, content: live.current.content } : null,
-      warnings: found.content ? warningsOf(found.content) : [], canDecide: mayDecide, readOnly: scope.role === 'reader',
-      reasons: { approve: view!.stale ? 'out-of-date' : scope.role === 'reader' ? 'not-a-member' : scope.role !== 'maintainer' ? 'not-a-maintainer' : a.surface === 'agent' && own ? 'own-request' : null },
+      warnings: found.content ? warningsOf(found.content) : [], canDecide: why === null, readOnly: scope.role === 'reader',
+      reasons: { approve: view!.stale ? 'out-of-date' : why === null || why === 'decided' ? null : why === 'agent-permission' ? 'not-a-maintainer' : why },
+      deciders: await this.deciders(a, found, scope.role === 'reader'),
     };
+  }
+
+  /**
+   * Who may decide this request and, for each, why not, for the panel of the console (board sheet 4): the project's maintainers, each as the person and then each of their reporters' agents, with the one rule (`verdict`) that
+   * a decision is held to. An Admin who is reading without being a member is listed last, as reading only. Names only: a person's name and a machine's.
+   */
+  private async deciders(a: Actor, found: BrainRequest, reading: boolean): Promise<Decider[]> {
+    const wording = { 'not-a-member': 'not a member of the project', 'not-a-maintainer': 'not a maintainer of the project', 'read-only': 'the reporter is set to Read', 'agent-permission': 'agent permission is off', 'own-request': 'the agent may not decide a request from its own person', decided: 'decided already' } as const;
+    const people: { id: number; name: string }[] = [];
+    for (let page = 1; people.length < DECIDERS_MAX; page++) {
+      const got = await this.projects.maintainersOf(found.projectId, { page, pageSize: MAX_PAGE_SIZE });
+      people.push(...got.rows.map((m) => ({ id: m.id, name: m.name })));
+      if (page * got.pageSize >= got.total) break;
+    }
+    const out: Decider[] = [];
+    for (const p of people.sort((x, y) => x.name.localeCompare(y.name) || x.id - y.id).slice(0, DECIDERS_MAX)) {
+      const entry = async (agent: string | null, reporterKey: string | null): Promise<Decider> => {
+        const why = found.state !== 'open' ? 'decided' : await this.verdict({ personId: p.id, reporterKey }, found.projectId, found.requesterId);
+        const sent = agent === null && p.id === found.requesterId && why === null;
+        return { person: p.name, agent, may: why === null, why: why !== null ? wording[why] : sent ? 'sent this request, which a person may decide' : '' };
+      };
+      out.push(await entry(null, null));
+      for (const r of (await this.fleet.peers.reporters.ofOwner(p.id)).filter((x) => !x.adminSecret).sort((x, y) => x.machine.localeCompare(y.machine) || x.key.localeCompare(y.key))) out.push(await entry(r.machine, r.key));
+    }
+    if (reading) out.push({ person: a.name, agent: null, may: false, why: 'an Admin who is not a member reads only' });
+    return out;
   }
 
   // ---- sending ------------------------------------------------------------------------------------------------------------
@@ -411,14 +479,12 @@ export class BrainRequests {
     const member = a.reader.memberOf.includes(found.projectId);
     // Someone who may not read the project's requests at all finds none. A member who did not send it and does not maintain the project finds none either.
     if (!member && !a.admin) throw noRequest();
-    // An Admin who is not a member reads and decides nothing here; a person who is a maintainer but whose agent has no permission is refused, not told the request is missing.
-    if (!member) throw notMaintainer();
-    if (!(await this.maintains(a, found.projectId))) {
-      if (found.requesterId !== a.personId && !(await this.projects.maintainerOf(found.projectId, a.personId))) throw noRequest();
-      throw notMaintainer();
-    }
-    // The agent of a person never decides what any session of its own person sent (SPEC 13.3); a person decides their own agent's, and their own.
-    if (a.agent && found.requesterId === a.personId) throw new Refused(403, 'own-request', 'An agent never decides a request that its own person sent. Ask another maintainer, or decide it yourself in the console.');
+    // An Admin who is not a member reads and decides nothing here; a person who is a maintainer but whose agent has no permission is refused, not told the request is missing. The agent of a person never decides what any
+    // session of its own person sent (SPEC 13.3); a person decides their own agent's, and their own.
+    const why = member ? await this.verdict({ personId: a.personId, reporterKey: a.agent?.reporterKey ?? null }, found.projectId, found.requesterId) : 'not-a-member';
+    if (why === 'own-request') throw new Refused(403, 'own-request', 'An agent never decides a request that its own person sent. Ask another maintainer, or decide it yourself in the console.');
+    if (why === 'not-a-maintainer' && found.requesterId !== a.personId) throw noRequest();
+    if (why !== null) throw notMaintainer();
     const sent = textField(body, 'version');
     if (sent !== undefined && sent !== found.baseVersion) throw stale();
     const project = (await this.projects.get(found.projectId))?.name ?? '';
