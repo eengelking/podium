@@ -117,7 +117,7 @@ export function RequestsLink({ state }: { state: ProjectState }) {
   const maintains = state.you.actsAsMaintainer;
   const n = maintains ? state.requests.pending : (state.requests.mine ?? 0);
   return (
-    <a className="btn" href={hashOf({ view: "requests", id: state.project.id })} data-testid="requests-link">
+    <a className="btn" href={hashOf({ view: "requests", id: state.project.id })} aria-label={maintains ? `Requests, ${n} waiting` : `Your requests, ${n}`} data-testid="requests-link">
       {maintains ? "Requests" : "Your requests"}
       <span className="n mm-count">{n}</span>
     </a>

@@ -48,7 +48,7 @@ const row = (over: Partial<RequestRow> = {}): RequestRow => ({
   requestReason: null, decisionReason: null, createdAt: NOW - DAY, decidedAt: null, decidedBy: null, decidedByName: null, outcomeSeen: false, warnings: null,
   requestedByAgentName: null, decidedByAgentName: null, baseVersionNumber: null, currentVersionNumber: null, ...over,
 });
-const listOf = (rows: RequestRow[], over: Partial<RequestList> = {}): RequestList => ({ ok: true, project: { id: 3, name: "garden-api" }, role: "maintainer", readOnly: false, counts: { pending: 5, decided: 212 }, total: rows.length, page: 1, pageSize: 25, rows, ...over });
+const listOf = (rows: RequestRow[], over: Partial<RequestList> = {}): RequestList => ({ ok: true, project: { id: 3, name: "garden-api" }, role: "maintainer", readOnly: false, counts: { pending: 5, decided: 212 }, total: rows.length, page: 1, pageSize: 50, rows, ...over });
 const body = { type: "feedback", name: "reference_seed", description: "d", body: "The seed lives at /home/sam/seed.sql.\nLoad it against 192.0.2.17.", tags: [], resources: [] };
 const dOf = (r: RequestRow, over: Partial<RequestDetail> = {}): RequestDetail => ({
   ok: true, request: r, project: { id: 3, name: "garden-api" }, proposed: { ...body, body: "Every error says what went wrong.\nReturn a request id.\nNever return a stack trace." },
@@ -208,6 +208,7 @@ describe("a member opens a project memory (sheet 1)", () => {
     expect(behind).toHaveTextContent("Your request would be made from version 4");
     const old = within(dlg).getByRole("button", { name: "Send from version 4" });
     expect(old).toHaveAttribute("aria-disabled", "true");
+    expect(old).toHaveAccessibleDescription(/Your request would be made from version 4/);
     fireEvent.click(old);
     expect(requests.send).not.toHaveBeenCalled();
     fireEvent.click(within(dlg).getByRole("button", { name: "Start again from version 5" }));
@@ -427,7 +428,9 @@ describe("a maintainer's Requests page (sheet 3)", () => {
     const stale = within(table).getByText("feedback_old-deploy-checklist").closest("tr")!;
     expect(stale).toHaveTextContent("Version 2");
     expect(stale).toHaveTextContent("Out of date");
-    expect(screen.queryByText(/Showing 1 to/)).toBeNull();
+    // The Admin pager is always drawn, from the first row, and starts at 50 a page (patterns.html, Paging).
+    expect(screen.getByText("Showing 1 to 3 of 3")).toBeInTheDocument();
+    expect(document.getElementById("rq-pager-size")).toHaveValue("50");
   });
 
   it("asks the server for the Decided tab, the search words and a column's sort, and pages a list longer than 25", async () => {
@@ -441,7 +444,7 @@ describe("a maintainer's Requests page (sheet 3)", () => {
     expect(table.closest("table")).toHaveAttribute("data-tab", "decided");
     expect(heads(table.closest("table")!)).toEqual(["Memory", "From", "Kind", "Result", "Decided by", "Decided"]);
     expect(within(table.closest("table")!).getByText("Approved")).toBeInTheDocument();
-    expect(requests.list).toHaveBeenLastCalledWith(3, expect.objectContaining({ state: "decided", sort: "decided", dir: "desc", page: 1, pageSize: 25 }));
+    expect(requests.list).toHaveBeenLastCalledWith(3, expect.objectContaining({ state: "decided", sort: "decided", dir: "desc", page: 1, pageSize: 50 }));
     expect(screen.getByText("Showing 1 to 50 of 212")).toBeInTheDocument();
     expect(screen.getByText("Page 1 of 5")).toBeInTheDocument();
     fireEvent.click(within(table.closest("table")!).getByRole("button", { name: "Kind" }));
@@ -674,7 +677,9 @@ describe("a member's own requests (sheet 1d)", () => {
     // A member has no tabs, so what they sent is asked for in every state: a decided one must not vanish from their list.
     await waitFor(() => expect(r.list).toHaveBeenLastCalledWith(3, expect.objectContaining({ state: "all" })));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your requests to garden-api");
-    expect(screen.getByText("Showing 1 to 3 of 3")).toBeInTheDocument();
+    // One pager under the list, and no hand-written count over it.
+    expect(screen.getAllByText("Showing 1 to 3 of 3")).toHaveLength(1);
+    expect(document.getElementById("rq-mine-pager-size")).toHaveValue("50");
     const [a, b, c] = within(list).getAllByRole("listitem");
     expect(a).toHaveTextContent("Waiting for a maintainer");
     expect(b).toHaveTextContent("Out of date");
@@ -684,6 +689,21 @@ describe("a member's own requests (sheet 1d)", () => {
     expect(c).toHaveTextContent("Reason: Still used by the runbook.");
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+  });
+
+  it("pages a longer list: Next asks the server for the next page, and an empty list has no count and no pager", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => row({ id: `f${i}`, mine: true, name: `memory_${i}` }));
+    const list = vi.fn(async (_id: number, q: { page?: number } = {}) => listOf(many, { role: "member", total: 60, page: q.page ?? 1, pageSize: 50 }));
+    show("#/me/memories/project/3/requests", { requests: fakeRequests({ list }) });
+    await screen.findByTestId("my-requests");
+    expect(screen.getByText("Showing 1 to 50 of 60")).toBeInTheDocument();
+    fireEvent.click(document.getElementById("rq-mine-pager-next")!);
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(3, expect.objectContaining({ page: 2, pageSize: 50 })));
+    cleanup();
+    show("#/me/memories/project/3/requests", { requests: fakeRequests({ list: vi.fn(async () => listOf([], { role: "member" })) }) });
+    await screen.findByText("You have not sent a request to garden-api.");
+    expect(screen.queryByText(/Showing 0 to 0/)).toBeNull();
+    expect(document.getElementById("rq-mine-pager-size")).toBeNull();
   });
 
   it("withdraws one that waits", async () => {
@@ -848,7 +868,7 @@ describe("the project log's ask table (sheet 7d)", () => {
   const ask = (id: number, over: Partial<AskLine> = {}): AskLine => ({ id, personId: 8, person: "Lee Tran", askedAt: NOW - id * DAY, endedAt: null, outcome: "asked", madeWhenNoMaintainer: true, ...over });
   const memoryLine: ProjectRecordLine = { source: "memory", seq: 9, t: NOW, act: "approval", memoryId: MEM, personId: 2, personName: "Priya Raman", agentName: null };
   const record = (asks: AskLine[], total = asks.length) =>
-    vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 1, page: 1, pageSize: 25, rows: [memoryLine], asks: { total, page: 1, pageSize: 25, rows: asks } }));
+    vi.fn(async (...a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "garden-api", total: 1, page: 1, pageSize: 25, rows: [memoryLine], asks: { total, page: Number(a[3] ?? 1), pageSize: Number(a[4] ?? 25), rows: asks } }));
   const open = (accessApi: { record: ReturnType<typeof record> }) => {
     window.location.hash = "#/me/memories/project/3/log";
     render(<MyMemoriesPage me={ME} brainOn api={fakeApi()} requests={fakeRequests()} access={accessApi} rev={0} accessRev={0} now={NOW} />);
@@ -887,9 +907,19 @@ describe("the project log's ask table (sheet 7d)", () => {
     const rec = record([ask(1), ask(2)], 60);
     open({ record: rec });
     await screen.findByTestId("project-asks");
-    expect(screen.getByText("Showing 1 to 25 of 60")).toBeInTheDocument();
+    expect(rec).toHaveBeenCalledWith(3, 1, 25, 1, 50);
+    expect(screen.getByText("Showing 1 to 50 of 60")).toBeInTheDocument();
     fireEvent.click(document.getElementById("project-asks-pager-next")!);
-    await waitFor(() => expect(rec).toHaveBeenLastCalledWith(3, 1, 25, 2, 25));
+    await waitFor(() => expect(rec).toHaveBeenLastCalledWith(3, 1, 25, 2, 50));
+  });
+
+  it("draws its pager from the first row, and fixes its columns like the other tables of the log", async () => {
+    open({ record: record([ask(1)]) });
+    const table = await screen.findByTestId("project-asks");
+    expect(within(table.closest(".mm-tbox") as HTMLElement).getByText("Showing 1 to 1 of 1")).toBeInTheDocument();
+    expect(document.getElementById("project-asks-pager-size")).toHaveValue("50");
+    expect(table).toHaveClass("mm-fixed");
+    expect(table.querySelector("colgroup")).not.toBeNull();
   });
 });
 
@@ -1111,5 +1141,75 @@ describe("accessibility of the project requests", () => {
     const trigger = (await screen.findByText("1 Flagged")).closest(".tip")!;
     expect(trigger).toHaveAttribute("tabindex", "0");
     expect(trigger.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip", { hidden: true }).id);
+  });
+});
+
+describe("the standards check's findings on the project requests", () => {
+  const maintained = () => ({ api: fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 1, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }] })) }), requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+
+  it("says Remove, not Delete, in a maintainer's confirmation to remove a project memory, and still sends the version seen", async () => {
+    const m = maintained();
+    show(`#/me/memories/memory/${MEM}`, m);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+    const dlg = await screen.findByRole("alertdialog", { name: "Remove this memory?" });
+    expect(within(dlg).queryByRole("button", { name: "Delete" })).toBeNull();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(m.api.remove).toHaveBeenCalledWith(MEM, "v4"));
+    cleanup();
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ kind: "personal", project: { id: 3, name: "garden-api" } })) }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+    expect(await screen.findByRole("alertdialog", { name: "Delete this memory?" })).toBeInTheDocument();
+  });
+
+  it("says what is true under the maintainer's buttons: who flagged it is in the flag count's tip and in the Project log", async () => {
+    show(`#/me/memories/memory/${MEM}`, maintained());
+    expect(await screen.findByText("The people who flagged it are in the flag count's tip and the Project log.")).toBeInTheDocument();
+    expect(screen.queryByText(/Point at the flag count/)).toBeNull();
+    expect(screen.queryByText(/reasons/i)).toBeNull();
+  });
+
+  it("draws the flag badge with the X shape of the board, and not the warning triangle", async () => {
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ state: "flagged" }, { flags: 2, flagsToHide: 3 })) }) });
+    const badge = await screen.findByTestId("flag-badge");
+    expect(badge.querySelector("svg path")?.getAttribute("d")).toBe("M4 4l8 8M12 4l-8 8");
+  });
+
+  it("gives the Requests button a name that says what the count counts", async () => {
+    show("#/me/memories/project/3", { requests: fakeRequests({ project: vi.fn(async () => maintainerState({ requests: { pending: 5 } })) }) });
+    const link = await screen.findByRole("link", { name: "Requests, 5 waiting" });
+    expect(link).toHaveTextContent("Requests5");
+    cleanup();
+    show("#/me/memories/project/5", { requests: fakeRequests({ project: vi.fn(async () => state({ requests: { pending: 9, mine: 2 } })) }) });
+    expect(await screen.findByRole("link", { name: "Your requests, 2" })).toHaveTextContent("Your requests2");
+  });
+
+  it("ties the reason a button is off to the button: Send from an old version, an empty or too long text, Pick a memory, Pick a project", async () => {
+    // Send request in the update form: why it is off is a visible line.
+    show(`#/me/memories/memory/${MEM}`);
+    await screen.findByText("Priya Raman, Sam Okafor");
+    fireEvent.click(await screen.findByRole("button", { name: "Suggest a change…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Update its text…" }));
+    let dlg = await screen.findByRole("dialog", { name: "Suggest an update" });
+    const text = within(dlg).getByLabelText("Proposed text");
+    const send = within(dlg).getByRole("button", { name: "Send request" });
+    expect(send).not.toHaveAttribute("aria-disabled");
+    fireEvent.change(text, { target: { value: "   " } });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    expect(send).toHaveAccessibleDescription("Off: there is no text to send.");
+    fireEvent.change(text, { target: { value: "x".repeat(10_001) } });
+    expect(send).toHaveAccessibleDescription("Off: the proposed text is over 10,000 characters.");
+    cleanup();
+    // Link: Pick a memory first.
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ list: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, sort: "changed", rows: [] })) }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Suggest a change…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Link it to another memory…" }));
+    dlg = await screen.findByRole("dialog", { name: "Link this memory to another" });
+    expect(within(dlg).getByRole("button", { name: "Send request" })).toHaveAccessibleDescription("Pick a memory first.");
+    cleanup();
+    // Submit to a project, from a Global memory: Pick a project first.
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ kind: "personal", project: null })) }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Submit to a project…" }));
+    dlg = await screen.findByRole("dialog", { name: "Submit to a project" });
+    expect(within(dlg).getByRole("button", { name: "Submit a copy" })).toHaveAccessibleDescription("Pick a project first.");
   });
 });

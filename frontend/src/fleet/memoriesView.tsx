@@ -1,7 +1,7 @@
 // What My memories' pages share (#1402, SPEC 13.8): where the page is (its address), how long ago things were, the badges, and one hook that asks the gated routes again when the stream's content-free `brain` counter moves,
 // at most once a second. Nothing here holds the text of a memory.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { IconWarn, IconX } from "./components/Icons";
+import { IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
 import { whenOf } from "./recordLines";
 import { RespondError, type MemoryListRow } from "./respondApi";
@@ -138,7 +138,7 @@ export function StateBadge({ state, flaggers, hidden, flaggedBy }: { state: Memo
     const word = flaggedBy && flaggedBy.length > 0 ? <Tip className="tt" text={flagTip(flaggedBy)}>{count}</Tip> : count;
     return (
       <span className="badge bad" data-testid="flag-badge">
-        <IconWarn />
+        <IconX />
         {hidden === true ? <>Hidden, {word}</> : word}
       </span>
     );

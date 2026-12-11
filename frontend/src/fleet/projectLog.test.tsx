@@ -82,10 +82,10 @@ describe("a project's log (#1433)", () => {
     expect(screen.getByText("Showing 1 to 25 of 60")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByRole("table", { name: "Log of podium" });
-    expect(a.record).toHaveBeenLastCalledWith(3, 2, 25, 1, 25);
+    expect(a.record).toHaveBeenLastCalledWith(3, 2, 25, 1, 50);
     fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "50" } });
     await screen.findByRole("table", { name: "Log of podium" });
-    expect(a.record).toHaveBeenLastCalledWith(3, 1, 50, 1, 25);
+    expect(a.record).toHaveBeenLastCalledWith(3, 1, 50, 1, 50);
   });
 
   it("tells a person who is not a maintainer so, and says plainly when the server did not answer", async () => {

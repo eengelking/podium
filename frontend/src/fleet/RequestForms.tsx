@@ -276,7 +276,7 @@ function UpdateForm({ requests, projectId, memory, versionNumber, latest, who, o
     <Modal titleId="sg-title" title="Suggest an update" sub={`${memory.name}, from version ${from.number}`} className="sm mm-rm mm-form" wrapClass="adminv" onClose={onClose}>
       <div className="sbody">
         {behind && (
-          <div className="callout mm-ask" data-testid="request-behind">
+          <div className="callout mm-ask" id="sg-behind" data-testid="request-behind">
             <IconWarn className="wicon" />
             <p>
               <b>This memory changed.</b> {latest ? `${latest.by} made version ${versionNumber} ${latest.ago}. ` : ""}Your request would be made from version {from.number}, and a request from an old version cannot be approved. Start again from version {versionNumber} to keep your change.
@@ -309,14 +309,21 @@ function UpdateForm({ requests, projectId, memory, versionNumber, latest, who, o
             <button type="button" className="btn pri" onClick={() => (setFrom({ id: memory.version, number: versionNumber }), setErr(""))}>
               Start again from version {versionNumber}
             </button>
-            <button type="button" className="btn" aria-disabled="true">
+            <button type="button" className="btn" aria-disabled="true" aria-describedby="sg-behind">
               Send from version {from.number}
             </button>
           </>
         ) : (
-          <button type="button" className="btn pri" aria-disabled={over || empty || busy ? "true" : undefined} onClick={() => void send()}>
-            Send request
-          </button>
+          <>
+            <button type="button" className="btn pri" aria-disabled={over || empty || busy ? "true" : undefined} aria-describedby={over || empty ? "sg-off" : undefined} onClick={() => void send()}>
+              Send request
+            </button>
+            {(over || empty) && (
+              <span className="hint grow mm-nomargin" id="sg-off">
+                {empty ? "Off: there is no text to send." : `Off: the proposed text is over ${BODY_MAX.toLocaleString("en-US")} characters.`}
+              </span>
+            )}
+          </>
         )}
         <button type="button" className="btn" onClick={onClose}>
           Cancel
@@ -418,10 +425,14 @@ function LinkForm({ requests, memories, projectId, projectName, memory, versionN
         <Failed text={err} />
       </div>
       <div className="sfoot">
-        <button type="button" className="btn pri" aria-disabled={target && !busy ? undefined : "true"} onClick={() => void send()}>
+        <button type="button" className="btn pri" aria-disabled={target && !busy ? undefined : "true"} aria-describedby={target ? undefined : "lk-off"} onClick={() => void send()}>
           Send request
         </button>
-        {!target && <span className="hint grow mm-nomargin">Pick a memory first.</span>}
+        {!target && (
+          <span className="hint grow mm-nomargin" id="lk-off">
+            Pick a memory first.
+          </span>
+        )}
         <button type="button" className="btn" onClick={onClose}>
           Cancel
         </button>
@@ -485,10 +496,14 @@ export function SubmitToProject({ requests, memory, projects, onClose, onSent }:
         <Failed text={err} />
       </div>
       <div className="sfoot">
-        <button type="button" className="btn pri" aria-disabled={project && !busy ? undefined : "true"} onClick={() => void send()}>
+        <button type="button" className="btn pri" aria-disabled={project && !busy ? undefined : "true"} aria-describedby={project ? undefined : "sb-off"} onClick={() => void send()}>
           Submit a copy
         </button>
-        {!project && <span className="hint grow mm-nomargin">Pick a project first.</span>}
+        {!project && (
+          <span className="hint grow mm-nomargin" id="sb-off">
+            Pick a project first.
+          </span>
+        )}
         <button type="button" className="btn" onClick={onClose}>
           Cancel
         </button>

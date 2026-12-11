@@ -337,7 +337,7 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                     >
                       Remove…
                     </button>
-                    {flaggers > 0 && <span className="hint mm-nomargin">Point at the flag count above to see who flagged it.</span>}
+                    {flaggers > 0 && <span className="hint mm-nomargin">The people who flagged it are in the flag count's tip and the Project log.</span>}
                   </>
                 )}
                 {shared && !maintains && !requests && <span className="hint">A project memory. A change to it is a request to its maintainers.</span>}
@@ -550,7 +550,7 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
       </div>
 
       {asking && (
-        <Modal titleId="del-title" title="Delete this memory?" role="alertdialog" describedBy="del-desc" className="sm" wrapClass="adminv" onClose={() => (setAsking(false), dialogOpener.current?.focus())}>
+        <Modal titleId="del-title" title={m.kind === "project" ? "Remove this memory?" : "Delete this memory?"} role="alertdialog" describedBy="del-desc" className="sm" wrapClass="adminv" onClose={() => (setAsking(false), dialogOpener.current?.focus())}>
           <div className="sbody">
             <p id="del-desc" className="mm-q">
               “{m.name}” moves to Recently deleted.{" "}
@@ -571,7 +571,7 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                 })
               }
             >
-              Delete
+              {m.kind === "project" ? "Remove" : "Delete"}
             </button>
             <button type="button" className="btn" onClick={() => (setAsking(false), dialogOpener.current?.focus())}>
               Keep it

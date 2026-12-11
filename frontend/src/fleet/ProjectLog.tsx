@@ -65,7 +65,7 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [askPage, setAskPage] = useState(1);
-  const [askSize, setAskSize] = useState(25);
+  const [askSize, setAskSize] = useState(50);
   const [data, setData] = useState<ProjectRecordRead | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -165,7 +165,13 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
               </div>
               <div className="mm-tbox">
                 <div className="tw2">
-                  <table className="ptab mm-list mm-namefirst" aria-label={`Asks to maintain ${name}`} data-testid="project-asks">
+                  <table className="ptab mm-list mm-fixed" aria-label={`Asks to maintain ${name}`} data-testid="project-asks">
+                    <colgroup>
+                      <col className="mm-w130" />
+                      <col className="mm-w130" />
+                      <col className="mm-w130" />
+                      <col />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th scope="col">Asked</th>
@@ -194,19 +200,17 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                     </tbody>
                   </table>
                 </div>
-                {data.asks.total > 25 && (
-                  <Pager
-                    id="project-asks-pager"
-                    page={data.asks.page}
-                    pageSize={data.asks.pageSize}
-                    total={data.asks.total}
-                    onPage={setAskPage}
-                    onSize={(s) => {
-                      setAskSize(s);
-                      setAskPage(1);
-                    }}
-                  />
-                )}
+                <Pager
+                  id="project-asks-pager"
+                  page={data.asks.page}
+                  pageSize={data.asks.pageSize}
+                  total={data.asks.total}
+                  onPage={setAskPage}
+                  onSize={(s) => {
+                    setAskSize(s);
+                    setAskPage(1);
+                  }}
+                />
               </div>
             </Panel>
           )}

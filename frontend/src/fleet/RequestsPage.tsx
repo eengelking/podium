@@ -111,7 +111,7 @@ export function RequestsPage(props: Props) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<Sorting>({ sort: "sent", dir: "desc" });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(50);
   const [data, setData] = useState<RequestList | null>(null);
   const [err, setErr] = useState("");
   /** The confirmation an Admin who is not a member answers: the server's words, and the project it is about. */
@@ -152,7 +152,7 @@ export function RequestsPage(props: Props) {
   // An Admin who is not a member has no project in their own list: the confirmation names it.
   const name = data?.project.name ?? props.projectName ?? need?.project ?? "this project";
   const back = (
-    <a className="back mm-backrow" href={props.admin && data?.role === "reader" ? "#/admin/projects" :hashOf({ view: "project", id: projectId })}>
+    <a className="back mm-backrow" href={props.admin && data?.role === "reader" ? "#/admin/projects" : hashOf({ view: "project", id: projectId })}>
       <IconBack /> {data?.role === "reader" ? "Back" : name}
     </a>
   );
@@ -317,12 +317,12 @@ export function RequestsPage(props: Props) {
                   </tbody>
                 </table>
               </div>
-              {data.total > 25 && <Pager id="rq-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+              <Pager id="rq-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
             </div>
           )}
         </Panel>
       ) : (
-        <MemberList api={api} data={data} onChanged={(words) => (setSaid(words), void reload())} />
+        <MemberList api={api} data={data} onChanged={(words) => (setSaid(words), void reload())} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
       )}
       {props.open && (
         <RequestWindow
@@ -380,7 +380,7 @@ function Empty({ tab, q, name, onClear, mine }: { tab: "pending" | "decided"; q:
 }
 
 /** A member's own requests: what each is, where it stands, and the version note when the memory moved on. */
-function MemberList({ api, data, onChanged }: { api: RequestsApi; data: RequestList; onChanged: (said: string) => void }) {
+function MemberList({ api, data, onChanged, onPage, onSize }: { api: RequestsApi; data: RequestList; onChanged: (said: string) => void; onPage: (page: number) => void; onSize: (size: number) => void }) {
   const [err, setErr] = useState("");
   const words = (r: RequestRow): string => {
     const sent = `${KIND_LABEL[r.action]}, sent ${dayWords(r.createdAt)}`;
@@ -400,9 +400,6 @@ function MemberList({ api, data, onChanged }: { api: RequestsApi; data: RequestL
     <Panel>
       <div className="mm-pad mm-headrow">
         <h2 className="mm-h3 mm-nomargin">Your requests to {data.project.name}</h2>
-        <span className="hint" role="status">
-          Showing {data.total === 0 ? 0 : 1} to {data.rows.length} of {data.total}
-        </span>
       </div>
       {err && (
         <div className="errbox" role="alert">
@@ -457,6 +454,7 @@ function MemberList({ api, data, onChanged }: { api: RequestsApi; data: RequestL
           ))}
         </ul>
       )}
+      {data.rows.length > 0 && <Pager id="rq-mine-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />}
     </Panel>
   );
 }
