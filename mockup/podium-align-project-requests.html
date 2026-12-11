@@ -1,0 +1,1177 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: project memories, requests and maintainers alignment board</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<link rel="stylesheet" href="../frontend/src/fleet/myMemories.css">
+<style>
+/* Mockup for #1404: project memories, requests and maintainers (spec 13: 13.3, 13.7, 13.8, 13.11; DECISIONS 82).
+   It follows the accepted mockups podium-my-memories.html and podium-admin-memories.html, and uses the app's own parts:
+   .adminv with .page-h, .panel, .tool, .ptab with .mm-fixed and .mm-list, .apager, .modal.sm, .callout.mm-ask, .warnbar,
+   .badge, .chip, .kv, .seg, .sw, .btn, .read-notes with .ch-nav.ro.crit, and the lower-right notice card .cnote.
+   Mockup only: the bar at the top, the section frames and every class that starts with al-. Colors are tokens from tokens.css.
+   New and not in the standards, so each is flagged on the page: al-diff (copies mm-diff of podium-my-memories.html, which is
+   not in the app's CSS yet), al-term (the reporter callout sample), the request form, the Requests page itself.
+   All names, projects and memories are made up. Example addresses use the documentation range 192.0.2.0/24. */
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.45 var(--font-ui); }
+.al-demo { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--raised); border-bottom: 2px solid var(--axis); font-size: 12px; color: var(--ink2); }
+.al-demo b { color: var(--ink); }
+.al-wrap { max-width: 1180px; margin: 0 auto; padding: 16px 16px 180px; }
+/* Alignment board parts, as in podium-align-brain.html: .al-sheet, .al-lede, the register, and the fixed bottom bar (.al-bar). */
+.al-sheet { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px 22px; margin: 0 0 14px; min-width: 0; scroll-margin-top: 56px; }
+@media (max-width: 600px) { .al-sheet { padding: 14px 10px; } }
+.al-sheet > h2 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+.al-sheet > h3 { font-size: 14px; font-weight: 600; margin: 18px 0 8px; }
+.al-lede { color: var(--ink2); max-width: 80ch; margin: 0 0 12px; }
+.al-look { border: 1px solid var(--axis); border-radius: 6px; background: var(--raised); padding: 8px 12px; margin: 0 0 12px; max-width: 92ch; }
+.al-look b { color: var(--ink); }
+.al-list { padding-left: 18px; margin: 0 0 8px; max-width: 76ch; }
+.al-list li { margin-bottom: 5px; }
+.al-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 12px 0 0; }
+.al-controls .f { display: grid; gap: 4px; }
+.al-controls .field { min-height: 30px; padding: 0 10px; background: var(--raised); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; min-width: 220px; }
+.al-count { font-variant-numeric: tabular-nums; color: var(--ink2); }
+/* The register: one row per question, an id that links to its card. */
+.al-group h3 { margin: 16px 0 4px; padding-bottom: 6px; border-bottom: 1px solid var(--axis); font-size: 14px; }
+.al-group[hidden], .al-item[hidden], .al-q[hidden] { display: none; }
+.al-item { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 42%); gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); align-items: start; }
+.podium a.al-id { font-family: var(--font-mono); font-weight: 600; font-size: 12px; color: var(--deleg-text); text-decoration: none; }
+.podium a.al-id:hover { text-decoration: underline; }
+.al-meta { font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.al-item .al-side { justify-content: flex-end; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .al-item { grid-template-columns: 40px minmax(0, 1fr); } .al-item .al-side { justify-content: flex-start; text-align: left; } .al-item .al-side { grid-column: 2; } }
+/* A question card, next to the state it is about. */
+.al-q { border: 1px solid var(--axis); border-left: 3px solid var(--deleg); border-radius: 8px; background: var(--raised); padding: 14px 16px; margin: 12px 0 0; min-width: 0; scroll-margin-top: 56px; }
+.al-q.al-done, .al-q.al-decided { border-left-color: var(--good); }
+.al-q.al-decided { background: var(--surface); padding: 10px 16px; }
+.al-q.al-decided p { margin-bottom: 4px; }
+.al-ans b, .al-chg { color: var(--ink); }
+.al-rec b.al-chg, .al-chg { color: var(--warn-text); }
+.al-q h3 { margin: 0 0 4px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.al-q .al-qid { font-family: var(--font-mono); font-size: 12px; color: var(--deleg-text); }
+.al-q p { margin: 0 0 8px; max-width: 80ch; overflow-wrap: anywhere; }
+.al-q .al-why { color: var(--ink2); }
+.al-q fieldset { border: 0; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.al-q legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.al-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.al-opt:has(input:checked) { border-color: var(--ink2); background: var(--sel); }
+.al-opt input { margin-top: 3px; }
+.al-opt .hint { grid-column: 2; margin: 0; max-width: none; }
+.al-opt label { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; cursor: pointer; font-weight: 600; }
+.al-opt label .pill { font-weight: 500; }
+.al-rec { color: var(--ink2); margin: 0 0 8px; }
+.al-rec b { color: var(--good-text); }
+.al-q .al-dep { color: var(--warn-text); }
+.al-q .al-note { display: grid; gap: 4px; margin: 0 0 6px; }
+.al-q .al-note label { font-weight: 600; }
+.al-q .al-note textarea { width: 100%; box-sizing: border-box; min-height: 46px; padding: 6px 10px; resize: vertical; background: var(--surface); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; font: 13px/1.4 var(--font-ui); }
+.al-q .al-back { font-size: 12px; }
+.al-q a { color: var(--ink); text-underline-offset: 3px; }
+.podium .al-q input:focus-visible, .podium .al-q textarea:focus-visible, .podium .al-controls .field:focus-visible, .al-bar textarea:focus-visible, #paste:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+/* The fixed bottom bar: the count, Copy answers, Clear answers, and the read-only fallback when the clipboard is refused. */
+.al-bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--raised); border-top: 1px solid var(--axis); padding: 10px 16px; display: flex; align-items: center; gap: 8px 10px; z-index: 45; flex-wrap: wrap; }
+.al-bar .al-count { font-weight: 600; color: var(--ink); }
+.al-bar textarea { flex: 1 1 100%; font: 12px/1.4 var(--font-mono); min-height: 80px; border-radius: 6px; border: 1px solid var(--border); padding: 6px 8px; background: var(--surface); color: var(--ink); display: none; box-sizing: border-box; }
+.al-bar textarea.al-on { display: block; }
+#paste { width: 100%; box-sizing: border-box; min-height: 220px; padding: 8px 10px; background: var(--bg); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.5 var(--font-mono); resize: vertical; }
+.al-wrap h1 { margin: 0 0 8px; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
+.al-lead { max-width: 74ch; color: var(--ink2); margin: 0 0 16px; }
+.al-toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 8px; padding: 0; list-style: none; }
+.al-toc a { color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; }
+.al-toc a:hover { color: var(--ink); }
+.al-rule { border: 1px solid var(--grid); border-left: 3px solid var(--axis); border-radius: 6px; background: var(--raised); padding: 10px 14px; margin: 0 0 16px; max-width: 92ch; color: var(--ink2); }
+.al-rule b { color: var(--ink); font-weight: 600; }
+.al-rule p { margin: 0 0 6px; }
+.al-rule p:last-child { margin-bottom: 0; }
+.al-state { margin: 0 0 28px; }
+.al-state > figcaption { margin: 0 0 8px; max-width: 92ch; color: var(--ink2); }
+.al-state > figcaption b { display: block; color: var(--ink); font-size: 14px; font-weight: 650; margin-bottom: 2px; }
+.al-new { color: var(--warn-text); font-weight: 600; }
+/* The frame is the page as the app draws it: .adminv from admin.css, with its fixed height and clipping lifted. */
+.podium .adminv.al-frame { display: block; overflow: visible; border: 1px solid var(--axis); border-radius: 8px; background: var(--bg); padding: 16px; container-type: inline-size; }
+body.al-narrow .podium .adminv.al-frame { max-width: 400px; }
+body.al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
+.al-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .al-two { grid-template-columns: minmax(0, 1fr); } }
+.al-pad { padding: 12px 16px; }
+.al-gap { margin-top: 12px; }
+.al-stack { display: grid; gap: 12px; min-width: 0; }
+/* A dialog drawn in place, on a dimmed stage, instead of fixed over the page. */
+.al-dlg { display: grid; place-items: start center; padding: 20px 12px; border: 1px dashed var(--axis); border-radius: 8px; background: color-mix(in srgb, var(--bg) 70%, var(--grid)); }
+/* The stage is .adminv like My memories, so a dialog takes the app's own widths: .modal.sm is 440 px, and .mm-rm (the memory row modal) is 820 px.
+   The only stage overrides are the app's fixed 78vh height of .mm-rm (here the dialog is as tall as its content) and the stage's own layout. */
+.podium .al-dlg.adminv { display: grid; overflow: visible; flex: none; grid-template-rows: none; }
+.al-dlg.adminv .modal.sm.mm-rm { height: auto; max-height: none; }
+.al-dlg.adminv .modal.sm .sbody { overflow: visible; display: grid; gap: 12px; }
+/* The lower-right corner of the wall: the notice cards stacked at the right, as .corner places them. */
+.al-corner { display: grid; justify-items: end; gap: 8px; padding: 14px; border: 1px dashed var(--axis); border-radius: 8px; background: color-mix(in srgb, var(--bg) 70%, var(--grid)); min-height: 120px; align-content: end; }
+.al-corner .cnote { width: min(420px, 100%); box-sizing: border-box; }
+.al-corner .cpager { width: min(420px, 100%); box-sizing: border-box; }
+/* The text diff, as in podium-my-memories.html (mm-diff): a sign and a tint, so the change never rests on color alone. */
+.al-diff { font: 12px/1.6 var(--font-mono); padding: 6px 0; overflow-wrap: anywhere; border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); }
+.al-diff > div { display: grid; grid-template-columns: 3ch minmax(0, 1fr); padding: 0 12px; white-space: pre-wrap; }
+.al-diff > div > span:first-child { color: var(--muted); }
+.al-diff .a { background: color-mix(in srgb, var(--good) 14%, transparent); }
+.al-diff .r { background: color-mix(in srgb, var(--crit) 14%, transparent); }
+.al-diff .r > span:last-child { text-decoration: line-through; text-decoration-color: var(--muted); }
+/* The reporter callout sample: what the person sees in the terminal. Never sent to the model. */
+.al-term { margin: 0; padding: 10px 14px; border: 1px solid var(--axis); border-radius: 6px; background: var(--bg); color: var(--ink); font: 12.5px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.al-term .al-mute { color: var(--muted); }
+.al-found { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.al-found li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.al-found code, .al-code { font: 12px var(--font-mono); background: var(--bg); border: 1px solid var(--grid); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+.al-mono { font-family: var(--font-mono); font-size: 12.5px; }
+.al-text { margin: 0; padding: 10px 14px; border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.al-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.al-field { display: grid; gap: 4px; }
+.al-field label, .al-field .lab { font-weight: 600; color: var(--ink); }
+.al-field textarea.field { min-height: 120px; padding: 8px 10px; resize: vertical; line-height: 1.5; font-family: var(--font-mono); font-size: 12px; width: 100%; box-sizing: border-box; }
+.al-field textarea.field.al-short { min-height: 56px; font-family: var(--font-ui); font-size: 13px; }
+.al-field input.field { width: 100%; box-sizing: border-box; }
+.al-opts { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.al-opts legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+.al-opts label { display: flex; gap: 8px; align-items: flex-start; }
+.al-opts .hint { margin: 0; }
+.al-dec { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.al-dec li { border: 1px solid var(--grid); border-radius: 6px; background: var(--raised); padding: 10px 14px; max-width: 92ch; }
+.al-dec b { color: var(--ink); }
+.al-ok { color: var(--good-text); }
+.al-combo .ch-ac { position: static; width: 100%; box-sizing: border-box; margin-top: 4px; }
+.al-qs { margin-bottom: 20px; }
+.adminv .badge.al-wrapb { white-space: normal; align-items: flex-start; }
+.adminv .badge.al-wrapb svg.i { margin-top: 2px; }
+.al-chars { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.al-chars.al-bad { color: var(--crit-text); font-weight: 600; }
+.al-count-line { display: block; margin: 0; max-width: none; }
+/* An empty area is a dashed box with muted text (patterns.html, Empty, loading and error states). */
+.podium .al-frame .none { border: 1px dashed var(--axis); border-radius: 8px; padding: 24px 16px; }
+.podium .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.mm-ferr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12.5px; }
+.mm-ferr svg.i { margin-top: 1px; flex: none; }
+.al-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--grid); }
+.al-head h2 { margin: 0; font-size: 14px; }
+.al-sub { padding: 10px 16px; }
+.al-lt { list-style: none; margin: 0; padding: 0; }
+.al-lt li { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.al-lt li:last-child { border-bottom: 0; }
+.al-lt li > div { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
+.al-lt .sub { display: block; color: var(--muted); font-size: 12px; }
+.adminv svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.adminv .callout svg.wicon { width: 18px; height: 18px; margin-top: 1px; color: var(--warn); }
+.adminv .callout.mm-ask { margin: 0; }
+.adminv .read-notes.above .ch-nav.ro { flex-wrap: wrap; margin-bottom: 0; }
+.adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.adminv .read-notes .ch-nav > .btn { flex: none; margin-left: auto; }
+.mm-warnline { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--warn-text); font-size: 12.5px; }
+.mm-warnline svg.i { margin-top: 1px; }
+@media (max-width: 720px) {
+  .al-wrap { padding: 16px 10px 48px; }
+  .podium .adminv.al-frame { padding: 10px; }
+  .adminv .mm-list thead { display: none; }
+  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv .mm-list tr { padding: 10px 12px; border-bottom: 1px solid var(--grid); }
+  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
+  .adminv .mm-list td.name { display: block; padding-right: 0; }
+  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .al-dlg .modal .sfoot .grow { flex-basis: 100%; order: 9; }
+}
+</style>
+</head>
+<body>
+<div class="podium">
+<div class="al-demo" role="group" aria-label="Mockup controls">
+  <b>Mockup controls</b>
+  <span>Theme <span class="seg" id="d-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
+  <span>Width <span class="seg" id="d-width" role="group" aria-label="Width"><button type="button" data-v="full" aria-pressed="true">Full</button><button type="button" data-v="narrow" aria-pressed="false">400 px</button></span></span>
+  <span>Example data only. Not connected to a server. Nothing here is built.</span>
+</div>
+<div class="al-wrap">
+<section class="al-sheet" id="top" aria-labelledby="h-title">
+<h1 id="h-title">Project memories, requests and maintainers: alignment board</h1>
+<p class="al-lede">For issue #1404 (spec 13.3, 13.7, 13.8, 13.11, DECISIONS 82). A project memory belongs to the project, not to a person. Maintainers manage it. Members read, vote, flag and send requests. The page draws every state of that, then asks what you want where the spec or the standards leave it open. The example project is <b>garden-api</b>: Priya Raman and Sam Okafor maintain it, Lee Tran and Mara Quist are members, Dana Whitlock is an Admin who is also a member, and Noor Haddad is an Admin who is not. Every name, project and memory is made up.</p>
+<p class="al-look"><b>This page is not the spec.</b> The spec is <code>docs/spec/13-the-brain/</code>, and nothing here is built. It is an alignment board like <code>mockup/podium-align-brain.html</code>: it records what was drawn and what you answered, and it is public like the rest of the repository.</p>
+<h3 id="h-how" style="margin:14px 0 6px;font-size:14px;font-weight:600">How to use this page</h3>
+<ol class="al-list">
+  <li>Read a state (sections 1 to 9). Each starts with "What you are looking at", then the drawing, then the items about that drawing. A <b>Decided</b> item shows the answer you gave, by id. An <b>open</b> question is still to answer.</li>
+  <li>When a question is open, choose one option. One option in each is tagged Recommended with the reason. Nothing is chosen for you. Add a note if you want, or pick "Other, see note". When nothing is open, this page says so, and there is nothing left to answer.</li>
+  <li>Press <b>Copy answers</b> in the bar at the bottom and paste the text into our chat. The same text is in "Your answers, ready to paste", where you can edit it first.</li>
+  <li>Your answers are kept in this browser only. They are not shared and not sent anywhere.</li>
+</ol>
+<div class="al-controls" role="group" aria-label="Filter the questions">
+  <div class="f"><span class="lab" aria-hidden="true">Show</span><span class="seg" id="f-seg" role="group" aria-label="Show questions"><button type="button" data-v="all" aria-pressed="true">All</button><button type="button" data-v="open" aria-pressed="false">Open</button><button type="button" data-v="decided" aria-pressed="false">Decided</button></span></div>
+  <div class="f"><label for="f-q">Search the questions</label><input id="f-q" class="field" type="search" placeholder="A word or an id such as Q7"></div>
+  <span class="al-count" id="top-count" role="status"></span>
+</div>
+<ul class="al-toc" style="margin-top:14px">
+  <li><a href="#s1">1 Open a project memory</a></li><li><a href="#s2">2 Submit a personal memory</a></li><li><a href="#s3">3 Requests view and approval</a></li>
+  <li><a href="#s4">4 An agent decides</a></li><li><a href="#s5">5 The requester sees the outcome</a></li><li><a href="#s6">6 Flags</a></li>
+  <li><a href="#s7">7 No maintainer, asking to maintain</a></li><li><a href="#s8">8 An Admin opens requests</a></li><li><a href="#s9">9 Empty and error states</a></li><li><a href="#build">Open for implementation</a></li><li><a href="#register">Register</a></li><li><a href="#answers">Your answers</a></li>
+</ul>
+</section>
+
+<!-- ============================ 1 ============================ -->
+<section class="al-sheet al-sec" id="s1" aria-labelledby="h-s1">
+<h2 id="h-s1">1 A member opens a project memory</h2>
+<p class="al-look"><b>What you are looking at.</b> The memory page a member sees, the form that asks for a change, the form when the memory moves under them, and the list of their own requests. Nothing here changes a memory.</p>
+<div class="al-rule"><p><b>Rule (13.3, 13.8).</b> A project memory has no owner. A member and their agent read, vote and flag it, and ask for a change. Nothing changes until a maintainer approves. Every request names the version it was made from.</p></div>
+
+<figure class="al-state">
+<figcaption><b>1a. The memory page, as Lee Tran (a member)</b>Vote, Flag and Suggest a change are the member's buttons. There is no Edit, Delete or Pin, because only a maintainer has them. Details say who maintains it.</figcaption>
+<div class="adminv al-frame">
+  <div class="mm-backrow"><a class="back" href="#s1"><svg class="i" data-i="back"></svg>garden-api memories</a></div>
+  <div class="page-h"><div><h1 class="mono">feedback_api-errors-say-what-to-do</h1>
+    <div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="chip">feedback</span><span class="chip">Version 4</span></div></div></div>
+  <div class="mm-split al-gap">
+    <div class="mm-stack">
+      <div class="panel">
+        <div class="al-acts al-pad">
+          <button type="button" class="btn" aria-pressed="false"><svg class="i" data-i="up"></svg>Vote up</button>
+          <button type="button" class="btn" aria-pressed="false" aria-haspopup="dialog"><svg class="i" data-i="down"></svg>Vote down…</button>
+          <button type="button" class="btn" aria-haspopup="dialog">Copy to my memories</button>
+          <button type="button" class="btn pri" aria-haspopup="menu">Suggest a change…</button>
+          <button type="button" class="btn bad" aria-haspopup="dialog"><svg class="i" data-i="warn"></svg>Flag…</button>
+        </div>
+        <p class="al-text" style="border:0;border-top:1px solid var(--grid);border-radius:0;background:none">Every API error says what went wrong and what to try.
+Return the field name when one field is wrong.
+Never return the stack trace to the caller.</p>
+      </div>
+    </div>
+    <aside class="mm-aside"><div class="panel al-pad"><dl class="kv">
+      <div class="kvrow"><dt>Owner</dt><dd>None. It belongs to garden-api.</dd></div>
+      <div class="kvrow"><dt>Maintainers</dt><dd>Priya Raman, Sam Okafor</dd></div>
+      <div class="kvrow"><dt>Version</dt><dd>4, changed Nov 28 by Priya Raman</dd></div>
+      <div class="kvrow"><dt>Votes</dt><dd>5 up, 1 down</dd></div>
+    </dl></div></aside>
+  </div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>1b. Suggest a change opens the request form</b>The menu offers Update, Remove and Link. The form says which version the request is made from and what happens next. Update starts from the current text. <span class="al-new">New form, not in the standards yet.</span></figcaption>
+<div class="al-two">
+  <div class="adminv al-frame" style="padding:8px">
+    <div class="menu menubox" role="menu" aria-label="Suggest a change" style="position:static;display:inline-grid;min-width:220px">
+      <div class="hint al-pad" style="padding:6px 12px">Suggest a change to this memory</div>
+      <button type="button" class="btn" role="menuitem" style="justify-content:flex-start">Update its text…</button>
+      <button type="button" class="btn" role="menuitem" style="justify-content:flex-start">Remove it…</button>
+      <button type="button" class="btn" role="menuitem" style="justify-content:flex-start">Link it to another memory…</button>
+    </div>
+  </div>
+  <div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t1b">
+    <div class="mh"><div class="ttl"><h2 id="t1b">Suggest an update</h2><div class="sub2">feedback_api-errors-say-what-to-do, from version 4</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+    <div class="sbody">
+      <div class="al-field"><label for="r1-text">Proposed text</label><textarea class="field" id="r1-text" rows="8" style="min-height:170px">Every API error says what went wrong and what to try.
+Return the field name when one field is wrong.
+Return a request id so support can find the log line.
+Never return the stack trace to the caller.</textarea><span class="hint">Up to 10,000 characters. The maintainers see the change as a diff.</span></div>
+      <div class="al-field"><label for="r1-why">Why (optional)</label><textarea class="field al-short" id="r1-why" rows="2" maxlength="300">Support asked for it twice this month.</textarea><span class="hint">Up to 300 characters. Maintainers read it with the diff.</span></div>
+      <p class="hint" style="margin:0">Priya Raman and Sam Okafor decide. You are told here and in your session when they do. Version 4 stays as it is until then.</p>
+    </div>
+    <div class="sfoot"><button type="button" class="btn pri">Send request</button><button type="button" class="btn">Cancel</button></div>
+  </div></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>1c. The memory moves while the form is open</b>The form still holds version 4. It says so, and offers a fresh start from version 5. Sending from version 4 is off, because that request would be out of date the moment it arrived, and the form says so instead of letting it surprise anyone.</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t1c">
+  <div class="mh"><div class="ttl"><h2 id="t1c">Suggest an update</h2><div class="sub2">feedback_api-errors-say-what-to-do, from version 4</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><p><b>This memory changed.</b> Priya Raman made version 5 a minute ago. Your request would be made from version 4, and a request from an old version cannot be approved. Start again from version 5 to keep your change.</p></div>
+    <div class="al-field"><label for="r1c-text">Proposed text</label><textarea class="field" id="r1c-text" rows="4">Every API error says what went wrong and what to try.
+Return the field name when one field is wrong.
+Return a request id so support can find the log line.
+Never return the stack trace to the caller.</textarea></div>
+  </div>
+  <div class="sfoot"><button type="button" class="btn pri">Start again from version 5</button><button type="button" class="btn" aria-disabled="true">Send from version 4</button><button type="button" class="btn">Cancel</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>1d. Your requests, with the version note</b>Every member sees their own requests on the project's Requests page (the maintainers' page in section 3 shows all of them). A request that no longer matches says so and what to do.</figcaption>
+<div class="adminv al-frame">
+  <div class="panel">
+    <div class="al-head"><h2>Your requests to garden-api</h2><span class="hint" role="status">Showing 1 to 3 of 3</span></div>
+    <ul class="al-lt">
+      <li><div><span class="al-mono">feedback_api-errors-say-what-to-do</span><span class="sub">Update, sent Dec 10, made from version 4</span></div><span class="badge soon"><svg class="i" data-i="soon"></svg>Waiting for a maintainer</span></li>
+      <li><div><span class="al-mono">reference_rate-limits</span><span class="sub">Update, sent Dec 8, made from version 6. The memory is now version 7.</span>
+        <span class="mm-warnline al-gap"><svg class="i" data-i="warn"></svg>Your request was made from version 6, and the memory is at version 7. A maintainer can reject it but not approve it. Send it again from version 7.</span></div>
+        <span class="al-acts"><span class="badge serious"><svg class="i" data-i="serious"></svg>Out of date</span><button type="button" class="btn sm">Send again from version 7</button></span></li>
+      <li><div><span class="al-mono">feedback_old-deploy-checklist</span><span class="sub">Remove, sent Dec 2, decided Dec 3 by Sam Okafor</span></div><span class="badge off"><svg class="i" data-i="bad"></svg>Rejected</span></li>
+    </ul>
+  </div>
+</div>
+</figure>
+</section>
+
+<!-- ============================ 2 ============================ -->
+<section class="al-sheet al-sec" id="s2" aria-labelledby="h-s2">
+<h2 id="h-s2">2 Submit a personal memory to a project</h2>
+<p class="al-look"><b>What you are looking at.</b> The window where a person sends one of their own memories to a project, with and without an address or path in the text, and what they see after sending.</p>
+<div class="al-rule"><p><b>Rule (13.3).</b> Submitting sends a copy into a request. The personal memory stays yours and does not change. Before the request is sent, the console warns when the text holds a network address or a home folder path. The warning lists what it found. It blocks nothing, and the maintainers see it again before they approve.</p></div>
+
+<figure class="al-state">
+<figcaption><b>2a. Submit to project, with findings</b>Sam Okafor opens one of their personal memories. The project is the memory's own, so there is nothing to pick. A memory with no project (Global) would show a search box here, not a menu. The warning sits above the buttons, in the warning color, as patterns.html says a form warning does.</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t2a">
+  <div class="mh"><div class="ttl"><h2 id="t2a">Submit to garden-api</h2><div class="sub2">reference_staging-database-seed, your memory</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <p style="margin:0">A copy of this memory goes to garden-api's maintainers as a request to add it. Your memory stays as it is and stays yours.</p>
+    <div class="al-field"><span class="lab">The copy</span><pre class="al-text">The staging database seed lives at /home/sam/garden-api/seed.sql.
+Load it with the seed script against 192.0.2.17 port 5432.
+Reset it before each test run.</pre></div>
+    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><div><p style="margin:0"><b>This text holds an address and a path.</b> Everyone in garden-api can read a project memory, and so can their agents. Nothing is blocked. Check that you want them in it.</p>
+      <ul class="al-found"><li><span class="badge serious"><svg class="i" data-i="serious"></svg>Network address</span><code>192.0.2.17</code><span class="hint" style="margin:0">line 2</span></li>
+      <li><span class="badge serious"><svg class="i" data-i="serious"></svg>Home folder path</span><code>/home/sam/garden-api/seed.sql</code><span class="hint" style="margin:0">line 1</span></li></ul></div></div>
+    <div class="al-field"><label for="r2-why">Why (optional)</label><textarea class="field al-short" id="r2-why" rows="2" maxlength="300">Everyone resets the seed by hand today.</textarea></div>
+  </div>
+  <div class="sfoot"><button type="button" class="btn pri">Submit a copy</button><button type="button" class="btn">Cancel</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>2b. Nothing found, and the result</b>With no address or path there is no warning, only the plain sentence. After sending, the lower-right notice names who will decide and says the memory is unchanged, with an X and a link. The app's CSS has no .toast rule any more (the standards page still shows one), so the confirmation is the notice card (decided as Q5).</figcaption>
+<div class="al-two">
+  <div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t2b">
+    <div class="mh"><div class="ttl"><h2 id="t2b">Submit to garden-api</h2><div class="sub2">feedback_commit-messages-say-why, your memory</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+    <div class="sbody"><p style="margin:0">A copy of this memory goes to garden-api's maintainers as a request to add it. Your memory stays as it is and stays yours.</p>
+    <p class="hint" style="margin:0">No network address or home folder path found.</p></div>
+    <div class="sfoot"><button type="button" class="btn pri">Submit a copy</button><button type="button" class="btn">Cancel</button></div>
+  </div></div>
+  <div class="al-corner"><section class="cnote" role="status" aria-label="Info: Request sent"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:02 PM</time><button type="button" class="x" aria-label="Close notice: Request sent"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Request sent.</b> Priya Raman and Sam Okafor decide it. feedback_commit-messages-say-why is unchanged.</p><div class="acts"><a href="#s2">Open the request</a></div></section></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>2c. A Global memory: pick the project</b>Decided as Q4. A Global memory has no project, so the window asks for one with a search box of the projects the person belongs to, not a menu. The list is the app's suggestion list (Chat's @ list, <code>.ch-ac</code>). Up and down choose, Enter picks, Escape closes. A project the person is not a member of is not listed. Once picked, the window is the one in 2a.</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t2c">
+  <div class="mh"><div class="ttl"><h2 id="t2c">Submit to a project</h2><div class="sub2">reference_commit-signing, your Global memory</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <p style="margin:0">A copy goes to the project's maintainers as a request to add it. Your Global memory stays as it is.</p>
+    <div class="al-field cr-wrap al-combo"><label for="g-proj">Project</label><input id="g-proj" class="field" type="search" role="combobox" aria-expanded="true" aria-controls="g-list" aria-autocomplete="list" value="gar">
+      <ul class="ch-ac" id="g-list" role="listbox" aria-label="Your projects">
+        <li role="option" aria-selected="true"><span class="t"><span class="h">garden-api</span><span class="r">You are a member</span></span></li>
+        <li role="option" aria-selected="false"><span class="t"><span class="h">garden-docs</span><span class="r">You are a member</span></span></li>
+        <li class="ft" role="presentation">Showing 2 of 2</li>
+      </ul></div>
+  </div>
+  <div class="sfoot"><button type="button" class="btn pri" aria-disabled="true">Submit a copy</button><span class="hint grow" style="margin:0">Pick a project first.</span><button type="button" class="btn">Cancel</button></div>
+</div></div>
+</figure>
+</section>
+
+<!-- ============================ 3 ============================ -->
+<section class="al-sheet al-sec" id="s3" aria-labelledby="h-s3">
+<h2 id="h-s3">3 A maintainer's Requests view</h2>
+<p class="al-look"><b>What you are looking at.</b> The page where a maintainer decides requests: the list, a request opened with its diff, rejecting with a reason, and a request that is out of date.</p>
+<div class="al-rule"><p><b>Rule (13.3, 13.8).</b> A maintainer sees every request to the project, pending or decided, and decides it with a diff. Approve and Reject are the only decisions. A request made from a version that is no longer current cannot be approved. The address and home path warning shows again before an approval.</p><p>The page is the project's page in My memories, at <span class="al-code">#/me/memories/project/&lt;id&gt;/requests</span>, as Project log is. It is the same page for a member, who sees only their own requests (1d).</p></div>
+
+<figure class="al-state">
+<figcaption><b>3a. Pending, as Priya Raman</b>Search is a box, not a dropdown. Headings sort. Columns keep their width. The whole list is paged 25, 50 or 100 once it is longer than 25. A row with a finding or a stale version says so in words and shape, before it is opened. One row has a very long memory name, which wraps.</figcaption>
+<div class="adminv al-frame">
+  <div class="mm-backrow"><a class="back" href="#s3"><svg class="i" data-i="back"></svg>garden-api</a></div>
+  <div class="page-h"><div><h1>Requests to garden-api</h1><p class="hint">Members and their agents ask for changes here. You decide them. Nothing changes until you approve.</p></div></div>
+  <div class="panel al-gap">
+    <div class="tool">
+      <div class="f"><span class="lab" aria-hidden="true">Show</span><span class="seg" role="group" aria-label="Show requests" data-tabs="s3a"><button type="button" data-pane="pend" aria-pressed="true">Pending 5</button><button type="button" data-pane="done" aria-pressed="false">Decided 212</button></span></div>
+      <div class="f grow"><label for="rq-q">Search requests</label><input id="rq-q" class="field" type="search" placeholder="A memory name or a person"></div>
+    </div>
+    <div class="mm-tbox" data-pane-of="s3a" data-pane-id="pend"><div class="tw2"><table class="ptab mm-list mm-fixed" data-name="pending">
+      <caption class="vh">Pending requests, sorted by sent, newest first</caption>
+      <colgroup><col><col class="mm-w130"><col class="mm-w90"><col class="mm-w90"><col class="mm-w100"><col class="mm-w130"></colgroup>
+      <thead><tr>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Memory<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">From<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Kind<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Made from<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="descending"><button type="button" class="thbtn">Sent<span class="sarrow" aria-hidden="true">↓</span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">State<span class="sarrow" aria-hidden="true"></span></button></th>
+      </tr></thead>
+      <tbody>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">feedback_api-errors-say-what-to-do</button></td><td class="mm-c" data-l="From">Sam Okafor</td><td class="mm-c" data-l="Kind">Update</td><td class="mm-c" data-l="Made from">Version 4</td><td class="mm-c" data-l="Sent">Dec 10</td><td class="mm-c" data-l="State"><span class="badge soon"><svg class="i" data-i="soon"></svg>Pending</span></td></tr>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">reference_staging-database-seed</button></td><td class="mm-c" data-l="From">Lee Tran</td><td class="mm-c" data-l="Kind">Add</td><td class="mm-c" data-l="Made from">New</td><td class="mm-c" data-l="Sent">Dec 10</td><td class="mm-c" data-l="State"><span class="badge soon"><svg class="i" data-i="soon"></svg>Pending</span> <span class="badge serious"><svg class="i" data-i="serious"></svg>Address, path</span></td></tr>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">feedback_old-deploy-checklist</button></td><td class="mm-c" data-l="From">Mara Quist</td><td class="mm-c" data-l="Kind">Remove</td><td class="mm-c" data-l="Made from">Version 2</td><td class="mm-c" data-l="Sent">Dec 8</td><td class="mm-c" data-l="State"><span class="badge serious"><svg class="i" data-i="serious"></svg>Out of date</span></td></tr>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">reference_rate-limits</button></td><td class="mm-c" data-l="From">Sam Okafor</td><td class="mm-c" data-l="Kind">Link</td><td class="mm-c" data-l="Made from">Version 6</td><td class="mm-c" data-l="Sent">Dec 8</td><td class="mm-c" data-l="State"><span class="badge soon"><svg class="i" data-i="soon"></svg>Pending</span></td></tr>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">project_checkout-retry-policy-for-payment-provider-timeouts-and-duplicate-charges-after-the-march-incident</button></td><td class="mm-c" data-l="From">Priya Raman, by agent orchard-1</td><td class="mm-c" data-l="Kind">Update</td><td class="mm-c" data-l="Made from">Version 3</td><td class="mm-c" data-l="Sent">Dec 7</td><td class="mm-c" data-l="State"><span class="badge soon"><svg class="i" data-i="soon"></svg>Pending</span></td></tr>
+      </tbody></table></div></div>
+    <div class="mm-tbox" data-pane-of="s3a" data-pane-id="done" hidden><div class="tw2"><table class="ptab mm-list mm-fixed" data-name="decided">
+      <caption class="vh">Decided requests, sorted by decided, newest first</caption>
+      <colgroup><col><col class="mm-w130"><col class="mm-w90"><col class="mm-w110"><col class="mm-w130"><col class="mm-w130"></colgroup>
+      <thead><tr>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Memory<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">From<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Kind<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Result<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="none"><button type="button" class="thbtn">Decided by<span class="sarrow" aria-hidden="true"></span></button></th>
+        <th scope="col" aria-sort="descending"><button type="button" class="thbtn">Decided<span class="sarrow" aria-hidden="true">↓</span></button></th>
+      </tr></thead>
+      <tbody>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">reference_ci-cache-keys</button></td><td class="mm-c" data-l="From">Lee Tran</td><td class="mm-c" data-l="Kind">Update</td><td class="mm-c" data-l="Result"><span class="badge off"><svg class="i" data-i="ok"></svg>Approved</span></td><td class="mm-c" data-l="Decided by">Sam Okafor</td><td class="mm-c" data-l="Decided">Dec 9</td></tr>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">feedback_old-deploy-checklist</button></td><td class="mm-c" data-l="From">Mara Quist</td><td class="mm-c" data-l="Kind">Remove</td><td class="mm-c" data-l="Result"><span class="badge off"><svg class="i" data-i="bad"></svg>Rejected</span></td><td class="mm-c" data-l="Decided by">Sam Okafor</td><td class="mm-c" data-l="Decided">Dec 3</td></tr>
+        <tr><td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">reference_rate-limits</button></td><td class="mm-c" data-l="From">Priya Raman</td><td class="mm-c" data-l="Kind">Update</td><td class="mm-c" data-l="Result"><span class="badge off"><svg class="i" data-i="ok"></svg>Approved</span></td><td class="mm-c" data-l="Decided by">Sam Okafor, by agent docs-bot</td><td class="mm-c" data-l="Decided">Dec 2</td></tr>
+      </tbody></table></div>
+      <div class="apager" aria-label="Decided requests pages"><span class="hint" role="status">Showing 1 to 50 of 212</span><span class="row2"><label class="hint" for="rq-size">Rows per page</label><select class="field sm" id="rq-size"><option>25</option><option selected>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 5</span><button type="button" class="btn sm">Next</button></span></div></div>
+  </div>
+</div>
+<p class="hint" style="max-width:92ch">Use the Decided button above to see the decided tab with its pager. The pager appears once a list is longer than 25, as in every Admin list. Where the list stacks (a box of 900 px or less, or a narrow window), the headings go and a Sort by choice takes their place, as in My memories.</p>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>3b. A request opened: the diff and the warning</b>Sam Okafor's Add request from 2a. The diff shows the whole text added. The warning is repeated before Approve, in the same words and with the same findings as when it was sent. It blocks nothing. Approve is the one primary button. Reject is a second step that asks for a required reason (3c).</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t3b">
+  <div class="mh"><div class="ttl"><h2 id="t3b">Request to add reference_staging-database-seed</h2><div class="sub2">From Lee Tran, sent Dec 10, made from nothing (a new memory)</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <dl class="kv"><div class="kvrow"><dt>Kind</dt><dd>Add a memory to garden-api, as a copy of Lee Tran's own memory</dd></div><div class="kvrow"><dt>Why</dt><dd>Everyone resets the seed by hand today.</dd></div></dl>
+    <div><div class="lab" style="font-weight:600;margin-bottom:4px">What changes</div>
+    <div class="al-diff" role="group" aria-label="Diff: nothing to the proposed text">
+      <div class="a"><span>+</span><span>The staging database seed lives at /home/sam/garden-api/seed.sql.</span></div>
+      <div class="a"><span>+</span><span>Load it with the seed script against 192.0.2.17 port 5432.</span></div>
+      <div class="a"><span>+</span><span>Reset it before each test run.</span></div></div></div>
+    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><div><p style="margin:0"><b>The proposed text holds an address and a path.</b> Every member and their agents will read it. Nothing is blocked. Check that you want them in the memory.</p>
+      <ul class="al-found"><li><span class="badge serious"><svg class="i" data-i="serious"></svg>Network address</span><code>192.0.2.17</code><span class="hint" style="margin:0">line 2</span></li><li><span class="badge serious"><svg class="i" data-i="serious"></svg>Home folder path</span><code>/home/sam/garden-api/seed.sql</code><span class="hint" style="margin:0">line 1</span></li></ul></div></div>
+  </div>
+  <div class="sfoot"><button type="button" class="btn pri">Approve</button><button type="button" class="btn" aria-haspopup="dialog">Reject…</button><span class="grow"></span><button type="button" class="btn">Close</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>3c. Reject, with a required reason</b>Decided as Q8, and different from the recommendation: the reason is required, 10 to 200 characters, so nobody types "N/A". Under 10 characters the count says how many are missing, an error line says why, and Reject stays disabled. At 10 or more it turns on. Reject is a default button, not the bad variant, because it deletes nothing. The sender reads the reason in their notice (5a), in the memory log (5b) and in their terminal (5c). It never holds the memory's text.</figcaption>
+<div class="al-two">
+<div class="al-dlg adminv sg-adm"><div class="modal sm" role="dialog" aria-labelledby="t3c">
+  <div class="mh"><div class="ttl"><h2 id="t3c">Reject this request?</h2><div class="sub2">Add reference_staging-database-seed, from Lee Tran</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <div class="al-field"><label for="rj-why">Reason (required)</label><textarea class="field al-short" id="rj-why" rows="2" maxlength="200" aria-invalid="true" aria-describedby="rj-err rj-n">N/A</textarea>
+      <span class="hint al-count-line"><span id="rj-n" class="al-chars al-bad">3 characters, 7 more needed (10 to 200)</span></span>
+      <p class="mm-ferr" id="rj-err" role="alert" style="margin:0"><svg class="i" data-i="bad"></svg>Say why in at least 10 characters. Lee Tran reads it.</p></div>
+    <p class="hint" style="margin:0">Lee Tran is told here and in their session. Their own memory is not touched.</p>
+  </div>
+  <div class="sfoot"><button type="button" class="btn" aria-disabled="true" aria-describedby="rj-err">Reject request</button><button type="button" class="btn">Cancel</button></div>
+</div></div>
+<div class="al-dlg adminv sg-adm"><div class="modal sm" role="dialog" aria-labelledby="t3c2">
+  <div class="mh"><div class="ttl"><h2 id="t3c2">Reject this request?</h2><div class="sub2">Add reference_staging-database-seed, from Lee Tran</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <div class="al-field"><label for="rj-why2">Reason (required)</label><textarea class="field al-short" id="rj-why2" rows="3" maxlength="200" aria-describedby="rj-n2">Take the address and the path out, then send it again.</textarea>
+      <span class="hint al-count-line"><span id="rj-n2" class="al-chars">54 characters (10 to 200)</span></span></div>
+    <p class="hint" style="margin:0">Lee Tran is told here and in their session. Their own memory is not touched.</p>
+  </div>
+  <div class="sfoot"><button type="button" class="btn">Reject request</button><button type="button" class="btn">Cancel</button></div>
+</div></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>3d. A stale request: Approve is off, and says why</b>The request was made from version 2. The memory is at version 3. The diff is against version 2, which is what the sender saw. Approve is disabled with the reason beside it. Reject stays, so the maintainer can clear it, and the sender is told what to do. This is the only state where the reason is in the dialog and not only in a tooltip.</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t3d">
+  <div class="mh"><div class="ttl"><h2 id="t3d">Request to remove feedback_old-deploy-checklist</h2><div class="sub2">From Mara Quist, sent Dec 8, made from version 2</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><p><b>This request is out of date.</b> It was made from version 2, and the memory is now version 3 (Sam Okafor, Dec 9). A request from an old version cannot be approved, because you would be deciding on text Mara Quist never saw. Reject it, and Mara Quist can send it again from version 3.</p></div>
+    <div><div class="lab" style="font-weight:600;margin-bottom:4px">What it asked for, against version 2</div>
+    <div class="al-diff" role="group" aria-label="Diff: version 2 to removed">
+      <div class="r"><span>−</span><span>Run the smoke test before each deploy.</span></div>
+      <div class="r"><span>−</span><span>Post the version in the release channel.</span></div>
+      <div class="r"><span>−</span><span>Wait ten minutes, then check the error rate.</span></div></div></div>
+    <p style="margin:0"><button type="button" class="btn sm">Compare with version 3</button></p>
+  </div>
+  <div class="sfoot"><button type="button" class="btn pri" aria-disabled="true" aria-describedby="why-stale">Approve</button><span class="hint" id="why-stale" style="margin:0">Off: the memory moved to version 3.</span><button type="button" class="btn" aria-haspopup="dialog">Reject…</button><span class="grow"></span><button type="button" class="btn">Close</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>3e. What the diff shows for each kind</b>One diff component for all four. Link has no text change, so it shows the two memories and the kind of link.</figcaption>
+<div class="adminv al-frame"><div class="panel"><ul class="al-lt">
+  <li><div><b>Add</b><span class="sub">Every line of the proposed text is added (+). Made from nothing. If the memory name is taken, the sender is told when sending, not at approval.</span></div></li>
+  <li><div><b>Update</b><span class="sub">Lines changed between the version it was made from and the proposed text. The version is named in the title.</span></div></li>
+  <li><div><b>Remove</b><span class="sub">Every line of the version it was made from is struck (−). Approving moves the memory to Recently deleted, as a maintainer's remove does.</span></div></li>
+  <li><div><b>Link</b><span class="sub">No diff. It reads: <span class="al-code">reference_rate-limits</span> relates to <span class="al-code">feedback_api-errors-say-what-to-do</span>, both of them current versions.</span></div></li>
+</ul></div></div>
+</figure>
+</section>
+
+<!-- ============================ 4 ============================ -->
+<section class="al-sheet al-sec" id="s4" aria-labelledby="h-s4">
+<h2 id="h-s4">4 An agent decides, or cannot</h2>
+<p class="al-look"><b>What you are looking at.</b> What a maintainer's agent may and may not decide, how the log names the agent and the person, and the My reporters switch that gives the agent that permission.</p>
+<div class="al-rule"><p><b>Rule (13.3, 13.7).</b> A maintainer's agent acts only with permission, off by default, set per reporter and project in My reporters. It never decides a request from any session of its own person. Every act is logged with the agent and the person. A person decides in the console.</p></div>
+
+<figure class="al-state">
+<figcaption><b>4a. Who can decide this request</b>The request came from a session of Priya Raman's. Her agent orchard-2 holds the permission and is shown with its control off and the reason beside it. Sam Okafor's agent docs-bot is allowed, so Sam Okafor's agent can decide it and Priya cannot be the one whose agent does. Priya herself can decide it in the console. <span class="al-new">New panel, not in the standards.</span></figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm mm-rm" role="dialog" aria-labelledby="t4a">
+  <div class="mh"><div class="ttl"><h2 id="t4a">Request to update project_checkout-retry-policy</h2><div class="sub2">From Priya Raman (agent orchard-1), version 3</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <div class="al-diff" role="group" aria-label="Diff: version 3 to proposed">
+      <div><span> </span><span>Retry a payment provider call twice, with a one second wait.</span></div>
+      <div class="r"><span>−</span><span>Never retry a charge.</span></div>
+      <div class="a"><span>+</span><span>Retry a charge only with its idempotency key.</span></div></div>
+    <div>
+      <div class="lab" style="font-weight:600;margin-bottom:4px">Who can decide this</div>
+      <div class="panel"><ul class="al-lt">
+        <li><div>Priya Raman (you)<span class="sub">A person. Decides here.</span></div><span class="al-acts"><button type="button" class="btn pri">Approve</button><button type="button" class="btn">Reject…</button></span></li>
+        <li><div>Sam Okafor's agent docs-bot<span class="sub">Has Sam Okafor's permission for garden-api. An approval is logged as "docs-bot, for Sam Okafor".</span></div><span class="badge off"><svg class="i" data-i="ok"></svg>May decide</span></li>
+        <li><div>Priya Raman's agent orchard-2<span class="sub">Has Priya Raman's permission for garden-api.</span><span class="mm-warnline al-gap"><svg class="i" data-i="warn"></svg>It cannot decide this request. The request came from a session of Priya Raman's, and an agent never decides its own person's request.</span></div>
+          <span class="al-acts"><button type="button" class="btn" aria-disabled="true">Approve</button><button type="button" class="btn" aria-disabled="true">Reject</button></span></li>
+      </ul></div>
+    </div>
+  </div>
+  <div class="sfoot"><span class="grow"></span><button type="button" class="btn">Close</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>4b. An approval by an agent, in the request's log</b>Both are named, so the log answers who acted and for whom. The requester's notice (section 5) names both too.</figcaption>
+<div class="adminv al-frame"><div class="panel">
+  <div class="al-head"><h2>Log of this request</h2></div>
+  <div class="tw2"><table class="ptab mm-fixed mm-list"><caption class="vh">Log of this request</caption>
+    <colgroup><col class="mm-w130"><col class="mm-w120"><col><col class="mm-w130"><col class="mm-w110"></colgroup>
+    <thead><tr><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">What</th><th scope="col">Person</th><th scope="col">Agent</th></tr></thead>
+    <tbody>
+      <tr><td class="mm-c" data-l="When">Dec 7, 4:12 PM</td><td class="mm-c" data-l="Outcome"><span class="badge soon"><svg class="i" data-i="soon"></svg>Sent</span></td><td class="mm-c name" data-l="What">Update from version 3</td><td class="mm-c" data-l="Person">Priya Raman</td><td class="mm-c" data-l="Agent">orchard-1</td></tr>
+      <tr><td class="mm-c" data-l="When">Dec 10, 9:41 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Approved</span></td><td class="mm-c name" data-l="What">Memory is now version 4</td><td class="mm-c" data-l="Person">Sam Okafor</td><td class="mm-c" data-l="Agent">docs-bot</td></tr>
+    </tbody></table></div></div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>4c. My reporters: the permission switch at Read</b>From the question left open by #1401. An agent set to Read cannot use the maintainer tools, so the switch is off and disabled while the reporter is at Read, and says so. Turning the reporter to Read and write enables it. <span class="al-new">Decided as Q10.</span></figcaption>
+<div class="adminv al-frame"><div class="panel"><ul class="al-lt">
+  <li><div><b>garden-api</b> on this reporter<span class="sub">You maintain this project. Brain: Read and write.</span></div>
+    <span class="sw"><button type="button" role="switch" aria-checked="true" aria-labelledby="sw1n sw1s"></button><span id="sw1s">On</span></span><span class="vh" id="sw1n">Agent may act as maintainer, garden-api, reporter laptop-1</span></li>
+  <li><div><b>garden-api</b> on reporter build-box<span class="sub">You maintain this project. Brain: Read.</span><span class="mm-warnline al-gap"><svg class="i" data-i="warn"></svg>Needs Read and write. This reporter's agents cannot use maintainer tools at Read.</span></div>
+    <span class="sw"><button type="button" role="switch" aria-checked="false" aria-disabled="true" aria-labelledby="sw2n sw2s" disabled></button><span id="sw2s">Off</span></span><span class="vh" id="sw2n">Agent may act as maintainer, garden-api, reporter build-box</span></li>
+</ul></div></div>
+</figure>
+</section>
+
+<!-- ============================ 5 ============================ -->
+<section class="al-sheet al-sec" id="s5" aria-labelledby="h-s5">
+<h2 id="h-s5">5 The requester sees the outcome</h2>
+<p class="al-look"><b>What you are looking at.</b> What the person who sent a request is told once it is decided: the lower-right notice, the memory's log, and the line in their terminal.</p>
+<div class="al-rule"><p><b>Rule (13.3, 13.8).</b> The requester is told in the console and in <span class="al-code">podium-reporter</span>. The console notice is the one lower-right notice (#1506), with its X and a link to the request. The reporter callout goes to the person in the session and is never sent to the model. A rejected request stays in the memory log, with its reason.</p></div>
+
+<figure class="al-state">
+<figcaption><b>5a. The lower-right notice for each outcome</b>Approved and rejected are Info. Out of date is Warning, because the person has something to do. Each has the X and a link to the request. The X hides it in this browser only, as the access notices do (decided as Q11).</figcaption>
+<div class="al-corner">
+  <section class="cnote" role="status" aria-label="Info: Your request was approved"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:02 PM</time><button type="button" class="x" aria-label="Close notice: Your request was approved"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Your request was approved.</b> Priya Raman approved your update to feedback_api-errors-say-what-to-do. It is version 5 now.</p><div class="acts"><a href="#s5">Open the memory</a></div></section>
+  <section class="cnote" role="status" aria-label="Info: Your request was rejected"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>1:40 PM</time><button type="button" class="x" aria-label="Close notice: Your request was rejected"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Your request was rejected.</b> Sam Okafor rejected your request to add reference_staging-database-seed. Reason: Take the address and the path out, then send it again.</p><div class="acts"><a href="#s5">Open the request</a></div></section>
+  <section class="cnote warn" role="status" aria-label="Warning: Your request is out of date"><svg viewBox="0 0 16 16" data-i-raw="swarn"></svg><div class="sev"><span>Warning</span><time>11:15 AM</time><button type="button" class="x" aria-label="Close notice: Your request is out of date"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Your request is out of date.</b> reference_rate-limits moved to version 7 after you sent it from version 6. A maintainer can only reject it.</p><div class="acts"><a href="#s5">Send it again from version 7</a></div></section>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>5b. The request in the memory log</b>The decision is a line in the project memory's log, for members and maintainers. It names who decided, and the agent when one did. A rejected request stays here. The log never holds the text of a request, only its kind, version and reason.</figcaption>
+<div class="adminv al-frame"><div class="panel"><div class="al-head"><h2>Log of feedback_api-errors-say-what-to-do</h2></div>
+<div class="tw2"><table class="ptab mm-fixed mm-list"><caption class="vh">Memory log, newest first</caption>
+<colgroup><col class="mm-w130"><col class="mm-w130"><col><col class="mm-w130"></colgroup>
+<thead><tr><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">What</th><th scope="col">Who</th></tr></thead><tbody>
+<tr><td class="mm-c" data-l="When">Dec 10, 2:02 PM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Approved</span></td><td class="mm-c name" data-l="What">Update from version 4, now version 5. Sent by Sam Okafor.</td><td class="mm-c" data-l="Who">Priya Raman</td></tr>
+<tr><td class="mm-c" data-l="When">Dec 9, 11:15 AM</td><td class="mm-c" data-l="Outcome"><span class="badge serious"><svg class="i" data-i="serious"></svg>Out of date</span></td><td class="mm-c name" data-l="What">Update from version 6, memory at version 7. Sent by Sam Okafor. Noticed when a maintainer opened it.</td><td class="mm-c" data-l="Who">Priya Raman</td></tr>
+<tr><td class="mm-c" data-l="When">Dec 6, 10:20 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="bad"></svg>Rejected</span></td><td class="mm-c name" data-l="What">Remove, from version 4. Sent by Mara Quist. Reason: Still used by the support runbook, so keep it for now.</td><td class="mm-c" data-l="Who">Sam Okafor</td></tr>
+<tr><td class="mm-c" data-l="When">Nov 28, 3:30 PM</td><td class="mm-c" data-l="Outcome"><span class="chip">Changed</span></td><td class="mm-c name" data-l="What">Changed to version 4</td><td class="mm-c" data-l="Who">Priya Raman</td></tr>
+</tbody></table></div></div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>5c. The reporter callout, as text</b>What the person sees in their session. It is built the way the other person-only callouts are, and the agent never gets it (no tool returns it, and nothing puts it in the model's context). Words are the console's.</figcaption>
+<div class="al-stack">
+<pre class="al-term" aria-label="Terminal sample: approved"><span class="al-mute">podium-reporter, only you see this</span>
+Your request was approved. Priya Raman approved your update to feedback_api-errors-say-what-to-do. It is version 5 now.</pre>
+<pre class="al-term" aria-label="Terminal sample: rejected"><span class="al-mute">podium-reporter, only you see this</span>
+Your request was rejected. Sam Okafor rejected your request to add reference_staging-database-seed. Reason: Take the address and the path out, then send it again.</pre>
+<pre class="al-term" aria-label="Terminal sample: out of date"><span class="al-mute">podium-reporter, only you see this</span>
+Your request is out of date. reference_rate-limits moved to version 7 after you sent it from version 6. A maintainer can only reject it. Send it again from version 7 in the console.</pre>
+<pre class="al-term" aria-label="Terminal sample: a maintainer's agent decided"><span class="al-mute">podium-reporter, only you see this</span>
+Your agent docs-bot approved a request for garden-api, as you. reference_ci-cache-keys, update from Lee Tran, now version 8. It is in the project's log.</pre>
+</div>
+</figure>
+</section>
+
+<!-- ============================ 6 ============================ -->
+<section class="al-sheet al-sec" id="s6" aria-labelledby="h-s6">
+<h2 id="h-s6">6 Flags</h2>
+<p class="al-look"><b>What you are looking at.</b> How a member flags a memory, what flagged and hidden look like to members and to maintainers, and how the maintainers are told.</p>
+<div class="al-rule"><p><b>Rule (13.3, 13.4, #1400).</b> A member flags a project memory with a reason. The maintainers are told each time, in the console and in the reporter. The memory stays visible to members and agents (agents get it marked as flagged) until three different people have flagged it. The number three is the default of an Admin limit. At the limit it is hidden from members and agents, shown to maintainers, and stays hidden until a maintainer clears the flags. One person flagging twice counts once.</p></div>
+
+<figure class="al-state">
+<figcaption><b>6a. The member flags it</b>The reason is a choice, as the vote reasons are. The dialog says who is told and what happens at the limit. A second flag from the same person changes nothing and is not counted again.</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm" role="dialog" aria-labelledby="t6a">
+  <div class="mh"><div class="ttl"><h2 id="t6a">Flag this memory?</h2><div class="sub2">feedback_api-errors-say-what-to-do</div></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <fieldset class="al-opts"><legend>Why?</legend>
+      <label><input type="radio" name="fr" checked> <span><b>Wrong</b><span class="hint"> It says something that is not true.</span></span></label>
+      <label><input type="radio" name="fr"> <span><b>Outdated</b><span class="hint"> It was true, and is not now.</span></span></label>
+      <label><input type="radio" name="fr"> <span><b>Unsafe</b><span class="hint"> It could lead an agent to do harm.</span></span></label></fieldset>
+    <p class="hint" style="margin:0">Priya Raman and Sam Okafor are told, with your name and your reason. It stays visible. When 3 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.</p>
+  </div>
+  <div class="sfoot"><button type="button" class="btn bad">Flag</button><button type="button" class="btn">Cancel</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>6b. Flagged by 1 or 2 people: still visible</b>The memory stays visible and says just how many people flagged it, as a state badge in the same row as Active. A member sees the count and nothing else (decided as Q15). A maintainer sees the same text with the app's dotted underline for "has a tip", and the people and their reasons open on mouseover. The tip is the app's Tip: it opens on hover and on keyboard focus (Tab to it, Escape closes), and its text is always in the page for a screen reader. On touch, and in a narrow window where there is no hover, a tap focuses it and opens the same box, and a tap elsewhere closes it. The names are also in the project log.</figcaption>
+<div class="al-two">
+  <div class="adminv al-frame"><div class="hint al-gap" style="margin:0 0 8px">As a member (Lee Tran): the count only, no underline, no tip.</div>
+    <div class="row2"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg>1 Flagged</span><span class="chip">Version 8</span></div>
+    <div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg>2 Flagged</span><span class="chip">Version 8</span></div></div>
+  <div class="adminv al-frame"><div class="hint al-gap" style="margin:0 0 8px">As a maintainer (Priya Raman): hover or focus "2 Flagged".</div>
+    <div class="row2"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg><span class="tip tt" tabindex="0" aria-describedby="tp-flag1">1 Flagged<span id="tp-flag1" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 1 person</b></span><span class="mm-titem">Lee Tran: Wrong</span></span></span></span><span class="chip">Version 8</span></div>
+    <div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span><span class="badge bad"><svg class="i" data-i="bad"></svg><span class="tip tt" tabindex="0" aria-describedby="tp-flag2">2 Flagged<span id="tp-flag2" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 2 people</b></span><span class="mm-titem">Lee Tran: Wrong</span><span class="mm-titem">Mara Quist: Outdated</span></span></span></span><span class="chip">Version 8</span></div></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>6c. At the limit: hidden for members</b>A member's list no longer holds the memory, and a direct link says it is not found, as for any memory they cannot read. One line under the list says that something is held for review, with a count and no name. <span class="al-new">Decided as Q14.</span></figcaption>
+<div class="adminv al-frame">
+  <div class="panel"><div class="tw2"><table class="ptab mm-fixed mm-list"><caption class="vh">garden-api memories, as a member</caption>
+    <colgroup><col><col class="mm-w100"><col class="mm-w110"></colgroup>
+    <thead><tr><th scope="col">Memory</th><th scope="col">Version</th><th scope="col">State</th></tr></thead><tbody>
+    <tr><td class="mm-c name" data-l="Memory"><span class="mm-open mono">reference_rate-limits</span></td><td class="mm-c" data-l="Version">7</td><td class="mm-c" data-l="State"><span class="badge off"><svg class="i" data-i="ok"></svg>Active</span></td></tr>
+    <tr><td class="mm-c name" data-l="Memory"><span class="mm-open mono">reference_ci-cache-keys</span></td><td class="mm-c" data-l="Version">8</td><td class="mm-c" data-l="State"><span class="badge bad"><svg class="i" data-i="bad"></svg>2 Flagged</span></td></tr>
+    </tbody></table></div>
+    <p class="hint al-sub" style="margin:0;max-width:none;border-top:1px solid var(--grid)" role="status">1 memory is held for review by the maintainers and is not shown here.</p></div>
+  <p class="mm-ferr al-gap" role="alert"><svg class="i" data-i="bad"></svg>That memory is not found. It may have been removed, or you may not be able to read it.</p>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>6d. The maintainer's view of a hidden memory</b>It is in the maintainer's list with its state, and its page says how many different people flagged it and gives the reasons. Clear flags is the one action, a confirmation first, and it is a line in the log. The names are on mouseover of "3 Flagged" (same tip as 6b) and in the project log, not on the bar. Remove stays with the other maintainer actions. <span class="al-new">New state and button, not in the standards.</span></figcaption>
+<div class="adminv al-frame">
+  <div class="page-h"><div><h1 class="mono">reference_ci-cache-keys</h1><div class="row2 al-gap"><span class="badge"><svg class="i" data-i="shared"></svg>Project memory</span><span class="badge bad"><svg class="i" data-i="bad"></svg>Hidden, <span class="tip tt" tabindex="0" aria-describedby="tp-flag3">3 Flagged<span id="tp-flag3" role="tooltip" class="tipbox" hidden><span class="mm-thead"><b>Flagged by 3 people</b></span><span class="mm-titem">Lee Tran: Wrong</span><span class="mm-titem">Mara Quist: Wrong</span><span class="mm-titem">Dana Whitlock: Outdated</span></span></span></span><span class="chip">Version 8</span></div></div></div>
+  <div class="panel al-gap"><div class="warnbar" role="status"><span class="tx"><b>Hidden from members and agents.</b> 3 different people flagged it: Wrong (2), Outdated (1). Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.</span></div>
+    <div class="al-acts al-pad"><button type="button" class="btn pri" aria-haspopup="dialog">Clear flags</button><button type="button" class="btn">Edit</button><button type="button" class="btn bad">Remove…</button><span class="hint" style="margin:0">Flag names and reasons are in the Project log.</span></div></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>6e. The notice to the maintainers</b>The lower-right notice and the reporter callout, built like the other maintainer notices. A flag and the hiding read as one story: the first says how many are left, the third says the memory is hidden and where to clear it. The two are separate notices. Neither names a memory's text. "Open the memory" and "Review it" are links, because an action in a notice is a link (patterns.html, Wall notices) and the app's lower-right notices draw theirs as links (<code>.cnote .acts a</code>).</figcaption>
+<div class="al-corner">
+  <section class="cnote" role="status" aria-label="Info: A member flagged a project memory"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:02 PM</time><button type="button" class="x" aria-label="Close notice: A member flagged a project memory"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Lee Tran flagged a memory in garden-api.</b> feedback_api-errors-say-what-to-do, reason: Wrong. 1 of 3 flags. It is still visible.</p><div class="acts"><a href="#s6">Open the memory</a></div></section>
+  <section class="cnote warn" role="status" aria-label="Warning: A project memory is hidden"><svg viewBox="0 0 16 16" data-i-raw="swarn"></svg><div class="sev"><span>Warning</span><time>1:40 PM</time><button type="button" class="x" aria-label="Close notice: A project memory is hidden"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>reference_ci-cache-keys in garden-api is hidden.</b> 3 different people flagged it. Members and agents no longer get it until you clear the flags.</p><div class="acts"><a href="#s6">Review it</a></div></section>
+</div>
+<div class="al-stack al-gap">
+<pre class="al-term" aria-label="Terminal sample: a flag"><span class="al-mute">podium-reporter, only you see this</span>
+Lee Tran flagged a memory in garden-api: feedback_api-errors-say-what-to-do, reason Wrong. 1 of 3 flags. It is still visible.</pre>
+<pre class="al-term" aria-label="Terminal sample: hidden"><span class="al-mute">podium-reporter, only you see this</span>
+reference_ci-cache-keys in garden-api is hidden after 3 flags. Members and agents no longer get it until you clear the flags in the console.</pre>
+</div>
+</figure>
+</section>
+
+<!-- ============================ 7 ============================ -->
+<section class="al-sheet al-sec" id="s7" aria-labelledby="h-s7">
+<h2 id="h-s7">7 A project with no maintainer, and asking to maintain</h2>
+<p class="al-look"><b>What you are looking at.</b> What members and Admins see for a project that nobody maintains, and the new Ask to maintain, in a project with no maintainer and in one that has maintainers.</p>
+<div class="al-rule"><p><b>Rule (13.3, #1404).</b> A project can have none. It says so to its members and to the Admins. Notices about it go to its members and the other Admins. Requests wait, and members can still send them. Nothing is approved and nothing is lost.</p></div>
+
+<figure class="al-state">
+<figcaption><b>7a. A member's view: the memory page and the Requests view</b>The same bar on both, in plain words. Suggest a change still works, and the new Ask to maintain tells the Admins you want the role (7c). The Requests view shows the member's own requests and says why none is decided.</figcaption>
+<div class="adminv al-frame">
+  <div class="panel"><div class="warnbar" role="status"><span class="tx"><b>This project has no maintainer.</b> Requests wait until an Admin appoints one. You can still send them. Notices about this project go to its members and to the Admins.</span></div>
+  <div class="al-acts al-pad"><button type="button" class="btn pri" aria-haspopup="menu">Suggest a change…</button><button type="button" class="btn"><svg class="i" data-i="up"></svg>Vote up</button><button type="button" class="btn bad"><svg class="i" data-i="warn"></svg>Flag…</button><button type="button" class="btn" aria-describedby="ask-hint">Ask to maintain</button><span class="hint" id="ask-hint" style="margin:0">Tells the Admins you want to maintain this project.</span></div></div>
+  <div class="panel al-gap"><div class="al-head"><h2>Your requests to orchard-site</h2><span class="hint" role="status">Showing 1 to 1 of 1</span></div><ul class="al-lt">
+    <li><div><span class="al-mono">feedback_image-sizes-in-the-cms</span><span class="sub">Update, sent Dec 9, made from version 2. Waiting since 1 day: there is no maintainer to decide it.</span></div><span class="badge soon"><svg class="i" data-i="soon"></svg>Waiting</span></li></ul></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>7b. An Admin's view: the project page and the Requests view</b>The bar names the number of waiting requests and the Admin's way out: appoint a maintainer, with a link to the box on this page. The Admin who is a member could also decide them, once appointed. The Admin who is not a member can only read them (section 8).</figcaption>
+<div class="adminv al-frame">
+  <div class="page-h"><div><h1>orchard-site</h1><p class="hint">Memory project. Podium finds it by its repository's name.</p></div></div>
+  <div class="panel al-gap"><div class="warnbar" role="status"><span class="tx"><b>No maintainer.</b> 3 requests wait until you appoint one. Notices about this project go to its members and the other Admins.</span><a class="btn sm" href="#s7">Appoint a maintainer</a></div></div>
+  <div class="panel al-gap"><div class="al-head"><h2>Requests</h2><span class="hint" role="status">3 pending</span></div>
+    <p class="hint al-sub" style="max-width:none;margin:0">Nobody can decide them yet. They keep their place and their version until a maintainer is appointed.</p></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>7c. A member asks to maintain, in a project with no maintainer</b>Decided as Q20 and Q21. A member can press Ask to maintain (7a). It tells the Admins and nothing else: it does not make the person a maintainer, and an Admin still appoints. Pressing it shows the lower-right notice (decided as Q5). The button then becomes Withdraw ask, and a line says when and what the ask waits for. In a project with no maintainer the ask ends when any maintainer is appointed. Left: before. Right: after pressing, and on every later visit.</figcaption>
+<div class="al-two">
+  <div class="adminv al-frame"><div class="hint" style="margin:0 0 8px">Lee Tran, before.</div><div class="al-acts"><button type="button" class="btn" aria-describedby="ask-hint2">Ask to maintain</button><span class="hint" id="ask-hint2" style="margin:0">Tells the Admins you want to maintain this project.</span></div></div>
+  <div class="adminv al-frame"><div class="hint" style="margin:0 0 8px">Lee Tran, after. Withdraw ask replaces the button.</div><div class="al-acts"><button type="button" class="btn" aria-describedby="ask-hint3">Withdraw ask</button><span class="badge soon al-wrapb" id="ask-hint3"><svg class="i" data-i="soon"></svg>Asked on Dec 10. Waiting for a maintainer</span></div></div>
+</div>
+<div class="al-corner al-gap"><section class="cnote" role="status" aria-label="Info: Asked"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:30 PM</time><button type="button" class="x" aria-label="Close notice: Asked"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+  <p><b>Asked.</b> The Admins are told that you want to maintain orchard-site.</p><div class="acts"><a href="#s7">Open the project</a></div></section></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>7d. What an Admin sees of the ask, and how asks end</b>Decided as Q21 and Q23. Every Admin, a member of the project or not, gets a lower-right notice that names the person and the project. Its action is a link to the project page, where the appoint box is, because an action in a notice is a link (patterns.html). The ask is also a line in the project's log, with its outcome as a pill in its own column, and a callout in the Admin's terminal. Dana Whitlock is an Admin who is a member of garden-api, so she gets the same notice for a project she is in. An ask stays in the log after it ends, and the Outcome column says how: Appointed, Another person appointed, or Withdrawn.</figcaption>
+<div class="al-corner"><section class="cnote" role="status" aria-label="Info: Lee Tran asked to maintain orchard-site"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:30 PM</time><button type="button" class="x" aria-label="Close notice: Lee Tran asked to maintain orchard-site"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+  <p><b>Lee Tran asked to maintain orchard-site.</b> It has no maintainer, and 3 requests wait.</p><div class="acts"><a href="#s7">Appoint a maintainer</a></div></section></div>
+<div class="adminv al-frame al-gap"><div class="panel"><div class="al-head"><h2>Project log of orchard-site</h2></div>
+<div class="tw2"><table class="ptab mm-fixed mm-list"><caption class="vh">Project log, newest first</caption>
+<colgroup><col class="mm-w130"><col class="mm-w130"><col><col class="mm-w130"></colgroup>
+<thead><tr><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">What</th><th scope="col">Who</th></tr></thead><tbody>
+<tr><td class="mm-c" data-l="When">Dec 12, 9:10 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Appointed</span></td><td class="mm-c name" data-l="What">Ask closed. Lee Tran was appointed a maintainer.</td><td class="mm-c" data-l="Who">Dana Whitlock</td></tr>
+<tr><td class="mm-c" data-l="When">Dec 11, 3:20 PM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="ok"></svg>Another person appointed</span></td><td class="mm-c name" data-l="What">Ask by Mara Quist closed. Sam Okafor was appointed a maintainer.</td><td class="mm-c" data-l="Who">Dana Whitlock</td></tr>
+<tr><td class="mm-c" data-l="When">Dec 11, 11:00 AM</td><td class="mm-c" data-l="Outcome"><span class="badge off"><svg class="i" data-i="bad"></svg>Withdrawn</span></td><td class="mm-c name" data-l="What">Ask withdrawn by the person who made it.</td><td class="mm-c" data-l="Who">Priya Raman</td></tr>
+<tr><td class="mm-c" data-l="When">Dec 10, 2:30 PM</td><td class="mm-c" data-l="Outcome"><span class="badge soon"><svg class="i" data-i="soon"></svg>Asked</span></td><td class="mm-c name" data-l="What">Asked to maintain. The Admins were told.</td><td class="mm-c" data-l="Who">Lee Tran</td></tr>
+</tbody></table></div></div></div>
+<pre class="al-term al-gap" aria-label="Terminal sample: an ask"><span class="al-mute">podium-reporter, only you see this</span>
+Lee Tran asked to maintain orchard-site. It has no maintainer, and 3 requests wait. Appoint one in the console.</pre>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>7e. A member asks to maintain, in a project that has maintainers</b>Decided as Q22, and different from the recommendation: Ask to maintain is offered here too, and the maintainers and the Admins are told. It is a small secondary button, because the page's main action is still Suggest a change. Only an Admin appoints a maintainer (spec 13.3), so the maintainers' notice says who asked and links to the project, and has no Appoint. The Admins' notice keeps Appoint a maintainer. The asker sees "Waiting for a decision from the maintainers". This ask ends when that person is appointed, or when they withdraw it, and it stays in the project log either way (rows in 7d).</figcaption>
+<div class="al-two">
+  <div class="adminv al-frame"><div class="hint" style="margin:0 0 8px">Lee Tran, a member of garden-api, before. The memory page's actions.</div><div class="al-acts"><button type="button" class="btn"><svg class="i" data-i="up"></svg>Vote up</button><button type="button" class="btn bad"><svg class="i" data-i="warn"></svg>Flag…</button><button type="button" class="btn pri" aria-haspopup="menu">Suggest a change…</button><button type="button" class="btn sm" aria-describedby="ask-hint4">Ask to maintain</button></div><div class="hint" id="ask-hint4" style="margin:8px 0 0">Ask to maintain tells the maintainers and the Admins you want to maintain this project.</div></div>
+  <div class="adminv al-frame"><div class="hint" style="margin:0 0 8px">Lee Tran, after. Withdraw ask replaces the button.</div><div class="al-acts"><button type="button" class="btn"><svg class="i" data-i="up"></svg>Vote up</button><button type="button" class="btn bad"><svg class="i" data-i="warn"></svg>Flag…</button><button type="button" class="btn pri" aria-haspopup="menu">Suggest a change…</button><button type="button" class="btn sm" aria-describedby="ask-hint5">Withdraw ask</button></div><div style="margin:8px 0 0"><span class="badge soon al-wrapb" id="ask-hint5"><svg class="i" data-i="soon"></svg>Asked on Dec 10. Waiting for a decision from the maintainers</span></div></div>
+</div>
+<div class="al-stack al-gap">
+  <div><div class="hint" style="margin:0 0 6px">Lee Tran sees, after pressing:</div><div class="al-corner"><section class="cnote" role="status" aria-label="Info: Asked"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:30 PM</time><button type="button" class="x" aria-label="Close notice: Asked, garden-api"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Asked.</b> The maintainers and the Admins are told that you want to maintain garden-api.</p><div class="acts"><a href="#s7">Open the project</a></div></section></div></div>
+  <div><div class="hint" style="margin:0 0 6px">Priya Raman and Sam Okafor, the maintainers, see:</div><div class="al-corner"><section class="cnote" role="status" aria-label="Info: Lee Tran asked to maintain garden-api"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:30 PM</time><button type="button" class="x" aria-label="Close notice: Lee Tran asked to maintain garden-api"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Lee Tran asked to maintain garden-api.</b> An Admin appoints maintainers.</p><div class="acts"><a href="#s7">Open the project</a></div></section></div></div>
+  <div><div class="hint" style="margin:0 0 6px">Every Admin sees (Dana Whitlock, a member, and Noor Haddad, not a member):</div><div class="al-corner"><section class="cnote" role="status" aria-label="Info: Lee Tran asked to maintain garden-api"><svg viewBox="0 0 16 16" data-i-raw="sinfo"></svg><div class="sev"><span>Info</span><time>2:30 PM</time><button type="button" class="x" aria-label="Close notice: Lee Tran asked to maintain garden-api, for Admins"><svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    <p><b>Lee Tran asked to maintain garden-api.</b> It has 2 maintainers.</p><div class="acts"><a href="#s7">Appoint a maintainer</a></div></section></div></div>
+</div>
+<pre class="al-term al-gap" aria-label="Terminal sample: an ask, to a maintainer"><span class="al-mute">podium-reporter, only you see this</span>
+Lee Tran asked to maintain garden-api. An Admin appoints maintainers.</pre>
+<pre class="al-term al-gap" aria-label="Terminal sample: an ask, to an Admin"><span class="al-mute">podium-reporter, only you see this</span>
+Lee Tran asked to maintain garden-api. It has 2 maintainers. Appoint a maintainer in the console if you want to.</pre>
+</figure>
+</section>
+
+<!-- ============================ 8 ============================ -->
+<section class="al-sheet al-sec" id="s8" aria-labelledby="h-s8">
+<h2 id="h-s8">8 An Admin opens a project's requests</h2>
+<p class="al-look"><b>What you are looking at.</b> What an Admin sees when opening a project's requests: as a non-member (a confirmation, then a red notice) and as a member (nothing extra).</p>
+<div class="al-rule"><p><b>Rule (PROJECT.md, 13.3, 13.13).</b> A request holds proposed project text, so reading one is reading the project's memories. An Admin who is a member of the project acts as a maintainer: no confirmation, no notice, a line in the Admin log. An Admin who is not a member gets a confirmation first, naming who will be told, and then a red notice while the page is open. The maintainers are told in the console and in <span class="al-code">podium-reporter</span>. The Admin cannot add or update a project memory, so cannot approve.</p></div>
+
+<figure class="al-state">
+<figcaption><b>8a. Noor Haddad, not a member: the confirmation</b>It names the maintainers and shows what they will see, in the console and in their session, before anything is read.</figcaption>
+<div class="al-dlg adminv sg-adm"><div class="modal sm" role="dialog" aria-labelledby="t8a">
+  <div class="mh"><div class="ttl"><h2 id="t8a">Read garden-api's requests?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+  <div class="sbody">
+    <div class="callout mm-ask"><svg class="i wicon" data-i="warn"></svg><p>You are not a member of garden-api. Its maintainers, Priya Raman and Sam Okafor, are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories.</p></div>
+    <div><div class="lab" style="font-weight:600;margin-bottom:4px">What they see</div>
+    <dl class="kv" style="border:1px solid var(--grid);border-radius:6px;background:var(--bg);padding:10px 14px">
+      <div class="kvrow"><dt>In the console</dt><dd>A red notice while you read: <b>Noor Haddad, an Admin, is reading garden-api's requests.</b> A record line stays afterward, with no request text.</dd></div>
+      <div class="kvrow"><dt>In their session</dt><dd>podium-reporter shows them: <b>Noor Haddad, an Admin, is reading garden-api's requests.</b> The agent never gets this message.</dd></div>
+      <div class="kvrow"><dt>With no session</dt><dd>They see it the next time they open the console or start a session.</dd></div></dl></div>
+  </div>
+  <div class="sfoot"><button type="button" class="btn pri">Read the requests</button><button type="button" class="btn">Cancel</button></div>
+</div></div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>8b. Noor Haddad, not a member: the page while reading</b>The red notice is the app's Admin-read notice, with Stop reading at its right. Rows open, with the diff. Approve and Reject are off, and the reason is beside them. <span class="al-new">Decided as Q17.</span></figcaption>
+<div class="adminv al-frame">
+  <div class="read-notes above"><div class="ch-nav ro crit" role="status"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle></svg><span><b>Reading garden-api's requests as an Admin who is not a member. You cannot decide them.</b> Priya Raman and Sam Okafor are told while you read, in the console and in their session, and a line stays in the project's record.</span><button type="button" class="btn sm">Stop reading</button></div></div>
+  <div class="page-h al-gap"><div><h1>Requests to garden-api</h1></div></div>
+  <div class="panel al-gap"><div class="al-head"><h2>reference_staging-database-seed</h2><span class="al-acts"><button type="button" class="btn pri" aria-disabled="true" aria-describedby="why-nm">Approve</button><button type="button" class="btn" aria-disabled="true" aria-describedby="why-nm">Reject</button></span></div>
+    <p class="hint al-sub" id="why-nm" style="max-width:none;margin:0">Off: you are not a member of garden-api, so you cannot add or update its memories. A maintainer decides.</p></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>8c. Dana Whitlock, an Admin who is a member</b>The same page as Priya Raman has: no confirmation, no red notice, Approve and Reject on. One quiet line says what they are acting as and that it is logged. It is not a notice, because nobody is being read in silence: the project's memories are the project's.</figcaption>
+<div class="adminv al-frame">
+  <div class="page-h"><div><h1>Requests to garden-api</h1><p class="hint" role="note">You act as a maintainer, because you are a member. Each decision is a line in the Admin log.</p></div></div>
+  <div class="panel al-gap"><div class="al-head"><h2>reference_ci-cache-keys, update from Lee Tran</h2><span class="al-acts"><button type="button" class="btn pri">Approve</button><button type="button" class="btn">Reject…</button></span></div></div>
+</div>
+</figure>
+</section>
+
+<!-- ============================ 9 ============================ -->
+<section class="al-sheet al-sec" id="s9" aria-labelledby="h-s9">
+<h2 id="h-s9">9 Empty and error states</h2>
+<p class="al-look"><b>What you are looking at.</b> Empty lists, and the errors a request can meet.</p>
+<div class="al-rule"><p><b>Rule (patterns.html, voice.html).</b> An empty area says why it is empty and what to do, in a dashed box. An error is text in the critical color with role alert. It says what went wrong and what to try, in words and not in the route's error code. Errors are never notices.</p></div>
+
+<figure class="al-state">
+<figcaption><b>9a. Empty</b>Pending with nothing, Decided with nothing, a search with no match, and a member with no requests of their own.</figcaption>
+<div class="al-two">
+  <div class="adminv al-frame"><div class="none"><b>No requests are waiting.</b><p class="hint">A member sends one from a project memory's page, with Suggest a change.</p></div></div>
+  <div class="adminv al-frame"><div class="none"><b>No request has been decided yet.</b><p class="hint">Approved and rejected requests are listed here.</p></div></div>
+  <div class="adminv al-frame"><div class="none"><b>No request matches "retry".</b><p class="hint">Search a memory name or a person. <button type="button" class="btn sm">Clear search</button></p></div></div>
+  <div class="adminv al-frame"><div class="none"><b>You have not sent a request to garden-api.</b><p class="hint">Open a project memory and choose Suggest a change, or submit one of your own memories to the project.</p></div></div>
+</div>
+</figure>
+
+<figure class="al-state">
+<figcaption><b>9b. Errors</b>Each is drawn where it happens, in place. Out of date comes from approving a request whose version moved after the page loaded (409). Not found is a request that is gone or that the person cannot read (404, the same words for both). Refused is a person who is not a member (403). The sentences say what to try.</figcaption>
+<div class="al-two">
+  <div class="adminv al-frame"><div class="mm-ferr" role="alert"><svg class="i" data-i="bad"></svg><span><b>Not approved. This request is out of date.</b> reference_rate-limits moved to version 7 after it was sent from version 6. Reject it, and the sender can send it again.</span></div></div>
+  <div class="adminv al-frame"><div class="mm-ferr" role="alert"><svg class="i" data-i="bad"></svg><span><b>That request is not found.</b> It may have been decided or removed. Reload the list.</span></div></div>
+  <div class="adminv al-frame"><div class="mm-ferr" role="alert"><svg class="i" data-i="bad"></svg><span><b>You cannot send a request to garden-api.</b> You are not a member of it. An Admin adds you to one of its groups.</span></div></div>
+  <div class="adminv al-frame"><div class="mm-ferr" role="alert"><svg class="i" data-i="bad"></svg><span><b>The request was not sent.</b> The proposed text is over 10,000 characters. Shorten it and send it again.</span></div></div>
+</div>
+</figure>
+</section>
+
+<!-- ============================ standards ============================ -->
+<section class="al-sheet" id="std" aria-labelledby="h-std">
+<h2 id="h-std">Standards and how this page differs</h2>
+<p class="al-look"><b>What you are looking at.</b> No drawing. The parts this page uses that the standards do not describe yet, and where it departs from them.</p>
+<ul class="al-list">
+  <li>New UI parts, drawn here and not in docs/standards/, and all going to the standards as you decided in Q19: the text diff (al-diff, the same as mm-diff in podium-my-memories.html, which is not in the app's CSS yet), the request form, the Requests page, the "Who can decide this" panel, and the hidden state with Clear flags. The reporter callout sample is not a UI part.</li>
+  <li>Dialog widths follow the app: <code>.modal.sm</code> is 440 px (a short confirmation) and <code>.modal.sm.mm-rm</code>, the memory row modal, is 820 px, the same width as the Activity modal (<code>.modal-feed</code>). No width is set on this page. The stage only lets the dialog be as tall as its content, where the app fixes <code>.mm-rm</code> at 78 vh.</li>
+  <li>Dialogs are drawn in place on a dashed stage. The app draws them over the page. The 400 px choice in the bar narrows each frame, so its own rules and container queries apply. The app's media queries only fire in a real 400 px window.</li>
+  <li>Several frames use the app's classes (<code>.sg-adm</code>) so a dialog gets the Admin styles it would get in the app.</li>
+</ul>
+<div data-q-slot="std"></div>
+</section>
+
+<!-- ============================ open for implementation ============================ -->
+<section class="al-sheet" id="build" aria-labelledby="h-build">
+<h2 id="h-build">Open for implementation</h2>
+<p class="al-look"><b>What you are looking at.</b> No drawing. What this board implies the server and the console must build, in plain words, now that every question is decided. It is a list to cut issues from, not the spec.</p>
+<ul class="al-list">
+  <li><b>The reject reason is required.</b> Every reject carries a reason of 10 to 200 characters. The server refuses a shorter or longer one, and the form shows the count and disables Reject until it is met. The reason is stored with the request and shown to the sender in their notice, in the memory log and in their terminal. It never holds memory text (Q8).</li>
+  <li><b>The Ask to maintain flow and its notices.</b>
+    <ul class="al-list">
+      <li>A member can ask on any project they belong to. The button is small and secondary where the project has maintainers, and says Withdraw ask after pressing, until it ends (Q20, Q22).</li>
+      <li>The asker's line reads "Waiting for a maintainer" when the project had none, and "Waiting for a decision from the maintainers" when it had some (Q21).</li>
+      <li>An ask made with no maintainer ends when any maintainer is appointed. An ask made with maintainers ends when that person is appointed, or when they withdraw it. Each ends once and stays in the project log, with an outcome of Appointed, Another person appointed or Withdrawn (Q21).</li>
+      <li>Who is told: the asker (confirmation), every Admin, a member or not, with an Appoint a maintainer link, and the maintainers when the project has any, with a link to the project and no Appoint. Each is a lower-right notice and a <span class="al-code">podium-reporter</span> callout that the model never receives (Q22, Q23).</li>
+      <li>Only an Admin appoints. Asking changes nobody's role.</li>
+    </ul></li>
+  <li><b>Flags hide a memory at 3 different people.</b> The number is an Admin limit with a default of 3. One person flagging twice counts once. The memory is hidden from members and agents until a maintainer clears the flags. Clearing keeps every flag in the project log. The maintainers are told of each flag and of the hiding. Names and reasons go to maintainers only, and members see a count (Q13, Q14, Q15).</li>
+  <li><b>The Admin read confirmation.</b> An Admin who is not a member of a project asks first, with the maintainers named, before opening its requests, its memories or its log. While they read, a red notice names the Admin, and the maintainers are told in the console and in <span class="al-code">podium-reporter</span>. An Admin who is a member acts as a maintainer, with no confirmation and no notice, and a line in the Admin log. A non-member Admin cannot decide a request (Q16, Q17).</li>
+  <li><b>Also from this board.</b> A request is bound to the version it was made from, and one made from an old version cannot be approved, and the form will not send one (Q2). A maintainer's agent acts only with permission, never on a request from its own person, and each act is logged with the agent and the person (Q9, Q10). Every new UI part is added to the standards (Q19).</li>
+</ul>
+</section>
+
+<!-- ============================ register ============================ -->
+<section class="al-sheet" id="register" aria-labelledby="h-reg">
+<h2 id="h-reg">Register of questions</h2>
+<p class="al-look"><b>What you are looking at.</b> Every question on this page in one list, grouped by what it blocks. Ids follow the order of the page. The first group is what the build cannot start without. Each id links to its card, and each card links back here.</p>
+<div id="register-list"></div>
+<div class="none" id="reg-empty" hidden style="border:1px dashed var(--axis);border-radius:8px"><b></b><p class="hint"></p></div>
+</section>
+
+<!-- ============================ answers ============================ -->
+<section class="al-sheet" id="answers" aria-labelledby="h-ans">
+<h2 id="h-ans">Your answers, ready to paste</h2>
+<p class="al-look"><b>What you are looking at.</b> The text that Copy answers puts on the clipboard. It follows your answers as you give them. You can edit it here before you copy. Changing an answer builds it again.</p>
+<label for="paste" class="vh">Your answers, plain text</label>
+<textarea id="paste" spellcheck="false"></textarea>
+<p class="hint" style="max-width:none">Answered questions come first, then the unanswered ones. If the Copy button cannot reach your clipboard in this viewer, the same text opens in a box in the bar. Select it and copy it by hand.</p>
+</section>
+</div>
+<div class="al-bar" id="bar" role="region" aria-label="Your answers">
+  <span class="al-count" id="bar-count" role="status"></span>
+  <button type="button" class="btn pri" id="copy">Copy answers</button>
+  <button type="button" class="btn" id="clear">Clear answers</button>
+  <button type="button" class="btn" id="keep" hidden>Keep my answers</button>
+  <a class="btn" href="#answers">Read the text</a>
+  <textarea id="fallback" readonly aria-label="Your answers, select and copy"></textarea>
+</div>
+</div>
+<script>
+(function () {
+  var P = {
+    back: '<path d="M10 3L5 8l5 5"/>', up: '<path d="M8 13V3M4 7l4-4 4 4"/>', down: '<path d="M8 3v10M4 9l4 4 4-4"/>',
+    warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 7v2.8M8 11.6v.1"/>', ok: '<path d="M3 8.5 6.5 12 13 4.5"/>',
+    soon: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.5l2 1.5"/>', serious: '<path d="M8 2.5 14.5 13.5h-13Z"/><path d="M8 7v2.5M8 11.5v.1"/>',
+    bad: '<path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/>', off: '<circle cx="8" cy="8" r="5.5"/>',
+    shared: '<circle cx="5.5" cy="6" r="2.5"/><circle cx="11" cy="7" r="2"/><path d="M1.5 13c.5-4 7.5-4 8 0M10 11c1.5-1.5 4-.5 4.5 1.5"/>'
+  };
+  var RAW = {
+    sinfo: '<circle cx="8" cy="8" r="6.5"></circle><path d="M8 7.2v4M8 4.8v.2"></path>',
+    swarn: '<path d="M8 2.5l6 10.5H2z"></path><path d="M8 7v2.8M8 11.6v.1"></path>'
+  };
+  document.querySelectorAll("svg[data-i]").forEach(function (s) { s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false"); s.innerHTML = P[s.dataset.i] || ""; });
+  document.querySelectorAll("svg[data-i-raw]").forEach(function (s) { s.setAttribute("aria-hidden", "true"); s.innerHTML = RAW[s.dataset.iRaw] || ""; });
+  function seg(id, fn) {
+    var g = document.getElementById(id);
+    g.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      g.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      fn(b.dataset.v);
+    });
+  }
+  seg("d-theme", function (v) { document.documentElement.dataset.theme = v; });
+  seg("d-width", function (v) { document.body.classList.toggle("al-narrow", v === "narrow"); });
+  document.querySelectorAll("[data-tabs]").forEach(function (g) {
+    g.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      g.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      document.querySelectorAll('[data-pane-of="' + g.dataset.tabs + '"]').forEach(function (p) { p.hidden = p.dataset.paneId !== b.dataset.pane; });
+    });
+  });
+  /* ---------- the questions. Ids follow the order of this list, which is the order of the page. ---------- */
+  var G = ["Blocks the build: rules and data", "Behavior a person sees", "Standards", "Wording and looks"];
+  var QS = [
+    { key: "why-field", g: 0, fig: "1b", title: "Reason with a request",
+      q: "Does a request carry a reason from the person who sends it, and how long may it be?",
+      why: "It is a column on the request in every storage adapter, and a field in the form and in the dialog a maintainer opens.",
+      opts: [["Optional, up to 300 characters", "One nullable text column. The form and the dialog show it when it is filled in."], ["Required", "Every request needs a sentence. Fewer empty requests, and friction for a one-word fix."], ["No reason field", "No column. A maintainer decides from the diff alone."]],
+      rec: 0, recWhy: "A diff says what changes and a reason says why, but forcing a reason makes people write filler." },
+    { key: "stale-form", g: 0, fig: "1c", title: "A form opened from an old version",
+      q: "While a request form is open, the memory moves to a newer version. What should the form do?",
+      why: "It decides whether the console can ever send a stale request, and so whether the server must refuse one that arrives.",
+      opts: [["Block sending from the old version, and offer Start again from the new one", "The person keeps their text. The console never sends a request the rules would refuse."], ["Allow sending, and let it arrive out of date", "A maintainer can only reject it. More wasted requests."], ["Move the request onto the new version in one click", "Needs a merge of the text. The person may send text they never read against the new version."]],
+      rec: 0, recWhy: "A request is decided against the text its sender saw. This keeps that rule and costs one extra click." },
+    { key: "own-requests", g: 1, fig: "1d", title: "Where members find their own requests",
+      q: "Where does a member see the requests they sent?",
+      why: "It decides whether My memories needs an overview page that lists requests across projects, or only the project's page.",
+      opts: [["On each project's Requests page, the one a maintainer uses (drawn)", "One page and one route. A member in 4 projects looks in 4 places."], ["A Requests page in My memories that lists them across projects", "One place to look. A new page and a route that lists across projects."], ["Both", "The most to build."]],
+      rec: 0, recWhy: "Spec 13.8 already gives each project a Requests page, and members send their requests from there." },
+    { key: "global-submit", g: 1, fig: "2c", title: "Submitting a Global memory",
+      q: "A Global memory belongs to no project. How does Submit to project pick the project?",
+      why: "It decides whether a person can submit a Global memory without first changing its project.",
+      opts: [["A search box of the projects the person belongs to", "Search and not a menu, as for every long list. The copy goes in, and the Global memory stays Global."], ["Not offered. Change its project first", "Simplest. Two steps, and the person's memory moves project."]],
+      rec: 0, recWhy: "The copy leaves the Global memory as it is, so the person should not have to move it." },
+    { key: "sent-notice", g: 2, fig: "2b", title: "Confirmation after sending",
+      q: "What shows after a request is sent?",
+      why: "docs/standards/components.html documents a toast, but no CSS in the app defines one. The lower-right notice (#1506) is the live pattern.",
+      opts: [["A lower-right Info notice with an X and a link (drawn)", "The same card as every other notice. See Q11 for what its X does."], ["A toast", "Needs the toast CSS back in the app, and the standards page left as it is."]],
+      rec: 0, recWhy: "Every other message already goes to the lower-right notice.",
+      dep: "Departs from components.html#notices, which still documents a toast." },
+    { key: "tabs", g: 2, fig: "3a", title: "Pending and Decided",
+      q: "How are Pending and Decided drawn?",
+      why: "accessibility.html says tabs are a tablist with arrow keys. The Memory record's Show choice uses buttons with aria-pressed.",
+      opts: [["Pressed buttons in a .seg, like the Memory record's Show (drawn)", "No new component. Not a tablist, so no arrow-key movement."], ["A real tablist", "A new component for the standards, with arrow keys and aria-selected."]],
+      rec: 0, recWhy: "It filters one table by state, as Show does, so it is a filter and not two pages.",
+      dep: "Departs from accessibility.html: tabs are a tablist." },
+    { key: "state-badge", g: 3, fig: "3a", title: "Address and path in the State column",
+      q: "A pending request with an address or a path in its text shows 'Address and path' where the state goes. Is that right?",
+      why: "The State column should say where the request is in its life. A finding is a fact about its text.",
+      opts: [["A small marker beside Pending", "State stays Pending. The cell holds a second badge."], ["In the State column, as drawn", "One badge. A request cannot be Pending and have a finding at once."], ["Not in the list, only in the dialog", "The maintainer learns it on opening the request."]],
+      rec: 0, recWhy: "It keeps State to one meaning and still warns before the dialog opens." },
+    { key: "reject-reason", g: 0, fig: "3c", title: "Reason for rejecting",
+      q: "Does rejecting ask for a reason, and how long may it be?",
+      why: "A column on the request in every adapter. The sender reads it in their notice and in the memory log. It never holds memory text.",
+      opts: [["Optional, up to 200 characters", "One nullable column. A rejection is never blocked on typing."], ["Required, 10 to 200 characters", "A non-null column with a length check. The sender always learns why. The minimum of 10 stops 'N/A'. The form disables Reject until it is met."], ["No reason", "No column. The sender is told only that it was rejected."]],
+      rec: 0, recWhy: "The sender learns what to fix when the maintainer chooses to say, and nobody is held up." },
+    { key: "own-agent", g: 0, fig: "4a", title: "A person deciding their own agent's request",
+      q: "A request came from a session of Priya's. May Priya decide it in the console?",
+      why: "Spec 13.3 stops the agent, not the person. It decides whether the server refuses a person approving a request that their own agent sent.",
+      opts: [["Yes, a person always may (drawn)", "The person is the authority, and the log names who decided. A maintainer can approve their own agent's change."], ["No, another maintainer must decide it", "A two-person rule. A project with one maintainer cannot approve its maintainer's agent's requests."]],
+      rec: 0, recWhy: "The rule is that an agent never approves its own person's work. The person is the one who set the permission." },
+    { key: "agent-read", g: 0, fig: "4c", title: "Maintainer permission at Read",
+      q: "A reporter set to Read cannot use the maintainer tools. May the console turn the permission on at Read?",
+      why: "Left open by #1401. It decides whether the route that sets the permission answers 409 at Read.",
+      opts: [["Refuse, and show the switch off and disabled with the reason (drawn)", "The route refuses. The person turns the reporter to Read and write first."], ["Allow it, and let the tools refuse", "No coupling between the two settings. A switch that is on and does nothing."]],
+      rec: 0, recWhy: "A switch that is on and does nothing misleads the person." },
+    { key: "notice-x", g: 2, fig: "5a", title: "The X on an outcome notice",
+      q: "What does the X on a requester's outcome notice do?",
+      why: "patterns.html says an X turns a notice off for everyone and has an Admin > Settings switch. The access notices, decided on 2026-12-09, hide in this browser only.",
+      opts: [["Hides it in this browser only, with no switch (drawn)", "Like the access notices. Nothing is stored on the server."], ["Turns that kind off for everyone, with an Admin > Settings switch", "Follows patterns.html. One click could stop everyone hearing about decisions, and a new switch is needed."], ["A button that records an acknowledgement on the server", "The notice stays until acknowledged, on every browser. Needs a store of acknowledgements."]],
+      rec: 0, recWhy: "A person must not lose the news of a decision for everyone with one click, and it matches the other person notices.",
+      dep: "Departs from patterns.html, Wall notices: an X turns a notice off for everyone." },
+    { key: "severity", g: 3, fig: "5a", title: "Severity of the outcome notices",
+      q: "Is a rejection Info or Warning?",
+      why: "Severity sets the color and the order in the notice stack.",
+      opts: [["Info for approved and rejected, Warning for out of date (drawn)", "Only the one that asks the person to act is a Warning."], ["Warning for rejected and out of date", "A rejection stands out. A normal decision looks like a problem."]],
+      rec: 0, recWhy: "A rejection is a normal answer. Only out of date asks the person to do something." },
+    { key: "clear-flags", g: 0, fig: "6a", title: "What Clear flags does",
+      q: "What happens to the individual flags when a maintainer clears them?",
+      why: "It decides whether a flag row is deleted or kept, and whether the same person can flag again at once.",
+      opts: [["All flags are cleared and stay in the project log (drawn)", "The count restarts at 0. The log still shows who flagged and why."], ["Cleared, and the same people cannot flag again until the memory changes", "Stops a flag war. Needs the version stored with each flag."], ["Deleted with no trace", "Loses the history a maintainer may need."]],
+      rec: 0, recWhy: "It is the simplest rule that keeps history. Add the second only if repeat flagging becomes a problem." },
+    { key: "held-line", g: 1, fig: "6c", title: "The held-for-review line",
+      q: "When flags hide a memory, does a member see a line saying that something is held?",
+      why: "It decides whether a member can tell that a memory exists that they cannot see.",
+      opts: [["Yes, a count and no names (drawn)", "Fewer 'where did it go' questions. A count leaks no content."], ["No, nothing", "Hidden means hidden. Members see a gap."]],
+      rec: 0, recWhy: "Hiding by flags is a normal event, and a count says nothing about the text." },
+    { key: "flag-names", g: 0, fig: "6d", title: "Who sees who flagged",
+      q: "Who sees the names and reasons of the people who flagged a memory?",
+      why: "It decides what the project log route returns to members and to maintainers.",
+      opts: [["Maintainers only, in the project log. Members see the count (drawn)", "A maintainer can ask the person. Members get a count."], ["Nobody, counts only", "Anonymous flags. A maintainer cannot ask why."], ["Every member", "Names for everyone. May discourage honest flags."]],
+      rec: 0, recWhy: "Maintainers need to ask. Members do not need to see their colleagues' objections." },
+    { key: "no-maint-admin", g: 0, fig: "7b", title: "Deciding with no maintainer",
+      q: "A project has no maintainer. Who may decide its waiting requests?",
+      why: "Spec 13.3 says they wait. It does not say whether an Admin may end the wait.",
+      opts: [["Only an Admin who is a member, acting as a maintainer (the spec's rule)", "No new rule. A project with no member Admin waits for an appointment."], ["Any Admin, as a told act", "Unblocks every project. An Admin who is not a member decides text they are not meant to read."], ["Nobody until a maintainer is appointed", "The strictest. An Admin who is a member cannot help either."]],
+      rec: 0, recWhy: "It is what the spec already says, and appointing a maintainer is one step for an Admin." },
+    { key: "nonmember-reject", g: 0, fig: "8b", title: "A non-member Admin and Reject",
+      q: "May an Admin who is not a member reject a request?",
+      why: "Spec 13.3 refuses adding and updating for a non-member Admin, and says nothing about rejecting.",
+      opts: [["No. Read only, and both buttons are disabled (drawn)", "Matches the rule that such an Admin cannot write to a project memory."], ["Yes, as a told act", "Lets an Admin clear a bad request. A rejection changes the request, so the maintainers must be told."]],
+      rec: 0, recWhy: "Read only is the simpler promise, and an Admin who needs to act can ask a maintainer." },
+    { key: "empty-dash", g: 2, fig: "9a", title: "The empty box",
+      q: "The app's empty-state box has no dashed border, though patterns.html says it has one. Which one changes?",
+      why: "The mockup draws a dashed border to follow the standard. The app's .none rule has none.",
+      opts: [["Fix the app's CSS to match the standard", "One rule. Every empty box in the app gains a dashed border."], ["Change the standard to say no border", "Standards pages change only in release-prep. The app stays as it is."]],
+      rec: 0, recWhy: "The standard is what you approved, and the fix is one rule.",
+      dep: "Departs from the app as built: .none has no dashed border." },
+    { key: "new-parts", g: 2, fig: "std", title: "New parts for the standards",
+      q: "Which of the new parts go into the standards with this feature?",
+      why: "process.html says a new component is added to the standards in the PR that introduces it, with your approval.",
+      opts: [["All new UI parts: the text diff, the request form, the Requests page, the Who can decide panel and the hidden state (the reporter callout sample is not a UI part)", "A standards fragment for each. The most work, and nothing is left undescribed."], ["Only the text diff and the request form", "The rest stay local to the feature until a second page uses them."], ["None for now", "Each stays a feature class, and the standards check keeps naming them."]],
+      rec: 0, recWhy: "process.html says a new component is added in the PR that introduces it." },
+    /* New questions from the round of 2026-12-10. Q1 to Q19 keep their ids; these are numbered after them. */
+    { key: "ask-withdraw", g: 1, fig: "7c", title: "Withdrawing an ask to maintain",
+      q: "May the person take back an ask to maintain a project?",
+      why: "It decides whether an ask has a state beyond asked, and whether the Admins are told again.",
+      opts: [["Yes, while no maintainer is appointed: the button becomes Withdraw ask", "One more state and one more route. The Admins' notice is withdrawn too."], ["No, an ask stands until a maintainer is appointed", "Simplest. A person who changed their mind tells an Admin."]],
+      rec: 0, recWhy: "An ask that cannot be taken back leaves the Admins acting on a wish that is gone." },
+    { key: "ask-close", g: 1, fig: "7c", title: "When an ask ends",
+      q: "When does an ask to maintain end?",
+      why: "It decides what the button says after a maintainer is appointed, and whether asks pile up.",
+      opts: [["When any maintainer is appointed. It is closed and stays in the project log", "No timer. The button goes away with the 'no maintainer' bar."], ["After 30 days, as offers expire", "A timer and a sweep. The person can ask again."], ["Only when the person withdraws it", "Asks can outlive their reason."], ["Two rules by case. An ask made when the project has no maintainer ends when any maintainer is appointed. An ask made when the project has maintainers ends when that person is appointed, or when they withdraw it. Both stay in the project log", "The asker sees 'Waiting for a maintainer' or 'Waiting for a decision from the maintainers'. The log says how each ended: Appointed, Another person appointed, or Withdrawn."]],
+      rec: 0, recWhy: "The reason for asking ends the moment the project has a maintainer." },
+    { key: "ask-with-maint", g: 1, fig: "7e", title: "Ask when a project has maintainers",
+      q: "Is Ask to maintain also offered on a project that already has a maintainer?",
+      why: "It decides whether the button and the notice exist outside the 'no maintainer' state.",
+      opts: [["Not offered. A member asks a maintainer, and an Admin appoints", "No new notice for maintainers. The button is only for the project with none."], ["Offered, and the maintainers and the Admins are told", "Members can ask to join the maintainers. A second recipient list and more notices."]],
+      rec: 0, recWhy: "The spec lets an Admin appoint a maintainer and gives the case with none a notice. Nothing asks for more." },
+    { key: "ask-who", g: 0, fig: "7e", title: "Who is told of an ask",
+      q: "Who gets the notice that a member asked to maintain a project?",
+      why: "It decides the recipients of a new notice, in the console and in podium-reporter, and what the project log records.",
+      opts: [["Every Admin, a member of the project or not", "Matches who can appoint a maintainer. More notices on a server with many Admins."], ["Only Admins who are members of the project", "Fewer notices. A project with no member Admin tells nobody, so the ask is lost."]],
+      rec: 0, recWhy: "Any Admin can appoint, so any Admin should hear of it. An Admin who is not a member is told the project's name only, and reads nothing of it." }
+  ];
+  /* The maintainer's answers of 2026-12-10, as an index into each question's options. A decided question is not asked again. */
+  var DEC = { "why-field": 0, "stale-form": 0, "own-requests": 0, "global-submit": 0, "sent-notice": 0, "tabs": 0, "state-badge": 0, "reject-reason": 1, "own-agent": 0, "agent-read": 0, "notice-x": 0, "severity": 0, "clear-flags": 0, "held-line": 0, "flag-names": 0, "no-maint-admin": 0, "nonmember-reject": 0, "empty-dash": 0, "new-parts": 0, "ask-withdraw": 0, "ask-close": 3, "ask-with-maint": 1, "ask-who": 0 };
+  QS.forEach(function (x, i) { x.id = "Q" + (i + 1); x.opts = x.opts.concat([["Other, see note", "Say what you want in the note."]]); if (DEC[x.key] !== undefined) x.dec = DEC[x.key]; });
+  var SKEY = "podium-align-project-requests-answers-v2";
+  var ST = {};
+  try { ST = JSON.parse(localStorage.getItem(SKEY) || "{}") || {}; } catch (e) { ST = {}; }
+  function save() { try { localStorage.setItem(SKEY, JSON.stringify(ST)); } catch (e) {} }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var TICK = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false" style="width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>';
+  function card(x) {
+    var opts = x.opts.map(function (o, i) {
+      var id = "r-" + x.key + "-" + i;
+      return '<div class="al-opt"><input type="radio" name="r-' + x.key + '" id="' + id + '" value="' + i + '"><label for="' + id + '">' + esc(o[0]) + (i === x.rec ? ' <span class="pill good">' + TICK + 'Recommended</span>' : "") + '</label><p class="hint">' + esc(o[1]) + "</p></div>";
+    }).join("");
+    return '<div class="al-q" id="' + x.id + '" data-key="' + x.key + '"><h3><span class="al-qid">' + x.id + "</span><span>" + esc(x.title) + "</span></h3>" +
+      "<p>" + esc(x.q) + '</p><p class="al-why">' + esc(x.why) + "</p>" +
+      '<fieldset><legend>Your answer to ' + x.id + "</legend>" + opts + "</fieldset>" +
+      '<p class="al-rec"><b>Recommended:</b> ' + esc(x.opts[x.rec][0]) + ". " + esc(x.recWhy) + "</p>" +
+      (x.dep ? '<p class="al-dep"><b>Departs from a standard.</b> ' + esc(x.dep.replace(/^Departs from /, "")) + "</p>" : "") +
+      '<div class="al-note"><label for="n-' + x.key + '">Your note for ' + x.id + ' (optional)</label><textarea id="n-' + x.key + '" rows="2"></textarea></div>' +
+      '<a class="al-back" href="#register">Back to the register</a></div>';
+  }
+  function decCard(x) {
+    var chosen = x.opts[x.dec], same = x.dec === x.rec;
+    return '<div class="al-q al-decided" id="' + x.id + '" data-key="' + x.key + '"><h3><span class="al-qid">' + x.id + "</span><span>" + esc(x.title) + '</span><span class="pill good">' + TICK + "Decided</span></h3>" +
+      "<p>" + esc(x.q) + '</p><p class="al-ans"><b>Your answer:</b> ' + esc(chosen[0]) + '</p><p class="al-why">' + esc(chosen[1]) + "</p>" +
+      '<p class="al-rec">' + (same ? "You chose the recommended option." : '<b class="al-chg">Changed from the recommendation.</b> Recommended was: ' + esc(x.opts[x.rec][0]) + ".") + "</p>" +
+      (x.dep ? '<p class="al-dep"><b>Departs from a standard, as you decided.</b> ' + esc(x.dep.replace(/^Departs from /, "")) + "</p>" : "") +
+      '<a class="al-back" href="#register">Back to the register</a></div>';
+  }
+  var holders = {};
+  QS.forEach(function (x) {
+    var host;
+    if (x.fig === "std") host = document.querySelector('[data-q-slot="std"]');
+    else {
+      host = holders[x.fig];
+      if (!host) {
+        var b = Array.prototype.filter.call(document.querySelectorAll("figure.al-state > figcaption > b"), function (n) { return n.textContent.indexOf(x.fig + ".") === 0; })[0];
+        var fig = b.parentNode.parentNode;
+        host = document.createElement("div"); host.className = "al-qs"; fig.parentNode.insertBefore(host, fig.nextSibling); holders[x.fig] = host;
+      }
+    }
+    host.insertAdjacentHTML("beforeend", x.dec !== undefined ? decCard(x) : card(x));
+  });
+  /* the register */
+  var reg = G.map(function (gname, gi) {
+    return '<div class="al-group"><h3>' + esc(gname) + "</h3>" + QS.filter(function (x) { return x.g === gi; }).map(function (x) {
+      return '<div class="al-item" data-key="' + x.key + '"><a class="al-id" href="#' + x.id + '">' + x.id + '</a><div><div>' + esc(x.title) + '</div><div class="al-meta"><span>' + esc(x.q) + '</span></div></div><div class="al-side al-meta"><span class="al-st" data-st></span></div></div>';
+    }).join("") + "</div>";
+  }).join("");
+  document.getElementById("register-list").innerHTML = reg;
+  var paste = document.getElementById("paste"), fb = document.getElementById("fallback");
+  var filter = "all", needle = "";
+  function byKey(k) { return QS.filter(function (x) { return x.key === k; })[0]; }
+  function decided(x) { return x.dec !== undefined; }
+  var OPEN = QS.filter(function (x) { return !decided(x); });
+  function answered(x) { var s = ST[x.key]; return !decided(x) && !!s && s.a !== undefined && s.a !== null; }
+  function build() {
+    var done = [], open = [];
+    OPEN.forEach(function (x) {
+      var s = ST[x.key] || {}, note = String(s.n || "").replace(/\s+/g, " ").trim();
+      if (answered(x)) done.push(x.id + " | " + x.title + " | Answer: " + x.opts[s.a][0] + (note ? " | Note: " + note : ""));
+      else open.push(x.id + " | " + x.title + " | UNANSWERED" + (note ? " | Note: " + note : ""));
+    });
+    return "Mockup: podium-align-project-requests.html, decided " + (QS.length - OPEN.length) + ", open " + OPEN.length + ", answered " + done.length + " of " + OPEN.length + "\n" + (OPEN.length ? done.concat(open).join("\n") : "Nothing is open. All " + QS.length + " questions are decided.");
+  }
+  function refresh(rebuild) {
+    var n = OPEN.filter(answered).length, line = (QS.length - OPEN.length) + " decided, " + OPEN.length + " open, " + n + " of " + OPEN.length + " answered";
+    if (!OPEN.length) line = "All " + QS.length + " decided, nothing left to answer";
+    document.getElementById("bar-count").textContent = OPEN.length ? n + " of " + OPEN.length + " open answered" : line;
+    document.getElementById("top-count").textContent = line;
+    QS.forEach(function (x) {
+      var s = ST[x.key] || {}, c = document.getElementById(x.id), r = document.querySelector('.al-item[data-key="' + x.key + '"]');
+      c.classList.toggle("al-done", answered(x));
+      r.querySelector("[data-st]").textContent = decided(x) ? "Decided: " + x.opts[x.dec][0] : answered(x) ? "Answered: " + x.opts[s.a][0] : "Open";
+      var inFilter = filter === "all" || (filter === "decided") === decided(x);
+      var show = inFilter && (!needle || (x.id + " " + x.title + " " + x.q + " " + x.why).toLowerCase().indexOf(needle) >= 0);
+      c.hidden = !show; r.hidden = !show;
+    });
+    document.querySelectorAll(".al-group").forEach(function (g) { g.hidden = !g.querySelector(".al-item:not([hidden])"); });
+    var none = document.getElementById("reg-empty"), any = document.querySelector(".al-item:not([hidden])");
+    none.hidden = !!any; none.querySelector("b").textContent = filter === "open" && !OPEN.length ? "Nothing is open." : "No question matches.";
+    none.querySelector("p").textContent = filter === "open" && !OPEN.length ? "All " + QS.length + " questions are decided. Choose Decided or All to see them." : "Clear the search, or choose All.";
+    if (rebuild) { var t = build(); paste.value = t; if (fb.classList.contains("al-on")) fb.value = t; }
+  }
+  function load() {
+    OPEN.forEach(function (x) {
+      var s = ST[x.key] || {}, c = document.getElementById(x.id);
+      c.querySelectorAll('input[type="radio"]').forEach(function (r) { r.checked = answered(x) && String(s.a) === r.value; });
+      c.querySelector("textarea").value = s.n || "";
+    });
+  }
+  /* The app's Tip (components/Tip.tsx): a .tip trigger with a role="tooltip" .tipbox child. It opens on hover and on keyboard focus, closes on blur,
+     on mouse leave while the trigger has no focus, and on Escape, and is placed from the trigger's rectangle (fixed, kept inside the window). */
+  function tipOpen(w) {
+    var b = w.querySelector(".tipbox"); if (!b) return;
+    if (!b.hidden) return;
+    b.hidden = false; b.style.visibility = "hidden";
+    var t = w.getBoundingClientRect(), r = b.getBoundingClientRect(), G = 8, below = t.bottom + 6;
+    var top = below + r.height > innerHeight - G && t.top - 6 - r.height >= G ? t.top - 6 - r.height : below;
+    b.style.top = Math.max(G, top) + "px"; b.style.left = Math.max(G, Math.min(t.left, innerWidth - r.width - G)) + "px"; b.style.visibility = "";
+  }
+  function tipClose(w) { var b = w.querySelector(".tipbox"); if (b) b.hidden = true; }
+  document.addEventListener("mouseover", function (e) { var w = e.target.closest && e.target.closest(".tip"); if (w) tipOpen(w); });
+  document.addEventListener("mouseout", function (e) { var w = e.target.closest && e.target.closest(".tip"); if (w && !w.contains(e.relatedTarget) && document.activeElement !== w) tipClose(w); });
+  document.addEventListener("focusin", function (e) { var w = e.target.closest && e.target.closest(".tip"); if (w) tipOpen(w); });
+  document.addEventListener("focusout", function (e) { var w = e.target.closest && e.target.closest(".tip"); if (w) tipClose(w); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") document.querySelectorAll(".tipbox").forEach(function (b) { b.hidden = true; }); });
+  window.addEventListener("scroll", function () { document.querySelectorAll(".tipbox").forEach(function (b) { b.hidden = true; }); }, true);
+  document.addEventListener("change", function (e) {
+    var r = e.target; if (!r.matches || !r.matches('.al-q input[type="radio"]')) return;
+    var x = byKey(r.closest(".al-q").getAttribute("data-key")); ST[x.key] = ST[x.key] || {}; ST[x.key].a = +r.value; save(); refresh(true);
+  });
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!t.matches) return;
+    if (t.matches(".al-q textarea")) { var x = byKey(t.closest(".al-q").getAttribute("data-key")); ST[x.key] = ST[x.key] || {}; ST[x.key].n = t.value; save(); refresh(true); }
+    if (t.id === "f-q") { needle = t.value.trim().toLowerCase(); refresh(false); }
+  });
+  seg("f-seg", function (v) { filter = v; refresh(false); });
+  var copyBtn = document.getElementById("copy"), clearBtn = document.getElementById("clear"), keepBtn = document.getElementById("keep"), clearTimer = 0;
+  function showFb(t) { fb.value = t; fb.classList.add("al-on"); fb.focus(); fb.select(); }
+  copyBtn.addEventListener("click", function () {
+    var t = paste.value;
+    function ok() { fb.classList.remove("al-on"); copyBtn.textContent = "Copied"; setTimeout(function () { copyBtn.textContent = "Copy answers"; }, 1600); }
+    /* A viewer may refuse the clipboard or never answer: try a selection copy first, then the clipboard API with a time limit, then the read-only box. */
+    var copied = false;
+    try { var keep = document.activeElement; paste.focus(); paste.select(); copied = document.execCommand("copy"); paste.setSelectionRange(0, 0); if (keep && keep.focus) keep.focus(); } catch (err0) { copied = false; }
+    if (copied) { ok(); return; }
+    var settled = false, wd = setTimeout(function () { if (!settled) { settled = true; showFb(t); } }, 1200);
+    try { navigator.clipboard.writeText(t).then(function () { if (!settled) { settled = true; clearTimeout(wd); ok(); } }, function () { if (!settled) { settled = true; clearTimeout(wd); showFb(t); } }); } catch (err) { if (!settled) { settled = true; clearTimeout(wd); showFb(t); } }
+  });
+  function armOff() { clearTimeout(clearTimer); clearBtn.textContent = "Clear answers"; keepBtn.hidden = true; clearBtn.removeAttribute("data-armed"); }
+  clearBtn.addEventListener("click", function () {
+    if (!clearBtn.getAttribute("data-armed")) {
+      clearBtn.setAttribute("data-armed", "1"); clearBtn.textContent = "Clear all " + QS.filter(answered).length + " answers: press again"; keepBtn.hidden = false;
+      clearTimer = setTimeout(armOff, 8000); return;
+    }
+    armOff(); ST = {}; save(); fb.classList.remove("al-on"); load(); refresh(true);
+  });
+  keepBtn.addEventListener("click", armOff);
+  load(); refresh(true);
+  var q = new URLSearchParams(location.search);
+  if (q.get("theme")) { document.documentElement.dataset.theme = q.get("theme"); document.querySelectorAll("#d-theme button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === q.get("theme"))); }); }
+  if (q.get("w") === "narrow") document.body.classList.add("al-narrow");
+  if (q.get("only")) document.querySelectorAll(".al-sec").forEach(function (s) { s.hidden = s.id !== q.get("only"); });
+  if (q.get("pane") === "done") document.querySelector('[data-tabs] button[data-pane="done"]').click();
+})();
+</script>
+</body>
+</html>
