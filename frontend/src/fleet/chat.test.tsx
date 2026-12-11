@@ -3,6 +3,8 @@
 // what it is told.
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import axe from "axe-core";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
 import { PAGE_INFO } from "./pageInfo";
@@ -4543,6 +4545,15 @@ describe("conversations of people and agents (#1278)", () => {
       expect(subs).toHaveLength(2);
       expect(subs[0]).toHaveTextContent("2 messages");
       expect(subs[1]).toHaveTextContent("Only you and Maya can read this. An Admin cannot.");
+    });
+
+    it("keeps the lock on the privacy sentence's line (#1349)", () => {
+      // jsdom lays nothing out, so this reads the rules: `.podium svg { display: block }` (fleet.css) put the lock on a line of its own, and the header's rule for an icon in a
+      // line must beat it (and name .podium to do so) and make it inline.
+      const css = readFileSync(resolve(import.meta.dirname, "chat.css"), "utf8");
+      const m = css.match(/(?:^|\n)\.podium \.ch-head \.sub svg\s*\{([^}]*)\}/);
+      expect(m).not.toBeNull();
+      expect(m![1]).toMatch(/display:\s*inline-block/);
     });
 
     it("opens the menu on a right-click, from the keyboard on the focused message, and does so for your own message only", async () => {

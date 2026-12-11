@@ -51,7 +51,10 @@ describe('chat: a conversation of people', () => {
     send(FIRST);
     cy.tid('chat-conversation').should('exist');
     cy.get('#th-h').should('contain.text', 'Maya');
-    cy.tid('chat-conversation-privacy').should('contain.text', 'Only you and Maya can read this. An Admin cannot.');
+    cy.tid('chat-conversation-privacy').should('contain.text', 'Only you and Maya can read this. An Admin cannot.').then(($p) => {
+      // The lock sits on the sentence's line (#1349): one line of 12 px text is about 17 px high, and a lock on a line of its own made it about 29.
+      expect($p[0].getBoundingClientRect().height).to.be.lessThan(24);
+    });
     // The same menu as every other chat (#1345): a right-click, not a button under the message.
     cy.tid('chat-message').should('have.length', 1).first().should('contain.text', FIRST).and('not.contain.text', 'Edit message').rightclick();
     cy.get('[role=menu][aria-label="Your message"]').within(() => {
