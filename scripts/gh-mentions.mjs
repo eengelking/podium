@@ -5,7 +5,7 @@
 // all when there is nothing or when gh cannot answer, so a session hook can run it safely.
 // Usage: node scripts/gh-mentions.mjs [--json] [--hook] [--limit N] [--repo owner/name] [--since 7d|ISO] [--no-save] [--verbose]
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +42,12 @@ export function browserUrl(api) {
   return api.replace("https://api.github.com/repos/", "https://github.com/").replace("/pulls/", "/pull/");
 }
 
-/** The wanted notifications: unread, one of the four reasons, newest first. */
+/**
+ * The wanted notifications: unread, one of the four reasons, newest first.
+ * @param {any[]} notifications
+ * @param {number} [limit]
+ * @returns {{ reason: string, repo: string, title: string, url: string, updated: string }[]}
+ */
 export function select(notifications, limit = Infinity) {
   return notifications
     .filter((n) => n.unread && n.reason in REASONS)
@@ -60,6 +65,10 @@ export function select(notifications, limit = Infinity) {
 /**
  * The comments to show: on an open issue (not a pull request), not mine, not a bot's, newer than `since`, and not on an issue in `skip`
  * (its browser urls, the issues already shown as a mention). `open` is the open issues and pull requests as { number, title, url, pull_request? }.
+ * @param {any[]} comments
+ * @param {{ open: any[], me: string, since: string, skip?: string[] }} context
+ * @param {number} [limit]
+ * @returns {{ id: number, number: number, author: string, text: string, url: string, created: string }[]}
  */
 export function selectComments(comments, { open, me, since, skip = [] }, limit = Infinity) {
   const issues = new Set(open.filter((i) => !i.pull_request).map((i) => i.url));
@@ -140,7 +149,17 @@ export function fileStore(env = process.env, home = homedir()) {
   };
 }
 
-const ghCall = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
+/** Where gh is looked for: fixed system folders, not PATH, which a session could not trust (the rule of `git-bin.mjs`, Sonar S4036). */
+export const GH_DIRS = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+
+/** The path of the gh executable, or throws when none of `dirs` holds one (the run then says nothing). */
+export function ghBin(dirs = GH_DIRS, exists = existsSync) {
+  const dir = dirs.find((d) => exists(join(d, "gh")));
+  if (!dir) throw new Error(`gh was not found in ${dirs.join(", ")}`);
+  return join(dir, "gh");
+}
+
+const ghCall = (args) => execFileSync(ghBin(), args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, maxBuffer: 64 * 1024 * 1024 });
 const PAGES = ["--paginate", "--slurp"];
 
 /** The valid kept time for a repo, or null. */

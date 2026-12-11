@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { agoText, browserUrl, collect, fileStore, format, parseSince, preview, run, select, selectComments } from "./gh-mentions.mjs";
+import { agoText, browserUrl, collect, fileStore, format, ghBin, parseSince, preview, run, select, selectComments } from "./gh-mentions.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "gh-mentions.mjs");
 const NOW = Date.parse("2026-12-10T14:00:00Z");
@@ -66,6 +66,15 @@ function go(argv: string[], f: Fixture = {}, store = memStore()) {
   const status = run(argv, { gh, store, now: () => NOW, out: (s: string) => out.push(s), err: (s: string) => err.push(s) });
   return { status, out, err, calls, store };
 }
+
+describe("ghBin", () => {
+  it("finds gh in a fixed system folder, not on PATH (Sonar S4036)", () => {
+    expect(ghBin(["/a", "/b"], ((p: unknown) => p === "/b/gh") as never)).toBe("/b/gh");
+  });
+  it("throws when no folder holds gh, which the script turns into saying nothing", () => {
+    expect(() => ghBin(["/a", "/b"], () => false)).toThrow("gh was not found in /a, /b");
+  });
+});
 
 describe("browserUrl", () => {
   it("turns an API issue or pull request url into the page url", () => {
