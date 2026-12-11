@@ -449,6 +449,8 @@
 /* Conversations of people and agents (#1278, mockup/podium-chat-person-dm.html). The lock or eye line under the title says who can read it; the actions under a
    message are in the right-click menu (#1345); the members panel has one action under its title; Leave is in the header and in the row's menu. Every color is a token. */
 .ch-head .sub svg { width: 12px; height: 12px; vertical-align: -1px; flex: none; }
+/* `.podium svg { display: block }` (fleet.css) would put the lock alone above its sentence (#1349); inline, it stays on the sentence's line. */
+.podium .ch-head .sub svg { display: inline-block; }
 .ch-mem-act { padding: 10px 12px 2px; }
 
 /* A group channel (#1492, mockup/podium-group-channels.html, proposed 2 and 3): its row is the channel icon with a lock on its corner and the word Private in the tag line, and

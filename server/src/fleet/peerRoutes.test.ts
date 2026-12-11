@@ -808,3 +808,22 @@ describe('Podium’s own credentials in peer text (#1329)', () => {
     expect(out.status).toBe(202);
   });
 });
+
+describe('Podium’s own credentials in an access request’s reason (#1336)', () => {
+  const reasons = (s: S) => (s.db.prepare('SELECT reason FROM peer_requests').all() as { reason: string | null }[]).map((r) => r.reason);
+  const ask = (s: S, reason: string) =>
+    request(s.app).post('/api/fleet/sessions/sess-dev/peers/access').set('X-Podium-Token', s.ed.token).send({ to: 'ci-runner-01', right: 'send', reason });
+
+  it('stores the admin secret, a person token and a secret-shaped value as [redacted]', async () => {
+    const s = await linked('ask');
+    const out = await ask(s, `key ${SECRET} and ${s.alex.token} and sk-live-PEERROUTE1234567890 needed`);
+    expect(out.status).toBe(202);
+    expect(reasons(s)).toEqual(['key [redacted] and [redacted] and [redacted] needed']);
+  });
+
+  it('leaves a clean reason as it was', async () => {
+    const s = await linked('ask');
+    expect((await ask(s, 'I need the Linux tests run.')).status).toBe(202);
+    expect(reasons(s)).toEqual(['I need the Linux tests run.']);
+  });
+});

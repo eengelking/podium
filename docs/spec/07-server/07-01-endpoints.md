@@ -340,6 +340,9 @@ refusal is `{ ok: false, error }`, the error in words the mod can show the model
 - Body `{ to, right: "see" | "send", reason }`. `to` is one of the owner's machines, or `name@machine`.
 - By the owner's default: `202 { ok: true, state: "asked", requestId, to }`, `200 { ok: true, state: "allowed", level, to
   }` or `200 { ok: true, state: "declined", to }`. An asked request's answer reaches this orchestrator as a notice.
+- **The server scrubs the reason (#1336).** The reason is cleaned and scrubbed as a message's text is (#1329): the admin secret, a person's token and the
+  common secret shapes become `[redacted]`, before the length is judged and before the reason is stored, shown in the console or put in a toast, whichever
+  reporter sent it. A clean reason is stored as it was.
 - `400` for a bad right or a reason over 1,000 characters, `404` for a machine the owner has no reporter on, `409` for
   two.
 

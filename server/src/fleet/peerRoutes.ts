@@ -166,7 +166,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     if (text === null) return void res.status(400).json({ ok: false, error: 'text must be a string', path: '$.text' });
     // The reporter redacts before it sends, but it cannot know Podium's own credentials, and an older or other client may not redact at all: the server
     // scrubs as Chat does (`ChatCore.redact`), once, before the length is judged and before any adapter stores the text (#1329).
-    const clean = scrubStored(cleanPeerText(text), d.token ? [d.token] : [], true);
+    const clean = scrubPeerText(text, d.token);
     const redactions = marksIn(clean) - marksIn(text);
     const out = await withSource(sourceOf(req), () => fleet.peers.messages.send(m.row.id, to, clean));
     if (!out.ok) {
@@ -181,7 +181,8 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     if (!m) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const to = str(body.to);
-    const reason = str(body.reason) ?? '';
+    // The same scrub as a message's text, so a reason never reaches storage, the console or a toast with a Podium credential (#1336).
+    const reason = scrubPeerText(str(body.reason) ?? '', d.token);
     if (body.right !== 'see' && body.right !== 'send') return void res.status(400).json({ ok: false, error: 'right must be see or send', path: '$.right' });
     if (to === null || !to.trim() || to.length > PEER_LIMITS.address) return void res.status(400).json({ ok: false, error: 'to must be a machine, or name@machine', path: '$.to' });
     const target = reporterNamed(await fleet.peers.reporters.ofOwner(m.o.ownerId), to);
@@ -238,6 +239,11 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     const conversations = (await fleet.peers.messages.conversations(range)).filter((c) => !isPersonId(c.a.sessionId) && !isPersonId(c.b.sessionId));
     res.json({ enabled: true, conversations, retainDays: (await fleet.peers.settings.get()).retainDays, serverTime: now() });
   }));
+}
+
+/** Free text an agent wrote, cleaned and scrubbed of the admin secret and secret-shaped values, as Chat's `ChatCore.redact` does: the one rule for peer text (#1329, #1336). */
+function scrubPeerText(text: string, adminSecret: string | null | undefined): string {
+  return scrubStored(cleanPeerText(text), adminSecret ? [adminSecret] : [], true);
 }
 
 /** One of the owner's reporters by its machine name (or the machine part of `name@machine`), case-insensitively. */
