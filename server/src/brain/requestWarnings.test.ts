@@ -14,7 +14,7 @@ describe('the warnings of a request text', () => {
   });
 
   it('reads a macOS home, a Windows home and a private address, in a resource too', () => {
-    const w = warningsOf(text({ body: 'See /Users/sample/dev/x and C:\\Users\\Ed\\x', resources: [{ name: 'r', description: '', content: 'host 10.0.0.5' }] }));
+    const w = warningsOf(text({ body: 'See /Users/sample/dev/x and C:\\Users\\Sam\\x', resources: [{ name: 'r', description: '', content: 'host 10.0.0.5' }] }));
     expect(w.map((x) => `${x.kind}:${x.field}`)).toEqual(['path:body', 'path:body', 'address:resources']);
   });
 
