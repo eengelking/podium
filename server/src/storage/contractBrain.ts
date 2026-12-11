@@ -632,7 +632,7 @@ export function brainCases(o: Openers): void {
     // A trash that runs out is a tombstone with the code `expired` and the Admin's reason still on it.
     await s.brain.sweepBrain(T0 + 40 * DAY_MS);
     const rows = (await s.brain.listMemories({ kind: 'personal', ownerId: ed.id, states: ['deleted'] })).rows;
-    expect(rows.map((r) => `${r.deleteReason}:${r.trashReason}`).sort()).toEqual(['expired:kept through expiry', 'expired:null', 'secret:A key was pasted', 'secret:first']);
+    expect(rows.map((r) => `${r.deleteReason}:${r.trashReason}`).sort((a, b) => a.localeCompare(b))).toEqual(['expired:kept through expiry', 'expired:null', 'secret:A key was pasted', 'secret:first']);
   });
 
   onEachAdapter(o, 'the counts of the personal memories of a list of people come from one call: live, in the trash, none for a tombstone or a project memory, a zero row for nobody (#1584)', async (s) => {
