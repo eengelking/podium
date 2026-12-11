@@ -62,12 +62,28 @@ describe('admin: memory settings', () => {
 
   it('shows each limit and retention amount in a number box with its range stated, and the fixed values with none', () => {
     cy.get('#h-lim').closest('section').should('not.contain.text', 'not available yet');
-    const tops = { body: 100000, resources: 100, resource: 80000, name: 1200, description: 3000, tags: 100, perPerson: 50000, perProject: 200000, openRequestsPerPerson: 1000, versionsPerMemory: 1000, trashDays: 300, tombstoneDays: 1800 };
+    const tops = { body: 100000, resources: 100, resource: 80000, name: 1200, description: 3000, tags: 100, perPerson: 50000, perProject: 200000, openRequestsPerPerson: 1000, versionsPerMemory: 1000, flagsToHide: 20, trashDays: 300, tombstoneDays: 1800 };
     for (const [key, top] of Object.entries(tops)) {
       cy.get(`#set-${key}`).should('have.attr', 'type', 'number').and('have.attr', 'min', '1').and('have.attr', 'max', String(top));
       cy.get(`#set-${key}`).closest('.srow').should('contain.text', `From 1 to ${top.toLocaleString('en-US')}.`);
     }
     cy.get('#h-fix').closest('section').find('input').should('not.exist');
+  });
+
+  it('has the limit of flags that hide a project memory, at 3, saves a new one and writes it to the Admin log (#1404)', () => {
+    cy.intercept('PUT', '**/api/admin/brain/settings').as('flags');
+    cy.contains('label', 'Different people who flag a project memory before it is hidden').should('exist');
+    cy.contains('.srow', 'One person flagging twice counts once.').should('exist');
+    cy.get('#set-flagsToHide').should('have.value', '3').clear().type('4').blur();
+    cy.wait('@flags').its('response.statusCode').should('eq', 200);
+    cy.request('/api/admin/brain/settings').its('body.limits.flagsToHide').should('eq', 4);
+    cy.get('#set-flagsToHide').clear().type('21').blur();
+    cy.get('#set-flagsToHide-e').should('have.text', 'Enter a whole number from 1 to 20. Nothing was saved. The saved value, 4, still applies.');
+    cy.get('#set-flagsToHide').clear().type('3').blur();
+    cy.wait('@flags').its('response.statusCode').should('eq', 200);
+    cy.request('/api/admin/brain/settings').its('body.limits.flagsToHide').should('eq', 3);
+    cy.adminPage('Admin log');
+    cy.contains('td', 'Brain limits changed: flagsToHide 3 to 4').should('exist');
   });
 
   it('saves a limit when its box is left, reads it back after a reload, and writes the change to the Admin log', () => {

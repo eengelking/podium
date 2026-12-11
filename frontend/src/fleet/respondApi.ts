@@ -756,7 +756,7 @@ export interface RequestDetail {
 }
 
 export interface RequestQuery {
-  state?: "pending" | "decided";
+  state?: "pending" | "decided" | "all";
   q?: string;
   sort?: string;
   dir?: "asc" | "desc";

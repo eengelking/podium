@@ -668,8 +668,11 @@ describe("a member's own requests (sheet 1d)", () => {
   const requests = () => fakeRequests({ list: vi.fn(async () => listOf(mine, { role: "member", total: 3 })) });
 
   it("shows each with where it stands, the version note for a stale one and what to do, and nothing to decide", async () => {
-    show("#/me/memories/project/3/requests", { requests: requests() });
+    const r = requests();
+    show("#/me/memories/project/3/requests", { requests: r });
     const list = await screen.findByTestId("my-requests");
+    // A member has no tabs, so what they sent is asked for in every state: a decided one must not vanish from their list.
+    await waitFor(() => expect(r.list).toHaveBeenLastCalledWith(3, expect.objectContaining({ state: "all" })));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your requests to garden-api");
     expect(screen.getByText("Showing 1 to 3 of 3")).toBeInTheDocument();
     const [a, b, c] = within(list).getAllByRole("listitem");

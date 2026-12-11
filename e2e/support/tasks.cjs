@@ -119,6 +119,14 @@ function registerTasks(on, config) {
       // `path` is the whole path, as a spec writes it; `mod` adds the /api/fleet prefix itself.
       return seed.client(origin).mod(m.people[who ?? 'Ed'].config, method ?? 'GET', path.replace(/^\/api\/fleet/, ''), body);
     },
+    /** Calls the console's own routes (under /api/fleet/respond) as a person who signs in here, in Node, with a cookie of their own: the browser's cookie is not touched, so a page stays open as the person who is looking at it. Yields { status, body }, whatever the status. The token is a seed's fake one. */
+    async 'console:call'({ name, token, method, path, body }) {
+      const seed = await seedModule();
+      const c = seed.client(origin);
+      const sign = await c.browser('POST', '/sign-in', { name, token });
+      if (sign.status !== 200) throw new Error(`sign-in as ${name} answered ${sign.status}`);
+      return c.browser(method ?? 'GET', path, body);
+    },
     /** Reads as the reporter mod of a seeded person (their reporter config), under /api/fleet: the answer to an ask is read this way (the hook's long poll). Yields { status, body }. */
     async 'mod:get'({ who, path }) {
       const seed = await seedModule();

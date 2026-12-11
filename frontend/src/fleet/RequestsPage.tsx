@@ -119,9 +119,16 @@ export function RequestsPage(props: Props) {
   const [confirmed, setConfirmed] = useState(false);
   const [said, setSaid] = useState("");
 
+  /** A member has no tabs: what they sent is asked for in every state, so a decided one stays in their list. Known once the server has said who is reading. */
+  const [isMember, setIsMember] = useState(false);
+
   const load = useCallback(async () => {
     try {
-      const r = await api.list(projectId, { state: tab, q: q.trim(), sort: by.sort, dir: by.dir, page, pageSize, confirm: confirmed });
+      const r = await api.list(projectId, { state: isMember ? "all" : tab, q: q.trim(), sort: by.sort, dir: by.dir, page, pageSize, confirm: confirmed });
+      if (r.role === "member" && !isMember) {
+        setIsMember(true);
+        return;
+      }
       setData(r);
       setNeed(null);
       setErr("");
@@ -129,8 +136,8 @@ export function RequestsPage(props: Props) {
       if (codeOf(e) === "confirm") setNeed({ words: refusalOf(e), project: projectOf(e) });
       else setErr(requestRefusal(e));
     }
-  }, [api, projectId, tab, q, by, page, pageSize, confirmed]);
-  const reload = useLive(props.rev, load, `${tab}|${q}|${by.sort}|${by.dir}|${page}|${pageSize}|${confirmed}`);
+  }, [api, projectId, tab, q, by, page, pageSize, confirmed, isMember]);
+  const reload = useLive(props.rev, load, `${tab}|${q}|${by.sort}|${by.dir}|${page}|${pageSize}|${confirmed}|${isMember}`);
 
   // An Admin who is not a member keeps the maintainers' notice alive while the page is open: a ping every 15 seconds, and never for a read nobody is told of.
   const reading = data?.role === "reader";
