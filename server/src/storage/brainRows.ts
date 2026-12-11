@@ -1,5 +1,5 @@
 // The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82): what the three adapters and the app share about a memory, its versions, requests and stored queries.
-// The rules that need no database live here: the limits and their defaults, how a text is cleaned before it is hashed or stored, the hash, the references a text holds and the refusals.
+// The rules that need no database live here: the limits and their defaults, how a text is cleaned before it is hashed or stored, the hash and the refusals (the references a text holds are in `brainReferences.ts`).
 // Nothing in this file touches a database. `brainStore.ts` holds the store over a small set of queries each adapter writes.
 import { createHash, randomUUID } from 'node:crypto';
 import type { StoredWeight } from './brainWeight.js';
@@ -61,9 +61,6 @@ export const QUERY_KEEP_DAYS = 30;
 export const DAY_MS = 86_400_000;
 /** The longest stored query text. A query is what a person typed, kept for them, and a longer one is cut here and not refused. */
 export const QUERY_TEXT_MAX = 4_000;
-/** The most references a version keeps and the longest one. */
-const REFERENCES_MAX = 50;
-const REFERENCE_MAX = 500;
 const TAG = /^[a-z0-9-]{1,40}$/;
 
 export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT_BRAIN_LIMITS, ...o });
@@ -528,41 +525,6 @@ export function checkedContent(input: BrainContentIn, limits: BrainLimits, curre
   if (new Set(resources.map((r) => r.name)).size !== resources.length) throw new BrainError('invalid', 'A resource name is unique within the memory');
   if (resources.length > limits.resources && resources.length > (current?.resources.length ?? 0)) throw new BrainError('over-limit', `A memory has at most ${limits.resources} resources`, 'resources');
   return { type: input.type, name, description, body, tags, resources };
-}
-
-/** The punctuation a reference is not written with at its start and its end. */
-const LEAD = new Set(['(', '[', '<', '"', "'", '`']);
-const TRAIL = new Set([')', ']', '>', '"', "'", '`', '.', ',', ';', ':', '!', '?']);
-
-function trimmed(token: string): string {
-  let a = 0;
-  let b = token.length;
-  while (a < b && LEAD.has(token[a]!)) a++;
-  while (b > a && TRAIL.has(token[b - 1]!)) b--;
-  return token.slice(a, b);
-}
-
-const PATH = /^[\w.@~-]+(?:\/[\w.@~-]+)+\.[A-Za-z0-9]{1,8}$/;
-const ISSUE = /^#\d{1,7}$/;
-
-/**
- * The references a content holds, derived from its text: file paths, issue and pull request numbers and addresses. An agent does not assert them. Each once, in the order
- * first met, at most 50, none longer than 500 characters. It reads word by word, so its time grows with the length of the text.
- */
-export function referencesOf(c: BrainContent): BrainReference[] {
-  const seen = new Set<string>();
-  const out: BrainReference[] = [];
-  const text = [c.description, c.body, ...c.resources.flatMap((r) => [r.description, r.content])].join('\n');
-  for (const raw of text.split(/\s+/)) {
-    const token = trimmed(raw);
-    if (token === '' || token.length > REFERENCE_MAX) continue;
-    const kind: BrainReferenceKind | null = token.startsWith('http://') || token.startsWith('https://') ? 'url' : ISSUE.test(token) ? 'issue' : PATH.test(token) ? 'path' : null;
-    if (kind === null || seen.has(`${kind} ${token}`)) continue;
-    seen.add(`${kind} ${token}`);
-    out.push({ kind, value: kind === 'issue' ? token.slice(1) : token });
-    if (out.length >= REFERENCES_MAX) break;
-  }
-  return out;
 }
 
 export const trashEndsAt = (trashedAt: number, limits: BrainLimits): number => trashedAt + limits.trashDays * DAY_MS;

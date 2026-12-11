@@ -56,7 +56,7 @@ is never an author. A version has one parent, except the first, which has none, 
 A person's local side of a conflict is stored as a version on a side branch, so that it has an id a mirror can name as its base.
 
 A version also carries its **tags** and **references**. References are file paths, issue and pull request numbers and addresses
-derived from the version's text; agents do not assert them. Versions are the basis of sync, of history and of requests: a request
+derived from the version's text when it is saved (its name, description, body and its resources' names, descriptions and content, not its type or tags); agents do not assert them. A reference is stored in one normal form (a path without a leading `./`, a line suffix or a doubled slash; an issue or pull request as its number; an address with its scheme and host in lower case, no fragment and no trailing slash), each once, at most 50 and none over 500 characters. An address of a GitHub issue or pull request also gives its number. Versions are the basis of sync, of history and of requests: a request
 holds a proposed version and the version it was made from. The server keeps the current version, every version a mirror still
 names as its base, every version of the last 30 days and the 20 most recent, up to a cap per memory, and may merge rapid saves by
 one agent. It purges the rest with their text ([13.9](13-09-storage-limits-and-retention.md)).

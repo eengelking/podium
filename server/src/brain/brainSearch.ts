@@ -2,6 +2,7 @@
 // back, and while it builds a search is told to wait (`indexing`, 503). Every write that changes what is matched, filtered or ranked tells it through the store's `onChange`, in the request that wrote and before the reply, and a check every
 // 10 minutes compares what it holds with the store. It never decides access: it returns ranked ids, and the store says which of them the reader may read. Query text is never logged, and nothing here logs a memory.
 import { BrainError, DAY_MS, type BrainReader, type BrainType, type IndexedMemory, type MemorySummary, type TagCount } from '../storage/brainRows.js';
+import { REFERENCE_MAX, requiredReference } from '../storage/brainReferences.js';
 import type { BrainStore } from '../storage/types.js';
 import type { WeightChange, WeightSettings } from '../storage/brainWeight.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
@@ -23,8 +24,6 @@ const RETRY_AFTER_S = 5;
 const QUERY_CHARS_MAX = 20_000;
 /** The most tags a search may require, which is the most a memory carries. */
 const TAGS_MAX = 10;
-/** The longest reference a search may require. */
-const REFERENCE_MAX = 500;
 /** Memories read from the store in one step of the build. */
 const BATCH = 100;
 /** The longest the build and a check hold the event loop before they give it back. */
@@ -348,7 +347,7 @@ export class BrainSearch {
       ...(req.kind !== undefined ? { kind: req.kind } : {}),
       ...(req.globalOnly ? { globalOnly: true } : {}),
       ...(req.tags && req.tags.length > 0 ? { tags: req.tags.slice(0, TAGS_MAX) } : {}),
-      ...(req.reference !== undefined ? { reference: req.reference.slice(0, REFERENCE_MAX) } : {}),
+      ...(req.reference !== undefined ? { reference: requiredReference(req.reference.slice(0, REFERENCE_MAX)) } : {}),
       ...(req.exclude ? { exclude: req.exclude } : {}),
     };
     let after = cursor ? { score: cursor.s, changed: cursor.c, id: cursor.i } : undefined;

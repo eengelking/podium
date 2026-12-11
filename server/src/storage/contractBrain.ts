@@ -47,6 +47,21 @@ export function brainCases(o: Openers): void {
     expect(other.lastChange).not.toBe(m.lastChange);
   });
 
+  onEachAdapter(o, 'the references of a version are derived from its name, description, body and resources, stored in a normal form, and each version has its own (#1429)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await personal(s, ed.id, {
+      content: text({ name: 'Notes on ./a/name.ts', description: 'See PR #7', body: 'Open https://GitHub.com/o/r/pull/9/ and b/body.ts:12.', resources: [{ name: 'r1', description: 'd', content: 'c/res.md' }] }),
+    });
+    const refs = (v: { references: { kind: string; value: string }[] }) => v.references.map((r) => `${r.kind}:${r.value}`);
+    expect(refs(m.current!)).toEqual(['path:a/name.ts', 'issue:7', 'url:https://github.com/o/r/pull/9', 'issue:9', 'path:b/body.ts', 'path:c/res.md']);
+    const next = (await edit(s, m, 'Now only z/new.ts.', T0 + 1)).memory;
+    expect(refs(next.current!)).toEqual(['path:z/new.ts']);
+    expect(refs((await s.brain.memoryView(m.id))!.current!)).toEqual(refs(next.current!));
+    // A tag and the type are not text.
+    const tagged = await personal(s, ed.id, { content: text({ name: 'plain', description: '', body: 'plain', tags: ['x'] }) });
+    expect(tagged.current!.references).toEqual([]);
+  });
+
   onEachAdapter(o, 'a save makes a version over the one the writer saw, keeps a resource by its id, makes none for the same content and refuses a stale one (#1397)', async (s) => {
     const ed = await person(s, 'ed');
     const m = await personal(s, ed.id, { content: text({ resources: [{ name: 'r1', description: 'd', content: 'c' }] }) });

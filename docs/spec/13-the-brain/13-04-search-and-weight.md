@@ -74,7 +74,7 @@ can be rebuilt at any time from `Storage`.
 ## 13.4 A search
 
 A search is the query's terms (at most 12, chosen as [The query words](#134-the-query-words) says), the reader, and optionally a type, a kind (`personal` or `project`), Global only (a personal memory with no project),
-**required tags** and a **required reference**. **A search takes no project.** An agent's search covers the project the session works in and the person's Global memories,
+**required tags** and a **required reference** (read in the normal form of [13.2](13-02-the-memory.md), so `./a/b.ts`, `#12` and `12` find what was stored as `a/b.ts` and `12`). **A search takes no project.** An agent's search covers the project the session works in and the person's Global memories,
 and nothing else ([13.3](13-03-who-can-read-and-write.md)). A memory is returned only if it carries every required tag, so a person or an agent can keep unrelated memories out. `podium_brain_tags`
 lists the tags the reader can see (the same memories a search reads: the session's project, when its person is a member of it, never another project they belong to, and their Global memories), with counts, so an agent chooses real ones instead of guessing. The list and its counts come
 from a store method under the access rules, never from the index. Tags are the only categories; `type` is the one fixed one.
