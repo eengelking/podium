@@ -224,8 +224,16 @@ describe("run: mentions", () => {
     const body = JSON.parse(go(["--hook"], { notes: [note("mention", ISSUE)] }).out.join(""));
     expect(body.systemMessage).toContain("YOU WERE MENTIONED");
     expect(body.hookSpecificOutput.hookEventName).toBe("SessionStart");
-    expect(body.hookSpecificOutput.additionalContext).toContain(body.systemMessage);
     expect(go(["--hook"], {}).out).toEqual([]);
+  });
+  it("keeps other people's comment text out of the agent's context with --hook, and calls it untrusted", () => {
+    const body = JSON.parse(go(["--hook"], { comments: [comment(5, "ann")] }).out.join(""));
+    expect(body.systemMessage).toContain("ann commented");
+    const context: string = body.hookSpecificOutput.additionalContext;
+    expect(context).not.toContain("ann commented");
+    expect(context).not.toContain("github.com");
+    expect(context).toMatch(/untrusted/i);
+    expect(context).toContain("1 GitHub item");
   });
   it("shows help", () => {
     for (const flag of ["--help", "-h"]) expect(go([flag]).out[0]).toContain("Usage: node scripts/gh-mentions.mjs");

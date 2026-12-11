@@ -8,7 +8,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/gh-mentions.mjs\" --hook"
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/gh-mentions.mjs\" --hook",
+            "timeout": 20
           }
         ]
       }
