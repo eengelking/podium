@@ -3,7 +3,7 @@
 // and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, the choice is kept while it is off,
 // and the machine has the last word: a session does the lowest of the Admin's switch, the machine's own `brain` option and this mode. It is the person's own data; the Admin sees none of it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { lowerBrainMode, type BrainMode } from "../../../plugin/core/protocol";
+import { lowerBrainMode, MEMORY_MODE_LIMITS, type BrainMode } from "../../../plugin/core/protocol";
 import { Panel, Section } from "./admin/Page";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
@@ -439,14 +439,25 @@ function Alerts({ r, adminOn, how }: { r: BrainReporter; adminOn: boolean; how: 
 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="mm-what">{children}</p>;
 
-function SettingsTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean; state: BrainState }) {
+/**
+ * What Memory mode does, said only where it is true (#1430): Claude Code loads the summaries at a session's start, searches each prompt, keeps the search text for the person and keeps a dated copy for outages. OpenCode does none of it yet
+ * (#1431), so a machine that runs OpenCode, or whose harness is not known yet, says only that the brain is the harness's memory. The numbers are the ones the reporter uses (`MEMORY_MODE_LIMITS`).
+ */
+export function memoryModeWords(harnesses: readonly string[]): string {
+  const base = "The brain is the harness's memory.";
+  if (!harnesses.includes("claude-code") || harnesses.includes("opencode")) return base;
+  const { loadChars, matches, queryDays } = MEMORY_MODE_LIMITS;
+  return `${base} Names and descriptions load when a session starts, up to about ${Math.round(loadChars / 1000)} KB. Every prompt is searched and up to ${matches} matches attached; the search text is kept ${queryDays} days, for you only. A dated copy covers outages.`;
+}
+
+function SettingsTab({ r, adminOn, state, harnesses }: { r: BrainReporter; adminOn: boolean; state: BrainState; harnesses: readonly string[] }) {
   const locked = !adminOn || r.option === "off";
   const brainText = !r.on
     ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
     : r.access === "read"
       ? "Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag."
       : "Agents search, open, save, change, delete, check, vote and flag, on your own memories.";
-  const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? "The brain is the harness's memory." : "Agents ask for memories with a tool. The harness keeps its own memory.";
+  const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? memoryModeWords(harnesses) : "Agents ask for memories with a tool. The harness keeps its own memory.";
   const modeWhy = locked ? "" : !r.on ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "";
   return (
     <>
@@ -477,6 +488,7 @@ function SettingsTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boolean
           />
         </SwitchRow>
       </div>
+      {locked || !r.on ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
       <p className="hint">A session does the lower of these switches and the machine's own brain option.</p>
     </>
   );
@@ -641,7 +653,7 @@ export function MemoriesDialog({
       </div>
       <div className="sbody" id="brain-panel" role="tabpanel" aria-labelledby={`brain-tab-${tab}`}>
         <Alerts r={r} adminOn={adminOn} how={how} />
-        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} />}
+        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} />}
         {tab === "status" && <StatusTab r={r} adminOn={adminOn} />}
         {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} />}
         {tab === "dirs" && <DirsTab />}

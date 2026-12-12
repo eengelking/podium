@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesDialog, brainFacts, useBrainAccess, whyNot, type BrainTab } from "./BrainSwitches";
+import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesDialog, brainFacts, memoryModeWords, useBrainAccess, whyNot, type BrainTab } from "./BrainSwitches";
+import { MEMORY_MODE_LIMITS } from "../../../plugin/core/protocol";
 import type { BrainAccess, BrainReporter, BrainSwitchesApi } from "./respondApi";
 
 afterEach(() => {
@@ -371,5 +372,47 @@ describe("the Memories window", () => {
     dlg = await openWindow();
     fireEvent.click(within(dlg).getByRole("tab", { name: "Maintainer" }));
     expect(dlg).toHaveTextContent("You are not a maintainer of any project, so there is nothing to allow.");
+  });
+});
+
+describe("what Memory mode says it does (#1430)", () => {
+  const memoryOn: BrainAccess = { ...base, reporters: [{ ...laptop, on: true, mode: "memory", effective: "memory" }] };
+  const sentences = "Names and descriptions load when a session starts, up to about 25 KB. Every prompt is searched and up to 5 matches attached; the search text is kept 30 days, for you only. A dated copy covers outages.";
+
+  it("says what Claude Code does, with the limits the reporter uses, and the hint about what agents see", async () => {
+    render(<Page a={api(memoryOn).a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
+    const dlg = await openWindow();
+    expect(dlg).toHaveTextContent(`The brain is the harness's memory. ${sentences}`);
+    expect(dlg).toHaveTextContent("Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.");
+  });
+
+  it("says only that the brain is the harness's memory where OpenCode runs, or no harness is known yet, because it does none of it there", async () => {
+    for (const sessions of [[{ harness: "opencode", machine: { id: "m1" } }], [{ harness: "claude-code", machine: { id: "m1" } }, { harness: "opencode", machine: { id: "m1" } }], []]) {
+      const { unmount } = render(<Page a={api(memoryOn).a} sessions={sessions} />);
+      const dlg = await openWindow();
+      expect(dlg).toHaveTextContent("The brain is the harness's memory.");
+      expect(dlg).not.toHaveTextContent("load when a session starts");
+      unmount();
+    }
+  });
+
+  it("leaves Sync's words as they are, and the hint off while the brain is off or locked", async () => {
+    const sync: BrainAccess = { ...base, reporters: [{ ...laptop, on: true, mode: "sync", effective: "sync" }] };
+    const { unmount } = render(<Page a={api(sync).a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
+    let dlg = await openWindow();
+    expect(dlg).toHaveTextContent("Agents ask for memories with a tool. The harness keeps its own memory.");
+    expect(dlg).not.toHaveTextContent("load when a session starts");
+    unmount();
+    render(<Page a={api(base).a} />);
+    dlg = await openWindow();
+    expect(dlg).not.toHaveTextContent("Agents see your memories");
+  });
+});
+
+describe("memoryModeWords", () => {
+  it("reads its numbers from the reporter's limits", () => {
+    expect(memoryModeWords(["claude-code"])).toContain(`up to about ${MEMORY_MODE_LIMITS.loadChars / 1000} KB`);
+    expect(memoryModeWords(["claude-code"])).toContain(`up to ${MEMORY_MODE_LIMITS.matches} matches`);
+    expect(memoryModeWords(["claude-code"])).toContain(`kept ${MEMORY_MODE_LIMITS.queryDays} days`);
   });
 });
