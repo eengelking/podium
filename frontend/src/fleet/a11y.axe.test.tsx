@@ -19,6 +19,7 @@ import { fakeServer } from "./admin/fakeAdmin";
 import { atWall, stateFrom } from "./testState";
 import { makeSession } from "./fixtures";
 import { MyReportersPage } from "./MyReporters";
+import { MemoryPane } from "./components/MemoryPane";
 import { RequestReadsProvider } from "./requestReads";
 import { RespondProvider } from "./useRespond";
 import type { RespondApi, PeersApi, RequestReadRecord } from "./respondApi";
@@ -353,6 +354,22 @@ describe("axe on the console's pages (#636)", () => {
     expect(screen.getByText("Revoked")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Admin may respond on office-pc" })).toBeDisabled();
     expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
+    expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("the Memory tab of the Activity window, with its searches, a long one and the pager (#1428)", async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({ id: `q${i}`, t: Date.now() - i * 60_000, sessionId: "s1", text: i === 0 ? "word ".repeat(80) : `search ${i}`, projectId: null, ms: 3, memories: i % 2 ? [{ id: `m${i}`, name: `feedback_${i}` }] : [], gone: i % 3 }));
+    const api = { me: async () => ({ enabled: true, signedIn: true, name: "Ed", id: 1, admin: false }), signIn: vi.fn(), signOut: vi.fn() } as unknown as RespondApi;
+    const { container } = render(
+      <RespondProvider api={api} flagsOn>
+        <div className="podium">
+          <main>
+            <MemoryPane s={makeSession({ id: "s1", owner: "Ed" })} every={5} fetchQueries={async () => ({ ok: true, total: 140, page: 1, pageSize: 25, rows })} />
+          </main>
+        </div>
+      </RespondProvider>,
+    );
+    await screen.findByText("140 searches kept");
     expect(await violations(container, [])).toEqual([]);
   });
 

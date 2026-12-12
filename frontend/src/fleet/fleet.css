@@ -596,6 +596,17 @@ body.modal-open #root { filter: blur(5px); }
 .podium .modal .mb.feedmb .feed.hours li { grid-template-columns: 64px 16px minmax(0, 1fr); }
 .podium .modal .mb.feedmb .feed .tool .body { font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { .podium .feed li.new { animation: none; } }
+/* The Memory tab of the Activity window (#1428, mockup/podium-memory-notices.html view 1): a day heading, the person's own words, and what came back. No icon column: the time and the body. */
+.podium .modal .mb.feedmb .feed.mq li { grid-template-columns: 62px minmax(0, 1fr); }
+.podium .modal .mb.feedmb .feed.mq li.mq-day { display: block; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600; padding: 5px 10px; }
+.podium .modal .mb.feedmb .feed.mq li.empty { display: block; }
+.podium .mq .mq-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.podium .mq .mq-text.mq-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.podium .mq .mq-back { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.podium .mq .mq-mem { font: 11.5px var(--font-mono); color: var(--ink); text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; overflow-wrap: anywhere; min-height: 24px; display: inline-flex; align-items: center; }
+.podium .mq .mq-mem:focus-visible, .podium .mq .mq-all:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+.podium .mq .mq-all { font-size: 11.5px; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; padding: 0; min-height: 24px; background: none; border: 0; cursor: pointer; }
+.podium .adminv.mq-pagerwrap { display: block; flex: none; overflow: visible; min-height: 0; margin: 0 -18px; }
 .podium .modal .mb .mnote { font-size: 12px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--grid); }
 .podium .det .note { font-size: 12px; color: var(--muted); margin-top: 12px; }
 .podium .back { display: inline-flex; gap: 6px; align-items: center; color: var(--ink2); font-size: 12px; padding: 12px 14px 4px; }

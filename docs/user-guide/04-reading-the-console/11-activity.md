@@ -18,6 +18,12 @@ about. Rows for sessions that have ended are greyed out.
 | A blowout row | A context window overflowed. Click it to show the context history |
 | Plain sentence, such as "Session ended (cleared)." | A turn that ended after a failing call, a session ending or starting, or an agent seen only by settings hooks |
 
+## The Memory tab
+
+With the brain on, the expanded Activity window of a session you own has a **Memory** tab beside Output and Background. It lists the memory searches the session made for you, newest first under the day, 25, 50 or 100 to a page: what was searched, when, and which memories came back (each is a link to it in My memories; a memory you can no longer read is only counted). It updates on the window's refresh interval, with no need to reload.
+
+Only you can read it. Another person, and an Admin too, is told that only you can, and nothing of it is sent to their browser. Searches are kept for 30 days and then removed, and they are removed with you if you are deleted. No server log holds what was searched.
+
 <!-- nav:start -->
 ---
 

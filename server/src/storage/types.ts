@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1567,6 +1567,11 @@ export interface BrainStore {
   /** Stores what a person searched for, for them alone, for 30 days or until the person is deleted. Resolves with its id. */
   recordQuery(q: { ownerId: number; t: number; sessionId: string; projectId: number | null; text: string; resultIds: string[]; ms: number }): Promise<string>;
   queryCount(ownerId: number): Promise<number>;
+  /**
+   * A page of the person's own stored queries, newest first and then by id, for one session or (with `null`) all of them (#1428). Another person's are never in it, and a person who is gone has none.
+   * The text is the person's own words: the one route that returns it is `owner-only`, so an Admin is refused.
+   */
+  listQueries(ownerId: number, sessionId: string | null, page?: Partial<PageIn>): Promise<Paged<StoredMemoryQuery>>;
   /**
    * Calls `listener` with the ids of the memories a write changed, after its transaction committed and before the write resolves (SPEC 13.4: the search index is updated in the request that wrote).
    * It covers every write that changes what is matched, filtered or ranked: a create, a new version, a state change, a move, a purge, a person's purge, a sweep that made tombstones, and an edge at either end.

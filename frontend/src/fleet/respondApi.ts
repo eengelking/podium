@@ -839,3 +839,28 @@ export const requestsApi = {
 };
 
 export type RequestsApi = typeof requestsApi;
+
+/** One search a session made for its owner (#1428, SPEC 13.13). `text` is the person's own words, data: drawn as text and never as markup. `gone` counts the memories that came back and that the person can no longer read. */
+export interface MemoryQueryRow {
+  id: string;
+  t: number;
+  sessionId: string;
+  text: string;
+  projectId: number | null;
+  ms: number;
+  memories: { id: string; name: string }[];
+  gone: number;
+}
+
+export interface MemoryQueriesRead {
+  ok: true;
+  total: number;
+  page: number;
+  pageSize: number;
+  rows: MemoryQueryRow[];
+}
+
+/** The Memory tab of the Activity window (#1428): the session owner's stored memory searches, newest first. The route is owner-only; the tab does not ask for anyone else's. */
+export const memoryQueriesApi = {
+  list: (sessionId: string, page = 1, pageSize = 25) => callRespond<MemoryQueriesRead>("GET", `/brain/queries${query({ session: sessionId, page, pageSize })}`),
+};

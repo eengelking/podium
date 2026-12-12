@@ -27,6 +27,9 @@ const QUERY_CHARS_MAX = 2000;
 const NO_PERSON_WORDS = 'the admin secret has no memories of its own, and a read of a project by an Admin names the Admin: sign in with your own name and token';
 const NOT_A_MEMBER_WORDS = 'you are not a member of this project. An Admin reads the memories of a project they are not a member of in Admin > Memories, which asks for a confirmation first';
 
+/** How many memories are named in one store call: the most `brainSearch.summaries` reads. */
+const NAMES_AT_ONCE = 50;
+
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
@@ -224,6 +227,36 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     await attempt(res, async () => {
     const page = await fleet.brainFor({ personId: who.id }).listReadable(who.reader, { sort: 'trashed', states: ['trashed'], kind: 'personal' }, pageOf(req));
     res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits())) });
+    });
+  }));
+
+  /**
+   * The person's own stored queries, newest first and paged (#1428, SPEC 13.11 and 13.13), and with `session` the Memory tab of one session's Activity window (SPEC 13.8): the searches that session made for its owner, with the memories
+   * that came back. It is `owner-only`: the store reads by the signed-in person's own id, so another person's query is never in the answer, and a `session` that is not theirs is refused with no text and no notice, because nothing was
+   * read: another person, an Admin who is not the owner and the admin secret (which names no one).
+   */
+  browser.get('/brain/queries', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    let sessionId: string | null = null;
+    if (req.query.session !== undefined) {
+      const row = typeof req.query.session === 'string' ? await fleet.db.getSession(req.query.session) : undefined;
+      if (!row) return void res.status(404).json({ ok: false, error: 'unknown session', code: 'not-found' });
+      if (row.owner_id !== who.id) return void res.status(403).json({ ok: false, error: `only ${row.owner ?? 'its owner'} can read the memory searches of this session`, code: 'not-owner', owner: row.owner });
+      sessionId = row.id;
+    }
+    const page = await fleet.brainFor({ personId: who.id }).listQueries(who.id, sessionId, pageOf(req));
+    // The names of what came back are read under the person's own access, so a memory that is gone, in the trash or no longer theirs to read is counted and not named.
+    const wanted = [...new Set(page.rows.flatMap((q) => q.resultIds))];
+    const named = new Map<string, string>();
+    for (let i = 0; i < wanted.length; i += NAMES_AT_ONCE) for (const m of await fleet.brainSearch.summaries(who.reader, wanted.slice(i, i + NAMES_AT_ONCE))) named.set(m.id, m.name);
+    res.json({
+      ok: true, total: page.total, page: page.page, pageSize: page.pageSize,
+      rows: page.rows.map((q) => ({
+        id: q.id, t: q.t, sessionId: q.sessionId, text: q.text, projectId: q.projectId, ms: q.ms,
+        memories: q.resultIds.flatMap((id) => (named.has(id) ? [{ id, name: named.get(id)! }] : [])),
+        gone: q.resultIds.filter((id) => !named.has(id)).length,
+      })),
     });
   }));
 

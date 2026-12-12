@@ -9,6 +9,7 @@ import { readEvery, useActivityFeed, writeEvery } from "../useActivityFeed";
 import { useRespond } from "../useRespond";
 import { BackgroundPane } from "./BackgroundList";
 import { ActivityTabs, type ActivityTab } from "./ActivityTabs";
+import { MemoryPane } from "./MemoryPane";
 import { ACTIVITY_REPORTER_MINOR, AdminOffNote, EverySelect, FeedList, FeedStatus, feedEmpty, feedNote, footer, OlderRow } from "./ActivityFeed";
 import { Compose, OffNote } from "./Compose";
 import { Modal } from "./Modal";
@@ -96,7 +97,7 @@ const foot = (text: string) => (
   </div>
 );
 
-export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: boolean }) {
+export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: boolean; brainOn?: boolean }) {
   const { s, now } = props;
   const ctx = useRespond()!;
   const me = ctx.me;
@@ -111,7 +112,9 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
 
   // The feed, as the Activity modal shows it today.
   const [every, setEvery] = useState(readEvery);
-  const [activityTab, setActivityTab] = useState<ActivityTab>("output");
+  const [pickedTab, setActivityTab] = useState<ActivityTab>("output");
+  // The Memory tab is only there while the brain is on: when an Admin switches it off with the tab open, the window shows Output and not a panel that names a tab that is gone.
+  const activityTab: ActivityTab = pickedTab === "memory" && props.brainOn !== true ? "output" : pickedTab;
   const [nudge, setNudge] = useState(0);
   const feedOn = s.reporter === "mod" && !reporterBelow(s, ACTIVITY_REPORTER_MINOR) && s.activityFeed !== false;
   const active = s.status !== "done";
@@ -405,9 +408,11 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
       }}
       actions={active && !adminOff ? <EverySelect id="every-respond" every={every} onChange={(n) => (setEvery(n), writeEvery(n))} /> : undefined}
     >
-      <ActivityTabs tab={activityTab} onTab={setActivityTab} count={s.backgroundOutput == null ? null : feed.background.length} idPrefix="respond" />
+      <ActivityTabs tab={activityTab} onTab={setActivityTab} count={s.backgroundOutput == null ? null : feed.background.length} idPrefix="respond" memory={props.brainOn === true} />
       <div className="mb feedmb respondmb" role="tabpanel" id="respond-panel" aria-labelledby={`respond-tab-${activityTab}`}>
-        {activityTab === "background" ? (
+        {activityTab === "memory" ? (
+          <MemoryPane s={s} every={every} />
+        ) : activityTab === "background" ? (
           <BackgroundPane s={s} items={feed.background} now={Date.now()} when={when} adminOff={adminOff} refused={feed.refused ? "The live activity is open to its owner and an Admin." : null} />
         ) : adminOff ? (
           <AdminOffNote />

@@ -32,7 +32,7 @@ export interface AdminReadEntry {
   covers?: string[];
 }
 
-type Where = { call: string; files: string[]; what: string };
+type Where = { call: string; files: string[]; what: string; covers?: string[] };
 type Case = [file: string, title: string];
 
 /** An Admin's read is recorded and the person is told. `via` is the recording call, in `viaFile` when it is not in the route file. */
@@ -126,6 +126,10 @@ export const ADMIN_READS: AdminReadEntry[] = [
   ownerOnly({ call: 'memoryVersion', files: ['fleet/brainConsoleRoutes.ts'], what: "one version's text of a memory the person may read (#1402), under the same rules" }, [
     'fleet/brainConsoleRoutes.test.ts',
     'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
+  ]),
+  ownerOnly({ call: 'listQueries', files: ['fleet/brainConsoleRoutes.ts'], covers: ['queryRows'], what: "the person's own stored searches, or with `session` those one session made for its owner, with their text and the names of the memories that came back (the Memory tab, #1428, SPEC 13.13); only the session's owner reads it, an Admin who is not the owner and the admin secret are refused with no text, and nothing is read so no one is told" }, [
+    'fleet/brainQueries.test.ts',
+    'refuses another person, an Administrator who is not the owner and the admin secret, with no text, and no one who is not signed in',
   ]),
   // Admin > Memories (#1403, SPEC 13.3): an Admin reads a person's memories as a told read, and a project's as a maintainer's read (logged, no one told) when a member and a told read when not.
   told({ call: 'adminMemoryList', files: ['admin/adminMemories.ts'], what: "the names, descriptions and tags of one person's memories, with no body, weight or use, or of a project's memories (#1403); the person, or the project's maintainers, are told, and the read is confirmed first" }, 'memoryReads.readPersonal', [

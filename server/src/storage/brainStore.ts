@@ -104,7 +104,7 @@ export interface DbProjectNotice {
 /** A list of requests: a project's, a person's, or both, in the states given (any when none). */
 export interface DbRequestFilter { project_id?: number; requester_id?: number; states: string[] }
 export interface DbEdge { id: string; kind: string; from_id: string; to_id: string; created_at: number; created_by: string }
-interface DbQuery { id: string; owner_id: number; t: number; session_id: string; project_id: number | null; text: string; result_ids: string; ms: number }
+export interface DbQuery { id: string; owner_id: number; t: number; session_id: string; project_id: number | null; text: string; result_ids: string; ms: number }
 interface DbChange { id: string; memory_id: string; t: number; kind: string; rev: number }
 /** A filter of memories. `states` is never empty. */
 export interface DbFilter { kind?: string; owner_id?: number; project_id?: number; states: string[] }
@@ -217,7 +217,9 @@ export interface BrainDb {
   deleteEdgeRow(id: string): Promise<boolean>;
   deleteEdgesOf(memoryId: string): Promise<void>;
   insertQueryRow(q: DbQuery): Promise<void>;
-  countQueryRows(ownerId: number): Promise<number>;
+  countQueryRows(ownerId: number, sessionId?: string): Promise<number>;
+  /** A person's queries, newest first and then by id, of one session or of all (`sessionId` undefined). */
+  queryRows(ownerId: number, sessionId: string | undefined, limit: number, offset: number): Promise<DbQuery[]>;
   /** Stored queries from before the time, oldest first. */
   queryIdsBefore(before: number, limit: number): Promise<string[]>;
   deleteQueryRows(ids: string[]): Promise<void>;
@@ -1427,6 +1429,17 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     },
 
     queryCount: (ownerId) => db.countQueryRows(ownerId),
+
+    async listQueries(ownerId, sessionId, page) {
+      checkId(ownerId, 'A person');
+      const { page: n, pageSize } = pageIn(page ?? {});
+      const total = await db.countQueryRows(ownerId, sessionId ?? undefined);
+      const rows = await db.queryRows(ownerId, sessionId ?? undefined, pageSize, (n - 1) * pageSize);
+      return {
+        total, page: n, pageSize,
+        rows: rows.map((r) => ({ id: r.id, t: Number(r.t), sessionId: r.session_id, projectId: r.project_id === null ? null : Number(r.project_id), text: r.text, resultIds: JSON.parse(r.result_ids) as string[], ms: Number(r.ms) })),
+      };
+    },
 
     onChange(listener) {
       listeners.add(listener);

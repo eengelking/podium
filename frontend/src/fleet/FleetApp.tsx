@@ -72,7 +72,7 @@ const ReplayPage = lazy(() => import("./components/ReplayPage").then((m) => ({ d
 const ENTER_MS = 1000;
 
 /** The Respond modal (#206), for whichever live session it was opened on; it closes by itself if that session leaves. */
-function RespondHost(props: { sessions: Record<string, SessionView>; now: number; adminFeedOn: boolean }) {
+function RespondHost(props: { sessions: Record<string, SessionView>; now: number; adminFeedOn: boolean; brainOn: boolean }) {
   const ctx = useRespond();
   const s = ctx?.openFor ? props.sessions[ctx.openFor] : undefined;
   useEffect(() => {
@@ -87,7 +87,7 @@ function RespondHost(props: { sessions: Record<string, SessionView>; now: number
   useEffect(() => {
     if (another) leave.current?.();
   }, [another]);
-  return s && !another ? <RespondModal s={s} now={props.now} adminFeedOn={props.adminFeedOn} /> : null;
+  return s && !another ? <RespondModal s={s} now={props.now} adminFeedOn={props.adminFeedOn} brainOn={props.brainOn} /> : null;
 }
 
 /** Marks ids that appeared after the first render, for one second, so they play the enter animation. */
@@ -697,7 +697,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
         )}
         {traffic && <NoticeDock />}
       </div>
-      <RespondHost sessions={state.sessions} now={now} adminFeedOn={state.features["activity-feed"] !== false} />
+      <RespondHost sessions={state.sessions} now={now} adminFeedOn={state.features["activity-feed"] !== false} brainOn={state.features.brain === true} />
     </div>
   );
 }
