@@ -682,3 +682,97 @@ describe('a failed connection with nothing to serve or queue answers as unreacha
     }
   });
 });
+
+describe('what a sent save leaves in the copy (#1432)', () => {
+  /** A server that applies a save: the memory is then at v2 with the text sent. */
+  const applying = () => {
+    let current = memory('m1');
+    return (method: string, path: string, body: unknown): PeerCallOutcome => {
+      if (method === 'PUT' && path.endsWith('/memories/m1')) {
+        current = memory('m1', { version: 'v2', body: (body as { body: string }).body });
+        return json(200, { ok: true, created: false, id: 'm1', version: 'v2', changed: true });
+      }
+      if (method === 'GET' && path.endsWith('/memories/m1')) return json(200, { ok: true, memory: current });
+      return okAnswer(method, path);
+    };
+  };
+  const readOffline = async (w: ReturnType<typeof world>) => JSON.parse(((await w.off.call('GET', `${BRAIN}/memories/m1`)) as { text: string }).text).memory as { body: string; version: string };
+  const settle = async (w: ReturnType<typeof world>) => {
+    w.down = false;
+    w.t += 1000;
+    await w.off.call('GET', `${BRAIN}/tags`);
+    await w.off.idle();
+  };
+
+  test('once the save is sent the copy no longer shows its text over the old version, so the next save is from the version the server has', async () => {
+    const w = world(applying());
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    w.down = 'unreachable';
+    await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'edited' });
+    expect(await readOffline(w)).toMatchObject({ body: 'edited', version: 'v1' });
+    await settle(w);
+    expect(await w.off.queued()).toEqual([]);
+    // online again, the memory is read at the version the server has
+    expect(await readOffline(w)).toMatchObject({ body: 'edited', version: 'v2' });
+    w.down = 'unreachable';
+    const again = await readOffline(w);
+    expect(again.version).toBe('v2');
+    // a second save made from what was just read carries v2 and is sent without a conflict
+    await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: again.version, body: 'second' });
+    await settle(w);
+    expect(await w.off.conflicts()).toEqual([]);
+    expect(await w.off.queued()).toEqual([]);
+  });
+
+  test('a copy made before the save is not shown with the sent text over its old version', async () => {
+    const w = world(applying());
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    w.down = 'unreachable';
+    await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'edited' });
+    await settle(w);
+    w.down = 'unreachable';
+    // nothing was read since the send: the copy holds no entry for it, rather than 'edited' over v1
+    const out = await w.off.call('GET', `${BRAIN}/memories/m1`);
+    const shown = typeof out === 'string' ? null : (JSON.parse(out.text) as { memory?: { body: string; version: string } }).memory;
+    expect(shown && shown.body === 'edited' && shown.version === 'v1').toBeFalsy();
+  });
+
+  test('keeps the entry while another save of the same memory is still queued', async () => {
+    // A second save is made while the first is on its way: it is a new entry, since the first is claimed, and the copy keeps showing it.
+    const inner = applying();
+    let during: (() => Promise<unknown>) | null = null;
+    let second: Promise<unknown> | null = null;
+    const w = world((m, p, b) => {
+      const out = inner(m, p, b);
+      if (m === 'PUT' && during) {
+        w.down = 'unreachable';
+        second = during();
+        during = null;
+      }
+      return out;
+    });
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    w.down = 'unreachable';
+    await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'edited' });
+    during = () => w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'third' });
+    await settle(w);
+    await second;
+    await w.off.idle();
+    expect(await w.off.queued()).toHaveLength(1);
+    w.down = 'unreachable';
+    expect(await readOffline(w)).toMatchObject({ body: 'third' });
+  });
+
+  test('keeps only the last 100 conflicts', async () => {
+    const w = world((m, p) => (m === 'PUT' ? json(409, { ok: false, code: 'version-mismatch', error: 'moved' }) : okAnswer(m, p)));
+    for (let i = 0; i < 105; i++) {
+      w.down = 'unreachable';
+      await w.off.call('PUT', `${BRAIN}/memories/m${i}`, { version: 'v1', body: `b${i}` });
+      await settle(w);
+    }
+    const kept = await w.off.conflicts();
+    expect(kept).toHaveLength(100);
+    expect(kept[99]!.memoryId).toBe('m104');
+    expect(kept[0]!.memoryId).toBe('m5');
+  });
+});

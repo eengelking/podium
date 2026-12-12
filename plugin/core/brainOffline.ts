@@ -513,6 +513,9 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         const final = (status: number, code: string | null, words: string): Conflict => ({ id: entry.id, at: entry.at, failedAt: deps.now(), kind: entry.kind, method: entry.method, rest: entry.rest, body: entry.body, ...(entry.memoryId ? { memoryId: entry.memoryId } : {}), status, code, words });
         let conflict: Conflict | null = null;
         let transient = false;
+        // An `unanswered` save stays queued and is sent again. That is safe: a save that was applied is sent as a compare-and-swap from the old
+        // version, so the resend only gets `version-mismatch`, and a created memory sent twice is held back as `similar`. Either ends in a conflict for
+        // the person to read, never in lost data.
         if (out === 'unreachable' || out === 'unanswered' || unreached(out)) {
           wasDown = true;
           transient = true;
@@ -525,8 +528,16 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         }
         if (transient) delete entry.claim;
         else ob.queued.splice(i, 1);
-        if (conflict) ob.conflicts.push(conflict);
+        if (conflict) ob.conflicts = [...ob.conflicts, conflict].slice(-OUTBOX_MAX);
         await saveOutbox(ob);
+        // The save is settled (sent, or kept as a conflict): the copy no longer shows its text over the version it was made from, so the next read opens the memory again.
+        if (!transient && entry.kind === 'save' && entry.memoryId && !ob.queued.some((e) => e.kind === 'save' && e.memoryId === entry.memoryId)) {
+          const copy = await loadCopy();
+          if (copy?.entries[entry.memoryId]?.pending) {
+            delete copy.entries[entry.memoryId];
+            await saveCopy(copy);
+          }
+        }
         if (conflict) deps.onConflict?.(conflict);
         return transient;
       });
