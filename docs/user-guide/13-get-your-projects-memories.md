@@ -1,0 +1,127 @@
+---
+title: "Get your project's memories"
+description: "Follow the steps from an Admin assigning a project to your first Claude Code session that loads the project's memories."
+group: "Getting started"
+order: 13
+---
+
+# Get your project's memories
+
+This page covers what an Admin and a new person each do so that the person's Claude Code sessions get a project's memories. It is for
+someone who has been added to Podium and for the Admin adding them. It assumes the server is running with authentication on and that
+you have read [Set it up](02-set-it-up.md). A certificate and an install alone give you no memories: the steps below turn them on.
+
+Memory mode is built for Claude Code. OpenCode's memory mode is not built yet, so this page says nothing about what an OpenCode
+session does with it.
+
+## What each person does
+
+| Who | Step |
+|---|---|
+| Admin | 1. Turn the brain on, assign the project to a group, put the person in that group and name maintainers |
+| New person | 2. Install the reporter with your reporter config file |
+| New person | 3. Sign in to the console with your name and token |
+| New person | 4. Turn the brain on for your machine and pick a mode |
+| New person | 5. Turn Claude Code's own memory off |
+| New person | 6. Start a session in a clone of the project's repository |
+
+## 1. The Admin gives the person the project
+
+Memories belong to a project, and you are shown only the memories of projects you are a member of. The Admin decides that, and nothing
+below works until it is done.
+
+1. In Admin > Settings > Feature flags, turn **Brain** on. It asks first ("Turn the brain on?"). It is off by default, and
+   [Memory settings](05-admin/15-memory-projects.md#memory-settings) has the same switch.
+2. In Admin > Memories > **Memory projects**, open the project and under **Assigned groups** add a group that the new person is
+   in. A person is a member of every project assigned to any of their groups. The project is found by the name of the repository
+   (for `git@github.com:eengelking/podium.git`, `podium`), so the project must have that name among its **Repository names**. If no
+   project has it yet, the first session that reports it makes one.
+3. Under **Maintainers**, appoint at least one member. Maintainers approve the changes that members request, so a project with none
+   still shows its memories to members, but its requests wait.
+4. Give the person a console token and a reporter config file (Admin > People > **Create user**, or **Reissue config**). Podium shows
+   the token once. See [People page](05-admin/03-people-page.md).
+
+Each change to who can read a project is told to the person and to the project's maintainers. Nobody has to be asked to keep quiet,
+and there is no setting that stops it.
+
+## 2. Install the reporter
+
+Save the reporter config file in `~/.podium/` and install `podium-reporter` as in [Set it up](02-set-it-up.md#2-install-the-reporter-mod).
+Start a Claude Code session and run `/podium`. You should see `TLS: connected over HTTPS`.
+
+The certificate is what lets a reporter send. It is not what gives you memories, and the reporter has no console token of its own.
+
+## 3. Sign in to the console
+
+Open the console and choose **Sign in** at the far right of the top bar. Type your name and your token.
+
+> **Warning:** Keep your console token out of the reporter's settings and out of every file on your machine, including
+> `~/.podium/config.env`, `opencode.json` and the plugin's Settings. The token is how you approve a request, accept an
+> offer and restore a memory, and those acts have to come from you. A process that can read a file holding the token can do them in
+> your name. A reporter does not use the token, so it never needs to be written down for one.
+
+## 4. Turn on the brain for your machine
+
+A machine does the lowest of three switches: the Admin's **Brain** flag, this machine's `brain` option and your own mode. All three
+have to allow it.
+
+1. In Claude Code, run `/plugin configure podium-reporter@eengelking-marketplace` and set **Allow the brain** to `sync` or `memory`.
+   It is `off` by default. Set it to `memory` if you want memory mode, because a machine set to `sync` runs sync even when you
+   choose Memory in the console.
+2. In the console, open **My reporters**, find this machine's row and press its **Memories** button. On the **Settings** tab, choose
+   **Read** or **Read and write** under **Brain**, then **Sync** or **Memory** under **Mode**. Choosing Read or Read and write turns
+   the brain on and starts in Sync.
+
+| Choice | What a session on this machine does |
+|---|---|
+| **Read** | Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag. |
+| **Read and write** | Agents can also save, change, delete, check, vote and flag, on your own memories. |
+| **Sync** | Agents ask for memories with a tool, while Claude Code keeps its own memory. The sync of memory files is not built yet. |
+| **Memory** | The brain takes the place of Claude Code's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
+
+Changes save as you make them and take effect at the next session.
+
+## 5. Turn Claude Code's own memory off
+
+In memory mode Podium hides Claude Code's own memory from the model for the session, but it cannot turn it off for good. So that two
+memories never disagree, a toast and a line in the transcript ask you, once for the session, to turn it off yourself. Only you see it;
+the model does not. Use the `autoMemoryEnabled` setting or the `/memory` command.
+
+A session you resume or fork keeps the memory it started with until you run `/compact` or `/clear`.
+
+## 6. Start a session in a clone of the project
+
+Start Claude Code in a folder of a clone of the project's repository, one whose `origin` remote names the repository. The project is
+decided once, from the session's first report, and the session keeps it for its life.
+
+- **A folder with no `origin` remote** has no project until you name one under **No git remote** in the machine's **Memories** window
+  (see [Directories with no git remote](04-reading-the-console/14-my-reporters.md#directories-with-no-git-remote)). It applies to
+  sessions that start after you save it.
+- **A fork** has the same repository name, so it is the same project.
+
+## Check that it worked
+
+1. The status line says `live brain` once Podium has answered the session-start load or a prompt's search. It says
+   `offline copy, <date>` when the reporter's own copy answered instead, and nothing about the brain when no one answered or the brain is
+   off.
+2. Send a prompt. Memories that match it are attached, at most five.
+3. Ask the agent what it remembers about the project. It can open one with the `podium_brain_get` tool.
+
+If none of that happens, check each switch in step 4, that your name is in a group the project is assigned to, and that the session
+started in a folder that finds the project.
+
+## What this does not protect
+
+- **No notice covers someone with access to the database or the server's files.** Podium tells you when an Admin reads something of
+  yours through the console. A person who can open the database or the server's files, or run commands on the server, is not an
+  Admin read, so nothing tells you.
+- **A hostile process on your own machine** that can read the reporter's config file can claim to work in any repository you are a
+  member of. The switches decide which reporters may use the brain, and you turn it on only for machines you trust.
+- **A purge does not reach files already on a machine,** so a secret that was exposed is rotated as well.
+
+## Where to go next
+
+- [My reporters](04-reading-the-console/14-my-reporters.md#brain) has every setting in the Memories window.
+- [Project memory requests](04-reading-the-console/19-project-memory-requests.md) says how a change to a project's memories is asked for and decided.
+- [Memory projects](05-admin/15-memory-projects.md) is the Admin's side.
+- [Remove it](11-remove-it.md) takes Podium off the machine.
