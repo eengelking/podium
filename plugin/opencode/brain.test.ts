@@ -108,18 +108,21 @@ interface Rig {
   down: boolean;
   /** What the refused connection says. */
   failure: string;
+  /** Podium cannot be reached, and the connection says so with a 502 naming it, as a TLS helper does, and not by throwing. */
+  helper: boolean;
   files: Map<string, string>;
 }
 
 function rig(env: Record<string, string>, offline = false): Rig {
   const files = new Map<string, string>();
-  const x = { files, down: false, failure: 'connect ECONNREFUSED', calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
+  const x = { files, down: false, failure: 'connect ECONNREFUSED', helper: false, calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
   const fetch: FetchLike = async (url, init) => {
     const path = url.replace('http://podium.test', '');
     if (path === '/api/fleet/report') {
       x.reports.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: '{}' };
     }
+    if (x.down && x.helper) return { status: 502, ok: false, text: JSON.stringify({ error: 'ECONNREFUSED' }) };
     if (x.down) throw new Error(x.failure);
     x.calls.push({ method: init.method, path, body: init.body ? JSON.parse(init.body) : undefined });
     const a = path.endsWith('/brain/status') ? x.status : x.answer;
@@ -254,6 +257,32 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
       const read = await x.r.brainTool('podium_brain_get', ROOT, { id: 'm1' });
       expect(read).toContain('offline copy');
       expect(await x.r.brainTool('podium_brain_save', ROOT, { id: 'm1', version: 'v1', body: message })).toContain('Queued');
+    }
+  });
+
+  it('answers every tool that has nothing to serve or queue in the same words whether the failed connection throws or is a 502', async () => {
+    const calls: [string, Record<string, unknown>][] = [
+      ['podium_brain_delete', { id: 'm1', version: 'v1' }],
+      ['podium_brain_flag', { id: 'm1', reason: 'out of date' }],
+      ['podium_brain_vote', { id: 'm1', reason: 'up' }],
+      ['podium_brain_checked', { id: 'm1' }],
+      ['podium_brain_approve', { requestId: 'r1', outcome: 'approve' }],
+      ['podium_brain_request', { action: 'withdraw', requestId: 'r1' }],
+      ['podium_brain_get', { id: 'nothing-cached' }],
+      ['podium_brain_search', { query: 'nothing cached' }],
+      ['podium_brain_tags', {}],
+    ];
+    for (const [name, input] of calls) {
+      const thrown = rig({ PODIUM_BRAIN: 'memory' }, true);
+      await thrown.r.tick();
+      thrown.down = true;
+      const want = await thrown.r.brainTool(name as 'podium_brain_get', ROOT, input);
+      expect(want, name).toContain('cannot be reached');
+      const refused = rig({ PODIUM_BRAIN: 'memory' }, true);
+      await refused.r.tick();
+      refused.down = true;
+      refused.helper = true;
+      expect(await refused.r.brainTool(name as 'podium_brain_get', ROOT, input), name).toBe(want);
     }
   });
 

@@ -636,3 +636,49 @@ describe('a connection that failed is down, in every form the call path reports 
     }
   });
 });
+
+describe('a failed connection with nothing to serve or queue answers as unreachable does (#1432)', () => {
+  const helperDown = json(502, { error: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:4380' });
+  const CASES: [string, Record<string, unknown>][] = [
+    ['podium_brain_delete', { id: 'm1', version: 'v1' }],
+    ['podium_brain_flag', { id: 'm1', reason: 'out of date' }],
+    ['podium_brain_flag', { id: 'm1', clear: true }],
+    ['podium_brain_vote', { id: 'm1', reason: 'up' }],
+    ['podium_brain_checked', { id: 'm1' }],
+    ['podium_brain_approve', { requestId: 'r1', outcome: 'approve' }],
+    ['podium_brain_request', { action: 'withdraw', requestId: 'r1' }],
+    ['podium_brain_requests', { state: 'pending' }],
+    ['podium_brain_resource', { id: 'm1', resource: 'x1' }],
+  ];
+  const READS: [string, Record<string, unknown>][] = [['podium_brain_get', { id: 'm1' }], ['podium_brain_search', { query: 'deploy' }], ['podium_brain_tags', {}]];
+  const run = (w: ReturnType<typeof world>, name: string, input: Record<string, unknown>) => runBrainTool(name as 'podium_brain_get', input, { subagent: false, io: { sessionId: 's1', call: w.off.call }, off: () => 'off' });
+
+  for (const [name, input] of [...CASES, ...READS]) {
+    test(`${name} ${JSON.stringify(input)} with an empty copy`, async () => {
+      const a = world(okAnswer);
+      a.down = 'unreachable';
+      const want = await run(a, name, input);
+      expect(want).toContain('cannot be reached');
+      const b = world(okAnswer);
+      b.down = helperDown;
+      const got = await run(b, name, input);
+      expect(got).toBe(want);
+      expect(got).not.toContain('ECONNREFUSED');
+    });
+  }
+
+  test('without the offline layer (sync mode) a failed connection reads the same', async () => {
+    for (const [name, input] of [...CASES, ...READS]) {
+      const io = (out: PeerCallOutcome) => ({ sessionId: 's1', call: async () => out });
+      const want = await runBrainTool(name as 'podium_brain_get', input, { subagent: false, io: io('unreachable'), off: () => 'off' });
+      expect(await runBrainTool(name as 'podium_brain_get', input, { subagent: false, io: io(helperDown), off: () => 'off' })).toBe(want);
+    }
+  });
+
+  test('a real answer keeps its own words', async () => {
+    for (const out of [json(404, { error: 'No such memory' }), json(403, { code: 'read-only', error: 'ECONNREFUSED is in the words' }), json(500, { error: 'boom' }), json(502, { error: 'bad gateway' })]) {
+      const text = await runBrainTool('podium_brain_vote', { id: 'm1', reason: 'up' }, { subagent: false, io: { sessionId: 's1', call: async () => out }, off: () => 'off' });
+      expect(text).not.toContain('cannot be reached');
+    }
+  });
+});

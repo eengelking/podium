@@ -10,7 +10,7 @@ import { isBrainTool } from './brainName.ts';
 import { oneLine, refusalAnswer, errorOf } from './peers.ts';
 import type { BrainMemory, BrainResourceAnswer, BrainSaveAnswer, BrainSimilar } from './protocol.ts';
 import { sessionPath } from './respond.ts';
-import { UNANSWERED, UNREACHABLE, type PeerCallOutcome } from './peerTools.ts';
+import { UNANSWERED, UNREACHABLE, unreachableOnFailure, type PeerCallOutcome } from './peerTools.ts';
 
 export { isBrainTool };
 
@@ -671,7 +671,7 @@ export async function runBrainTool(name: BrainToolName, input: unknown, host: { 
   if (host.subagent) return SUBAGENT_BRAIN;
   if (!host.io) return host.off(tool.refused);
   try {
-    return await tool.run((input && typeof input === 'object' ? input : {}) as Input, host.io);
+    return await tool.run((input && typeof input === 'object' ? input : {}) as Input, { ...host.io, call: unreachableOnFailure(host.io.call) });
   } catch {
     return `${tool.refused} The reporter could not finish this call; /podium shows the connection.`;
   }

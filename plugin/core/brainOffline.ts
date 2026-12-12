@@ -13,7 +13,7 @@
 // implements over its own files (a folder only the user can open, a file only the user can read).
 import { errorOf } from './peers.ts';
 import type { BrainMode } from './protocol.ts';
-import type { PeerCallOutcome } from './peerTools.ts';
+import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
 import { sessionPath } from './respond.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -206,17 +206,6 @@ const codeOf = (out: { text: string }): string | null => {
   return typeof c === 'string' ? c : null;
 };
 const reply = (status: number, body: Record<string, unknown>): PeerCallOutcome => ({ status, text: JSON.stringify(body) });
-/**
- * A connection that failed. Where the call goes through the TLS helper (Claude Code), a refused, reset or unresolvable connection is not a thrown
- * error but a 502 from the helper whose body names it (`{"error":"ECONNREFUSED"}`); where the harness connects itself (OpenCode) it is
- * `unreachable`. Only a 502 or 504 whose `error` is such a name counts: Podium's own answers, a 5xx included, carry other words.
- */
-const CONNECT_FAILURE = /^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|UPSTREAM_ERROR)$|^fetch failed$|\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN)\b/;
-const connectFailed = (out: { status: number; text: string }): boolean => {
-  if (out.status !== 502 && out.status !== 504 && out.status !== 0) return false;
-  const e = parse(out).error;
-  return typeof e === 'string' && CONNECT_FAILURE.test(e);
-};
 const isDown = (out: PeerCallOutcome): boolean => out === 'unreachable' || out === 'unanswered' || connectFailed(out) || (out.status === 503 && codeOf(out) === 'indexing');
 /** Podium answered, even if with a refusal: that is contact. A gateway's 502, a failed connection or an unnamed 503 is not. */
 const isContact = (out: PeerCallOutcome): boolean => out !== 'unreachable' && out !== 'unanswered' && !connectFailed(out) && (out.status < 500 || (out.status === 503 && codeOf(out) === 'indexing'));

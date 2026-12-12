@@ -288,6 +288,28 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     }
   })
 
+  test('every tool that cannot be served or queued answers as unreachable does when the helper answers 502 ECONNREFUSED', MEMORY_MODE, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    w.server.down = 'helper'
+    const calls: [string, Record<string, unknown>][] = [
+      ['podium_brain_delete', { id: 'm1', version: 'v1' }],
+      ['podium_brain_flag', { id: 'm1', reason: 'out of date' }],
+      ['podium_brain_vote', { id: 'm1', reason: 'up' }],
+      ['podium_brain_checked', { id: 'm1' }],
+      ['podium_brain_approve', { requestId: 'r1', outcome: 'approve' }],
+      ['podium_brain_request', { action: 'withdraw', requestId: 'r1' }],
+      ['podium_brain_get', { id: 'nothing-cached' }],
+      ['podium_brain_search', { query: 'nothing cached' }],
+      ['podium_brain_tags', {}],
+    ]
+    for (const [name, input] of calls) {
+      const text = await callTool($, w, name, input)
+      expect(text, name).toContain('cannot be reached')
+      expect(text, name).not.toContain('ECONNREFUSED')
+    }
+  })
+
   test('keeps no copy with the option on sync', ON, async ($, on) => {
     const w = world(on)
     w.server.routes['GET /brain/memories/m1'] = { status: 200, body: MEMORY }
