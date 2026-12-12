@@ -46,6 +46,9 @@ export async function raceDeadline<T>(work: Promise<T>, ms: number, sleep: (ms: 
   return Promise.race([work.catch(() => 'timeout' as const), late]);
 }
 
+/** Memory mode's own calls, the ones whose failure is remembered for a while so that a stopped server costs one deadline and not one for each prompt. */
+export const isOwnMemoryPath = (path: string): boolean => /\/brain\/(load|search)$/.test(path);
+
 const bodyOf = (out: PeerCallOutcome): Record<string, unknown> | null => {
   if (out === 'unreachable' || out === 'unanswered' || out.status < 200 || out.status >= 300) return null;
   try {

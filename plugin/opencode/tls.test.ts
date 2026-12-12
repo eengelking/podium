@@ -643,6 +643,7 @@ function fakeCtx(options: Record<string, unknown>, directory: string, events: un
   const commands: { name: string; description?: string; execute: (i: any) => Promise<void> }[] = [];
   const tools: { name: string; description: string; input: unknown; execute: (input: unknown, context: { sessionID: string }) => Promise<{ content: string }> }[] = [];
   const prompts: unknown[] = [];
+  const synthetics: unknown[] = [];
   const generated: unknown[] = [];
   const hooks: Record<string, (i: any) => void> = {};
   const transforms: (() => void)[] = [];
@@ -670,13 +671,14 @@ function fakeCtx(options: Record<string, unknown>, directory: string, events: un
       },
     },
     storage: { get: async (k: string) => stored.get(k), set: async (k: string, v: unknown) => void stored.set(k, v) },
-    session: { prompt: async (i: unknown) => void prompts.push(i), hook: async (name: string, cb: (i: any) => void) => { hooks[name] = cb; return { dispose: async () => undefined }; } },
+    session: { prompt: async (i: unknown) => void prompts.push(i), get: async (i: { sessionID: string }) => ({ id: i.sessionID }), synthetic: async (i: unknown) => void synthetics.push(i), hook: async (name: string, cb: (i: any) => void) => { hooks[name] = cb; return { dispose: async () => undefined }; } },
     model: { list: async () => ({ data: [{ providerID: 'local', id: 'qwen-mini', type: 'chat', enabled: true, status: 'active', cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] }] }) },
     experimental: { generate: { text: async (i: unknown) => { generated.push(i); return { text: 'Because of X.' }; } } },
     emitted,
     commands,
     tools,
     prompts,
+    synthetics,
     generated,
     hooks,
     stored,
@@ -878,6 +880,75 @@ describe('the plugin entry reports what an idle session still runs (#987)', () =
       });
     } finally {
       globalThis.fetch = realFetch;
+    }
+  });
+});
+
+describe('the plugin entry makes the brain the memory in memory mode (#1431)', () => {
+  const LOAD = { ok: true, mode: 'memory', project: { id: 3, name: 'podium' }, total: 1, items: [{ id: 'm1', kind: 'project', projectId: 3, type: 'feedback', state: 'active', name: 'Use tabs', description: 'Tabs, not spaces', tags: [], pinned: false, weight: 1, writtenBy: { kind: 'person', name: 'Maya' } }] };
+  const MATCH = { id: 'm9', kind: 'personal', type: 'feedback', state: 'active', name: 'Prefer small PRs', description: 'Keep a PR to one idea', tags: [], projectId: null };
+  const fakeServer = () => {
+    const urls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (u: unknown) => {
+      const url = String(u);
+      urls.push(url);
+      const body = url.endsWith('/brain/load') ? LOAD : url.endsWith('/brain/search') ? { ok: true, items: [MATCH] } : {};
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    return { urls, restore: () => void (globalThis.fetch = realFetch) };
+  };
+  const events = (id: string, dir: string) => [{ id: `${id}-1`, type: 'session.created', data: { sessionID: id, slug: 'x', version: '2.2.5' }, created: Date.now(), location: { directory: dir } }];
+
+  it('adds the context and prompt hooks, loads in front of the messages, attaches a prompt\'s matches as a synthetic message and shows the words in the footer', async () => {
+    const server = fakeServer();
+    try {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig(), PODIUM_BRAIN: 'memory' }, async () => {
+        const setup = (plugin as unknown as { setup: Setup }).setup;
+        const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/mem', events('ses_mem', '/loc/mem'));
+        const stop = await setup(ctx);
+        expect(Object.keys(ctx.hooks)).toEqual(expect.arrayContaining(['context', 'prompt']));
+        for (let waited = 0; !server.urls.some((u) => u.endsWith('/api/fleet/report')) && waited < 5000; waited += 50) await new Promise((r) => setTimeout(r, 50));
+        const messages: unknown[] = [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }];
+        await ctx.hooks.context!({ sessionID: 'ses_mem', messages });
+        expect(messages).toHaveLength(2);
+        expect(JSON.stringify(messages[0])).toContain('Use tabs: Tabs, not spaces');
+        await ctx.hooks.prompt!({ sessionID: 'ses_mem', messageID: 'msg_typed', prompt: { text: 'how big should a pull request be?' } });
+        expect(ctx.synthetics).toHaveLength(1);
+        expect(ctx.synthetics[0]).toMatchObject({ sessionID: 'ses_mem', resume: false });
+        expect(JSON.stringify(ctx.synthetics[0])).toContain('Prefer small PRs');
+        // The footer says so at once, after the connection's own words.
+        expect(ctx.emitted.filter((e) => e.name === 'status').map((e) => e.data.text as string).at(-1)).toMatch(/ · live brain$/);
+        await stop();
+      });
+    } finally {
+      server.restore();
+    }
+  });
+
+  it('adds no hook in any other mode, and a session that has a parent is told from its own word', async () => {
+    const server = fakeServer();
+    try {
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig(), PODIUM_BRAIN: 'sync' }, async () => {
+        const ctx = fakeCtx({}, '/loc/syn');
+        const stop = await (plugin as unknown as { setup: Setup }).setup(ctx);
+        expect(Object.keys(ctx.hooks)).not.toContain('context');
+        expect(Object.keys(ctx.hooks)).not.toContain('prompt');
+        await stop();
+      });
+      await withEnv({ ...PODIUM_ENV, HOME: homeWithConfig(), PODIUM_BRAIN: 'memory' }, async () => {
+        const ctx = fakeCtx({ flushIntervalMs: 200 }, '/loc/kid', events('ses_kid', '/loc/kid'));
+        // OpenCode says this session has a parent, and a lookup that fails is not an answer.
+        ctx.session.get = async (i: { sessionID: string }) => (i.sessionID === 'ses_kid' ? { id: i.sessionID, parentID: 'ses_parent' } : Promise.reject(new Error('gone')));
+        const stop = await (plugin as unknown as { setup: Setup }).setup(ctx);
+        await ctx.hooks.prompt!({ sessionID: 'ses_kid', messageID: 'msg_task', prompt: { text: 'look into the parser for me' } });
+        await ctx.hooks.prompt!({ sessionID: 'ses_lost', messageID: 'msg_x', prompt: { text: 'a question about tabs' } });
+        expect(ctx.synthetics).toEqual([]);
+        expect(server.urls.some((u) => u.endsWith('/brain/search'))).toBe(false);
+        await stop();
+      });
+    } finally {
+      server.restore();
     }
   });
 });

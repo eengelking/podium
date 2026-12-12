@@ -440,12 +440,12 @@ function Alerts({ r, adminOn, how }: { r: BrainReporter; adminOn: boolean; how: 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="mm-what">{children}</p>;
 
 /**
- * What Memory mode does, said only where it is true (#1430): Claude Code loads the summaries at a session's start, searches each prompt, keeps the search text for the person and keeps a dated copy for outages. OpenCode does none of it yet
- * (#1431), so a machine that runs OpenCode, or whose harness is not known yet, says only that the brain is the harness's memory. The numbers are the ones the reporter uses (`MEMORY_MODE_LIMITS`).
+ * What Memory mode does, said only where it is true (#1430, #1431): Claude Code and OpenCode both load the summaries at a session's start, search each prompt, keep the search text for the person and keep a dated copy for outages. A machine
+ * whose harness is not known yet says only that the brain is the harness's memory. The numbers are the ones the reporter uses (`MEMORY_MODE_LIMITS`).
  */
 export function memoryModeWords(harnesses: readonly string[]): string {
   const base = "The brain is the harness's memory.";
-  if (!harnesses.includes("claude-code") || harnesses.includes("opencode")) return base;
+  if (harnesses.length === 0) return base;
   const { loadChars, matches, queryDays } = MEMORY_MODE_LIMITS;
   return `${base} Names and descriptions load when a session starts, up to about ${Math.round(loadChars / 1000)} KB. Every prompt is searched and up to ${matches} matches attached; the search text is kept ${queryDays} days, for you only. A dated copy covers outages.`;
 }

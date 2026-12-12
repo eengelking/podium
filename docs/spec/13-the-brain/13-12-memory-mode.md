@@ -19,6 +19,9 @@ true. In Claude Code the brain being the memory leaves out the system prompt's m
 and the person is asked once for the session, in a notice that only they see (a toast and a line in the transcript), to turn native memory
 off for good. The model never sees it, and the status line does not show native memory. A suppression hook that fails leaves native
 memory on. A session that is resumed or forked keeps the memory it started with until `/compact` or `/clear`, and the person is told so.
+OpenCode 2.2.5 has no memory of its own, so there is nothing to hide and nobody is asked. A Claude Code backend running inside OpenCode may bring Claude Code's own memory with it. That was
+not run (#1431: no such backend was available to try), so it is an exclusion and not a promise: the reporter in OpenCode neither detects nor hides it, and the
+person turns that memory off in the backend itself, as Claude Code's own notice says.
 When a person turns `memory` mode on, they are offered a one-time import: the first-sync dry run of
 [13.5](13-05-sync-with-local-memory-files.md), uploading only. The local files stay where they are. Sync does not otherwise run.
 
@@ -28,6 +31,9 @@ The reporter loads **summaries** (name and description) of the person's own memo
 project's memories: pinned first, then by weight, to about 25 KB (the cut counts characters), with a line that says how many were left out.
 The server sends at most 200 summaries ([13.11](13-11-interfaces.md)). The block says it is information, not instruction, and does not sit
 where the harness presents text as instructions. A body is opened with a tool. A load that is late for the first message is carried by the next prompt.
+In OpenCode the load is a message of its own that the `context` hook puts in front of every request's messages (an instruction entry would be presented as instructions, and
+a changed prompt is stored and shown as the person's own words). The text is built once for a load and given again, byte for byte, on every request, so the
+provider's cache holds. A subagent's requests carry the root session's load, and a load that lands late is in the next request.
 
 ## 13.12 Every prompt
 
@@ -35,6 +41,10 @@ When a person submits a prompt, the reporter runs the secret check, sends the te
 matching summaries that are not already loaded. A prompt that matches a secret pattern is not searched. A search counts against the
 session's rate limit. A task prompt given to a subagent is not searched. The text is stored for the person only
 ([13.13](13-13-the-record.md)). A search that fails or takes more than 2 seconds attaches nothing and does not hold the prompt.
+In OpenCode the matches are a synthetic message (`resume: false`) added in the `prompt` hook: it reaches the model before the prompt, is stored, so it stays the same on
+every later request, and is not shown as the person's words. A subagent's task prompt also runs that hook, so a session is told to be a child by its `parentID`, which OpenCode
+is asked for because `session.created` can arrive after the hook, and a child is not searched. Neither is a message or notice the reporter itself submitted for Podium, a command, or a prompt that
+holds a secret. Every wait has the reporter's own deadline, because OpenCode puts no time limit on a hook.
 
 ## 13.12 What the person sees
 

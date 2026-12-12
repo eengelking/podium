@@ -84,7 +84,8 @@ Not checked on Windows.
 | Time limit of a hook | Verified that none was seen: a 45 second wait in the `prompt` hook held the request for 45 seconds, so the plugin needs its own deadline |
 | Server refused or `503` | Verified. Both answer at once from the plugin's own `fetch` and the prompt goes on. A hung server holds it as the time limit above does |
 | A memory of its own | Verified for 2.2.5: none |
-| A Claude Code backend inside OpenCode | Not run |
+| A Claude Code backend inside OpenCode | Not run, in #1386 or in #1431: no such backend was installed or signed in on the machine that built memory mode in OpenCode, so whether it brings Claude Code's own memory is not known. It is an exclusion: the reporter in OpenCode neither detects nor hides that memory ([13.12](13-12-memory-mode.md)) |
+| Memory mode in OpenCode (#1431) | Built on the rows above: the load is a message of the `context` hook, a prompt's matches a synthetic message, a child is told by `parentID`, and every wait has the reporter's own deadline. Its status words are drawn in the prompt's footer after the connection's. What reaches a real model is for `/podium-live-test` (C31) to show |
 
 ## 13.5 What is mirrored
 
