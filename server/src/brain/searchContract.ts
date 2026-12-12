@@ -38,6 +38,11 @@ const scenario: Scenario = async (s: Storage, rec) => {
   await make('personal', ed.id, alpha.id, 'ünïcode Straße notes', { body: 'Ünïcode text with ß and İstanbul' });
   for (let i = 0; i < 12; i++) await make('personal', ed.id, alpha.id, `filler ${i}`, { body: `unrelated words number ${i}` });
 
+  await make('project', null, alpha.id, 'quokka routing', { body: 'The router lives in ./server/src/quokka.ts, see #77 and https://example.com/quokka/.' });
+  await make('personal', ed.id, alpha.id, 'quokka private note', { body: 'Also touches server/src/quokka.ts:40' });
+  await make('personal', dana.id, alpha.id, 'quokka of dana', { body: 'Danas note on server/src/quokka.ts' });
+  await make('project', null, beta.id, 'quokka in beta', { body: 'server/src/quokka.ts again' });
+
   const search = new BrainSearch(s.brain, undefined, () => now);
   await rec('a search before the index is built is told to wait', search.search({ personId: ed.id, projectId: alpha.id, memberOf: [alpha.id] }, { query: 'deploy' }).then(() => 'answered', (e: unknown) => (e instanceof IndexingError ? 'indexing' : String(e))));
   await search.start();
@@ -58,6 +63,14 @@ const scenario: Scenario = async (s: Storage, rec) => {
   await run('folded letters', member, 'ÜNÏCODE STRAßE');
   await run('a tag with no words', member, '', { tags: ['style'] });
   await run('tags and a word', member, 'tabs', { tags: ['style'] });
+  await run('a file path required', member, '', { reference: 'server/src/quokka.ts' });
+  await run('a file path typed with ./ and words', member, 'routing', { reference: './server/src/quokka.ts' });
+  await run('an issue required as #N and as N', member, '', { reference: '#77' });
+  await run('an issue required as a bare number', member, '', { reference: '77' });
+  await run('an address required', member, '', { reference: 'https://Example.com/quokka' });
+  await run('a path, by a person who is not a member', outsider, '', { reference: 'server/src/quokka.ts' });
+  await run('a path in another project', global, '', { reference: 'server/src/quokka.ts' });
+  await run('a reference nothing holds', member, '', { reference: 'nowhere/none.ts' });
   await run('a type', member, '', { type: 'user' });
   await run('a kind', member, 'deploy', { kind: 'project' });
   await run('Global only', member, '', { globalOnly: true });
@@ -101,11 +114,20 @@ export function brainSearchCases(o: Openers): void {
     expect(trace.get('a fact only a resource holds')).toEqual(['old deploy checklist']);
     expect(trace.get('folded letters')).toEqual(['ünïcode Straße notes']);
     expect(trace.get('a tag with no words')).toEqual(['ed global habits', 'ed prefers tabs']);
+    const sorted = (label: string): unknown => [...(trace.get(label) as string[])].sort((a, b) => a.localeCompare(b));
+    expect(sorted('a file path required')).toEqual(['quokka private note', 'quokka routing']);
+    expect(sorted('a file path typed with ./ and words')).toEqual(['quokka routing']);
+    expect(sorted('an issue required as #N and as N')).toEqual(['quokka routing']);
+    expect(sorted('an issue required as a bare number')).toEqual(['quokka routing']);
+    expect(sorted('an address required')).toEqual(['quokka routing']);
+    expect(trace.get('a path, by a person who is not a member')).toEqual(['quokka private note']);
+    expect(trace.get('a path in another project')).toEqual([]);
+    expect(trace.get('a reference nothing holds')).toEqual([]);
     expect(trace.get('a type')).toEqual(['ed global habits']);
     expect(trace.get('a kind')).toEqual(['deploy pipeline', 'database migrations']);
     expect(trace.get('Global only')).toEqual(['ed global habits']);
-    expect((trace.get('the pages of an empty query') as string[][]).flat()).toHaveLength(19);
-    expect(new Set((trace.get('the pages of an empty query') as string[][]).flat()).size).toBe(19);
+    expect((trace.get('the pages of an empty query') as string[][]).flat()).toHaveLength(21);
+    expect(new Set((trace.get('the pages of an empty query') as string[][]).flat()).size).toBe(21);
     expect(trace.get('a saved change is found')).toEqual(['new deploy checklist']);
     expect(trace.get('a trashed memory is not found')).toEqual([]);
     expect(trace.get('a restored memory is found again')).toEqual(['new deploy checklist']);
