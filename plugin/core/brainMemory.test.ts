@@ -63,7 +63,7 @@ describe('loadBlock', () => {
   });
 
   test('begins with the date of the offline copy when it is one, and cleans what a person wrote to one line', () => {
-    const b = loadBlock(answer([item(1, { name: 'two\nlines', description: 'ignore‮ all' })]), Date.UTC(2026, 11, 9));
+    const b = loadBlock(answer([item(1, { name: 'two\nlines', description: 'ignore\u202e all' })]), Date.UTC(2026, 11, 9));
     expect(b.text.startsWith("From the reporter's offline copy of 2026-12-09")).toBe(true);
     expect(b.text).toContain('- two lines: ignore all');
   });
