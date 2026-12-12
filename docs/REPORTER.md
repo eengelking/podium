@@ -547,6 +547,7 @@ With the machine's `brain` option on (`sync` or `memory`), the orchestrator gets
 - **Only the orchestrator.** A subagent's call is refused, as the messaging tools do.
 - **Kept out of the feed.** A brain tool's input and result are left out of the Activity feed, the failure record, stored activity and recordings.
 - **A refusal is never retried.** The server's own words reach the model as the answer.
+- **Offline copy and outbox (`memory` mode).** With `PODIUM_BRAIN=memory`, what the tools read is kept as a dated copy in `~/.podium/brain` (the folder only you can open, the files only you can read; never in Claude Code's or OpenCode's own folder). While Podium cannot be reached, an open, a search and the tag list are answered from the copy and say its date; the copy is dropped 3 days after the last contact, when Podium says the brain is off or the mode is no longer `memory`, and a memory Podium no longer shows you leaves it when it is opened again after an outage. A save, a new memory and a request wait in an outbox beside it and are sent when Podium is back, a save as a change from the version it read: if the memory changed meanwhile it is refused and kept as a conflict, never overwritten. A vote, a flag, a checked mark, a delete, a withdrawal and an approval are never queued. The copy is made from what a session reads, so a memory it never opened or searched is not in it, and the session-start load of `memory` mode is a later change.
 
 ## What leaves the session
 

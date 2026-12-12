@@ -52,6 +52,30 @@ const NOT_SENT = 'Not sent.';
 const NOT_ASKED = 'Not asked.';
 const NOT_READ = 'Not read.';
 
+/**
+ * A connection that failed. Where a call goes through the TLS helper (Claude Code), a refused, reset or unresolvable connection is not a thrown
+ * error but a 502 (or 504) from the helper whose body names it (`{"error":"ECONNREFUSED"}`); where the harness connects itself (OpenCode) it is
+ * `unreachable`. Only a 502, 504 or 0 whose `error` is such a name counts: Podium's own answers, a 5xx included, carry other words.
+ */
+const CONNECT_FAILURE = /^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|UPSTREAM_ERROR)$|^fetch failed$|\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN)\b/;
+export const connectFailed = (out: { status: number; text: string }): boolean => {
+  if (out.status !== 502 && out.status !== 504 && out.status !== 0) return false;
+  try {
+    const e = (JSON.parse(out.text) as { error?: unknown } | null)?.error;
+    return typeof e === 'string' && CONNECT_FAILURE.test(e);
+  } catch {
+    return false;
+  }
+};
+
+/** A call whose failed connection reads as `unreachable`, whatever form the harness reported it in, so every tool says the same words for it. */
+export const unreachableOnFailure =
+  <A extends unknown[]>(call: (...args: A) => Promise<PeerCallOutcome>) =>
+  async (...args: A): Promise<PeerCallOutcome> => {
+    const out = await call(...args);
+    return typeof out !== 'string' && connectFailed(out) ? 'unreachable' : out;
+  };
+
 export const UNREACHABLE = 'Podium cannot be reached from this machine right now, so nothing left it. Try again in a minute; /podium shows the connection.';
 export const UNANSWERED = 'Podium did not answer in time. It may still have taken it: podium_peers and Podium > Traffic show what arrived.';
 
@@ -183,7 +207,7 @@ export async function runPeerTool(name: PeerToolName, input: unknown, host: { su
   const tool: PeerTool = PEER_TOOLS[name];
   if (host.subagent) return tool.subagent;
   if (!host.io) return host.off(tool.refused);
-  return tool.run((input && typeof input === 'object' ? input : {}) as PeerToolInput, host.io);
+  return tool.run((input && typeof input === 'object' ? input : {}) as PeerToolInput, { ...host.io, call: unreachableOnFailure(host.io.call) });
 }
 
 /** How many requests a session remembers for `/podium allow|decline|deliver`, after they leave the reply too, so a late answer hears how it closed. */

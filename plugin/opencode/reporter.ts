@@ -16,6 +16,7 @@ import { isRecordingGrant, Transport, type FetchLike } from '../core/transport.t
 import { setTitle } from '../core/plan.ts';
 import type { PeerCallOutcome, PeerToolName } from '../core/peerTools.ts';
 import { runBrainTool, type BrainToolName } from '../core/brainTools.ts';
+import { OfflineSessions, type OfflineFs } from '../core/brainOffline.ts';
 
 /** How long a brain tool waits for Podium: inside a tool call's patience, as the messaging tools do. */
 const BRAIN_CALL_WAIT_MS = 8000;
@@ -105,6 +106,8 @@ export interface ReporterDeps {
    * Absent: this reporter takes no part in messaging, whatever the person allowed.
    */
   prompt?: (sessionId: string, id: string, text: string) => Promise<void>;
+  /** Where the brain's offline copy and outbox are kept (#1432): `dir` is `~/.podium`. Absent: no copy is kept, as for a reporter that has no home folder. */
+  offline?: { fs: OfflineFs; dir: string };
   answering?: { host: Host; consent: Consent; sleep?: (ms: number) => Promise<boolean>; answerMs?: number };
 }
 
@@ -189,6 +192,8 @@ export class Reporter {
   /** Diff requests already taken, so one listed in two replies is read once (#319). */
   private readonly diffsDone: string[] = [];
   private explaining = 0;
+  /** The brain's offline copy for each root, in `memory` mode (#1432). */
+  private readonly offline: OfflineSessions | null;
   /** File diffs being read: a final flush waits for them, within its time limit. */
   private readonly diffPending = new Set<Promise<void>>();
 
@@ -200,6 +205,7 @@ export class Reporter {
     // Also the way a file diff goes back to the server, so it exists with answering off.
     this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
     this.answering = a ? new Answering(this.responder, a.host, a.consent, deps.now, deps.log) : null;
+    this.offline = deps.offline ? new OfflineSessions({ fs: deps.offline.fs, dir: deps.offline.dir, now: deps.now, mode: () => opts.brain ?? 'off', user: () => opts.userName ?? '', server: () => opts.serverUrl }) : null;
     this.peers = opts.peers && deps.prompt ? new Peers({ responder: this.responder, prompt: deps.prompt, notify: deps.notify, now: deps.now, owner: () => opts.userName, machine: () => opts.machine?.name ?? null, callMs: deps.peerCallMs, log: deps.log }) : null;
   }
 
@@ -759,9 +765,11 @@ export class Reporter {
         clearTimeout(timer);
       }
     };
+    // In `memory` mode a call that cannot reach Podium is answered from the offline copy, and a save waits in the outbox (#1432, SPEC 13.12).
+    const offline = on ? (this.offline?.for(root!.id, call) ?? null) : null;
     return runBrainTool(name, input, {
       subagent: !!root && root.id !== sessionId,
-      io: on ? { sessionId: root!.id, call } : null,
+      io: on ? { sessionId: root!.id, call: offline?.call ?? call } : null,
       off: (prefix) => `${prefix} The brain is off on this machine (PODIUM_BRAIN), or the session has not reported yet or has ended.`,
     });
   }
@@ -796,6 +804,7 @@ export class Reporter {
     for (const id of root.sessions.keys()) this.store.rootOf.delete(id);
     this.store.roots.delete(root.id);
     this.transports.delete(root.id);
+    this.offline?.forget(root.id);
     this.gitAt.delete(root.id);
     this.firstSent.delete(root.id);
     this.placeReads.delete(root.id);
