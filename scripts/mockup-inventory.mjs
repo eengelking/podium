@@ -70,13 +70,24 @@ export function stripBlocks(src) {
   return out;
 }
 
+/** The CSS without its selectors and at-rule preludes: whatever comes before a "{" is dropped, and a declaration is kept up to its ";" or "}". One pass, no pattern. */
+export function declarationsOf(css) {
+  let out = "", pending = "";
+  for (const ch of css) {
+    if (ch === "{") pending = "";
+    else if (ch === "}" || ch === ";") { out += pending + ch; pending = ""; }
+    else pending += ch;
+  }
+  return out + pending;
+}
+
 /** The rules of /podium-mockup that a script can check. Returns one sentence per finding. */
 export function lintMockup(src, file) {
   const css = bodies(src, "style").join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
   const markup = stripBlocks(src);
   const findings = [];
   if (/:root\s*[{,]/.test(css)) findings.push("own :root block: colors are tokens from frontend/src/fleet/tokens.css (a board's shell palette lives on .al-shell, never :root)");
-  const declarations = withoutShellPalette(css).replace(/[^{};]+\{/g, "{"); // drop selectors, so an id selector such as #cafe is not read as a color
+  const declarations = declarationsOf(withoutShellPalette(css)); // selectors dropped, so an id selector such as #cafe is not read as a color
   const lit = declarations.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/g) || [];
   const attrs = markup.match(/(?:style="[^"]*|\b(?:fill|stroke|stop-color|color)=")(?:#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\))/g) || [];
   if (lit.length || attrs.length) findings.push(`color literal outside the shell palette (${[...new Set([...lit, ...attrs])].slice(0, 5).join(", ")}): use a var(--token)`);

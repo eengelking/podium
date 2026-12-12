@@ -100,7 +100,7 @@ describe("mockup-probe", () => {
       const dir = repo();
       expect(await main([join(dir, "mockup", "p.html"), "--shots", join(dir, "s")], fetchingShoot())).toBe(0);
       expect(log.mock.calls.flat().join("\n")).toContain("OK: no scroller inside the page");
-      expect(await main([join(dir, "mockup", "p.html")], fetchingShoot(["NAV.nav"]))).toBe(1);
+      expect(await main([join(dir, "mockup", "p.html"), "--shots", join(dir, "s2")], fetchingShoot(["NAV.nav"]))).toBe(1);
       expect(log.mock.calls.flat().join("\n")).toContain("scrolls inside the page: NAV.nav");
     } finally {
       log.mockRestore();

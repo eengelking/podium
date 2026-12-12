@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { bodies, lintMockup, main, matchesAll, readRows, stripBlocks, tagWords, worktreeDirs } from "./mockup-inventory.mjs";
+import { bodies, declarationsOf, lintMockup, main, matchesAll, readRows, stripBlocks, tagWords, worktreeDirs } from "./mockup-inventory.mjs";
 
 const good = `<!doctype html><title>Podium: chat ended</title><link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
 <style>/* #1234 chat, with #fff in a comment */ .al-shell { --al-bg: #fff; } body { color: var(--ink); }</style>
@@ -49,6 +49,13 @@ describe("mockup-inventory markup reading", () => {
     expect(stripBlocks("a<script>never closed")).toBe("a");
     expect(stripBlocks("a<!-- never closed")).toBe("a");
     expect(stripBlocks("a<script>b")).toBe("a");
+  });
+
+  it("keeps declarations and drops selectors, also inside an at-rule", () => {
+    expect(declarationsOf("#cafe { margin: 0; color: #abc } a #bad, #fee { padding: 0 }")).toBe(" margin: 0; color: #abc } padding: 0 }");
+    expect(declarationsOf("@media (min-width: 1px) { #x { color: #def; } }")).toBe(" color: #def; } }");
+    expect(declarationsOf("a { b: c")).toBe(" b: c");
+    expect(declarationsOf("")).toBe("");
   });
 
   it("removes an opener that a cut joins together", () => {
