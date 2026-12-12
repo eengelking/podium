@@ -40,7 +40,15 @@ const SEARCH_MAX = 50;
 
 /** What a person's file is called: their name on a server, safe as a file name. Null when there is no name, which has no copy. */
 export function offlineKey(userName: string, serverUrl: string): string | null {
-  const clean = (s: string) => s.toLowerCase().replaceAll(/[^a-z0-9.]+/g, '-').replaceAll(/^[-.]+|-+$/g, '');
+  // Leading dashes and dots go, and trailing dashes (not dots); a plain loop, so no input can make it slow.
+  const clean = (s: string) => {
+    const t = s.toLowerCase().replaceAll(/[^a-z0-9.]+/g, '-');
+    let from = 0;
+    let to = t.length;
+    while (from < to && (t[from] === '-' || t[from] === '.')) from++;
+    while (to > from && t[to - 1] === '-') to--;
+    return t.slice(from, to);
+  };
   const user = clean(userName);
   if (!user) return null;
   let host = serverUrl;

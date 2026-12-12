@@ -91,6 +91,30 @@ describe('offlineKey', () => {
     expect(offlineKey('', 'https://x')).toBeNull();
     expect(offlineKey('../../etc', 'https://x')).toBe('etc_x');
   });
+
+  test('trims leading dashes and dots and trailing dashes, and keeps a trailing dot', () => {
+    expect(offlineKey('--.-Ed', 'https://x')).toBe('ed_x');
+    expect(offlineKey('Ed--  ', 'https://x')).toBe('ed_x');
+    expect(offlineKey('Ed.', 'https://x')).toBe('ed._x');
+    expect(offlineKey('Ed.-', 'https://x')).toBe('ed._x');
+    expect(offlineKey('.-.Ed.-.', 'https://x')).toBe('ed.-._x');
+    expect(offlineKey('A  B__C', 'https://x')).toBe('a-b-c_x');
+  });
+
+  test('is null for a name of nothing but punctuation, and the host is cleaned the same way', () => {
+    expect(offlineKey('--..--', 'https://x')).toBeNull();
+    expect(offlineKey('!!!', 'https://x')).toBeNull();
+    expect(offlineKey('Ed', 'not a url - ')).toBe('ed_not-a-url');
+    expect(offlineKey('Ed', '---')).toBe('ed_');
+  });
+
+  test('a very long run of dashes, dots or punctuation is trimmed fast', () => {
+    const start = Date.now();
+    expect(offlineKey(`${'-'.repeat(50_000)}Ed${'-'.repeat(50_000)}`, 'https://x')).toBe('ed_x');
+    expect(offlineKey(`${'.-'.repeat(25_000)}Ed${'-.'.repeat(25_000)}`, 'https://x')).toBe(`ed${'-.'.repeat(25_000)}_x`);
+    expect(offlineKey('-'.repeat(50_000), 'https://x')).toBeNull();
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
 });
 
 describe('the offline copy', () => {
