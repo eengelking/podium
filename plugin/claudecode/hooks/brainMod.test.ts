@@ -278,7 +278,9 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     // Every other call used to be refused with the raw words, so ask several times.
     for (let i = 0; i < 4; i++) {
       const read = await callTool($, w, 'podium_brain_get', { id: 'm1' })
-      expect(read).toContain('the body')
+      // The first read shows the seeded body; after a save is queued the copy shows that save's text instead.
+      expect(read).toContain('offline copy')
+      expect(read).toContain(i === 0 ? 'the body' : `later ${i - 1}`)
       expect(read).not.toContain('ECONNREFUSED')
       const saved = await callTool($, w, 'podium_brain_save', { id: 'm1', version: 'v1', body: `later ${i}` })
       expect(saved).toContain('Queued')
