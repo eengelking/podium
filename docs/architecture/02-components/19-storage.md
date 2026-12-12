@@ -221,6 +221,8 @@ without its text: personal with an `owner_id`, or the project's with none; its s
 use random ids and have no foreign key to `people.id`, so a project memory and every history outlive a person; only `brain_queries` is the person's own and goes with them. The rules live once, in
 `brainStoreOver` (`brainStore.ts`), over a `BrainDb` that each adapter's `brain.ts` writes as plain queries.
 
+A memory search is stored in `brain_queries` by `Fleet.searchBrain` when the agent's search route asks for it (#1428): the text, time, session, project, returned ids and duration. `listQueries(ownerId, sessionId | null, page)` reads by the person's own id only, newest first with the id as tie-break, so another person's row cannot be in the answer whatever the route does; its one route, `GET /brain/queries`, is `owner-only` in the Admin read registry.
+
 Each change to a memory is one transaction that bumps the counter, writes a new random change id and a `brain_changes` row. Text is cleaned of control characters before it is hashed or stored, and a
 field over its limit is refused naming the limit, but a field a lowered limit leaves over is kept while it is unchanged. A version is kept while it is among the newest 20 or under 30 days old, up to a cap
 per memory. The trash holds a memory's text for 30 days, then it becomes a tombstone with no text, removed after 180 days; the exposed-secret purge removes every version, request text and edge at once and

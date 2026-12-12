@@ -1,5 +1,5 @@
 // The queries of the memory store (#1397) on PostgreSQL: the same statements as SQLite's `brain.ts`, over `PgDb`. The logic is `brainStoreOver` in `../brainStore.ts`.
-import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
+import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
 import type { PgDb } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
@@ -167,7 +167,12 @@ export function pgBrainDb(db: PgDb): BrainDb {
     deleteEdgeRow: async (id) => (await run('DELETE FROM brain_edges WHERE id = ?', [id])) > 0,
     deleteEdgesOf: async (memoryId) => void (await run('DELETE FROM brain_edges WHERE from_id = ? OR to_id = ?', [memoryId, memoryId])),
     insertQueryRow: async (q) => void (await run('INSERT INTO brain_queries (id, owner_id, t, session_id, project_id, text, result_ids, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [q.id, q.owner_id, q.t, q.session_id, q.project_id, q.text, q.result_ids, q.ms])),
-    countQueryRows: async (ownerId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_queries WHERE owner_id = ?', [ownerId]))?.n ?? 0),
+    countQueryRows: async (ownerId, sessionId) =>
+      Number((await (sessionId === undefined ? db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_queries WHERE owner_id = ?', [ownerId]) : db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_queries WHERE owner_id = ? AND session_id = ?', [ownerId, sessionId])))?.n ?? 0),
+    queryRows: (ownerId, sessionId, limit, offset) =>
+      sessionId === undefined
+        ? db.all<DbQuery>('SELECT id, owner_id, t, session_id, project_id, text, result_ids, ms FROM brain_queries WHERE owner_id = ? ORDER BY t DESC, id DESC LIMIT ? OFFSET ?', [ownerId, limit, offset])
+        : db.all<DbQuery>('SELECT id, owner_id, t, session_id, project_id, text, result_ids, ms FROM brain_queries WHERE owner_id = ? AND session_id = ? ORDER BY t DESC, id DESC LIMIT ? OFFSET ?', [ownerId, sessionId, limit, offset]),
     queryIdsBefore: async (before, limit) => idList(await db.all<{ id: string }>('SELECT id FROM brain_queries WHERE t < ? ORDER BY t, id LIMIT ?', [before, limit])),
     deleteQueryRows: async (list) => void (await run(`DELETE FROM brain_queries WHERE id IN (${marks(list.length)})`, list)),
     insertChangeRow: async (c) => void (await run('INSERT INTO brain_changes (id, memory_id, t, kind, rev) VALUES (?, ?, ?, ?, ?)', [c.id, c.memory_id, c.t, c.kind, c.rev])),

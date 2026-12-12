@@ -511,9 +511,23 @@ export class Fleet {
    * A memory search for a route (#1427): the index's page, and one `search` entry in the memory log with the ids it returned and never the query. A route searches through this and never through `brainSearch`,
    * and `brainGuard.test.ts` fails one that does. A search that is refused (the index is building, a bad cursor) touched nothing and leaves none.
    */
-  async searchBrain(who: Toucher, session: { id: string | null; ownerId: number }, reader: BrainReader, req: SearchRequest): Promise<SearchPage> {
+  async searchBrain(who: Toucher, session: { id: string | null; ownerId: number }, reader: BrainReader, req: SearchRequest, o: { keep?: boolean } = {}): Promise<SearchPage> {
+    const began = performance.now();
     const page = await this.brainSearch.search(reader, req);
-    this.brainFor(who).searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: page.items.map((i) => i.id), now: this.now() });
+    const ms = performance.now() - began;
+    const now = this.now();
+    const ids = page.items.map((i) => i.id);
+    const brain = this.brainFor(who);
+    brain.searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: ids, now });
+    // What an agent asked for is kept for its person (#1428, SPEC 13.13): the Memory tab of the session's Activity window reads it, and no one else does. A later page of one (a cursor) is the same search, and one that is the server's own (the check for a look-alike on a save) or the
+    // console's (no session) is not an agent's. A failure to keep it is logged with no text and does not fail a search that was answered.
+    if (o.keep === true && session.id !== null && req.cursor === undefined) {
+      try {
+        await brain.recordQuery({ ownerId: session.ownerId, t: now, sessionId: session.id, projectId: reader.projectId, text: req.query, resultIds: ids, ms });
+      } catch (err) {
+        this.logger.warn('brain.query_not_kept', 'podium: a memory search was answered but its query was not kept', { session_id: session.id, person_id: session.ownerId, reason: (err as Error).name });
+      }
+    }
     return page;
   }
 

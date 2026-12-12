@@ -582,6 +582,17 @@ export interface IndexPage<T> {
   next: number | null;
 }
 
+/** One stored memory search (#1428, SPEC 13.13): the person's own words, which only that person reads, and the ids of the memories it returned. */
+export interface StoredMemoryQuery {
+  id: string;
+  t: number;
+  sessionId: string;
+  projectId: number | null;
+  text: string;
+  resultIds: string[];
+  ms: number;
+}
+
 /** What a search returns of a memory: its summary and never its body or a resource's content (SPEC 13.4). */
 export interface MemorySummary {
   id: string;

@@ -29,6 +29,7 @@ The weight history of [13.4](13-04-search-and-weight.md) still holds no person. 
 
 The text of each memory search is stored with its time, session, project and the ids returned, **for the person who made it**.
 
+- It is stored for each search an agent makes through the brain's search (not for a later page of the same search, the console's own search in My memories, or the check for a look-alike that a save makes) (#1428). The time, session, project, returned ids and the time it took are stored with the text.
 - It is read in the **Memory** tab ([13.8](13-08-the-console.md)). An Admin is refused: the route is `owner-only`.
 - It is kept 30 days, whatever the Activity history policy, and deleted with the person.
 - No server log holds the text. Logs hold who, session, project, time, returned ids and duration.

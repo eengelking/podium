@@ -156,7 +156,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
         ...(excluded.size > 0 ? { exclude: excluded } : {}),
         ...(typeof body.limit === 'number' ? { limit: body.limit } : {}),
         ...(cursor !== undefined ? { cursor } : {}),
-      });
+      }, { keep: true });
       callOf(res).memoryIds.push(...page.items.map((i) => i.id));
       res.set('Cache-Control', 'no-store').json({ ok: true, ...page });
     } catch (err) {

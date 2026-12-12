@@ -476,6 +476,33 @@ export function brainCases(o: Openers): void {
     expect([await s.brain.queryCount(ed.id), await s.brain.queryCount(sam.id)]).toEqual([0, 1]);
   });
 
+  onEachAdapter(o, 'lists a person\'s stored queries, newest first and paged, by session or all, and never another person\'s (#1428)', async (s) => {
+    const ed = await person(s, 'ed');
+    const sam = await person(s, 'sam');
+    const alpha = await s.projects.create('alpha', T0);
+    expect(await s.brain.listQueries(ed.id, null)).toEqual({ total: 0, page: 1, pageSize: 50, rows: [] });
+    const a = await s.brain.recordQuery({ ownerId: ed.id, t: T0, sessionId: 's1', projectId: alpha.id, text: 'first', resultIds: ['m1', 'm2'], ms: 7 });
+    await s.brain.recordQuery({ ownerId: ed.id, t: T0 + 1, sessionId: 's2', projectId: null, text: 'second', resultIds: [], ms: 8 });
+    await s.brain.recordQuery({ ownerId: ed.id, t: T0 + 2, sessionId: 's1', projectId: null, text: 'third', resultIds: ['m3'], ms: 9 });
+    await s.brain.recordQuery({ ownerId: sam.id, t: T0 + 3, sessionId: 's1', projectId: null, text: 'sam only', resultIds: [], ms: 1 });
+    const all = await s.brain.listQueries(ed.id, null);
+    expect(all).toMatchObject({ total: 3, page: 1, pageSize: 50 });
+    expect(all.rows.map((r) => r.text)).toEqual(['third', 'second', 'first']);
+    expect(all.rows.find((r) => r.id === a)).toEqual({ id: a, t: T0, sessionId: 's1', projectId: alpha.id, text: 'first', resultIds: ['m1', 'm2'], ms: 7 });
+    const mine = await s.brain.listQueries(ed.id, 's1');
+    expect(mine).toMatchObject({ total: 2 });
+    expect(mine.rows.map((r) => r.text)).toEqual(['third', 'first']);
+    const paged = await s.brain.listQueries(ed.id, null, { page: 2, pageSize: 2 });
+    expect(paged).toMatchObject({ total: 3, page: 2, pageSize: 2 });
+    expect(paged.rows.map((r) => r.text)).toEqual(['first']);
+    expect((await s.brain.listQueries(sam.id, 's1')).rows.map((r) => r.text)).toEqual(['sam only']);
+    expect((await s.brain.listQueries(sam.id, 's2')).total).toBe(0);
+    await refused(s.brain.listQueries(0, null), 'invalid');
+    // They go with the person, like the count does.
+    await s.people.deleteMany([ed.id], T0 + 5);
+    expect((await s.brain.listQueries(ed.id, null)).total).toBe(0);
+  });
+
   onEachAdapter(o, 'records when an agent last opened a memory without making a change, and holds nothing for a tombstone (#1397)', async (s) => {
     const ed = await person(s, 'ed');
     const m = await personal(s, ed.id);

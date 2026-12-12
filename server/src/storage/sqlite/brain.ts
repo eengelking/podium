@@ -2,7 +2,7 @@
 // transaction that holds the lock for its callback as `Storage.tx` does. A list of ids to delete is at most one batch long, so its placeholders are bounded.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight } from '../brainStore.js';
+import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason`;
@@ -188,7 +188,14 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
     deleteEdgeRow: async (id) => (await run('DELETE FROM brain_edges WHERE id = ?', id)) > 0,
     deleteEdgesOf: async (memoryId) => void (await run('DELETE FROM brain_edges WHERE from_id = ? OR to_id = ?', memoryId, memoryId)),
     insertQueryRow: async (q) => void (await run('INSERT INTO brain_queries (id, owner_id, t, session_id, project_id, text, result_ids, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', q.id, q.owner_id, q.t, q.session_id, q.project_id, q.text, q.result_ids, q.ms)),
-    countQueryRows: async (ownerId) => Number((await get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_queries WHERE owner_id = ?', ownerId))?.n ?? 0),
+    countQueryRows: async (ownerId, sessionId) =>
+      Number((await (sessionId === undefined ? get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_queries WHERE owner_id = ?', ownerId) : get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_queries WHERE owner_id = ? AND session_id = ?', ownerId, sessionId)))?.n ?? 0),
+    queryRows: (ownerId, sessionId, limit, offset) =>
+      lock.run(() =>
+        (sessionId === undefined
+          ? db.prepare('SELECT id, owner_id, t, session_id, project_id, text, result_ids, ms FROM brain_queries WHERE owner_id = ? ORDER BY t DESC, id DESC LIMIT ? OFFSET ?').all(ownerId, limit, offset)
+          : db.prepare('SELECT id, owner_id, t, session_id, project_id, text, result_ids, ms FROM brain_queries WHERE owner_id = ? AND session_id = ? ORDER BY t DESC, id DESC LIMIT ? OFFSET ?').all(ownerId, sessionId, limit, offset)) as unknown as DbQuery[],
+      ),
     queryIdsBefore: async (before, limit) => idList(await lock.run(() => db.prepare('SELECT id FROM brain_queries WHERE t < ? ORDER BY t, id LIMIT ?').all(before, limit) as unknown as { id: string }[])),
     deleteQueryRows: async (list) => void (await run(`DELETE FROM brain_queries WHERE id IN (${marks(list.length)})`, ...list)),
     insertChangeRow: async (c) => void (await run('INSERT INTO brain_changes (id, memory_id, t, kind, rev) VALUES (?, ?, ?, ?, ?)', c.id, c.memory_id, c.t, c.kind, c.rev)),

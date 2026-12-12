@@ -53,9 +53,9 @@ Visible controls come first; a right-click menu is a shortcut and never the only
 
 ## 13.8 The Memory tab
 
-The expanded Activity window gains a **Memory** tab beside **Output** and **Background**. Memory lists the searches the session's
-memory use made: the text, when, and which memories came back. **Only the session's owner can read it**; an Admin is refused. See
-[13.13](13-13-the-record.md).
+The expanded Activity window (the orchestrator's, with the brain on) gains a **Memory** tab beside **Output** and **Background** (#1428). Memory lists the searches the session made for its owner, which are each search an agent asked for: the text, when, and which memories came back, newest first under the day, 25, 50 or 100 to a page with 25 the default. A memory that came back is a link to its page in My memories; one the person can no longer read (trashed, deleted, or no longer theirs to read) is counted and not named. A long query is cut to three lines until **Show all**. It is asked again on the window's interval while the tab is open and the page is visible, so a new search shows without a refresh; it needs no `brain` event, which carries nothing about a memory. **Only the session's owner can read it**: anyone else, an Admin included, is told so and the console asks the server for nothing. The route refuses them too ([13.11](13-11-interfaces.md), `owner-only`). See [13.13](13-13-the-record.md).
+
+Not built yet, and in the mockup (`mockup/podium-memory-notices.html`): the prompt-or-agent mark on a row, because a stored query does not say which it was; the "no answer in 2 seconds" row, because a search that did not answer is not stored; the line that a prompt that looks like it holds a secret is not searched; and a search made in the offline copy.
 
 ## 13.8 Admin > Memories
 
