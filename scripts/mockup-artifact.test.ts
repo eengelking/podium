@@ -22,6 +22,17 @@ describe("mockup-artifact", () => {
     expect(c.match(/\.b \{/g)).toHaveLength(1);
   });
 
+  it("keeps the doctype, the html attributes and the viewport meta in document mode, and still inlines stylesheets", () => {
+    const dir = fixture();
+    const html = '<!doctype html>\n<html lang="en" data-theme="dark">\n<head>\n<meta name="viewport" content="width=device-width">\n<link rel="stylesheet" href="css/a.css">\n</head>\n<body><p>hi</p></body>\n</html>\n';
+    const out = toArtifact(html, dir, { document: true });
+    expect(out).toMatch(/^<!doctype html>/i);
+    expect(out).toContain('<html lang="en" data-theme="dark">');
+    expect(out).toContain('name="viewport"');
+    expect(out).toContain("<style>\n.b { color: var(--bg); }");
+    expect(out).not.toContain("<link");
+  });
+
   it("drops the page wrapper and the viewport meta, inlines local stylesheets and leaves remote ones", () => {
     const dir = fixture();
     const html = '<!doctype html>\n<html lang="en">\n<head>\n<meta name="viewport" content="width=device-width">\n<title>T</title>\n<link rel="stylesheet" href="css/a.css">\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=X">\n</head>\n<body class="x">\n<p>hi</p>\n</body>\n</html>\n';
