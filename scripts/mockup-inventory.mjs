@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { execFileSync } from "node:child_process";
 import { join, dirname, basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gitBin } from "./git-bin.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -43,10 +44,36 @@ function withoutShellPalette(css) {
     .replace(/html\[data-theme="dark"\]\s*\.al-shell\s*\{[^}]*\}/g, (m) => (!dark && /--al-bg:/.test(m) ? ((dark = true), "") : m));
 }
 
+/** The text inside every <tag ...>...</tag>, found by searching and not by a pattern, so a closing tag such as </script > or </SCRIPT> still ends it. */
+export function bodies(src, tag) {
+  const lower = src.toLowerCase(), found = [];
+  for (let at = lower.indexOf(`<${tag}`); at >= 0; ) {
+    const start = lower.indexOf(">", at), end = start < 0 ? -1 : lower.indexOf(`</${tag}`, start);
+    if (end < 0) break;
+    found.push(src.slice(start + 1, end));
+    at = lower.indexOf(`<${tag}`, end);
+  }
+  return found;
+}
+
+/** The markup with its comments, style elements and script elements removed. It searches again after every cut, so text that a cut joins into a new opener is removed too. */
+export function stripBlocks(src) {
+  let out = src;
+  for (const [open, close] of [["<!--", "-->"], ["<style", "</style"], ["<script", "</script"]]) {
+    for (let at = out.toLowerCase().indexOf(open); at >= 0; at = out.toLowerCase().indexOf(open)) {
+      const end = out.toLowerCase().indexOf(close, at + open.length);
+      if (end < 0) { out = out.slice(0, at); break; }
+      const gt = close === "-->" ? end + 2 : out.indexOf(">", end);
+      out = out.slice(0, at) + out.slice(gt < 0 ? out.length : gt + 1);
+    }
+  }
+  return out;
+}
+
 /** The rules of /podium-mockup that a script can check. Returns one sentence per finding. */
 export function lintMockup(src, file) {
-  const css = [...src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
-  const markup = src.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, "");
+  const css = bodies(src, "style").join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+  const markup = stripBlocks(src);
   const findings = [];
   if (/:root\s*[{,]/.test(css)) findings.push("own :root block: colors are tokens from frontend/src/fleet/tokens.css (a board's shell palette lives on .al-shell, never :root)");
   const declarations = withoutShellPalette(css).replace(/[^{};]+\{/g, "{"); // drop selectors, so an id selector such as #cafe is not read as a color
@@ -68,14 +95,15 @@ export function lintMockup(src, file) {
   return findings;
 }
 
+// git is run by its full path, found in fixed system folders and not on PATH (scripts/git-bin.mjs, Sonar S4036)
 const lastChange = (f) => {
-  try { return execFileSync("git", ["log", "-1", "--format=%cs", "--", f], { cwd: root, encoding: "utf8" }).trim() || "uncommitted"; } catch { return "unknown"; }
+  try { return execFileSync(gitBin(), ["log", "-1", "--format=%cs", "--", f], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "uncommitted"; } catch { return "unknown"; }
 };
 
 /** The mockup folders of the other worktrees of this repository: a mockup can sit there, uncommitted, and still be the page for its element. */
 export function worktreeDirs(rootDir) {
   try {
-    const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: rootDir, encoding: "utf8" });
+    const out = execFileSync(gitBin(), ["worktree", "list", "--porcelain"], { cwd: rootDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return out.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9)).filter((p) => resolve(p) !== resolve(rootDir)).map((p) => join(p, "mockup")).filter((d) => existsSync(d));
   } catch { return []; }
 }
@@ -90,7 +118,8 @@ export function readRows(dir, label = "") {
   }).sort((a, b) => (a.kind === b.kind ? b.changed.localeCompare(a.changed) || a.file.localeCompare(b.file) : a.kind === "board" ? -1 : 1));
 }
 
-function main(args) {
+/** The command line. `rootDir` is the repository whose mockup/ folder is listed; the tests give it a temporary one. Returns the exit code. */
+export function main(args, rootDir = root) {
   if (args.includes("--help") || args.includes("-h")) { console.log(USAGE); return 0; }
   const checkIdx = args.indexOf("--check");
   if (checkIdx >= 0) {
@@ -104,9 +133,9 @@ function main(args) {
     return 1;
   }
   const needles = args.flatMap((a, i) => (a === "--find" && args[i + 1] ? words(args[i + 1]) : []));
-  const mine = readRows(join(root, "mockup"));
+  const mine = readRows(join(rootDir, "mockup"));
   const have = new Map(mine.map((r) => [r.name, r.size]));
-  const elsewhere = worktreeDirs(root).flatMap((d) => readRows(d, basename(dirname(d)))).filter((r) => !have.has(r.name) || have.get(r.name) !== r.size);
+  const elsewhere = worktreeDirs(rootDir).flatMap((d) => readRows(d, basename(dirname(d)))).filter((r) => !have.has(r.name) || have.get(r.name) !== r.size);
   const rows = [...mine, ...elsewhere].filter((r) => !needles.length || matchesAll(r.tags, needles));
   if (args.includes("--json")) console.log(JSON.stringify(rows.map(({ tags, ...r }) => r), null, 2));
   else {
