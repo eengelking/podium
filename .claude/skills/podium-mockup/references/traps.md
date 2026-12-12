@@ -28,6 +28,7 @@ Draw these first; do not offer them again as questions.
 - **Everything the person must be told goes in the one lower-right notice** (`patterns.html`), never a new wall or board banner.
 - **Sample data is bound to ids, not names.** A person or agent id binds data; a name binding is a security hole.
 - **An Admin never reads in silence.** Any frame that shows an Admin reading a person's content shows the notice in the console and the one in `podium-reporter` (PROJECT.md, "Read This Too").
+- **The message input is always at the bottom of its pane.** In any frame that draws a chat or a thread, the composer sits on the bottom edge of the pane, whatever the height of the frame or of the pane beside it, with the message list filling the space above it (the maintainer's rule, 2026-12-12). A composer floating under the last message, with empty space below it, is a drawing fault, in every state and at 400 px. Stretch the chat column to the frame's height with flex (no fixed `100vh`, no scrolling), and check every chat frame for this before you report.
 
 ## How to work
 

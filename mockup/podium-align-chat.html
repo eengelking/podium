@@ -1,0 +1,1300 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: Chat alignment board, pins and search</title>
+<meta name="claude:search" content="An alignment board for Podium Chat: pinning a message or thread, who is told when a pin is removed, searching chats and group channels with filters and pinned results first, and how a non-member Admin searches a group channel with a warning. The maintainer reads each section, answers the questions, flags anything wrong and copies the answers back. Light and dark, wide and 400 px. All names are made up.">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- The app's own look, used only inside .al-app frames. -->
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/*TEMPLATE-CSS-START: scripts/mockup-board-template.test.ts keeps this block identical in every board built from the template. Put a board's own rules after TEMPLATE-CSS-END.*/
+/* ALIGNMENT BOARD TEMPLATE (.claude/skills/podium-mockup). Fill in the marked placeholders, the sample sections and the BOARD data. Keep the CSS and the script.
+   Two looks live on this page and never mix: the SHELL (nav, hero, register, bar) uses the demo palette below, as --al-* variables on .al-shell, and the
+   APP (everything inside a .al-app frame) uses tokens.css and the app's own classes. No block of its own on the root element. No color outside the --al-* block. No scrollbar except the page's. */
+.al-shell {
+  --al-bg: #F3F5F9; --al-surface: #FFFFFF; --al-sunk: #E9EDF4; --al-ink: #0D1424; --al-ink2: #46506A; --al-mute: #6B7690; --al-line: #D8DEEA; --al-line2: #9AA5BD;
+  --al-accent: #2F4BFF; --al-accent-ink: #FFFFFF; --al-hot: #D61F69; --al-hot-ink: #FFFFFF; --al-shadow: 0 -8px 24px -12px rgba(13,20,36,.25); --al-ok: #14804A; --al-bad: #C0262D; --al-warn: #9A5B00;
+  --al-band: color-mix(in srgb, var(--al-accent) 10%, var(--al-surface));
+  --al-display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; --al-sans: "Hanken Grotesk", system-ui, sans-serif; --al-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+html[data-theme="dark"] .al-shell {
+  --al-bg: #090E1B; --al-surface: #121A2E; --al-sunk: #0E1526; --al-ink: #E8ECF6; --al-ink2: #A5AFC6; --al-mute: #8791AB; --al-line: #25304A; --al-line2: #4A5878;
+  --al-accent: #8CA0FF; --al-accent-ink: #0A1030; --al-hot: #FF5C9A; --al-hot-ink: #2A0716; --al-shadow: 0 -8px 24px -12px rgba(0,0,0,.6); --al-ok: #4CC38A; --al-bad: #FF7A80; --al-warn: #E8B64A;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.al-shell { background: var(--al-bg); color: var(--al-ink); font: 15px/1.5 var(--al-sans); min-height: 100vh; -webkit-font-smoothing: antialiased; padding-bottom: 96px; }
+/* The shell's element styles stop at the frame: nothing inside .al-app (the app) takes the board's link, code, button or textarea look. */
+.al-shell button:not(.al-app *) { font: inherit; color: inherit; cursor: pointer; }
+.al-shell :focus-visible:not(.al-app *) { outline: 2px solid var(--al-accent); outline-offset: 2px; }
+.al-shell a:not(.al-app *) { color: var(--al-accent); text-underline-offset: 3px; }
+.al-shell code:not(.al-app *) { font: 12.5px var(--al-mono); background: var(--al-sunk); border: 1px solid var(--al-line); border-radius: 4px; padding: 0 5px; overflow-wrap: anywhere; }
+.al-shell textarea:not(.al-app *) { overflow: hidden; resize: none; }
+
+/* layout: the nav on the left, the page on the right. The page is the only thing that scrolls. */
+.al-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 40px; max-width: 1560px; margin: 0 auto; padding: 0 28px; }
+.al-nav { position: sticky; top: 0; align-self: start; padding: 28px 0; font-size: 14px; }
+.al-brand { font: 700 19px var(--al-display); letter-spacing: -.01em; margin: 0 0 18px; }
+.al-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.al-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--al-ink2); text-decoration: none; border: 1px solid transparent; }
+.al-nav a:hover { background: var(--al-sunk); color: var(--al-ink); }
+.al-nav a[aria-current="true"] { background: var(--al-band); color: var(--al-ink); border-color: var(--al-line); font-weight: 600; }
+.al-nav .n { font: 600 11.5px var(--al-mono); color: var(--al-mute); white-space: nowrap; }
+.al-nav .n.open { color: var(--al-hot); }
+.al-nav hr { border: 0; border-top: 1px solid var(--al-line); margin: 10px 0; }
+@media (max-height: 640px), (max-width: 980px) { .al-nav { position: static; padding-bottom: 8px; } }
+@media (max-width: 980px) { .al-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 14px; } .al-nav ol { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
+.al-main { min-width: 0; padding: 28px 0 40px; }
+
+/* hero */
+.al-hero { display: grid; gap: 14px; padding-bottom: 8px; }
+.al-hero h1 { margin: 0; font: 700 clamp(30px, 4vw, 52px)/1.02 var(--al-display); font-stretch: 85%; letter-spacing: -.025em; text-wrap: balance; }
+.al-lede { margin: 0; max-width: 78ch; color: var(--al-ink2); font-size: 16px; }
+.al-tallies { display: flex; flex-wrap: wrap; gap: 8px; }
+.al-tally { display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 10px; }
+.al-tally b { font: 700 22px var(--al-display); font-variant-numeric: tabular-nums; }
+.al-tally:hover { border-color: var(--al-line2); }
+.al-ctl { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; color: var(--al-ink2); font-size: 13px; }
+.al-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--al-line); border-radius: 16px; background: var(--al-surface); }
+.al-seg button { border: 0; border-radius: 16px; background: none; padding: 5px 13px; font-size: 13px; font-weight: 600; color: var(--al-ink2); }
+.al-seg button[aria-pressed="true"] { background: var(--al-accent); color: var(--al-accent-ink); }
+
+/* pills: a glyph, a word and a color, so the status never rests on color alone */
+.al-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; font: 600 12px/1.6 var(--al-sans); white-space: nowrap; background: var(--al-surface); }
+.al-pill.decided { color: var(--al-ok); } .al-pill.open { color: var(--al-hot); } .al-pill.assumed { color: var(--al-accent); }
+.al-pill.changed { color: var(--al-warn); } .al-pill.prove { color: var(--al-bad); } .al-pill.gap { color: var(--al-mute); }
+.al-pill.flagged { color: var(--al-hot); background: color-mix(in srgb, var(--al-hot) 12%, var(--al-surface)); } .al-pill.rec { color: var(--al-ok); }
+
+/* sections: a lot of air between them, one idea each */
+.al-sec { margin-top: 88px; padding-top: 28px; border-top: 2px solid var(--al-line); scroll-margin-top: 12px; }
+.al-sec > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.al-sec > header h2 { margin: 0; font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; }
+.al-sec > header .num { font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; color: var(--al-accent); }
+.al-sec > header .grow { flex: 1; }
+.al-look { margin: 10px 0 20px; max-width: 86ch; color: var(--al-ink2); }
+.al-look b { color: var(--al-ink); }
+.al-sub { margin: 36px 0 10px; font: 700 15px var(--al-sans); color: var(--al-ink); }
+.al-btn { background: var(--al-surface); border: 1px solid var(--al-line2); border-radius: 999px; padding: 6px 15px; font-weight: 600; font-size: 13px; }
+.al-btn:hover { background: var(--al-sunk); } .al-btn.pri { background: var(--al-accent); color: var(--al-accent-ink); border-color: var(--al-accent); }
+.al-btn.sm { padding: 2px 11px; font-size: 12px; } .al-btn[aria-pressed="true"] { border-color: var(--al-hot); color: var(--al-hot); }
+.al-flagpanel { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--al-hot); border-radius: 10px; background: color-mix(in srgb, var(--al-hot) 6%, var(--al-surface)); }
+.al-flagpanel label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-flagpanel textarea, .al-note textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--al-line2); border-radius: 8px; background: var(--al-surface); color: var(--al-ink); font: 14px/1.45 var(--al-sans); }
+.al-flagpanel[hidden] { display: none; }
+
+/* the APP, in its own dotted frame. Everything inside .al-app is the app: its tokens, its classes, its words. */
+.al-frame { position: relative; border: 2px dotted var(--al-line2); border-radius: 14px; padding: 30px 14px 14px; background: var(--al-sunk); margin: 0 0 18px; }
+.al-frame > .tag { position: absolute; top: 6px; left: 14px; font: 600 11.5px var(--al-mono); color: var(--al-mute); }
+.al-app.podium { height: auto; min-height: 0; overflow: visible; border-radius: 8px; padding: 16px; display: block; }
+.al-app .adminv { display: block; height: auto; overflow: visible; }
+/* the app's narrow Admin menu is a strip that scrolls sideways; on a board nothing scrolls, so it wraps instead (found in the Backups eval run) */
+.al-app .adminv .nav { overflow: visible; } .al-app .adminv .navin, .al-app .adminv .ngroup { flex-wrap: wrap; }
+.al-narrow .al-frame { max-width: 400px; } .al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
+.al-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+@media (max-width: 1180px) { .al-two { grid-template-columns: minmax(0, 1fr); } }
+.al-cap { margin: 0 0 8px; font-weight: 600; } .al-cap .al-pill { margin-left: 6px; }
+/* a callout points at what is proposed: a dotted ring in the hot color with a label. A whole new section takes the ring on its frame. */
+.al-mark { position: relative; outline: 2px dashed var(--al-hot); outline-offset: 5px; border-radius: 6px; margin-top: 18px; }
+.al-mark::before { content: attr(data-label); position: absolute; top: -29px; left: 0; padding: 0 9px; border-radius: 999px; background: var(--al-hot); color: var(--al-hot-ink); font: 600 11.5px/1.7 var(--al-sans); white-space: nowrap; }
+.al-frame.al-new { border-color: var(--al-hot); } .al-frame.al-new > .tag { color: var(--al-hot); }
+/* variants never pile up: one frame, one switcher, at most five states, and a line saying what changed in each */
+.al-states > .al-seg { margin: 0 0 8px; } .al-states .al-state[hidden] { display: none; }
+.al-states .chg { margin: 0 0 10px; color: var(--al-ink2); } .al-states .chg b { color: var(--al-ink); }
+
+/* diagrams */
+.al-dg { margin: 0 0 18px; padding: 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 12px; }
+.al-dg svg { width: 100%; height: auto; display: block; }
+.al-dg .dg-n { display: none; }
+@media (max-width: 700px) { .al-dg .dg-w { display: none; } .al-dg .dg-n { display: block; } }
+.al-dg figcaption { margin-top: 8px; color: var(--al-ink2); font-size: 14px; max-width: 90ch; }
+.al-dg text { fill: var(--al-ink); font: 12.5px var(--al-sans); } .al-dg .hd { font-weight: 700; } .al-dg .sm { font-size: 11.5px; fill: var(--al-mute); }
+.al-dg .nd { fill: var(--al-surface); stroke: var(--al-line2); stroke-width: 1.4; } .al-dg .nd.hi { fill: var(--al-band); stroke: var(--al-accent); }
+.al-dg .nd.good { stroke: var(--al-ok); } .al-dg .nd.bad { stroke: var(--al-bad); } .al-dg .nd.zone { fill: var(--al-sunk); stroke: var(--al-line); stroke-dasharray: 5 4; } .al-dg .nd.new { stroke: var(--al-hot); stroke-dasharray: 5 4; }
+.al-dg .ed { fill: none; stroke: var(--al-ink2); stroke-width: 1.5; } .al-dg .ed.dash { stroke-dasharray: 5 4; } .al-dg .ed.acc { stroke: var(--al-accent); } .al-dg marker path { fill: var(--al-ink2); }
+
+/* question cards, inside their section */
+.al-q { margin: 18px 0 0; padding: 18px 20px; background: var(--al-surface); border: 1px solid var(--al-line); border-left: 4px solid var(--al-hot); border-radius: 12px; scroll-margin-top: 12px; }
+.al-q.dec { border-left-color: var(--al-ok); padding: 12px 20px; }
+.al-q h3 { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 16px; }
+.al-q h3 .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); }
+.al-q p { margin: 0 0 8px; max-width: 84ch; } .al-q .why { color: var(--al-ink2); }
+.al-q fieldset { margin: 10px 0; padding: 0; border: 0; display: grid; gap: 8px; min-width: 0; } .al-q legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.al-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 12px; border: 1px solid var(--al-line); border-radius: 10px; background: var(--al-bg); }
+.al-opt:has(input:checked) { border-color: var(--al-accent); background: var(--al-band); }
+.al-opt label { font-weight: 600; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; } .al-opt .d { grid-column: 2; color: var(--al-ink2); font-size: 14px; }
+.al-dep { color: var(--al-warn); } .al-q p.al-dep { margin: 0 0 8px; }
+.al-q .recline { color: var(--al-ink2); } .al-q .recline b { color: var(--al-ok); }
+.al-q .al-note label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-q .foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+
+/* the register: a dedicated status column, a lot of air between sections, every row takes you back to its section */
+.al-reg h3 { margin: 56px 0 0; padding: 0 0 8px; border-bottom: 2px solid var(--al-line2); font: 700 17px var(--al-display); }
+.al-reg h3 a { color: var(--al-ink); text-decoration: none; } .al-reg h3 a:hover { color: var(--al-accent); text-decoration: underline; }
+.al-row { display: grid; grid-template-columns: 52px minmax(0, 1.4fr) 128px minmax(0, 1fr) 64px; gap: 4px 16px; padding: 12px 6px; border-bottom: 1px solid var(--al-line); align-items: start; cursor: pointer; }
+.al-row:hover { background: var(--al-band); }
+.al-row .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); } .al-row .t b { display: block; } .al-row .t span, .al-row .ans { color: var(--al-ink2); font-size: 14px; overflow-wrap: anywhere; }
+.al-row.head { cursor: default; font: 600 12px var(--al-mono); color: var(--al-mute); border-bottom: 1px solid var(--al-line2); padding-top: 8px; } .al-row.head:hover { background: none; }
+.al-rowflag { grid-column: 2 / -1; } .al-row[hidden], .al-reg h3[hidden] { display: none; }
+@media (max-width: 760px) { .al-row { grid-template-columns: 44px minmax(0, 1fr); } .al-row.head { display: none; } .al-row > :nth-child(n+3) { grid-column: 2; } }
+.al-find { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 16px 0 0; }
+.al-find input { min-width: 240px; padding: 6px 12px; border: 1px solid var(--al-line2); border-radius: 999px; background: var(--al-surface); color: var(--al-ink); font: inherit; }
+
+/* the bar: the count, Copy, Read, Clear. One row, so it never covers much. Read scrolls to the answers, which are a section of the page. */
+.al-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--al-surface); border-top: 2px solid var(--al-line2); box-shadow: var(--al-shadow); }
+.al-bar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 24px; max-width: 1560px; margin: 0 auto; }
+.al-bar .cnt { font-weight: 600; margin-right: auto; font-variant-numeric: tabular-nums; }
+.al-paste { width: 100%; min-height: 140px; padding: 12px 14px; border: 1px solid var(--al-line2); border-radius: 10px; background: var(--al-surface); color: var(--al-ink); font: 12.5px/1.55 var(--al-mono); }
+@media (max-width: 600px) { .al-frame { padding-top: 44px; } }
+.al-list-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.al-howto { margin-top: 88px; } .al-howto ol { max-width: 84ch; padding-left: 20px; } .al-howto li { margin-bottom: 6px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/*TEMPLATE-CSS-END*/
+/* ---------- this board's own rules ----------
+   The app frames use the real thread, sidebar and pane markup (chat.css). The board only lifts the app's own clipping (nothing here scrolls) and adds the new parts,
+   prefixed pn- (pins), sx- (search) and the notice parts copied from mockup/podium-group-channels.html (gc-note, proposed there for #1506). */
+.al-app .ch-split { height: auto; min-height: 0; flex: none; overflow: visible; }
+.al-app .ch-side { overflow: visible; }
+.al-app .ch-body { overflow: visible; min-height: 0; flex: 1; }
+.al-app .ch-mem-list { overflow: visible; }
+.al-app .ch-thread { min-height: 0; }
+.al-app .ch-split.pn-one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 760px) { .al-app .ch-split { grid-template-columns: minmax(0, 1fr); } }
+.al-narrow .al-app .ch-split { grid-template-columns: minmax(0, 1fr); }
+.al-app .pn-box { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.al-app .pn-box .ch-thread { min-height: 0; }
+.al-app .ch-head h2 .gc-hlock { display: inline-flex; color: var(--ink2); flex: none; }
+.al-app .ch-head h2 .gc-hlock svg { width: 14px; height: 14px; }
+.al-app .ch-head .sub .tag::before { display: none; }
+.al-app .ch-head .sub .tag:not(.crit) { color: var(--ink2); }
+.al-app .ch-nav.ro > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.al-app .ch-nav.ro > .btn { flex: none; margin-left: auto; }
+.al-app .ch-nav.gc-warn { color: var(--ink); background: color-mix(in srgb, var(--warn) 14%, var(--raised)); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.al-app .ch-nav.gc-warn svg { color: color-mix(in srgb, var(--warn) 60%, var(--ink)); }
+.al-app .ch-msgs li.ch-rec.gc-line { align-items: flex-start; justify-content: center; text-align: center; flex-wrap: wrap; padding: 6px 0; line-height: 1.5; }
+.al-app .ch-msgs li.ch-rec.gc-line > span { max-width: 60ch; }
+.al-app .ch-msgs li.ch-rec.gc-line .gc-when { color: var(--muted); white-space: nowrap; }
+.al-app .ch-msg.menu-open { background: var(--hover); border-radius: 8px; }
+.al-app .ch-blank { text-align: left; padding: 20px 16px; display: grid; gap: 8px; justify-items: start; align-content: start; }
+.al-app .ch-blank p { margin: 0; max-width: 62ch; }
+.al-app .gc-actrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.al-app .ch-side .ch-list { padding-bottom: 4px; }
+.al-app .ch-box textarea { overflow: hidden; field-sizing: content; }
+/* New 1: the pinned marker on a message, the strip at the top of the thread, and the menu's disabled item with its reason (the menu is the app's .ch-menu.ed-menu) */
+.al-app .pn-by { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink2); }
+.al-app .pn-by svg { width: 12px; height: 12px; flex: none; }
+.al-app .ch-msg.pn-on .ch-tx { box-shadow: inset 3px 0 0 var(--ink2); }
+.al-app .ch-msg > .pn-menu { grid-column: 2; position: static; margin: 4px 0 6px; width: max-content; max-width: 100%; }
+.al-app .ch-msg.mine > .pn-menu { grid-column: 1; justify-self: end; }
+.al-app .pn-menu .why { white-space: normal; max-width: 280px; }
+.al-app .pn-strip { margin: 10px 16px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); }
+.al-app .pn-h { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
+.al-app .pn-h svg { width: 13px; height: 13px; flex: none; }
+.al-app .pn-h .n { font-weight: 500; color: var(--muted); }
+.al-app .pn-h .sp { flex: 1; }
+.al-app .pn-strip ul { list-style: none; margin: 0; padding: 0; }
+.al-app .pn-it { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--grid); }
+.al-app .pn-it .t { flex: 1; min-width: 0; display: grid; }
+.al-app .pn-it .t b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-app .pn-it .t span { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.al-app .pn-it .btn { flex: none; }
+.al-app .pn-pane .ch-mem-t span, .al-app .pn-panel .ch-mem-t span { white-space: normal; }
+.al-app .pn-pane { width: min(320px, 100%); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+/* New 3: the reply count under a message, the right panel's tab row with its arrows and closable tabs, the divider with a visible grip, and the thread view.
+   Exists: .ch-mem (the Members panel, its X, find box, rows and footer), .tabs [role=tab] (ActivityTabs), the separator rule in fleet.css, .apager, .ch-body, .ch-earlier. */
+.al-app .pn-rc { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--ink2); font-size: 12px; font-weight: 600; cursor: pointer; }
+.al-app .pn-rc:hover { background: var(--hover); color: var(--ink); }
+.al-app .pn-rc svg { width: 13px; height: 13px; flex: none; }
+.al-app .pn-rc .when { font-weight: 400; color: var(--muted); }
+.al-app .pn-split { display: grid; grid-template-columns: minmax(0, 1fr) 11px var(--pn-w, 320px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.al-app .pn-split > .ch-thread { min-width: 0; }
+.al-app .pn-split > .pn-panel { align-self: stretch; }
+.al-app .pn-rz { position: relative; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; }
+.al-app .pn-rz::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--border); }
+.al-app .pn-rz:hover::before, .al-app .pn-rz.pn-focus::before { background: var(--sonnet); }
+.al-app .pn-rz.pn-focus { outline: 2px solid var(--sonnet); outline-offset: 1px; border-radius: 4px; }
+.al-app .pn-grip { position: relative; width: 7px; height: 36px; border: 1px solid var(--axis); border-radius: 4px; background: var(--raised); }
+.al-app .pn-panel { border-left: 0; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
+.al-app .pn-bar { display: flex; align-items: stretch; gap: 2px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--grid); }
+.al-app .pn-bar .tabs { flex: 1; min-width: 0; margin: 0; padding: 0; gap: 0; flex-wrap: nowrap; border-bottom: 0; }
+.al-app .pn-tab { display: inline-flex; align-items: stretch; min-width: 0; }
+.al-app .pn-tab [role="tab"] { min-width: 0; }
+.al-app .pn-tab { flex: none; }
+.al-app .pn-jump { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 2; display: inline-flex; align-items: center; gap: 6px; background: var(--raised); box-shadow: 0 4px 14px color-mix(in srgb, var(--ink) 28%, transparent); }
+.al-app .pn-jump svg { width: 12px; height: 12px; }
+.al-app .pn-panel .pager { padding: 8px 12px; row-gap: 8px; }
+.al-app .pn-rows { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
+.al-app .pn-tl { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-app .pn-nav { align-self: center; flex: none; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--ink2); display: inline-flex; align-items: center; justify-content: center; }
+.al-app .pn-nav svg { width: 12px; height: 12px; }
+.al-app .pn-nav.l svg { transform: rotate(90deg); }
+.al-app .pn-nav.r svg { transform: rotate(-90deg); }
+.al-app .pn-nav:hover { background: var(--hover); }
+.al-app .pn-nav:disabled { opacity: .4; cursor: default; }
+.al-app .pn-bar .ch-mem-x { align-self: center; }
+.al-app .pn-thr { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.al-app .pn-root { padding: 8px 12px; border-bottom: 1px solid var(--grid); background: var(--raised); margin-top: 32px; }
+.al-app .pn-root .ch-msgs, .al-app .pn-rep .ch-msgs { padding: 0; }
+.al-app .pn-meta { margin: 0; padding: 8px 12px 0; font-size: 12px; color: var(--ink2); }
+.al-app .pn-rep { position: relative; flex: 1; padding: 0 20px 0 12px; }
+.al-app .pn-panel .ch-msg { font-size: 14px; }
+.al-app .pn-panel .ch-composer { padding: 8px 12px 12px; }
+.al-app .pn-sb { position: absolute; top: 0; bottom: 0; right: 3px; width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 7%, transparent); pointer-events: none; }
+.al-app .pn-sbt { position: absolute; left: 0; right: 0; border-radius: 4px; background: var(--axis); }
+.al-app .pn-main { position: relative; }
+.al-app .pn-sheet { max-width: 372px; margin: 0 auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+@media (max-width: 760px) { .al-app .pn-split { grid-template-columns: minmax(0, 1fr); } .al-app .pn-rz { display: none; } }
+.al-narrow .al-app .pn-split { grid-template-columns: minmax(0, 1fr); } .al-narrow .al-app .pn-rz { display: none; }
+/* New 2: search. A field in the sidebar, a results pane in the thread's place, a filter row and a result. */
+.al-app .sx-find { padding: 12px; }
+.al-app .sx-find .ch-mem-srch input { height: 36px; }
+.al-app .ch-side .ch-read { padding: 0 12px 12px; }
+.al-app .sx-pane { background: var(--surface); }
+.al-app .sx-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.al-app .sx-filters .f label { display: grid; gap: 4px; }
+.al-app .sx-scope { padding: 8px 16px 0; color: var(--ink2); font-size: 12.5px; display: grid; gap: 4px; }
+.al-app .sx-scope ul { margin: 0; padding-left: 18px; }
+.al-app .sx-list { list-style: none; margin: 0; padding: 0 16px 8px; }
+.al-app .sx-list .ch-day { margin: 14px 0 4px; }
+.al-app .sx-hit { display: grid; gap: 4px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.al-app .sx-hit.pinned { border-color: var(--axis); }
+.al-app .sx-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: var(--ink2); }
+.al-app .sx-top .nm { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.al-app .sx-top svg { width: 12px; height: 12px; flex: none; display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.al-app .sx-foot .btn { color: var(--ink); }
+.al-app .sx-top .sp { flex: 1; }
+.al-app .sx-tx { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; }
+.al-app .sx-tx b { font-weight: 650; background: color-mix(in srgb, var(--sonnet) 22%, transparent); border-radius: 3px; padding: 0 2px; }
+.al-app .sx-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.al-app .sx-chosen { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px; }
+/* the lower-right notice, as proposed in mockup/podium-group-channels.html for #1506 (not in the standards yet) */
+.al-app .pn-stage { position: relative; display: grid; align-content: end; justify-items: end; min-height: 190px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.al-app .pn-stage .pn-ghost { justify-self: stretch; color: var(--muted); font-size: 12px; padding-bottom: 8px; }
+.al-app .gc-stack { width: min(420px, 100%); display: grid; gap: 8px; }
+.al-app .gc-note { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 30%, transparent); font-size: 12.5px; color: var(--ink); }
+.al-app .gc-note.warn { --c: var(--warn); --ct: color-mix(in srgb, var(--warn) 60%, var(--ink)); }
+.al-app .gc-note.crit { --c: var(--crit); --ct: var(--crit-text); }
+.al-app .gc-note > svg { width: 16px; height: 16px; margin-top: 1px; color: var(--ct); }
+.al-app .gc-note .gc-sev { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-weight: 650; color: var(--ct); }
+.al-app .gc-note .gc-sev time { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11.5px; }
+.al-app .gc-note p { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
+.al-app .gc-note .gc-acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.al-app .gc-term { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.al-app .pn-two { display: grid; gap: 12px; }
+.al-app .pn-two h3 { margin: 4px 0 0; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
+.al-app .modal.sm { width: min(520px, 100%); }
+.al-app .scrim { position: static; display: block; background: transparent; padding: 0; }
+.al-app .modal.sm .sbody { display: grid; gap: 10px; align-content: start; overflow-wrap: anywhere; }
+.al-app .modal.sm .sbody p { margin: 0; }
+.al-app .gc-see { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 12px; display: grid; gap: 6px; }
+.al-app .gc-see h3 { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
+.al-app .gc-see .ch-nav.ro { margin: 0; }
+</style>
+</head>
+<body>
+<div class="al-shell" id="shell">
+<div class="al-layout">
+
+<nav class="al-nav" aria-label="Sections">
+  <p class="al-brand">Podium</p>
+  <ol id="nav"></ol>
+</nav>
+
+<main class="al-main">
+<header class="al-hero" id="top">
+  <h1>Chat: pin a message, find it later</h1>
+  <p class="al-lede">For issue #1036, part of epic #1032 (DECISIONS 82, DECISIONS 81). Three things are drawn: pinning and unpinning a message or thread, who is told when a pin goes, and searching the conversations a person may see, including how a non-member Admin searches a group channel. Most rules are already decided in the issue and are shown as Decided. The open questions are the ones the issue leaves to the maintainer. This page is not the spec. Nothing here is built. Names, projects and data are made up.</p>
+  <div class="al-tallies" id="tallies" aria-label="Where this board stands"></div>
+  <div class="al-ctl">
+    <span>Theme <span class="al-seg" id="c-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
+    <span>App width <span class="al-seg" id="c-width" role="group" aria-label="App width"><button type="button" data-v="full" aria-pressed="true">Full</button><button type="button" data-v="narrow" aria-pressed="false">400 px</button></span></span>
+  </div>
+</header>
+
+<!-- ============ WHAT CHANGED IN ROUND 2 ============ -->
+<section class="al-sec" id="r2" data-sec="r2" data-title="What changed in this round">
+  <header><h2>What changed in this round</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="r2" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="r2" hidden><label for="fl-r2">What is wrong or missing here?</label><textarea id="fl-r2" rows="2"></textarea></div>
+  <p class="al-look"><b>What moved.</b> All nine questions (Q1 to Q9) were answered with the Recommended option and are now Decided, with their Q ids kept. Q4 came with a note, and it changed the search drawing everywhere the sidebar search field appears (the four search states in section 6 and the Admin states in section 8). The search box in the Admin sidebar now sits above the Read as an Admin section, which is drawn from the app's own picker.</p>
+  <p class="al-look"><b>Round 3.</b> The maintainer answered G1: a thread is the replies to one message, and it opens in the right panel. G1 is now Decided as D18, and the panel is drawn in a new section 2 with Members, Pinned and Thread as tabs, a draggable divider, a paged Pinned view and a thread that scrolls on its own. Sections 5 to 8 are the earlier sections 2 to 5, renumbered. Everything decided earlier still stands.</p>
+  <p class="al-look"><b>Round 4.</b> Q10, Q11 and Q12 are Decided. The panel has one Thread tab, not a tab per thread (D22, which replaces A8). Right-click is back as a way to open a thread (A9). The Pinned view's pager has arrow buttons and Rows per page on its own row, reusing the Files, Plan and left-list footer. A Newest replies button was added to the thread and to the main chat, which you decided against the recommendation. New questions: Q13 to Q15.</p>
+  <p class="al-look"><b>Round 5.</b> Q13, Q14 and Q15 are Decided. A defect is fixed: the message box now sits on the bottom edge of every chat and thread frame (C15). One new question, Q16, asks whether a standard should say so.</p>
+  <div data-items="r2"></div>
+</section>
+
+<!-- ============ 1. PIN AND UNPIN ============ -->
+<section class="al-sec" id="s1" data-sec="s1" data-title="Pin and unpin">
+  <header><span class="num">1</span><h2>Pin and unpin</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s1" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s1" hidden><label for="fl-s1">What is wrong or missing in section 1?</label><textarea id="fl-s1" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> One group channel thread, platform-team, seen by Maya Okafor, a member. Use the switcher to step from the thread today to the pin menu, a pinned thread, a pinned message of hers (Delete is off, with the reason) and a pin she may not remove. The menu is the app's own message menu. The pinned marker and the strip at the top are new (the hot-colored dotted frame, and flagged as a departure in Q8).</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Today" data-chg="Nothing is pinned. A message of yours has Edit and Delete in its menu; a message of someone else's has no menu.">
+      <div class="al-frame"><span class="tag">App look, copied from podium-group-channels.html</span><div class="al-app podium"><div class="adminv" data-app="pin-today"></div></div></div></div>
+    <div class="al-state" data-name="Pin menu" data-chg="The menu on someone's message gains Open thread, Pin message, and Pin thread when the message has replies. Sam's message now shows its reply count (7 replies), the way a thread is opened (section 2). Anyone who can read the channel sees them (Decided D1).">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pin-menu"></div></div></div></div>
+    <div class="al-state" data-name="Pinned" data-chg="Pinned items sit in a strip at the top of the thread (Decided D3), newest first, three at a time with Show all (27 pins; it opens the Pinned tab, section 2). A pinned message wears a marker saying who pinned it, and the header counts the pins.">
+      <div class="al-frame al-new"><span class="tag">App look, strip and marker new</span><div class="al-app podium"><div class="adminv" data-app="pin-pinned"></div></div></div></div>
+    <div class="al-state" data-name="Delete is off" data-chg="On your own pinned message, Delete message is off and says why: a pin makes it a memory that cannot be removed until it is unpinned (#1515, Decided D4). Unpin message is there.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pin-nodel"></div></div></div></div>
+    <div class="al-state" data-name="Not yours to unpin" data-chg="On a pin someone else placed, Unpin message is off for a member who is not an Admin, and says who can (Decided D2). An Admin sees it on.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pin-notmine"></div></div></div></div>
+  </div>
+  <p class="al-look">Show all in the strip opens the Pinned tab of the right panel, drawn in section 2. It is no longer a separate pane.</p>
+  <div data-items="s1"></div>
+  <div data-slot="s1"></div>
+</section>
+
+<!-- ============ 2. THE RIGHT PANEL ============ -->
+<section class="al-sec" id="sp" data-sec="sp" data-title="The right panel: Members, Pinned, Threads">
+  <header><span class="num">2</span><h2>The right panel: Members, Pinned, Threads</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="sp" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="sp" hidden><label for="fl-sp">What is wrong or missing in section 2?</label><textarea id="fl-sp" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> One panel on the right of the chat that moves between views as tabs: Members (the default, today's panel), Pinned and Thread: three fixed tabs. The Thread tab shows the one thread that was opened, from the message menu or a reply count, and clicking a different thread's reply count shows that thread in the same tab (D22). A thread is the replies to one message: the root message stays at the top of its tab, the replies are below it, newest at the bottom, and it opens scrolled to the bottom. The X at the upper right closes the panel. The divider between the chat and the panel is dragged to give a thread room. <b>What exists already:</b> the Members panel and its X (<code>.ch-mem</code>, fixed at 300 px today), the tab look and the arrow-key tab behavior (<code>.tabs [role=tab]</code>, <code>ActivityTabs</code>), the divider's behavior (<code>ResizeHandle</code>, <code>role=separator</code>, used only for the wall's two side panels), the Admin pager (<code>.apager</code>), and the chat's own scroller with "Earlier messages" (<code>.ch-body</code>, <code>.ch-earlier</code>). <b>What is new:</b> the tab row with its arrows for tabs that do not fit, the reply count under a message, the divider's visible grip and the chat's use of the divider, the thread view, the Pinned view with its Rows per page row, and the Newest replies button (thread and main chat, Q12). <b>Reused in the Pinned view:</b> the Files, Plan and left-list footer (<code>PageNav</code>, compact), which the Chat sidebar already uses for People and agents.</p>
+  <figure class="al-dg" id="fig-panel"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Members" data-chg="The default view, today's Members panel, now the first tab of the panel. The tab row replaces its title and has three fixed tabs: Members, Pinned and Thread (D22).">
+      <div class="al-frame al-new"><span class="tag">App look, tab row and divider new</span><div class="al-app podium"><div class="adminv" data-app="pn-members"></div></div></div></div>
+    <div class="al-state" data-name="Pinned" data-chg="Pinned is a view of the same panel, with Show all in the strip opening it. This is the last page: Showing 26–27 of 27, Next page is off. The footer is the one the Files and Plan tabs use, with arrow buttons (Q11).">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pn-pinned"></div></div></div></div>
+    <div class="al-state" data-name="Thread" data-chg="A thread opened from the reply count under Sam's message, or from Open thread in the message's menu (right-click). It shows in the one Thread tab, with no label and no close X. Clicking a different thread's reply count shows that thread here. Its root is on top, the replies below. The panel was dragged wider (460 px) so long replies fit, and the divider has keyboard focus.">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pn-thread"></div></div></div></div>
+    <div class="al-state" data-name="Tabs do not fit" data-chg="With three fixed tabs this is rare, but when they do not fit (the panel at its 260 px minimum, or larger text), a left and a right arrow button move between them. Drawn here with Members out of view to the left. When and whether the arrows appear is Q13.">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pn-over"></div></div></div></div>
+    <div class="al-state" data-name="At 400 px" data-chg="A side panel cannot sit beside the chat at 400 px, so the panel takes the full width, as the Members panel already does (a sheet over the chat). The divider is not drawn. The X closes the sheet and the chat is there again.">
+      <div class="al-frame al-new"><span class="tag">App look, 400 px</span><div class="al-app podium"><div class="adminv" data-app="pn-narrow"></div></div></div></div>
+  </div>
+  <p class="al-sub">The divider, with the keyboard</p>
+  <p class="al-look">The divider is a vertical separator with a visible grip, <code>role="separator"</code>, <code>aria-orientation="vertical"</code> and a value (its width). It takes keyboard focus and shows the app's focus ring (the Thread state above shows it focused). <b>With the keyboard:</b> Left and Right arrows change the panel's width by 16 px, Shift with an arrow by 48 px, Home resets it, as the wall's divider does. <b>With a pointer:</b> drag, or double-click to reset. The panel is between 260 and 700 px wide and the chat never gets narrower than 420 px, as on the wall (assumed, A12). At 400 px there is no divider, because the panel is the whole width.</p>
+  <div data-items="sp"></div>
+  <div data-slot="sp"></div>
+</section>
+
+<!-- ============ 3. THE PINNED VIEW: PAGING ============ -->
+<section class="al-sec" id="sq" data-sec="sq" data-title="The Pinned view: paging">
+  <header><span class="num">3</span><h2>The Pinned view: paging</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="sq" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="sq" hidden><label for="fl-sq">What is wrong or missing in section 3?</label><textarea id="fl-sq" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The maintainer chose the Admin pager for the Pinned view (Q11) and, in round 4, asked for arrows because the Admin pager looks poor in a narrow panel. The footer drawn is the one the Files tab, the Plan tab and the left list already use (<code>PageNav</code>, compact; <code>patterns.html#paging</code> lists it): <code>Showing 1–25 of 27</code>, a Previous page arrow and a Next page arrow (icon buttons, off at the ends) with <code>1 of 2</code> between them, and below that, on its own row, Rows per page (25, 50 or 100). <b>It departs from the Admin pager</b> (which has the words Previous and Next, "Showing 1 to 25 of 27" and the select on one line); the Rows per page select is the part PageNav does not have today, drawn as its child row, which PageNav allows. Whether this variant stays Pinned-only is Q14. The standards' default is 50 rows a page; 25 is drawn so the example has two pages. An empty list has no footer, as the Plan tab shows none for one page.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Page 1 of 2" data-chg="The first page, 25 pins. Previous is off. Pins you placed have Unpin on; the others have it off, with the reason on hover.">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pn-pg1"></div></div></div></div>
+    <div class="al-state" data-name="Empty" data-chg="No pins. The list says so and says how to add one. There is no footer, because there is nothing to page (the Plan tab shows none either).">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pn-pg0"></div></div></div></div>
+  </div>
+  <div data-items="sq"></div>
+  <div data-slot="sq"></div>
+</section>
+
+<!-- ============ 4. SCROLLING IN A THREAD ============ -->
+<section class="al-sec" id="sr" data-sec="sr" data-title="Scrolling in a thread">
+  <header><span class="num">4</span><h2>Scrolling in a thread</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="sr" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="sr" hidden><label for="fl-sr">What is wrong or missing in section 4?</label><textarea id="fl-sr" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The chat and the thread each have their own vertical scrollbar, and they scroll separately: scrolling the thread does not move the chat, and the root message stays on top of the thread while its replies scroll under it. The thread has no pager, and a Newest replies button appears over the bottom edge when it is scrolled up (the main chat has one too: Newest messages, Q15). It opens at the bottom, with the newest reply, and a person scrolls up to reach older ones. A thread with more replies than one load shows the same "Showing N of M" and "Earlier messages" button the chat has at its top. <b>The scrollbars here are drawn, not real:</b> a track and a thumb built from tokens, because nothing on this page may scroll. In the app each pane is a real scroller, with the app's own scrolling (a focusable region labeled "Replies, oldest first"), and the chat keeps its place when earlier messages load.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="At the bottom" data-chg="Where a thread opens: the newest replies, the thumb at the bottom of the thread's track. The chat's own track, to its left, is in a different place.">
+      <div class="al-frame al-new"><span class="tag">App look, scrollbars drawn</span><div class="al-app podium"><div class="adminv" data-app="pn-sc-bottom"></div></div></div></div>
+    <div class="al-state" data-name="Scrolled up" data-chg="Older replies in view and the thumb at the top. The root is still on top of the thread. The Newest replies button floats over the bottom edge, above the reply box. The chat has not moved: its thumb is where it was.">
+      <div class="al-frame al-new"><span class="tag">App look, scrollbars drawn</span><div class="al-app podium"><div class="adminv" data-app="pn-sc-up"></div></div></div></div>
+    <div class="al-state" data-name="Main chat, scrolled up" data-chg="The same button in the main chat, which the app does not have either (new, outside the issue's text, decided 2026-12-12). The chat's own thumb is up, the button floats over the bottom edge of the message list above the message box, and the Thread tab is not involved. Its label is Q15.">
+      <div class="al-frame al-new"><span class="tag">App look, scrollbars drawn</span><div class="al-app podium"><div class="adminv" data-app="pn-sc-chat"></div></div></div></div>
+    <div class="al-state" data-name="At 400 px, scrolled up" data-chg="The panel is the whole width, so the thread's scrollbar is the only one on screen. The chat under the sheet keeps its own place and shows when the sheet is closed.">
+      <div class="al-frame al-new"><span class="tag">App look, 400 px</span><div class="al-app podium"><div class="adminv" data-app="pn-sc-narrow"></div></div></div></div>
+  </div>
+  <div data-items="sr"></div>
+  <div data-slot="sr"></div>
+</section>
+
+<!-- ============ 5. WHO IS TOLD ============ -->
+<section class="al-sec" id="s2" data-sec="s2" data-title="Who is told when a pin goes">
+  <header><span class="num">5</span><h2>Who is told when a pin goes</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s2" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s2" hidden><label for="fl-s2">What is wrong or missing in section 5?</label><textarea id="fl-s2" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The diagram reads left to right: who acts, what the server checks, who is told. Below it, each case as the person sees it in the lower-right notice (#1506). Pins and unpins arrive on the live stream, so the strip and the notice change without a refresh.</p>
+  <figure class="al-dg" id="fig-pin"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Pinner unpins" data-chg="Sam unpins a pin in a channel. Everyone in the channel is shown an info notice (Decided D5).">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="nt-chan"></div></div></div></div>
+    <div class="al-state" data-name="Admin, person affected" data-chg="An Admin removes Maya's pin in a channel. Maya gets a warning that says who did it, in words (Decided D6).">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="nt-adm-me"></div></div></div></div>
+    <div class="al-state" data-name="Admin, other members" data-chg="The same removal, seen by another member of the channel. The channel notice names the Admin (Assumed A2).">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Sam</span><div class="al-app podium"><div class="adminv" data-app="nt-adm-other"></div></div></div></div>
+    <div class="al-state" data-name="Admin, personal pin" data-chg="An Admin removes a pin in a person's own conversation (a Direct Message or an orchestrator chat). That person is told, in words, with who did it (Decided D6). How the Admin reaches it is Q9.">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="nt-adm-dm"></div></div></div></div>
+    <div class="al-state" data-name="Own personal pin" data-chg="Maya unpins her own pin in her own conversation. No notice (Decided D5). The pin just leaves the strip.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="nt-none"></div></div></div></div>
+  </div>
+  <div data-items="s2"></div>
+  <div data-slot="s2"></div>
+</section>
+
+<!-- ============ 3. SEARCH ============ -->
+<section class="al-sec" id="s3" data-sec="s3" data-title="Search chat">
+  <header><span class="num">6</span><h2>Search chat</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s3" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s3" hidden><label for="fl-s3">What is wrong or missing in section 6?</label><textarea id="fl-s3" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> A search field at the top of the Chat sidebar (the placement is Q4) and a results page in the thread's place. The page has four filters (conversation, author, date, linked issue or milestone), pinned results first, then the rest. The states are the start, a result, no result and long text. Press the 400 px switch above to see it narrow.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Start" data-chg="The field is focused and nothing is typed. The page says what a search covers, so a person knows why a channel they left is missing.">
+      <div class="al-frame al-new"><span class="tag">App look, field and page new</span><div class="al-app podium"><div class="adminv" data-app="sx-start"></div></div></div></div>
+    <div class="al-state" data-name="Results" data-chg="Pinned results come first, under their own heading, then the rest by date. Each result names its conversation and its kind, the author and the day.">
+      <div class="al-frame al-new"><span class="tag">App look, all new</span><div class="al-app podium"><div class="adminv" data-app="sx-results"></div></div></div></div>
+    <div class="al-state" data-name="No result" data-chg="Nothing matches. The page says so, says what was searched, and offers to clear the filters.">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="sx-none"></div></div></div></div>
+    <div class="al-state" data-name="Long text" data-chg="A long author, a long channel name and a long path in the text. Names wrap, the excerpt is the part around the words, and Open the message reads all of it.">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="sx-long"></div></div></div></div>
+  </div>
+  <div data-items="s3"></div>
+  <div data-slot="s3"></div>
+</section>
+
+<!-- ============ 4. VISIBILITY ============ -->
+<section class="al-sec" id="s4" data-sec="s4" data-title="What search may return">
+  <header><span class="num">7</span><h2>What search may return</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s4" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s4" hidden><label for="fl-s4">What is wrong or missing in section 7?</label><textarea id="fl-s4" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The in-process index finds candidates and never decides who may see them. Every candidate is checked again through <code>Storage</code>, from the person's membership at that moment, before it is shown. A message the person cannot see now is dropped without a word.</p>
+  <figure class="al-dg" id="fig-vis"></figure>
+  <div data-items="s4"></div>
+  <div data-slot="s4"></div>
+</section>
+
+<!-- ============ 5. ADMIN SEARCH ============ -->
+<section class="al-sec" id="s5" data-sec="s5" data-title="A non-member Admin searches a group channel">
+  <header><span class="num">8</span><h2>A non-member Admin searches a group channel</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s5" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s5" hidden><label for="fl-s5">What is wrong or missing in section 8?</label><textarea id="fl-s5" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Dana Whitlock, an Admin who is not in the group data-ml, chooses it in the Conversation filter and searches. This is an Admin read of people's content, so it follows the warning and the notices of #1490 exactly: the same dialog, the same red note, the same record line, the same callout in podium-reporter. Nothing new is drawn for the read itself; only the words say search. Archived channels are not searched, and the admin secret is refused.</p>
+  <figure class="al-dg" id="fig-adm"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Choose the channel" data-chg="Dana picks data-ml in Conversation. The chip says that searching it tells its members. Nothing has been searched or told yet.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="ad-pick"></div></div></div></div>
+    <div class="al-state" data-name="Warning" data-chg="Search opens the warning from #1490, reworded for a search, with a way to cancel. Cancel searches nothing and tells no one.">
+      <div class="al-frame"><span class="tag">App look, dialog as in podium-group-channels.html</span><div class="al-app podium"><div class="adminv" data-app="ad-warn"></div></div></div></div>
+    <div class="al-state" data-name="Searching" data-chg="After Search and tell, results show, with the red note #1490 uses and a Stop button. Dana cannot send from here.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="ad-run"></div></div></div></div>
+    <div class="al-state" data-name="What a member sees" data-chg="Every current member of data-ml sees a red note on the channel, a record line that never holds the text, and a lower-right notice, and a callout in podium-reporter that the model never gets.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="ad-member"></div></div></div></div>
+    <div class="al-state" data-name="Admin secret" data-chg="Signed in with the admin secret, the Conversation filter offers no group channel the person is not in, and the page says why. The secret names no one, so no member could be told who is searching.">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="ad-secret"></div></div></div></div>
+  </div>
+  <div data-items="s5"></div>
+  <div data-slot="s5"></div>
+</section>
+
+<!-- ============ THE REGISTER ============ -->
+<section class="al-sec" id="register" data-sec="register" data-title="Register">
+  <header><h2>Register</h2></header>
+  <p class="al-look">Every decision, assumption, change, thing to prove first, gap and open question, with an id. Click any row to go back to its section. Flag a row to say what is wrong.</p>
+  <div class="al-find">
+    <span class="al-seg" id="f-st" role="group" aria-label="Filter by status"></span>
+    <input id="f-q" type="search" placeholder="A word or an id such as Q2" aria-label="Search the register">
+    <span id="f-count" role="status"></span>
+  </div>
+  <div class="al-reg" id="reg"><div class="al-row head" aria-hidden="true"><span>Id</span><span>Item</span><span>Status</span><span>Answer or note</span><span>Flag</span></div></div>
+  <p id="reg-empty" class="al-look" hidden><b>No item matches.</b> Clear the search or choose All.</p>
+</section>
+
+<section class="al-sec" id="folded" data-sec="folded" data-title="Pages folded in">
+  <header><h2>Pages folded in</h2></header>
+  <p class="al-look">This is the first board for Chat, so the old Chat pages are converted a change at a time. This change touches group channels, so it draws on <code>podium-group-channels.html</code>: its thread, its Admin read warning, its red read note, its record line, its lower-right notice and its reporter callout are redrawn here, with the words changed for a search. That page also holds the Admin groups and archived-channels screens, which this change does not touch, so it stays <b>not yet folded in</b>. Every page below stays where it is until you approve removing it. <code>mockup/podium-pin-cards.html</code> (the pin on a wall card, #496) is a different pin and is not part of Chat.</p>
+  <ul class="al-list-plain">
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-group-channels.html</code> (group channels, #1485, #1391; used here, see above)</li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-channels.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-redesign.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-edit-delete.html</code> (its message menu is reused here)</li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-person-dm.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-people-cap.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-dm-ended.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-dm-target.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-rules-modal.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-stop-reading.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-security.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat-scale-compare.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-orchestrator-chat-button.html</code></li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-admin-read-notices.html</code> (the Admin read notices)</li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-admin-respond-allow.html</code>, <code>mockup/podium-admin-link-pause.html</code>, <code>mockup/podium-replay-notice.html</code> (Admin pages that mention chat)</li>
+  </ul>
+</section>
+
+<section class="al-sec" id="answers" data-sec="answers" data-title="Your answers">
+  <header><h2>Your answers</h2></header>
+  <p class="al-look">This is the text Copy puts on the clipboard. Edit it here first if you like. Changing an answer builds it again, and an edit made here is replaced then.</p>
+  <textarea class="al-paste" id="paste" aria-label="Your answers, ready to paste"></textarea>
+</section>
+
+<section class="al-sec al-howto" id="howto" data-sec="howto" data-title="How to use this page">
+  <header><h2>How to use this page</h2></header>
+  <ol>
+    <li>Read a section: what you are looking at, the drawing, then its questions. A dotted ring marks what is new or proposed.</li>
+    <li>Answer a question by choosing one option. One is marked Recommended, with the reason. Nothing is chosen for you. Add a note, or choose Other and say what you want.</li>
+    <li>Press <b>Flag</b> on a section or a register row and say what is wrong. It goes into the text too.</li>
+    <li>Press <b>Copy</b> in the bar and paste into the chat. <b>Read</b> takes you to the same text, under "Your answers", so you can edit it first.</li>
+    <li>Your answers stay in this browser only. Nothing is sent anywhere.</li>
+  </ol>
+</section>
+</main>
+</div>
+
+<div class="al-bar" role="region" aria-label="Your answers">
+  <div class="row"><span class="cnt" id="bar-count"></span>
+    <button type="button" class="al-btn pri" id="copy">Copy</button><button type="button" class="al-btn" id="read">Read</button>
+    <button type="button" class="al-btn" id="clear">Clear</button><button type="button" class="al-btn" id="keep" hidden>Keep them</button></div>
+</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  /* ======== BOARD DATA ======== */
+  var BOARD = { id: "chat", file: "mockup/podium-align-chat.html" };
+  var ITEMS = [
+    /* ---- round 2 ---- */
+    { id: "C1", st: "changed", sec: "r2", t: "Search box padding is equal on all sides", x: "From Q4's note. The field's holder now has 12 px on every side, so the space under the text matches the space around it. Changed in every state that draws the sidebar search field: S6 Start, Results, No result, Long text, and S8 Choose the channel, Searching and Admin secret." },
+    { id: "C2", st: "changed", sec: "r2", t: "The search field sits above Read as an Admin", x: "From Q4's note. In an Admin's sidebar the field is first and the Read as an Admin section (the app's ReadPicker: label, (i), select) follows, so search stays reachable. Drawn in the three Admin states of section 8; a non-Admin has no Read as an Admin section, so the field is at the top as before." },
+    { id: "C3", st: "changed", sec: "r2", t: "Q1 to Q9 are decided", x: "Every question took the Recommended option. Q1 pins are kept from retention until unpinned, Q2 Pin message plus Pin thread when it has replies, Q3 strip of three plus the Pinned pane, Q4 sidebar-top field, Q5 console only, Q6 only channels the Admin picks, Q7 linked issue from the message text, Q8 add all four parts with a standards fragment, Q9 from the conversation under the existing Admin read warning." },
+    { id: "C4", st: "changed", sec: "r2", t: "G1 is Decided as D18, and the thread is drawn", x: "Round 3. The maintainer answered G1: a thread is the replies to one message. G1 is removed from the register and D18 to D21 record the answer. Section 2 is new." },
+    { id: "C5", st: "changed", sec: "r2", t: "Members, Pinned and Threads are one right panel with tabs", x: "Round 3. The Pinned pane drawn in sections 1 and 2 of round 1 is gone; Pinned is a tab of the same panel as Members. (Round 3 said open threads were tabs; round 4 replaced that with one Thread tab, D22.) A tab row with left and right arrows moves between tabs when they do not fit (when, Q13). The X at the upper right closes the panel. Drawn in the five states of section 2." },
+    { id: "C6", st: "changed", sec: "r2", t: "The Pinned view is paged with the Admin pager", x: "Round 3, from the maintainer's addition. The plain footer 'Showing 5 of 5' is replaced by the Admin pager's markup exactly (admin/Pager.tsx: Showing N to M of T, Rows per page 25 / 50 / 100, Previous, Page N of P, Next, both off at the ends; round 4 changed its look, C12). The strip and the header now count 27 pins so there is more than one page. Drawn: page 1 of 2 (25 rows), the last page (26 to 27 of 27) and the empty case (Showing 0 to 0 of 0, Page 1 of 1, both buttons off, and the existing empty line .ch-mem-none)." },
+    { id: "C7", st: "changed", sec: "r2", t: "The thread scrolls on its own", x: "Round 3, from the maintainer's addition. The thread view has its own vertical scrollbar, separate from the chat's. The root stays on top, the replies scroll under it, and it opens at the bottom. Drawn in two states (at the bottom, scrolled up) and at 400 px, with a drawn track and thumb because nothing on this page may scroll. No pager in a thread. Existing and reused: the chat's scroller (.ch-body, a focusable region), its 'Showing N of M' with 'Earlier messages' (.ch-earlier) and its way of keeping the reader's place when earlier messages load. New: nothing in the scrolling itself; the drawn scrollbar is a board device only. There is no 'jump to newest' control anywhere in the app today, so Q12 asks whether one is needed." },
+    { id: "C8", st: "changed", sec: "r2", t: "The message menu and the main chat show threads", x: "Round 3. The message menu gains Open thread. A message with replies shows its count under it (7 replies, last reply 09:48). Its replies are in the thread and not in the main chat, so the agent's answer that was a quoted message in the chat is now a reply in Sam's thread (section 1 states, except Today, which is unchanged). Pin thread pins the root; its strip row says '7 replies'." },
+    { id: "C9", st: "changed", sec: "r2", t: "Sections are renumbered", x: "Round 3. Sections 2 to 4 are new: the right panel (2), the Pinned view paging (3) and scrolling in a thread (4). Who is told is now 5, search 6, what search may return 7 and the Admin search 8." },
+    /* ---- section 2: the right panel ---- */
+    { id: "D18", st: "decided", sec: "sp", t: "A thread is the replies to one chat message", x: "Decided by the maintainer in round 3 (answers G1). Someone posts a message; another person or agent replies in the main chat or in a thread on it. The thread opens as a sub-chat in the right panel. Any reader of the channel may reply." },
+    { id: "D19", st: "decided", sec: "sp", t: "One right panel with Members, Pinned and Threads; the root stays on top", x: "Decided by the maintainer, round 3. Members is the default. The root message stays at the top of the thread, replies below it, newest at the bottom, and the view starts scrolled to the bottom. Clicking another message's thread opens that thread in the panel. The X at the upper right closes the panel. Pinned moves into this panel." },
+    { id: "D20", st: "decided", sec: "sp", t: "The views are tabs; arrows move between tabs that do not fit", x: "Decided by the maintainer, round 3. Tabs, not right-click. When there are more tabs than fit, left and right arrow buttons move between them. The tab look and its arrow-key behavior already exist (ActivityTabs); the overflow arrows do not, so they are in Q10. With three fixed tabs (D22), when the arrows appear is Q13." },
+    { id: "D21", st: "decided", sec: "sp", t: "The divider resizes the panel, with keyboard, and the panel is the full width at 400 px", x: "Decided by the maintainer, round 3. The divider is dragged so a thread has room for long messages. It works with the keyboard (how is drawn above). At 400 px a side panel cannot sit beside the chat, so the panel takes the full width." },
+    { id: "A10", st: "assumed", sec: "sp", t: "Pin thread pins the root with its replies", x: "The strip and the Pinned view show the root, with its reply count, and clicking it opens its tab. Unpinning the thread unpins the root." },
+    { id: "A11", st: "assumed", sec: "sp", t: "A thread reply shows in the thread, not in the main chat", x: "The root message in the chat shows how many replies it has and when the last came. A reply made in the main chat stays in the main chat, as today." },
+    { id: "A12", st: "assumed", sec: "sp", t: "The divider's limits and keys are the wall's", x: "Left and Right change the width by 16 px, Shift by 48 px, Home resets, double-click resets; the panel is 260 to 700 px and the chat keeps at least 420 px (ResizeHandle, useResizable). The width is the reader's own. While the divider has focus, Escape resets the width as on the wall; with focus anywhere else, Escape closes the panel as the Members panel does today." },
+    { id: "A13", st: "assumed", sec: "sp", t: "A long thread loads earlier replies the way the chat does", x: "When a thread has more replies than one load, 'Showing N of M' and an 'Earlier messages' button sit at the top of the replies, and the reader keeps their place when they load. There is no page control in a thread." },
+    { id: "G2", st: "gap", sec: "sp", t: "No notice when someone replies to a thread", x: "Left out on purpose. Owner: not in #1036; tracked in #1601. Maintainer's answer, round 3." },
+    { id: "G3", st: "gap", sec: "sp", t: "No replies to replies", x: "Left out on purpose. A thread is one level: replies to one root message. Owner: not in #1036; tracked in #1601. Maintainer's answer, round 3." },
+    { id: "D22", st: "decided", sec: "sp", t: "One Thread tab: Members, Pinned, Thread", x: "Decided by the maintainer, round 4 (Q10's note). There is exactly one tab labelled Thread, with no close X and no thread labels. It is active for the thread that was opened, by right-click on a message (starting a thread) or by clicking an existing thread's reply count; clicking a different thread's reply count shows that thread in the same tab. No more thread tabs: it would make the UI difficult to use. This replaces round 3's assumption A8, which had one tab per thread." , chg: true },
+    { id: "A9", st: "assumed", sec: "sp", t: "How a thread is opened", x: "Round 4 reinstates right-click. A right-click on a message opens its menu, whose Open thread item starts the thread there (or shows it, if it has replies); the same menu also opens by long press or Enter on a focused message, so keyboard and touch have a way (the app's message menu does this today on your own messages; Open thread and Pin would be on every message). The reply count under a message that has replies opens that thread. The Pinned strip and the Pinned view open the Thread tab for a pinned thread when it is clicked.", chg: true },
+    { id: "A14", st: "assumed", sec: "sp", t: "The Thread tab is always in the row", x: "Before any thread is opened it shows a line saying how to open one (right-click a message, or its reply count). Not drawn as a state. It stands unless you object.", chg: true },
+    { id: "A15", st: "assumed", sec: "sq", t: "An empty Pinned view has no footer; one page shows the count only", x: "Like the Plan tab, which shows its footer only when there is more than one page. PageNav with one page shows 'Showing 1–5 of 5' and '25 per page' instead of arrows. Not drawn.", chg: true },
+    { id: "Q10", sec: "sp", t: "New parts for the standards, round 3", q: "This round adds parts the standards do not have: the panel's tab row with its arrows, the reply count under a message, the divider's visible grip, and the thread view. The divider and the tab look exist, but the divider is only used on the wall and the tabs only in the Activity window. Add them with Q8's four?",
+      why: "A new component goes through the standards process, never one feature (PROJECT.md, UI Standards). Reusing the existing look unchanged means the panel is less clear: no arrows when tabs overflow, and a divider that shows only on hover.",
+      opts: [["Yes, add the tab row with arrows, the reply count, the visible grip and the thread view, with a standards fragment", "The mockup is what you approve. Release-prep brings the standards pages in line."],
+             ["Only the tab row and the thread view; the divider and the count stay as existing looks", "The divider has no visible grip (as on the wall, it shows on hover and focus), and the reply count is plain text."]],
+      rec: 0, recWhy: "A person has to find the divider to drag it, and has to see that a message has replies. A hover-only divider fails on touch and for anyone not looking for it.",
+      dec: 0, chg: true, decNote: "One tab labelled Thread, not a tab per thread (D22). The standards fragment also lists the Newest replies / Newest messages button (Q12, a control the app lacks in the thread and in the main chat), the Pinned view's Rows per page row (Q14), and one sentence for the Chat section saying the message box is anchored to the bottom edge of the thread, in the chat and in a thread in the right panel (Q16).",
+      dep: "New: .pn-bar and its arrows .pn-nav, .pn-rc (the reply count), .pn-rz with .pn-grip (the visible grip), .pn-thr and .pn-root (the thread view), .pn-jump (the Newest replies button, in the thread and in the main chat) and .pn-rows (Rows per page under the page footer). The chat's use of the divider is new too (it is used on the wall only). All built from tokens." },
+    { id: "Q11", sec: "sq", t: "Which paging control the Pinned view uses", q: "The standards name the Admin pager for a list the server counts. Chat's Members view uses 'Showing N of M' and Show N more. Which does the Pinned view use?",
+      why: "The panel's width is small, and the pager wraps onto two lines in it. A different control from the Members view beside it is a mix in one panel.",
+      opts: [["The Admin pager exactly, as drawn", "Showing 26 to 27 of 27, Rows per page, Previous, Page 2 of 2, Next. The standards' paging rule and the server's total. Used outside Admin for the first time."],
+             ["'Showing N of M' with Show N more, as the Members view does", "One look in the whole panel, and a loaded list that grows instead of pages. Does not follow the paging rule for a counted list."]],
+      rec: 0, recWhy: "You asked for the standard paging, pins are counted by Storage, and the pager's size select and ends are already specified. The Members view can follow later.",
+      dec: 0, chg: true, decNote: "The pagination looks poor in the narrow panel. Previous and Next become arrow icon buttons (Previous page, Next page, disabled at the ends) and Rows per page goes on its own row. Redrawn in section 3, using the existing Files, Plan and left-list footer (PageNav compact); see Q14 for whether the variant stays Pinned-only.",
+      dep: "The Pinned view's footer departs from the Admin pager's markup: arrow icon buttons instead of the words Previous and Next, '1 of 2' between them, and Rows per page on its own row. It reuses PageNav (components/PageNav.tsx, compact, with its aria-labels Previous page and Next page); only the Rows per page select, as a child row, is new there. 25 rows a page is drawn; the standards' default is 50." },
+    { id: "Q12", sec: "sr", t: "A jump-to-newest control in a thread", q: "When a thread is scrolled up, should a control take the reader back to the newest reply?",
+      why: "The app has none today, not in the main chat either. A new control is a new component. Without one a reader scrolls down, and new replies that arrive while scrolled up wait below.",
+      opts: [["No control; the reader scrolls down, as in the main chat", "Nothing new to build or add to the standards. A reply that arrives while scrolled up does not move the reader."],
+             ["A 'Newest replies' button over the bottom edge when scrolled up", "One tap back, and it can say a new reply arrived. A new component, in the thread only."]],
+      rec: 0, recWhy: "It matches the chat, which keeps the reader's place and has no such button, and it adds no component the standards would need.",
+      dec: 1, chg: true, decNote: "Decided 2026-12-12, and not the recommended option. It must exist in the main chat as well as the thread, since it makes no sense in only one. This is outside the issue's text. Drawn in the thread (scrolled up, and at 400 px) and in a new main-chat scrolled-up state. It is a new control the app lacks in both places, and goes in Q10's standards fragment. The main chat's label is Q15." },
+    { id: "Q13", sec: "sp", t: "When the tab arrows appear", q: "With three fixed tabs (D22) the row almost always fits. When do the left and right arrow buttons, which you decided to keep (Q10), appear?",
+      why: "Arrows that never appear are dead design; arrows that are always there crowd a row of three. At the panel's 260 px minimum, or with larger text, the three tabs and the X may not fit.",
+      opts: [["Only when the three tabs do not fit", "The row is Members, Pinned, Thread as usual. When they overflow, the arrows show and a tab can be reached by them. Drawn in the Tabs do not fit state."],
+             ["Never; the tabs shrink instead", "Each tab gets shorter (Thread keeps its word, Members and Pinned drop their counts). The arrows are dropped from the standards fragment."]],
+      dec: 0, chg: true, decNote: "Arrows only when the three tabs do not fit.", rec: 0, recWhy: "It keeps what you decided in Q10 and costs nothing when the tabs fit. Option two would need a second layout for small panels.",
+      dep: "The arrow buttons (.pn-nav) are new; the Admin pager's and PageNav's arrow buttons are a different control (paging, not tabs)." },
+    { id: "Q14", sec: "sq", t: "Does the arrow pager stay Pinned-only", q: "The Pinned view's footer is the Files, Plan and left-list footer (PageNav) with a Rows per page row. Does that become the standard for all Admin lists in place of the Admin pager, or stay for the Pinned view only?",
+      why: "The Admin pager is on every Admin list. Changing it means redrawing every Admin list and its tests, and is a change to the standards in its own right.",
+      opts: [["Stay Pinned-only for now; the Admin pager is unchanged", "Two paging looks stay: the Admin pager in Admin, the arrow footer in Chat and the side panels. Part of Q10's standards fragment."],
+             ["Replace the Admin pager with this variant in the standards", "One look everywhere, but every Admin list changes and needs its own mockup first."]],
+      dec: 0, chg: true, decNote: "Pinned-only for now; the Admin pager is unchanged. Issue #1600, Make the Admin pager follow the pager standard (milestone v1.10), was filed for the rest.", rec: 0, recWhy: "It answers your note without touching every Admin page. The Chat sidebar already uses the arrow footer, so Chat is consistent.",
+      dep: "The Rows per page select is added under the arrow footer (PageNav has none today)." },
+    { id: "Q15", sec: "sr", t: "The main chat's button label", q: "The thread's button reads Newest replies. What does the main chat's say?",
+      why: "The main chat holds messages and the thread holds replies. The voice standards say a button says what happens and one action has one name; they name no scrolling control.",
+      opts: [["Newest messages", "Says what is below in the main chat. Two labels for the same action: scroll to the end of the list."],
+             ["Newest replies in both", "One name everywhere, but the main chat has no replies at its end; it has messages."]],
+      dec: 0, chg: true, decNote: "Newest messages in the main chat; Newest replies in the thread.", rec: 0, recWhy: "Each label names what the reader gets in that place. Drawn as Newest messages in the main chat state.",
+      dep: "A new control in the main chat and in the thread (see Q12)." },
+    { id: "C10", st: "changed", sec: "r2", t: "One Thread tab replaces one tab per thread (A8 becomes D22)", x: "Round 4. The maintainer's note on Q10: there is exactly one tab labelled Thread, with no close X and no thread labels, active for the thread that was opened. A8 is removed and D22 records the answer. The tab row is Members, Pinned, Thread in every state of section 2; the closable tab drawn in round 3 is gone. Added A14 (the Thread tab is always in the row)." },
+    { id: "C11", st: "changed", sec: "r2", t: "Opening a thread: right-click is back (A9)", x: "Round 4. A right-click on a message opens its menu with Open thread, which starts the thread there; clicking the reply count opens an existing one; clicking a pinned thread in the Pinned strip or view opens the Thread tab for it. The panel diagram is redrawn and its tabs and 'many tabs' text are changed. The 'Many tabs' state is now 'Tabs do not fit', and when the arrows appear is Q13." },
+    { id: "C12", st: "changed", sec: "r2", t: "The Pinned view's pager has arrows and Rows per page on its own row", x: "Round 4, from Q11's note. Previous and Next are arrow icon buttons (aria-labels Previous page and Next page, off at the ends) with '1 of 2' between them, and Rows per page is on its own row. Reused: the Files, Plan and left-list footer (components/PageNav.tsx, compact), which the Chat sidebar already uses for People and agents. Departure from the Admin pager (marked on Q11; scope in Q14). Redrawn: page 1 of 2, the last page, and the empty case, which now has no footer (A15)." },
+    { id: "C13", st: "changed", sec: "r2", t: "A Newest replies button, in the thread and in the main chat", x: "Round 4, from Q12 (not the recommended option, decided 2026-12-12, outside the issue's text). A button floats over the bottom edge of the list when it is scrolled up, above the composer. Drawn in the thread's scrolled-up state, at 400 px, and in a new main-chat scrolled-up state (its thumb drawn up, with 'Showing 14 of 14' at the top). It is new in both places and goes in the Q10 fragment. Its main-chat label is Q15 (drawn as Newest messages)." },
+    { id: "C14", st: "changed", sec: "r2", t: "Q10, Q11 and Q12 are decided", x: "Round 4. Q10: add the tab row with arrows, the reply count, the visible grip and the thread view, with a standards fragment (with the note that moved A8). Q11: the Admin pager, changed to arrows and an own-row Rows per page. Q12: a Newest replies button, which was not the Recommended option. New open questions: Q13 (when the arrows appear), Q14 (does the arrow pager stay Pinned-only) and Q15 (the main chat's label)." },
+    { id: "C15", st: "changed", sec: "r2", t: "Fixed: the message box sits at the bottom of the chat and the thread", x: "Round 5, a defect in the drawing the maintainer found. In every frame the message box (with its 'Secrets are replaced…' line) floated under the last message when the frame was taller than the messages: next to the 25-row Pinned list, in the scrolled-up states, and in the Thread tab. The real app lays the thread out as a flex column (.ch-thread, with .ch-body flex: 1 and .ch-composer flex: none), so the list fills the space and the box is on the bottom edge. The board had overridden that to a block; the override is removed, the chat column now stretches to the panel's height, and in the right panel the thread view is a flex column too (replies fill, the reply box on the bottom edge, and the Newest replies button floats just above it). Nothing is a fixed height and nothing scrolls. Audited in all chat and thread frames, wide and at 400 px." },
+    { id: "C16", st: "changed", sec: "r2", t: "Q13, Q14 and Q15 are decided", x: "Round 5. Q13: arrows only when the three tabs do not fit. Q14: the arrow pager stays Pinned-only and the Admin pager is unchanged; issue #1600 (Make the Admin pager follow the pager standard, milestone v1.10) was filed for the rest. Q15: Newest messages in the main chat, Newest replies in the thread. Q16 is new." },
+    { id: "C17", st: "changed", sec: "r2", t: "Q16 is decided: the message-box sentence joins the standards fragment", x: "Round 6. Q16 took the Recommended option. The Q10 standards fragment now names one sentence for the Chat section: the message box is anchored to the bottom edge of the thread, in the chat and in a thread in the right panel; the list above it fills the space and scrolls, and the box never rises with a short list. No drawing changed." },
+    { id: "Q16", sec: "sp", t: "Write down that the message box is anchored to the bottom", q: "No standard or pattern says that the message box sits on the bottom edge of a thread and that the list above it fills the space. Should one say it?",
+      why: "The real app does it by its layout (a flex column), but nothing written says so. That is how the board drew it wrong. components.html#chat says only 'the newest messages at the bottom with Earlier messages above, and the box under them'; docs/PATTERNS.md has no chat layout entry; no other standards page mentions the message box's place.",
+      opts: [["Yes, one sentence in the Chat section of the standards, in Q10's fragment", "A component rule, since it describes how the Chat thread is laid out, with the thread in the right panel. Proposed text: \"The message box is anchored to the bottom edge of the thread, in the chat and in a thread in the right panel. The list above it fills the space and scrolls; the box never rises with a short list.\""],
+             ["No; leave it to the code and the board", "Nothing to write. The next board that draws a thread has to copy the app's flex column."]],
+      dec: 0, chg: true, decNote: "Yes: one sentence in the Chat section of the standards, part of the Q10 fragment ('The message box is anchored to the bottom edge of the thread, in the chat and in a thread in the right panel. The list above it fills the space and scrolls; the box never rises with a short list.').", rec: 0, recWhy: "It is a one-line rule that would have caught this drawing, it belongs with the component and not in docs/PATTERNS.md (which is for how code is written), and the fragment is already being written for Q10.",
+      dep: "Not a new component: a sentence for the existing Chat component in docs/standards (edited only by /podium-standards-update, after your approval)." },
+    /* ---- section 1: pin and unpin ---- */
+    { id: "D1", st: "decided", sec: "s1", t: "Anyone who can read the channel may pin", x: "In a group channel, any current member. Pin and unpin a message or a thread. Decided 2026-12-04, #1036." },
+    { id: "D2", st: "decided", sec: "s1", t: "Unpin is for the pinner and for Admins", x: "The person who placed the pin, and any Admin. Decided 2026-12-04, #1036." },
+    { id: "D3", st: "decided", sec: "s1", t: "Pinned items show at the top", x: "Requirement of #1036. The strip at the top of the thread is how it is drawn." },
+    { id: "D4", st: "decided", sec: "s1", t: "A pinned item is a memory and cannot be removed while pinned", x: "A pin makes it an active memory and Delete is off until it is unpinned (#1515, #1036). A pin in a channel (public or group) is a project memory; a pin in a person-to-person Direct Message is a memory shared with everyone in that conversation. Decided 2026-12-04." },
+    { id: "A1", st: "assumed", sec: "s1", t: "Edit stays on for your own pinned message", x: "The issue says a pinned item cannot be removed; it says nothing about editing. The mockup keeps Edit message on. It stands unless you object." },
+    { id: "A5", st: "assumed", sec: "s1", t: "Pins and unpins arrive on the live stream", x: "A pin or an unpin by anyone changes the strip, the marker and the count for everyone who has the thread open, with no refresh. Nothing here is fetched on open." },
+    { id: "Q1", sec: "s1", t: "Does a pin keep a message from chat retention?", q: "Chat keeps messages for 90 days by default (#1494, #1495). Should a pinned message be left out of that removal until it is unpinned?",
+      why: "The issue leaves this open. A pin is a memory that cannot be removed while pinned (#1515), so a sweep that deletes a pinned message would remove it anyway. If a pin does not exempt, the 'search a month later' case works only inside 90 days, and #1515 needs a carve-out.",
+      opts: [["Yes, a pinned message is kept until it is unpinned", "Retention skips pinned messages. After an unpin the normal clock applies from the message's own date, so it may go at once."],
+             ["No, retention still removes it at the limit", "The pin is the memory weight only. The thread says when it will go, and #1515 allows retention as the one way a pinned message leaves."],
+             ["Only a pin in a channel is kept", "A personal pin (a Direct Message or orchestrator chat) is not. Two rules to explain to people."]],
+      dec: 0, rec: 0, recWhy: "Because #1515 says a pinned item cannot be removed, and retention would be a removal. One rule is easier to say: pinned means kept, unpinned means the normal clock." },
+    { id: "Q2", sec: "s1", t: "How a message or a thread is pinned", q: "Where is the choice between pinning one message and pinning a thread?",
+      why: "The issue says 'a message or a thread'. The control decides how many items are in the menu and what a pinned thread looks like.",
+      opts: [["Pin message always, and Pin thread when it has replies", "Both are items in the message menu. A message with no replies has one item. Drawn in state 2."],
+             ["Both items on every message", "Pin thread on a lone message pins a thread of one. Simpler menu, a confusing result."],
+             ["A pin button on hover in the message header", "One tap, but a hover control does not work by touch or by keyboard without extra work, and the app's menu is already the way here."]],
+      dec: 0, rec: 0, recWhy: "It matches how the edit and delete menu works today, shows only what applies, and works by keyboard and touch." },
+    { id: "Q3", sec: "s1", t: "Where the list of pins lives", q: "Pinned items show at the top. Where does the full list live when there are many?",
+      why: "The strip has room for three. With more, there has to be a place that pages and searches.",
+      opts: [["The strip shows three, Show all opens a Pinned pane", "Same pane the Members button opens, with its find box and 'Showing N of M'. Drawn in section 2, as the Pinned tab of the right panel."],
+             ["A Pinned pane only, opened by a button in the header", "No strip. Pins are not 'at the top' of the thread, which the issue says."],
+             ["The strip grows to show every pin", "No pane to build. A channel with 30 pins pushes the messages off the screen."]],
+      dec: 0, rec: 0, recWhy: "It keeps the decided top-of-thread behavior and reuses an existing pane for the long case." },
+    /* ---- section 2: who is told ---- */
+    { id: "D5", st: "decided", sec: "s2", t: "A channel pin removed is told to everyone in the channel", x: "Everyone in the channel is shown a notice. A person unpinning their own personal pin is shown none. Decided 2026-12-04, #1036 (rules of #1515)." },
+    { id: "D6", st: "decided", sec: "s2", t: "An Admin removing any pin tells the person affected", x: "Personal or channel, in words, with who did it. #1036, PROJECT.md 'An Admin never reads in silence' (the power to stop things is also told)." },
+    { id: "D7", st: "decided", sec: "s2", t: "Notices go to the lower-right notice", x: "One stack in the lower-right corner of every page (#1506). No wall or board banner. The notice here is the one drawn in podium-group-channels.html." },
+    { id: "A2", st: "assumed", sec: "s2", t: "One notice per person per removal", x: "When an Admin removes Maya's pin in a channel, Maya gets the warning that names the Admin and does not also get the channel notice. The other members get the channel notice, and it names the Admin. The person who unpins is shown the result in the strip, not a notice about their own action." },
+    { id: "A3", st: "assumed", sec: "s2", t: "Severity", x: "A pin removed by its pinner is info. An Admin removing someone's pin is a warning to that person and info to the others. Acknowledge works as in #1506." },
+    { id: "Q5", sec: "s2", t: "Does a pin removal also reach podium-reporter?", q: "The notices here are in the console. Should the person also be told in podium-reporter?",
+      why: "PROJECT.md requires both places for an Admin read of content. A pin removal is not a read, so nothing requires it, but it is an Admin power to stop something, which must be told in words.",
+      opts: [["Console only", "The lower-right notice, as drawn. Nothing new in the reporter."],
+             ["Console, and the reporter when an Admin removes someone's pin", "A short terminal callout to the person, never to the model, naming the Admin."],
+             ["Console and the reporter for every removal", "Every member of a channel gets a terminal line for every unpin. Noisy in a busy channel."]],
+      dec: 0, rec: 0, recWhy: "The rule that needs both places is for reading content. A pin removal is told in words in the console, where the person works with chat, and the issue asks for no more." },
+    { id: "Q9", sec: "s2", t: "How an Admin reaches a person's own pin", q: "An Admin may remove any pin, personal ones too. Where does an Admin find and remove a pin in someone's Direct Message or orchestrator chat?",
+      why: "The pin is a message in a person's own conversation. Finding it is reading it, and reading it is never quiet (PROJECT.md).",
+      opts: [["From the conversation, under the Admin read warning and notices already built", "The Admin reads first, the person is told they are being read, then the Admin unpins and the person is told that too. No new Admin screen."],
+             ["From Admin > Memories", "A pin is a memory, so it is listed there. Needs that page to tell the person when it shows their text."],
+             ["Admins remove only channel pins in this issue", "Personal pins wait for their own issue. Narrower than the issue's 'any pin'."]],
+      dec: 0, rec: 0, recWhy: "It adds no new way to see a person's content, and the two notices it needs already exist." },
+    /* ---- section 3: search ---- */
+    { id: "D8", st: "decided", sec: "s3", t: "What is searched, and the filters", x: "The conversations the person may see, never beyond them: public rooms, group channels they are a current member of, their own Direct Messages and orchestrator chats. Filters: room or group channel, author, date, linked issue or milestone. Pinned results first. #1036." },
+    { id: "A4", st: "assumed", sec: "s3", t: "Results are paged like every list", x: "'Showing N of M' with the app's pager when there are more than a page. The mockup shows five." },
+    { id: "A6", st: "assumed", sec: "s3", t: "The Conversation and Author filters are search boxes with suggestions", x: "Not dropdowns, because the lists can reach hundreds (your earlier choice for pickers). The Date filter is two date fields, From and To." },
+    { id: "Q4", sec: "s3", t: "Where the search box goes", q: "Where does a person start a search?",
+      why: "It decides whether search is a place in Chat or a page of its own, and whether it starts across everything or in the open conversation.",
+      opts: [["A field at the top of the sidebar, results in the thread's place", "Searches everything the person may see. A chip in the filters narrows to one conversation. Drawn in section 6."],
+             ["A field in the thread header, searching that conversation first", "Natural for 'find it in this channel', but a person has to leave the thread to search across all."],
+             ["A Search button in the Chat header that opens a dialog", "Nothing in the sidebar to crowd. A dialog is a poor home for filters and a long list."]],
+      dec: 0, rec: 0, recWhy: "The sidebar already lists the places search covers, a field there reads as 'search all of these', and the thread keeps its place until a result is opened.", chg: true, decNote: "Equal padding on all sides of the search box, and the field sits above Read as an Admin so it stays reachable for an Admin. Drawn this round." },
+    { id: "Q7", sec: "s3", t: "Where a linked issue or milestone comes from", q: "What makes a message 'linked' to an issue or a milestone?",
+      why: "The issue names the filter but not its source. The source decides whether new data is stored and whether old messages match.",
+      opts: [["Taken from the message text, such as #1521 or v1.8", "No new field and old messages match. The same approach memory search takes for references (#1429)."],
+             ["A link the person sets on a message or thread", "Exact, but an extra step, and no old message has one. Needs a column in every adapter."]],
+      dec: 0, rec: 0, recWhy: "It needs no new data in any adapter, works on every old message, and follows what memory search already does." },
+    { id: "Q8", sec: "s3", t: "New parts for the standards", q: "This change adds four parts the standards do not have: the pinned marker, the pin strip, the search filter row and the search result. The lower-right notice is already proposed in #1506. Add them to the standards with this feature?",
+      why: "A new component goes through the standards process and is never invented inside one feature (PROJECT.md, UI Standards). The reply decides what the PR carries.",
+      opts: [["Yes, add all four, with a standards fragment", "The mockup is what you approve; release-prep brings the standards pages in line."],
+             ["Add the strip and the result; the marker uses the existing chip", "Fewer new parts. The marker becomes a model-style chip, which says 'pinned' less clearly in a thread."],
+             ["No, redraw with existing parts only", "The strip becomes a Members-style pane only, and a result becomes a plain message row."]],
+      dec: 0, rec: 0, recWhy: "Each part is used in two places (strip and pane, results and Admin results), so they are patterns, not one-offs.",
+      dep: "The pinned marker (.pn-by), the pin strip (.pn-strip), the filter row (.sx-filters) and the result (.sx-hit) are new components, built from tokens only." },
+    /* ---- section 4: visibility ---- */
+    { id: "D9", st: "decided", sec: "s4", t: "A left or archived group channel shows none of its messages", x: "Access is rechecked through Storage from current membership (#1391 rules 4 and 7) on every query. #1036." },
+    { id: "D10", st: "decided", sec: "s4", t: "An unarchived group channel comes back into search", x: "#1036. An archived one is not searched until it is unarchived." },
+    { id: "D11", st: "decided", sec: "s4", t: "A group channel is found by its id, not its name", x: "It shares the id of its group, so a rename moves nothing (#1036, the maintainer's comment: gch:<id>). The result shows the current name." },
+    { id: "D12", st: "decided", sec: "s4", t: "A deleted Direct Message leaves the index", x: "#1036." },
+    { id: "D13", st: "decided", sec: "s4", t: "The index never decides access", x: "An in-process index behind an interface, fed from Storage, with no database full-text search (DECISIONS 81). Every result is rechecked through Storage." },
+    { id: "P1", st: "prove", sec: "s4", t: "No score or count crosses a conversation the reader cannot see", x: "The split index of #1399. Proved by the issue's visibility test: a channel a person left, an archived one, an unarchived one and a non-member Admin, with a contract test that asserts behavior, not scores." },
+    /* ---- section 5: admin search ---- */
+    { id: "D14", st: "decided", sec: "s5", t: "A non-member Admin may search group channels", x: "To find what a person or agent did. Decided 2026-12-04, #1036. The result carries the same warning and notice as an Admin read (#1490, #1391 rule 8)." },
+    { id: "D15", st: "decided", sec: "s5", t: "Named Admin, warning with a way to cancel, members told, logged without text", x: "A named Admin, a warning with a way to cancel, every current member told in the console and in podium-reporter (never the model), logged without text. #1036." },
+    { id: "D16", st: "decided", sec: "s5", t: "The admin secret is refused", x: "#1036, and #1490. It names no one, so no member could be told who is reading." },
+    { id: "D17", st: "decided", sec: "s5", t: "An archived channel is not searched until unarchived", x: "#1036." },
+    { id: "A7", st: "assumed", sec: "s5", t: "A member's notice while an Admin searches is the one for a read", x: "The red note on the channel and the record line of #1490, plus a lower-right notice for a member who does not have the channel open. It clears about 30 seconds after the Admin stops, as the read note does today. The search words are never stored in the record line." },
+    { id: "Q6", sec: "s5", t: "Which group channels an Admin's search covers", q: "A non-member Admin searches. Does it cover every group channel at once, or only the ones the Admin picks?",
+      why: "Everyone in every channel searched is told. A search of all of them would tell every member of every group at once, for a search that may need one.",
+      opts: [["Only the channels the Admin picks in the Conversation filter", "The warning names them and the count of people to be told. The others are not searched and nobody in them is told."],
+             ["Every group channel the Admin is not in, in one search", "One click. Every member of every group channel is told, whatever the Admin was looking for."],
+             ["One channel at a time", "Smallest disclosure, but a search across two channels takes two warnings."]],
+      dec: 0, rec: 0, recWhy: "It tells only the people whose words are read, and the warning can say exactly who. Drawn as the Admin flow in this section." }
+  ];
+  var ST_ORDER = ["open", "decided", "assumed", "changed", "prove", "gap"];
+  var ST_LABEL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed this round", prove: "▲ Prove first", gap: "◇ Gap left" };
+  var PILL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed", prove: "▲ Prove first", gap: "◇ Gap" };
+
+  /*TEMPLATE-JS1-START: the diagram helpers. Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== DIAGRAMS: boxes and arrows, drawn as one SVG that shrinks to fit, so it never scrolls ======== */
+  var NS = "http://www.w3.org/2000/svg";
+  function el(p, n, a, t) { var e = document.createElementNS(NS, n); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); if (t != null) e.textContent = t; p.appendChild(e); return e; }
+  function canvas(fig, id, w, h, label, cls) {
+    var s = el(fig, "svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": label, "class": cls || "" }); s._id = id;
+    var d = el(s, "defs", {}), m = el(d, "marker", { id: id + "-a", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }); el(m, "path", { d: "M0 0L10 5L0 10z" }); return s;
+  }
+  function lines(s, x, y, arr, cls) { arr.forEach(function (t, i) { el(s, "text", { x: x, y: y + (i - (arr.length - 1) / 2) * 15 + 4.5, "text-anchor": "middle", "class": cls || "" }, t); }); }
+  function box(s, x, y, w, h, arr, cls) { el(s, "rect", { x: x, y: y, width: w, height: h, rx: 8, "class": "nd " + (cls || "") }); lines(s, x + w / 2, y + h / 2, arr); }
+  function edge(s, pts, o) { o = o || {}; el(s, "path", { d: pts.map(function (p, i) { return (i ? "L" : "M") + p[0] + " " + p[1]; }).join(""), "class": "ed" + (o.dash ? " dash" : "") + (o.acc ? " acc" : ""), "marker-end": "url(#" + s._id + "-a)" }); if (o.label) el(s, "text", { x: o.lx, y: o.ly, "text-anchor": o.anchor || "middle", "class": "sm" }, o.label); }
+  function note(s, x, y, t, anchor, cls) { el(s, "text", { x: x, y: y, "text-anchor": anchor || "start", "class": cls || "sm" }, t); }
+  function caption(fig, t) { var c = document.createElement("figcaption"); c.textContent = t; fig.appendChild(c); }
+  /* A narrow screen cannot shrink a 1000-unit drawing and keep its text, so every diagram is drawn twice: wide (class dg-w) and a vertical stack for
+     narrow (class dg-n, 420 units wide, so its text stays near real size at 400 px). stack() draws a vertical chain of boxes with labelled arrows. */
+  function stack(s, items, o) {
+    o = o || {}; var x = o.x || 20, w = o.w || 380, h = o.h || 52, gap = o.gap || 36, y = o.y || 10;
+    items.forEach(function (it, i) {
+      box(s, x, y, w, h, it.t, it.cls || "");
+      if (i < items.length - 1) edge(s, [[x + w / 2, y + h], [x + w / 2, y + h + gap]], { label: it.next, lx: x + w / 2 + 10, ly: y + h + gap / 2 + 4, anchor: "start" });
+      y += h + gap;
+    });
+    return y - gap;
+  }
+  /*TEMPLATE-JS1-END*/
+
+  /* ---- diagram 1: pin flow, and who is told ---- */
+  (function () {
+    var fig = document.getElementById("fig-pin");
+    var n = canvas(fig, "pin-n", 420, 580, "The pin flow as a vertical stack. A reader pins. The server rechecks access and keeps the pin as a memory. Everyone who can read the channel sees it at the top, live. Later the pinner or an Admin unpins; the server refuses anyone else. A channel pin removed tells everyone in the channel. An Admin removing any pin tells the person affected, naming the Admin. A person removing their own personal pin tells no one.", "dg-n");
+    var end = stack(n, [
+      { t: ["A reader pins", "a message or a thread"], next: "pin" },
+      { t: ["Server rechecks access", "the pin is a memory (#1515)"], cls: "hi", next: "event" },
+      { t: ["Everyone who can read it", "sees the pin at the top, live"], cls: "new", next: "later: the pinner or an Admin unpins" },
+      { t: ["Server rechecks who may unpin", "anyone else is refused"], cls: "hi", next: "a channel pin" },
+      { t: ["Everyone in the channel is told", "an info notice"], cls: "new", next: "an Admin removed any pin" },
+      { t: ["The person affected is told", "a warning naming the Admin"], cls: "new" }
+    ], { y: 10 });
+    note(n, 20, end + 24, "A person removing their own personal pin: no notice.", "start");
+    note(n, 20, end + 42, "Not a reader, or not allowed to unpin: refused.", "start");
+    var s = canvas(fig, "pin", 1000, 350, "The pin flow, left to right. A reader pins, the pinner unpins, or an Admin unpins. The server rechecks access, keeps a pin as a memory and checks who may unpin; anyone else is refused. Everyone who can read the channel sees the pin at the top. A channel pin removed tells everyone in the channel. An Admin removing any pin tells the person affected, naming the Admin. A person removing their own personal pin tells no one.", "dg-w");
+    box(s, 20, 20, 200, 60, ["A reader pins", "a message or a thread"], "");
+    box(s, 20, 130, 200, 60, ["The pinner unpins"], "");
+    box(s, 20, 240, 200, 60, ["An Admin unpins", "any pin"], "");
+    box(s, 390, 110, 220, 120, ["Server", "rechecks access now (Storage)", "a pin is a memory (#1515)", "unpin: the pinner or an Admin"], "hi");
+    box(s, 730, 20, 250, 60, ["Everyone who can read it", "sees the pin at the top, live"], "new");
+    box(s, 730, 120, 250, 60, ["A channel pin removed:", "everyone in the channel is told"], "new");
+    box(s, 730, 205, 250, 70, ["An Admin removed a pin:", "the person affected is told,", "naming the Admin"], "new");
+    box(s, 730, 295, 250, 44, ["Own personal pin removed: no notice"], "zone");
+    box(s, 390, 280, 220, 56, ["Refused", "not a reader, or not allowed"], "bad");
+    edge(s, [[220, 50], [305, 50], [305, 140], [390, 140]], { label: "pin", lx: 262, ly: 44 });
+    edge(s, [[220, 160], [390, 160]], { label: "unpin", lx: 305, ly: 154 });
+    edge(s, [[220, 270], [305, 270], [305, 200], [390, 200]], { label: "unpin as Admin", lx: 262, ly: 264 });
+    edge(s, [[610, 125], [670, 125], [670, 50], [730, 50]], { label: "pin event", lx: 700, ly: 44 });
+    edge(s, [[610, 160], [730, 150]], { label: "channel pin", lx: 670, ly: 148 });
+    edge(s, [[610, 195], [670, 195], [670, 240], [730, 240]], { label: "Admin", lx: 645, ly: 189 });
+    edge(s, [[610, 215], [650, 215], [650, 317], [730, 317]], { dash: true, label: "none", lx: 690, ly: 311 });
+    edge(s, [[500, 230], [500, 280]], { dash: true, label: "refused", lx: 510, ly: 260, anchor: "start" });
+    caption(fig, "Notice the two ends of an unpin. A pinner removing a channel pin tells the channel. An Admin removing any pin tells the person it belonged to, by name. Only a person removing their own personal pin is silent.");
+  })();
+
+  /* ---- diagram 2: what search may return ---- */
+  (function () {
+    var fig = document.getElementById("fig-vis");
+    var n = canvas(fig, "vis-n", 420, 450, "Search as a vertical stack. A person searches with words and filters. The in-process index returns candidate ids and never decides access. Storage rechecks each candidate: is the person a current member, is the channel archived, does the Direct Message still exist. Allowed results are shown, pinned first. A message the person cannot see now is dropped without a word.", "dg-n");
+    var end = stack(n, [
+      { t: ["A person searches", "words and filters"], next: "query" },
+      { t: ["In-process index", "split per conversation"], cls: "hi", next: "candidates only" },
+      { t: ["Storage recheck", "member now? archived? deleted?"], cls: "hi", next: "allowed only" },
+      { t: ["Results", "pinned first"], cls: "new" }
+    ], { y: 10 });
+    box(n, 20, end + 36, 380, 56, ["Dropped, never shown:", "a left channel, an archived one, a deleted Direct Message"], "bad");
+    note(n, 20, end + 120, "The index never decides access.", "start");
+    var s = canvas(fig, "vis", 1000, 250, "Search, left to right. A person searches with words and filters. The in-process index, split per conversation, returns candidates only. Storage rechecks each one from current membership, whether the channel is archived and whether the Direct Message still exists. Allowed candidates are shown with pinned first. The rest are dropped and never shown.", "dg-w");
+    box(s, 20, 50, 170, 64, ["A person searches", "words and filters"], "");
+    box(s, 250, 50, 200, 64, ["In-process index", "split per conversation", "candidates only"], "hi");
+    box(s, 510, 50, 220, 64, ["Storage recheck", "member now? archived?", "Direct Message deleted?"], "hi");
+    box(s, 790, 50, 190, 64, ["Results", "pinned first"], "new");
+    box(s, 510, 170, 220, 60, ["Dropped, never shown:", "left, archived, deleted"], "bad");
+    edge(s, [[190, 82], [250, 82]], { label: "query", lx: 220, ly: 76 });
+    edge(s, [[450, 82], [510, 82]], { label: "ids", lx: 480, ly: 76 });
+    edge(s, [[730, 82], [790, 82]], { label: "allowed", lx: 760, ly: 76 });
+    edge(s, [[620, 114], [620, 170]], { dash: true, label: "no longer visible", lx: 630, ly: 146, anchor: "start" });
+    note(s, 250, 138, "The index never decides access.", "start");
+    note(s, 250, 156, "No score or count crosses a conversation the reader cannot see.", "start");
+    caption(fig, "The recheck is the gate. A person who left a group channel, a channel that is archived and a deleted Direct Message drop out here, on every query, even if the index still holds their words. An unarchive puts the channel back.");
+  })();
+
+  /* ---- diagram 3: an Admin searches a group channel they are not in ---- */
+  (function () {
+    var fig = document.getElementById("fig-adm");
+    var n = canvas(fig, "adm-n", 420, 500, "The Admin search as a vertical stack. A non-member Admin picks a group channel and searches. The server checks the Admin is named. A warning dialog names the Admin and the channel. The Admin confirms. The server tells every current member in the console and in podium-reporter, never the model, and logs it without text. Results show with the red note. The admin secret is refused. Cancel searches nothing and tells no one.", "dg-n");
+    var end = stack(n, [
+      { t: ["A non-member Admin", "picks a group channel, searches"], next: "search" },
+      { t: ["Server: a named Admin?", "the admin secret has no name"], cls: "hi", next: "named" },
+      { t: ["Warning dialog", "names the Admin and the channel"], cls: "new", next: "Search and tell" },
+      { t: ["Server tells every member", "console and reporter, logged"], cls: "hi", next: "then" },
+      { t: ["Results, with the red note", "archived channels left out"], cls: "new" }
+    ], { y: 10 });
+    note(n, 20, end + 24, "Admin secret: refused. Cancel: nothing searched, no one told.", "start");
+    note(n, 20, end + 42, "Never sent to the model. Logged with who, whose and when, never text.", "start");
+    var s = canvas(fig, "adm", 1000, 340, "The Admin search, left to right. A non-member Admin picks a group channel and searches. The server checks the Admin is named; the admin secret is refused. A warning dialog names the Admin and the channel, with Cancel, which searches nothing and tells no one. On Search and tell, the server tells every current member in the console and in podium-reporter, never the model, and logs it without text. Results then show with the red note, and an archived channel is left out.", "dg-w");
+    box(s, 20, 30, 190, 60, ["A non-member Admin", "picks a channel, searches"], "");
+    box(s, 270, 30, 190, 60, ["Server: a named Admin?", "the secret has no name"], "hi");
+    box(s, 520, 30, 200, 60, ["Warning dialog", "names the Admin, the channel"], "new");
+    box(s, 780, 30, 200, 60, ["Server tells members", "and logs, never the text"], "hi");
+    box(s, 270, 150, 190, 56, ["Refused", "the admin secret"], "bad");
+    box(s, 520, 150, 200, 56, ["Cancel", "nothing searched, no one told"], "good");
+    box(s, 780, 150, 200, 60, ["Every current member told", "console and podium-reporter"], "new");
+    box(s, 780, 260, 200, 60, ["Results, with the red note", "archived channels left out"], "new");
+    edge(s, [[210, 60], [270, 60]], { label: "search", lx: 240, ly: 54 });
+    edge(s, [[460, 60], [520, 60]], { label: "named", lx: 490, ly: 54 });
+    edge(s, [[720, 60], [780, 60]], { label: "confirm", lx: 750, ly: 54 });
+    edge(s, [[365, 90], [365, 150]], { dash: true, label: "secret", lx: 375, ly: 124, anchor: "start" });
+    edge(s, [[620, 90], [620, 150]], { dash: true, label: "Cancel", lx: 630, ly: 124, anchor: "start" });
+    edge(s, [[880, 90], [880, 150]], { label: "tells", lx: 890, ly: 124, anchor: "start" });
+    edge(s, [[880, 210], [880, 260]], { label: "then the search runs", lx: 890, ly: 240, anchor: "start" });
+    note(s, 20, 230, "Never sent to the model: the agent does not need it, the person does.", "start");
+    note(s, 20, 248, "Logged with who, whose and when, and never the text.", "start");
+    caption(fig, "The warning comes before the first word is searched. Cancel is free. Only after Search and tell are the members told, and they are told while the Admin searches.");
+  })();
+
+  /* ---- diagram 4: the right panel, how it is reached and what it holds (round 4: one Thread tab) ---- */
+  (function () {
+    var fig = document.getElementById("fig-panel");
+    var n = canvas(fig, "panel-n", 420, 600, "The right panel as a vertical stack. The Members button or Show all in the pinned strip opens the panel on the Members or the Pinned tab. Right-clicking a message and choosing Open thread, or clicking a reply count, opens the one Thread tab on that thread. Clicking a different thread's reply count shows that thread in the same Thread tab. The X closes the panel. Arrows appear only if the three tabs do not fit. At 400 px the panel is the whole width.", "dg-n");
+    var end = stack(n, [
+      { t: ["The Members button", "or Show all in the strip"], next: "opens the panel" },
+      { t: ["Members or Pinned tab", "Members is the default"], cls: "hi", next: "right-click a message, or a reply count" },
+      { t: ["The one Thread tab", "root on top, replies below"], cls: "new", next: "a different thread's reply count" },
+      { t: ["The same Thread tab", "shows that other thread"], cls: "new", next: "X, upper right" },
+      { t: ["Panel closed", "the chat has the width again"] }
+    ], { y: 10 });
+    note(n, 20, end + 24, "Arrows only when the three tabs do not fit (Q13).", "start");
+    note(n, 20, end + 42, "At 400 px the panel is the whole width, with no divider.", "start");
+    var s = canvas(fig, "panel", 1000, 340, "The right panel, with three fixed tabs: Members, Pinned and Thread. The Members button opens Members. Show all in the pinned strip opens Pinned, and clicking a pinned thread there opens the Thread tab. Right-clicking a message and choosing Open thread, or clicking a reply count, opens the one Thread tab on that thread; clicking a different thread's reply count shows that thread in the same tab. Arrow buttons appear only if the tabs do not fit. The X closes the panel. The divider resizes it by drag or keyboard.", "dg-w");
+    box(s, 20, 20, 220, 56, ["The Members button", "in the chat header"], "");
+    box(s, 20, 95, 220, 56, ["Show all in the strip", "or a pinned thread"], "");
+    box(s, 20, 170, 220, 56, ["Right-click a message", "then Open thread"], "");
+    box(s, 20, 245, 220, 56, ["The reply count", "under a message"], "");
+    el(s, "rect", { x: 310, y: 10, width: 420, height: 320, rx: 10, "class": "nd zone" });
+    note(s, 330, 32, "Right panel, three fixed tabs", "start", "hd");
+    box(s, 330, 45, 180, 52, ["Members tab", "the default"], "hi");
+    box(s, 330, 130, 180, 52, ["Pinned tab", "paged, with arrows"], "hi");
+    box(s, 330, 215, 180, 90, ["Thread tab", "the one tab, no label", "root on top, own scroll", "Newest replies button"], "new");
+    box(s, 530, 45, 180, 52, ["Arrows ‹ ›", "only if tabs do not fit"], "new");
+    box(s, 530, 130, 180, 52, ["X, upper right", "closes the panel"], "");
+    box(s, 530, 215, 180, 90, ["Divider", "drag, or arrow keys", "full width at 400 px"], "new");
+    box(s, 800, 130, 180, 52, ["Panel closed", "chat has the width"], "");
+    edge(s, [[240, 48], [330, 71]], { label: "opens", lx: 285, ly: 52 });
+    edge(s, [[240, 123], [330, 156]], { label: "Show all", lx: 285, ly: 130 });
+    edge(s, [[420, 182], [420, 215]], { label: "click a pinned thread", lx: 430, ly: 203, anchor: "start" });
+    edge(s, [[240, 198], [330, 250]], { label: "starts or shows it", lx: 248, ly: 186, anchor: "start" });
+    edge(s, [[240, 273], [330, 280]], { label: "opens that thread", lx: 248, ly: 262, anchor: "start" });
+    edge(s, [[710, 156], [800, 156]], { label: "X", lx: 755, ly: 150 });
+    caption(fig, "There is one Thread tab. Right-clicking a message and choosing Open thread, or clicking a reply count, shows that thread in it; clicking another thread's reply count shows that one in the same tab. The X closes the whole panel.");
+  })();
+
+  /*TEMPLATE-JS2-START: the board logic (register, questions, flags, bar). Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== the board itself ======== */
+  var $ = function (id) { return document.getElementById(id); }, qa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var SECS = qa("section[data-sec]").map(function (s) { return { id: s.dataset.sec, t: s.dataset.title, el: s }; });
+  var secOf = function (id) { return SECS.filter(function (s) { return s.id === id; })[0]; };
+  ITEMS.forEach(function (x) { if (x.opts) { x.opts = x.opts.concat([["Other, see note", "Say what you want in the note."]]); x.st = x.dec !== undefined ? "decided" : "open"; } });
+  var KEY = "podium-board-" + BOARD.id, S = { a: {}, n: {}, f: {} };
+  try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* storage refused: answers last until reload */ }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+  function grow(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+  /* an answer is kept as the option's label, not its number, so a round that reorders or rewrites options never moves an old answer onto another option */
+  var isQ = function (x) { return !!x.opts; };
+  function idxOf(x) { for (var i = 0; i < x.opts.length; i++) if (x.opts[i][0] === S.a[x.id]) return i; return -1; }
+  var answered = function (x) { return isQ(x) && x.dec === undefined && idxOf(x) >= 0; };
+  var has = function (x, k) { return x.st === k || (k === "changed" && !!x.chg); }; /* chg: true puts the Δ pill beside any status, a decided question included */
+  var flagged = function (k) { return S.f[k] !== undefined; };
+
+  /* question cards go to their section's slot */
+  function card(x) {
+    if (x.dec !== undefined) { var c = x.opts[x.dec];
+      return '<div class="al-q dec" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill decided">' + PILL.decided + "</span></h3><p>" + esc(x.q) + "</p><p><b>Your answer:</b> " + esc(c[0]) + (x.decNote ? ". <b>Your note:</b> " + esc(x.decNote) : "") + '</p><p class="why">' + esc(c[1]) + '</p><p class="recline">' + (x.dec === x.rec ? "You chose the recommended option." : "<b>Changed from the recommendation.</b> Recommended was: " + esc(x.opts[x.rec][0])) + "</p>" + (x.dep ? '<p class="al-dep"><b>Departs from a standard, as you decided.</b> ' + esc(x.dep) + "</p>" : "") + "</div>"; }
+    var o = x.opts.map(function (v, i) { return '<div class="al-opt"><input type="radio" name="r-' + x.id + '" id="r-' + x.id + "-" + i + '" value="' + i + '"><label for="r-' + x.id + "-" + i + '">' + esc(v[0]) + (i === x.rec ? ' <span class="al-pill rec">✓ Recommended</span>' : "") + '</label><span class="d">' + esc(v[1]) + "</span></div>"; }).join("");
+    return '<div class="al-q" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill open">' + PILL.open + "</span></h3><p>" + esc(x.q) + '</p><p class="why">' + esc(x.why) + "</p><fieldset><legend>Your answer to " + x.id + "</legend>" + o + '</fieldset><p class="recline"><b>Recommended:</b> ' + esc(x.opts[x.rec][0]) + ". " + esc(x.recWhy) + '</p>' + (x.dep ? '<p class="al-dep"><b>Departs from a standard.</b> ' + esc(x.dep) + "</p>" : "") + '<div class="al-note"><label for="n-' + x.id + '">Your note for ' + x.id + ' (optional)</label><textarea id="n-' + x.id + '" rows="1"></textarea></div></div>';
+  }
+  /* a question goes to the slot named by its slot field (a [data-slot] element right beside the frame it asks about), else to its section's slot */
+  ITEMS.filter(isQ).forEach(function (x) { var slot = document.querySelector('[data-slot="' + (x.slot || x.sec) + '"]') || document.querySelector('[data-slot="' + x.sec + '"]'); if (slot) slot.insertAdjacentHTML("beforeend", card(x)); });
+  /* the other items (decided, assumed, changed, prove first, gap) are listed in their section too, where [data-items] is, so a section reads whole */
+  qa("[data-items]").forEach(function (c) { var own = ITEMS.filter(function (x) { return x.sec === c.dataset.items && !isQ(x); });
+    c.innerHTML = own.length ? '<ul class="al-list-plain">' + own.map(function (x) { return '<li><span class="al-pill ' + x.st + '">' + PILL[x.st] + '</span> <b>' + x.id + "</b> " + esc(x.t) + (x.dep ? ' <span class="al-dep">Departs from a standard: ' + esc(x.dep) + "</span>" : "") + "</li>"; }).join("") + "</ul>" : ""; });
+
+  /* the nav, the tallies and the register are built from the data, so the three never disagree */
+  var navEl = $("nav"), regEl = $("reg"), fSt = "all", needle = "";
+  navEl.innerHTML = SECS.map(function (s) { return '<li><a href="#' + s.id + '" data-nav="' + s.id + '"><span>' + esc(s.t) + '</span><span class="n" data-n="' + s.id + '"></span></a></li>'; }).join("");
+  regEl.insertAdjacentHTML("beforeend", SECS.filter(function (s) { return ITEMS.some(function (x) { return x.sec === s.id; }); }).map(function (s) {
+    return '<h3 data-g="' + s.id + '"><a href="#' + s.id + '">' + esc(s.t) + "</a></h3>" + ITEMS.filter(function (x) { return x.sec === s.id; }).map(function (x) {
+      return '<div class="al-row" data-id="' + x.id + '" data-sec="' + x.sec + '"><a class="id" href="#' + (isQ(x) ? x.id : x.sec) + '" aria-label="' + x.id + ', go to it">' + x.id + '</a><span class="t"><b>' + esc(x.t) + "</b><span>" + esc(x.x || x.q) + '</span></span><span data-stc></span><span class="ans" data-ans></span><span><button type="button" class="al-btn sm" data-flag="' + x.id + '" aria-pressed="false">Flag</button></span>' +
+        '<div class="al-flagpanel al-rowflag" data-flagpanel="' + x.id + '" hidden><label for="fl-' + x.id + '">What is wrong with ' + x.id + "?</label><textarea id=\"fl-" + x.id + '" rows="1"></textarea></div></div>';
+    }).join("");
+  }).join(""));
+  $("f-st").innerHTML = ["all"].concat(ST_ORDER).map(function (k) { return '<button type="button" data-v="' + k + '" aria-pressed="' + (k === "all") + '">' + (k === "all" ? "All" : ST_LABEL[k].replace(/^\S+ /, "")) + "</button>"; }).join("");
+
+  function secOpen(id) { return ITEMS.filter(function (x) { return x.sec === id && x.st === "open" && !answered(x); }).length; }
+  function tallies() {
+    var n = {}; ST_ORDER.forEach(function (k) { n[k] = ITEMS.filter(function (x) { return has(x, k); }).length; }); n.flagged = Object.keys(S.f).length;
+    $("tallies").innerHTML = ST_ORDER.concat(["flagged"]).map(function (k) { return '<button type="button" class="al-tally" data-t="' + k + '"><b>' + n[k] + '</b><span class="al-pill ' + k + '">' + (k === "flagged" ? "⚑ Flagged" : ST_LABEL[k]) + "</span></button>"; }).join("");
+  }
+  function build() {
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; }), out = [], fl = [];
+    qs.forEach(function (x) { var note = (S.n[x.id] || "").replace(/\s+/g, " ").trim(), a = idxOf(x);
+      out.push(x.id + " | " + x.t + " | " + (a < 0 ? "UNANSWERED" : "Answer: " + x.opts[a][0] + " | " + (a === x.rec ? "recommended" : "NOT the recommendation")) + (note ? " | Note: " + note : "")); });
+    Object.keys(S.f).forEach(function (k) { var it = ITEMS.filter(function (x) { return x.id === k; })[0], sc = secOf(k), txt = (S.f[k] || "").replace(/\s+/g, " ").trim();
+      fl.push(k + " | " + (it ? it.t : sc ? sc.t : k) + " | FLAG: " + (txt || "(no text)")); });
+    return "Board: " + BOARD.file + " | " + qs.filter(answered).length + " of " + qs.length + " open questions answered | " + fl.length + " flagged\nANSWERS\n" + (out.join("\n") || "(no open questions)") + "\nFLAGS\n" + (fl.join("\n") || "(none)");
+  }
+  function refresh(rebuild) {
+    tallies();
+    SECS.forEach(function (s) { var n = secOpen(s.id), e = document.querySelector('[data-n="' + s.id + '"]'); e.textContent = n ? n + " open" : ""; e.classList.toggle("open", n > 0); });
+    ITEMS.forEach(function (x) {
+      var r = document.querySelector('.al-row[data-id="' + x.id + '"]'), st = x.st, a = isQ(x) ? idxOf(x) : -1;
+      r.querySelector("[data-stc]").innerHTML = '<span class="al-pill ' + st + '">' + PILL[st] + "</span>" + (x.chg && st !== "changed" ? ' <span class="al-pill changed">' + PILL.changed + "</span>" : "") + (flagged(x.id) ? ' <span class="al-pill flagged">⚑</span>' : "");
+      r.querySelector("[data-ans]").textContent = !isQ(x) ? "" : x.dec !== undefined ? x.opts[x.dec][0] + (x.decNote ? ": " + x.decNote : "") : a >= 0 ? "Answered: " + x.opts[a][0] : "Not answered";
+      var show = (fSt === "all" || (fSt === "flagged" ? flagged(x.id) : has(x, fSt))) && (!needle || (x.id + " " + x.t + " " + (x.x || x.q)).toLowerCase().indexOf(needle) >= 0);
+      r.hidden = !show;
+    });
+    qa("[data-g]").forEach(function (h) { var any = qa('.al-row[data-sec="' + h.dataset.g + '"]').some(function (r) { return !r.hidden; }); h.hidden = !any; });
+    $("reg-empty").hidden = qa(".al-row:not(.head):not([hidden])").length > 0;
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; });
+    $("bar-count").textContent = qs.filter(answered).length + " of " + qs.length + " open questions answered, " + Object.keys(S.f).length + " flagged";
+    $("f-count").textContent = qa(".al-row:not(.head):not([hidden])").length + " shown";
+    qa("[data-flag]").forEach(function (b) { var on = flagged(b.dataset.flag); b.setAttribute("aria-pressed", on); b.textContent = (b.closest("header") ? "Flag this section" : "Flag") .replace(/^(Flag.*)$/, on ? "Unflag" : "$1"); });
+    qa("[data-flagpanel]").forEach(function (p) { p.hidden = !flagged(p.dataset.flagpanel); });
+    if (rebuild) { $("paste").value = build(); grow($("paste")); }
+    pad();
+  }
+  function load() {
+    ITEMS.filter(isQ).forEach(function (x) { if (x.dec !== undefined) return; var c = $(x.id); qa("input", c).forEach(function (r) { r.checked = idxOf(x) === +r.value; }); $("n-" + x.id).value = S.n[x.id] || ""; });
+    Object.keys(S.f).forEach(function (k) { var t = $("fl-" + k); if (t) t.value = S.f[k] || ""; });
+    qa("textarea").forEach(grow);
+  }
+  function pad() { $("shell").style.paddingBottom = document.querySelector(".al-bar").offsetHeight + 24 + "px"; }
+
+  document.addEventListener("change", function (e) { var r = e.target; if (r.matches('.al-q input[type="radio"]')) { var qid = r.closest(".al-q").id, qx = ITEMS.filter(function (i) { return i.id === qid; })[0]; S.a[qid] = qx.opts[+r.value][0]; save(); refresh(true); } });
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!t.matches || !t.matches("textarea, #f-q")) return; grow(t);
+    if (t.id === "paste") return; /* an edit here is only for Copy: the next change to an answer builds the text again */
+    if (t.id === "f-q") { needle = t.value.trim().toLowerCase(); refresh(false); return; }
+    if (t.id.indexOf("n-") === 0) S.n[t.id.slice(2)] = t.value; else if (t.id.indexOf("fl-") === 0) S.f[t.id.slice(3)] = t.value; save(); refresh(true);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-flag]");
+    if (b) { var k = b.dataset.flag; if (flagged(k)) delete S.f[k]; else S.f[k] = ""; save(); refresh(true); if (flagged(k)) { var t = $("fl-" + k); t.hidden = false; grow(t); t.focus(); } return; }
+    var tl = e.target.closest("[data-t]"); if (tl) { fSt = tl.dataset.t; qa("#f-st button").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.v === fSt); }); refresh(false); $("register").scrollIntoView(); return; }
+    var row = e.target.closest(".al-row"); if (row && !row.classList.contains("head") && !e.target.closest("a, button, textarea, label")) {
+      var x = ITEMS.filter(function (i) { return i.id === row.dataset.id; })[0], target = isQ(x) ? $(x.id) : secOf(x.sec).el; target.scrollIntoView(); return; }
+  });
+  function seg(id, fn) { $(id).addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; qa("button", $(id)).forEach(function (x) { x.setAttribute("aria-pressed", x === b); }); fn(b.dataset.v); }); }
+  seg("f-st", function (v) { fSt = v; refresh(false); });
+  seg("c-theme", function (v) { document.documentElement.dataset.theme = v; });
+  seg("c-width", function (v) { $("shell").classList.toggle("al-narrow", v === "narrow"); });
+
+  /* state switchers: one frame at a time, a line saying what changed */
+  qa("[data-states]").forEach(function (g) {
+    var sts = qa(".al-state", g), bar = g.querySelector(".al-seg");
+    sts.forEach(function (s, i) { var ch = document.createElement("p"); ch.className = "chg"; ch.innerHTML = "<b>State " + (i + 1) + " of " + sts.length + ", " + esc(s.dataset.name) + ".</b> " + esc(s.dataset.chg); s.insertBefore(ch, s.firstChild);
+      var b = document.createElement("button"); b.type = "button"; b.textContent = s.dataset.name; bar.appendChild(b); b.addEventListener("click", function () { show(i); }); });
+    function show(i) { sts.forEach(function (s, j) { s.hidden = j !== i; }); qa("button", bar).forEach(function (b, j) { b.setAttribute("aria-pressed", j === i); }); }
+    show(0);
+  });
+
+  /* the bar: Copy, Read (goes to the answers section), Clear (asks twice) */
+  var paste = $("paste");
+  function toAnswers() { $("answers").scrollIntoView(); grow(paste); paste.focus(); }
+  $("read").addEventListener("click", toAnswers);
+  $("copy").addEventListener("click", function () {
+    var b = $("copy"), done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); }, fail = function () { toAnswers(); paste.select(); };
+    try { paste.select(); if (document.execCommand("copy")) { paste.setSelectionRange(0, 0); done(); return; } } catch (err) { /* try the clipboard API */ }
+    var settled = false, wd = setTimeout(function () { if (!settled) { settled = true; fail(); } }, 1200);
+    try { navigator.clipboard.writeText(paste.value).then(function () { if (!settled) { settled = true; clearTimeout(wd); done(); } }, function () { if (!settled) { settled = true; clearTimeout(wd); fail(); } }); } catch (err2) { clearTimeout(wd); fail(); }
+  });
+  var armT = 0, clr = $("clear"), keep = $("keep");
+  function disarm() { clearTimeout(armT); clr.textContent = "Clear"; keep.hidden = true; clr.removeAttribute("data-armed"); }
+  clr.addEventListener("click", function () { if (!clr.getAttribute("data-armed")) { clr.setAttribute("data-armed", "1"); clr.textContent = "Clear all: press again"; keep.hidden = false; armT = setTimeout(disarm, 8000); return; } disarm(); S = { a: {}, n: {}, f: {} }; save(); qa("textarea").forEach(function (t) { t.value = ""; }); load(); refresh(true); });
+  keep.addEventListener("click", disarm);
+
+  /* the nav marks the section being read */
+  if ("IntersectionObserver" in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) qa("[data-nav]").forEach(function (a) { a.setAttribute("aria-current", a.dataset.nav === en.target.dataset.sec); }); }); }, { rootMargin: "-10% 0px -80% 0px" }); SECS.forEach(function (s) { io.observe(s.el); }); }
+  /* a host may strip the html attributes (an Artifact page does): set the theme here, from the system, so the shell palette always applies */
+  var root = document.documentElement.dataset; if (!root.theme) root.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; if (!root.themeName) root.themeName = "podium";
+  qa("#c-theme button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.v === root.theme); });
+  var q = new URLSearchParams(location.search); if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme"); if (q.get("w") === "narrow") $("shell").classList.add("al-narrow");
+  window.addEventListener("resize", pad); load(); refresh(true);
+  /*TEMPLATE-JS2-END*/
+})();
+</script>
+<script>
+/* The app frames of this board: the app's own markup (chat.css, admin.css), filled in from example data. Every name is made up; people are bound to ids. */
+(function () {
+  "use strict";
+  var ic = function (d, cls) { return '<svg ' + (cls ? 'class="' + cls + '" ' : "") + 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + d + "</svg>"; };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+  var I = {
+    pin: ic('<path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z"/>'),
+    unpin: ic('<path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z"/><path d="M2 2l12 12"/>'),
+    edit: ic('<path d="M11 2.5l2.5 2.5L5 13.5H2.5V11z"/>'),
+    trash: ic('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>'),
+    lock: ic('<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>'),
+    eye: ic('<path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
+    warn: ic('<path d="M8 2.2L14.2 13H1.8zM8 6.5v3M8 11.3v.1"/>'),
+    info: ic('<circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.8v.2"/>'),
+    search: ic('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>'),
+    x: ic('<path d="M4 4l8 8M12 4l-8 8"/>'),
+    chev: ic('<path d="M3.5 6l4.5 4.5L12.5 6"/>'),
+    hash: ic('<path d="M6 2.5L5 13.5M11 2.5L10 13.5M2.8 6h10.4M2.3 10h10.4"/>', "ic"),
+    group: ic('<circle cx="5.5" cy="5.5" r="2.2"/><circle cx="11" cy="6.5" r="1.8"/><path d="M1.8 13c.5-2.3 2-3.4 3.7-3.4s3.2 1.1 3.7 3.4M10 9.8c2 0 3.6 1 4.2 3.2"/>', "ic"),
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
+    at: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
+    chip: '<svg class="ch-av-chip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><rect x="10" y="10" width="4" height="4" rx=".6" fill="currentColor" stroke="none"/></svg>'
+  };
+  I.thread = ic('<path d="M2.5 3h11v7.5H7.5L4.5 13v-2.5h-2z"/>');
+  var FAM = { opus: "--opus", sonnet: "--sonnet", haiku: "--haiku" };
+  var initials = function (n) { return n.split(" ").map(function (w) { return w[0]; }).slice(0, 2).join("").toUpperCase(); };
+  function av(kind, name, size, fam) {
+    return kind === "agent" ? '<span class="ch-av agent s' + size + '" style="--c: var(' + FAM[fam || "opus"] + ')" aria-hidden="true">' + I.chip + "</span>"
+      : '<span class="ch-av ' + (kind === "you" ? "me" : "person") + " s" + size + '" aria-hidden="true">' + esc(initials(name)) + "</span>";
+  }
+  var day = function (t) { return '<li class="ch-day"><span>' + t + "</span></li>"; };
+  var mention = function (t) { return '<span class="ch-mention">' + esc(t) + "</span>"; };
+
+  /* a message, the app's own (.ch-msg), with the proposed marker and an optional open menu */
+  function msg(o) {
+    var mine = !!o.mine, mark = o.pin ? '<span class="pn-by">' + I.pin + "<span>Pinned by " + esc(o.pin) + "</span></span>" : "";
+    var gut = '<span class="ch-gut">' + av(mine ? "you" : o.kind || "person", o.name, 40, o.fam) + "</span>";
+    var mh = '<div class="ch-mh"><span class="who' + (mine ? " me" : "") + '"><bdi>' + (mine ? "You" : esc(o.name)) + "</bdi>" + (o.owner ? ' <span class="re">orchestrator of <bdi>' + esc(o.owner) + "</bdi></span>" : "") + '</span><span class="at">' + o.at + "</span>" + mark + "</div>";
+    return '<li class="ch-msg ' + (mine ? "mine " : "") + "first" + (o.reply ? " reply" : "") + (o.pin ? " pn-on" : "") + (o.menu ? " menu-open" : "") + '">' + gut + '<div class="ch-col">' + mh + '<div class="ch-tx">' + o.text + "</div>" + (o.rc ? '<button type="button" class="pn-rc" aria-label="Open thread, 7 replies">' + I.thread + '<span>7 replies</span><span class="when">Last reply 09:48</span></button>' : "") + "</div>" + (o.menu || "") + "</li>";
+  }
+  var mi = function (icon, t, o) { o = o || {}; return '<button type="button" role="menuitem"' + (o.dis ? ' aria-disabled="true"' : "") + (o.dng ? ' class="dng"' : "") + ">" + icon + t + "</button>"; };
+  var menu = function (label, items, why) { return '<div class="ch-menu ed-menu pn-menu" role="menu" aria-label="' + esc(label) + '">' + items.join("") + (why ? '<p class="why" role="note">' + why + "</p>" : "") + "</div>"; };
+
+  var T = {
+    sam: 'The release branch is cut. ' + mention("@release-cutter") + " tag rc1 once CI is green?",
+    cut: "Waiting on CI. I will tag rc1 as soon as it passes.",
+    ines: "CI is green on all three databases. Go ahead.",
+    maya: "Tuesday's incident: the sync stalls when the queue passes 800. Root cause is the retry loop, which never backs off. Workaround: restart the reporter."
+  };
+  /* the rows of the platform-team thread. o.pins says which are pinned and by whom; o.on and o.menu put a menu on one message. */
+  function rows(o) {
+    o = o || {}; var p = o.pins || {};
+    /* plain is the thread today: the agent's answer is a message that quotes Sam's. Proposed, it is a reply in Sam's thread, and Sam's message says how many. */
+    return [day("Today"),
+      msg({ name: "Sam Reyes", at: "09:12", text: T.sam, pin: p.sam, menu: o.on === "sam" ? o.menu : "", rc: !o.plain }),
+      o.plain ? msg({ name: "release-cutter", kind: "agent", fam: "opus", owner: "Maya Okafor", at: "09:14", text: T.cut, reply: true }) : "",
+      msg({ name: "Ines Calloway", at: "09:31", text: T.ines, pin: p.ines, menu: o.on === "ines" ? o.menu : "" }),
+      msg({ name: "Maya Okafor", mine: true, at: "09:40", text: T.maya, pin: p.maya, menu: o.on === "maya" ? o.menu : "" })].join("");
+  }
+  var tagLock = '<span class="tag">' + I.lock + " Private</span>";
+  function head(name, pins, extra, stackHtml) {
+    return '<div class="ch-head"><div class="ch-head-top"><h2><span class="nm"><bdi>' + esc(name) + "</bdi></span>" + '<span class="gc-hlock">' + I.lock + "</span>" + "</h2>" + (stackHtml || "") + '</div><div class="sub"><span>3 people, 2 agents</span><span>14 messages</span>' + tagLock + (pins ? '<span class="tag">' + I.pin + " " + pins + " pinned</span>" : "") + (extra || "") + "</div></div>";
+  }
+  function composer(off, text, ph) {
+    return '<div class="ch-composer"><div class="cr-wrap"><div class="ch-box"><textarea rows="1" aria-label="' + (ph ? "Reply in thread" : "Message") + '" ' + (off ? "disabled" : "") + ' placeholder="' + (off ? "Read only" : ph || "Write a message. Type @ to address someone.") + '"></textarea><div class="cr-tools"><button type="button" class="cr-tool" aria-label="Mention someone" ' + (off ? "disabled" : "") + ">" + I.at + '</button><span class="hint"><kbd>Enter</kbd> to send</span><button type="button" class="btn pri ch-send" aria-label="Send message" disabled>' + I.send + '</button></div></div></div><div class="note">' + text + "</div></div>";
+  }
+  var NOTE = "Secrets are replaced before a message leaves this machine. Enter sends; Shift+Enter adds a line.";
+
+  /* the strip at the top of the thread (new) */
+  var PINS = [
+    { t: "The release branch is cut. @release-cutter tag rc1 once CI is green?", a: "Sam Reyes", by: "Maya Okafor", d: "Dec 11", th: true },
+    { t: T.maya, a: "Maya Okafor", by: "Maya Okafor", d: "Dec 11" },
+    { t: "Rollback steps for the reporter, in order: stop the queue, restore the last backup, start it again, then check the count.", a: "Ines Calloway", by: "Sam Reyes", d: "Dec 9" },
+    { t: "The three databases we test on, and the one version of each.", a: "Sam Reyes", by: "Sam Reyes", d: "Dec 4" },
+    { t: "Release checklist for the next version, with who does what.", a: "Maya Okafor", by: "Ines Calloway", d: "Nov 26" }
+  ];
+  /* 27 pins in all, so the Pinned view has two pages at 25 a page. The first five are the ones above; the rest are made up. */
+  (function () {
+    var more = ["How to read the reporter log after a failed sync.", "Which database is the reference for a differential test: none.", "Staging queue is shared; ask before you drain it.", "Old rc tags stay; never delete one.", "Who is on call this week, and how to page them.", "The three steps to restore a backup.", "Standards fragment goes in changelog.d, never in CHANGELOG.md.", "Run the focused specs first, the whole suite last."];
+    var who = ["Sam Reyes", "Ines Calloway", "Maya Okafor"], days = ["Nov 24", "Nov 22", "Nov 20", "Nov 18", "Nov 15", "Nov 12", "Nov 9", "Nov 6"];
+    for (var i = 0; i < 22; i++) PINS.push({ t: more[i % more.length], a: who[i % 3], by: who[(i + 1) % 3], d: days[i % days.length] });
+  })();
+  var pinMeta = function (p) { return esc(p.a) + ", pinned by " + esc(p.by) + ", " + p.d + (p.th ? ", 7 replies" : ""); };
+  function pinRow(p, canUnpin) {
+    return '<li class="pn-it"><span class="t"><b title="' + esc(p.t) + '">' + (p.th ? "Thread: " : "") + esc(p.t) + "</b><span>" + pinMeta(p) + '</span></span><button type="button" class="btn sm"' + (canUnpin ? "" : ' aria-disabled="true" title="' + disabledUnpin + '"') + ">Unpin</button></li>";
+  }
+  function strip(can) {
+    return '<div class="pn-strip" role="region" aria-label="Pinned in platform-team"><div class="pn-h">' + I.pin + '<span>Pinned <span class="n">27</span></span><span class="sp"></span><span class="n" role="status">Showing 3 of 27</span><button type="button" class="btn sm">Show all 27</button></div><ul>' + PINS.slice(0, 3).map(function (p, i) { return pinRow(p, can[i]); }).join("") + "</ul></div>";
+  }
+  function thread(o) {
+    return '<div class="pn-box"><section class="ch-thread" aria-label="platform-team">' + head("platform-team", o.count || 0) + (o.strip || "") + '<div class="ch-body"><div class="ch-flow"><ol class="ch-msgs">' + rows(o) + "</ol></div></div>" + composer(false, NOTE) + "</section></div>";
+  }
+  var disabledUnpin = "Only the person who pinned it, or an Admin, can unpin it.";
+
+  var VIEW = {
+    "pin-today": function () {
+      return thread({ plain: true, on: "maya", menu: menu("Your message", [mi(I.edit, "Edit message"), mi(I.trash, "Delete message", { dng: true })]) });
+    },
+    "pin-menu": function () {
+      return thread({ on: "sam", menu: menu("Message by Sam Reyes", [mi(I.thread, "Open thread"), mi(I.pin, "Pin message"), mi(I.pin, "Pin thread")]) });
+    },
+    "pin-pinned": function () {
+      return thread({ count: 27, pins: { sam: "Maya Okafor", maya: "Maya Okafor" }, strip: strip([true, true, false]) });
+    }
+  };
+  VIEW["pin-nodel"] = function () {
+    var m = menu("Your pinned message", [mi(I.edit, "Edit message"), mi(I.unpin, "Unpin message"), mi(I.trash, "Delete message", { dng: true, dis: true })], "This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
+    return '<div class="pn-box"><section class="ch-thread" aria-label="platform-team">' + head("platform-team", 27) + strip([true, true, false]) + '<div class="ch-body"><div class="ch-flow"><ol class="ch-msgs">' + rows({ pins: { sam: "Maya Okafor", maya: "Maya Okafor" }, on: "maya", menu: m }) + "</ol></div></div>" + composer(false, NOTE) + "</section></div>";
+  };
+  VIEW["pin-notmine"] = function () {
+    var m = menu("Message by Ines Calloway", [mi(I.unpin, "Unpin message", { dis: true })], disabledUnpin);
+    return '<div class="pn-box"><section class="ch-thread" aria-label="platform-team">' + head("platform-team", 27) + strip([true, true, false]) + '<div class="ch-body"><div class="ch-flow"><ol class="ch-msgs">' + rows({ pins: { sam: "Maya Okafor", ines: "Sam Reyes", maya: "Maya Okafor" }, on: "ines", menu: m }) + "</ol></div></div>" + composer(false, NOTE) + "</section></div>";
+  };
+
+  /* ---- the right panel: one panel with tabs (Members, Pinned, Thread), a divider to resize it, and the views ---- */
+  var pgId = 0;
+  /* A drawn scrollbar: a track and a thumb built from tokens, not interactive. The page may not scroll inside itself, so the board draws the position. In the app each pane is a real scroller (.ch-body). top and size are percentages of the track. */
+  var sb = function (top, size) { return '<span class="pn-sb" aria-hidden="true"><span class="pn-sbt" style="top:' + top + "%;height:" + size + '%"></span></span>'; };
+  /* The footer of the Files tab, the Plan tab and the left list (components/PageNav.tsx, compact): the range shown, then Previous page and Next page as arrow buttons with "1 of 2" between them, off at the ends.
+     The Rows per page select is the footer's child row, which PageNav already allows below the row (its children prop); PageNav has no such select today. */
+  function pager(from, to, total, page, pages) {
+    var id = "pg" + (++pgId);
+    return '<div class="pager"><span role="status">Showing ' + from + "–" + to + " of " + total + '</span><nav class="pg" aria-label="Pinned pages"><button type="button" aria-label="Previous page"' + (page <= 1 ? " disabled" : "") + '>‹</button><span class="at">' + page + " of " + pages + '</span><button type="button" aria-label="Next page"' + (page >= pages ? " disabled" : "") + '>›</button></nav><div class="pn-rows"><label class="hint" for="' + id + '-size">Rows per page</label><select class="field sm" id="' + id + '-size"><option selected>25</option><option>50</option><option>100</option></select></div></div>';
+  }
+  /* The tab row is Members, Pinned and Thread: three fixed tabs, no thread labels and no close X. over draws it when the three do not fit: the arrows appear and Members is out of view to the left. */
+  function tabbar(sel, o) {
+    o = o || {};
+    var tab = function (id, label, ct) {
+      var on = sel === id;
+      return '<span class="pn-tab"><button type="button" role="tab" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '"><span class="pn-tl">' + esc(label) + "</span>" + (ct ? '<span class="ct">' + ct + "</span>" : "") + "</button></span>";
+    };
+    var list = o.over ? [tab("pinned", "Pinned", 27), tab("t1", "Thread")] : [tab("members", "Members", 5), tab("pinned", "Pinned", 27), tab("t1", "Thread")];
+    var nav = function (dir, dis) { return '<button type="button" class="pn-nav ' + dir + '" aria-label="' + (dir === "l" ? "Earlier tabs" : "Later tabs") + '"' + (dis ? " disabled" : "") + ">" + I.chev + "</button>"; };
+    return '<div class="pn-bar">' + (o.over ? nav("l") : "") + '<div class="tabs pn-tabs" role="tablist" aria-label="Right panel">' + list.join("") + "</div>" + (o.over ? nav("r", true) : "") + '<button type="button" class="ch-mem-x" aria-label="Close panel">' + I.x + "</button></div>";
+  }
+  /* The jump button (new, Q12): over the bottom edge of the list when it is scrolled up, above the composer. In the thread it says Newest replies; in the main chat the label is Q15. */
+  var jump = function (label) { return '<button type="button" class="btn sm pn-jump">' + I.chev + "<span>" + label + "</span></button>"; };
+  function membersView() {
+    var p = function (n, line, me) { return '<li class="ch-mem-row">' + av(me ? "you" : "person", n, 28) + '<span class="ch-mem-t"><b><bdi>' + n + "</bdi>" + (me ? " (you)" : "") + "</b><span>" + line + "</span></span></li>"; };
+    var a = function (n, line, fam) { return '<li class="ch-mem-row">' + av("agent", n, 28, fam) + '<span class="ch-mem-t"><b><bdi>' + n + "</bdi></b><span>" + line + "</span></span></li>"; };
+    return '<div class="ch-mem-q"><span class="ch-mem-srch">' + I.search + '<input type="search" aria-label="Find a member" placeholder="Find a member"></span></div><div class="ch-mem-list"><h4>People <span class="n">3</span></h4><ul>' + p("Maya Okafor", "In the group platform-team", true) + p("Sam Reyes", "In the group platform-team") + p("Ines Calloway", "In the group platform-team") + '</ul><h4>Agents <span class="n">2</span></h4><ul>' + a("release-cutter", "Joined by Maya Okafor", "opus") + a("ci-watcher", "Joined by Sam Reyes", "sonnet") + '</ul></div><div class="ch-mem-more"><span role="status">Showing 5 of 5</span></div>';
+  }
+  function pinnedView(kind) {
+    var from = kind === "p1" ? 1 : kind === "last" ? 26 : 0, to = kind === "p1" ? 25 : kind === "last" ? 27 : 0;
+    var page = kind === "empty" ? [] : PINS.slice(from - 1, to);
+    var row = function (p) { return '<li class="ch-mem-row"><span class="ch-mem-t"><b title="' + esc(p.t) + '">' + (p.th ? "Thread: " : "") + esc(p.t) + "</b><span>" + pinMeta(p) + '</span></span><button type="button" class="btn sm"' + (p.by === "Maya Okafor" ? "" : ' aria-disabled="true" title="' + disabledUnpin + '"') + ">Unpin</button></li>"; };
+    var total = kind === "empty" ? 0 : 27;
+    return '<div class="ch-mem-q"><span class="ch-mem-srch">' + I.search + '<input type="search" aria-label="Find a pin" placeholder="Find a pin"></span></div><div class="ch-mem-list">' + (page.length ? "<ul>" + page.map(row).join("") + "</ul>" : '<p class="hint ch-mem-none">No pinned messages yet. Pin one from its menu.</p>') + "</div>" + (kind === "empty" ? "" : pager(from, to, total, kind === "p1" ? 1 : 2, 2));
+  }
+  var REPLIES = [
+    { n: "release-cutter", k: "agent", f: "opus", o: "Maya Okafor", at: "09:14", t: T.cut },
+    { n: "Maya Okafor", me: true, at: "09:20", t: "Thanks. Tag rc1 once all three databases are green, then post the checksum of /srv/podium/release/rc1/podium-reporter-1.8.0-rc1.zip here and in release-notes so Sam can check it before the announcement." },
+    { n: "Sam Reyes", at: "09:26", t: "I will check the zip when it lands." },
+    { n: "release-cutter", k: "agent", f: "opus", o: "Maya Okafor", at: "09:29", t: "CI is green on sqlite and postgres. Waiting on mariadb." },
+    { n: "Ines Calloway", at: "09:36", t: "Confirmed, mariadb is green too." },
+    { n: "release-cutter", k: "agent", f: "opus", o: "Maya Okafor", at: "09:41", t: "Tagged rc1. The zip and its checksum are in release-notes." },
+    { n: "Maya Okafor", me: true, at: "09:48", t: "Thanks. Closing this out." }
+  ];
+  /* The thread view: the root always on top, replies below it, oldest first, the newest at the bottom. at is "bottom" (where it opens) or "top" (scrolled up to the oldest replies). */
+  function threadView(at) {
+    var from = at === "top" ? 0 : 4;
+    var list = REPLIES.slice(from, from + 3).map(function (r) { return msg({ name: r.n, kind: r.k, fam: r.f, owner: r.o, mine: r.me, at: r.at, text: r.t }); }).join("");
+    return '<div class="pn-thr"><div class="pn-root al-mark" data-label="Root stays on top">' + '<ol class="ch-msgs">' + msg({ name: "Sam Reyes", at: "09:12", text: T.sam, pin: "Maya Okafor" }) + "</ol></div>" +
+      '<p class="pn-meta">7 replies</p><div class="ch-body pn-rep" role="region" tabindex="0" aria-label="Replies, oldest first">' + (at === "top" ? sb(0, 42) : sb(58, 42)) + '<div class="ch-flow">' + (at === "top" ? '<div class="ch-earlier"><span role="status">Showing 7 of 7</span></div>' : "") + '<ol class="ch-msgs">' + list + "</ol></div>" + (at === "top" ? jump("Newest replies") : "") + "</div>" +
+      composer(false, "Replies stay in this thread. Enter sends.", "Reply in thread") + "</div>";
+  }
+  var stackBtn = '<button type="button" class="ch-stack" aria-expanded="true" aria-controls="pn-panel" aria-label="Members, 5. Hide the list"><span class="ch-stack-av" aria-hidden="true"><span>' + av("person", "Maya Okafor", 22) + "</span><span>" + av("person", "Sam Reyes", 22) + "</span><span>" + av("person", "Ines Calloway", 22) + "</span></span>5</button>";
+  function divider(w, focus) { return '<div class="pn-rz' + (focus ? " pn-focus" : "") + '" role="separator" aria-orientation="vertical" aria-label="Resize the right panel" aria-valuenow="' + w + '" aria-valuemin="260" aria-valuemax="700" tabindex="0" title="Drag to resize. Arrow keys resize, Shift for bigger steps, double-click or Home resets."><span class="pn-grip" aria-hidden="true"></span></div>'; }
+  function panelAside(sel, body, o) { return '<aside class="ch-mem pn-panel" id="pn-panel" aria-label="Right panel of platform-team">' + tabbar(sel, o) + body + "</aside>"; }
+  function split(sel, body, w, o) {
+    o = o || {};
+    var chat = '<section class="ch-thread" aria-label="platform-team">' + head("platform-team", 27, "", stackBtn) + '<div class="ch-body pn-main">' + (o.sbMain || "") + '<div class="ch-flow">' + (o.earlier ? '<div class="ch-earlier"><span role="status">Showing 14 of 14</span></div>' : "") + '<ol class="ch-msgs">' + rows({ pins: { sam: "Maya Okafor", maya: "Maya Okafor" } }) + "</ol></div>" + (o.jump ? jump(o.jump) : "") + "</div>" + composer(false, NOTE) + "</section>";
+    return '<div class="pn-split" style="--pn-w:' + w + 'px">' + chat + divider(w, o.focus) + panelAside(sel, body, o) + "</div>";
+  }
+  var sheet = function (body, o) { return '<div class="pn-sheet">' + panelAside("t1", body, o) + "</div>"; };
+  VIEW["pn-members"] = function () { return split("members", membersView(), 320); };
+  VIEW["pn-pinned"] = function () { return split("pinned", pinnedView("last"), 320); };
+  VIEW["pn-thread"] = function () { return split("t1", threadView("bottom"), 460, { thread: true, focus: true, sbMain: sb(52, 48) }); };
+  VIEW["pn-over"] = function () { return split("t1", threadView("bottom"), 260, { over: true }); };
+  VIEW["pn-narrow"] = function () { return sheet(threadView("bottom"), { thread: true }); };
+  VIEW["pn-pg1"] = function () { return split("pinned", pinnedView("p1"), 360); };
+  VIEW["pn-pg0"] = function () { return split("pinned", pinnedView("empty"), 360); };
+  VIEW["pn-sc-bottom"] = function () { return split("t1", threadView("bottom"), 400, { thread: true, sbMain: sb(52, 48) }); };
+  VIEW["pn-sc-up"] = function () { return split("t1", threadView("top"), 400, { thread: true, sbMain: sb(52, 48) }); };
+  VIEW["pn-sc-chat"] = function () { return split("members", membersView(), 320, { sbMain: sb(4, 48), earlier: true, jump: "Newest messages" }); };
+  VIEW["pn-sc-narrow"] = function () { return sheet(threadView("top"), { thread: true }); };
+
+  /* ---- notices: the lower-right notice, as proposed in podium-group-channels.html ---- */
+  var SEV = { info: ["Info", I.info], warn: ["Warning", I.warn], crit: ["Critical", I.x] };
+  function note(sev, at, text) {
+    var s = SEV[sev];
+    return '<section class="gc-note ' + sev + '" role="group" aria-label="' + s[0] + '">' + s[1] + '<div class="gc-sev"><span>' + s[0] + '</span><time>Dec 11 at ' + at + "</time></div><p>" + text + '</p><div class="gc-acts"><button type="button" class="btn sm" title="Podium records that you acknowledged it">Acknowledge</button></div></section>';
+  }
+  function stage(notes, ghost) {
+    return '<div class="pn-stage"><div class="pn-ghost">' + (ghost || "Chat, platform-team") + "</div>" + (notes ? '<div class="gc-stack" role="region" aria-label="Notices">' + notes + "</div>" : "") + "</div>";
+  }
+  var Q1 = "“The release branch is cut. @release-cutter tag rc1…”", Q2 = "“Tuesday's incident: the sync stalls when the queue passes 800…”";
+  VIEW["nt-chan"] = function () { return stage(note("info", "10:42", "<b>Sam Reyes</b> unpinned " + esc(Q1) + " in <b>platform-team</b>. It is no longer at the top of the channel.")); };
+  VIEW["nt-adm-me"] = function () { return stage(note("warn", "10:48", "<b>Dana Whitlock</b> (an Admin) removed your pin on " + esc(Q2) + " in <b>platform-team</b>. The message stays, and it is no longer pinned. Everyone in the channel was told.")); };
+  VIEW["nt-adm-other"] = function () { return stage(note("info", "10:48", "<b>Dana Whitlock</b> (an Admin) unpinned a message of <b>Maya Okafor</b> in <b>platform-team</b>: " + esc(Q2) + ".")); };
+  VIEW["nt-adm-dm"] = function () { return stage(note("warn", "11:05", "<b>Dana Whitlock</b> (an Admin) removed your pin on “Use the staging queue for the retry test…” in your conversation with <b>release-cutter</b>. The message stays, and it is no longer pinned."), "Chat, your conversation with release-cutter"); };
+  VIEW["nt-none"] = function () { return stage("", "Chat, your conversation with release-cutter. You unpinned your own pin. The pin left the strip; no notice follows."); };
+
+  /* ---- search ---- */
+  /* The Admin's "Read as an Admin" section, as ReadPicker draws it (ChatAdmin.tsx): a label with the (i), a select. In an Admin's sidebar the search field sits above it. */
+  var readAs = '<section class="ch-sec" aria-labelledby="sec-rd"><h2 id="sec-rd" class="ch-static">Read as an Admin</h2><div class="ch-read"><div class="rd-head"><label>Read a person\'s conversations</label><span class="rd-i" aria-label="About reading as an Admin">' + I.info + '</span></div><select class="field sm" aria-label="Read a person\'s conversations"><option>Choose a person…</option></select></div></section>';
+  function sidebar(q, focus, admin) {
+    var item = function (ic, nm, sub, on) { return '<li class="ch-item' + (on ? " on" : "") + '"><button type="button" class="ch-row"' + (on ? ' aria-current="true"' : "") + '><span class="ic-wrap">' + ic + '</span><span class="stack"><span class="nm">' + nm + '</span><span class="sub">' + sub + "</span></span></button></li>"; };
+    var fold = function (id, t, n, body) { return '<section class="ch-sec"><h2><button type="button" class="ch-fold" aria-expanded="true">' + I.chev + "<span>" + t + '</span><span class="ch-count">' + n + "</span></button></h2>" + body + "</section>"; };
+    return '<nav class="ch-side" aria-label="Chat"><div class="sx-find"><span class="ch-mem-srch">' + I.search + '<input type="search" aria-label="Search all your chats" placeholder="Search all your chats" value="' + esc(q || "") + '"' + (focus ? " autofocus" : "") + '></span></div>' + (admin ? readAs : "") +
+      fold("ch", "Channels", 4, '<ul class="ch-list">' + item(I.hash, "General", "Everyone signed in") + item(I.hash, "release-notes", "Notes for each release") + item(I.hash, "platform-team", "3 people, 2 agents") + item(I.hash, "data-ml", "2 people") + "</ul>") +
+      fold("dm", "Direct messages", 2, '<ul class="ch-list">' + item(av("agent", "release-cutter", 28, "opus"), "release-cutter", "You and one agent") + item(av("person", "Sam Reyes", 28), "Sam Reyes", "You and Sam Reyes") + "</ul>") + "</nav>";
+  }
+  var ICON_G = I.lock, ICON_P = I.hash.replace('class="ic" ', "");
+  function filters(vals) {
+    vals = vals || {};
+    var f = function (l, ph, v) { return '<div class="f"><label>' + l + '<input class="field" type="text" placeholder="' + ph + '" value="' + esc(v || "") + '"></label></div>'; };
+    return '<div class="sx-filters" role="group" aria-label="Filters">' + f("Conversation", "Any you can read", vals.conv) + f("Author", "Anyone", vals.author) + f("From", "Any date", vals.from) + f("To", "Any date", vals.to) + f("Issue or milestone", "#1521 or v1.8", vals.link) + "</div>";
+  }
+  function hit(h) {
+    return '<li class="sx-hit' + (h.pin ? " pinned" : "") + '"><div class="sx-top"><span class="nm">' + (h.group ? ICON_G : ICON_P) + " " + esc(h.conv) + "</span><span>" + esc(h.kind) + "</span><span>" + esc(h.author) + ", " + h.d + '</span><span class="sp"></span>' + (h.pin ? '<span class="pn-by">' + I.pin + "<span>Pinned by " + esc(h.pin) + "</span></span>" : "") + '</div><div class="sx-tx">' + h.text + '</div><div class="sx-foot">' + (h.chips || []).map(function (c) { return '<span class="chip">' + c + "</span>"; }).join("") + '<button type="button" class="btn sm">Open the message</button></div></li>';
+  }
+  var HITS = [
+    { conv: "platform-team", group: true, kind: "Group channel", author: "Maya Okafor", d: "Nov 10", pin: "Maya Okafor", chips: ["#1521"], text: "Tuesday's incident: the sync stalls when the queue passes 800. Root cause is the <b>retry loop</b>, which never backs off. Workaround: restart the reporter." },
+    { conv: "release-notes", kind: "Public channel", author: "Ines Calloway", d: "Nov 18", pin: "Sam Reyes", chips: ["#1534", "v1.7"], text: "Fixed: the <b>retry loop</b> now backs off and stops after five tries." },
+    { conv: "release-cutter", kind: "Direct message with an agent", author: "release-cutter", d: "Dec 2", chips: ["#1534"], text: "I capped the <b>retry loop</b> at five tries in the release branch." },
+    { conv: "General", kind: "Public channel", author: "Sam Reyes", d: "Nov 25", chips: ["v1.8"], text: "Does the <b>retry loop</b> also cover the offline outbox?" },
+    { conv: "platform-team", group: true, kind: "Group channel", author: "Ines Calloway", d: "Dec 3", text: "Checked the <b>retry loop</b> test on all three databases." }
+  ];
+  function results(o) {
+    var pinned = HITS.filter(function (h) { return h.pin; }), rest = HITS.filter(function (h) { return !h.pin; });
+    return '<section class="ch-thread sx-pane" aria-label="Search results"><div class="ch-head"><div class="ch-head-top"><h2><span class="nm">Results for “retry loop”</span></h2><button type="button" class="btn sm">Clear search</button></div><div class="sub"><span>5 results in 4 conversations</span><span>Pinned first</span></div></div>' + filters() + '<ol class="sx-list">' + '<li class="ch-day"><span>Pinned ' + pinned.length + "</span></li>" + pinned.map(hit).join("") + '<li class="ch-day"><span>Other results ' + rest.length + "</span></li>" + rest.map(hit).join("") + '</ol><div class="ch-mem-more"><span role="status">Showing 5 of 5</span></div></section>';
+  }
+  var COVERS = '<div class="sx-scope"><b>A search covers what you can read now:</b><ul><li>General and the public channels</li><li>Group channels you are in now. One you left, or an archived one, shows nothing.</li><li>Your own Direct Messages and your orchestrators\' chats</li></ul></div>';
+  VIEW["sx-start"] = function () {
+    return '<div class="ch-split">' + sidebar("", true) + '<section class="ch-thread sx-pane" aria-label="Search"><div class="ch-head"><h2><span class="nm">Search chat</span></h2><div class="sub"><span>Type words, then narrow with the filters</span></div></div>' + filters() + COVERS + "</section></div>";
+  };
+  VIEW["sx-results"] = function () { return '<div class="ch-split">' + sidebar("retry loop") + results() + "</div>"; };
+  VIEW["sx-none"] = function () {
+    return '<div class="ch-split">' + sidebar("retry loop") + '<section class="ch-thread sx-pane" aria-label="Search results"><div class="ch-head"><div class="ch-head-top"><h2><span class="nm">Results for “retry loop”</span></h2></div><div class="sub"><span>No results</span></div></div>' + filters({ author: "Boris Nilsen", from: "Dec 1" }) + '<div class="ch-blank"><b>No message matches “retry loop” with these filters.</b><p>Searched: the conversations you can read now. A group channel you left, and an archived one, are not searched.</p><div class="gc-actrow"><button type="button" class="btn">Clear the filters</button></div></div></section></div>';
+  };
+  VIEW["sx-long"] = function () {
+    var h = { conv: "platform-team-emea-release-train", group: true, kind: "Group channel", author: "Alexandria Montgomery-Featherstonehaugh", d: "Nov 10", pin: "Alexandria Montgomery-Featherstonehaugh", chips: ["#1521", "v1.8"], text: "… the log is at /srv/podium/reports/2026/11/10/sync-stall-queue-800-retry-loop-backoff-never-applied-after-restart.log and shows the <b>retry loop</b> with no delay at all, then …" };
+    return '<div class="ch-split">' + sidebar("retry loop") + '<section class="ch-thread sx-pane" aria-label="Search results"><div class="ch-head"><div class="ch-head-top"><h2><span class="nm">Results for “retry loop”</span></h2></div><div class="sub"><span>1 result in 1 conversation</span></div></div>' + filters() + '<ol class="sx-list"><li class="ch-day"><span>Pinned 1</span></li>' + hit(h) + '</ol><div class="ch-mem-more"><span role="status">Showing 1 of 1. The excerpt is the part around your words.</span></div></section></div>';
+  };
+
+  /* ---- an Admin searches a group channel they are not in ---- */
+  var CHIP_DM = '<span class="chip">data-ml ' + I.eye.replace("<svg ", '<svg style="width:11px;height:11px" ') + " searching it tells its members</span>";
+  function adminPane(body, o) {
+    o = o || {};
+    return '<section class="ch-thread sx-pane" aria-label="Search results"><div class="ch-head"><div class="ch-head-top"><h2><span class="nm">Results for “retry loop”</span></h2></div><div class="sub"><span>Dana Whitlock, an Admin</span>' + (o.sub || "") + "</div></div>" + (o.alert || "") + body + "</section>";
+  }
+  function adminSplit(pane, side) { return '<div class="ch-split">' + (side || sidebar("retry loop", false, true)) + pane + "</div>"; }
+  var ADMHITS = [
+    { conv: "data-ml", group: true, kind: "Group channel", author: "Boris Nilsen", d: "Dec 3", pin: "Ines Calloway", chips: ["#1521"], text: "The <b>retry loop</b> in the training sync needs the same cap as the reporter's." },
+    { conv: "data-ml", group: true, kind: "Group channel", author: "Ines Calloway", d: "Dec 8", text: "I will run the <b>retry loop</b> check again tonight." }
+  ];
+  VIEW["ad-pick"] = function () {
+    return adminSplit(adminPane(filters({ conv: "data-ml" }) + '<div class="sx-chosen">' + CHIP_DM + '</div><div class="sx-scope">You are not in data-ml. Searching it asks first, and tells its 2 members.<div class="gc-actrow"><button type="button" class="btn pri">Search</button></div></div>'));
+  };
+  VIEW["ad-warn"] = function () {
+    return '<div class="scrim"><div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="aw-t"><div class="mh"><div class="ttl"><h2 id="aw-t">Search data-ml as an Admin?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="sbody"><p>data-ml is a private group channel. You are not a member. A search shows you what its members wrote, so all 2 members are told, in the console and in <code>podium-reporter</code>, for as long as you search. Podium logs who searched, whose channel and when, never the text.</p><div class="gc-see"><h3>What they see</h3><div class="ch-nav ro crit">' + I.eye + '<span><b>Dana Whitlock (an Admin) is reading this channel.</b> Everyone in it is told while an Admin reads.</span></div></div><p class="hint">You search as Dana Whitlock. The admin secret cannot search a group channel. An archived channel is not searched.</p></div><div class="sfoot"><span class="grow"></span><button type="button" class="btn">Cancel</button><button type="button" class="btn pri">Search and tell 2 members</button></div></div></div>';
+  };
+  VIEW["ad-run"] = function () {
+    var alert = '<div class="ch-nav ro crit" role="status">' + I.lock + "<span><b>You are searching data-ml as an Admin. You cannot send here.</b> All 2 members are told, in the console and in the reporter, while you search. Podium logs that you searched it, never the text.</span><button type=\"button\" class=\"btn sm\">Stop</button></div>";
+    return adminSplit(adminPane('<ol class="sx-list"><li class="ch-day"><span>Pinned 1</span></li>' + hit(ADMHITS[0]) + '<li class="ch-day"><span>Other results 1</span></li>' + hit(ADMHITS[1]) + '</ol><div class="ch-mem-more"><span role="status">Showing 2 of 2</span></div>', { alert: alert, sub: '<span class="tag crit">' + I.eye + "<span>Admin reading data-ml</span></span>" }));
+  };
+  VIEW["ad-member"] = function () {
+    var thr = '<div class="pn-box"><section class="ch-thread" aria-label="data-ml">' + head("data-ml", 0, '<span class="tag crit">' + I.eye + "<span>Admin reading</span></span>").replace("3 people, 2 agents", "2 people") + '<div class="ch-alert"><div class="ch-nav ro crit" role="status">' + I.eye + "<span><b>Dana Whitlock (an Admin) is reading this channel.</b> Everyone in it is told while an Admin reads. The notice clears about 30 seconds after Dana stops.</span></div></div>" + '<div class="ch-body"><div class="ch-flow"><ol class="ch-msgs"><li class="ch-rec"><span aria-hidden="true">' + I.eye + "</span><span>Dana Whitlock (an Admin) searched this channel on Dec 11 at 10:50.</span></li></ol></div></div></section></div>";
+    var n = stage(note("crit", "10:50", "<b>Dana Whitlock</b> (an Admin) is searching <b>data-ml</b>, which you are in. Dana can read what its members wrote. It ends when Dana stops."), "Chat, any page");
+    return '<div class="pn-two">' + thr + n + '<h3>What podium-reporter shows the person, in the session. For the person only; the model never gets it.</h3><pre class="gc-term">Podium: Dana Whitlock (an Admin) is searching data-ml.\nEveryone in the channel is told. It ends when Dana stops.</pre></div>';
+  };
+  VIEW["ad-secret"] = function () {
+    return adminSplit(adminPane(filters() + '<div class="ch-blank"><b>The admin secret cannot search a group channel.</b><p>It names no one, so no member could be told who is searching. Sign in with your name and token, as an Admin, to search data-ml. Every member is told when you do.</p><p class="hint">The admin secret is for setting Podium up, and still opens Admin. It searches the public channels only.</p></div>', { sub: '<span>Signed in with the admin secret</span>' }));
+  };
+
+  Array.prototype.slice.call(document.querySelectorAll("[data-app]")).forEach(function (n) { var f = VIEW[n.dataset.app]; if (f) n.innerHTML = f(); });
+})();
+</script>
+</body>
+</html>
