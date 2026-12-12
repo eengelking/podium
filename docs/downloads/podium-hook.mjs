@@ -296,6 +296,7 @@ var REPORTER_ROUTES = [
   ["GET", "/api/fleet/sessions/:id/brain/status"],
   ["POST", "/api/fleet/sessions/:id/brain/search"],
   ["GET", "/api/fleet/sessions/:id/brain/tags"],
+  ["GET", "/api/fleet/sessions/:id/brain/load"],
   ["GET", "/api/fleet/sessions/:id/brain/memories/:id"],
   ["GET", "/api/fleet/sessions/:id/brain/memories/:id/resources/:id"],
   ["POST", "/api/fleet/sessions/:id/brain/memories"],

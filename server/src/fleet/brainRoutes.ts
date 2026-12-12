@@ -20,6 +20,7 @@ import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCal
 import { secretPatternNames } from './secretPatterns.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
+import { mountBrainLoadRoute } from './brainLoadRoute.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
 import { mountProjectStateRoutes } from './brainProjectRoutes.js';
@@ -250,6 +251,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     res.set('Cache-Control', 'no-store').json({ ok: true, tags: await fleet.brainSearch.tags(who) });
   }));
 
+  // The session-start load of `memory` mode (#1430) is behind it too.
+  mountBrainLoadRoute(router, d, reader);
   // The routes that read, save, delete and check a memory (#1398) are behind the same gate.
   mountBrainMemoryRoutes(router, d, reader, limits, requests);
   // The requests to a project's maintainers and a maintainer's agent acting as one (#1404) are behind it too.

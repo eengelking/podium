@@ -32,6 +32,9 @@ const memory = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const projectMemory = (id: string, over: Record<string, unknown> = {}) => memory(id, { kind: 'project', project: { id: 7, name: 'podium' }, ...over });
 const item = (m: ReturnType<typeof memory>) => ({ id: m.id, kind: m.kind, projectId: (m.project as { id: number } | null)?.id ?? null, type: m.type, state: 'active', name: m.name, description: m.description, tags: m.tags, resources: [], weight: m.weight, supersededBy: [] });
+/** The session-start load's answer (#1430): the summaries given, in the project 7 unless `project` is null. */
+const loadOf = (items: Record<string, unknown>[], over: Record<string, unknown> = {}) => ({ ok: true, mode: 'memory', project: { id: 7, name: 'podium' }, items, total: items.length, ...over });
+const loaded = (m: ReturnType<typeof memory>, over: Record<string, unknown> = {}) => ({ ...item(m), pinned: false, writtenBy: m.writtenBy, ...over });
 const BRAIN = '/api/fleet/sessions/s1/brain';
 
 interface Sent {
@@ -78,6 +81,7 @@ const okAnswer = (method: string, path: string): PeerCallOutcome => {
   if (method === 'GET' && path.endsWith('/memories/m1')) return json(200, { ok: true, memory: memory('m1') });
   if (method === 'GET' && path.endsWith('/memories/p1')) return json(200, { ok: true, memory: projectMemory('p1') });
   if (method === 'GET' && path.endsWith('/status')) return json(200, { ok: true, mode: 'memory', access: 'readwrite', projectMemoryCount: 1 });
+  if (method === 'GET' && path.endsWith('/load')) return json(200, loadOf([loaded(memory('m1')), loaded(projectMemory('p1', { name: 'deploy notes' }))]));
   if (method === 'POST' && path.endsWith('/search')) return json(200, { ok: true, items: [item(memory('m1')), item(projectMemory('p1', { name: 'deploy notes', description: 'how to ship', tags: ['ops'] }))], more: false });
   if (method === 'PUT') return json(200, { ok: true, created: false, id: 'm1', version: 'v2', changed: true });
   if (method === 'POST' && path.endsWith('/memories')) return json(200, { ok: true, created: true, id: 'm9', version: 'v1' });
@@ -234,7 +238,7 @@ describe('the offline copy', () => {
   test('drops the memories of a project the person has left, when the session is refused or the status counts none', async () => {
     let refuse: string | null = null;
     let count: number | null = 1;
-    const w = world((m, p) => (refuse && p.endsWith('/tags') ? json(403, { ok: false, code: refuse, error: 'not a member' }) : p.endsWith('/status') ? json(200, { ok: true, mode: 'memory', projectMemoryCount: count }) : okAnswer(m, p)));
+    const w = world((m, p) => (refuse && p.endsWith('/tags') ? json(403, { ok: false, code: refuse, error: 'not a member' }) : p.endsWith('/status') ? json(200, { ok: true, mode: 'memory', projectMemoryCount: count }) : p.endsWith('/load') && count === null ? json(200, loadOf([loaded(memory('m1'))], { project: null })) : okAnswer(m, p)));
     await w.off.call('GET', `${BRAIN}/memories/m1`);
     await w.off.call('GET', `${BRAIN}/memories/p1`);
     refuse = 'not-a-member';
@@ -256,9 +260,9 @@ describe('the offline copy', () => {
     expect(await w.off.call('GET', `${BRAIN}/memories/m1`)).not.toBe('unreachable');
   });
 
-  test('opens what it holds again on contact, and drops a memory that was purged', async () => {
+  test('asks for the load again on contact after an outage, and drops a memory that was purged', async () => {
     let purged = false;
-    const w = world((m, p) => (purged && p.endsWith('/memories/m1') ? json(404, { ok: false, code: 'not-found', error: 'x' }) : okAnswer(m, p)));
+    const w = world((m, p) => (purged && p.endsWith('/load') ? json(200, loadOf([loaded(projectMemory('p1', { name: 'deploy notes' }))])) : okAnswer(m, p)));
     await w.off.call('GET', `${BRAIN}/memories/m1`);
     await w.off.call('GET', `${BRAIN}/memories/p1`);
     await w.off.idle();
@@ -418,7 +422,7 @@ describe('the outbox', () => {
     w.sent.length = 0;
     await w.off.call('GET', `${BRAIN}/tags`);
     await w.off.idle();
-    expect(w.sent.map((s) => `${s.method} ${s.path.replace(BRAIN, '')}`)).toEqual(['GET /tags', 'POST /memories', 'POST /requests', 'GET /status', 'GET /memories/p1']);
+    expect(w.sent.map((s) => `${s.method} ${s.path.replace(BRAIN, '')}`)).toEqual(['GET /tags', 'POST /memories', 'POST /requests', 'GET /status', 'GET /load']);
   });
 
   test('sends a create from another session only when that session is in the same project, and a global one from any', async () => {
@@ -798,5 +802,96 @@ describe('what a sent save leaves in the copy (#1432)', () => {
     expect(kept).toHaveLength(100);
     expect(kept[99]!.memoryId).toBe('m104');
     expect(kept[0]!.memoryId).toBe('m5');
+  });
+});
+
+describe('the session-start load (#1430)', () => {
+  const stopped = (w: ReturnType<typeof world>) => (w.down = 'unreachable');
+  const loadBody = async (w: ReturnType<typeof world>) => JSON.parse(((await w.off.call('GET', `${BRAIN}/load`)) as { text: string }).text);
+
+  test('fills the copy with the summaries it holds, dated, and answers the same load from it when Podium cannot be reached', async () => {
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf([loaded(memory('m1'), { pinned: true, weight: 1 }), loaded(projectMemory('p1', { name: 'deploy notes' }), { weight: 5 })])) : okAnswer(m, p)));
+    await w.off.call('GET', `${BRAIN}/load`);
+    expect(await w.off.contactAt()).toBe(T0);
+    w.t += 2 * DAY;
+    stopped(w);
+    const body = await loadBody(w);
+    expect(body).toMatchObject({ ok: true, mode: 'memory', offline: { at: T0 }, project: { id: 7, name: 'podium' }, projectKnown: true, total: 2 });
+    // pinned first, then by weight
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual(['m1', 'p1']);
+    expect(body.items[0]).toMatchObject({ pinned: true, name: 'name m1' });
+    expect(JSON.stringify(body)).not.toContain('body of');
+    const noted = await w.off.shown();
+    expect(noted.map((s) => [s.via, s.projectId, s.ids])).toEqual([['load', 7, ['p1']]]);
+  });
+
+  test('a load of another project is not answered with this one\'s memories, and a session that never saw its project gets only the Global ones', async () => {
+    const fs = new MemFs();
+    const first = world((m, p) => (p.endsWith('/load') ? json(200, loadOf([loaded(memory('m1')), loaded(projectMemory('p1'))])) : okAnswer(m, p)), { fs });
+    await first.off.call('GET', `${BRAIN}/load`);
+    // a new process: the copy is there, the session has not seen a project
+    const second = world(okAnswer, { fs });
+    second.down = 'unreachable';
+    const body = await loadBody(second);
+    expect(body.projectKnown).toBe(false);
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual(['m1']);
+  });
+
+  test('a load drops what the copy held for the same scope and the load no longer holds: a purge, or a lost project', async () => {
+    let items = [loaded(memory('m1')), loaded(projectMemory('p1')), loaded(projectMemory('p2'))];
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf(items)) : okAnswer(m, p)));
+    await w.off.call('GET', `${BRAIN}/load`);
+    items = [loaded(projectMemory('p2'))];
+    await w.off.call('GET', `${BRAIN}/load`);
+    stopped(w);
+    const body = await loadBody(w);
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual(['p2']);
+  });
+
+  test('a load cut to its list drops only what an earlier load held, and leaves what a search or an open cached', async () => {
+    let items = [loaded(memory('m1')), loaded(projectMemory('p1'))];
+    let total = 2;
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf(items, { total })) : okAnswer(m, p)));
+    await w.off.call('GET', `${BRAIN}/memories/m9`).catch(() => undefined);
+    await w.off.call('POST', `${BRAIN}/search`, { query: 'x' });
+    await w.off.call('GET', `${BRAIN}/load`);
+    items = [loaded(projectMemory('p1'))];
+    total = 400;
+    await w.off.call('GET', `${BRAIN}/load`);
+    stopped(w);
+    const ids = (await loadBody(w)).items.map((i: { id: string }) => i.id);
+    // m1 was in the first load and not in the second (dropped); the search's p1 stays and so would any memory only a search saw
+    expect(ids).toEqual(['p1']);
+  });
+
+  test('keeps a memory only a search or an open cached when a cut load does not hold it', async () => {
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf([loaded(projectMemory('p1'))], { total: 400 })) : okAnswer(m, p)));
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    await w.off.call('GET', `${BRAIN}/load`);
+    stopped(w);
+    expect((await loadBody(w)).items.map((i: { id: string }) => i.id).sort()).toEqual(['m1', 'p1']);
+  });
+
+  test('a load that says the session is not in memory mode removes the copy', async () => {
+    let mode = 'memory';
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf([], { mode })) : okAnswer(m, p)));
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    expect(w.fs.names()).toContain('copy-maya.json');
+    mode = 'sync';
+    await w.off.call('GET', `${BRAIN}/load`);
+    expect(w.fs.names()).not.toContain('copy-maya.json');
+    expect(await w.off.contactAt()).toBeNull();
+  });
+
+  test('does not touch a memory with a save waiting', async () => {
+    const w = world(okAnswer);
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    stopped(w);
+    await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', name: 'edited' });
+    w.down = false;
+    // the load runs on the next contact; the pending edit is kept until it is sent
+    await w.off.call('GET', `${BRAIN}/load`);
+    await w.off.idle();
+    expect(await w.off.queued()).toHaveLength(0);
   });
 });

@@ -1,7 +1,7 @@
 // The brain's offline copy and outbox, once for every harness (#1432, SPEC 13.12, DECISIONS 82). `memory` mode keeps working while Podium is down:
 //
 //  - A dated copy of the memories the person's sessions read is kept in the reporter's own data folder (`~/.podium/brain/`, readable by that user only, never in the
-//    harness's folder). It is made from what the brain's tools read (an opened memory in full, a search's summaries). It expires 3 days after the last contact, and on
+//    harness's folder). It is filled by the session-start load (#1430, the summaries a session starts with) and by what the brain's tools read (an opened memory in full, a search's summaries). It expires 3 days after the last contact, and on
 //    contact a memory Podium no longer shows, and the memories of a project the person no longer belongs to, are dropped from it.
 //  - A save, a new memory and a request made while Podium cannot be reached wait in an outbox and are sent when it can be, as compare-and-swap writes: a change names the
 //    version it was made from, so an older write never buries a newer one, and one whose version moved is kept as a conflict for the person, never dropped. A vote, a flag, a
@@ -34,9 +34,10 @@ const OUTBOX_MAX = 100;
 const SHOWN_MAX = 500;
 const CLAIM_MS = 60_000;
 const RECONCILE_MS = 15 * 60_000;
-const SWEEP_MAX = 10;
 const SEARCH_DEFAULT = 10;
 const SEARCH_MAX = 50;
+/** The most summaries a load carries: the server's `LOAD_MAX`. */
+const LOAD_MAX = 200;
 
 /** What a person's file is called: their name on a server, safe as a file name. Null when there is no name, which has no copy. */
 export function offlineKey(userName: string, serverUrl: string): string | null {
@@ -76,6 +77,10 @@ interface Entry {
   full?: { body: string; resources: unknown[]; version: string; updatedAt: number; checkedAt: number | null; links: unknown[]; supersededBy: string[] };
   /** A save made offline that has not been sent: the text shown is the person's edit, over the version in `full`. */
   pending?: boolean;
+  /** The person pinned it, as the last session-start load said (#1430). */
+  pinned?: boolean;
+  /** The last session-start load held it: a later load that does not is the way a purge or a lost project reaches the copy (#1430). */
+  loaded?: boolean;
 }
 
 interface CopyFile {
@@ -148,6 +153,8 @@ export interface OfflineDeps {
 export interface BrainOffline {
   /** The call a brain tool makes: Podium's answer, or when Podium cannot be reached the copy's or the outbox's. */
   call: OfflineCall;
+  /** When Podium last answered, as the copy has it (the date the status line shows for an offline copy), or null when there is no copy. */
+  contactAt(): Promise<number | null>;
   /** Waits for what the last call started in the background (sending the outbox, checking the copy). */
   idle(): Promise<void>;
   queued(): Promise<Queued[]>;
@@ -162,6 +169,7 @@ type Route =
   | { t: 'search' }
   | { t: 'tags' }
   | { t: 'status' }
+  | { t: 'load' }
   | { t: 'create' }
   | { t: 'save'; id: string }
   | { t: 'delete'; id: string }
@@ -185,6 +193,7 @@ function routeOf(method: Method, path: string): { route: Route; rest: string } |
   let route: Route = { t: 'other' };
   if (method === 'GET' && rest === '/tags') route = { t: 'tags' };
   else if (method === 'GET' && rest === '/status') route = { t: 'status' };
+  else if (method === 'GET' && rest === '/load') route = { t: 'load' };
   else if (method === 'POST' && rest === '/search') route = { t: 'search' };
   else if (method === 'POST' && rest === '/memories') route = { t: 'create' };
   else if (method === 'POST' && rest === '/requests') route = { t: 'request' };
@@ -354,6 +363,46 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     };
   }
 
+  /**
+   * What a session-start load does to the copy (#1430): every summary it holds is written (the summary only, so an opened body stays as it was), and a memory the copy has for the same scope (the person's Global memories and the
+   * load's project) that the load no longer holds is dropped, because it was purged, or the person lost it. A load that was cut to its list limit does not say what is beyond it, so it drops only what an earlier load held.
+   */
+  function upsertLoad(copy: CopyFile, answer: Record<string, unknown>): void {
+    const items = list(answer.items).filter(isObject);
+    const project = isObject(answer.project) && typeof answer.project.id === 'number' ? { id: answer.project.id, name: text(answer.project.name) } : null;
+    seen(project);
+    const complete = typeof answer.total === 'number' && answer.total <= items.length;
+    const held = new Set<string>();
+    for (const i of items) {
+      const id = text(i.id);
+      if (!id) continue;
+      held.add(id);
+      const old = copy.entries[id];
+      if (old?.pending) continue;
+      const projectId = typeof i.projectId === 'number' ? i.projectId : null;
+      copy.entries[id] = {
+        ...old,
+        id,
+        kind: i.kind === 'project' ? 'project' : 'personal',
+        project: projectId === null ? null : { id: projectId, name: projectId === project?.id ? project.name : (old?.project?.name ?? '') },
+        flagged: i.state === 'flagged',
+        writtenBy: i.writtenBy ?? old?.writtenBy,
+        weight: typeof i.weight === 'number' ? i.weight : 0,
+        type: text(i.type),
+        name: text(i.name),
+        description: text(i.description),
+        tags: tagList(i.tags),
+        cachedAt: deps.now(),
+        pinned: i.pinned === true,
+        loaded: true,
+      };
+    }
+    for (const e of Object.values(copy.entries)) {
+      const inScope = e.project === null || e.project.id === project?.id;
+      if (inScope && !held.has(e.id) && !e.pending && (complete || e.loaded)) delete copy.entries[e.id];
+    }
+  }
+
   /** Drops the project memories of the projects given: the person no longer belongs to them. A memory of the person's own stays theirs. */
   function dropProjects(copy: CopyFile, ids: ReadonlySet<number>): boolean {
     let dropped = false;
@@ -387,6 +436,17 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
           await saveCopy({ ...c, contactAt: deps.now() });
           return;
         }
+      } else if (ok && route.t === 'load') {
+        const answer = parse(out);
+        // A session that is not in `memory` mode keeps no copy.
+        if (answer.mode !== 'memory') {
+          await deps.fs.remove(copyPath);
+          return;
+        }
+        const c = copy ?? emptyCopy(deps.now());
+        upsertLoad(c, answer);
+        await saveCopy({ ...c, contactAt: deps.now() });
+        return;
       } else if (ok && route.t === 'search') {
         const items = list(parse(out).items).filter(isObject);
         if (items.length) {
@@ -430,6 +490,17 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
       await noteShown('open', [e]);
       const { full, ...rest } = e;
       return reply(200, { ok: true, offline, memory: { ...rest, ...full, project: e.project } });
+    }
+    if (route.t === 'load') {
+      // The session-start load, from the copy: the person's Global memories and the project this session works in, when this process has seen it (a session that starts while Podium is down does not know its project).
+      const found = Object.values(copy.entries)
+        .filter((e) => e.project === null || projects.has(e.project.id))
+        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.weight - a.weight || a.name.localeCompare(b.name))
+        .slice(0, LOAD_MAX);
+      await noteShown('load', found);
+      const project = projects.size === 1 ? Object.values(copy.entries).find((e) => e.project && projects.has(e.project.id))?.project : null;
+      const items = found.map((e) => ({ ...summaryOf(e), pinned: !!e.pinned }));
+      return reply(200, { ok: true, mode: 'memory', offline, project: project ?? null, projectKnown: projects.size > 0, items, total: items.length });
     }
     if (route.t === 'tags') {
       const counts = new Map<string, number>();
@@ -568,9 +639,8 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
   }
 
   /**
-   * On contact after the person could not be reached, or from time to time: whether the brain is still on in `memory` mode and the session's project still the person's, and the oldest memories opened again, so
-   * one that was purged or is no longer readable leaves the copy. A server route that lists what the person may read now would do this in one call (#1430 builds the session start load); until it
-   * exists a memory is opened again, which counts as a use, so only after an outage and only a few.
+   * On contact after the person could not be reached, or from time to time: whether the brain is still on in `memory` mode and the session's project still the person's, and, after an outage, the session-start load again
+   * (#1430), so a memory that was purged or is no longer readable leaves the copy.
    */
   async function reconcile(): Promise<void> {
     const sweep = wasDown;
@@ -592,16 +662,11 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         if (copy && dropProjects(copy, projects)) await saveCopy(copy);
       });
     }
+    // After an outage the load is asked for again: what Podium no longer holds for this person and project (a purge, a lost membership) leaves the copy on this contact (SPEC 13.12).
     if (sweep) {
-      const oldest = Object.values((await locked(loadCopy))?.entries ?? {})
-        .filter((e) => e.full && !e.pending)
-        .sort((a, b) => a.cachedAt - b.cachedAt)
-        .slice(0, SWEEP_MAX);
-      for (const e of oldest) {
-        const got = await deps.call('GET', `${base}/memories/${encodeURIComponent(e.id)}`);
-        if (got === 'unreachable' || got === 'unanswered' || unreached(got)) return;
-        await locked(() => observe({ t: 'get', id: e.id }, got));
-      }
+      const got = await deps.call('GET', `${base}/load`);
+      if (got === 'unreachable' || got === 'unanswered' || unreached(got)) return;
+      await locked(() => observe({ t: 'load' }, got));
     }
     wasDown = false;
     reconciledAt = deps.now();
@@ -652,6 +717,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
 
   return {
     call,
+    contactAt: async () => (await locked(loadCopy))?.contactAt ?? null,
     idle: async () => {
       while (background) await background;
     },

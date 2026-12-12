@@ -637,6 +637,35 @@ export interface BrainSaveRequest {
   links?: BrainLinkInput[];
 }
 
+/** One summary of the session-start load (#1430): the header and the words of a memory, never its body. */
+export interface BrainLoadItem {
+  id: string;
+  kind: 'personal' | 'project';
+  /** The project it belongs to, and null for a Global memory. */
+  projectId: number | null;
+  type: BrainMemoryType;
+  state: 'active' | 'flagged';
+  name: string;
+  description: string;
+  tags: string[];
+  /** The person pinned it (a personal memory only): it leads the load. */
+  pinned: boolean;
+  weight: number;
+  writtenBy: { kind: 'person' | 'agent' | 'request' | 'review'; name: string };
+}
+
+/**
+ * `GET .../brain/load`: the summaries a `memory` mode session starts with, pinned first and then by weight, at most 200. `total` is how many the person may read in all, so the reporter can say how many it left out. In any
+ * other mode `items` is empty and `mode` says which mode the session has.
+ */
+export interface BrainLoadAnswer {
+  ok: true;
+  mode: 'sync' | 'memory';
+  project: { id: number; name: string } | null;
+  items: BrainLoadItem[];
+  total: number;
+}
+
 export interface BrainSimilar {
   id: string;
   type: BrainMemoryType;

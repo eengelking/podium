@@ -115,7 +115,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainMemoryRoutes.test.ts',
     "answers an Admin who is neither the owner nor a member as for no memory, and refuses the admin secret",
   ]),
-  ownerOnly({ call: 'listReadable', files: ['fleet/brainConsoleRoutes.ts', 'fleet/brainProjectRoutes.ts'], what: "the names, descriptions and tags of the memories the signed-in person may read (their own and those of their projects), with no body (#1402); an Admin who is not a member of a project is refused it (`not-a-member`), another person's memory is never listed, and the admin secret is refused" }, [
+  ownerOnly({ call: 'listReadable', files: ['fleet/brainConsoleRoutes.ts', 'fleet/brainProjectRoutes.ts', 'fleet/brainLoadRoute.ts'], what: "the names, descriptions and tags of the memories the signed-in person may read (their own and those of their projects), with no body (#1402), and the same for a `memory` mode session's load through its reporter's certificate (#1430, one `session-load` entry, ids only); an Admin who is not a member of a project is refused it (`not-a-member`), another person's memory is never listed, and the admin secret is refused" }, [
     'fleet/brainConsoleRoutes.test.ts',
     'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
   ]),
