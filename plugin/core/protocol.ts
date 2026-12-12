@@ -543,6 +543,12 @@ export function idleOnBackground<T extends { status: string; waitReason: string 
 export type BrainMode = 'off' | 'sync' | 'memory';
 export const BRAIN_MODES: readonly BrainMode[] = ['off', 'sync', 'memory'];
 
+/**
+ * What `memory` mode does in a session, as the reporter does it and the console says it (#1430, SPEC 13.12): the load is cut to `loadChars` characters (about 25 KB), a prompt's search attaches at most `matches` summaries, and the
+ * text of a search is kept `queryDays` days for the person only (the server's `QUERY_KEEP_DAYS`, held equal by a test). The console's words read these, so a sentence it says is never a number the code does not use.
+ */
+export const MEMORY_MODE_LIMITS = { loadChars: 25_000, matches: 5, queryDays: 30 } as const;
+
 /** The mode a stored or typed value names; anything that is not exactly one of the three is `off`, so a mistyped value never turns the brain on. */
 export function brainModeOf(v: unknown): BrainMode {
   return v === 'sync' || v === 'memory' ? v : 'off';

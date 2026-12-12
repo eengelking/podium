@@ -1,0 +1,169 @@
+// `memory` mode in Claude Code (#1430, SPEC 13.12, 13.5, DECISIONS 82): the brain takes the place of Claude Code's own memory. Three hooks use this, each over what the engine gave it, and each leaves the engine's own answer alone
+// when the brain is not the session's memory (the machine's option, the Admin's switch or the person's mode says not, or Podium cannot be reached and there is no offline copy). What was tried live (SPEC 13.5):
+//
+//  - `prompt.context` runs when the first message's context is built, again after `/compact` and `/clear`, and for a subagent. The load goes there, as a block of its own, apart from the instruction files, so the model reads it
+//    as information and not as an instruction; dropping the `memory` kind of instruction file keeps `MEMORY.md` out of the main session and of a subagent.
+//  - `prompt.section` named `memory` is the system prompt's memory section. Its text is null when native memory is off, so a text that is there says it is on; the brain being the memory replaces it with nothing.
+//  - `prompt.submit` runs for the person's prompt (and for none a subagent gets), so the search is attached there, beside the prompt.
+//  - A resumed, forked or branched session keeps the load and the section it started with until `/compact` or `/clear`, so the person is told when one is resumed.
+//
+// Every call is bounded by the reporter's own deadline (core `raceDeadline`): a hook has 10 seconds and a fetch 30, and a stopped server must not hold the first turn past them.
+import { LOAD_DEADLINE_MS, brainStatus, loadMemory, nativeMemoryNotice, raceDeadline, searchPrompt, searchable, type LoadOutcome, type MemoryIo } from '../../core/brainMemory.ts';
+
+/** The time one report of the session may take before the load goes on without it (the session must be known to Podium before a load can name it). */
+const REPORT_DEADLINE_MS = 2_000;
+/** A load that did not take (an outage, a session not yet reported) is asked for again by the next prompt after this long; one that did stands until `/compact`, `/clear` or the end. */
+const RETRY_MS = 30_000;
+/** The name of the context block the load travels in. */
+export const BLOCK_NAME = 'podiumBrain';
+
+export interface MemoryHost {
+  /** The machine's `brain` option is `memory` and the session is live. The server judges the rest. */
+  wanted(): boolean;
+  /** The session's id, or null when there is none yet. */
+  sessionId(): string | null;
+  /** Whether the session has reported to Podium, so that a call can name it. */
+  reported(): boolean;
+  /** Makes a report now. It may take as long as a report does; the load waits for it no longer than `REPORT_DEADLINE_MS`. */
+  report(): Promise<void>;
+  /** One call to Podium (through the offline copy), or null when there is none. */
+  call(): MemoryIo['call'] | null;
+  sleep(ms: number): Promise<unknown>;
+  /** Whether a person has a surface on this session (`$.session.surfaces()`, not `isInteractive`, which the desktop app reports false). */
+  personThere(): Promise<boolean>;
+  /** A notice for the person only; it never goes to the model. */
+  notify(text: string): void;
+  /** The status line is drawn again. */
+  changed(): void;
+  now(): number;
+}
+
+interface Held {
+  sessionId: string;
+  /** The load in flight or done. */
+  load: Promise<LoadOutcome>;
+  at: number;
+  outcome: LoadOutcome | null;
+  /** The block went into a context. Until it does, the next prompt carries it (a load that was late for the first message). */
+  delivered: boolean;
+  told: boolean;
+}
+
+export class MemoryMode {
+  private held: Held | null = null;
+  private live: { kind: 'live' } | { kind: 'offline'; at: number | null } | null = null;
+  private toldResume = false;
+
+  constructor(private readonly host: MemoryHost) {}
+
+  /** The status line's words, or null when this session does not use the brain as its memory. */
+  status(): string | null {
+    return brainStatus(this.live);
+  }
+
+  /** `/compact`, `/clear` and a new session build the context again: the next load is a fresh one. */
+  reset(): void {
+    this.held = null;
+    this.live = null;
+    this.host.changed();
+  }
+
+  /** The load for this session, started at most once at a time and bounded; null when the brain is not the memory of this session. */
+  private async ensure(): Promise<LoadOutcome | null> {
+    const id = this.host.sessionId();
+    if (!id || !this.host.wanted()) return null;
+    const now = this.host.now();
+    const h = this.held;
+    if (!h || h.sessionId !== id || (h.outcome !== null && h.outcome.kind !== 'memory' && now - h.at >= RETRY_MS)) this.held = this.start(id, now);
+    const held = this.held!;
+    // The first message waits for the load no longer than its deadline. The load goes on after that and a later prompt carries it.
+    const out = await raceDeadline(held.load, LOAD_DEADLINE_MS, (ms) => this.host.sleep(ms));
+    return out === 'timeout' ? null : out;
+  }
+
+  private start(sessionId: string, now: number): Held {
+    const held: Held = { sessionId, at: now, outcome: null, delivered: false, told: false, load: Promise.resolve({ kind: 'unavailable' }) };
+    held.load = (async (): Promise<LoadOutcome> => {
+      const call = this.host.call();
+      if (!call) return { kind: 'unavailable' };
+      // Podium must know the session before a call can name it: a first report is made now, inside its own short deadline.
+      if (!this.host.reported()) await raceDeadline(this.host.report(), REPORT_DEADLINE_MS, (ms) => this.host.sleep(ms));
+      return loadMemory({ sessionId, call, sleep: (ms) => this.host.sleep(ms) });
+    })()
+      .catch((): LoadOutcome => ({ kind: 'unavailable' }))
+      .then((out) => {
+        held.outcome = out;
+        held.at = this.host.now();
+        this.live = out.kind === 'memory' ? (out.offlineAt === null ? { kind: 'live' } : { kind: 'offline', at: out.offlineAt }) : null;
+        this.host.changed();
+        return out;
+      });
+    return held;
+  }
+
+  /**
+   * The system prompt's `memory` section. Native memory is on when core gave a text. With the brain as the memory the section is left out (so the model is not told to keep a second memory), and the person is asked to turn
+   * native memory off once. When the brain is not the memory, or cannot be told, the section is as core made it: a hook that fails or times out leaves native memory on.
+   */
+  async section<T extends { text: string | null }>(out: T): Promise<T> {
+    const loaded = await this.ensure();
+    if (loaded?.kind !== 'memory') return out;
+    if (out.text !== null) await this.askToTurnOff();
+    return out.text === null ? out : ({ ...out, text: null } as T);
+  }
+
+  /** The context's blocks and instruction files: the `memory` kind of file goes (the backup), and the load is a block of its own. */
+  async context<F extends { kind: string }, B extends { name: string; text: string }>(out: { blocks: readonly B[]; instructionFiles?: readonly F[] }): Promise<{ blocks: readonly (B | { name: string; text: string })[]; instructionFiles?: readonly F[] } | null> {
+    const loaded = await this.ensure();
+    if (loaded?.kind !== 'memory') return null;
+    if (this.held) this.held.delivered = true;
+    const native = out.instructionFiles?.some((f) => f.kind === 'memory') === true;
+    if (native) await this.askToTurnOff();
+    return {
+      blocks: [...out.blocks.filter((b) => b.name !== BLOCK_NAME), { name: BLOCK_NAME, text: loaded.block }],
+      ...(out.instructionFiles ? { instructionFiles: out.instructionFiles.filter((f) => f.kind !== 'memory') } : {}),
+    };
+  }
+
+  /**
+   * What a prompt carries beside it: the load, when the first message went without it, and up to 5 summaries that match the prompt. The search runs after the secret check, in a request body, and only for the person's own
+   * prompt. Returns the context to send, or null to leave the prompt as it is.
+   */
+  async submit(e: { text: string; isMeta?: boolean; command?: unknown; origin?: { kind?: string }; context?: readonly string[] }): Promise<readonly string[] | null> {
+    if (!searchable(e)) return null;
+    const loaded = await this.ensure();
+    const id = this.host.sessionId();
+    const call = this.host.call();
+    if (loaded?.kind !== 'memory' || !id || !call) return null;
+    const extra: string[] = [];
+    if (this.held && !this.held.delivered) {
+      this.held.delivered = true;
+      extra.push(loaded.block);
+    }
+    const found = await searchPrompt({ sessionId: id, call, sleep: (ms) => this.host.sleep(ms) }, e.text, loaded.ids);
+    if (found.text) extra.push(found.text);
+    if (found.offlineAt !== null) this.setLive({ kind: 'offline', at: found.offlineAt });
+    else if (found.text !== null && this.live?.kind === 'offline') this.setLive({ kind: 'live' });
+    return extra.length ? [...(e.context ?? []), ...extra] : null;
+  }
+
+  /** A session resumed or forked keeps the load and the section it started with until `/compact` or `/clear` (SPEC 13.5): the person is told once. */
+  resumed(source: string): void {
+    if (this.toldResume || (source !== 'resume' && source !== 'fork') || !this.host.wanted()) return;
+    this.toldResume = true;
+    this.host.notify('Podium: this session was resumed, so it keeps the memories it started with, and any change since is not in them. Run /compact or /clear to load the current ones.');
+  }
+
+  private setLive(next: NonNullable<MemoryMode['live']>): void {
+    this.live = next;
+    this.host.changed();
+  }
+
+  /** Native memory is on while the brain is the memory: ask the person, once for the session, who can turn it off for good (the model cannot, and is never told). */
+  private async askToTurnOff(): Promise<void> {
+    const h = this.held;
+    if (!h || h.told) return;
+    h.told = true;
+    if (await this.host.personThere().catch(() => false)) this.host.notify(nativeMemoryNotice());
+  }
+}

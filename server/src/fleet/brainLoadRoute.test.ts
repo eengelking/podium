@@ -11,8 +11,8 @@ import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 import { BRAIN } from '../storage/features.js';
 import { RELEASE_LINES } from './releaseLines.js';
-import type { BrainContentIn } from '../storage/brainRows.js';
-import type { BrainMode } from '../../../plugin/core/protocol.js';
+import { QUERY_KEEP_DAYS, type BrainContentIn } from '../storage/brainRows.js';
+import { MEMORY_MODE_LIMITS, type BrainMode } from '../../../plugin/core/protocol.js';
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -136,5 +136,11 @@ describe('GET /sessions/:id/brain/load', () => {
     // Root is an Admin of no group; Ed's session is not found for them, whoever asks.
     expect((await w.load('s1', w.root.token)).status).toBe(404);
     expect((await w.load('r1', w.ed.token)).status).toBe(404);
+  });
+});
+
+describe('the limits the console and the reporter say', () => {
+  it('keep a search\'s text for the days the store keeps it, so a sentence of the console is never a number the code does not use', () => {
+    expect(MEMORY_MODE_LIMITS.queryDays).toBe(QUERY_KEEP_DAYS);
   });
 });

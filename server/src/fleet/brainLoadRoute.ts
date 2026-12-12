@@ -10,7 +10,7 @@ import type { BrainGrant } from '../brain/switches.js';
 import type { PeerDeps } from './peerRoutes.js';
 
 /** The most summaries one load carries: far more than the reporter's byte budget fits, so that the reporter, which cuts, never runs out of list. */
-export const LOAD_MAX = 200;
+const LOAD_MAX = 200;
 /** What each list asks the store for at most (the store's page limit). */
 const LIST_PAGE = 100;
 

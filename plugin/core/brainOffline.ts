@@ -17,7 +17,8 @@ import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
 import { sessionPath } from './respond.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
-export type OfflineCall = (method: Method, path: string, body?: unknown) => Promise<PeerCallOutcome>;
+/** `waitMs` is the longest the caller waits for the answer: a harness that can bound a call passes it on (#1430). */
+export type OfflineCall = (method: Method, path: string, body?: unknown, waitMs?: number) => Promise<PeerCallOutcome>;
 
 /** The files the copy and the outbox live in. `write` makes the folder (only its user may open it) and the file (only its user may read it); `remove` of a file that is not there is no error. */
 export interface OfflineFs {
@@ -696,9 +697,9 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
 
   // ---- the call a tool makes -------------------------------------------------------------------------
 
-  const call: OfflineCall = async (method, path, body) => {
+  const call: OfflineCall = async (method, path, body, waitMs) => {
     const found = routeOf(method, path);
-    const out = await deps.call(method, path, body);
+    const out = await deps.call(method, path, body, waitMs);
     if (!found) return out;
     const { route, rest } = found;
     if (isContact(out)) {

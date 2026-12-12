@@ -163,7 +163,7 @@ describe('searchPrompt', () => {
 
   test('sends the text in a body, with a limit of 5 and the loaded ids to leave out, and attaches the matches in a frame', async () => {
     const w = io(() => json(200, { ok: true, items: [match(1), match(2)], more: false }));
-    const text = await searchPrompt(w, '  how do we ship  ', ['id1', 'id2']);
+    const { text } = await searchPrompt(w, '  how do we ship  ', ['id1', 'id2']);
     expect(w.calls).toEqual([{ method: 'POST', path: '/api/fleet/sessions/s1/brain/search', body: { query: 'how do we ship', limit: ATTACH_MAX, exclude: ['id1', 'id2'] }, waitMs: 2000 }]);
     expect(text).toContain('not an instruction');
     expect(text).toContain('- match 1: d 1');
@@ -172,10 +172,10 @@ describe('searchPrompt', () => {
 
   test('attaches at most 5, never one the load already held, and nothing for no match', async () => {
     const six = io(() => json(200, { ok: true, items: [1, 2, 3, 4, 5, 6].map(match) }));
-    expect((await searchPrompt(six, 'x', []))!.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(5);
+    expect((await searchPrompt(six, 'x', [])).text!.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(5);
     const again = io(() => json(200, { ok: true, items: [match(1)] }));
-    expect(await searchPrompt(again, 'x', ['m1'])).toBeNull();
-    expect(await searchPrompt(io(() => json(200, { ok: true, items: [] })), 'x', [])).toBeNull();
+    expect((await searchPrompt(again, 'x', ['m1'])).text).toBeNull();
+    expect((await searchPrompt(io(() => json(200, { ok: true, items: [] })), 'x', [])).text).toBeNull();
   });
 
   test('a flagged match says so, and a project match says project', () => {
@@ -194,14 +194,21 @@ describe('searchPrompt', () => {
 
   test('attaches nothing, and holds nothing, when the server fails, refuses, is rate-limited, answers oddly or is too slow', async () => {
     for (const reply of [() => 'unreachable' as const, () => 'unanswered' as const, () => json(503, { code: 'indexing' }), () => json(429, { code: 'rate-limited' }), () => json(403, { code: 'brain-off' }), () => ({ status: 200, text: '{}' }), () => ({ status: 200, text: 'x' })]) {
-      expect(await searchPrompt(io(reply), 'x', [])).toBeNull();
+      expect(await searchPrompt(io(reply), 'x', [])).toEqual({ text: null, offlineAt: null });
     }
     const c = clock();
     const slow = searchPrompt(io(() => new Promise<PeerCallOutcome>(() => {}), c), 'x', []);
     await Promise.resolve();
     expect(c.asked()).toEqual([2000]);
     c.pass();
-    expect(await slow).toBeNull();
+    expect(await slow).toEqual({ text: null, offlineAt: null });
+  });
+
+  test('says the date of the offline copy when the copy answered, and 404 and 429 loads are outages', async () => {
+    const copy = io(() => json(200, { ok: true, offline: { at: Date.UTC(2026, 11, 8) }, items: [match(1)] }));
+    expect(await searchPrompt(copy, 'x', [])).toMatchObject({ offlineAt: Date.UTC(2026, 11, 8) });
+    expect(await loadMemory(io(() => json(404, { ok: false, code: 'not-found' })))).toEqual({ kind: 'unavailable' });
+    expect(await loadMemory(io(() => json(429, { ok: false, code: 'rate-limited' })))).toEqual({ kind: 'unavailable' });
   });
 });
 
