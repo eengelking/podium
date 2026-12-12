@@ -41,6 +41,7 @@ function world(on: On) {
     'agent.list': [],
     'command.register': { command: 'podium' },
     'tool.register': { tool: 'mcp__podium-reporter__x' },
+    'ui.invalidate': undefined,
   }
   for (const [event, value] of Object.entries(values)) stub(event, () => ({ value }))
   on('session.id', () => ({ value: SID }))

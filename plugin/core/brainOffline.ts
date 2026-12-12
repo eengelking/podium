@@ -365,14 +365,15 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
   }
 
   /**
-   * What a session-start load does to the copy (#1430): every summary it holds is written (the summary only, so an opened body stays as it was), and a memory the copy has for the same scope (the person's Global memories and the
-   * load's project) that the load no longer holds is dropped, because it was purged, or the person lost it. A load that was cut to its list limit does not say what is beyond it, so it drops only what an earlier load held.
+   * What a session-start load does to the copy (#1430): every summary it holds is written (the summary only, so an opened body stays as it was). What it does not hold is dropped, because the load is the one thing that asks Podium
+   * what the person may read now: a memory of the load's scope (the person's Global memories and the load's project) the load no longer holds was purged, or the person lost it, and so is one that no load ever held (a memory that
+   * only a search or an open cached, from another project or past the load's 200), which nothing else rechecks. A memory a load of another project held stays until that project's own load drops it. The cost is that a body opened
+   * outside the load's scope is read from Podium again after the next load, which is a bound on staleness that needs no recheck calls.
    */
   function upsertLoad(copy: CopyFile, answer: Record<string, unknown>): void {
     const items = list(answer.items).filter(isObject);
     const project = isObject(answer.project) && typeof answer.project.id === 'number' ? { id: answer.project.id, name: text(answer.project.name) } : null;
     seen(project);
-    const complete = typeof answer.total === 'number' && answer.total <= items.length;
     const held = new Set<string>();
     for (const i of items) {
       const id = text(i.id);
@@ -400,7 +401,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     }
     for (const e of Object.values(copy.entries)) {
       const inScope = e.project === null || e.project.id === project?.id;
-      if (inScope && !held.has(e.id) && !e.pending && (complete || e.loaded)) delete copy.entries[e.id];
+      if (!held.has(e.id) && !e.pending && (inScope || !e.loaded)) delete copy.entries[e.id];
     }
   }
 

@@ -864,12 +864,22 @@ describe('the session-start load (#1430)', () => {
     expect(ids).toEqual(['p1']);
   });
 
-  test('keeps a memory only a search or an open cached when a cut load does not hold it', async () => {
-    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf([loaded(projectMemory('p1'))], { total: 400 })) : okAnswer(m, p)));
+  test('drops a memory only a search or an open cached when a load does not hold it, in any project, and keeps what another project\'s load held', async () => {
+    const other = (id: string) => ({ ...loaded(projectMemory(id)), projectId: 8 });
+    let items: Record<string, unknown>[] = [loaded(projectMemory('p1')), other('o1')];
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, loadOf(items, { total: 400 })) : okAnswer(m, p)));
+    // a body opened here, and a search's summary of another project that no load held
     await w.off.call('GET', `${BRAIN}/memories/m1`);
+    await w.off.call('POST', `${BRAIN}/search`, { query: 'x' });
     await w.off.call('GET', `${BRAIN}/load`);
     stopped(w);
-    expect((await loadBody(w)).items.map((i: { id: string }) => i.id).sort()).toEqual(['m1', 'p1']);
+    const ids = (await loadBody(w)).items.map((i: { id: string }) => i.id);
+    // m1 (opened, never in a load) is gone; p1 stays as the load held it; o1 is another project's and is not in this session's answer
+    expect(ids).toEqual(['p1']);
+    w.down = false;
+    items = [loaded(projectMemory('p1'))];
+    await w.off.call('GET', `${BRAIN}/load`);
+    expect(JSON.parse(w.fs.files.get('/home/me/.podium/brain/copy-maya.json')!).entries.o1).toBeDefined();
   });
 
   test('a load that says the session is not in memory mode removes the copy', async () => {

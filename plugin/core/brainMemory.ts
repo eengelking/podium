@@ -168,6 +168,8 @@ export function matchBlock(items: Match[]): string {
 export interface SearchOutcome {
   text: string | null;
   offlineAt: number | null;
+  /** Podium itself answered (with matches or none): the brain is live. False for a copy's answer, a failure and a deadline, which say nothing of it. */
+  live: boolean;
 }
 
 /**
@@ -177,12 +179,12 @@ export interface SearchOutcome {
 export async function searchPrompt(io: MemoryIo, text: string, loaded: readonly string[], deadlineMs: number = SEARCH_DEADLINE_MS): Promise<SearchOutcome> {
   const body = { query: text.trim().slice(0, SEARCH_TEXT_MAX), limit: ATTACH_MAX, exclude: loaded.slice(0, EXCLUDE_MAX) };
   const out = await raceDeadline(io.call('POST', `${sessionPath(io.sessionId)}/brain/search`, body, deadlineMs), deadlineMs, io.sleep);
-  if (out === 'timeout') return { text: null, offlineAt: null };
+  if (out === 'timeout') return { text: null, offlineAt: null, live: false };
   const answer = bodyOf(out);
-  if (!answer || !Array.isArray(answer.items)) return { text: null, offlineAt: null };
+  if (!answer || !Array.isArray(answer.items)) return { text: null, offlineAt: null, live: false };
   const offlineAt = answer.offline && typeof answer.offline === 'object' && typeof (answer.offline as { at?: unknown }).at === 'number' ? (answer.offline as { at: number }).at : null;
   const items = (answer.items as Match[]).filter((i) => i && typeof i.id === 'string' && typeof i.name === 'string' && !loaded.includes(i.id)).slice(0, ATTACH_MAX);
-  return { text: items.length ? matchBlock(items.map((i) => ({ ...i, tags: [], description: typeof i.description === 'string' ? i.description : '' }))) : null, offlineAt };
+  return { text: items.length ? matchBlock(items.map((i) => ({ ...i, tags: [], description: typeof i.description === 'string' ? i.description : '' }))) : null, offlineAt, live: offlineAt === null };
 }
 
 // ---- What the person is told ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ function world(reply: (method: string, path: string, body: unknown) => Promise<P
     calls: [] as { method: string; path: string; body: unknown }[],
     notices: [] as string[],
     changed: 0,
+    invalidated: 0,
     reports: 0,
     waiting: [] as { ms: number; end: () => void }[],
     mode: null as unknown as MemoryMode,
@@ -35,6 +36,7 @@ function world(reply: (method: string, path: string, body: unknown) => Promise<P
     personThere: async () => w.person,
     notify: (text) => void w.notices.push(text),
     changed: () => void w.changed++,
+    invalidate: () => void w.invalidated++,
     now: () => w.t,
     ...over,
   }
@@ -161,6 +163,90 @@ describe('the context', () => {
     expect(await w.mode.context({ blocks: [] })).toBeNull()
     const none = world(() => json(200, load([])), { call: () => null })
     expect(await none.mode.context({ blocks: [] })).toBeNull()
+  })
+})
+
+describe('a load that is late for the first message', () => {
+  test('makes the engine ask again when it lands, and the next prompt carries it and asks the person about native memory', async () => {
+    let answers: PeerCallOutcome | Promise<PeerCallOutcome> = new Promise<PeerCallOutcome>(() => {})
+    const w = world(() => answers)
+    // native memory is on, and the load misses the deadline of both hooks
+    const section = w.mode.section({ text: 'native memory text' })
+    await pass(w, 5000)
+    expect(await section).toEqual({ text: 'native memory text' })
+    const context = w.mode.context({ blocks: [], instructionFiles: files })
+    await pass(w, 5000)
+    expect(await context).toBeNull()
+    expect(w.notices).toEqual([])
+    expect(w.invalidated).toBe(0)
+    // Podium answers late: the retry brings a load that lands
+    answers = json(200, load([item(1)]))
+    w.t += 31_000
+    const sent = await w.mode.submit({ text: 'what next' })
+    expect(w.invalidated).toBe(1)
+    expect(sent![0]).toContain('name 1: about 1')
+    expect(w.notices).toHaveLength(1)
+    expect(w.notices[0]).toContain('turn it off yourself')
+  })
+
+  test('asks the engine again at once when the first load itself lands late (a report that took longer than the hook waited), and not when nothing was missed', async () => {
+    const w = world(() => json(200, load([item(1)])), { report: () => new Promise<void>(() => {}) })
+    w.reported = false
+    const first = w.mode.context({ blocks: [] })
+    await pass(w, 5000)
+    expect(await first).toBeNull()
+    expect(w.invalidated).toBe(0)
+    // the report gives up at its own deadline, and the load goes on and lands
+    await pass(w, 2000)
+    expect(w.invalidated).toBe(1)
+    const quiet = world(() => json(200, load([item(1)])))
+    await quiet.mode.context({ blocks: [] })
+    expect(quiet.invalidated).toBe(0)
+  })
+
+  test('waits for the load only for what is left of its deadline, so a first turn is held once and not once for each hook', async () => {
+    const w = world(() => new Promise<PeerCallOutcome>(() => {}))
+    const section = w.mode.section({ text: 'native' })
+    await pass(w, 5000)
+    await section
+    w.t += 5000
+    const began = w.waiting.length
+    await w.mode.context({ blocks: [] })
+    // no new wait of 5 seconds was started: nothing is left of the deadline
+    expect(w.waiting.slice(began).filter((d) => d.ms === 5000)).toEqual([])
+  })
+
+  test('a context built for a subagent cannot make the main session\'s load look delivered', async () => {
+    let up = false
+    const w = world(() => (up ? json(200, load([item(1)])) : 'unreachable'))
+    // the main session's context missed the load
+    expect(await w.mode.context({ blocks: [] })).toBeNull()
+    up = true
+    w.t += 31_000
+    // a subagent's context is built later and gets the load: that says nothing of the main one
+    expect(await w.mode.context({ blocks: [] })).not.toBeNull()
+    const sent = await w.mode.submit({ text: 'main prompt' })
+    expect(sent![0]).toContain('name 1: about 1')
+  })
+})
+
+describe('the status line after a search', () => {
+  test('says live again when Podium itself answers with no match, and stays as it is when the search times out', async () => {
+    let offline = true
+    let hang = false
+    const w = world((m, p) => (p.endsWith('/load') ? json(200, load([])) : hang ? new Promise<PeerCallOutcome>(() => {}) : json(200, { ok: true, items: [], ...(offline ? { offline: { at: Date.UTC(2026, 11, 7) } } : {}) })))
+    await w.mode.context({ blocks: [] })
+    await w.mode.submit({ text: 'x' })
+    expect(w.mode.status()).toBe('offline copy, 2026-12-07')
+    hang = true
+    const slow = w.mode.submit({ text: 'y' })
+    await pass(w, 2000)
+    await slow
+    expect(w.mode.status()).toBe('offline copy, 2026-12-07')
+    hang = false
+    offline = false
+    await w.mode.submit({ text: 'z' })
+    expect(w.mode.status()).toBe('live brain')
   })
 })
 

@@ -196,6 +196,8 @@ interface Runtime {
     flush: () => Promise<void>;
     /** The status line, drawn again. */
     status: () => void;
+    /** The engine asks `prompt.section` and `prompt.context` again. */
+    invalidate: () => void;
   };
   /** The flush a tool asked for, waiting to run; null when none waits (`kickFlush`). */
   kick: { cancel: () => void } | null;
@@ -1895,6 +1897,14 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
       status: () => {
         if (rt) showStatus($, rt);
       },
+      invalidate: () => {
+        try {
+          $.ui.invalidate('prompt.section');
+          $.ui.invalidate('prompt.context');
+        } catch (err) {
+          record($, 'ui.invalidate', err);
+        }
+      },
     },
     kick: null,
     storedName: await loadName($, id),
@@ -2174,6 +2184,7 @@ function memoryHost(): MemoryHost {
     // For the person only: a toast and a line in the transcript, never sent to the model.
     notify: (text) => rt?.engine.tell(text),
     changed: () => rt?.engine.status(),
+    invalidate: () => rt?.engine.invalidate(),
     now: nowMs,
   };
 }

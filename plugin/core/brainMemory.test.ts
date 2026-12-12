@@ -194,19 +194,22 @@ describe('searchPrompt', () => {
 
   test('attaches nothing, and holds nothing, when the server fails, refuses, is rate-limited, answers oddly or is too slow', async () => {
     for (const reply of [() => 'unreachable' as const, () => 'unanswered' as const, () => json(503, { code: 'indexing' }), () => json(429, { code: 'rate-limited' }), () => json(403, { code: 'brain-off' }), () => ({ status: 200, text: '{}' }), () => ({ status: 200, text: 'x' })]) {
-      expect(await searchPrompt(io(reply), 'x', [])).toEqual({ text: null, offlineAt: null });
+      expect(await searchPrompt(io(reply), 'x', [])).toEqual({ text: null, offlineAt: null, live: false });
     }
     const c = clock();
     const slow = searchPrompt(io(() => new Promise<PeerCallOutcome>(() => {}), c), 'x', []);
     await Promise.resolve();
     expect(c.asked()).toEqual([2000]);
     c.pass();
-    expect(await slow).toEqual({ text: null, offlineAt: null });
+    expect(await slow).toEqual({ text: null, offlineAt: null, live: false });
   });
 
   test('says the date of the offline copy when the copy answered, and 404 and 429 loads are outages', async () => {
     const copy = io(() => json(200, { ok: true, offline: { at: Date.UTC(2026, 11, 8) }, items: [match(1)] }));
-    expect(await searchPrompt(copy, 'x', [])).toMatchObject({ offlineAt: Date.UTC(2026, 11, 8) });
+    expect(await searchPrompt(copy, 'x', [])).toMatchObject({ offlineAt: Date.UTC(2026, 11, 8), live: false });
+    // Podium's own answer is live whether it found something or not
+    expect(await searchPrompt(io(() => json(200, { ok: true, items: [] })), 'x', [])).toMatchObject({ text: null, live: true });
+    expect(await searchPrompt(io(() => json(200, { ok: true, items: [match(1)] })), 'x', [])).toMatchObject({ live: true });
     expect(await loadMemory(io(() => json(404, { ok: false, code: 'not-found' })))).toEqual({ kind: 'unavailable' });
     expect(await loadMemory(io(() => json(429, { ok: false, code: 'rate-limited' })))).toEqual({ kind: 'unavailable' });
   });

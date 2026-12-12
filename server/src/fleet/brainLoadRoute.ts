@@ -48,7 +48,7 @@ export function mountBrainLoadRoute(router: Router, d: PeerDeps, reader: Gate): 
       }))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.weight - a.weight || (a.id < b.id ? -1 : 1))
       .slice(0, Math.min(LOAD_MAX, LOG_LOADED_MAX));
-    brain.sessionLoaded({ sessionId: session, ownerId: who.personId, projectId: who.projectId, loaded: items.map((i) => i.id), now: fleet.now() });
+    brain.sessionLoaded({ sessionId: session, ownerId: who.personId, projectId: project, loaded: items.map((i) => i.id), now: fleet.now() });
     const projectName = project === null ? null : ((await fleet.storage.projects.projectOfSession(session))?.name ?? null);
     const answer: BrainLoadAnswer = { ok: true, mode: 'memory', project: project === null ? null : { id: project, name: projectName ?? '' }, items, total };
     res.set('Cache-Control', 'no-store').json(answer);

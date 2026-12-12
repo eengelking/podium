@@ -53,6 +53,8 @@ async function setup(mode: BrainMode = 'memory') {
     expect((await request(app).post('/api/fleet/report').set('X-Podium-Token', who.token).send(r)).status).toBe(200);
   };
   await report('s1', 'alpha', { name: 'Ed', token: ed.token, machine: 'ed-mbp' });
+  await storage.projects.create('beta', NOW);
+  await report('s2', 'beta', { name: 'Ed', token: ed.token, machine: 'ed-mbp' });
   await report('s3', null, { name: 'Ed', token: ed.token, machine: 'ed-mbp' });
   await report('r1', 'alpha', { name: 'Root', token: root.token, machine: 'root-mbp' });
   const a = request.agent(app);
@@ -108,6 +110,16 @@ describe('GET /sessions/:id/brain/load', () => {
     expect(rows[0]!.sessionId).toBe('s1');
     expect([...rows[0]!.loaded!].sort()).toEqual([own.id, shared.id].sort());
     expect(JSON.stringify(rows)).not.toContain('BODY of');
+  });
+
+  it('records the project the load was made for, and none for a session in a project its person is not a member of', async () => {
+    const w = await setup();
+    await w.mine(null, 'global', { type: 'user' });
+    expect((await w.load('s1', w.ed.token)).status).toBe(200);
+    expect((await w.load('s2', w.ed.token)).body).toMatchObject({ ok: true, project: null });
+    await w.fleet.flush();
+    const rows = (await w.storage.brain.personLog(w.ed.person.id)).rows.filter((r) => r.act === 'session-load');
+    expect(Object.fromEntries(rows.map((r) => [r.sessionId, r.projectId]))).toEqual({ s1: w.alpha.id, s2: null });
   });
 
   it('loads nothing in sync mode and says which mode the session has', async () => {

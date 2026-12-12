@@ -35,6 +35,8 @@ export interface MemoryHost {
   notify(text: string): void;
   /** The status line is drawn again. */
   changed(): void;
+  /** The engine answers `prompt.section` and `prompt.context` again (`$.ui.invalidate`): their answers stand for the session until it does. */
+  invalidate(): void;
   now(): number;
 }
 
@@ -44,15 +46,19 @@ interface Held {
   load: Promise<LoadOutcome>;
   at: number;
   outcome: LoadOutcome | null;
-  /** The block went into a context. Until it does, the next prompt carries it (a load that was late for the first message). */
-  delivered: boolean;
-  told: boolean;
+  /** When this load began: every hook waits for it only for what is left of its deadline, so a first turn is held once and not once for each hook. */
+  startedAt: number;
 }
 
 export class MemoryMode {
   private held: Held | null = null;
   private live: { kind: 'live' } | { kind: 'offline'; at: number | null } | null = null;
   private toldResume = false;
+  private toldOff = false;
+  /** Core's section or context was answered as it was while the brain was meant to be the memory (the load was late or failed): the next prompt carries the load, and a load that lands makes the engine ask again. */
+  private skipped = false;
+  /** Native memory was seen on: core gave the section a text, or the instruction files held one of kind `memory`. */
+  private nativeOn = false;
 
   constructor(private readonly host: MemoryHost) {}
 
@@ -65,6 +71,7 @@ export class MemoryMode {
   reset(): void {
     this.held = null;
     this.live = null;
+    this.skipped = false;
     this.host.changed();
   }
 
@@ -76,13 +83,13 @@ export class MemoryMode {
     const h = this.held;
     if (!h || h.sessionId !== id || (h.outcome !== null && h.outcome.kind !== 'memory' && now - h.at >= RETRY_MS)) this.held = this.start(id, now);
     const held = this.held!;
-    // The first message waits for the load no longer than its deadline. The load goes on after that and a later prompt carries it.
-    const out = await raceDeadline(held.load, LOAD_DEADLINE_MS, (ms) => this.host.sleep(ms));
+    // A hook waits for the load for what is left of its deadline. The load goes on after that, and when it lands the engine is asked again and a later prompt carries it.
+    const out = await raceDeadline(held.load, Math.max(0, LOAD_DEADLINE_MS - (this.host.now() - held.startedAt)), (ms) => this.host.sleep(ms));
     return out === 'timeout' ? null : out;
   }
 
   private start(sessionId: string, now: number): Held {
-    const held: Held = { sessionId, at: now, outcome: null, delivered: false, told: false, load: Promise.resolve({ kind: 'unavailable' }) };
+    const held: Held = { sessionId, at: now, startedAt: now, outcome: null, load: Promise.resolve({ kind: 'unavailable' }) };
     held.load = (async (): Promise<LoadOutcome> => {
       const call = this.host.call();
       if (!call) return { kind: 'unavailable' };
@@ -96,6 +103,8 @@ export class MemoryMode {
         held.at = this.host.now();
         this.live = out.kind === 'memory' ? (out.offlineAt === null ? { kind: 'live' } : { kind: 'offline', at: out.offlineAt }) : null;
         this.host.changed();
+        // The engine keeps the answers it was given while this load was missing: ask again, so Claude Code's memory is hidden and the block is in the context.
+        if (out.kind === 'memory' && this.skipped) this.host.invalidate();
         return out;
       });
     return held;
@@ -106,18 +115,19 @@ export class MemoryMode {
    * native memory off once. When the brain is not the memory, or cannot be told, the section is as core made it: a hook that fails or times out leaves native memory on.
    */
   async section<T extends { text: string | null }>(out: T): Promise<T> {
+    if (out.text !== null) this.nativeOn = true;
     const loaded = await this.ensure();
-    if (loaded?.kind !== 'memory') return out;
+    if (loaded?.kind !== 'memory') return this.missed(out);
     if (out.text !== null) await this.askToTurnOff();
     return out.text === null ? out : ({ ...out, text: null } as T);
   }
 
   /** The context's blocks and instruction files: the `memory` kind of file goes (the backup), and the load is a block of its own. */
   async context<F extends { kind: string }, B extends { name: string; text: string }>(out: { blocks: readonly B[]; instructionFiles?: readonly F[] }): Promise<{ blocks: readonly (B | { name: string; text: string })[]; instructionFiles?: readonly F[] } | null> {
-    const loaded = await this.ensure();
-    if (loaded?.kind !== 'memory') return null;
-    if (this.held) this.held.delivered = true;
     const native = out.instructionFiles?.some((f) => f.kind === 'memory') === true;
+    if (native) this.nativeOn = true;
+    const loaded = await this.ensure();
+    if (loaded?.kind !== 'memory') return this.missed(null);
     if (native) await this.askToTurnOff();
     return {
       blocks: [...out.blocks.filter((b) => b.name !== BLOCK_NAME), { name: BLOCK_NAME, text: loaded.block }],
@@ -136,14 +146,16 @@ export class MemoryMode {
     const call = this.host.call();
     if (loaded?.kind !== 'memory' || !id || !call) return null;
     const extra: string[] = [];
-    if (this.held && !this.held.delivered) {
-      this.held.delivered = true;
+    // A context that went without the load (no caller can be told from a subagent's, so only a miss is counted, never a delivery): this prompt carries it, and the person is asked about native memory then.
+    if (this.skipped) {
+      this.skipped = false;
       extra.push(loaded.block);
+      if (this.nativeOn) await this.askToTurnOff();
     }
     const found = await searchPrompt({ sessionId: id, call, sleep: (ms) => this.host.sleep(ms) }, e.text, loaded.ids);
     if (found.text) extra.push(found.text);
     if (found.offlineAt !== null) this.setLive({ kind: 'offline', at: found.offlineAt });
-    else if (found.text !== null && this.live?.kind === 'offline') this.setLive({ kind: 'live' });
+    else if (found.live && this.live?.kind === 'offline') this.setLive({ kind: 'live' });
     return extra.length ? [...(e.context ?? []), ...extra] : null;
   }
 
@@ -154,6 +166,12 @@ export class MemoryMode {
     this.host.notify('Podium: this session was resumed, so it keeps the memories it started with, and any change since is not in them. Run /compact or /clear to load the current ones.');
   }
 
+  /** The answer the engine gave goes on as it is, and the brain owes this session its load. */
+  private missed<T>(answer: T): T {
+    if (this.host.wanted()) this.skipped = true;
+    return answer;
+  }
+
   private setLive(next: NonNullable<MemoryMode['live']>): void {
     this.live = next;
     this.host.changed();
@@ -161,9 +179,9 @@ export class MemoryMode {
 
   /** Native memory is on while the brain is the memory: ask the person, once for the session, who can turn it off for good (the model cannot, and is never told). */
   private async askToTurnOff(): Promise<void> {
-    const h = this.held;
-    if (!h || h.told) return;
-    h.told = true;
+    // Once for the session, not once per load: a `/compact` or `/clear` starts a new load, and the person is not told again.
+    if (!this.held || this.toldOff) return;
+    this.toldOff = true;
     if (await this.host.personThere().catch(() => false)) this.host.notify(nativeMemoryNotice());
   }
 }
