@@ -92,7 +92,18 @@ export class OpenCodeMemory {
   /** A root that ended or was dropped leaves no words and no state. */
   forget(rootId: string): void {
     this.roots.delete(rootId);
-    for (const [id, parent] of this.parents) if (id === rootId || parent === rootId) this.parents.delete(id);
+    // Every descendant goes, not only the direct children: a grandchild's entry names its own parent, so the sweep repeats until nothing more is under the root.
+    const gone = new Set<string>([rootId]);
+    for (let more = true; more; ) {
+      more = false;
+      for (const [id, parent] of this.parents) {
+        if (!gone.has(id) && parent !== null && gone.has(parent)) {
+          gone.add(id);
+          more = true;
+        }
+      }
+    }
+    for (const id of gone) this.parents.delete(id);
     if (this.last === rootId) this.last = null;
   }
 

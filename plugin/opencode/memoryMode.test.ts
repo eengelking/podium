@@ -174,9 +174,13 @@ describe('the status words', () => {
   it('forgetting a root drops what was learned of its children, and a later load is a fresh one', async () => {
     const w = fake();
     await w.m.context({ sessionID: KID, messages: messages() });
+    await w.m.context({ sessionID: GRANDKID, messages: messages() });
     w.m.forget(ROOT);
     await w.m.context({ sessionID: KID, messages: messages() });
+    await w.m.context({ sessionID: GRANDKID, messages: messages() });
     expect(w.looked.filter((id) => id === KID)).toHaveLength(2);
+    // A grandchild's entry names its parent, not the root, and goes with the root all the same.
+    expect(w.looked.filter((id) => id === GRANDKID)).toHaveLength(2);
     expect(w.calls.filter((c) => c.path.endsWith('/brain/load'))).toHaveLength(2);
   });
 });
