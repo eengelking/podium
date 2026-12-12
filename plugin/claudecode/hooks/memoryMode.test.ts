@@ -28,6 +28,8 @@ function world(reply: (method: string, path: string, body: unknown) => Promise<P
   }
   const host: MemoryHost = {
     wanted: () => w.wanted,
+    unreachable: () => false,
+    markUnreachable: () => {},
     sessionId: () => 's1',
     reported: () => w.reported,
     report: async () => void w.reports++,
@@ -48,10 +50,16 @@ const files = [{ kind: 'project' }, { kind: 'memory' }]
 const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
 }
+/** Ends only the deadlines of exactly this length. */
+const passOnly = async (w: { waiting: { ms: number; end: () => void }[] }, ms: number) => {
+  await settle()
+  for (const d of w.waiting.filter((x) => x.ms === ms)) d.end()
+  await settle()
+}
 /** Ends the deadlines of this length, the way the clock would. */
 const pass = async (w: { waiting: { ms: number; end: () => void }[] }, ms: number) => {
   await settle()
-  for (const d of w.waiting.filter((x) => x.ms === ms)) d.end()
+  for (const d of w.waiting.filter((x) => x.ms <= ms)) d.end()
   await settle()
 }
 
@@ -193,11 +201,11 @@ describe('a load that is late for the first message', () => {
     const w = world(() => json(200, load([item(1)])), { report: () => new Promise<void>(() => {}) })
     w.reported = false
     const first = w.mode.context({ blocks: [] })
-    await pass(w, 5000)
+    await passOnly(w, 5000)
     expect(await first).toBeNull()
     expect(w.invalidated).toBe(0)
     // the report gives up at its own deadline, and the load goes on and lands
-    await pass(w, 2000)
+    await passOnly(w, 2000)
     expect(w.invalidated).toBe(1)
     const quiet = world(() => json(200, load([item(1)])))
     await quiet.mode.context({ blocks: [] })
@@ -231,7 +239,7 @@ describe('a load that is late for the first message', () => {
 })
 
 describe('the status line after a search', () => {
-  test('says live again when Podium itself answers with no match, and stays as it is when the search times out', async () => {
+  test('says live again when Podium itself answers with no match, and says nothing when the search times out', async () => {
     let offline = true
     let hang = false
     const w = world((m, p) => (p.endsWith('/load') ? json(200, load([])) : hang ? new Promise<PeerCallOutcome>(() => {}) : json(200, { ok: true, items: [], ...(offline ? { offline: { at: Date.UTC(2026, 11, 7) } } : {}) })))
@@ -240,9 +248,10 @@ describe('the status line after a search', () => {
     expect(w.mode.status()).toBe('offline copy, 2026-12-07')
     hang = true
     const slow = w.mode.submit({ text: 'y' })
-    await pass(w, 2000)
+    await pass(w, 2500)
     await slow
-    expect(w.mode.status()).toBe('offline copy, 2026-12-07')
+    // a search nobody answered says nothing of the brain: the words follow the last answer
+    expect(w.mode.status()).toBeNull()
     hang = false
     offline = false
     await w.mode.submit({ text: 'z' })
@@ -301,7 +310,7 @@ describe('the prompt', () => {
     const slow = world((m, p) => (p.endsWith('/load') ? json(200, load([])) : new Promise<PeerCallOutcome>(() => {})))
     await slow.mode.context({ blocks: [] })
     const pending = slow.mode.submit({ text: 'x' })
-    await pass(slow, 2000)
+    await pass(slow, 2500)
     expect(await pending).toBeNull()
   })
 
@@ -331,5 +340,97 @@ describe('a resumed session', () => {
     off.wanted = false
     off.mode.resumed('resume')
     expect(off.notices).toEqual([])
+  })
+})
+
+/** A clock that moves only when everything is waiting on it: what the hooks wait is then counted exactly, with no real time and no CI speed in it. */
+function virtual() {
+  let t = 1_000_000
+  const timers: { at: number; end: () => void }[] = []
+  return {
+    now: () => t,
+    sleep: (ms: number) => new Promise<void>((resolve) => timers.push({ at: t + ms, end: resolve })),
+    /** Runs `work` to its end, moving the clock to the next deadline whenever it waits, and says how much time that took. */
+    async run<T>(work: () => Promise<T>): Promise<{ value: T; elapsed: number }> {
+      const began = t
+      let done = false
+      const out = work().then((v) => ((done = true), v))
+      for (let i = 0; i < 400 && !done; i++) {
+        await settle()
+        if (done) break
+        timers.sort((a, b) => a.at - b.at)
+        const next = timers.shift()
+        if (!next) break
+        t = Math.max(t, next.at)
+        next.end()
+      }
+      await settle()
+      return { value: await out, elapsed: t - began }
+    },
+  }
+}
+
+describe('the first turn of a session while Podium is down or hangs (#1430 live test)', () => {
+  const hang = () => new Promise<PeerCallOutcome>(() => {})
+
+  test('the whole first prompt path (the prompt, the section and the context) waits for one budget of 5 seconds, not a deadline for each hook and each call', async () => {
+    const v = virtual()
+    const w = world(hang, { sleep: v.sleep, now: v.now, report: () => new Promise<void>(() => {}) })
+    w.reported = false
+    const { value, elapsed } = await v.run(async () => {
+      const sent = await w.mode.submit({ text: 'how do we ship', origin: { kind: 'composer' } })
+      const section = await w.mode.section({ text: 'native' })
+      const context = await w.mode.context({ blocks: [], instructionFiles: files })
+      return { sent, section, context }
+    })
+    expect(value.sent).toBeNull()
+    // nothing was loaded, so the engine's own answers stand
+    expect(value.section).toEqual({ text: 'native' })
+    expect(value.context).toBeNull()
+    // the budget is the load's deadline; a margin of 1 second for the grace each layer keeps, never the 7 seconds or more of deadlines that add up
+    expect(elapsed).toBeLessThanOrEqual(6000)
+  })
+
+  test('once the server could not be reached, the report and the search are not waited for again while it is remembered as down', async () => {
+    const v = virtual()
+    let down = false
+    const w = world(() => 'unreachable', { sleep: v.sleep, now: v.now, unreachable: () => down, markUnreachable: () => void (down = true), report: () => new Promise<void>(() => {}) })
+    w.reported = false
+    const first = await v.run(() => w.mode.submit({ text: 'one', origin: { kind: 'composer' } }))
+    expect(down).toBe(true)
+    expect(first.elapsed).toBeLessThanOrEqual(6000)
+    // a later turn, with the server still remembered as down: the report is not tried at all
+    const reports = w.reports
+    w.mode.reset()
+    const second = await v.run(() => w.mode.submit({ text: 'two', origin: { kind: 'composer' } }))
+    expect(w.reports).toBe(reports)
+    expect(second.elapsed).toBe(0)
+  })
+
+  test('says nothing of the brain when no call was answered, and the copy\'s date only when the copy answered', async () => {
+    const v = virtual()
+    const w = world(() => json(200, { ...load([item(1)]), offline: { at: Date.UTC(2026, 11, 8) } }), { sleep: v.sleep, now: v.now })
+    await v.run(() => w.mode.context({ blocks: [] }))
+    expect(w.mode.status()).toBe('offline copy, 2026-12-08')
+    // the copy is gone and the server is still down: nothing is claimed
+    const gone = world(() => 'unreachable', { sleep: v.sleep, now: v.now })
+    gone.mode.status()
+    await v.run(() => gone.mode.context({ blocks: [] }))
+    expect(gone.mode.status()).toBeNull()
+  })
+
+  test('a brain that was live and is then refused (the Admin turned it off) or cannot be reached says nothing of the brain', async () => {
+    const v = virtual()
+    let answer: PeerCallOutcome = json(200, load([item(1)]))
+    const w = world(() => answer, { sleep: v.sleep, now: v.now })
+    await v.run(() => w.mode.context({ blocks: [] }))
+    expect(w.mode.status()).toBe('live brain')
+    answer = json(403, { ok: false, code: 'brain-off', error: 'off' })
+    await v.run(() => w.mode.submit({ text: 'next', origin: { kind: 'composer' } }))
+    expect(w.mode.status()).toBeNull()
+    // and a later search that gets no answer at all does not bring "live" back
+    const x = world(() => 'unreachable', { sleep: v.sleep, now: v.now })
+    await v.run(() => x.mode.context({ blocks: [] }))
+    expect(x.mode.status()).toBeNull()
   })
 })

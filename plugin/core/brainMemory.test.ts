@@ -108,7 +108,7 @@ describe('loadMemory', () => {
     void pending.then(() => (done = true));
     await Promise.resolve();
     expect(done).toBe(false);
-    expect(c.asked()).toEqual([5000]);
+    expect(c.asked()).toEqual([5300]);
     c.pass();
     expect(await pending).toEqual({ kind: 'unavailable' });
   });
@@ -193,15 +193,15 @@ describe('searchPrompt', () => {
   });
 
   test('attaches nothing, and holds nothing, when the server fails, refuses, is rate-limited, answers oddly or is too slow', async () => {
-    for (const reply of [() => 'unreachable' as const, () => 'unanswered' as const, () => json(503, { code: 'indexing' }), () => json(429, { code: 'rate-limited' }), () => json(403, { code: 'brain-off' }), () => ({ status: 200, text: '{}' }), () => ({ status: 200, text: 'x' })]) {
-      expect(await searchPrompt(io(reply), 'x', [])).toEqual({ text: null, offlineAt: null, live: false });
+    for (const reply of [() => 'unreachable' as const, () => 'unanswered' as const, () => json(503, { code: 'indexing' }), () => json(429, { code: 'rate-limited' }), () => ({ status: 200, text: '{}' }), () => ({ status: 200, text: 'x' })]) {
+      expect(await searchPrompt(io(reply), 'x', [])).toEqual({ text: null, offlineAt: null, live: false, refused: false });
     }
     const c = clock();
     const slow = searchPrompt(io(() => new Promise<PeerCallOutcome>(() => {}), c), 'x', []);
     await Promise.resolve();
-    expect(c.asked()).toEqual([2000]);
+    expect(c.asked()).toEqual([2300]);
     c.pass();
-    expect(await slow).toEqual({ text: null, offlineAt: null, live: false });
+    expect(await slow).toEqual({ text: null, offlineAt: null, live: false, refused: false });
   });
 
   test('says the date of the offline copy when the copy answered, and 404 and 429 loads are outages', async () => {
@@ -229,3 +229,26 @@ describe('the words the person reads', () => {
     expect(n).toContain('/compact or /clear');
   });
 });
+
+describe('the deadlines are a budget that a harness passes in (#1430 live test)', () => {
+  test('the call is given the deadline, the reporter waits a little longer for what the offline copy answers after it, and a deadline of nothing makes no call', async () => {
+    const c = clock()
+    const w = io(() => new Promise<PeerCallOutcome>(() => {}), c)
+    const pending = loadMemory(w, LOAD_BUDGET, 3000)
+    await Promise.resolve()
+    expect(w.calls[0]!.waitMs).toBe(3000)
+    expect(c.asked()).toEqual([3300])
+    c.pass()
+    expect(await pending).toEqual({ kind: 'unavailable' })
+    const none = io(() => json(200, answer([])))
+    expect(await loadMemory(none, LOAD_BUDGET, 0)).toEqual({ kind: 'unavailable' })
+    expect(await searchPrompt(none, 'x', [], 0)).toEqual({ text: null, offlineAt: null, live: false, refused: false })
+    expect(none.calls).toEqual([])
+  })
+
+  test('a search says when the server refused it, which is not a search that found nothing', async () => {
+    expect(await searchPrompt(io(() => json(403, { ok: false, code: 'brain-off' })), 'x', [])).toMatchObject({ refused: true, live: false })
+    expect(await searchPrompt(io(() => json(200, { ok: true, items: [] })), 'x', [])).toMatchObject({ refused: false, live: true })
+    expect(await searchPrompt(io(() => json(503, { code: 'indexing' })), 'x', [])).toMatchObject({ refused: false, live: false })
+  })
+})

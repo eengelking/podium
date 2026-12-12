@@ -15,7 +15,12 @@ export const LOAD_BUDGET = MEMORY_MODE_LIMITS.loadChars;
 export const ATTACH_MAX = MEMORY_MODE_LIMITS.matches;
 /** The reporter's own deadlines: the load at a session's start, the search on a prompt (SPEC 13.12 says a search that takes more than 2 seconds attaches nothing). */
 export const LOAD_DEADLINE_MS = 5_000;
-const SEARCH_DEADLINE_MS = 2_000;
+export const SEARCH_DEADLINE_MS = 2_000;
+/**
+ * The call is given its deadline, and the reporter waits this much longer for the answer: when the call gives up, the offline copy answers in its place (a read of its file), and that answer must not lose the race to the
+ * reporter's own timer. A harness keeps its hooks inside one budget (the load's deadline), so this is part of that budget and not on top of it.
+ */
+export const GRACE_MS = 300;
 /** The longest prompt text sent to a search. The server cuts at 20,000 too. */
 const SEARCH_TEXT_MAX = 20_000;
 /** How many loaded ids a search sends to leave out of its matches: the server reads 200. */
@@ -118,7 +123,9 @@ const asAnswer = (b: Record<string, unknown>): BrainLoadAnswer => ({
 
 /** Asks Podium for the load, inside the deadline. An answer from the offline copy carries its date (`offline.at`). */
 export async function loadMemory(io: MemoryIo, budget: number = LOAD_BUDGET, deadlineMs: number = LOAD_DEADLINE_MS): Promise<LoadOutcome> {
-  const out = await raceDeadline(io.call('GET', loadPath(io.sessionId), undefined, deadlineMs), deadlineMs, io.sleep);
+  // A deadline of nothing is a budget already spent: nothing is asked.
+  if (deadlineMs <= 0) return { kind: 'unavailable' };
+  const out = await raceDeadline(io.call('GET', loadPath(io.sessionId), undefined, deadlineMs), deadlineMs + GRACE_MS, io.sleep);
   if (out === 'timeout') return { kind: 'unavailable' };
   const body = bodyOf(out);
   if (!body) {
@@ -170,6 +177,8 @@ export interface SearchOutcome {
   offlineAt: number | null;
   /** Podium itself answered (with matches or none): the brain is live. False for a copy's answer, a failure and a deadline, which say nothing of it. */
   live: boolean;
+  /** The brain answered 403: it is off for this session now. */
+  refused: boolean;
 }
 
 /**
@@ -178,13 +187,16 @@ export interface SearchOutcome {
  */
 export async function searchPrompt(io: MemoryIo, text: string, loaded: readonly string[], deadlineMs: number = SEARCH_DEADLINE_MS): Promise<SearchOutcome> {
   const body = { query: text.trim().slice(0, SEARCH_TEXT_MAX), limit: ATTACH_MAX, exclude: loaded.slice(0, EXCLUDE_MAX) };
-  const out = await raceDeadline(io.call('POST', `${sessionPath(io.sessionId)}/brain/search`, body, deadlineMs), deadlineMs, io.sleep);
-  if (out === 'timeout') return { text: null, offlineAt: null, live: false };
+  if (deadlineMs <= 0) return { text: null, offlineAt: null, live: false, refused: false };
+  const out = await raceDeadline(io.call('POST', `${sessionPath(io.sessionId)}/brain/search`, body, deadlineMs), deadlineMs + GRACE_MS, io.sleep);
+  if (out === 'timeout') return { text: null, offlineAt: null, live: false, refused: false };
+  // The brain refused the search (the Admin or the person turned it off, or this session has no person): that is not a search that found nothing.
+  if (out !== 'unreachable' && out !== 'unanswered' && out.status === 403) return { text: null, offlineAt: null, live: false, refused: true };
   const answer = bodyOf(out);
-  if (!answer || !Array.isArray(answer.items)) return { text: null, offlineAt: null, live: false };
+  if (!answer || !Array.isArray(answer.items)) return { text: null, offlineAt: null, live: false, refused: false };
   const offlineAt = answer.offline && typeof answer.offline === 'object' && typeof (answer.offline as { at?: unknown }).at === 'number' ? (answer.offline as { at: number }).at : null;
   const items = (answer.items as Match[]).filter((i) => i && typeof i.id === 'string' && typeof i.name === 'string' && !loaded.includes(i.id)).slice(0, ATTACH_MAX);
-  return { text: items.length ? matchBlock(items.map((i) => ({ ...i, tags: [], description: typeof i.description === 'string' ? i.description : '' }))) : null, offlineAt, live: offlineAt === null };
+  return { text: items.length ? matchBlock(items.map((i) => ({ ...i, tags: [], description: typeof i.description === 'string' ? i.description : '' }))) : null, offlineAt, live: offlineAt === null, refused: false };
 }
 
 // ---- What the person is told ---------------------------------------------------------------------------

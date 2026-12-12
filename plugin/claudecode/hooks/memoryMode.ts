@@ -8,8 +8,13 @@
 //  - A resumed, forked or branched session keeps the load and the section it started with until `/compact` or `/clear`, so the person is told when one is resumed.
 //
 // Every call is bounded by the reporter's own deadline (core `raceDeadline`): a hook has 10 seconds and a fetch 30, and a stopped server must not hold the first turn past them.
-import { LOAD_DEADLINE_MS, brainStatus, loadMemory, nativeMemoryNotice, raceDeadline, searchPrompt, searchable, type LoadOutcome, type MemoryIo } from '../../core/brainMemory.ts';
+import { GRACE_MS, LOAD_DEADLINE_MS, SEARCH_DEADLINE_MS, brainStatus, loadMemory, nativeMemoryNotice, raceDeadline, searchPrompt, searchable, type LoadOutcome, type MemoryIo } from '../../core/brainMemory.ts';
 
+/**
+ * One budget for the memory work of a turn, from the prompt to the model's request: the load's deadline. Every hook and every call (the report, the load, the search) takes its wait from what is left of it, so the hold is
+ * bounded by it however many hooks wait, and not by a deadline for each. A stopped server is remembered (`unreachable`), and while it is the report and the calls are not tried again: the offline copy answers at once.
+ */
+const BUDGET_MS = LOAD_DEADLINE_MS;
 /** The time one report of the session may take before the load goes on without it (the session must be known to Podium before a load can name it). */
 const REPORT_DEADLINE_MS = 2_000;
 /** A load that did not take (an outage, a session not yet reported) is asked for again by the next prompt after this long; one that did stands until `/compact`, `/clear` or the end. */
@@ -33,6 +38,10 @@ export interface MemoryHost {
   personThere(): Promise<boolean>;
   /** A notice for the person only; it never goes to the model. */
   notify(text: string): void;
+  /** Whether Podium was not reached a moment ago, so that nothing is tried again for a while (the host keeps it for 30 seconds). */
+  unreachable(): boolean | Promise<boolean>;
+  /** Podium was not reached: remember it. */
+  markUnreachable(): void | Promise<void>;
   /** The status line is drawn again. */
   changed(): void;
   /** The engine answers `prompt.section` and `prompt.context` again (`$.ui.invalidate`): their answers stand for the session until it does. */
@@ -59,6 +68,8 @@ export class MemoryMode {
   private skipped = false;
   /** Native memory was seen on: core gave the section a text, or the instruction files held one of kind `memory`. */
   private nativeOn = false;
+  /** When this turn's budget began: the person's prompt, or the first thing asked when none came first. */
+  private windowAt: number | null = null;
 
   constructor(private readonly host: MemoryHost) {}
 
@@ -72,7 +83,13 @@ export class MemoryMode {
     this.held = null;
     this.live = null;
     this.skipped = false;
+    this.windowAt = null;
     this.host.changed();
+  }
+
+  /** What is left of the turn's budget. */
+  private remaining(): number {
+    return Math.max(0, BUDGET_MS - (this.host.now() - (this.windowAt ?? this.host.now())));
   }
 
   /** The load for this session, started at most once at a time and bounded; null when the brain is not the memory of this session. */
@@ -80,11 +97,16 @@ export class MemoryMode {
     const id = this.host.sessionId();
     if (!id || !this.host.wanted()) return null;
     const now = this.host.now();
+    this.windowAt ??= now;
     const h = this.held;
-    if (!h || h.sessionId !== id || (h.outcome !== null && h.outcome.kind !== 'memory' && now - h.at >= RETRY_MS)) this.held = this.start(id, now);
+    if (!h || h.sessionId !== id || (h.outcome !== null && h.outcome.kind !== 'memory' && now - h.at >= RETRY_MS)) {
+      // A load begun again is a new piece of work with a budget of its own.
+      this.windowAt = now;
+      this.held = this.start(id, now);
+    }
     const held = this.held!;
     // A hook waits for the load for what is left of its deadline. The load goes on after that, and when it lands the engine is asked again and a later prompt carries it.
-    const out = await raceDeadline(held.load, Math.max(0, LOAD_DEADLINE_MS - (this.host.now() - held.startedAt)), (ms) => this.host.sleep(ms));
+    const out = await raceDeadline(held.load, this.remaining(), (ms) => this.host.sleep(ms));
     return out === 'timeout' ? null : out;
   }
 
@@ -94,13 +116,19 @@ export class MemoryMode {
       const call = this.host.call();
       if (!call) return { kind: 'unavailable' };
       // Podium must know the session before a call can name it: a first report is made now, inside its own short deadline.
-      if (!this.host.reported()) await raceDeadline(this.host.report(), REPORT_DEADLINE_MS, (ms) => this.host.sleep(ms));
-      return loadMemory({ sessionId, call, sleep: (ms) => this.host.sleep(ms) });
+      // Not tried while Podium is remembered as down, and not for longer than the budget leaves.
+      if (!this.host.reported() && !(await this.host.unreachable())) {
+        await raceDeadline(this.host.report(), Math.min(REPORT_DEADLINE_MS, Math.max(0, this.remaining() - 2 * GRACE_MS)), (ms) => this.host.sleep(ms));
+        if (!this.host.reported()) await this.host.markUnreachable();
+      }
+      // The call gives up before the hook does, and the offline copy answers in the time between.
+      return loadMemory({ sessionId, call, sleep: (ms) => this.host.sleep(ms) }, undefined, Math.max(0, this.remaining() - 2 * GRACE_MS));
     })()
       .catch((): LoadOutcome => ({ kind: 'unavailable' }))
       .then((out) => {
         held.outcome = out;
         held.at = this.host.now();
+        // Only what was answered is claimed: a load that was not has no brain to name.
         this.live = out.kind === 'memory' ? (out.offlineAt === null ? { kind: 'live' } : { kind: 'offline', at: out.offlineAt }) : null;
         this.host.changed();
         // The engine keeps the answers it was given while this load was missing: ask again, so Claude Code's memory is hidden and the block is in the context.
@@ -141,6 +169,8 @@ export class MemoryMode {
    */
   async submit(e: { text: string; isMeta?: boolean; command?: unknown; origin?: { kind?: string }; context?: readonly string[] }): Promise<readonly string[] | null> {
     if (!searchable(e)) return null;
+    // The person's prompt begins a turn, and its budget.
+    this.windowAt = this.host.now();
     const loaded = await this.ensure();
     const id = this.host.sessionId();
     const call = this.host.call();
@@ -152,10 +182,14 @@ export class MemoryMode {
       extra.push(loaded.block);
       if (this.nativeOn) await this.askToTurnOff();
     }
-    const found = await searchPrompt({ sessionId: id, call, sleep: (ms) => this.host.sleep(ms) }, e.text, loaded.ids);
+    const found = await searchPrompt({ sessionId: id, call, sleep: (ms) => this.host.sleep(ms) }, e.text, loaded.ids, Math.min(SEARCH_DEADLINE_MS, Math.max(0, this.remaining() - 2 * GRACE_MS)));
     if (found.text) extra.push(found.text);
-    if (found.offlineAt !== null) this.setLive({ kind: 'offline', at: found.offlineAt });
-    else if (found.live && this.live?.kind === 'offline') this.setLive({ kind: 'live' });
+    // The words follow the last answer: live when Podium answered, the copy and its date when the copy did, and nothing when no one did or the brain is off now.
+    if (found.refused) {
+      this.held = null;
+      this.setLive(null);
+    } else if (found.offlineAt !== null) this.setLive({ kind: 'offline', at: found.offlineAt });
+    else this.setLive(found.live ? { kind: 'live' } : null);
     return extra.length ? [...(e.context ?? []), ...extra] : null;
   }
 
@@ -172,7 +206,7 @@ export class MemoryMode {
     return answer;
   }
 
-  private setLive(next: NonNullable<MemoryMode['live']>): void {
+  private setLive(next: MemoryMode['live']): void {
     this.live = next;
     this.host.changed();
   }

@@ -172,7 +172,8 @@ describe('memory mode in the first message', () => {
     const down = await answered(w, asContext($))
     expect(down.blocks.map((b) => b.name)).toEqual(['claudeMd'])
     expect(down.instructionFiles).toHaveLength(2)
-    // now the server accepts the connection and says nothing
+    // now the server accepts the connection and says nothing (a while later: a stopped server is remembered as down for 30 seconds)
+    await w.clock.advance(31_000)
     w.server.down = false
     w.server.hang = true
     await $.classic.SessionStart({ source: 'clear' })
@@ -238,5 +239,88 @@ describe('memory mode on each prompt', () => {
     expect((await answered(w, $.prompt.submit({ text: 'one', wait: false, origin: { kind: 'composer' } } as never))).context).toBeUndefined()
     w.server.routes['POST /brain/search'] = { status: 200, body: { ok: true, items: [] } }
     expect((await answered(w, $.prompt.submit({ text: 'two', wait: false, origin: { kind: 'composer' } } as never))).context).toBeUndefined()
+  })
+})
+
+describe('a session that starts while Podium is down or hangs (#1430 live test)', () => {
+  /** The first prompt's whole path, as Claude Code runs it: the prompt, then the system prompt's section, then the context. */
+  const firstPrompt = async ($: Engine, w: World, text = 'how do we ship') => {
+    const began = w.clock.now()
+    const path = (async () => {
+      const sent = await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } } as never)
+      const section = await $.prompt.section({ name: 'memory', text: 'native memory text' })
+      const context = await asContext($)
+      return { sent, section, context }
+    })()
+    let done = false
+    void path.then(() => (done = true))
+    // the clock moves a second at a time until the path is done, so the time it held is counted
+    for (let i = 0; i < 40 && !done; i++) {
+      await w.clock.advance(250)
+      await settle(w, 3)
+    }
+    const out = await path
+    return { ...out, elapsed: w.clock.now() - began }
+  }
+
+  test('a hung server holds the first prompt for the one budget of the load, and the engine\'s own memory is left on', MEMORY, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    w.server.hang = true
+    const out = await firstPrompt($, w)
+    expect(out.elapsed).toBeLessThanOrEqual(6500)
+    expect(out.context.blocks.map((b) => b.name)).toEqual(['claudeMd'])
+    expect(out.section).toEqual({ text: 'native memory text' })
+    expect(w.statuses.at(-1)).not.toContain('brain')
+    // the next turn does not wait a deadline again: the server is remembered as down for a while
+    const second = await firstPrompt($, w, 'and now')
+    expect(second.elapsed).toBeLessThanOrEqual(1000)
+  })
+
+  test('with a dated copy, a hung or stopped server still gives the load from the copy, marked with its date, and the status says the copy', MEMORY, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    await answered(w, asContext($))
+    expect(w.statuses.at(-1)).toContain('live brain')
+    // a new load while Podium hangs
+    w.server.hang = true
+    await $.classic.SessionStart({ source: 'clear' })
+    const out = await firstPrompt($, w)
+    expect(out.elapsed).toBeLessThanOrEqual(6500)
+    const block = out.context.blocks.find((b) => b.name === 'podiumBrain')
+    expect(block?.text.startsWith("From the reporter's offline copy of")).toBe(true)
+    expect(block?.text).toContain('name 1: about 1')
+    expect(out.section).toEqual({ text: null })
+    expect(w.statuses.at(-1)).toMatch(/offline copy, \d{4}-\d{2}-\d{2}/)
+    // stopped, not hung: the copy answers at once
+    w.server.hang = false
+    w.server.down = true
+    await $.classic.SessionStart({ source: 'clear' })
+    const again = await firstPrompt($, w, 'again')
+    expect(again.elapsed).toBeLessThanOrEqual(1000)
+    expect(again.context.blocks.some((b) => b.name === 'podiumBrain')).toBe(true)
+  })
+})
+
+describe('the status line says only what is true (#1430 live test)', () => {
+  test('nothing of the brain once the Admin turned it off, and nothing when the copy is gone and the server is still down', MEMORY, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    await answered(w, asContext($))
+    expect(w.statuses.at(-1)).toContain('live brain')
+    // the Admin's flag goes off: the search is refused
+    w.server.routes['POST /brain/search'] = { status: 403, body: { ok: false, code: 'brain-off', error: 'off' } }
+    await answered(w, $.prompt.submit({ text: 'any news', wait: false, origin: { kind: 'composer' } } as never))
+    expect(w.statuses.at(-1)).not.toContain('brain')
+    // back on, live again; then the server stops and the copy is deleted
+    w.server.routes['POST /brain/search'] = { status: 200, body: FOUND }
+    await $.classic.SessionStart({ source: 'clear' })
+    await answered(w, asContext($))
+    expect(w.statuses.at(-1)).toContain('live brain')
+    for (const path of [...w.files.keys()]) if (path.includes('/brain/copy-')) w.files.delete(path)
+    w.server.down = true
+    await answered(w, $.prompt.submit({ text: 'still there', wait: false, origin: { kind: 'composer' } } as never))
+    expect(w.statuses.at(-1)).not.toContain('live brain')
+    expect(w.statuses.at(-1)).not.toContain('offline copy')
   })
 })

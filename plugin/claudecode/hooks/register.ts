@@ -100,7 +100,7 @@ import {
   withChatHint,
   shortId,
 } from '../../core/peers.ts';
-import { peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
+import { connectFailed, peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
 import { BRAIN_TOOL_NAMES, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolName } from '../../core/brainTools.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeLine, adminNoticeToast } from '../../core/adminNotice.ts';
 import { connectionLine, messagingLine, optionProblem, messagingOffReason, nonBooleanOptions, type MessagingFacts } from './messagingStatus.ts';
@@ -185,8 +185,12 @@ interface Runtime {
   offline: OfflineSessions | null;
   /** One call to Podium from that engine: what the offline copy sends with. */
   callOn: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, waitMs?: number) => Promise<PeerCallOutcome>;
+  /** Until when Podium is remembered as not reached by memory mode's own calls (the load and the search): they are not tried and the offline copy answers at once (#1430). */
+  downUntil: number;
   /** What memory mode needs of the engine outside the hook that asked (#1430): its load can outlive that hook, so these run on session.start's engine, as the timers do. */
   engine: {
+    /** The engine's clock (the one the deadlines run on). */
+    now: () => Promise<number>;
     sleep: (ms: number) => Promise<unknown>;
     /** How many surfaces draw the session now. */
     surfaces: () => Promise<number>;
@@ -383,6 +387,8 @@ interface PeerCall {
 const PEER_CALL_WAIT_MS = 8000;
 /** How soon after a tool queues a call the flush timer runs for it: at once, but from a timer (`kickFlush`). */
 const PEER_KICK_MS = 50;
+/** How long Podium is remembered as not reached by memory mode's own calls (#1430). */
+const UNREACHABLE_MS = 30_000;
 
 let peerCalls: PeerCall[] = [];
 /** The tools were registered in this load: once the reply first says the session takes part. */
@@ -1881,8 +1887,17 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
         void flush($, true);
       }),
     offline: offlineDir ? new OfflineSessions({ fs: hostOfflineFs(hostIO($)), dir: offlineDir, now: nowMs, mode: () => opts.brain, user: () => who.userName.trim(), server: () => serverBase() }) : null,
-    callOn: (method, path, body, waitMs) => peerCall($, method, path, body, waitMs),
+    downUntil: 0,
+    callOn: async (method, path, body, waitMs) => {
+      // Memory mode's own calls (the load and a prompt's search) are not tried again for a while after Podium was not reached: the offline copy answers at once, and a hung server costs one deadline and not one a prompt.
+      const own = /\/brain\/(load|search)$/.test(path);
+      if (own && rt && rt.downUntil > (await engineNow($))) return 'unreachable';
+      const out = await peerCall($, method, path, body, waitMs);
+      if (own && rt) rt.downUntil = out === 'unreachable' || out === 'unanswered' || connectFailed(out) ? (await engineNow($)) + UNREACHABLE_MS : 0;
+      return out;
+    },
     engine: {
+      now: () => engineNow($),
       sleep: (ms) => $.clock.sleep(ms),
       surfaces: async () => (await $.session.surfaces()).length,
       tell: (text) => {
@@ -2165,6 +2180,10 @@ async function sendRecording($: Engine, now: number): Promise<void> {
 function memoryHost(): MemoryHost {
   return {
     wanted: () => !!rt && opts.brain === 'memory' && !rt.state.ended,
+    unreachable: async () => !!rt && rt.downUntil > (await rt.engine.now()),
+    markUnreachable: async () => {
+      if (rt) rt.downUntil = (await rt.engine.now()) + UNREACHABLE_MS;
+    },
     sessionId: () => rt?.state.id ?? null,
     reported: () => (rt?.transport.sent ?? 0) > 0,
     report: async () => {
