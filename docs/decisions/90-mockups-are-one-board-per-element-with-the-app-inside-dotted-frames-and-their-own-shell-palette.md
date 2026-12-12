@@ -1,6 +1,6 @@
 ---
 title: "90. Mockups are one board per element, with the app inside dotted frames and a shell palette of their own"
-description: "A mockup is an alignment board per element, extended and not redrawn. The app is drawn with its tokens inside dotted frames, and the board's shell has its own palette."
+description: "A mockup is one alignment board per element, extended and not redrawn. The app is drawn inside dotted frames, and the board's shell has its own palette."
 group: "Project internals"
 number: 90
 date: "2026-12-11"
