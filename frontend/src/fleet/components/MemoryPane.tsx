@@ -147,7 +147,7 @@ export function MemoryPane(props: { s: Pick<SessionView, "id" | "owner" | "owner
   return (
     <>
       <div className="feedwrap">
-        <ol className="feed mq" aria-label="Memory searches, newest first" tabIndex={0}>
+        <ol className="feed mq" aria-label="Memory searches, newest first" tabIndex={0} /* NOSONAR S6845: a focusable scroll region, by design */>
           {rows.length === 0 ? <li className="empty">{empty}</li> : items}
         </ol>
       </div>
