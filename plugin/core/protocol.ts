@@ -543,6 +543,12 @@ export function idleOnBackground<T extends { status: string; waitReason: string 
 export type BrainMode = 'off' | 'sync' | 'memory';
 export const BRAIN_MODES: readonly BrainMode[] = ['off', 'sync', 'memory'];
 
+/**
+ * What `memory` mode does in a session, as the reporter does it and the console says it (#1430, SPEC 13.12): the load is cut to `loadChars` characters (about 25 KB), a prompt's search attaches at most `matches` summaries, and the
+ * text of a search is kept `queryDays` days for the person only (the server's `QUERY_KEEP_DAYS`, held equal by a test). The console's words read these, so a sentence it says is never a number the code does not use.
+ */
+export const MEMORY_MODE_LIMITS = { loadChars: 25_000, matches: 5, queryDays: 30 } as const;
+
 /** The mode a stored or typed value names; anything that is not exactly one of the three is `off`, so a mistyped value never turns the brain on. */
 export function brainModeOf(v: unknown): BrainMode {
   return v === 'sync' || v === 'memory' ? v : 'off';
@@ -635,6 +641,35 @@ export interface BrainSaveRequest {
   tags?: string[];
   resources?: BrainResourceInput[];
   links?: BrainLinkInput[];
+}
+
+/** One summary of the session-start load (#1430): the header and the words of a memory, never its body. */
+export interface BrainLoadItem {
+  id: string;
+  kind: 'personal' | 'project';
+  /** The project it belongs to, and null for a Global memory. */
+  projectId: number | null;
+  type: BrainMemoryType;
+  state: 'active' | 'flagged';
+  name: string;
+  description: string;
+  tags: string[];
+  /** The person pinned it (a personal memory only): it leads the load. */
+  pinned: boolean;
+  weight: number;
+  writtenBy: { kind: 'person' | 'agent' | 'request' | 'review'; name: string };
+}
+
+/**
+ * `GET .../brain/load`: the summaries a `memory` mode session starts with, pinned first and then by weight, at most 200. `total` is how many the person may read in all, so the reporter can say how many it left out. In any
+ * other mode `items` is empty and `mode` says which mode the session has.
+ */
+export interface BrainLoadAnswer {
+  ok: true;
+  mode: 'sync' | 'memory';
+  project: { id: number; name: string } | null;
+  items: BrainLoadItem[];
+  total: number;
 }
 
 export interface BrainSimilar {

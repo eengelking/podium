@@ -30,7 +30,8 @@ order: 18
   reported (`brainRoutes.ts`, #1398). `checkReporter` and `REPORTER_SUPPORT` are separate and still only warn.
   `scripts/versions.test.ts` holds the list's shape and that it ends at the line of `package.json`'s version.
 - **The brain's reporter routes (#1398).** `brainRoutes.ts` holds the gate (the person's certificate, their live session,
-  the switches, the version window and 60 calls a minute per session) with `status`, `search`, `tags`, `vote` and `flag`,
+  the switches, the version window and 60 calls a minute per session) with `status`, `search`, `tags`, `vote`, `flag` and
+  `load` (`brainLoadRoute.ts`, #1430: the summaries a `memory` mode session starts with, read with `listReadable`, one `session-load` log entry),
   and mounts `brainMemoryRoutes.ts` behind it: `GET .../brain/memories/:memoryId`, `GET .../resources/:resourceId`, `POST`,
   `PUT` and `DELETE .../brain/memories` and `POST .../checked` ([SPEC 13.11](../../spec/13-the-brain/13-11-interfaces.md)).
   A `get` counts as a use and sets the memory's last use; a `DELETE` names the version in its query and trashes; `checked`

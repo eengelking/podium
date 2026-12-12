@@ -15,6 +15,7 @@ export const CODE_STATUS = { invalid: 400, 'not-found': 404, 'version-mismatch':
 export type BrainTool =
   | 'podium_brain_search'
   | 'podium_brain_tags'
+  | 'podium_brain_load'
   | 'podium_brain_get'
   | 'podium_brain_resource'
   | 'podium_brain_save'

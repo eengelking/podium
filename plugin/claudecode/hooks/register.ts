@@ -76,6 +76,7 @@ import { nameArg, pickIdentity, worthHolding, type Identity } from './identity.t
 import { pinnedMachineName, readOsName, type HostIO } from '../../core/machineHost.ts';
 import { OfflineSessions } from '../../core/brainOffline.ts';
 import { hostOfflineFs } from './offlineFs.ts';
+import { MemoryMode, type MemoryHost } from './memoryMode.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
 import { chooseMachineId, sharedPodiumDir, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
 import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
@@ -99,7 +100,7 @@ import {
   withChatHint,
   shortId,
 } from '../../core/peers.ts';
-import { peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
+import { connectFailed, peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
 import { BRAIN_TOOL_NAMES, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolName } from '../../core/brainTools.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeLine, adminNoticeToast } from '../../core/adminNotice.ts';
 import { connectionLine, messagingLine, optionProblem, messagingOffReason, nonBooleanOptions, type MessagingFacts } from './messagingStatus.ts';
@@ -183,7 +184,25 @@ interface Runtime {
    */
   offline: OfflineSessions | null;
   /** One call to Podium from that engine: what the offline copy sends with. */
-  callOn: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => Promise<PeerCallOutcome>;
+  callOn: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, waitMs?: number) => Promise<PeerCallOutcome>;
+  /** Until when Podium is remembered as not reached by memory mode's own calls (the load and the search): they are not tried and the offline copy answers at once (#1430). */
+  downUntil: number;
+  /** What memory mode needs of the engine outside the hook that asked (#1430): its load can outlive that hook, so these run on session.start's engine, as the timers do. */
+  engine: {
+    /** The engine's clock (the one the deadlines run on). */
+    now: () => Promise<number>;
+    sleep: (ms: number) => Promise<unknown>;
+    /** How many surfaces draw the session now. */
+    surfaces: () => Promise<number>;
+    /** A notice for the person: a toast and a line in the transcript. */
+    tell: (text: string) => void;
+    /** A report now (`flush`). */
+    flush: () => Promise<void>;
+    /** The status line, drawn again. */
+    status: () => void;
+    /** The engine asks `prompt.section` and `prompt.context` again. */
+    invalidate: () => void;
+  };
   /** The flush a tool asked for, waiting to run; null when none waits (`kickFlush`). */
   kick: { cancel: () => void } | null;
   storedName: string | null;
@@ -368,12 +387,16 @@ interface PeerCall {
 const PEER_CALL_WAIT_MS = 8000;
 /** How soon after a tool queues a call the flush timer runs for it: at once, but from a timer (`kickFlush`). */
 const PEER_KICK_MS = 50;
+/** How long Podium is remembered as not reached by memory mode's own calls (#1430). */
+const UNREACHABLE_MS = 30_000;
 
 let peerCalls: PeerCall[] = [];
 /** The tools were registered in this load: once the reply first says the session takes part. */
 let peerToolsRegistered = false;
 /** The brain's tools were registered in this load: once the session has reported with the `brain` option on (#1401). */
 let brainToolsRegistered = false;
+/** `memory` mode in this load (#1430): the load, the search on each prompt and what is done about Claude Code's own memory. Made by `register`. */
+let memoryMode: MemoryMode | null = null;
 /** The requests seen in this load: each new one is toasted once. */
 let peerRequests = new RequestBook();
 /** The callouts an Admin's reading earned, shown already (#1034). */
@@ -533,7 +556,10 @@ function metaOf(r: Runtime, now: number) {
 
 function showStatus($: Engine, r: Runtime): void {
   if (!opts.showStatus) return;
-  const text = r.transport.statusText(link?.problem()?.status, linkContext.problem ? 'context unusable' : linkContext.name);
+  const base = r.transport.statusText(link?.problem()?.status, linkContext.problem ? 'context unusable' : linkContext.name);
+  // A session whose memory is the brain says whether it reads the live brain or an offline copy and its date (#1430, SPEC 13.12).
+  const brain = memoryMode?.status();
+  const text = brain ? `${base} · ${brain}` : base;
   if (text === r.lastStatus) return;
   r.lastStatus = text;
   try {
@@ -1704,16 +1730,16 @@ async function sendPeerCalls($: Engine, r: Runtime, now: number): Promise<void> 
 }
 
 /**
- * Queues a call for the flush timer and waits for its answer, at most PEER_CALL_WAIT_MS. One the timer never started
+ * Queues a call for the flush timer and waits for its answer, at most `waitMs` (PEER_CALL_WAIT_MS unless the caller has a deadline of its own, as the brain's load and search do, #1430). One the timer never started
  * is taken back (nothing left the machine); one it started and that has not come back is `unanswered`.
  */
-async function peerCall($: Engine, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<PeerCallOutcome> {
+async function peerCall($: Engine, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, waitMs = PEER_CALL_WAIT_MS): Promise<PeerCallOutcome> {
   let resolve: PeerCall['resolve'] = () => {};
   const answered = new Promise<{ status: number; text: string } | null>((res) => (resolve = res));
   const call: PeerCall = { method, path, body, sent: false, abandoned: false, resolve };
   peerCalls.push(call);
   if (rt) kickFlush(rt);
-  const timedOut = $.clock.sleep(PEER_CALL_WAIT_MS).then(
+  const timedOut = $.clock.sleep(waitMs).then(
     () => 'timeout' as const,
     () => 'timeout' as const,
   );
@@ -1861,7 +1887,40 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
         void flush($, true);
       }),
     offline: offlineDir ? new OfflineSessions({ fs: hostOfflineFs(hostIO($)), dir: offlineDir, now: nowMs, mode: () => opts.brain, user: () => who.userName.trim(), server: () => serverBase() }) : null,
-    callOn: (method, path, body) => peerCall($, method, path, body),
+    downUntil: 0,
+    callOn: async (method, path, body, waitMs) => {
+      // Memory mode's own calls (the load and a prompt's search) are not tried again for a while after Podium was not reached: the offline copy answers at once, and a hung server costs one deadline and not one a prompt.
+      const own = /\/brain\/(load|search)$/.test(path);
+      if (own && rt && rt.downUntil > (await engineNow($))) return 'unreachable';
+      const out = await peerCall($, method, path, body, waitMs);
+      if (own && rt) rt.downUntil = out === 'unreachable' || out === 'unanswered' || connectFailed(out) ? (await engineNow($)) + UNREACHABLE_MS : 0;
+      return out;
+    },
+    engine: {
+      now: () => engineNow($),
+      sleep: (ms) => $.clock.sleep(ms),
+      surfaces: async () => (await $.session.surfaces()).length,
+      tell: (text) => {
+        try {
+          $.ui.toast(text, { timeoutMs: 30_000 });
+        } catch {
+          // no toasts on this host
+        }
+        transcriptLine($, text);
+      },
+      flush: () => flush($),
+      status: () => {
+        if (rt) showStatus($, rt);
+      },
+      invalidate: () => {
+        try {
+          $.ui.invalidate('prompt.section');
+          $.ui.invalidate('prompt.context');
+        } catch (err) {
+          record($, 'ui.invalidate', err);
+        }
+      },
+    },
     kick: null,
     storedName: await loadName($, id),
     claudeName: same && rt ? rt.claudeName : null,
@@ -2115,6 +2174,40 @@ async function sendRecording($: Engine, now: number): Promise<void> {
   if (rec.closing) rec.finish();
 }
 
+// ---- memory mode (#1430) ------------------------------------------------------------------------
+
+/** What `MemoryMode` needs of this reporter: its session, one call to Podium (through the offline copy), a clock, and a way to tell the person. */
+function memoryHost(): MemoryHost {
+  return {
+    wanted: () => !!rt && opts.brain === 'memory' && !rt.state.ended,
+    unreachable: async () => !!rt && rt.downUntil > (await rt.engine.now()),
+    markUnreachable: async () => {
+      if (rt) rt.downUntil = (await rt.engine.now()) + UNREACHABLE_MS;
+    },
+    sessionId: () => rt?.state.id ?? null,
+    reported: () => (rt?.transport.sent ?? 0) > 0,
+    report: async () => {
+      const r = rt;
+      if (!r) return;
+      await r.engine.flush();
+      // A flush that was already running returns at once: wait for its report in short steps.
+      for (let i = 0; i < 20 && r.transport.sent === 0; i++) await r.engine.sleep(100);
+    },
+    call: () => {
+      const r = rt;
+      if (!r) return null;
+      return r.offline?.for(r.state.id, r.callOn)?.call ?? r.callOn;
+    },
+    sleep: (ms) => (rt ? rt.engine.sleep(ms) : Promise.resolve()),
+    personThere: async () => (rt ? (await rt.engine.surfaces()) > 0 : false),
+    // For the person only: a toast and a line in the transcript, never sent to the model.
+    notify: (text) => rt?.engine.tell(text),
+    changed: () => rt?.engine.status(),
+    invalidate: () => rt?.engine.invalidate(),
+    now: nowMs,
+  };
+}
+
 // ---- registration -------------------------------------------------------------------------------
 
 export const register: Register = (on, rawOptions) => {
@@ -2148,6 +2241,7 @@ export const register: Register = (on, rawOptions) => {
   peerCalls = [];
   peerToolsRegistered = false;
   brainToolsRegistered = false;
+  memoryMode = new MemoryMode(memoryHost());
   peerRequests = new RequestBook();
   adminNoticesSeen = new AdminNoticeSeen();
 
@@ -2273,6 +2367,8 @@ export const register: Register = (on, rawOptions) => {
       r.state = compaction(r.state, { agentId: e.agentId, trigger: e.trigger, tokensBefore: res.tokensBefore, tokensAfter: res.tokensAfter }, nowMs());
       recorder.compact(recLoop(e.agentId), nowMs(), e.agentId ? undefined : takePodiumCommand('compact'));
     });
+    // The context is built again after a compaction: the brain's load is a new one (#1430).
+    if (e.trigger !== 'precompute' && res && res.skip === undefined && res.messages && !e.agentId) memoryMode?.reset();
     // The transcript was emptied: the owner is told again that this session is being recorded.
     if (recorder.capturing && recorder.grant && e.trigger !== 'precompute' && res && res.skip === undefined && res.messages) transcriptLine($, startLine(recorder.grant, nowMs()));
     return res;
@@ -2488,11 +2584,33 @@ export const register: Register = (on, rawOptions) => {
     return next(e);
   }).catch(($, e, next) => next(e));
 
+  // Memory mode (#1430, SPEC 13.12): the brain takes the place of Claude Code's own memory. Each hook leaves the engine's answer as it is when the brain is not this session's memory, and a hook that fails leaves native memory on.
+  on('prompt.section', { name: 'memory' }, async ($, e, next) => {
+    seen('prompt.section', e);
+    const out = await next(e);
+    return memoryMode ? memoryMode.section(out) : out;
+  }).catch(($, e, next) => next(e));
+
+  on('prompt.context', async ($, e, next) => {
+    seen('prompt.context', e);
+    const out = await next(e);
+    return (await memoryMode?.context(out)) ?? out;
+  }).catch(($, e, next) => next(e));
+
+  on('prompt.submit', async ($, e, next) => {
+    seen('prompt.submit', e);
+    const context = await memoryMode?.submit(e);
+    return next(context ? { ...e, context } : e);
+  }).catch(($, e, next) => next(e));
+
   // Claude Code's own session name (#322): the title rides on these two hooks, so a rename shows from the next prompt.
   on('classic.SessionStart', async ($, e, next) => {
     seen('classic.SessionStart', e);
     classicSeen = true;
     safe('classic.SessionStart', (r) => takeClaudeName(r, e));
+    // A resumed or forked session keeps the brain's load it started with until /compact or /clear (SPEC 13.5): the person is told; a /clear starts the load again.
+    if (e.source === 'clear') memoryMode?.reset();
+    else if (e.source) memoryMode?.resumed(e.source);
     await movedBy($, e.cwd);
     return next(e);
   }).catch(($, e, next) => next(e));
