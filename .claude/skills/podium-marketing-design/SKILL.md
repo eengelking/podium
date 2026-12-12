@@ -52,6 +52,8 @@ There is no color literal outside the token blocks. A new color is a new token, 
 
 ## Build and check
 
+A marketing page has no separate mockup step and no alignment board: the page itself, started from `assets/page-start.html` and looked at in a browser (step 2), is what the maintainer reviews. That is how this skill meets the global "mockup first" rule, and `/podium-mockup` does not apply here.
+
 1. One file, no build step, nothing loaded except Google Fonts (the docs site self-hosts its fonts). Inline the script.
 2. Look at it. Serve its folder on a free port (`python3 -m http.server -d <folder> <port> --bind 127.0.0.1`) and open it in Chrome, or take screenshots with `node scripts/page-shot.mjs --url <address> --width 1440` and again at `--width 400`, with `--eval "document.documentElement.dataset.theme='light'"` for the other theme. Look at light and dark, read the console for errors, and stop the server and close the tab. A file:// address will not open in the Chrome tool.
 3. Run the guard: `npm run test:db -- -- ../scripts/marketing-pages.test.ts`. It starts throwaway database containers and takes the machine's lock, so say how long it will take. Do not narrow it with `--db` to get a green.

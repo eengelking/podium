@@ -40,5 +40,5 @@ A person in several groups has their spend counted once, in the group they have 
 <!-- nav:start -->
 ---
 
-Previous: [88. An Admin group has a private channel, and an Admin reads it only by name and with every member told (#1391)](88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md) · Up: [Decisions](README.md)
+Previous: [88. An Admin group has a private channel, and an Admin reads it only by name and with every member told (#1391)](88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md) · Up: [Decisions](README.md) · Next: [90. Mockups are one board per element, with the app inside dotted frames and a shell palette of their own](90-mockups-are-one-board-per-element-with-the-app-inside-dotted-frames-and-their-own-shell-palette.md)
 <!-- nav:end -->
