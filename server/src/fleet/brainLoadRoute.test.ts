@@ -1,4 +1,5 @@
 // The session-start load of `memory` mode (#1430, SPEC 13.12): what a session loads, in what order, under which access rules, the one `session-load` entry it leaves and who is refused.
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -148,6 +149,20 @@ describe('GET /sessions/:id/brain/load', () => {
     // Root is an Admin of no group; Ed's session is not found for them, whoever asks.
     expect((await w.load('s1', w.root.token)).status).toBe(404);
     expect((await w.load('r1', w.ed.token)).status).toBe(404);
+  });
+});
+
+describe('the cap of 200 summaries', () => {
+  it('is the same where the route cuts the load, where the offline copy answers one and where a search leaves the loaded ids out', () => {
+    const number = (file: string, name: string): number => {
+      const m = new RegExp(`const ${name} = (\\d[\\d_]*);`).exec(readFileSync(new URL(file, import.meta.url), 'utf8'));
+      expect(m, `${name} in ${file}`).not.toBeNull();
+      return Number(m![1]!.replaceAll('_', ''));
+    };
+    const route = number('./brainLoadRoute.ts', 'LOAD_MAX');
+    expect(route).toBe(200);
+    expect(number('../../../plugin/core/brainOffline.ts', 'LOAD_MAX')).toBe(route);
+    expect(number('../../../plugin/core/brainMemory.ts', 'EXCLUDE_MAX')).toBe(route);
   });
 });
 

@@ -396,12 +396,14 @@ describe("what Memory mode says it does (#1430)", () => {
     }
   });
 
-  it("leaves Sync's words as they are, and the hint off while the brain is off or locked", async () => {
+  it("leaves Sync's words as they are, and the hint off in Sync, while the brain is off and while it is locked", async () => {
     const sync: BrainAccess = { ...base, reporters: [{ ...laptop, on: true, mode: "sync", effective: "sync" }] };
     const { unmount } = render(<Page a={api(sync).a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
     let dlg = await openWindow();
     expect(dlg).toHaveTextContent("Agents ask for memories with a tool. The harness keeps its own memory.");
     expect(dlg).not.toHaveTextContent("load when a session starts");
+    // agents ask with a tool in Sync: the hint about what they see belongs to Memory
+    expect(dlg).not.toHaveTextContent("Agents see your memories");
     unmount();
     render(<Page a={api(base).a} />);
     dlg = await openWindow();

@@ -71,8 +71,14 @@ describe('brain: the switches that turn it on', () => {
     group('Brain on ed-mbp').find('button').then(($b) => expect([...$b].map((b) => b.textContent)).to.deep.eq(['Off', 'Read', 'Read and write']));
     group('Brain on ed-mbp').contains('button', /^Read$/).click().should('have.attr', 'aria-pressed', 'true');
     cy.get('[role=dialog]').should('contain.text', 'Agents search and open your memories and the project\'s. They cannot save, change, delete, check, vote or flag.');
+    // In Sync, agents ask with a tool: the words about what Memory mode does, and the hint about what agents see in it (#1430), are not there yet.
+    cy.get('[role=dialog]').should('contain.text', 'Agents ask for memories with a tool. The harness keeps its own memory.').and('not.contain.text', 'Agents see your memories');
     group('Mode on ed-mbp').contains('button', 'Memory').click().should('have.attr', 'aria-pressed', 'true');
     readAccess().should((body) => expect(body.reporters.find((r) => r.machine === 'ed-mbp')).to.include({ option: 'memory', mode: 'memory', on: true, effective: 'memory' }));
+    // In Memory the Mode row says what it does, with the reporter's limits, and the hint says what agents see. ed-mbp runs Claude Code only (its seeded sessions have no other harness), so the long words are the true ones.
+    cy.get('[role=dialog]')
+      .should('contain.text', "The brain is the harness's memory. Names and descriptions load when a session starts, up to about 25 KB. Every prompt is searched and up to 5 matches attached; the search text is kept 30 days, for you only. A dated copy covers outages.")
+      .and('contain.text', "Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.");
     // Off keeps Memory; On again returns to it.
     group('Brain on ed-mbp').contains('button', 'Off').click();
     group('Mode on ed-mbp').contains('button', 'Memory').should('have.attr', 'aria-pressed', 'true').and('be.disabled');

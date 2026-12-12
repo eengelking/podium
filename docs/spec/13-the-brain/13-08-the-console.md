@@ -21,7 +21,7 @@ For each reporter a person sets:
 - **Directory rules** for a directory with no git remote.
 - For a maintainer, **Agent may act as maintainer**, per project, off by default.
 
-Turning a mode on says in plain words what it does. Turning `memory` on offers the one-time import ([13.12](13-12-memory-mode.md)).
+Turning a mode on says in plain words what it does. The words of Memory mode (what loads at a session's start, the search on each prompt, the search text kept 30 days, the dated copy) are said only where they are true, which today is a machine that runs Claude Code and not OpenCode ([13.12](13-12-memory-mode.md)); the Settings tab also says what agents see: the person's memories of the project being worked on, their Global memories, and the project's memories when they are a member, in Memory mode. Turning `memory` on offers the one-time import ([13.12](13-12-memory-mode.md)).
 Console sign-in is open whenever authentication is on (DECISIONS 86), so Brain does not turn it on. `memory` mode says that the harness's own memory should be turned off, how, and
 whether the reporter sees that it is.
 

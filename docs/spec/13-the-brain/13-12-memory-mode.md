@@ -15,15 +15,19 @@ In `memory` mode the brain takes the place of the harness's own memory ([DECISIO
 ## 13.12 Native memory
 
 The person turns the harness's own memory off. The reporter detects whether they did, suppresses it as a backup, and says which is
-true. A suppression hook that fails leaves native memory on, so the reporter's status shows what the session is really using.
+true. In Claude Code the brain being the memory leaves out the system prompt's memory section and the instruction files of kind `memory`,
+and the person is asked once for the session, in a notice that only they see (a toast and a line in the transcript), to turn native memory
+off for good. The model never sees it, and the status line does not show native memory. A suppression hook that fails leaves native
+memory on. A session that is resumed or forked keeps the memory it started with until `/compact` or `/clear`, and the person is told so.
 When a person turns `memory` mode on, they are offered a one-time import: the first-sync dry run of
 [13.5](13-05-sync-with-local-memory-files.md), uploading only. The local files stay where they are. Sync does not otherwise run.
 
 ## 13.12 When a session starts
 
 The reporter loads **summaries** (name and description) of the person's own memories of the project, their Global ones, and the
-project's memories: pinned first, then by weight, to about 25 KB, with a line that says how many were left out. The block says it is
-information, not instruction, and does not sit where the harness presents text as instructions. A body is opened with a tool.
+project's memories: pinned first, then by weight, to about 25 KB (the cut counts characters), with a line that says how many were left out.
+The server sends at most 200 summaries ([13.11](13-11-interfaces.md)). The block says it is information, not instruction, and does not sit
+where the harness presents text as instructions. A body is opened with a tool. A load that is late for the first message is carried by the next prompt.
 
 ## 13.12 Every prompt
 
@@ -34,16 +38,22 @@ session's rate limit. A task prompt given to a subagent is not searched. The tex
 
 ## 13.12 What the person sees
 
-The status line says **live** or **offline copy** with its date. Every fetch has a short timeout. A server that is rebuilding its
-index answers `503 indexing`, and the reporter uses the copy.
+The status line says `live brain` when Podium answered the last load or search, and `offline copy, <date>` when the copy did. It says nothing of the
+brain when no one answered, or when the brain is off. The words follow the last answer. Every fetch has a short timeout.
+
+The memory work of a first turn shares one budget of 5 seconds. The first report of the session (2 seconds at most), the load and the search
+(2 seconds at most) take what is left of it, so the hold does not grow with the number of hooks. The call gives up about 0.6 seconds before the hook does, so that the
+copy can answer in its place. A Podium that could not be reached is remembered for 30 seconds, and the copy answers at once. A load that failed is asked
+for again on a prompt after 30 seconds. A server that is rebuilding its index answers `503 indexing`, and the reporter uses the copy.
 
 ## 13.12 When Podium cannot be reached
 
 - The reporter keeps a dated copy of the person's own memories and the project's in **its own data folder**, readable by that
   user only, never in the harness's folder. No other person's personal memory is in it. It holds summaries and bodies, not resource content, and is removed when the mode is
   turned off.
-- The copy **expires after 3 days** without contact. On contact, purged memories and a project the person no longer belongs to are
-  removed.
+- The copy is filled by the session-start load and by what a session opens or searches. It **expires after 3 days** without contact. After an outage the
+  load is asked for again, and that is how a purge, or a project the person no longer belongs to, reaches the copy: what the load no longer holds is
+  removed on that contact.
 - Saves and requests wait in an **outbox** and are sent as compare-and-swap writes, so an older write never buries a newer one. A
   write whose version is no longer current is kept as a conflict for the person, never dropped. Votes, flags and checked marks are
   not queued, and an approval never is.

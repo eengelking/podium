@@ -488,7 +488,7 @@ function SettingsTab({ r, adminOn, state, harnesses }: { r: BrainReporter; admin
           />
         </SwitchRow>
       </div>
-      {locked || !r.on ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
+      {locked || !r.on || r.mode !== "memory" ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
       <p className="hint">A session does the lower of these switches and the machine's own brain option.</p>
     </>
   );
