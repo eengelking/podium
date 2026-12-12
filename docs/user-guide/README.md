@@ -34,4 +34,5 @@ replaying it, and [docs/gotchas/](../gotchas/README.md) for sharp edges.
 - [What leaves a session](10-what-leaves-a-session.md): See what data leaves a session, where it goes and how secrets are removed first.
 - [Remove it](11-remove-it.md): Remove Podium, its data and the mod from your machine.
 - [Back up and restore](12-back-up-and-restore.md): Back up Podium's data with the server stopped, and restore it into the same version.
+- [Get your project's memories](13-get-your-projects-memories.md): Follow the steps from an Admin assigning a project to your first Claude Code session that loads the project's memories.
 <!-- entries:end -->
