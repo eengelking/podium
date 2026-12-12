@@ -49,7 +49,8 @@ export function lintMockup(src, file) {
   const markup = src.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, "");
   const findings = [];
   if (/:root\s*[{,]/.test(css)) findings.push("own :root block: colors are tokens from frontend/src/fleet/tokens.css (a board's shell palette lives on .al-shell, never :root)");
-  const lit = withoutShellPalette(css).match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/g) || [];
+  const declarations = withoutShellPalette(css).replace(/[^{};]+\{/g, "{"); // drop selectors, so an id selector such as #cafe is not read as a color
+  const lit = declarations.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/g) || [];
   const attrs = markup.match(/(?:style="[^"]*|\b(?:fill|stroke|stop-color|color)=")(?:#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\))/g) || [];
   if (lit.length || attrs.length) findings.push(`color literal outside the shell palette (${[...new Set([...lit, ...attrs])].slice(0, 5).join(", ")}): use a var(--token)`);
   if (/overflow(-x|-y)?\s*:\s*(auto|scroll)/.test(css) || /style="[^"]*overflow(-x|-y)?\s*:\s*(auto|scroll)/.test(markup)) findings.push("overflow auto/scroll: only the page may scroll, nothing nested, vertical or horizontal");
@@ -95,6 +96,7 @@ function main(args) {
   if (checkIdx >= 0) {
     const file = args[checkIdx + 1];
     if (!file) { console.error("--check needs a file"); return 2; }
+    if (!existsSync(file)) { console.error(`no such file: ${file}`); return 2; }
     const findings = lintMockup(readFileSync(file, "utf8"), file);
     if (!findings.length) { console.log(`OK: ${file} (${statSync(file).size} bytes). The lint cannot see nesting from the app's stylesheets: also run the scroller probe in /podium-mockup, step 5.`); return 0; }
     console.log(`${findings.length} finding(s) in ${file}:`);

@@ -33,13 +33,14 @@ export function findRoot(file, exists = existsSync) {
 
 /** The file a request path maps to, inside the folder, or null when it would leave it. */
 export function resolveRequest(rootDir, urlPath) {
-  const clean = decodeURIComponent(urlPath.split("?")[0]);
+  let clean;
+  try { clean = decodeURIComponent(urlPath.split("?")[0]); } catch { return null; } // a malformed %-escape is a bad request, not a crash
   const full = resolve(rootDir, "." + clean);
   return full === resolve(rootDir) || full.startsWith(resolve(rootDir) + sep) ? full : null;
 }
 
 /** Runs in the page: elements that scroll inside it, and whether the page itself scrolls sideways. */
-export const probeExpression = `(() => { const s = [...document.querySelectorAll('*')].filter((e) => { const o = getComputedStyle(e); return /(auto|scroll)/.test(o.overflowY + o.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1); }).map((e) => e.tagName + '.' + e.className); return { scrollers: s, sideways: document.documentElement.scrollWidth > innerWidth }; })()`;
+export const probeExpression = `(() => { const s = [...document.querySelectorAll('*')].filter((e) => { const o = getComputedStyle(e); return /(auto|scroll)/.test(o.overflowY + o.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1); }).map((e) => e.tagName + '.' + String(e.className.baseVal ?? e.className)); return { scrollers: s, sideways: document.documentElement.scrollWidth > innerWidth }; })()`;
 
 /** One line per problem, from the three runs. */
 export function summarize(runs) {

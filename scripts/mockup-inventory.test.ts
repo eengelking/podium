@@ -50,6 +50,11 @@ describe("mockup-inventory lint", () => {
     expect(out).toContain("#00f");
   });
 
+  it("does not read an id selector as a color", () => {
+    expect(lintMockup(good + "<style>#cafe { margin: 0; } a #bad, #fee { padding: 0; }</style>", "mockup/podium-card.html")).toEqual([]);
+    expect(lintMockup(good + "<style>#cafe { color: #abc; }</style>", "mockup/podium-card.html").join()).toContain("#abc");
+  });
+
   it("exempts only the first shell palette block, not a second one", () => {
     const two = `${good}<style>.al-shell { --al-bg: #f00; }</style>`;
     expect(lintMockup(two, "mockup/podium-align-chat.html").join()).toContain("#f00");

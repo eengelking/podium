@@ -3,7 +3,7 @@ import { contentType, findRoot, probeExpression, resolveRequest, summarize } fro
 
 describe("mockup-probe", () => {
   it("finds the repository folder above a mockup by its frontend/ folder", () => {
-    const has = (p: string) => p === "/r/repo/frontend";
+    const has = (p: unknown) => String(p) === "/r/repo/frontend";
     expect(findRoot("/r/repo/mockup/a.html", has)).toBe("/r/repo");
     expect(findRoot("/r/other/mockup/a.html", has)).toBeNull();
   });
@@ -12,6 +12,7 @@ describe("mockup-probe", () => {
     expect(resolveRequest("/srv/repo", "/mockup/a.html?theme=light")).toBe("/srv/repo/mockup/a.html");
     expect(resolveRequest("/srv/repo", "/../etc/passwd")).toBeNull();
     expect(resolveRequest("/srv/repo", "/%2e%2e/secret")).toBeNull();
+    expect(resolveRequest("/srv/repo", "/%E0%A4%A")).toBeNull();
   });
 
   it("names a content type from the extension", () => {
