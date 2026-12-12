@@ -46,7 +46,7 @@ function world(answer: (method: string, path: string, body: unknown) => PeerCall
   const w = {
     fs,
     t: T0,
-    down: false as false | 'unreachable' | 'unanswered',
+    down: false as false | PeerCallOutcome,
     sent: [] as Sent[],
     off: null as unknown as BrainOffline,
     conflicts: [] as unknown[],
@@ -594,5 +594,45 @@ describe('OfflineSessions', () => {
     expect(s.sessions.for('s1', s.raw)).toBeNull();
     await Promise.resolve();
     expect(s.fs.names()).toEqual(['outbox-maya_podium.local.json']);
+  });
+});
+
+describe('a connection that failed is down, in every form the call path reports it (#1432)', () => {
+  // The Claude Code helper answers a refused or reset connection with a 502 whose body names the failure; a harness that has no helper
+  // reports `unreachable`. A real answer from Podium (4xx, 5xx) is not a failure to connect.
+  const helperFailure = (code: string): PeerCallOutcome => json(502, { error: code, message: `connect ${code} 127.0.0.1:4380` });
+  const CODES = ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'UPSTREAM_ERROR'];
+
+  for (const code of CODES) {
+    test(`${code}: a read is served from the copy and a save waits`, async () => {
+      const w = world(okAnswer);
+      await w.off.call('GET', `${BRAIN}/memories/m1`);
+      w.down = helperFailure(code);
+      const read = await w.off.call('GET', `${BRAIN}/memories/m1`);
+      expect(JSON.parse((read as { text: string }).text).offline.at).toBe(T0);
+      const io = { sessionId: 's1', call: w.off.call };
+      const saved = await runBrainTool('podium_brain_save', { id: 'm1', version: 'v1', body: 'new' }, { subagent: false, io, off: () => 'off' });
+      expect(saved).toContain('Queued');
+      expect(saved).not.toContain(code);
+    });
+  }
+
+  test('a thrown connection error that reached the caller as text is down too', async () => {
+    const w = world(okAnswer);
+    await w.off.call('GET', `${BRAIN}/memories/m1`);
+    for (const text of ['fetch failed', 'connect ECONNREFUSED 127.0.0.1:4380', 'getaddrinfo ENOTFOUND podium.test']) {
+      w.down = { status: 502, text: JSON.stringify({ error: text }) };
+      expect(JSON.parse(((await w.off.call('GET', `${BRAIN}/memories/m1`)) as { text: string }).text).offline.at).toBe(T0);
+    }
+  });
+
+  test('a real answer from Podium is not down, and is not mistaken for a failure to connect', async () => {
+    for (const out of [json(404, { error: 'No such memory' }), json(403, { code: 'read-only', error: 'ECONNREFUSED is in the words' }), json(500, { error: 'boom' }), json(502, { error: 'bad gateway' }), json(503, { error: 'busy' })]) {
+      const w = world(okAnswer);
+      await w.off.call('GET', `${BRAIN}/memories/m1`);
+      w.down = out;
+      expect(await w.off.call('GET', `${BRAIN}/memories/m1`)).toBe(out);
+      expect(await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'x' })).toBe(out);
+    }
   });
 });

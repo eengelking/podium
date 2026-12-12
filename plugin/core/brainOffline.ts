@@ -206,9 +206,22 @@ const codeOf = (out: { text: string }): string | null => {
   return typeof c === 'string' ? c : null;
 };
 const reply = (status: number, body: Record<string, unknown>): PeerCallOutcome => ({ status, text: JSON.stringify(body) });
-const isDown = (out: PeerCallOutcome): boolean => out === 'unreachable' || out === 'unanswered' || (out.status === 503 && codeOf(out) === 'indexing');
-/** Podium answered, even if with a refusal: that is contact. A gateway's 502 or an unnamed 503 is not. */
-const isContact = (out: PeerCallOutcome): boolean => out !== 'unreachable' && out !== 'unanswered' && (out.status < 500 || (out.status === 503 && codeOf(out) === 'indexing'));
+/**
+ * A connection that failed. Where the call goes through the TLS helper (Claude Code), a refused, reset or unresolvable connection is not a thrown
+ * error but a 502 from the helper whose body names it (`{"error":"ECONNREFUSED"}`); where the harness connects itself (OpenCode) it is
+ * `unreachable`. Only a 502 or 504 whose `error` is such a name counts: Podium's own answers, a 5xx included, carry other words.
+ */
+const CONNECT_FAILURE = /^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|UPSTREAM_ERROR)$|^fetch failed$|\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN)\b/;
+const connectFailed = (out: { status: number; text: string }): boolean => {
+  if (out.status !== 502 && out.status !== 504 && out.status !== 0) return false;
+  const e = parse(out).error;
+  return typeof e === 'string' && CONNECT_FAILURE.test(e);
+};
+const isDown = (out: PeerCallOutcome): boolean => out === 'unreachable' || out === 'unanswered' || connectFailed(out) || (out.status === 503 && codeOf(out) === 'indexing');
+/** Podium answered, even if with a refusal: that is contact. A gateway's 502, a failed connection or an unnamed 503 is not. */
+const isContact = (out: PeerCallOutcome): boolean => out !== 'unreachable' && out !== 'unanswered' && !connectFailed(out) && (out.status < 500 || (out.status === 503 && codeOf(out) === 'indexing'));
+/** Podium was not reached at all (the call did not start, did not come back, or its connection failed), so the outbox and the sweep stop and try again later. */
+const unreached = (out: PeerCallOutcome): boolean => out === 'unreachable' || out === 'unanswered' || connectFailed(out);
 
 function emptyCopy(now: number): CopyFile {
   return { v: 1, contactAt: now, entries: {} };
@@ -511,7 +524,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         const final = (status: number, code: string | null, words: string): Conflict => ({ id: entry.id, at: entry.at, failedAt: deps.now(), kind: entry.kind, method: entry.method, rest: entry.rest, body: entry.body, ...(entry.memoryId ? { memoryId: entry.memoryId } : {}), status, code, words });
         let conflict: Conflict | null = null;
         let transient = false;
-        if (out === 'unreachable' || out === 'unanswered') {
+        if (out === 'unreachable' || out === 'unanswered' || unreached(out)) {
           wasDown = true;
           transient = true;
         } else if (out.status === 429 || out.status >= 500) {
@@ -556,7 +569,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     if (!sweep && reconciledAt !== null && deps.now() - reconciledAt < RECONCILE_MS) return;
     if (!(await locked(loadCopy))) return;
     const out = await deps.call('GET', `${base}/status`);
-    if (out === 'unreachable' || out === 'unanswered') return;
+    if (out === 'unreachable' || out === 'unanswered' || unreached(out)) return;
     const code = codeOf(out);
     const body = parse(out);
     if (code === 'brain-off' || code === 'no-person' || (out.status === 200 && typeof body.mode === 'string' && body.mode !== 'memory')) {
@@ -578,7 +591,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         .slice(0, SWEEP_MAX);
       for (const e of oldest) {
         const got = await deps.call('GET', `${base}/memories/${encodeURIComponent(e.id)}`);
-        if (got === 'unreachable' || got === 'unanswered') return;
+        if (got === 'unreachable' || got === 'unanswered' || unreached(got)) return;
         await locked(() => observe({ t: 'get', id: e.id }, got));
       }
     }

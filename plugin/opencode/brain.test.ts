@@ -106,19 +106,21 @@ interface Rig {
   reports: Report[];
   /** Podium cannot be reached: a call to the brain throws, as a refused connection does. */
   down: boolean;
+  /** What the refused connection says. */
+  failure: string;
   files: Map<string, string>;
 }
 
 function rig(env: Record<string, string>, offline = false): Rig {
   const files = new Map<string, string>();
-  const x = { files, down: false, calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
+  const x = { files, down: false, failure: 'connect ECONNREFUSED', calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
   const fetch: FetchLike = async (url, init) => {
     const path = url.replace('http://podium.test', '');
     if (path === '/api/fleet/report') {
       x.reports.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: '{}' };
     }
-    if (x.down) throw new Error('connect ECONNREFUSED');
+    if (x.down) throw new Error(x.failure);
     x.calls.push({ method: init.method, path, body: init.body ? JSON.parse(init.body) : undefined });
     const a = path.endsWith('/brain/status') ? x.status : x.answer;
     return { status: a.status, ok: a.status < 300, text: a.text };
@@ -240,6 +242,19 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     await x.r.brainTool('podium_brain_tags', ROOT, {});
     await new Promise((r) => setTimeout(r, 20));
     expect(x.calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/fleet/sessions/' + ROOT + '/brain/memories/m1', body: { version: 'v1', body: 'later' } });
+  });
+
+  it('serves a read and queues a save when a call fails in any form a connection fails, not only when it throws', async () => {
+    const x = rig({ PODIUM_BRAIN: 'memory' }, true);
+    await x.r.tick();
+    await open(x);
+    for (const message of ['connect ECONNREFUSED 127.0.0.1:4380', 'read ECONNRESET', 'getaddrinfo ENOTFOUND podium.test', 'connect EHOSTUNREACH 10.0.0.2:4380', 'fetch failed']) {
+      x.down = true;
+      x.failure = message;
+      const read = await x.r.brainTool('podium_brain_get', ROOT, { id: 'm1' });
+      expect(read).toContain('offline copy');
+      expect(await x.r.brainTool('podium_brain_save', ROOT, { id: 'm1', version: 'v1', body: message })).toContain('Queued');
+    }
   });
 
   it('keeps no copy in sync mode, and none without the folder to keep it in', async () => {

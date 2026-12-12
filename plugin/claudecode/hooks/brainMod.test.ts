@@ -29,7 +29,7 @@ function world(on: On) {
   const registered: string[] = []
   const defs: { name: string; description?: string; inputSchema?: unknown }[] = []
   const files = new Map<string, string>()
-  const server = { routes: {} as Record<string, { status: number; body: unknown }>, grant: null as RecordingGrant | null, reportStatus: 200, down: false }
+  const server = { routes: {} as Record<string, { status: number; body: unknown }>, grant: null as RecordingGrant | null, reportStatus: 200, down: false as boolean | 'helper' }
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, {})
   const ok = (body: unknown, status = 200) => ({ value: { status, ok: status < 300, headers: {}, text: JSON.stringify(body) } })
@@ -70,6 +70,8 @@ function world(on: On) {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'
     const body = typeof e.init?.body === 'string' ? JSON.parse(e.init.body) : undefined
+    // The TLS helper does not throw when the server is stopped: it answers 502 and names the failure in a header and in the body.
+    if (server.down === 'helper' && url.pathname.startsWith(BASE)) return { value: { status: 502, ok: false, headers: { 'x-podium-helper-error': 'ECONNREFUSED' }, text: JSON.stringify({ error: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:4380' }) } }
     if (server.down && url.pathname.startsWith(BASE)) throw new Error('connect ECONNREFUSED')
     calls.push({ method, path: url.pathname, search: url.search, body })
     if (url.pathname === '/api/fleet/report') {
@@ -264,6 +266,24 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     const put = w.calls.find((c) => c.method === 'PUT')
     expect(put?.path).toBe(`${BASE}/memories/m1`)
     expect(put?.body).toEqual({ version: 'v1', body: 'later' })
+  })
+
+  test('serves a read from the copy and queues a save when the helper answers 502 ECONNREFUSED, as it does with Podium stopped (live test of #1432)', MEMORY_MODE, async ($, on) => {
+    const w = world(on)
+    w.server.routes['GET /brain/memories/m1'] = { status: 200, body: MEMORY }
+    await started($, w)
+    await callTool($, w, 'podium_brain_get', { id: 'm1' })
+    await settle(w)
+    w.server.down = 'helper'
+    // Every other call used to be refused with the raw words, so ask several times.
+    for (let i = 0; i < 4; i++) {
+      const read = await callTool($, w, 'podium_brain_get', { id: 'm1' })
+      expect(read).toContain('the body')
+      expect(read).not.toContain('ECONNREFUSED')
+      const saved = await callTool($, w, 'podium_brain_save', { id: 'm1', version: 'v1', body: `later ${i}` })
+      expect(saved).toContain('Queued')
+      expect(saved).not.toContain('ECONNREFUSED')
+    }
   })
 
   test('keeps no copy with the option on sync', ON, async ($, on) => {
