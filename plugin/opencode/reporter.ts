@@ -814,6 +814,10 @@ export class Reporter {
     if (t.sent === 0) await t.idle();
     if (t.sent > 0) return;
     this.queue(root);
+    // Like the tick's first report, this one waits for the place read (up to its cap), so it carries the origin the server decides the project from (#1396).
+    const wait = this.firstSent.has(root.id) ? null : (this.placeReads.get(root.id) ?? null);
+    this.firstSent.add(root.id);
+    await holdForPlace(wait);
     await this.send(root, t, this.deps.now(), true);
   }
 
