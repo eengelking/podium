@@ -42,7 +42,7 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
       case 'reconnected':
       case 'cleared': {
         const prefix = e.channel === 'group' ? 'group' : e.channel === 'general' ? 'general' : 'channel';
-        const what = e.kind === 'cleared' ? `all ${e.count} messages removed` : `${e.kind}${e.everyone ? ' for everyone' : ''}${e.count ? `, ${e.count} held messages delivered` : ''}`;
+        const what = e.kind === 'cleared' ? `${e.count} messages removed, the pinned ones kept` : `${e.kind}${e.everyone ? ' for everyone' : ''}${e.count ? `, ${e.count} held messages delivered` : ''}`;
         row(`${prefix}_${e.kind}`, `${channelName(e.channel)}${e.owner ? `, ${e.owner}'s` : ''}: ${what}`, actorName(e.by), { channel: e.channel, owner: e.owner, everyone: e.everyone, count: e.count });
         break;
       }

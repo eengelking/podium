@@ -4,7 +4,7 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { conversationsOver } from './conversations.js';
-import { NOT_PINNED, dropNoticesOf, dropPinsOf, inSavepoint, isPinned, sqliteChatPinDb } from './chatPins.js';
+import { NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, sqliteChatPinDb } from './chatPins.js';
 import { chatPinStoreOver } from '../chatPinStore.js';
 import { GroupChannels, groupChannelsApi } from './groupChannels.js';
 import { chunksOf } from '../batches.js';
@@ -149,13 +149,10 @@ class Channel {
     return Object.fromEntries(rows.map((r) => [r.channel, Number(r.n)]));
   }
 
-  /** Remove all messages: the pinned ones too, with their pins, in one transaction (#1036). */
+  /** Remove all messages but the pinned ones, which stay with their pins until they are unpinned (#1036). */
   clear(scope: Scope): number {
     const w = this.where(scope);
-    return inSavepoint(this.db, 'clear_channel', () => {
-      dropPinsOf(this.db, this.table, w.sql, ...w.args);
-      return Number(this.stmt(`DELETE FROM ${this.table} WHERE ${w.sql}`).run(...w.args).changes);
-    });
+    return Number(this.stmt(`DELETE FROM ${this.table} WHERE ${w.sql} AND ${NOT_PINNED}`).run(...w.args).changes);
   }
 
   count(scope: Scope): number {

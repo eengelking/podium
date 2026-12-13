@@ -149,13 +149,10 @@ class PgChannel {
     return Object.fromEntries(rows.map((r) => [r.channel, Number(r.n)]));
   }
 
-  /** Remove all messages: the pinned ones too, with their pins, in one transaction (#1036). */
+  /** Remove all messages but the pinned ones, which stay with their pins until they are unpinned (#1036). */
   clear(scope: Scope): Promise<number> {
     const w = this.where(scope);
-    return this.db.tx(async () => {
-      await dropPinsOf(this.db, this.table, w.sql, w.args);
-      return this.db.run(`DELETE FROM ${this.table} WHERE ${w.sql}`, w.args);
-    });
+    return this.db.run(`DELETE FROM ${this.table} WHERE ${w.sql} AND ${NOT_PINNED}`, w.args);
   }
 
   async count(scope: Scope): Promise<number> {

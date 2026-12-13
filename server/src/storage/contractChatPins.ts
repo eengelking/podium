@@ -1,5 +1,5 @@
 // Contract cases for Chat's pins and the notices of a pin removed (#1036): `chat_pins`, `chat_pin_notices` and `chat_pin_notice_acks`, and what a pin changes in every audience's store. A pinned message
-// cannot be deleted by its author (an edit stays allowed), is kept by every retention sweep, and goes with its pin when its conversation, channel or person goes. The store API runs as one scenario over every
+// cannot be deleted by its author (an edit stays allowed), is kept by every retention sweep and by Remove all messages, and goes with its pin when its conversation, channel or person goes. The store API runs as one scenario over every
 // adapter (`sameOnAll`) and states the values it expects; the audiences run on each adapter on its own (`onEachAdapter`) with the expected values written out.
 import { expect, it } from 'vitest';
 import { onEachAdapter, sameOnAll, type Openers } from './contractSame.js';
@@ -103,7 +103,7 @@ export function chatPinCases(o: Openers): void {
     expect([many.value, many.statements]).toEqual([[], 3]);
   });
 
-  onEachAdapter(o, 'keeps a pinned channel message from its author\'s delete and from retention, lets them edit it, and takes the pins with Remove all messages and with a removed channel (#1036)', async (s) => {
+  onEachAdapter(o, 'keeps a pinned channel message from its author\'s delete, from retention and from Remove all messages, lets them edit it, and takes the pins with a removed channel (#1036)', async (s) => {
     const clock = { at: T0 };
     const chat = s.chat({ now: () => clock.at });
     const pinnedOne = await chat.public.post('general', input('keep me'));
@@ -121,13 +121,35 @@ export function chatPinCases(o: Openers): void {
     expect(await chat.public.deleteMessage('general', pinnedOne.id, { author: ED.id, now: T0 + 3 })).toMatchObject({ ok: true });
     expect(await chat.public.purge(T0 + DAY)).toBe(1);
 
-    // My group: Remove all messages takes a pinned message with its pin.
+    // My group: Remove all messages removes every message but the pinned one, which stays with its pin (D4). Another person's group is not touched.
     const mine = await chat.group.post({ ownerId: ED.id }, input('in my group'));
-    await chat.pins.pin(`group:${ED.id}`, mine.id, ED, T0);
+    const minePin = (await chat.pins.pin(`group:${ED.id}`, mine.id, ED, T0)).pin;
     expect(await chat.group.deleteMessage({ ownerId: ED.id }, mine.id, { author: ED.id, now: T0 + 1 })).toEqual({ ok: false, reason: 'pinned' });
     expect(await chat.group.purge(T0 + DAY)).toBe(0);
+    const mineToo = await chat.group.post({ ownerId: ED.id }, input('in my group, not pinned'));
+    const eves = await chat.group.post({ ownerId: EVE.id }, input('in Eve\'s group', EVE.id));
     expect(await chat.group.clear({ ownerId: ED.id })).toBe(1);
-    expect(await chat.pins.get(mine.id)).toBeNull();
+    expect(await chat.group.getMessage({ ownerId: ED.id }, mineToo.id)).toBeNull();
+    expect((await chat.group.getMessage({ ownerId: ED.id }, mine.id))?.text).toBe('in my group');
+    expect(await chat.pins.get(mine.id)).toEqual(minePin);
+    expect(await chat.group.count({ ownerId: ED.id })).toBe(1);
+    expect((await chat.group.getMessage({ ownerId: EVE.id }, eves.id))?.text).toBe('in Eve\'s group');
+    // Nothing left to remove but the pinned message: a second Remove all messages removes none. Unpinned, it goes with the next one.
+    expect(await chat.group.clear({ ownerId: ED.id })).toBe(0);
+    await chat.pins.unpin(mine.id);
+    expect(await chat.group.clear({ ownerId: ED.id })).toBe(1);
+    expect(await chat.group.count({ ownerId: ED.id })).toBe(0);
+
+    // A public channel: the same, in General's table.
+    const generalKept = await chat.public.post('general', input('general, pinned'));
+    const generalGone = await chat.public.post('general', input('general, not pinned'));
+    await chat.pins.pin('public', generalKept.id, ED, T0);
+    expect(await chat.public.clear('general')).toBe(1);
+    expect(await chat.public.getMessage('general', generalGone.id)).toBeNull();
+    expect((await chat.public.getMessage('general', generalKept.id))?.text).toBe('general, pinned');
+    expect(ids(await chat.pins.forThread('public', 10))).toEqual([generalKept.id]);
+    await chat.pins.unpin(generalKept.id);
+    expect(await chat.public.clear('general')).toBe(1);
 
     // A public channel removed takes its pins and the notices of its pins removed; General keeps its own.
     await chat.channels.create({ name: 'ops', createdBy: 'Ed', createdById: ED.id }, T0);

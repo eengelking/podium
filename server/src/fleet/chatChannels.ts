@@ -789,16 +789,17 @@ export class ChannelChat {
   }
 
   /**
-   * Remove all messages: a group's person or an Admin, General's Admin. The messages go; the record of who read the thread does not, and an Admin's removal
-   * of what is not theirs is added to it (#1034).
+   * Remove all messages: a group's person or an Admin, General's Admin. The messages go but the pinned ones, which stay with their pins until they are unpinned
+   * (#1036); the record of who read the thread stays too, and an Admin's removal of what is not theirs is added to it (#1034). `removed` is how many went.
    */
   async clear(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null): Promise<{ ok: true; removed: number } | Fail> {
     if (isPublicChannel(channel) && !viewer.admin) return fail(403, `Only an Admin can remove the messages of ${channelName(channel)}.`);
     const h = this.handle(channel, owner);
-    // Recorded and logged first (#1051): an Admin's removal that could not be recorded is not done. The count is what is there to remove.
+    // Recorded first (#1051): an Admin's removal that could not be recorded is not done.
     if (viewer.admin && (isPublicChannel(channel) || (owner as PersonRef).id !== viewer.personId)) await this.reads.stopped(viewer, this.threadOf(channel, owner), 'cleared', this.stopTells(channel, owner, channel === GROUP ? 'your Podium group' : channelName(channel)), this.peopleOf(channel, owner));
-    this.core.onEvent({ kind: 'cleared', channel, owner: oname(owner), by: viewer.actor, everyone: false, count: await h.count() });
     const removed = await h.clear();
+    // Logged with how many went, which leaves out the pinned messages that stay (#1036).
+    this.core.onEvent({ kind: 'cleared', channel, owner: oname(owner), by: viewer.actor, everyone: false, count: removed });
     await this.store.readState.forget(this.threadOf(channel, owner));
     this.core.signal(scopeOf(channel));
     return { ok: true, removed };

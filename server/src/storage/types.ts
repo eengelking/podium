@@ -546,7 +546,7 @@ export interface ChannelStoreApi<A extends unknown[]> {
   editMessage(...args: [...A, string, { author: number; text: string; now: number }]): Promise<ChannelChange>;
   /** The author deletes their own message (#1269), under the same checks as `editMessage`. The row stays as a tombstone with its place, author and links: `text` '' and `mentions` [] (the old text is gone from the row), and `deletedAt` and `updatedAt` set. */
   deleteMessage(...args: [...A, string, { author: number; now: number }]): Promise<ChannelChange>;
-  /** Deletes every message of the channel, a pinned one too, with its pin, in one step (#1036). Returns how many. */
+  /** Remove all messages: deletes every message of the channel but the pinned ones, which stay with their pins until they are unpinned (#1036). Returns how many were deleted. */
   clear(...args: A): Promise<number>;
   count(...args: A): Promise<number>;
   /** Retention: deletes the messages (of every group, for the group table) created before `olderThan`, but a pinned one, which is kept until it is unpinned (#1036). Returns how many. */
@@ -961,8 +961,8 @@ export interface ChatPinNoticeInput {
 
 /**
  * The pins of Chat (#1036) in `chat_pins`, and the notices of a pin removed in `chat_pin_notices` with `chat_pin_notice_acks`. One table for every audience, keyed by the message id, which is unique across the
- * audiences. The store never reads a message: who may pin, unpin or see a pin is the server's to check first, against the audience's own store. A pinned message is kept by every retention sweep and cannot be
- * deleted by its author (`pinned`); removing a conversation, a channel, a group channel or a Direct Message removes its pins in the same step.
+ * audiences. The store never reads a message: who may pin, unpin or see a pin is the server's to check first, against the audience's own store. A pinned message is kept by every retention sweep and by Remove
+ * all messages, and cannot be deleted by its author (`pinned`); removing a conversation, a channel, a group channel or a Direct Message removes its pins in the same step.
  */
 export interface ChatPinsApi {
   /** Pins a message in `thread`. `pinned` is false when it is already pinned, and `pin` is then the pin that stands. Throws for an empty thread or message id, an id over `ID_MAX`, or a time that is not a whole number. */
