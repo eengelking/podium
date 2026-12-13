@@ -35,7 +35,7 @@ export async function readSchema(url: string, database: string): Promise<SchemaN
 }
 
 /** The tables whose layout is not an InnoDB table made with no options (DECISIONS 78): another engine, or one with a row format, a page compression or the like set. */
-export async function readLayouts(url: string, database: string): Promise<string[]> {
+async function readLayouts(url: string, database: string): Promise<string[]> {
   return withConnection(url, async (c) => {
     const rows = await c.query<{ table_name: string }[]>(
       "SELECT table_name AS table_name FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' AND (engine <> 'InnoDB' OR (create_options IS NOT NULL AND create_options <> '')) ORDER BY table_name",
