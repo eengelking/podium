@@ -75,7 +75,7 @@ describe('brain: the switches that turn it on', () => {
     cy.get('[role=dialog]').should('contain.text', 'Agents ask for memories with a tool. The harness keeps its own memory.').and('not.contain.text', 'Agents see your memories');
     group('Mode on ed-mbp').contains('button', 'Memory').click().should('have.attr', 'aria-pressed', 'true');
     readAccess().should((body) => expect(body.reporters.find((r) => r.machine === 'ed-mbp')).to.include({ option: 'memory', mode: 'memory', on: true, effective: 'memory' }));
-    // In Memory the Mode row says what it does, with the reporter's limits, and the hint says what agents see. ed-mbp runs Claude Code only (its seeded sessions have no other harness), so the long words are the true ones.
+    // In Memory the Mode row says what it does, with the reporter's limits, and the hint says what agents see. ed-mbp's seeded sessions name a harness (Claude Code), and both harnesses do all of it (#1431), so the long words are the true ones.
     cy.get('[role=dialog]')
       .should('contain.text', "The brain is the harness's memory. Names and descriptions load when a session starts, up to about 25 KB. Every prompt is searched and up to 5 matches attached; the search text is kept 30 days, for you only. A dated copy covers outages.")
       .and('contain.text', "Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.");

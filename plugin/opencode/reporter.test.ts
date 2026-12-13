@@ -1224,6 +1224,23 @@ describe('Reporter: the place of the session (#987)', () => {
     expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', repoName: 'acme/project', originRepo: 'project' });
   });
 
+  it('holds the report memory mode asks for until the place read answers too, so the session has its project (#1431)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await reported;
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: 'project' });
+    // The tick that follows does not wait a second time.
+    await r.tick();
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
+  });
+
   it('sends the first report after about two seconds with no origin when the place read never answers, and the answer later re-sends (#1396)', async () => {
     vi.useFakeTimers();
     try {

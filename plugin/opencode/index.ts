@@ -12,7 +12,7 @@ import { nodeOfflineFs } from './offlineFs.ts';
 import { Attachments, tuiId } from './attachment.ts';
 import { BRIDGE, type AnswerEvent, type NoticeEvent, type StatusEvent } from './bridge.ts';
 import { configEvent, openConfigWindow, type ConfigEvent } from './configWindow.ts';
-import { makeHost, promptVia, servicePath, type Api } from './host.ts';
+import { makeHost, promptVia, servicePath, wasSubmitted, type Api } from './host.ts';
 import { readMachine, readSettingsFile } from './machine.ts';
 import { runContext } from './contextVerb.ts';
 import { buildOf, nightlyOf, packageRoot } from './build.ts';
@@ -136,6 +136,17 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
       problem: link?.problem,
       // The brain's offline copy and outbox live in the reporter's own folder, ~/.podium/brain, never in OpenCode's (#1432).
       ...(podiumDir ? { offline: { fs: nodeOfflineFs(), dir: podiumDir } } : {}),
+      // `memory` mode (#1431): what OpenCode says of a session (whose child it is) and does for the reporter (a synthetic message the person is not shown).
+      memory: {
+        parentOf: async (sessionID) => {
+          const s = await ctx.session.get({ sessionID }).catch(() => undefined);
+          return s ? ((s as { parentID?: string }).parentID ?? null) : undefined;
+        },
+        synthetic: async (sessionID, text) => void (await ctx.session.synthetic({ sessionID, text, resume: false })),
+        submitted: wasSubmitted,
+        // The status words follow the last answer: the footer is drawn at once and not at the next tick.
+        changed: () => bridge.status.push(bridge.reporter?.slotText() ?? null),
+      },
       answering,
       loadName: async (id) => { const v = await ctx.storage.get(`name:${id}`).catch(() => undefined); return typeof v === 'string' && v ? v : null; },
       loadTitle: async (id) => { const v = await ctx.storage.get(`title:${id}`).catch(() => undefined); return typeof v === 'string' && v ? v : null; },
@@ -231,6 +242,12 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
     offering = now;
     void ctx.tool.reload().catch(() => undefined);
   };
+  // `memory` mode (#1431): the brain is the memory. The load goes in front of each request's messages (a message of its own, not an instruction), and a prompt's matches as a synthetic message. OpenCode's hooks have no time
+  // limit of their own, so each waits only as long as the reporter's budget allows (`memoryMode.ts`). With any other `brain` option no hook is added.
+  if (options.brain === 'memory') {
+    void ctx.session.hook('context', (c) => reporter.memoryContext({ sessionID: c.sessionID, messages: c.messages })).catch(() => undefined);
+    void ctx.session.hook('prompt', (p) => reporter.memoryPrompt({ sessionID: p.sessionID, messageID: p.messageID, text: p.prompt.text })).catch(() => undefined);
+  }
   // What a session that goes idle still runs (a shell, a subagent): reported as the wait, so it is not shown as waiting on the person (#987).
   void ctx.session.hook('experimental.idle', (idle) => reporter.background(idle.sessionID, idle.background)).catch(() => undefined);
   // The renewal check of the certificate (shared lock with Claude sessions), once per location.
@@ -238,7 +255,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   // The timer is the only caller that talks to the server; the event loop below never awaits it.
   const watcher = new StatusWatcher();
   const timer = setInterval(
-    () => void reporter.tick().then(() => { reloadTools(); const text = reporter.statusText(); bridge.status.push(text); const n = watcher.poll(text); return n ? deliver(n, bridge.notify, () => undefined) : undefined; }).catch(() => undefined),
+    () => void reporter.tick().then(() => { reloadTools(); const text = reporter.statusText(); bridge.status.push(reporter.slotText()); const n = watcher.poll(text); return n ? deliver(n, bridge.notify, () => undefined) : undefined; }).catch(() => undefined),
     options.flushMs,
   );
   timer.unref?.();

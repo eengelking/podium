@@ -1,18 +1,18 @@
 ---
 title: "Get your project's memories"
-description: "Follow the steps from an Admin assigning a project to your first Claude Code session that loads the project's memories."
+description: "Follow the steps from an Admin assigning a project to your first Claude Code or OpenCode session that loads the project's memories."
 group: "Getting started"
 order: 13
 ---
 
 # Get your project's memories
 
-This page covers what an Admin and a new person each do so that the person's Claude Code sessions get a project's memories. It is for
+This page covers what an Admin and a new person each do so that the person's Claude Code or OpenCode sessions get a project's memories. It is for
 someone who has been added to Podium and for the Admin adding them. It assumes the server is running with authentication on and that
 you have read [Set it up](02-set-it-up.md). A certificate and an install alone give you no memories: the steps below turn them on.
 
-Memory mode is built for Claude Code. OpenCode's memory mode is not built yet, so this page says nothing about what an OpenCode
-session does with it.
+Memory mode works in Claude Code and in OpenCode. They differ in two places: how you allow the brain on the machine (step 4) and native
+memory, which Claude Code has and OpenCode does not (step 5).
 
 ## What each person does
 
@@ -22,7 +22,7 @@ session does with it.
 | New person | 2. Install the reporter with your reporter config file |
 | New person | 3. Sign in to the console with your name and token |
 | New person | 4. Turn the brain on for your machine and pick a mode |
-| New person | 5. Turn Claude Code's own memory off |
+| New person | 5. Turn Claude Code's own memory off (Claude Code only) |
 | New person | 6. Start a session in a clone of the project's repository |
 
 ## 1. The Admin gives the person the project
@@ -47,7 +47,7 @@ and there is no setting that stops it.
 ## 2. Install the reporter
 
 Save the reporter config file in `~/.podium/` and install `podium-reporter` as in [Set it up](02-set-it-up.md#2-install-the-reporter-mod).
-Start a Claude Code session and run `/podium`. You should see `TLS: connected over HTTPS`.
+Start a Claude Code or OpenCode session and run `/podium`. You should see `TLS: connected over HTTPS`.
 
 The certificate is what lets a reporter send. It is not what gives you memories, and the reporter has no console token of its own.
 
@@ -68,6 +68,8 @@ have to allow it.
 1. In Claude Code, run `/plugin configure podium-reporter@eengelking-marketplace` and set **Allow the brain** to `sync` or `memory`.
    It is `off` by default. Set it to `memory` if you want memory mode, because a machine set to `sync` runs sync even when you
    choose Memory in the console.
+   In OpenCode, add `PODIUM_BRAIN=memory` (or `sync`) to `~/.podium/config.env`, then run `opencode service restart`. OpenCode does not read
+   this from `opencode.json`.
 2. In the console, open **My reporters**, find this machine's row and press its **Memories** button. On the **Settings** tab, choose
    **Read** or **Read and write** under **Brain**, then **Sync** or **Memory** under **Mode**. Choosing Read or Read and write turns
    the brain on and starts in Sync.
@@ -76,12 +78,14 @@ have to allow it.
 |---|---|
 | **Read** | Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag. |
 | **Read and write** | Agents can also save, change, delete, check, vote and flag, on your own memories. |
-| **Sync** | Agents ask for memories with a tool, while Claude Code keeps its own memory. The sync of memory files is not built yet. |
-| **Memory** | The brain takes the place of Claude Code's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
+| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. The sync of memory files is not built yet. |
+| **Memory** | The brain takes the place of the harness's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
 
 Changes save as you make them and take effect at the next session.
 
 ## 5. Turn Claude Code's own memory off
+
+This step is for Claude Code. OpenCode 2.2.5 has no memory of its own, so there is nothing to turn off and Podium asks you nothing.
 
 In memory mode Podium hides Claude Code's own memory from the model for the session, but it cannot turn it off for good. So that two
 memories never disagree, a toast and a line in the transcript ask you, once for the session, to turn it off yourself. Only you see it;
@@ -91,7 +95,7 @@ A session you resume or fork keeps the memory it started with until you run `/co
 
 ## 6. Start a session in a clone of the project
 
-Start Claude Code in a folder of a clone of the project's repository, one whose `origin` remote names the repository. The project is
+Start Claude Code or OpenCode in a folder of a clone of the project's repository, one whose `origin` remote names the repository. The project is
 decided once, from the session's first report, and the session keeps it for its life.
 
 - **A folder with no `origin` remote** has no project until you name one under **No git remote** in the machine's **Memories** window
@@ -103,12 +107,24 @@ decided once, from the session's first report, and the session keeps it for its 
 
 1. The status line says `live brain` once Podium has answered the session-start load or a prompt's search. It says
    `offline copy, <date>` when the reporter's own copy answered instead, and nothing about the brain when no one answered or the brain is
-   off.
-2. Send a prompt. Memories that match it are attached, at most five.
+   off. In OpenCode these words end the status line in the prompt's footer.
+2. Send a prompt. Memories that match it are attached, at most five. OpenCode attaches them as a message you are not shown, and a
+   subagent's task prompt is not searched, in either harness.
 3. Ask the agent what it remembers about the project. It can open one with the `podium_brain_get` tool.
 
 If none of that happens, check each switch in step 4, that your name is in a group the project is assigned to, and that the session
 started in a folder that finds the project.
+
+## What differs in OpenCode
+
+- **Native memory:** none, so step 5 does not apply.
+- **Where the summaries go:** in a message of their own ahead of your prompt, not in the instructions, and the same text on every
+  request of a turn.
+- **Limits:** the same as Claude Code. About 25 KB load, at most five matches, a 5 second budget for a turn's first memory work, and a
+  stopped Podium remembered for 30 seconds while the offline copy answers.
+- **A memory saved in Claude Code** is loaded and found in OpenCode, because both read the same brain.
+- **A Claude Code backend running inside OpenCode** was not tried. Whether it brings its own memory is not known, and Podium does not
+  hide it.
 
 ## What this does not protect
 

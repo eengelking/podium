@@ -14,9 +14,12 @@ import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeToast } from '../cor
 import { Responder, sessionPath } from '../core/respond.ts';
 import { isRecordingGrant, Transport, type FetchLike } from '../core/transport.ts';
 import { setTitle } from '../core/plan.ts';
-import type { PeerCallOutcome, PeerToolName } from '../core/peerTools.ts';
+import { connectFailed, type PeerToolName } from '../core/peerTools.ts';
 import { runBrainTool, type BrainToolName } from '../core/brainTools.ts';
-import { OfflineSessions, type OfflineFs } from '../core/brainOffline.ts';
+import { OfflineSessions, type OfflineCall, type OfflineFs } from '../core/brainOffline.ts';
+import { UNREACHABLE_MS } from '../core/brainMemorySession.ts';
+import { isOwnMemoryPath } from '../core/brainMemory.ts';
+import { OpenCodeMemory, type OpenCodeMemoryHost } from './memoryMode.ts';
 
 /** How long a brain tool waits for Podium: inside a tool call's patience, as the messaging tools do. */
 const BRAIN_CALL_WAIT_MS = 8000;
@@ -108,6 +111,11 @@ export interface ReporterDeps {
   prompt?: (sessionId: string, id: string, text: string) => Promise<void>;
   /** Where the brain's offline copy and outbox are kept (#1432): `dir` is `~/.podium`. Absent: no copy is kept, as for a reporter that has no home folder. */
   offline?: { fs: OfflineFs; dir: string };
+  /**
+   * What `memory` mode needs of OpenCode (#1431): whose child a session is (`ctx.session.get`), a synthetic message (`ctx.session.synthetic`, `resume: false`), whether a prompt was submitted by this reporter
+   * (a message or notice from Podium, not the person's words) and the status words changing. Absent: this reporter does not make the brain the memory, whatever the option says.
+   */
+  memory?: Omit<OpenCodeMemoryHost, 'enabled' | 'wanted' | 'reported' | 'report' | 'call' | 'sleep' | 'unreachable' | 'markUnreachable' | 'now'>;
   answering?: { host: Host; consent: Consent; sleep?: (ms: number) => Promise<boolean>; answerMs?: number };
 }
 
@@ -194,6 +202,12 @@ export class Reporter {
   private explaining = 0;
   /** The brain's offline copy for each root, in `memory` mode (#1432). */
   private readonly offline: OfflineSessions | null;
+  /** `memory` mode's load and search (#1431); null where the host cannot say whose child a session is or add a message. */
+  private readonly memory: OpenCodeMemory | null;
+  /** The one call to Podium of each root: the brain's tools and memory mode share it, and with it the offline copy that wraps it (the copy keeps the first call it is given). */
+  private readonly calls = new Map<string, OfflineCall>();
+  /** Until when Podium is remembered as not reached by memory mode's own calls, by root. */
+  private readonly downUntil = new Map<string, number>();
   /** File diffs being read: a final flush waits for them, within its time limit. */
   private readonly diffPending = new Set<Promise<void>>();
 
@@ -206,6 +220,7 @@ export class Reporter {
     this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
     this.answering = a ? new Answering(this.responder, a.host, a.consent, deps.now, deps.log) : null;
     this.offline = deps.offline ? new OfflineSessions({ fs: deps.offline.fs, dir: deps.offline.dir, now: deps.now, mode: () => opts.brain ?? 'off', user: () => opts.userName ?? '', server: () => opts.serverUrl }) : null;
+    this.memory = deps.memory ? new OpenCodeMemory(this.memoryHost(deps.memory)) : null;
     this.peers = opts.peers && deps.prompt ? new Peers({ responder: this.responder, prompt: deps.prompt, notify: deps.notify, now: deps.now, owner: () => opts.userName, machine: () => opts.machine?.name ?? null, callMs: deps.peerCallMs, log: deps.log }) : null;
   }
 
@@ -753,25 +768,100 @@ export class Reporter {
     const root = rootId ? this.store.roots.get(rootId) : undefined;
     const t = root ? this.transportOf(root) : undefined;
     const on = !!root && !!t && !root.done && (this.opts.brain ?? 'off') !== 'off' && t.sent > 0;
-    const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<PeerCallOutcome> => {
-      if (t && t.online === false && this.deps.now() < t.nextAttemptAt) return 'unreachable';
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const limit = new Promise<'unanswered'>((resolve) => {
-        timer = setTimeout(() => resolve('unanswered'), this.deps.peerCallMs ?? BRAIN_CALL_WAIT_MS);
-      });
-      try {
-        return (await Promise.race([this.responder.call(method, path, body), limit])) ?? 'unreachable';
-      } finally {
-        clearTimeout(timer);
-      }
-    };
     // In `memory` mode a call that cannot reach Podium is answered from the offline copy, and a save waits in the outbox (#1432, SPEC 13.12).
-    const offline = on ? (this.offline?.for(root!.id, call) ?? null) : null;
+    const call = on ? this.callOf(root!) : null;
+    const offline = on && call ? (this.offline?.for(root!.id, call) ?? null) : null;
     return runBrainTool(name, input, {
       subagent: !!root && root.id !== sessionId,
-      io: on ? { sessionId: root!.id, call: offline?.call ?? call } : null,
+      io: on && call ? { sessionId: root!.id, call: offline?.call ?? call } : null,
       off: (prefix) => `${prefix} The brain is off on this machine (PODIUM_BRAIN), or the session has not reported yet or has ended.`,
     });
+  }
+
+  /**
+   * The one call to Podium of a root, with its own deadline (OpenCode's hooks and tools have none): the brain's tools and `memory` mode use it. A root whose connection is backing off is not asked. The load and the search
+   * of memory mode are not tried again for 30 seconds after Podium was not reached, so a stopped server costs one deadline and not one for each prompt, and the offline copy answers at once.
+   */
+  private callOf(root: Root): OfflineCall {
+    let call = this.calls.get(root.id);
+    if (!call) {
+      call = async (method, path, body, waitMs) => {
+        const t = this.transports.get(root.id);
+        const own = isOwnMemoryPath(path);
+        if ((t && t.online === false && this.deps.now() < t.nextAttemptAt) || (own && (this.downUntil.get(root.id) ?? 0) > this.deps.now())) return 'unreachable';
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<'unanswered'>((resolve) => {
+          timer = setTimeout(() => resolve('unanswered'), waitMs ?? this.deps.peerCallMs ?? BRAIN_CALL_WAIT_MS);
+        });
+        try {
+          const out = (await Promise.race([this.responder.call(method, path, body), limit])) ?? 'unreachable';
+          if (own) this.downUntil.set(root.id, out === 'unreachable' || out === 'unanswered' || connectFailed(out) ? this.deps.now() + UNREACHABLE_MS : 0);
+          return out;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      this.calls.set(root.id, call);
+    }
+    return call;
+  }
+
+  /** A first report of a root, now and waited for: the session must be known to Podium before a load can name it. One already on its way is waited for. */
+  private async reportNow(rootId: string): Promise<void> {
+    const root = this.store.roots.get(rootId);
+    if (!root || root.done) return;
+    const t = this.transportOf(root);
+    if (t.sent === 0) await t.idle();
+    if (t.sent > 0) return;
+    this.queue(root);
+    // Like the tick's first report, this one waits for the place read (up to its cap), so it carries the origin the server decides the project from (#1396).
+    const wait = this.firstSent.has(root.id) ? null : (this.placeReads.get(root.id) ?? null);
+    this.firstSent.add(root.id);
+    await holdForPlace(wait);
+    await this.send(root, t, this.deps.now(), true);
+  }
+
+  /** What memory mode needs of this reporter (#1431): its roots, their calls and the clock, and what OpenCode gives. */
+  private memoryHost(h: NonNullable<ReporterDeps['memory']>): OpenCodeMemoryHost {
+    return {
+      ...h,
+      enabled: () => this.opts.brain === 'memory',
+      wanted: (id) => this.opts.brain === 'memory' && !isLaunchId(id) && !!this.store.roots.get(id) && !this.store.roots.get(id)!.done,
+      reported: (id) => (this.transports.get(id)?.sent ?? 0) > 0,
+      report: (id) => this.reportNow(id),
+      call: (id) => {
+        const root = this.store.roots.get(id);
+        if (!root) return null;
+        const call = this.callOf(root);
+        return this.offline?.for(id, call)?.call ?? call;
+      },
+      sleep: (ms) => new Promise<void>((resolve) => void setTimeout(resolve, ms).unref?.()),
+      unreachable: (id) => (this.downUntil.get(id) ?? 0) > this.deps.now(),
+      markUnreachable: (id) => void this.downUntil.set(id, this.deps.now() + UNREACHABLE_MS),
+      now: () => this.deps.now(),
+    };
+  }
+
+  /** The `context` hook of a request (#1431): puts the load, when there is one, in front of its messages. Never throws and never changes anything on a failure. */
+  async memoryContext(c: { sessionID: string; messages: unknown[] }): Promise<void> {
+    await this.memory?.context(c).catch(() => undefined);
+  }
+
+  /** The `prompt` hook of a person's prompt (#1431): its matches go in as a synthetic message. Never throws and never changes the prompt. */
+  async memoryPrompt(p: { sessionID: string; messageID: string; text: string }): Promise<void> {
+    await this.memory?.prompt(p).catch(() => undefined);
+  }
+
+  /** The status words of the brain as the last answer left them (#1431): `live brain`, `offline copy, <date>`, or null. */
+  memoryWords(): string | null {
+    return this.memory?.status() ?? null;
+  }
+
+  /** The text of the prompt footer: the connection's status, and the brain's words after it when the brain is the session's memory. */
+  slotText(): string | null {
+    const text = this.statusText();
+    const words = this.memoryWords();
+    return text && words ? `${text} · ${words}` : text;
   }
 
   /** `/podium allow|decline|deliver <id>` typed in a session, and the waiting requests `/podium` lists. */
@@ -805,6 +895,9 @@ export class Reporter {
     this.store.roots.delete(root.id);
     this.transports.delete(root.id);
     this.offline?.forget(root.id);
+    this.memory?.forget(root.id);
+    this.calls.delete(root.id);
+    this.downUntil.delete(root.id);
     this.gitAt.delete(root.id);
     this.firstSent.delete(root.id);
     this.placeReads.delete(root.id);

@@ -386,14 +386,20 @@ describe("what Memory mode says it does (#1430)", () => {
     expect(dlg).toHaveTextContent("Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.");
   });
 
-  it("says only that the brain is the harness's memory where OpenCode runs, or no harness is known yet, because it does none of it there", async () => {
-    for (const sessions of [[{ harness: "opencode", machine: { id: "m1" } }], [{ harness: "claude-code", machine: { id: "m1" } }, { harness: "opencode", machine: { id: "m1" } }], []]) {
+  it("says the same for OpenCode, alone or beside Claude Code, because it does all of it too (#1431)", async () => {
+    for (const sessions of [[{ harness: "opencode", machine: { id: "m1" } }], [{ harness: "claude-code", machine: { id: "m1" } }, { harness: "opencode", machine: { id: "m1" } }]]) {
       const { unmount } = render(<Page a={api(memoryOn).a} sessions={sessions} />);
       const dlg = await openWindow();
-      expect(dlg).toHaveTextContent("The brain is the harness's memory.");
-      expect(dlg).not.toHaveTextContent("load when a session starts");
+      expect(dlg).toHaveTextContent(`The brain is the harness's memory. ${sentences}`);
       unmount();
     }
+  });
+
+  it("says only that the brain is the harness's memory while no harness is known yet", async () => {
+    render(<Page a={api(memoryOn).a} sessions={[]} />);
+    const dlg = await openWindow();
+    expect(dlg).toHaveTextContent("The brain is the harness's memory.");
+    expect(dlg).not.toHaveTextContent("load when a session starts");
   });
 
   it("leaves Sync's words as they are, and the hint off in Sync, while the brain is off and while it is locked", async () => {
