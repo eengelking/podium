@@ -76,4 +76,4 @@ Which databases the whole e2e run uses:
 
 - Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. `--db` narrows a run on purpose only in step 2, in a re-run of one failing test alone, and in an e2e run the change scopes ("The whole e2e run" above).
 - Every run takes the machine's database lock, so two heavy runs do not fight over the same containers. Say how long it will take before you wait on it, and never kill the holder or set `PODIUM_DB_LOCK=off`.
-- Remove the containers, volumes and images your runs left (`PROJECT.md`, "Leave no e2e or test leftovers").
+- Remove the containers, volumes, images and orphaned layers your runs left (`PROJECT.md`, "Leave no e2e or test leftovers").
