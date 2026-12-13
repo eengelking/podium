@@ -11,6 +11,8 @@ import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, Channe
 import type { PgDb } from './conn.js';
 import { pgGroupChannels } from './groupChannels.js';
 import { pgConversations } from './conversations.js';
+import { NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, pgChatPinDb } from './chatPins.js';
+import { chatPinStoreOver } from '../chatPinStore.js';
 
 const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
 const PUBLIC_COLS = 'id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
@@ -113,11 +115,12 @@ class PgChannel {
     });
   }
 
-  /** The author deletes their own message (#1269): the row stays, with no text and no mentions. */
+  /** The author deletes their own message (#1269): the row stays, with no text and no mentions. A pinned message is refused until it is unpinned (#1036). */
   deleteMessage(scope: Scope, id: string, x: { author: number; now: number }): Promise<ChannelChange> {
-    return this.db.tx(async () => {
+    return this.db.tx(async (): Promise<ChannelChange> => {
       const refused = refuseChange(await this.byId(id, scope), x.author);
       if (refused) return refused;
+      if (await isPinned(this.db, id)) return { ok: false, reason: 'pinned' };
       await this.db.run(`UPDATE ${this.table} SET text = '', mentions_json = '[]', deleted_at = ? WHERE id = ?`, [x.now, id]);
       return { ok: true, message: toChannelMessage((await this.byId(id, scope)) as DbChannelRow) };
     });
@@ -146,9 +149,13 @@ class PgChannel {
     return Object.fromEntries(rows.map((r) => [r.channel, Number(r.n)]));
   }
 
+  /** Remove all messages: the pinned ones too, with their pins, in one transaction (#1036). */
   clear(scope: Scope): Promise<number> {
     const w = this.where(scope);
-    return this.db.run(`DELETE FROM ${this.table} WHERE ${w.sql}`, w.args);
+    return this.db.tx(async () => {
+      await dropPinsOf(this.db, this.table, w.sql, w.args);
+      return this.db.run(`DELETE FROM ${this.table} WHERE ${w.sql}`, w.args);
+    });
   }
 
   async count(scope: Scope): Promise<number> {
@@ -156,8 +163,9 @@ class PgChannel {
     return ((await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql}`, w.args)) as { n: number }).n;
   }
 
+  /** Retention: a pinned message is kept until it is unpinned (#1036). */
   purge(olderThan: number): Promise<number> {
-    return this.db.run(`DELETE FROM ${this.table} WHERE created_at < ?`, [olderThan]);
+    return this.db.run(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_PINNED}`, [olderThan]);
   }
 }
 
@@ -210,6 +218,9 @@ class PgPublicChannels {
     const key = channelKey(name);
     return this.db.tx(async () => {
       if (!(await this.row(key))) return { removed: false, messages: 0 };
+      // Its pins and the notices of its pins removed go with it, so a channel opened later under the same name starts with none (#1036).
+      await dropPinsOf(this.db, 'public_messages', 'channel = ?', [key]);
+      await dropNoticesOf(this.db, `public:${key}`);
       const messages = await this.db.run('DELETE FROM public_messages WHERE channel = ?', [key]);
       await this.db.run('DELETE FROM public_channels WHERE name = ?', [key]);
       return { removed: true, messages };
@@ -480,5 +491,5 @@ export function pgChat(db: PgDb, opts: ChatStoreOptions): ChatStoreApi {
     del: async (key) => void (await db.run('DELETE FROM settings WHERE key = ?', [key])),
     prefixed: (prefix) => db.all<{ key: string; value: string }>('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ? ORDER BY key', [prefix.length, prefix]),
   });
-  return { serverScope: () => scope(), group: groupApi, public: publicApi, channels: channelsApi, conversations: pgConversations(db, scope), readState, adminReads, settings, groupChannels: pgGroupChannels(db, scope, opts.now) };
+  return { serverScope: () => scope(), group: groupApi, public: publicApi, channels: channelsApi, conversations: pgConversations(db, scope), readState, adminReads, settings, groupChannels: pgGroupChannels(db, scope, opts.now), pins: chatPinStoreOver(pgChatPinDb(db)) };
 }

@@ -10,6 +10,10 @@ import { PEER_LIMITS, type PeerAnswer, type PeerRequest, type Report } from '../
 import { LEVEL_WORDS, type PeerReply, type OwnerPeersView, type AdminPeersView, type PageIn, type PeerRequestWords } from '../rows.js';
 import { adminRequests, wordsOf } from '../peerRequestViews.js';
 import { clampPage } from './people.js';
+import { dropPinsOf, inSavepoint } from './chatPins.js';
+
+/** A message whose agent the server no longer holds; a person's end (`person:<id>`) is never a session. */
+const ORPHAN_WHERE = "(substr(from_session, 1, 7) <> 'person:' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> 'person:' AND to_session NOT IN (SELECT id FROM sessions))";
 
 export class PeerService {
   readonly settings: PeerSettings;
@@ -235,10 +239,11 @@ export class PeerService {
   retain(): { messages: number; requests: number } {
     const cutoff = this.now() - this.settings.retainMs();
     const quiet = this.messages.retain(cutoff);
-    const orphans = Number(
-      // A person's end of a conversation (`person:<id>`, #1034) is not a session, so only a missing agent makes a message an orphan.
-      this.db.prepare("DELETE FROM peer_messages WHERE (substr(from_session, 1, 7) <> 'person:' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> 'person:' AND to_session NOT IN (SELECT id FROM sessions))").run().changes,
-    );
+    // A person's end of a conversation (`person:<id>`, #1034) is not a session, so only a missing agent makes a message an orphan. Its pins go with it, since no one can read it again (#1036).
+    const orphans = inSavepoint(this.db, 'retain_orphans', () => {
+      dropPinsOf(this.db, 'peer_messages', ORPHAN_WHERE);
+      return Number(this.db.prepare(`DELETE FROM peer_messages WHERE ${ORPHAN_WHERE}`).run().changes);
+    });
     return { messages: quiet + orphans, requests: this.rights.retain(cutoff) };
   }
 }

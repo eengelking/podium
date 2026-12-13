@@ -54,6 +54,10 @@ const id = (r: Rand): string => (r() < 0.2 ? str(r).slice(0, ID_MAX) : pick(r, I
 /** The built-in group was made when its database was, so its time differs between two databases and is not compared. */
 const seeded = <T extends { builtIn: boolean; createdAt: number }>(g: T): T => (g.builtIn ? { ...g, createdAt: 0 } : g);
 
+/** The threads a pin is put in: a channel, My group and a conversation, with one letter's case changed. */
+const PIN_THREADS = ['public', 'public:ops', 'group:1', 'convo:c1', 'Public'] as const;
+const pinsOf = (s: Storage) => s.chat({ now: () => 0 }).pins;
+
 interface Target {
   name: string;
   /** Arguments for one call. */
@@ -105,6 +109,17 @@ const TARGETS: readonly Target[] = [
   { name: 'reporters.list', args: (r) => [{}, num(r)], run: (s, a) => s.reporters.list(a[0] as never, a[1] as number) },
   { name: 'featureFlags.setFeature', args: (r) => [str(r), r() < 0.5], run: (s, a) => s.featureFlags.setFeature(a[0] as string, a[1] as boolean) },
   { name: 'featureFlags.featureOn', args: (r) => [str(r)], run: (s, a) => s.featureFlags.featureOn(a[0] as string) },
+  // Chat's pins (#1036): the strip and the pages are ordered by time with ties, so the order is what is compared. Times repeat on purpose, to make ties.
+  { name: 'chat.pins.pin', args: (r) => [pick(r, PIN_THREADS), id(r), { id: r() < 0.2 ? null : few(r), name: str(r) }, r() < 0.2 ? num(r) : pick(r, [5, 5, 7, 9])], run: (s, a) => pinsOf(s).pin(a[0] as string, a[1] as string, a[2] as { id: number | null; name: string }, a[3] as number) },
+  {
+    name: 'chat.pins.unpin',
+    args: (r) => [id(r), r() < 0.5 ? null : { by: { id: few(r), name: str(r) }, byAdmin: r() < 0.5, personId: r() < 0.5 ? null : few(r), at: pick(r, [5, 7, 9]) }],
+    run: (s, a) => pinsOf(s).unpin(a[0] as string, a[1] as never),
+  },
+  { name: 'chat.pins.forThread', args: (r) => [pick(r, PIN_THREADS), int(r)], run: (s, a) => pinsOf(s).forThread(a[0] as string, a[1] as number) },
+  { name: 'chat.pins.pageFor', args: (r) => [pick(r, PIN_THREADS), { offset: int(r), limit: int(r) }], run: (s, a) => pinsOf(s).pageFor(a[0] as string, a[1] as { offset: number; limit: number }) },
+  { name: 'chat.pins.isPinnedMany', args: (r) => [[id(r), id(r), id(r)]], run: (s, a) => pinsOf(s).isPinnedMany(a[0] as string[]) },
+  { name: 'chat.pins.noticesOwed', args: (r) => [few(r), [pick(r, PIN_THREADS)], pick(r, [0, 5, 8])], run: (s, a) => pinsOf(s).noticesOwed(a[0] as number, a[1] as string[], a[2] as number) },
 ];
 
 export interface Step { target: string; args: unknown[] }

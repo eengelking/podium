@@ -1226,6 +1226,26 @@ CREATE INDEX brain_project_notices_memory ON brain_project_notices(memory_id);
 CREATE INDEX brain_project_notices_project ON brain_project_notices(project_id);
 `),
   },
+  {
+    version: 60,
+    // The pins of Chat (#1036): `chat_pins`, `chat_pin_notices` and `chat_pin_notice_acks`, with their indexes. See SQLite migration 85.
+    sql: typed(`
+CREATE TABLE chat_pins (
+  message_id TXT PRIMARY KEY, thread TXT NOT NULL, pinned_by_id INT, pinned_by_name TXT NOT NULL, pinned_at INT NOT NULL, seq INT NOT NULL
+);
+CREATE INDEX chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX chat_pins_seq ON chat_pins(seq);
+CREATE TABLE chat_pin_notices (
+  id INT PRIMARY KEY, thread TXT NOT NULL, message_id TXT NOT NULL, by_id INT, by_name TXT NOT NULL, by_admin INT NOT NULL, person_id INT, created_at INT NOT NULL
+);
+CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE chat_pin_notice_acks (
+  notice_id INT NOT NULL, person_id INT NOT NULL, acknowledged_at INT NOT NULL, PRIMARY KEY (notice_id, person_id)
+);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

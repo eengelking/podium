@@ -10,6 +10,10 @@ import { adminRequests, wordsOf } from '../peerRequestViews.js';
 import { clampPage } from './people.js';
 import type { AsyncPeerReporterLookup } from '../types.js';
 import type { MariaDbConn } from './conn.js';
+import { dropPinsOf } from './chatPins.js';
+
+/** A message whose agent the server no longer holds; a person's end (`person:<id>`) is never a session. */
+const ORPHAN_WHERE = "(substr(from_session, 1, 7) <> 'person:' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> 'person:' AND to_session NOT IN (SELECT id FROM sessions))";
 
 /** The keys of the reporters a trail names, so their machine names can be read before the handler runs. */
 function trailKeys(t: object): string[] {
@@ -274,7 +278,9 @@ export class MariaPeerService {
     return this.db.tx(async () => {
       const cutoff = this.now() - (await this.settings.retainMs());
       const quiet = await this.messages.retain(cutoff);
-      const orphans = await this.db.run('DELETE FROM peer_messages WHERE (substr(from_session, 1, 7) <> \'person:\' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> \'person:\' AND to_session NOT IN (SELECT id FROM sessions))');
+      // A message whose agent is gone has its pins go with it, since no one can read it again (#1036).
+      await dropPinsOf(this.db, 'peer_messages', ORPHAN_WHERE, []);
+      const orphans = await this.db.run(`DELETE FROM peer_messages WHERE ${ORPHAN_WHERE}`);
       return { messages: quiet + orphans, requests: await this.rights.retain(cutoff) };
     });
   }

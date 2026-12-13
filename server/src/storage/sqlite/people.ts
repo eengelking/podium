@@ -7,6 +7,7 @@ import { personKeyOf } from '../../fleet/peerTypes.js';
 import { FLAG_PREFIX, isFlagOfPerson, withoutPerson } from '../chatRows.js';
 import { groupNameOf } from '../groupNames.js';
 import { removePersonOf } from './conversations.js';
+import { dropPinsOf } from './chatPins.js';
 import { ensureChannel, ensureChannelsOf } from './groupChannels.js';
 import {
   PeopleError, checkTime, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, ADMIN_OWNER, ADMINISTRATORS_GROUP, ADMIN_SECRET_ACTOR, nameKey,
@@ -305,6 +306,10 @@ export class PeopleStore {
     // The conversations of people and agents (#1278): they leave each one, and one left with no person goes with its messages.
     removePersonOf(this.db, personId);
     const pk = personKeyOf(personId);
+    // The pins of the messages that go, and the person's own acknowledgements of pin notices (#1036).
+    dropPinsOf(this.db, 'peer_messages', 'owner_id = ? OR from_session = ? OR to_session = ?', personId, pk, pk);
+    dropPinsOf(this.db, 'group_messages', 'owner_id = ?', personId);
+    this.db.prepare('DELETE FROM chat_pin_notice_acks WHERE person_id = ?').run(personId);
     for (const table of ['peer_messages', 'peer_rights', 'peer_requests', 'peer_owner_settings']) this.db.prepare(`DELETE FROM ${table} WHERE owner_id = ?`).run(personId);
     this.db.prepare('DELETE FROM peer_messages WHERE from_session = ? OR to_session = ?').run(pk, pk);
     this.db.prepare('DELETE FROM peer_rights WHERE from_key = ?').run(pk);

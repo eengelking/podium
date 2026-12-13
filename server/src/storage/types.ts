@@ -399,7 +399,7 @@ export interface PeerStoreApi {
     editMessage(id: string, x: PeerMessageEdit): Promise<PeerChange>;
     /** The author deletes one of their own direct messages and the rows it is merged with (#1269): each stays as a tombstone, and one that was not yet handed over ends `dropped` (why `deleted`). See `PeerMessagesApi.deleteMessage`. */
     deleteMessage(id: string, x: { author: number; now: number }): Promise<PeerChange>;
-    /** Deletes the owner's messages of one conversation (the link stays). Returns how many; 0 for a conversation of another owner. */
+    /** Deletes the owner's messages of one conversation (the link stays), with their pins (#1036). Returns how many; 0 for a conversation of another owner. */
     deleteConversation(ownerId: number, a: string, b: string): Promise<number>;
     /** The summary of the one conversation between two sessions (either order, whichever owner), or null when they have no messages (#1046). One read of that pair, not of every message. */
     conversationOf(a: string, b: string): Promise<ConversationSummary | null>;
@@ -413,7 +413,7 @@ export interface PeerStoreApi {
     hideConversation(ownerId: number, a: string, b: string): Promise<number>;
     /** Shows a hidden conversation again: the same peers are back, and the history with them. Returns how many rows it cleared. */
     showConversation(ownerId: number, a: string, b: string): Promise<number>;
-    /** Deletes the messages of every conversation hidden longer than the longest resume window of its two agents (#1113), or longer than `graceMs` when neither has one. Returns how many. */
+    /** Deletes the messages of every conversation hidden longer than the longest resume window of its two agents (#1113), or longer than `graceMs` when neither has one, with their pins (#1036). Returns how many. */
     purgeHidden(now: number, graceMs: number): Promise<number>;
     /** Tells a live agent something in Podium's own voice (#1283): it is handed over with its next reply as a notice with no sender, until the agent confirms it. Memory only; a session that is not live is not told. */
     notice(sessionId: string, text: string): Promise<void>;
@@ -439,7 +439,10 @@ export interface PeerStoreApi {
   deleted(sessionIds: string[]): Promise<void>;
   /** The flag went off: every held message is dropped. */
   dropAll(): Promise<void>;
-  /** The hourly sweep of conversations, closed requests and messages whose session is gone. */
+  /**
+   * The hourly sweep of conversations, closed requests and messages whose session is gone. A quiet conversation keeps its pinned messages until they are unpinned; a message whose session is gone goes with
+   * its pin, since no one can read it again (#1036).
+   */
   retain(): Promise<{ messages: number; requests: number }>;
 }
 
@@ -489,8 +492,11 @@ export interface ChannelMessage {
   deletedAt: number | null;
 }
 
-/** The result of the author changing one of their own channel messages (#1269). `locked`: it has been sent to an agent (a mention of an agent is `waiting`, `working` or `done`). `deleted`: it is already a tombstone. */
-export type ChannelChange = { ok: true; message: ChannelMessage } | { ok: false; reason: 'not-found' | 'not-yours' | 'locked' | 'deleted' };
+/**
+ * The result of the author changing one of their own channel messages (#1269). `locked`: it has been sent to an agent (a mention of an agent is `waiting`, `working` or `done`). `deleted`: it is already a tombstone.
+ * `pinned`: a delete of a message that is pinned (#1036); it cannot be deleted until it is unpinned, and an edit is never refused for it.
+ */
+export type ChannelChange = { ok: true; message: ChannelMessage } | { ok: false; reason: 'not-found' | 'not-yours' | 'locked' | 'deleted' | 'pinned' };
 
 export interface ChannelPostInput {
   authorKind: ChatAuthorKind;
@@ -540,10 +546,10 @@ export interface ChannelStoreApi<A extends unknown[]> {
   editMessage(...args: [...A, string, { author: number; text: string; now: number }]): Promise<ChannelChange>;
   /** The author deletes their own message (#1269), under the same checks as `editMessage`. The row stays as a tombstone with its place, author and links: `text` '' and `mentions` [] (the old text is gone from the row), and `deletedAt` and `updatedAt` set. */
   deleteMessage(...args: [...A, string, { author: number; now: number }]): Promise<ChannelChange>;
-  /** Deletes every message of the channel. Returns how many. */
+  /** Deletes every message of the channel, a pinned one too, with its pin, in one step (#1036). Returns how many. */
   clear(...args: A): Promise<number>;
   count(...args: A): Promise<number>;
-  /** Retention: deletes the messages (of every group, for the group table) created before `olderThan`. Returns how many. */
+  /** Retention: deletes the messages (of every group, for the group table) created before `olderThan`, but a pinned one, which is kept until it is unpinned (#1036). Returns how many. */
   purge(olderThan: number): Promise<number>;
 }
 
@@ -594,7 +600,7 @@ export interface PublicChannelsApi {
   get(name: string): Promise<PublicChannel | null>;
   /** Sets the description (at most 280 characters). */
   updateDescription(name: string, description: string, at: number): Promise<PublicChannelOutcome>;
-  /** Removes the channel and every message in it in one step. `removed` is false when there was no such channel. */
+  /** Removes the channel and every message in it in one step, with their pins and the notices of its pins removed (#1036). `removed` is false when there was no such channel. */
   remove(name: string): Promise<{ removed: boolean; messages: number }>;
   /** How many channels there are beside General. */
   count(): Promise<number>;
@@ -830,8 +836,8 @@ export interface ConversationPage {
   older: string | null;
 }
 
-/** The result of the author changing one of their own messages. `locked`: it has been handed to an agent. `deleted`: it is already a tombstone. */
-export type ConversationChange = { ok: true; message: ConversationMessage } | { ok: false; reason: 'not-found' | 'not-yours' | 'locked' | 'deleted' };
+/** The result of the author changing one of their own messages. `locked`: it has been handed to an agent. `deleted`: it is already a tombstone. `pinned`: a delete of a pinned message (#1036). */
+export type ConversationChange = { ok: true; message: ConversationMessage } | { ok: false; reason: 'not-found' | 'not-yours' | 'locked' | 'deleted' | 'pinned' };
 
 /**
  * The conversations of people and agents (#1278, DECISIONS 74), in their own tables (`conversations`, `conversation_members`, `conversation_messages`): a fourth audience,
@@ -865,11 +871,11 @@ export interface ConversationsApi {
   markHanded(id: string, messageId: string, at: number): Promise<ConversationMessage | null>;
   /** What became of the message for one agent it was handed to (#1282). A state only moves forward: `queued` to `delivered` or `dropped`, and a final one stays. Null when the message has no such delivery. */
   setDelivery(id: string, messageId: string, member: { kind: ConversationMemberKind; ref: string }, state: ConversationDeliveryState, at: number): Promise<ConversationMessage | null>;
-  /** Deletes the conversation, its members, its messages and their deliveries. */
+  /** Deletes the conversation, its members, its messages, their deliveries and their pins (#1036). */
   remove(id: string): Promise<{ removed: boolean; messages: number }>;
-  /** A person was deleted: they leave every conversation, and each one left with no person is deleted. Returns how many conversations were deleted. */
+  /** A person was deleted: they leave every conversation, and each one left with no person is deleted with its pins. Returns how many conversations were deleted. */
   removePerson(personId: number): Promise<number>;
-  /** Retention: deletes the messages created before `olderThan`. Returns how many. A conversation stays, empty. */
+  /** Retention: deletes the messages created before `olderThan`, but a pinned one, which is kept until it is unpinned (#1036). Returns how many. A conversation stays, empty. */
   purge(olderThan: number): Promise<number>;
 }
 
@@ -906,6 +912,81 @@ export interface ChatStoreApi {
   readonly settings: ChatSettingsApi;
   /** The group channels, a fifth audience with its own tables (#1486, DECISIONS 88). */
   readonly groupChannels: GroupChannelsApi;
+  /** The pins of every audience and the notices of a pin removed (#1036): ids, names and times, never a message's text. */
+  readonly pins: ChatPinsApi;
+}
+
+/** Who pinned or unpinned (#1036): a person by `people.id`, null for the admin secret, with the name shown at the time. */
+export interface ChatPinActor {
+  id: number | null;
+  name: string;
+}
+
+/**
+ * A pinned message (#1036). `thread` is the read-state key of the conversation it is in (`public`, `public:<name>`, `group:<id>`, `gch:<id>`, `convo:<id>` or `dm:<a>|<b>`), the one key the server
+ * reads and checks access by. It holds no text: a reader reads the message itself through its audience's store, under that audience's rules.
+ */
+export interface ChatPin {
+  messageId: string;
+  thread: string;
+  pinnedById: number | null;
+  pinnedByName: string;
+  pinnedAt: number;
+}
+
+/**
+ * The record of one pin removed (#1036): one row for each removal, whoever it is told to, never a message's text. The server tells everyone who can read `thread` (a channel's members) except the
+ * person who removed it, and `personId` names a person told whatever they can read (the pinner, when an Admin removed their pin), who is shown it as a warning. Each person's acknowledgement is a row of its own.
+ */
+export interface ChatPinNotice {
+  id: number;
+  thread: string;
+  messageId: string;
+  byId: number | null;
+  byName: string;
+  /** True when the person who removed it did so as an Admin (not their own pin). */
+  byAdmin: boolean;
+  /** The person told by name, or null when only the readers of `thread` are told. */
+  personId: number | null;
+  createdAt: number;
+}
+
+/** What `unpin` records as the notice of the removal, in the same transaction. */
+export interface ChatPinNoticeInput {
+  by: ChatPinActor;
+  byAdmin: boolean;
+  personId: number | null;
+  at: number;
+}
+
+/**
+ * The pins of Chat (#1036) in `chat_pins`, and the notices of a pin removed in `chat_pin_notices` with `chat_pin_notice_acks`. One table for every audience, keyed by the message id, which is unique across the
+ * audiences. The store never reads a message: who may pin, unpin or see a pin is the server's to check first, against the audience's own store. A pinned message is kept by every retention sweep and cannot be
+ * deleted by its author (`pinned`); removing a conversation, a channel, a group channel or a Direct Message removes its pins in the same step.
+ */
+export interface ChatPinsApi {
+  /** Pins a message in `thread`. `pinned` is false when it is already pinned, and `pin` is then the pin that stands. Throws for an empty thread or message id, an id over `ID_MAX`, or a time that is not a whole number. */
+  pin(thread: string, messageId: string, by: ChatPinActor, at: number): Promise<{ pinned: boolean; pin: ChatPin }>;
+  /** Removes the pin of a message, with the notice of its removal written in the same transaction when one is given. Null when the message is not pinned (and nothing is written). */
+  unpin(messageId: string, notice?: ChatPinNoticeInput | null): Promise<{ pin: ChatPin; notice: ChatPinNotice | null } | null>;
+  get(messageId: string): Promise<ChatPin | null>;
+  /** Which of these messages are pinned, in the order asked and once each; batched, so the statements do not grow past one for each 500 ids. */
+  isPinnedMany(messageIds: readonly string[]): Promise<string[]>;
+  /** The newest pins of a thread (the strip), newest first: `pinnedAt`, then the later pin first. `limit` is held to 1 to 100. */
+  forThread(thread: string, limit: number): Promise<ChatPin[]>;
+  /** One page of a thread's pins in the same order, with how many it has. `limit` is held to 1 to 100 and `offset` to 0 or more. */
+  pageFor(thread: string, page: { offset: number; limit: number }): Promise<{ rows: ChatPin[]; total: number }>;
+  /** Removes every pin of a thread, with no notice. Returns how many. */
+  removeThread(thread: string): Promise<number>;
+  /**
+   * The notices the person has not acknowledged, written at `since` or later, newest first (time, then id), at most 200: those of the threads given (the ones the person can read now, which the server works out)
+   * and those that name the person, never one the person removed themself.
+   */
+  noticesOwed(personId: number, threads: readonly string[], since: number): Promise<ChatPinNotice[]>;
+  /** The person acknowledges a notice. False when there is no such notice or it was already acknowledged. */
+  ack(noticeId: number, personId: number, at: number): Promise<boolean>;
+  /** Removes the notices written before `olderThan` with their acknowledgements. Returns how many notices. */
+  purgeNotices(olderThan: number): Promise<number>;
 }
 
 /** A group channel (#1486): the private channel of a group of two or more. It has the group's own id for life, and only the names change. An archived channel is never returned. */
@@ -1017,7 +1098,7 @@ export interface GroupChannelsApi {
   /**
    * Retention (#1494, DECISIONS 88 rule 5): deletes the messages created before `olderThan` in every channel that is not archived, one with no members too, and returns how many. An archived channel keeps them all.
    * A channel that was unarchived is swept only when its last unarchive was at `olderThan` or earlier, so a message goes once it is older than the days kept and the channel has been unarchived as long. The lines of
-   * a channel (`group_changes`) and its agents are never touched.
+   * a channel (`group_changes`) and its agents are never touched, and a pinned message is kept until it is unpinned (#1036).
    */
   purge(olderThan: number): Promise<number>;
 }

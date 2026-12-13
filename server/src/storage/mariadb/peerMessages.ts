@@ -46,6 +46,7 @@ import type { PeerLimits } from '../settings.js';
 import type { AsyncPeerReporterLookup } from '../types.js';
 import { MAX_NOTICES, REPLY_WORDS, cleanNameText, cleanPeerText, decodeCursor, encodeCursor, latestOf, pageSize, roundTripsUsed, settleName, type TripRow } from '../peerText.js';
 import type { MariaDbConn } from './conn.js';
+import { NOT_PINNED, dropPinsOf, isPinned } from './chatPins.js';
 
 const RATE_WINDOW_MS = 60_000;
 
@@ -545,6 +546,7 @@ export class MariaPeerMessages {
         for (const m of await this.rows(`SELECT * FROM peer_messages WHERE (from_session = ? OR to_session = ?) AND state IN (${HELD_SQL}) ORDER BY sent_at, seq`, [sid, sid])) {
           await this.drop(m, 'session-deleted');
         }
+        await dropPinsOf(this.db, 'peer_messages', 'from_session = ? OR to_session = ?', [sid, sid]);
         await this.db.run('DELETE FROM peer_messages WHERE from_session = ? OR to_session = ?', [sid, sid]);
       }
     });
@@ -597,9 +599,9 @@ export class MariaPeerMessages {
     return this.rows(`SELECT * FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at, seq`, [a, b, b, a]);
   }
 
-  /** Deletes messages on links whose newest message is older than `cutoff`. Returns how many. */
+  /** Deletes messages on links whose newest message is older than `cutoff`, but a pinned one, which is kept until it is unpinned (#1036). Returns how many. */
   retain(cutoff: number): Promise<number> {
-    return this.db.run('DELETE FROM peer_messages WHERE link IN (SELECT link FROM (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) old)', [cutoff]);
+    return this.db.run(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) old) AND ${NOT_PINNED}`, [cutoff]);
   }
 
   // ---- The Chat page (#1034) ---------------------------------------------------------------------------------------
@@ -727,9 +729,11 @@ export class MariaPeerMessages {
   }
 
   deleteMessage(id: string, x: { author: number; now: number }): Promise<PeerChange> {
-    return this.db.tx(async () => {
+    return this.db.tx(async (): Promise<PeerChange> => {
       const change = await this.changeOf(id, x.author);
       if (!change.ok) return change;
+      // A message is pinned when any of the rows it is stored as is (#1036): none of them is deleted until it is unpinned.
+      for (const m of change.group) if (await isPinned(this.db, m.id)) return { ok: false, reason: 'pinned' };
       for (const m of change.group) {
         await this.db.run(`UPDATE peer_messages SET text = '', deleted_at = ? WHERE id = ?`, [x.now, m.id]);
         // Never approved or handed over now: dropped, with its approval request closed.
@@ -742,7 +746,11 @@ export class MariaPeerMessages {
   async deleteConversation(ownerId: number, a: string, b: string): Promise<number> {
     if (!(await this.ownsPair(ownerId, a, b))) return 0;
     for (const m of await this.rows(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND state IN (${HELD_SQL}) ORDER BY sent_at, seq`, [a, b, b, a])) await this.rights.closeMessageRequest(m.id, 'dropped');
-    return this.db.run(`DELETE FROM peer_messages WHERE ${PAIR_WHERE}`, [a, b, b, a]);
+    // Its pins go with it (#1036).
+    return this.db.tx(async () => {
+      await dropPinsOf(this.db, 'peer_messages', PAIR_WHERE, [a, b, b, a]);
+      return this.db.run(`DELETE FROM peer_messages WHERE ${PAIR_WHERE}`, [a, b, b, a]);
+    });
   }
 
   async conversationOf(a: string, b: string): Promise<ConversationSummary | null> {
@@ -802,6 +810,10 @@ export class MariaPeerMessages {
 
   async purgeHidden(now: number, graceMs: number): Promise<number> {
     for (const m of await this.rows(`SELECT * FROM peer_messages WHERE ${HIDDEN_DUE_SQL} AND state IN (${HELD_SQL}) ORDER BY sent_at, seq`, [now, now - graceMs])) await this.rights.closeMessageRequest(m.id, 'dropped');
-    return this.db.run(`DELETE FROM peer_messages WHERE ${HIDDEN_DUE_SQL}`, [now, now - graceMs]);
+    // A hidden conversation is one its person deleted: its pins go with it once the grace period ends (#1036).
+    return this.db.tx(async () => {
+      await dropPinsOf(this.db, 'peer_messages', HIDDEN_DUE_SQL, [now, now - graceMs]);
+      return this.db.run(`DELETE FROM peer_messages WHERE ${HIDDEN_DUE_SQL}`, [now, now - graceMs]);
+    });
   }
 }

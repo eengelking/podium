@@ -4,6 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
+import { NOT_PINNED, dropPinsOf, isPinned } from './chatPins.js';
 import {
   DELIVERY_COLS, MAX_CONVERSATION_MEMBERS, MEMBER_COLS, MESSAGE_COLS, checkAuthor, checkMembers, checkNewMembers, checkTargets, firstDeliveryState, nextDeliveryState, membersKey, newConversationId, newConversationMessageId, refuseConversationChange, toConversation, toConversationMessage, toConversations,
   type DbConversation, type DbConversationMessage, type DbDelivery, type DbMember,
@@ -199,6 +200,7 @@ class Conversations {
   deleteMessage(id: string, messageId: string, x: { author: number; now: number }): ConversationChange {
     const refused = refuseConversationChange(this.raw(id, messageId), x.author);
     if (refused) return refused;
+    if (isPinned(this.db, messageId)) return { ok: false, reason: 'pinned' };
     this.db.prepare("UPDATE conversation_messages SET text = '', deleted_at = ? WHERE id = ?").run(x.now, messageId);
     return { ok: true, message: this.message(id, messageId) as ConversationMessage };
   }
@@ -220,6 +222,7 @@ class Conversations {
 
   /** Deletes the conversation, its members, its messages and their deliveries. Returns how many messages. */
   private erase(id: string): number {
+    dropPinsOf(this.db, 'conversation_messages', 'conversation_id = ?', id);
     this.db.prepare('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE conversation_id = ?)').run(id);
     const n = Number(this.db.prepare('DELETE FROM conversation_messages WHERE conversation_id = ?').run(id).changes);
     this.db.prepare('DELETE FROM conversation_members WHERE conversation_id = ?').run(id);
@@ -239,8 +242,9 @@ class Conversations {
 
   purge(olderThan: number): number {
     return this.tx(() => {
-      this.db.prepare('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ?)').run(olderThan);
-      return Number(this.db.prepare('DELETE FROM conversation_messages WHERE created_at < ?').run(olderThan).changes);
+      // A pinned message is kept, with its deliveries, until it is unpinned (#1036).
+      this.db.prepare(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED})`).run(olderThan);
+      return Number(this.db.prepare(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED}`).run(olderThan).changes);
     });
   }
 }
@@ -260,6 +264,7 @@ export function removePersonOf(db: DatabaseSync, personId: number): number {
     const now = left.filter((m) => m.left_at == null);
     if (now.some((m) => m.member_kind === 'person')) db.prepare('UPDATE conversations SET members_key = ? WHERE id = ?').run(membersKey(now.map((m) => ({ kind: m.member_kind, ref: m.member_ref }))), id);
     else {
+      dropPinsOf(db, 'conversation_messages', 'conversation_id = ?', id);
       db.prepare('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE conversation_id = ?)').run(id);
       db.prepare('DELETE FROM conversation_messages WHERE conversation_id = ?').run(id);
       db.prepare('DELETE FROM conversation_members WHERE conversation_id = ?').run(id);
