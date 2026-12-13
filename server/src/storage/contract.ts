@@ -20,6 +20,7 @@ import { peerCases } from './contractPeers.js';
 import { chatCases } from './contractChat.js';
 import { conversationCases } from './contractConversations.js';
 import { chatPinCases } from './contractChatPins.js';
+import { chatSearchCases } from '../brain/chatSearchContract.js';
 import { fleetCases, peopleCases, reporterCases } from './contractFleet.js';
 import type { StoredSessionRow } from '../fleet/activityHistoryTypes.js';
 import type { AgentRow, BlowoutRow, EventRow, GroupListRow, MembershipChangeRow, PersonGroupRow, PersonListRow, PersonMembership, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
@@ -162,6 +163,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     chatCases(against);
     conversationCases(against);
     chatPinCases(against);
+    chatSearchCases(against);
     activityCases(against);
     reportCases(against);
     txCases(against);
