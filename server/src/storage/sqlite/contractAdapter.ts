@@ -29,7 +29,7 @@ function namesOf(db: DatabaseSync, into: SchemaNames): void {
  * for 100,000 messages with 2 deliveries each, and for 100,000 rows of each of the others, measured on a seeded file after `VACUUM`, the table and every index on it.
  * Every entry is a table every adapter has, and MariaDB (InnoDB) keeps each of them once, in its primary key; PostgreSQL keeps a key beside its row and has no layout that keeps it once.
  */
-export const PHYSICAL: PhysicalDifference[] = [
+const PHYSICAL: PhysicalDifference[] = [
   {
     id: 'deliveries-without-rowid', table: 'conversation_deliveries', option: 'WITHOUT ROWID', issue: '#1296',
     why: 'the key is a message id, a kind and a reference, and the row holds little more',
