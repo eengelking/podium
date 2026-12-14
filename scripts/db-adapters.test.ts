@@ -139,6 +139,10 @@ describe("db-adapters.mjs", () => {
     expect(shellOf(plan("postgres", "e2e"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/postgresql\/data'$/m);
   });
 
+  it("gives every adapter with a test server the data folder to mount as a named volume (#1619)", () => {
+    for (const a of servers) expect(a.dataDir, `${a.kind} needs dataDir in scripts/db-adapters.mjs, or its container leaves an anonymous volume`).toMatch(/^\//);
+  });
+
   it("answers its commands, and refuses a bad one", () => {
     const out: string[] = [];
     const say = (s: string) => out.push(s);

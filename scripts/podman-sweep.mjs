@@ -2,6 +2,7 @@
 // Finds the test leftovers in the container engine that are safe to remove, by the labels scripts/container-labels.mjs puts on every container,
 // volume, network and image the test scripts create (#1619). A dry run unless --remove. It removes by id or name, one object at a time, and never prunes.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,8 +12,10 @@ const ISSUE = "dev.podium.issue";
 const WORKTREE = "dev.podium.worktree";
 /** Objects of the maintainer's own Podium: never touched, whatever they carry. */
 const PROTECTED = new Set(["podium", "podium-data"]);
+/** The labels that hold a run's id, on everything one run makes. */
+const RUN_LABELS = ["dev.podium.e2e", "dev.podium.test-db"];
 
-const HELP = `Usage: node scripts/podman-sweep.mjs [--remove] [--engine podman|docker]
+const HELP = `Usage: node scripts/podman-sweep.mjs [--remove] [--engine podman]
 
 Lists the containers, volumes, networks and images that carry a ${PREFIX}* label (the issue, branch and worktree a test script made them
 for) and says which are removable. It is a dry run: nothing is removed unless --remove is given.
@@ -26,7 +29,7 @@ An object of a worktree that still exists with an open issue is kept. \`podium\`
 name, one object at a time (rm -f -v, volume rm -f, network rm -f, rmi); there is no prune.
 
   --remove          remove what is listed as removable
-  --engine NAME     podman (default) or docker; or $CONTAINER_ENGINE`;
+  --engine NAME     the engine command (default podman, or $CONTAINER_ENGINE); only podman's JSON and label output is read`;
 
 /** The objects as one list of { type, id, name, labels, running } from what \`<engine> ... --format json\` printed for one kind. */
 export function normalize(type, rows) {
@@ -55,17 +58,25 @@ export function removeCommand(o) {
  * Sorts the objects into remove, keep and unknown. `worktrees` is a Set of paths, `issueStates` a Map from an issue number to "OPEN", "CLOSED" or
  * anything else (unknown); an issue not in the map is unknown, and so is "none".
  */
-export function planSweep({ objects, worktrees, issueStates }) {
+export function planSweep({ objects, worktrees, issueStates, exists = () => false }) {
   const remove = [];
   const keep = [];
   const unknown = [];
   const runGoing = objects.some((o) => o.type === "container" && o.running && Object.keys(o.labels).some((k) => k.startsWith(PREFIX)));
+  // The run ids of containers that are running: a volume or network of the same run is in use, whatever worktree it names.
+  const runningRuns = new Set(objects.filter((o) => o.type === "container" && o.running).flatMap((o) => RUN_LABELS.map((k) => o.labels?.[k]).filter(Boolean)));
   for (const o of objects) {
     const labels = o.labels ?? {};
     if (PROTECTED.has(o.name)) {
       keep.push({ ...o, reason: "the maintainer's own Podium" });
     } else if (!labels[ISSUE] || !labels[WORKTREE]) {
       unknown.push({ ...o, reason: Object.keys(labels).some((k) => k.startsWith(PREFIX)) ? "only the older run label, so its owner cannot be proved" : "no dev.podium.* label" });
+    } else if (o.running) {
+      keep.push({ ...o, reason: "running now" });
+    } else if (RUN_LABELS.some((k) => labels[k] && runningRuns.has(labels[k]))) {
+      keep.push({ ...o, reason: "part of a run that is going" });
+    } else if (!worktrees.has(labels[WORKTREE]) && exists(labels[WORKTREE])) {
+      keep.push({ ...o, reason: `its worktree ${labels[WORKTREE]} exists on disk (another clone's), though this checkout does not list it` });
     } else if (!worktrees.has(labels[WORKTREE])) {
       remove.push({ ...o, reason: `its worktree ${labels[WORKTREE]} is not in git worktree list` });
     } else if (!runGoing && !o.running && /^\d+$/.test(labels[ISSUE]) && String(issueStates.get(labels[ISSUE])).toUpperCase() === "CLOSED") {
@@ -81,7 +92,14 @@ const defaultExec = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", cwd:
 
 const json = (r, what) => {
   if (r.status !== 0) throw new Error(`${what} failed`);
-  return r.stdout.trim() ? JSON.parse(r.stdout) : [];
+  const text = r.stdout.trim();
+  if (!text) return [];
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Docker prints one JSON object per line, not one array.
+    return text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  }
 };
 
 /** Everything the engine holds, as normalized objects. Image labels come from `image inspect` when the list has none. */
@@ -135,7 +153,7 @@ export function run(argv, { out = (s) => process.stdout.write(`${s}\n`), exec = 
   if (wt.status !== 0) throw new Error("git worktree list failed, so no worktree can be told gone");
   const worktrees = parseWorktrees(wt.stdout);
   const objects = listObjects(engine, exec);
-  const plan = planSweep({ objects, worktrees, issueStates: readIssueStates(objects.filter((o) => o.labels?.[WORKTREE] && worktrees.has(o.labels[WORKTREE])), exec) });
+  const plan = planSweep({ objects, worktrees, exists: existsSync, issueStates:readIssueStates(objects.filter((o) => o.labels?.[WORKTREE] && worktrees.has(o.labels[WORKTREE])), exec) });
   const row = (verb, o) => out(`${verb.padEnd(14)}${o.type.padEnd(11)}${String(o.name).padEnd(44)}${o.reason}`);
   for (const o of plan.remove) row(doRemove ? "removing" : "would remove", o);
   for (const o of plan.unknown) row("unknown", o);

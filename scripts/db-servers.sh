@@ -60,7 +60,8 @@ source "$ROOT/scripts/db-lock.sh"
 db_lock_acquire "npm run test:db"
 
 # The issue, branch and worktree this run is for (#1619). Containers are named with the issue when there is one (podium-test-postgres-1408-<pid>).
-eval "$(node "$ROOT/scripts/container-labels.mjs" --shell)" || { echo "test-db: could not read scripts/container-labels.mjs" >&2; exit 2; }
+labels_sh="$(node "$ROOT/scripts/container-labels.mjs" --shell)" || { echo "test-db: could not read scripts/container-labels.mjs" >&2; exit 2; }
+eval "$labels_sh"
 issue_part="" ; [[ "$PODIUM_ISSUE" == none ]] || issue_part="$PODIUM_ISSUE-"
 
 NAMES=() ; KINDS=() ; PORTS=() ; RAN=() ; VOLS=()

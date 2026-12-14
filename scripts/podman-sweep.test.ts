@@ -18,6 +18,21 @@ describe("planSweep", () => {
     expect(kinds(p)).toEqual({ remove: ["a", "b"], keep: ["c", "d"], unknown: [] });
     expect(p.remove[0].reason).toMatch(/worktree .*gone.* is not in git worktree list/);
   });
+  it("keeps a running container, and what shares its run label, even when its worktree is not in this checkout's list", () => {
+    const run = { "dev.podium.e2e": "9-9" };
+    const p = planSweep({
+      ...base,
+      objects: [ctr("srv", L("11", gone, run), "running"), vol("data", L("11", gone, run)), vol("other", L("11", gone, { "dev.podium.e2e": "8-8" }))],
+    });
+    expect(kinds(p)).toEqual({ remove: ["other"], keep: ["srv", "data"], unknown: [] });
+    expect(p.keep[0].reason).toMatch(/running/);
+    expect(p.keep[1].reason).toMatch(/run that is going/);
+  });
+  it("keeps an object whose worktree path still exists on disk even though this checkout does not list it (another clone)", () => {
+    const p = planSweep({ ...base, exists: (path: string) => path === gone, objects: [ctr("clone", L("11", gone)), ctr("real", L("12", "/w/really-gone"))] });
+    expect(kinds(p)).toEqual({ remove: ["real"], keep: ["clone"], unknown: [] });
+    expect(p.keep[0].reason).toMatch(/exists on disk/);
+  });
   it("reports an object with no dev.podium.* label as unknown and never removes it", () => {
     const p = planSweep({ ...base, objects: [ctr("hand", {}), ctr("other", { "com.acme.x": "1" }), vol("anon", {})] });
     expect(kinds(p)).toEqual({ remove: [], keep: [], unknown: ["hand", "other", "anon"] });
