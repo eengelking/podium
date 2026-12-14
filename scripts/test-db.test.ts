@@ -32,6 +32,7 @@ case "$1" in
   exec) [ "$(kind "$2")" = "\${FAKE_NOT_READY:-}" ] && exit 1; exit 0 ;;
   inspect) [ -f "$dir/c-\${!#}" ] || exit 1; [ "$(kind "\${!#}")" = "\${FAKE_NOT_READY:-}" ] && { echo false; exit 0; }; echo true ;;
   logs) echo "fake log line" ;;
+  volume) [ "$2" = inspect ] && exit 1; exit 0 ;;
   rm) name="\${!#}"; rm -f "$dir/c-$name"; case " $* " in *" -v "*) rm -f "$dir/v-$name" ;; esac ;;
 esac
 exit 0
@@ -64,7 +65,7 @@ function run(args: string[], env: Record<string, string> = {}) {
   mkdirSync(join(root, "server"));
   mkdirSync(join(root, "bin"));
   mkdirSync(join(root, "state"));
-  for (const f of ["test-db.mjs", "db-servers.sh", "db-lock.sh", "db-adapters.mjs"]) copyFileSync(join(REPO, "scripts", f), join(root, "scripts", f));
+  for (const f of ["test-db.mjs", "db-servers.sh", "db-lock.sh", "db-adapters.mjs", "container-labels.mjs"]) copyFileSync(join(REPO, "scripts", f), join(root, "scripts", f));
   writeFileSync(join(root, "bin", "engine"), FAKE_ENGINE);
   writeFileSync(join(root, "bin", "npx"), FAKE_NPX);
   chmodSync(join(root, "bin", "engine"), 0o755);
@@ -205,6 +206,12 @@ describe("npm run test:db", () => {
     const removals = r.calls.filter((c) => c.startsWith("rm "));
     expect(removals).toHaveLength(2);
     for (const c of removals) expect(c).toMatch(/^rm -f -v podium-test-(postgres|mariadb)-\d+$/);
+    // Each container has a named volume of its own at its data folder, made and removed with the labels of #1619, so none is anonymous.
+    const made = r.calls.filter((c) => c.startsWith("volume create "));
+    expect(made).toHaveLength(2);
+    for (const c of made) expect(c).toMatch(/--label dev\.podium\.issue=none --label dev\.podium\.branch=\S+ --label dev\.podium\.worktree=\/\S+ podium-test-(postgres|mariadb)-\d+-data$/);
+    for (const c of r.runs) expect(c).toMatch(/--label dev\.podium\.issue=none .* -v podium-test-(postgres|mariadb)-\d+-data:\/var\/lib\/(postgresql\/data|mysql) /);
+    expect(r.calls.filter((c) => c.startsWith("volume rm -f "))).toHaveLength(2);
     expect(r.result).toBe("DB TEST RESULT: sqlite=FAIL(0) postgres=FAIL(0) mariadb=FAIL(0)");
   });
 

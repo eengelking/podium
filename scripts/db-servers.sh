@@ -59,13 +59,19 @@ for k in $servers; do if ((all_wanted)) || [[ "$want" == *" $k "* ]]; then start
 source "$ROOT/scripts/db-lock.sh"
 db_lock_acquire "npm run test:db"
 
-NAMES=() ; KINDS=() ; PORTS=() ; RAN=()
+# The issue, branch and worktree this run is for (#1619). Containers are named with the issue when there is one (podium-test-postgres-1408-<pid>).
+eval "$(node "$ROOT/scripts/container-labels.mjs" --shell)" || { echo "test-db: could not read scripts/container-labels.mjs" >&2; exit 2; }
+issue_part="" ; [[ "$PODIUM_ISSUE" == none ]] || issue_part="$PODIUM_ISSUE-"
+
+NAMES=() ; KINDS=() ; PORTS=() ; RAN=() ; VOLS=()
 cleanup() {
   local n
   db_lock_release
-  # -v takes the container's anonymous volumes with it: the postgres and mariadb images declare a data VOLUME, so without it every run leaves one behind.
+  # -v takes the container's anonymous volumes with it, for an image whose data folder has no named volume of ours.
   for n in ${NAMES[@]+"${NAMES[@]}"}; do "$engine" rm -f -v "$n" >/dev/null 2>&1; done
+  for n in ${VOLS[@]+"${VOLS[@]}"}; do "$engine" volume rm -f "$n" >/dev/null 2>&1; done
   for n in ${NAMES[@]+"${NAMES[@]}"}; do "$engine" inspect "$n" >/dev/null 2>&1 && echo "test-db: container $n is still there" >&2; done
+  for n in ${VOLS[@]+"${VOLS[@]}"}; do "$engine" volume inspect "$n" >/dev/null 2>&1 && echo "test-db: volume $n is still there" >&2; done
   return 0
 }
 trap cleanup EXIT
@@ -77,12 +83,15 @@ for k in $servers; do
   img=() ; for i in ${IMAGES[@]+"${IMAGES[@]}"}; do [[ "${i%%=*}" == "$k" ]] && img=(--image "${i#*=}"); done
   shell="$(DB_PASSWORD=change-me node "$TABLE" shell "$k" test ${img[@]+"${img[@]}"})" || exit 2
   eval "$shell"
-  name="podium-test-$k-$$"
+  name="podium-test-$k-${issue_part}$$"
   envs=() ; for e in "${DB_ENV[@]}"; do envs+=(-e "$e"); done
   echo "test-db: starting $DB_LABEL ($DB_IMAGE)"
   # Named before it starts, so a start that fails half way is still removed with its volume.
-  NAMES+=("$name") ; KINDS+=("$k") ; PORTS+=("$DB_PORT")
-  "$engine" run -d --name "$name" --label dev.podium.test-db="$$" "${envs[@]}" -p "127.0.0.1::$DB_PORT" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null \
+  NAMES+=("$name") ; KINDS+=("$k") ; PORTS+=("$DB_PORT") ; VOLS+=("$name-data")
+  # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place (#1619).
+  "$engine" volume create --label dev.podium.test-db="$$" "${PODIUM_LABELS[@]}" "$name-data" >/dev/null \
+    || { echo "test-db: could not create the volume of $name" >&2; exit 2; }
+  "$engine" run -d --name "$name" --label dev.podium.test-db="$$" "${PODIUM_LABELS[@]}" -v "$name-data:$DB_DATA_DIR" "${envs[@]}" -p "127.0.0.1::$DB_PORT" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null \
     || { echo "test-db: could not start $DB_LABEL from $DB_IMAGE" >&2; exit 2; }
 done
 

@@ -95,7 +95,10 @@ fi
 E="$ENGINE"
 
 LABEL="dev.podium.e2e"
-say() { echo "e2e: $*"; }
+# The issue, branch and worktree this run is for (#1619), on every container, volume, network and image it makes, beside LABEL.
+# shellcheck disable=SC2154
+eval "$(node "$ROOT/scripts/container-labels.mjs" --shell)" || { echo "could not read scripts/container-labels.mjs (is node on PATH?)" >&2; exit 2; }
+say(){ echo "e2e: $*"; }
 fail() { echo "e2e: FAIL  $*" >&2; }
 
 # Removes everything carrying our label. Used by teardown (this run's id) and by `down` (any run).
@@ -121,7 +124,7 @@ leftovers() {
 build_images() {
   if [[ "$BUILD" == 1 ]]; then
     say "building $SERVER_IMAGE from the Containerfile ($E build, cached layers)"
-    $E build -q --build-arg PODIUM_BUILD= -t "$SERVER_IMAGE" -f "$ROOT/Containerfile" "$ROOT" >/dev/null || { fail "image build failed"; exit 2; }
+    $E build -q "${PODIUM_LABELS[@]}" --build-arg PODIUM_BUILD= -t "$SERVER_IMAGE" -f "$ROOT/Containerfile" "$ROOT" >/dev/null || { fail "image build failed"; exit 2; }
   fi
   $E image inspect "$SERVER_IMAGE" >/dev/null 2>&1 || { fail "$SERVER_IMAGE is not built; run without --no-build"; exit 2; }
   if ! $E image inspect "$CYPRESS_IMAGE" >/dev/null 2>&1; then
@@ -147,11 +150,14 @@ source "$ROOT/scripts/db-lock.sh"
 db_lock_acquire "scripts/e2e-up.sh run"
 
 RUN="$(date +%s)-$$"
-NET="podium-e2e-$RUN"
-SRV="podium-e2e-$RUN-srv"
-VOL="podium-e2e-$RUN-data"
-CYC="podium-e2e-$RUN-cy"
-DBC="podium-e2e-$RUN-db"
+# Names carry the issue when there is one (podium-e2e-1408-<run>-srv), so `podman ps` reads without a filter. The podium-e2e- prefix stays.
+P="podium-e2e-"; [[ "$PODIUM_ISSUE" == none ]] || P+="$PODIUM_ISSUE-"; P+="$RUN"
+NET="$P"
+SRV="$P-srv"
+VOL="$P-data"
+DBV="$P-db-data"
+CYC="$P-cy"
+DBC="$P-db"
 DB_USER=podium
 DB_NAME=podium_e2e
 PORT=4317
@@ -240,7 +246,10 @@ server_wait() {
 # name, run inside the container with the credentials it already holds).
 
 db_create() {
-  $E run -d --name "$DBC" --label "$LABEL=$RUN" --network "$NET" --network-alias "$DBC" ${LIMITS[@]+"${LIMITS[@]}"} \
+  # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place.
+  $E volume rm -f "$DBV" >/dev/null 2>&1
+  $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$DBV" >/dev/null || return 1
+  $E run -d --name "$DBC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" -v "$DBV:$DB_DATA_DIR" --network "$NET" --network-alias "$DBC" ${LIMITS[@]+"${LIMITS[@]}"} \
     --env-file "$WORK/db.env" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null || return 1
   local i
   for i in $(seq 1 120); do
@@ -305,9 +314,9 @@ client_wait() {
 server_create() {
   $E rm -f -v "$SRV" >/dev/null 2>&1
   $E volume rm -f "$VOL" >/dev/null 2>&1
-  $E volume create --label "$LABEL=$RUN" "$VOL" >/dev/null || return 1
+  $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$VOL" >/dev/null || return 1
   if [[ "$DB_KIND" != sqlite ]]; then db_create || return 1; fi
-  $E run -d --name "$SRV" --label "$LABEL=$RUN" --network "$NET" --ip "$SRV_IP" --network-alias "$SRV" ${LIMITS[@]+"${LIMITS[@]}"} \
+  $E run -d --name "$SRV" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --ip "$SRV_IP" --network-alias "$SRV" ${LIMITS[@]+"${LIMITS[@]}"} \
     --env-file "$WORK/server.env" -v "$VOL:/data" --entrypoint sh "$SERVER_IMAGE" -c "$SUPERVISOR" >/dev/null || return 1
   server_wait
 }
@@ -330,7 +339,7 @@ server_fresh() {
 
 server_seed() {
   # shellcheck disable=SC2086
-  $E run --rm --label "$LABEL=$RUN" --network "$NET" --env-file "$WORK/seed.env" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" -v "$CTL:/ctl" \
+  $E run --rm --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --env-file "$WORK/seed.env" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" -v "$CTL:/ctl" \
     --entrypoint node "$SERVER_IMAGE" /repo/scripts/e2e-seed.mjs --url "$URL" --out /ctl/seed.json ${SEED_ARGS:-} >"$WORK/seed.log" 2>&1 \
     || { fail "the seed failed"; sed "s/$SECRET_RE/[secret]/g" "$WORK/seed.log" >&2; return 1; }
 }
@@ -429,7 +438,7 @@ build_images
 SRV_IP=""
 for _ in 1 2 3 4 5 6 7 8; do
   SUBNET="10.$((200 + RANDOM % 50)).$((RANDOM % 256))"
-  if $E network create --label "$LABEL=$RUN" --subnet "$SUBNET.0/24" "$NET" >/dev/null 2>&1; then SRV_IP="$SUBNET.10"; break; fi
+  if $E network create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --subnet "$SUBNET.0/24" "$NET" >/dev/null 2>&1; then SRV_IP="$SUBNET.10"; break; fi
 done
 [[ -n "$SRV_IP" ]] || { fail "could not create the network"; exit 2; }
 say "run $RUN: server $SRV, network $NET, database $DB_KIND"
@@ -442,7 +451,7 @@ controller &
 CTL_PID=$!
 
 say "running Cypress $CYPRESS_IMAGE"
-$E run --rm --name "$CYC" --label "$LABEL=$RUN" --network "$NET" --shm-size=1g ${LIMITS[@]+"${LIMITS[@]}"} --env-file "$WORK/cypress.env" \
+$E run --rm --name "$CYC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --shm-size=1g ${LIMITS[@]+"${LIMITS[@]}"} --env-file "$WORK/cypress.env" \
   -v "$ROOT/e2e:/e2e-src:ro" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" \
   -v "$ROOT/node_modules/axe-core/axe.min.js:/repo/axe.min.js:ro" -v "$CTL:/ctl" -v "$OUT:/out" \
   --entrypoint sh -w / "$CYPRESS_IMAGE" -c \
