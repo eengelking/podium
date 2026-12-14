@@ -1192,10 +1192,11 @@ body.notices-open { overflow: hidden; }
 .podium .ask .af { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--grid); flex-wrap: wrap; }
 .podium .ask .af .grow { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); }
 .podium .ask .btn, .podium .compose .btn, .podium .modal.sm .btn { font-size: 12.5px; font-weight: 600; border-radius: 6px; padding: 6px 12px; }
-.podium .ask .btn:not(.pri), .podium .compose .btn:not(.pri), .podium .modal.sm .btn:not(.pri) { color: var(--ink); }
+.podium .ask .btn:not(.pri):not(.bad):not(.dng), .podium .compose .btn:not(.pri):not(.bad):not(.dng), .podium .modal.sm .btn:not(.pri):not(.bad):not(.dng) { color: var(--ink); }
 .podium .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .podium .btn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 85%, var(--bg)); }
 .podium .btn.bad { color: var(--crit-text); border-color: color-mix(in srgb, var(--crit) 45%, transparent); background: none; }
+.podium .btn.dng { color: var(--crit-text); }
 .podium .ask .btn:disabled, .podium .compose .btn:disabled, .podium .modal.sm .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .podium .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }

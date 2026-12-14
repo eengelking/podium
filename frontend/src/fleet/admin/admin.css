@@ -86,9 +86,6 @@
 :is(.adminv, .sg-adm) .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 :is(.adminv, .sg-adm) .btn.pri:hover { background: var(--ink2); }
 :is(.adminv, .sg-adm) .btn.dng { color: var(--crit-text); }
-/* A destructive button in the dialogs of #1390 is the bad variant (critical text and border, no fill). The compact modal's own
-   .btn rule is more specific than .btn.bad, so this names the Admin marker too. */
-.podium .modal.sm.sg-adm .btn.bad, .podium .modal.sm.sg-adm .btn.dng { color: var(--crit-text); border-color: color-mix(in srgb, var(--crit) 45%, transparent); background: none; }
 /* A button that cannot be used and keeps the focus: one that says why in its tip (#1390), or a Read button while a read is out (#1389). */
 .adminv .btn[aria-disabled="true"] { opacity: .4; cursor: default; }
 .adminv .btn[aria-disabled="true"]:hover { background: var(--raised); }
