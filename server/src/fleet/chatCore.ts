@@ -75,8 +75,11 @@ const TEXT_WORDS = {
 } as const;
 type TextWords = keyof typeof TEXT_WORDS;
 
-/** Why a store refuses to change a message: the same four for every audience (#1269). */
-export type ChangeRefusal = 'not-found' | 'not-yours' | 'locked' | 'deleted';
+/** Why a store refuses to change a message: the same for every audience (#1269), and `pinned` for a delete of a pinned message (#1036). */
+export type ChangeRefusal = 'not-found' | 'not-yours' | 'locked' | 'deleted' | 'pinned';
+
+/** The words of a delete refused because the message is pinned (#1036). */
+export const PINNED_WORDS = 'This message is pinned. Unpin it before you delete it.';
 
 /** The words of a refused change in one audience. A message an agent has been handed is said by the caller, since it may name the agents. */
 export interface ChangeWords {
@@ -85,10 +88,11 @@ export interface ChangeWords {
   deleted: string;
 }
 
-/** The refusal for a reason a store gives: not found (404), not the author's (403), deleted and locked (409, with the reason a form reads). */
+/** The refusal for a reason a store gives: not found (404), not the author's (403), deleted, pinned and locked (409, with the reason a form reads). */
 export async function changeRefusal(why: ChangeRefusal, words: ChangeWords, locked: () => string | Promise<string>): Promise<Fail> {
   if (why === 'not-found') return fail(404, words.notFound);
   if (why === 'not-yours') return fail(403, words.notYours);
+  if (why === 'pinned') return fail(409, PINNED_WORDS, 'pinned');
   return why === 'deleted' ? fail(409, words.deleted, 'deleted') : fail(409, await locked(), 'locked');
 }
 

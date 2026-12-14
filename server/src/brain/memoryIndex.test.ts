@@ -134,14 +134,15 @@ describe('the search library is imported by one file (#1399)', () => {
       return /\.(?:ts|tsx|mjs|js|cjs)$/.test(e.name) ? [p] : [];
     });
 
-  it('has no source file but memoryIndex.ts that imports a search library, in the server, the plugins, the frontend or the scripts', () => {
+  it('has no source file but memoryIndex.ts and chatIndex.ts (#1036) that imports a search library, in the server, the plugins, the frontend or the scripts', () => {
     const roots = ['server/src', 'plugin', 'frontend/src', 'scripts'].map((r) => path.join(ROOT, r));
     const offenders = roots
       .flatMap(files)
       .filter((f) => !f.endsWith('searchLibrary.guard.test.ts') && !f.endsWith(`${path.sep}memoryIndex.test.ts`))
       .filter((f) => LIBRARIES.test(readFileSync(f, 'utf8')))
-      .map((f) => path.relative(ROOT, f).split(path.sep).join('/'));
-    expect(offenders).toEqual(['server/src/brain/memoryIndex.ts']);
+      .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+      .sort();
+    expect(offenders).toEqual(['server/src/brain/chatIndex.ts', 'server/src/brain/memoryIndex.ts']);
   });
 
   it('knows a search library import when it sees one', () => {

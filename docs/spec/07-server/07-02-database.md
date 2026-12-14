@@ -372,6 +372,15 @@ ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;
 ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;
 -- 83 (#1584, PostgreSQL and MariaDB step 58): the reason an Admin typed for a delete or a purge (SPEC 13.3), kept on the memory so its owner or maintainers see it. One nullable column, so no row is rewritten: a memory that exists has none. A restore sets it to NULL. The Admin's changed limits need no step: they are the `brain_limits` row of `settings`
 ALTER TABLE brain_memories ADD COLUMN trash_reason TEXT;
+-- 85 (#1036, PostgreSQL and MariaDB step 60): the pins of Chat and the notices of a pin removed. All three tables are new, so no row is rewritten. See "Chat pins (#1036)" below
+CREATE TABLE chat_pins (message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL, pinned_at INTEGER NOT NULL, seq INTEGER NOT NULL);
+CREATE INDEX chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX chat_pins_seq ON chat_pins(seq);
+CREATE TABLE chat_pin_notices (id INTEGER PRIMARY KEY, thread TEXT NOT NULL, message_id TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL, by_admin INTEGER NOT NULL, person_id INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE chat_pin_notice_acks (notice_id INTEGER NOT NULL, person_id INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (notice_id, person_id));
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
@@ -642,6 +651,19 @@ ALTER TABLE chat_admin_reads DROP COLUMN seen;                                  
 ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';                                  -- 62 (#1328): the words after the Admin's name for a stop on a person's links or a public channel they opened; a reporter or a channel name, never any message text
 ```
 
+## Chat pins (#1036)
+
+A pin marks one message of any Chat audience ([DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)). The tables are migration 85 (PostgreSQL and MariaDB step 60), above, and the store is `ChatPinsApi` (`Storage.chat.pins`).
+
+- **`chat_pins`** is one row for each pinned message, keyed by the message id, which is unique across the audiences, so one table serves General, the public channels, My group, the group channels, the conversations of people and the Direct Messages. `thread` is the read-state key of its conversation (`public`, `public:<name>`, `group:<id>`, `gch:<id>`, `convo:<id>` or `dm:<a>|<b>`). `pinned_by_id` is the person's id (bound by id, never by name) and `pinned_by_name` the name as it was then; `seq` is the insertion number (`MAX(seq) + 1`), so two pins made at one time list in the same order on every database (newest `pinned_at` first, then the later `seq`).
+- **The store never reads a message.** Who may pin, unpin or see a pin is checked by the server first, against the audience's own store, so a pin route of one audience cannot answer about another's message.
+- **What a pin keeps.** A pinned message is skipped by every age sweep of Chat (General, the public channels, every group, every group channel, the conversations of people, and the messages of a link past the Admin's period) and by **Remove all messages**, which leaves the pinned messages with their pins. Its author cannot delete it (`409` `pinned`, "This message is pinned. Unpin it before you delete it.") and can still edit it. Once unpinned, it is measured from its own date again.
+- **What removes a pin.** An unpin. Removing a public channel, deleting a conversation or a Direct Message, the last person leaving a conversation (or being deleted from it), and the hidden Direct Message sweep ([7.5](07-05-lifecycle-timers.md)) remove the messages and their pins in the same step. Removing a public channel also removes the notices of its pins.
+- **`chat_pin_notices`** is one row for each pin removed that someone is told of, written in the same transaction as the unpin: the thread and message, who removed it (`by_id`, `by_name`), `by_admin`, and `person_id`, the person named (the pinner, when an Admin removed someone else's pin; NULL otherwise). It never holds a message's text. A shared conversation (a channel, a group channel, a conversation of people) is told through one row, not one for each reader: the server works out who can read the thread when it lists a person's notices, and the person named is shown it wherever it was. A person's own unpin in their own My group or Direct Message writes no row.
+- **`chat_pin_notice_acks`** is each person's acknowledgement of a notice, `(notice_id, person_id)`. A notice is listed for 7 days, and the hourly run deletes the older ones with their acknowledgements.
+- **No foreign key.** A pin and a notice name people by id, which is never reused, and outlive them as the messages do.
+- **The reporter callout** for a pin an Admin removed is a stop of kind `pin_removed` on the person's `act:<id>` record (`chat_admin_reads` and `chat_admin_owed`, #1328), recorded before the pin is removed, so it is owed until they have seen it, as the other stops are.
+
 ## Group channels (#1391)
 
 A group channel is a private channel for an Admin group of two or more people ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), and a fifth audience in Chat. It is not a row of `group_messages` (My group, one person's), not a key of `public_messages`, and not in the conversation tables of #1278 (they merge with Direct Messages, delete a conversation that has no person left and cap members at 50). It has its own tables, which do not use the `group_*` prefix, so a reader of the schema cannot mistake it for My group; #1486 gives their names and columns, in every adapter, with a `contract.ts` case.
@@ -885,6 +907,7 @@ The sweeper runs this hourly:
 - Chat (#1034): a channel message older than the Admin's `retainDays` (90 days unless the Admin sets another, #1495) is deleted from
   General, every public channel (#1035; the channel itself stays, however old), every group and every group channel (#1494; one with no members too, never an archived one, and an unarchived one only once it has been unarchived for `retainDays`; its lines from `group_changes` are never deleted), and the messages of a Direct Message hidden for longer than the longest resume window of its agents (#1113, 30 days unless
   the harness says another) are deleted, or longer than `graceHours` (24 unless set) when neither agent has a window ([7.5](07-05-lifecycle-timers.md)). A Direct Message with a live agent is still removed by the messaging rule below.
+  A pinned message is kept by the age sweeps until it is unpinned (#1036); the hidden Direct Message sweep removes a conversation whole, pins included ([Chat pins](#chat-pins-1036)). The notices of a pin removed are deleted after 7 days.
 - Orchestrator messages on a link whose newest message is older than the Admin's period (30 days unless the Admin
   sets another) are deleted, as are the messages of a session the server no longer holds and closed requests past the
   same period. Rights and requests about a reporter that has been removed go too. Deleting a session deletes its

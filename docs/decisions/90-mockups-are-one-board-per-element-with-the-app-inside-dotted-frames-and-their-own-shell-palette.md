@@ -42,5 +42,5 @@ The board's shell (navigation, hero, register, bottom bar) uses a palette of its
 <!-- nav:start -->
 ---
 
-Previous: [89. A person's spend is counted once, in the group they have been in longest (#1518)](89-a-persons-spend-is-counted-once-in-the-group-they-have-been-in-longest.md) · Up: [Decisions](README.md)
+Previous: [89. A person's spend is counted once, in the group they have been in longest (#1518)](89-a-persons-spend-is-counted-once-in-the-group-they-have-been-in-longest.md) · Up: [Decisions](README.md) · Next: [91. Chat pins are kept from retention, and Chat search is a second in-process index, searched one audience at a time](91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)
 <!-- nav:end -->

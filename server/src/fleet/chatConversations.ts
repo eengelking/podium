@@ -10,6 +10,7 @@ import { readSubject, type AdminReads, type ReadSubject } from './chatAdminReads
 import { resolveTargets, type TargetMember } from './chatConversationTargets.js';
 import { changeRefusal, changeState, endedNotice, type ChangeWords, type ChatCore, type ChatLimits, type DeliveryOutcome } from './chatCore.js';
 import type { LiveOrchestrator } from './peerTypes.js';
+import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
 import { fail, noConversation, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
 
 /** The thread a conversation's counts and Admin records are kept under. */
@@ -73,6 +74,8 @@ export interface ConversationMessageView {
    * with an @ and the message was for them alone; otherwise it was for everyone and these are the agents that took it. A person has no `state`: they are told by the unread count.
    */
   deliveries: { kind: 'person' | 'agent'; name: string; named: boolean; state: 'queued' | 'delivered' | 'dropped' | null }[];
+  /** Who pinned it and when (#1036), or null when it is not pinned. A pinned message cannot be deleted until it is unpinned; it can still be edited. */
+  pinned: PinMark | null;
 }
 
 /** What a viewer may ask for as a member of a conversation. */
@@ -84,6 +87,7 @@ export class ConversationChat {
   constructor(
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
+    private readonly pins: ChatPins,
   ) {}
 
   private get store() {
@@ -244,7 +248,7 @@ export class ConversationChat {
     return { ok: true, members: out };
   }
 
-  private view(viewer: ChatViewer, m: ConversationMessage): ConversationMessageView {
+  private view(viewer: ChatViewer, m: ConversationMessage, pins: ReadonlyMap<string, PinMark> = new Map()): ConversationMessageView {
     const mine = viewer.personId !== null && m.authorKind === 'person' && m.authorId === viewer.personId;
     const gone = m.deletedAt !== null;
     return {
@@ -257,6 +261,32 @@ export class ConversationChat {
       replyTo: m.replyTo,
       ...changeState(mine && !gone, m.handedAt !== null, () => HANDED_WORDS),
       deliveries: gone ? [] : m.deliveries.map((d) => ({ kind: d.kind, name: d.name, named: d.named, state: d.state })),
+      pinned: pins.get(m.id) ?? null,
+    };
+  }
+
+  /**
+   * The place a pin route is about (#1036): a conversation, for one of its people, or for an Admin who is not one while an agent is in it (as for a read), who works on it only inside a live read of it.
+   * Anyone else is answered "no such conversation". A removal is told to every person in it. A message is found by id in this conversation only.
+   */
+  async pinPlace(viewer: ChatViewer, id: string): Promise<PinPlace<ConversationMessageView> | Fail> {
+    const c = await this.store.get(id);
+    const role = c ? this.roleOf(viewer, c) : null;
+    if (!c || !role) return noConversation();
+    const others = c.members.filter((m) => m.leftAt === null && !(m.kind === 'person' && viewer.personId !== null && m.ref === String(viewer.personId))).map((m) => m.name);
+    const got = async (ids: string[]): Promise<ConversationMessage[]> => (await Promise.all(ids.map((m) => (m.length <= 64 ? this.store.getMessage(id, m) : null)))).filter((m): m is ConversationMessage => m !== null);
+    return {
+      thread: conversationThread(id),
+      scope: 'dm',
+      where: others.length ? `your Podium conversation with ${others.join(', ')}` : 'your Podium conversation',
+      reader: role === 'member' ? 'member' : 'admin',
+      shared: true,
+      subject: async () => this.subject(c),
+      message: async (messageId) => {
+        const [m] = await got([messageId]);
+        return m ? { deleted: m.deletedAt !== null } : null;
+      },
+      views: async (ids, marks) => new Map((await got(ids)).map((m) => [m.id, this.view(viewer, m, marks)])),
     };
   }
 
@@ -318,7 +348,8 @@ export class ConversationChat {
     const thread = conversationThread(id);
     const adminReads = await this.reads.list(thread);
     if (role === 'member' && viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
-    return { ok: true as const, conversation: this.info(viewer, c, undefined, await this.endedIn([c])), messages: page.messages.map((m) => this.view(viewer, m)), older: page.older, total: c.messages, adminReads };
+    const pins = await this.pins.marks(page.messages.map((m) => m.id));
+    return { ok: true as const, conversation: this.info(viewer, c, undefined, await this.endedIn([c])), messages: page.messages.map((m) => this.view(viewer, m, pins)), older: page.older, total: c.messages, adminReads };
   }
 
   /** An Admin's open conversation says it is still being read, every 15 seconds. Content-free. */
@@ -472,7 +503,7 @@ export class ConversationChat {
     if (!out.ok) return changeRefusal(out.reason, CONVERSATION_WORDS, () => HANDED_WORDS);
     this.core.onEvent({ kind: op === 'edit' ? 'conversation_message_edited' : 'conversation_message_deleted', by: viewer.actor, conversation: id, messageId });
     this.core.signal('dm');
-    return { ok: true, message: this.view(viewer, out.message) };
+    return { ok: true, message: this.view(viewer, out.message, await this.pins.marks([out.message.id])) };
   }
 
   /** A member adds people or the viewer's own agents. Another person is added without being asked. */

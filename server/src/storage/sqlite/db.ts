@@ -1588,6 +1588,29 @@ CREATE INDEX brain_project_notices_created ON brain_project_notices(created_at);
 CREATE INDEX brain_project_notices_memory ON brain_project_notices(memory_id);
 CREATE INDEX brain_project_notices_project ON brain_project_notices(project_id);`,
   },
+  {
+    version: 85,
+    // The pins of Chat (#1036). `chat_pins` has one row for each pinned message of any audience, keyed by the message id (unique across the audiences), with the read-state key of its thread, who pinned it
+    // (`pinned_by_id`, the person's id, NULL for the admin secret, and the name shown then) and when; `seq` is the insertion number (`MAX(seq) + 1`), so two pins at one time list the same on every database.
+    // `chat_pin_notices` has one row for each pin removed that someone is told of, with who removed it, whether as an Admin, and the person named (the pinner an Admin's removal tells); never a message's text.
+    // `chat_pin_notice_acks` is each person's acknowledgement of one. No foreign key: a pin and a notice name people by id, which is never reused, and outlive them like the messages do. All three are new, so
+    // no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 60 and MariaDB step 60.
+    sql: `
+CREATE TABLE chat_pins (
+  message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL, pinned_at INTEGER NOT NULL, seq INTEGER NOT NULL
+);
+CREATE INDEX chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX chat_pins_seq ON chat_pins(seq);
+CREATE TABLE chat_pin_notices (
+  id INTEGER PRIMARY KEY, thread TEXT NOT NULL, message_id TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL, by_admin INTEGER NOT NULL, person_id INTEGER, created_at INTEGER NOT NULL
+);
+CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE chat_pin_notice_acks (
+  notice_id INTEGER NOT NULL, person_id INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (notice_id, person_id)
+);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

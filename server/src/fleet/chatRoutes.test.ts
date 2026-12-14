@@ -2649,7 +2649,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
       expect((await admin.delete(`${CH}/channels/group/messages`).set(H).send({ owner: 'Ed' })).status).toBe(200);
     }
     const afterStops = await noticesOf(w, 'dev');
-    expect(afterStops.map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all messages in your Podium group.']);
+    expect(afterStops.map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all but the pinned messages in your Podium group.']);
     expect(afterStops[0]!.id).toBe(first[0]!.id);
     // A restart loses the memory, not the reading, as long as the reading is still on record.
     (w.fleet.chat.core as unknown as { notices: AdminNotices }).notices = new AdminNotices(w.now);
@@ -2730,7 +2730,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
     await read(admin, 'group', '?owner=Ed');
     expect((await admin.delete(`${CH}/channels/group/messages`).set(H).send({ owner: 'Ed' })).status).toBe(200);
     expect(await kinds(w.edB, 'group')).toEqual(['Admin secret:read', 'Admin secret:cleared']);
-    expect((await noticesOf(w, 'dev')).map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all messages in your Podium group.']);
+    expect((await noticesOf(w, 'dev')).map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all but the pinned messages in your Podium group.']);
     // The person removing their own does not add a line, and keeps the Admin's.
     await say(w.edB, 'group', 'again');
     expect((await w.edB.delete(`${CH}/channels/group/messages`).set(H).send({})).status).toBe(200);
@@ -2744,7 +2744,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
     expect(await kinds(w.edB, 'general')).toEqual([]);
     expect((await admin.delete(`${CH}/channels/general/messages`).set(H).send({})).status).toBe(200);
     expect(await kinds(w.alexB, 'general')).toEqual(['Admin secret:cleared']);
-    for (const who of ['dev', 'alex'] as const) expect((await noticesOf(w, who)).map((n) => n.text)).toEqual(['Admin secret (an Admin) removed all messages in General.']);
+    for (const who of ['dev', 'alex'] as const) expect((await noticesOf(w, who)).map((n) => n.text)).toEqual(['Admin secret (an Admin) removed all but the pinned messages in General.']);
     // The record is not erased by a person's removal in their own group, nor by the next clear; each is its own line.
     expect((await admin.delete(`${CH}/channels/general/messages`).set(H).send({})).status).toBe(200);
     expect(await kinds(w.edB, 'general')).toEqual(['Admin secret:cleared', 'Admin secret:cleared']);
