@@ -29,7 +29,10 @@ Commands:
   build   Build the server image and pull the Cypress image, then exit (0, or 2 if either fails). scripts/e2e-all.sh runs it once
           before its runs, which then use --no-build, so parallel runs do not build the same image at the same time. With
           --no-build it only checks the server image is there and pulls a missing Cypress image.
-  down    Remove containers, networks and volumes left behind by an interrupted run of this script (matched by label).
+  down    Remove containers, networks and volumes carrying the e2e label, whichever run made them. That includes another session's
+          suite that is running right now, so do not use it by hand while any other run may be going. To clear leftovers, use
+          `node scripts/podman-sweep.mjs` instead: a dry run that lists only what belongs to a worktree that is gone, and keeps
+          what a running run uses. The E2E workflow runs `down` as its last step because its self-hosted job runs alone.
 
 Options:
   --no-build        Reuse the image already built (localhost/podium-e2e:<checksum of this checkout>). Fails if it is not there.
@@ -214,7 +217,10 @@ teardown() {
   chmod 666 "$OUT/server.log" 2>/dev/null
   if [[ "${E2E_KEEP:-0}" == 1 ]]; then
     $E rm -f -v "$CYC" >/dev/null 2>&1
-    say "kept $WORK and volume $VOL (container $SRV is stopped); remove them with: scripts/e2e-up.sh down"
+    keep_db="" ; keep_dbv=""
+    [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; keep_dbv=" $DBV" ; }
+    # Names this run's own objects, never `down`, which removes every run's.
+    say "kept $WORK and volume $VOL (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db; $E volume rm -f $VOL$keep_dbv; $E network rm -f $NET; rm -rf $WORK"
     $E stop "$SRV" >/dev/null 2>&1
   else
     remove_labelled "$RUN"

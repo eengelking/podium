@@ -21,13 +21,12 @@ const HELP = `Usage: node scripts/podman-sweep.mjs [--remove] [--engine podman]
 Lists the containers, volumes, networks and images that carry a ${PREFIX}* label (the issue, branch and worktree a test script made them
 for) and says which are removable. It is a dry run: nothing is removed unless --remove is given.
 
-An object is removable when
-  - its ${WORKTREE} label is not in \`git worktree list\`, or
-  - no run is going (no labelled container is running), it is not running itself, and its ${ISSUE} issue is closed on GitHub
-    (\`gh issue view\`; an issue it cannot read, or "none", counts as open).
+An object is removable only when its ${WORKTREE} label is not in \`git worktree list\` (and the path is not on disk as another clone's): the
+worktree is gone, so the run's owner is. An object of a worktree that still exists is never touched, whatever its issue says, because
+that worktree may be in the middle of a run or about to start one.
 An object with no ${PREFIX}* label, or only the older run label (${PREFIX}e2e, ${PREFIX}test-db), is reported as unknown and never removed.
 An object is kept when it is running, when it belongs to a run that has a running container, when its worktree path still exists on disk
-though this checkout does not list it (another clone), and when its worktree exists and its issue is open or unknown. \`podium\` and \`podium-data\` are never touched. Removal is by id or
+though this checkout does not list it (another clone), and when its worktree is listed. \`podium\` and \`podium-data\` are never touched. Removal is by id or
 name, one object at a time (rm -f -v, volume rm -f, network rm -f, rmi); there is no prune.
 
   --remove          remove what is listed as removable
@@ -57,14 +56,13 @@ export function removeCommand(o) {
 }
 
 /**
- * Sorts the objects into remove, keep and unknown. `worktrees` is a Set of paths, `issueStates` a Map from an issue number to "OPEN", "CLOSED" or
- * anything else (unknown); an issue not in the map is unknown, and so is "none".
+ * Sorts the objects into remove, keep and unknown. `worktrees` is a Set of paths. Only an object whose worktree is gone is removed: one of a worktree
+ * that is still listed is kept, whatever state its issue is in, so the sweep never takes what a live worktree may be using.
  */
-export function planSweep({ objects, worktrees, issueStates, exists = (/** @type {string} */ _path) => false }) {
+export function planSweep({ objects, worktrees, exists = (/** @type {string} */ _path) => false }) {
   const remove = [];
   const keep = [];
   const unknown = [];
-  const runGoing = objects.some((o) => o.type === "container" && o.running && Object.keys(o.labels).some((k) => k.startsWith(PREFIX)));
   // The run ids of containers that are running: a volume or network of the same run is in use, whatever worktree it names.
   const runningRuns = new Set(objects.filter((o) => o.type === "container" && o.running).flatMap((o) => RUN_LABELS.map((k) => o.labels?.[k]).filter(Boolean)));
   for (const o of objects) {
@@ -81,10 +79,8 @@ export function planSweep({ objects, worktrees, issueStates, exists = (/** @type
       keep.push({ ...o, reason: `its worktree ${labels[WORKTREE]} exists on disk (another clone's), though this checkout does not list it` });
     } else if (!worktrees.has(labels[WORKTREE])) {
       remove.push({ ...o, reason: `its worktree ${labels[WORKTREE]} is not in git worktree list` });
-    } else if (!runGoing && !o.running && /^\d+$/.test(labels[ISSUE]) && String(issueStates.get(labels[ISSUE])).toUpperCase() === "CLOSED") {
-      remove.push({ ...o, reason: `no run is going and issue ${labels[ISSUE]} is closed` });
     } else {
-      keep.push({ ...o, reason: o.running ? "running in a worktree that still exists" : "its worktree still exists and its issue is open or unknown" });
+      keep.push({ ...o, reason: "its worktree is still in git worktree list" });
     }
   }
   return { remove, keep, unknown };
@@ -125,18 +121,6 @@ function listObjects(engine, exec) {
   return objects;
 }
 
-/** The state of each issue a labelled object names, read with gh; a failure or an odd answer is "unknown". */
-function readIssueStates(objects, exec) {
-  const states = new Map();
-  for (const o of objects) {
-    const n = o.labels?.[ISSUE];
-    if (!n || !/^\d+$/.test(n) || states.has(n)) continue;
-    const r = exec("gh", ["issue", "view", n, "--json", "state", "-q", ".state"]);
-    states.set(n, r.status === 0 ? r.stdout.trim() : "unknown");
-  }
-  return states;
-}
-
 /** The command. Returns the exit code. */
 export function run(argv, { out = (s) => void process.stdout.write(`${s}\n`), exec = defaultExec, env = process.env, git = "" } = {}) {
   let doRemove = false;
@@ -155,7 +139,7 @@ export function run(argv, { out = (s) => void process.stdout.write(`${s}\n`), ex
   if (wt.status !== 0) throw new Error("git worktree list failed, so no worktree can be told gone");
   const worktrees = parseWorktrees(wt.stdout);
   const objects = listObjects(engine, exec);
-  const plan = planSweep({ objects, worktrees, exists: existsSync, issueStates:readIssueStates(objects.filter((o) => o.labels?.[WORKTREE] && worktrees.has(o.labels[WORKTREE])), exec) });
+  const plan = planSweep({ objects, worktrees, exists: existsSync });
   const row = (verb, o) => out(`${verb.padEnd(14)}${o.type.padEnd(11)}${String(o.name).padEnd(44)}${o.reason}`);
   for (const o of plan.remove) row(doRemove ? "removing" : "would remove", o);
   for (const o of plan.unknown) row("unknown", o);

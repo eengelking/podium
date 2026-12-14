@@ -37,7 +37,7 @@ npm run e2e:fast                               # the run agents and people use: 
 npm run e2e:fast -- --db "sqlite postgres mariadb"  # the same on several databases at once (space or comma separated)
 npm run e2e -- -- --spec "cypress/e2e/wall/**" # one folder (everything after the second -- goes to Cypress)
 npm run e2e -- --no-build                      # reuse the image built by the last run
-npm run e2e:down                               # remove anything an interrupted run left behind
+node scripts/podman-sweep.mjs                  # list the leftovers of worktrees that are gone (a dry run; --remove removes exactly those)
 E2E_DB=postgres npm run e2e                    # the same suite with PostgreSQL behind the server (default: sqlite)
 E2E_DB=mariadb npm run e2e                     # the same suite with MariaDB behind the server
 ```
