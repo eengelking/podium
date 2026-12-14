@@ -550,7 +550,6 @@ code. A function's line number is on the page, not here, because it moves.
 | Console | `useConcluded` | What was concluded for the signed-in person, read again on the chat event; the console reads it once, for the notice on any page and Chat's banner. In `frontend/src/fleet/useConcluded.ts`. |
 | Console | `ChannelModal` | The New channel form, and a channel's description. In `frontend/src/fleet/components/ChatForms.tsx`. |
 | Console | `DirectModal` | The New direct message form, which picks people and agents. In `frontend/src/fleet/components/ChatForms.tsx`. |
-| Console | `ChatConversation` | A conversation of people and agents, its thread, members and composer. In `frontend/src/fleet/components/ChatConversation.tsx`. |
 | Console | `ChatGroupChannel` | A group's private channel, its messages and membership lines merged by time, its members and composer. In `frontend/src/fleet/components/ChatGroupChannel.tsx`. |
 | Console | `ChatGroupChannelOther` | A group channel an Admin is not in, which asks first and then reads it. In `frontend/src/fleet/components/ChatGroupChannelOther.tsx`. |
 | Console | `ReadWarning` | The warning an Admin confirms before reading a group channel, which says how many members it tells. In `frontend/src/fleet/components/GroupChannelReads.tsx`. |
@@ -560,7 +559,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Console | `conversationAddresses` | The @ list of a conversation, one address for each member. In `frontend/src/fleet/chatData.ts`. |
 | Console | `conversationFor` | The For line under a message, who an @ addressed or everyone. In `frontend/src/fleet/chatData.ts`. |
 | Console | `conversationDelivery` | The delivery line under a message, from its agents' states. In `frontend/src/fleet/chatData.ts`. |
-| Console | `ChatThread` | The messages as rows, the header with the members stack, and the live region. In `frontend/src/fleet/components/ChatThread.tsx`. |
+| Console | `ChatThread` | The messages as rows, the header with the members stack, and the live region; the one thread for a channel, a Direct Message and a conversation of people and agents. In `frontend/src/fleet/components/ChatThread.tsx`. |
 | Console | `useOwnMessageNav` | The keyboard and menus of a thread, one copy for a channel, a Direct Message and a conversation of people. In `frontend/src/fleet/components/useOwnMessageNav.ts`. |
 | Console | `ChatComposer` | The message box, one box with a tools row and a Send icon. In `frontend/src/fleet/components/ChatComposer.tsx`. |
 | Console | `ChatSidebar` | Channels, Direct Messages and people and agents under foldable titles with + buttons. In `frontend/src/fleet/components/ChatSidebar.tsx`. |
@@ -581,6 +580,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Console | `DeleteMessageDialog` | The confirmation before a message is deleted. In `frontend/src/fleet/components/ChatThread.tsx`. |
 | Console | `useThread` | The open thread; reads the newest and the earlier pages again on the signal, keeps the message objects that did not change so a memoized row is not drawn again, and puts an edited or deleted message in place. In `frontend/src/fleet/useChat.ts`. |
 | Console | `useConversation` | The open conversation of people and agents, read through the same paging as useThread, so it lands with the overview, keeps the unchanged message objects, and reads the earlier pages again on the signal. In `frontend/src/fleet/useChat.ts`. |
+| Console | `useConvoThread` | The adapter that gives an open conversation to ChatThread as a convo thread, an edit or a delete landing through its patch. In `frontend/src/fleet/useChat.ts`. |
 | Console | `useRovingList` | One tab stop for the message list, moved with the arrow keys. In `frontend/src/fleet/useRovingList.ts`. |
 | Console | `useChatOverview` | Reads the overview again when the chat event moves, and keeps the records of deleted conversations (gone) even from a read a newer one replaced; it lands with the open thread's read through a Landing, so Chat is drawn once for the two. In `frontend/src/fleet/useChat.ts`. |
 | Console | `useReadingPing` | An Admin's open ask, Activity, whole text or live feed posts a reading every 15 seconds. In `frontend/src/fleet/sessionReads.tsx`. |
