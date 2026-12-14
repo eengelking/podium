@@ -309,10 +309,10 @@ export function ChatSidebar(p: SidebarProps) {
     ), { open: () => p.onPerson(name), aria: `Actions for ${name}`, title: `Message ${name}` });
   };
   const others = o.people.filter((x) => !x.you);
-  // People and agents, paged ten at a time (#1272): rows that need this person first (unread, mentions, a running agent), then the newest last message.
+  // People and agents, paged ten at a time (#1272): rows that need this person first (unread, mentions, an agent that is running, delegating or waiting for you), then the newest last message.
   const peopleEntries = orderPeople([
-    ...agentRows.map((it) => ({ key: `a:${it.item.sessionId}`, name: it.item.name, ...peopleSort(o.directs, (x) => x.sessionId === it.item.sessionId, it.leaving || agentState(p.sessions, it.item.sessionId, it.item.status) === "running"), node: () => agentRow(it) })),
-    ...others.map((x) => ({ key: `p:${x.name}`, name: x.name, ...peopleSort(o.directs, (q) => q.kind === "person" && q.name === x.name, false), node: () => personRow(x.name) })),
+    ...agentRows.map((it) => ({ key: `a:${it.item.sessionId}`, name: it.item.name, ...peopleSort(o.directs, (x) => x.sessionId === it.item.sessionId, agentState(p.sessions, it.item.sessionId, it.item.status), it.leaving), node: () => agentRow(it) })),
+    ...others.map((x) => ({ key: `p:${x.name}`, name: x.name, ...peopleSort(o.directs, (q) => q.kind === "person" && q.name === x.name, null), node: () => personRow(x.name) })),
   ]);
   const pePages = Math.max(1, Math.ceil(peopleEntries.length / PEOPLE_PER_PAGE));
   const peAt = Math.min(pePage, pePages - 1);
