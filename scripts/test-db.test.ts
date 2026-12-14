@@ -65,7 +65,7 @@ function run(args: string[], env: Record<string, string> = {}) {
   mkdirSync(join(root, "server"));
   mkdirSync(join(root, "bin"));
   mkdirSync(join(root, "state"));
-  for (const f of ["test-db.mjs", "db-servers.sh", "db-lock.sh", "db-adapters.mjs", "container-labels.mjs"]) copyFileSync(join(REPO, "scripts", f), join(root, "scripts", f));
+  for (const f of ["test-db.mjs", "db-servers.sh", "db-lock.sh", "db-adapters.mjs", "container-labels.mjs", "git-bin.mjs"]) copyFileSync(join(REPO, "scripts", f), join(root, "scripts", f));
   writeFileSync(join(root, "bin", "engine"), FAKE_ENGINE);
   writeFileSync(join(root, "bin", "npx"), FAKE_NPX);
   chmodSync(join(root, "bin", "engine"), 0o755);
