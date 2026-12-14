@@ -34,6 +34,15 @@ describe("the scripts that start containers remove them with their volumes", () 
   });
 });
 
+// A database whose entry has a dataTmpfs keeps its data folder in memory (#1621): e2e-up.sh mounts it as a tmpfs and makes no volume for it, and mounts a named volume otherwise.
+describe("the e2e database's data folder", () => {
+  it("is a tmpfs when the table gives one, and a named, labelled volume when it does not", () => {
+    const text = lines("e2e-up.sh").join("\n");
+    expect(text).toMatch(/if \[\[ -n "\$DB_DATA_TMPFS" \]\]; then\s+data_mount=\(--tmpfs "\$DB_DATA_DIR:\$DB_DATA_TMPFS"\)\s+else[\s\S]*?volume create --label "\$LABEL=\$RUN" "\$\{PODIUM_LABELS\[@\]\}" "\$DBV"[\s\S]*?data_mount=\(-v "\$DBV:\$DB_DATA_DIR"\)\s+fi/);
+    expect(lines("e2e-up.sh").filter((l) => /\$E run -d --name "\$DBC"/.test(l))[0]).toContain('"${data_mount[@]}"');
+  });
+});
+
 // `down` removes the e2e objects of every run on the machine, another session's running suite included. Nothing tells a person or an agent to use it to clear leftovers.
 describe("no advice to run `down` to clear leftovers", () => {
   const text = (path: string): string => readFileSync(join(SCRIPTS, "..", path), "utf8");

@@ -53,7 +53,9 @@ Environment:
                     mariadb) its container runs beside the server on the same private network, the server gets PODIUM_DB=<kind>://...
                     for it, and "a fresh database" (the specs' restart) drops and recreates that database instead of emptying /data.
                     The password is random per run, kept in mode-600 env files and scrubbed from the server log copy, and printed
-                    nowhere; the server's own output shows host:port/dbname only.
+                    nowhere; the server's own output shows host:port/dbname only. A database whose entry has a dataTmpfs
+                    (scripts/db-adapters.mjs: MariaDB today) keeps its data folder in memory, so its restart is a quarter faster
+                    (#1621); any other uses a named volume.
   E2E_PG_IMAGE      The PostgreSQL image for E2E_DB=postgres (default docker.io/library/postgres:17-alpine, the tested version 17;
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
   E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
@@ -218,7 +220,8 @@ teardown() {
   if [[ "${E2E_KEEP:-0}" == 1 ]]; then
     $E rm -f -v "$CYC" >/dev/null 2>&1
     keep_db="" ; keep_dbv=""
-    [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; keep_dbv=" $DBV" ; }
+    # A database whose data folder is a tmpfs has no volume: its data goes with the container.
+    [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; [[ -n "$DB_DATA_TMPFS" ]] || keep_dbv=" $DBV" ; }
     # Names this run's own objects, never `down`, which removes every run's.
     say "kept $WORK and volume $VOL (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db; $E volume rm -f $VOL$keep_dbv; $E network rm -f $NET; rm -rf $WORK"
     $E stop "$SRV" >/dev/null 2>&1
@@ -253,10 +256,17 @@ server_wait() {
 # name, run inside the container with the credentials it already holds).
 
 db_create() {
-  # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place.
-  $E volume rm -f "$DBV" >/dev/null 2>&1
-  $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$DBV" >/dev/null || return 1
-  $E run -d --name "$DBC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" -v "$DBV:$DB_DATA_DIR" --network "$NET" --network-alias "$DBC" ${LIMITS[@]+"${LIMITS[@]}"} \
+  local data_mount
+  if [[ -n "$DB_DATA_TMPFS" ]]; then
+    # The data folder is memory: it overrides the image's VOLUME, so there is no volume at all, and it goes with the container (#1621).
+    data_mount=(--tmpfs "$DB_DATA_DIR:$DB_DATA_TMPFS")
+  else
+    # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place.
+    $E volume rm -f "$DBV" >/dev/null 2>&1
+    $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$DBV" >/dev/null || return 1
+    data_mount=(-v "$DBV:$DB_DATA_DIR")
+  fi
+  $E run -d --name "$DBC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "${data_mount[@]}" --network "$NET" --network-alias "$DBC" ${LIMITS[@]+"${LIMITS[@]}"} \
     --env-file "$WORK/db.env" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null || return 1
   local i
   for i in $(seq 1 120); do

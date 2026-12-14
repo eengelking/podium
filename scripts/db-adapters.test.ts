@@ -143,6 +143,16 @@ describe("db-adapters.mjs", () => {
     for (const a of servers) expect(a.dataDir, `${a.kind} needs dataDir in scripts/db-adapters.mjs, or its container leaves an anonymous volume`).toMatch(/^\//);
   });
 
+  it("puts a test or e2e container's data folder in memory only where it was measured faster (#1621)", () => {
+    const tmpfs = (kind: string, use: "test" | "e2e") => /^DB_DATA_TMPFS='(.*)'$/m.exec(shellOf(plan(kind, use)))?.[1];
+    // PostgreSQL's server tests and both of MariaDB's use a tmpfs of a set size; PostgreSQL's e2e container, which was no faster on one, keeps its named volume.
+    expect(tmpfs("postgres", "test")).toBe("rw,size=1g");
+    expect(tmpfs("mariadb", "test")).toBe("rw,size=1g");
+    expect(tmpfs("mariadb", "e2e")).toBe("rw,size=1g");
+    expect(tmpfs("postgres", "e2e")).toBe("");
+    for (const a of servers) for (const part of [a.test, a.e2e]) if (part?.dataTmpfs) expect(part.dataTmpfs, `${a.kind} needs a size, or the tmpfs is half the VM's memory`).toMatch(/(^|,)size=\d+[kmg]($|,)/);
+  });
+
   it("answers its commands, and refuses a bad one", () => {
     const out: string[] = [];
     const say = (s: string) => out.push(s);
