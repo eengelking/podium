@@ -68,7 +68,7 @@ describe('chat: a group channel', () => {
     cy.tid('chat-group-line').should('have.length', 2).first().should('contain.text', 'added Ed to the group platform-team');
     cy.tid('chat-members-toggle').click();
     cy.get('#ch-members').should('contain.text', 'Ed').and('contain.text', 'Maya').and('contain.text', 'In the group platform-team');
-    cy.get('#ch-members button[aria-label="Close members"]').click();
+    cy.get('#ch-members button[aria-label="Close panel"]').click();
     cy.get('textarea[data-testid="chat-box"]').type(FROM_ED);
     cy.tid('chat-send').click();
     cy.tid('chat-message').should('have.length', 1).first().should('contain.text', FROM_ED);

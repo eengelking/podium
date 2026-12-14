@@ -32,6 +32,13 @@ const choose = (text, name) => {
   rightClick(text);
   menuItem(name).click();
 };
+/** Another person's message has Pin message first and no Edit or Delete (#1036). */
+const noEditOrDelete = () => cy.tid('chat-menu').find('[role=menuitem]').should(($i) => {
+  const acts = [...$i].map((i) => i.dataset.act);
+  expect(acts[0]).to.eq('pin-message');
+  expect(acts).not.to.include.members(['edit-message']);
+  expect(acts).not.to.include.members(['delete-message']);
+});
 const editor = () => cy.get('textarea[aria-label="Edit your message"]');
 const save = () => cy.tid('chat-edit').contains('button', /^Save$/).click();
 const dialog = () => cy.get('[role=alertdialog]');
@@ -75,7 +82,7 @@ describe('chat: edit and delete your own messages in My group', () => {
     msg('Alpha: first note.').find('button').should('not.exist');
     rightClick('Alpha: first note.');
     cy.tid('chat-menu').should('be.visible').and('have.attr', 'role', 'menu').and('have.attr', 'aria-label', 'Your message');
-    cy.tid('chat-menu').find('[role=menuitem]').should('have.length', 2);
+    cy.tid('chat-menu').find('[role=menuitem]').should(($i) => expect([...$i].map((i) => i.dataset.act)).to.deep.eq(['edit-message', 'pin-message', 'delete-message']));
     menuItem(/^Edit message/).should('not.have.attr', 'aria-disabled');
     menuItem(/^Delete message/).should('not.have.attr', 'aria-disabled');
     cy.tid('chat-menu').find('.why').should('not.exist');
@@ -84,15 +91,21 @@ describe('chat: edit and delete your own messages in My group', () => {
     cy.focused().should('have.attr', 'role', 'menuitem').and('contain.text', 'Edit message');
     cy.focused().type('{esc}');
     cy.tid('chat-menu').should('not.exist');
-    // Another person's message and an agent's have no such menu, and neither has the agent's reply in My group.
+    // Another person's message and an agent's have no Edit or Delete: since #1036 their menu is "Message by <name>" and offers Pin message first and its sender's items (Message, Mention, Open), never Edit or Delete, also the agent's reply in My group.
+    const onlyPin = () => {
+      cy.tid('chat-menu').should('have.attr', 'aria-label').and('match', /^Message by /);
+      noEditOrDelete();
+      cy.focused().type('{esc}');
+      cy.tid('chat-menu').should('not.exist');
+    };
     rightClick('Reply from the agent in My group.');
-    cy.tid('chat-menu').should('not.exist');
+    onlyPin();
     cy.chatRow(GENERAL).find('button.ch-row').click();
     msg('Alex says hello in General.').find('button.ch-more, .ch-more').should('not.exist');
     rightClick('Alex says hello in General.');
-    cy.tid('chat-menu').should('not.exist');
+    onlyPin();
     rightClick('Agent reply in General.');
-    cy.tid('chat-menu').should('not.exist');
+    onlyPin();
     msg('Alex says hello in General.').find('.ch-tx').should('be.visible');
   });
 
@@ -369,6 +382,8 @@ describe('chat: a second console sees an edit and a delete at once', () => {
       msg('Live target, edited by Ed').find('.ed-edited').should('exist');
       // Alex has no menu on it.
       rightClick('Live target, edited by Ed');
+      noEditOrDelete();
+      cy.focused().type('{esc}');
       cy.tid('chat-menu').should('not.exist');
       as('Ed', 'DELETE', `/chat/channels/general/messages/${oldest}`).its('status').should('eq', 200);
       cy.get('.ed-del').should('have.length', 1).first().should(($d) => expect($d.text()).to.match(/^This message was deleted by Ed at \d{2}:\d{2}\.$/));

@@ -2,7 +2,7 @@
 // opening it shows a page with no content and a "Read as an Admin..." button. The warning's Cancel reads nothing (no record); confirming reads, tells every member, and shows a red banner with Stop reading and no
 // message box. A sole Admin (no other Admin who can sign in) also sees the sole-Admin banner on any read, with members or not. A member sees a red notice naming the Admin (the "Admin reading" tag is on the Admin's own Group channels row and, since #1433, on the member's own row),
 // and a record line that stays. The admin secret is offered no read and the route refuses it 403 `needs-named-admin`. An Admin who is a member reads as a member with no record. An Admin's browse of a person's
-// conversations (`?owner=`) lists no group channel, and an archived channel cannot be read. Not asserted here (unit and server tests): the reporter callout, the Admin log rows and the search warning.
+// conversations (`?owner=`) lists no group channel, and an archived channel cannot be read. An Admin's search (#1036) of a group channel picked in the results' Conversation filter asks first with its own warning ("Search and tell N members"), shows a red note with Stop, and tells the members the same way. Not asserted here (unit and server tests): the reporter callout and the Admin log rows.
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. The read that a member must see live is made through the API the way the
 // Admin's open page makes it, because only one browser is open at a time. A reading shows for 30 seconds after the last ping, so a tag read on a row is read on a channel no one has read.
 
@@ -168,6 +168,44 @@ describe('chat: an Admin reads a group channel', () => {
       expect(JSON.stringify(r.body)).to.contain('needs-named-admin');
       expect(JSON.stringify(r.body)).not.to.contain(TEXT);
     });
+  });
+
+  it('lets an Admin search a group channel they are not in: the pick asks first, Cancel searches nothing, and confirming shows the red note with Stop and tells the members', () => {
+    openAs(dana);
+    cy.get('input[aria-label="Search all your chats"]').type('rollout{enter}');
+    cy.tid('chat-search-pane').should('exist');
+    cy.get('input[placeholder="Any you can read"]').type('night');
+    cy.contains('[role=option]', CREW).should('contain.text', 'not yours: searching it tells its 2 members').click();
+    cy.get('[role=group][aria-label="Conversations searched"]').should('contain.text', `${CREW}, searching it tells its members`);
+    cy.tid('chat-search-pick').should('contain.text', `You are not in ${CREW}. Searching it asks first, and tells its 2 members.`);
+    cy.tid('chat-search-hit').should('not.exist');
+    reads(gid).then((before) => {
+      cy.tid('chat-search-ask').click();
+      cy.get('[role=alertdialog]').should('have.attr', 'aria-labelledby', 'gcr-h');
+      cy.get('#gcr-h').should('have.text', `Search ${CREW} as an Admin?`);
+      cy.tid('chat-group-warning').should('contain.text', 'all 2 members are told, in the console and in podium-reporter, for as long as you search').and('contain.text', 'never the text');
+      cy.tid('chat-group-confirm-read').should('have.text', 'Search and tell 2 members');
+      cy.contains('[role=alertdialog] button', 'Cancel').click();
+      cy.get('[role=alertdialog]').should('not.exist');
+      cy.tid('chat-search-pick').should('exist');
+      cy.tid('chat-search-hit').should('not.exist');
+      reads(gid).should('have.length', before.length);
+      cy.tid('chat-search-ask').click();
+      cy.tid('chat-group-confirm-read').click();
+      cy.tid('chat-search-admin-reading').should('contain.text', `You are searching ${CREW} as an Admin. You cannot send here.`).and('contain.text', 'All 2 members are told, in the console and in the reporter, while you search.').and('contain.text', 'never the text');
+      cy.tid('chat-search-hit').should('have.length', 1).first().should('contain.text', TEXT);
+      // Reads of one channel by one Admin less than 30 minutes apart are one record (the earlier read by Dana), so the search adds no second line; the record stays and holds no text.
+      reads(gid).should('have.length', before.length);
+    });
+    cy.tid('chat-search-stop').should('have.text', 'Stop').click();
+    cy.tid('chat-search-admin-reading').should('not.exist');
+    cy.tid('chat-search-hit').should('not.exist');
+    // The member is told, as for a read: the channel's row says Admin reading and its banner names the Admin.
+    openAs(maya);
+    cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
+    cy.chatRow(`g:${gid}`).find('button.ch-row').click();
+    cy.tid('chat-group-reading-banner').should('contain.text', 'Dana (an Admin) is reading this channel.');
+    cy.tid('chat-group-read-record').first().should('contain.text', 'Dana (an Admin) read this channel on ').and('not.contain.text', TEXT);
   });
 
   it('refuses a read that was not confirmed, and a person who is not an Admin', () => {
