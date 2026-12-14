@@ -82,7 +82,7 @@ export function ChatSidePanel(p: SidePanelProps) {
   };
   const at = tabs.indexOf(tab);
   // The tab row's own keys, as the Activity window's tabs: Left and Right move, Home and End go to the ends.
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const next = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
     if (next === null) return;
     e.preventDefault();
@@ -100,11 +100,11 @@ export function ChatSidePanel(p: SidePanelProps) {
               <Chev />
             </button>
           )}
-          <div className="tabs pn-tabs" role="tablist" aria-label="Right panel" ref={list} onKeyDown={onKey}>
+          <div className="tabs pn-tabs" role="tablist" aria-label="Right panel" ref={list}>
             {tabs.map((t) => {
               const n = count(t);
               return (
-                <button key={t} type="button" role="tab" id={tabId(t)} aria-selected={t === tab} aria-controls={`${p.id}-view`} tabIndex={t === tab ? 0 : -1} onClick={() => p.onTab(t)}>
+                <button key={t} type="button" role="tab" id={tabId(t)} aria-selected={t === tab} aria-controls={`${p.id}-view`} tabIndex={t === tab ? 0 : -1} onKeyDown={onKey} onClick={() => p.onTab(t)}>
                   <span className="pn-tl">{LABEL[t]}</span>
                   {n !== null && (
                     <>

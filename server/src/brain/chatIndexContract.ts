@@ -19,8 +19,8 @@ export function chatIndexContract(name: string, make: () => ChatIndex): void {
   describe(`the Chat index contract: ${name}`, () => {
     it('finds a message that holds every query word, a word from three characters by its beginning, and folds case and width', () => {
       const index = fill(make(), msg('a', 'The deploy failed at 03:00'), msg('b', 'deployment notes'), msg('c', 'dependency update'), msg('d', 'ＦＵＬＬ width text'));
-      expect(find(index, 'deploy').sort()).toEqual(['a', 'b']);
-      expect(find(index, 'dep').sort()).toEqual(['a', 'b', 'c']);
+      expect(find(index, 'deploy').sort((x, y) => x.localeCompare(y))).toEqual(['a', 'b']);
+      expect(find(index, 'dep').sort((x, y) => x.localeCompare(y))).toEqual(['a', 'b', 'c']);
       // Two characters match that word only.
       expect(find(index, 'de')).toEqual([]);
       // Every word must be held.
@@ -40,7 +40,7 @@ export function chatIndexContract(name: string, make: () => ChatIndex): void {
     it('searches only the parts it is given, and a message of another part is never found', () => {
       const index = fill(make(), msg('pub', 'incident report'), msg('gch', 'incident in the crew', { part: B }), msg('cnv', 'incident between us', { part: C }));
       expect(find(index, 'incident')).toEqual(['pub']);
-      expect(index.search({ parts: [A, B], query: 'incident' }).map((h) => h.id).sort()).toEqual(['gch', 'pub']);
+      expect(index.search({ parts: [A, B], query: 'incident' }).map((h) => h.id).sort((x, y) => x.localeCompare(y))).toEqual(['gch', 'pub']);
       expect(index.search({ parts: [], query: 'incident' })).toEqual([]);
       expect(index.search({ parts: ['public:none'], query: '' })).toEqual([]);
       // A part named twice is searched once.
@@ -85,7 +85,7 @@ export function chatIndexContract(name: string, make: () => ChatIndex): void {
       index.remove('none');
       expect(find(index, 'this')).toEqual(['a']);
       expect(index.revOf('b')).toBeUndefined();
-      expect([...index.revs(B).keys()].sort()).toEqual(['c', 'd']);
+      expect([...index.revs(B).keys()].sort((x, y) => x.localeCompare(y))).toEqual(['c', 'd']);
       expect(index.removePart(B)).toBe(2);
       expect(index.removePart(B)).toBe(0);
       expect(index.revs(B).size).toBe(0);

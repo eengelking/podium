@@ -281,7 +281,7 @@ function ChatBody(props: ChatPageProps) {
   const openResult = (item: SearchItem, name: string): boolean => {
     if (!o) return false;
     const t = item.thread;
-    const gid = t.startsWith("gch:") ? Number(t.slice("gch:".length)) : NaN;
+    const gid = t.startsWith("gch:") ? Number(t.slice("gch:".length)) : Number.NaN;
     const ch = o.channels.find((c) => c.thread === t);
     const d = t.startsWith("dm:") ? o.directs.find((x) => dmKey(x) === t) : undefined;
     const cid = t.startsWith("convo:") ? t.slice("convo:".length) : null;
