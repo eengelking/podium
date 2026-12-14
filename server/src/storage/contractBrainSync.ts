@@ -73,7 +73,7 @@ export function brainSyncCases(o: Openers): void {
     expect(await s.brain.mirrorsOf(FOLDER, T0)).toEqual([]);
     expect(await s.brain.setMirrors(FOLDER, [{ memoryId: a.id, baseVersion: a.versionId! }, { memoryId: b.id, baseVersion: b.versionId! }], ed.id, T0)).toBe(2);
     const first = await s.brain.mirrorsOf(FOLDER, T0 + 1);
-    expect(first.map((r) => r.memoryId)).toEqual([a.id, b.id].sort());
+    expect(first.map((r) => r.memoryId)).toEqual([a.id, b.id].sort((x, y) => x.localeCompare(y)));
     const mirrorA = first.find((r) => r.memoryId === a.id)!;
     const hashA = (await s.brain.memoryVersion(a.versionId!))!.hash;
     expect(mirrorA).toEqual({ ...FOLDER, memoryId: a.id, baseVersion: a.versionId, syncedAt: T0, expired: false, state: 'active', currentVersion: a.versionId, currentHash: hashA, baseHash: hashA, conflictId: null });
@@ -242,7 +242,7 @@ export function brainSyncCases(o: Openers): void {
     // The other memory keeps its version and its mirror, and this memory's mirror keeps no text, only the id its sync deletes the file by.
     expect(await versionIds(s, other.id)).toEqual([other.versionId]);
     expect((await s.brain.mirrorsOf(FOLDER, T0 + 6)).map((r) => [r.memoryId === m1.id, r.state, r.baseHash === null])).toEqual(
-      [m1.id, other.id].sort().map((id) => (id === m1.id ? [true, 'deleted', true] : [false, 'active', false])),
+      [m1.id, other.id].sort((x, y) => x.localeCompare(y)).map((id) => (id === m1.id ? [true, 'deleted', true] : [false, 'active', false])),
     );
     // The two uploads that are left go with their week.
     expect(await s.brain.sweepBrain(T0 + 5 + 7 * DAY_MS + 5)).toMatchObject({ uploads: 2 });
@@ -390,7 +390,7 @@ export function brainSyncCases(o: Openers): void {
     const hashOf = async (m: MemoryView): Promise<string> => (await s.brain.memoryVersion(m.versionId!))!.hash;
     expect(await s.brain.syncSet(ed.id, shop.id, false)).toEqual([{ memoryId: inShop.id, versionId: inShop.versionId, hash: await hashOf(inShop), name: 'In shop', state: 'active', projectId: shop.id }]);
     const withGlobal = await s.brain.syncSet(ed.id, shop.id, true);
-    expect(withGlobal.map((i) => i.name).sort()).toEqual(['Global one', 'In shop']);
+    expect(withGlobal.map((i) => i.name).sort((x, y) => x.localeCompare(y))).toEqual(['Global one', 'In shop']);
     expect(withGlobal.find((i) => i.memoryId === global.id)).toMatchObject({ projectId: null, versionId: global.versionId });
     // A folder with no project mirrors the Global memories when asked, and nothing otherwise.
     expect((await s.brain.syncSet(ed.id, null, true)).map((i) => i.name)).toEqual(['Global one']);

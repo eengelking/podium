@@ -44,7 +44,7 @@ function prng(seed: number): () => number {
 
 /** What two records say, apart from the ids the server gave their resources and the line end a file ends with. */
 const textKey = (r: SyncRecordIn | SyncRecord | BrainContentIn): string =>
-  JSON.stringify([r.type, r.name, r.description, syncNormalizeText(r.body), [...r.tags].sort(), r.resources.map((x) => [x.name, x.description, syncNormalizeText(x.content)])]);
+  JSON.stringify([r.type, r.name, r.description, syncNormalizeText(r.body), [...r.tags].sort((a, b) => a.localeCompare(b)), r.resources.map((x) => [x.name, x.description, syncNormalizeText(x.content)])]);
 
 /** What crosses the wire is JSON, so the server's own parsers read exactly that. */
 const wire = <T>(v: T): unknown => JSON.parse(JSON.stringify(v));
@@ -518,8 +518,8 @@ async function model(s: Storage, seed: number, seen: Map<string, number>): Promi
     for (const m of mirrors) await secondSyncChangesNothing(m);
 
     // 4. two mirrors with no edits since hold the same files for the memories they share, and those are the memories the folder's set holds.
-    const live = (await activeIds()).sort();
-    for (const m of mirrors) expect([...m.entries.keys()].sort(), `${m.key} mirrors the folder's set (seed ${seed}); released ${JSON.stringify([...m.released])}\n${trace.slice(-40).join('\n')}`).toEqual(live);
+    const live = (await activeIds()).sort((a, b) => a.localeCompare(b));
+    for (const m of mirrors) expect([...m.entries.keys()].sort((a, b) => a.localeCompare(b)), `${m.key} mirrors the folder's set (seed ${seed}); released ${JSON.stringify([...m.released])}\n${trace.slice(-40).join('\n')}`).toEqual(live);
     for (const id of live) {
       const view = (await s.brain.memoryView(id))!;
       for (const m of mirrors) expect(m.files.has(m.entries.get(id)!.file), `${m.key} has the file of ${id} (seed ${seed}); its last plan: ${m.last.map((x) => `${x.memoryId?.slice(0, 4)}=${x.outcome}/${x.reason}${x.held ? '/held' : ''}`).join(' ')}; the trace ends:\n${trace.slice(-25).join('\n')}`).toBe(true);

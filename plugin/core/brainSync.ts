@@ -27,12 +27,20 @@ export function syncRecordText(c: SyncRecord): string {
  * of a file's name (`a-z`, `0-9`, `-`), so two memories whose names differ only in case or punctuation are the same name.
  */
 export function syncNormalizedName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const hyphenated = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  let start = 0;
+  let end = hyphenated.length;
+  while (start < end && hyphenated[start] === '-') start++;
+  while (end > start && hyphenated[end - 1] === '-') end--;
+  return hyphenated.slice(start, end);
 }
 
 /** A text as the sync compares texts: line ends `\n` and no trailing line end, so a body is the same text on a machine that writes CRLF or ends its files with a newline. `brainMerge.ts` keeps its own copy, and `brainMerge.test.ts` holds the two equal. */
 export function syncNormalizeText(s: string): string {
-  return s.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const t = s.replace(/\r\n?/g, '\n');
+  let end = t.length;
+  while (end > 0 && t.charCodeAt(end - 1) === 10) end--;
+  return t.slice(0, end);
 }
 
 /** The most files, entries and memories one call names (the server's own cap, so a reporter splits a larger folder across calls). */

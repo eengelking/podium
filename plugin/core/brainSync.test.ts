@@ -1,13 +1,13 @@
 // What a reporter does before it uploads a file (#1408, SPEC 13.5): the cleaning, the hash, the secret scan that never keeps text, and the shrink guard.
 import { describe, test, expect } from 'claude-code/testing';
-import { syncCleanLine, syncCleanRecord, syncCleanText, syncRecordHash, syncRecordText, syncSecretsIn, syncShrinks, type SyncRecordIn } from './brainSync.ts';
+import { syncCleanLine, syncCleanRecord, syncCleanText, syncNormalizedName, syncNormalizeText, syncRecordHash, syncRecordText, syncSecretsIn, syncShrinks, type SyncRecordIn } from './brainSync.ts';
 import { secretPatternNames } from './diffRedact.ts';
 
 const rec = (over: Partial<SyncRecordIn> = {}): SyncRecordIn => ({ type: 'feedback', name: 'Tabs', description: 'When editing', body: 'Use tabs.', tags: ['a'], resources: [], ...over });
 
 describe('cleaning, before anything is hashed', () => {
   test('controls are stripped and line ends are one, and a tab and a line feed stay in a body', () => {
-    expect(syncCleanText('a\u0000b‮c\r\nd\re\tf\u0085')).toBe('abc\nd\ne\tf');
+    expect(syncCleanText('a\u0000b\u202Ec\r\nd\re\tf\u0085')).toBe('abc\nd\ne\tf');
     expect(syncCleanLine(' a\u0007\n b\tc  ')).toBe('a  b c');
   });
   test('a record is cleaned as a whole: one-line fields, tags lowercased once, body and contents without a trailing line end, a new resource without an id', () => {
@@ -50,5 +50,22 @@ describe('the shrink guard', () => {
     expect(syncShrinks('a'.repeat(100), '')).toBe(true);
     expect(syncShrinks('', '')).toBe(false);
     expect(syncShrinks('a\r\n'.repeat(10), 'a\n'.repeat(10))).toBe(false);
+  });
+});
+
+describe('normalizing a text and a name has no backtracking cost', () => {
+  // The table was taken from the code as it stood before the regular expressions were replaced by loops, so it holds the behavior still.
+  const texts: [string, string][] = [['', ''], ['a', 'a'], ['\n', ''], ['\n\n\n', ''], ['a\n', 'a'], ['a\n\n\n', 'a'], ['\n\na', '\n\na'], ['a\r\nb\r\n\r\n', 'a\nb'], ['a\rb\n', 'a\nb'], ['a\r', 'a'], ['\r', ''], ['\r\n\r\n', ''], ['a\n \n', 'a\n '], ['a b\t\n', 'a b\t'], ['\n\r\n\r', '']];
+  const names: [string, string][] = [['', ''], ['Tabs', 'tabs'], [' Tabs ', 'tabs'], ['--a--', 'a'], ['A  b', 'a-b'], ['!!!', ''], ['-', ''], ['a-b', 'a-b'], ['a_b!c', 'a-b-c'], ['  x  y  ', 'x-y'], ['ÄB', 'b'], ['9 Lives', '9-lives'], ['---', ''], ['a---b', 'a-b'], ['--', '']];
+  test('a table of texts and of names comes out as it did', () => {
+    for (const [from, to] of texts) expect(syncNormalizeText(from)).toBe(to);
+    for (const [from, to] of names) expect(syncNormalizedName(from)).toBe(to);
+  });
+  test('a long run of line ends, spaces, tabs or controls is handled in one pass', () => {
+    expect(syncNormalizeText(`a${'\n'.repeat(5000)}`)).toBe('a');
+    expect(syncNormalizeText(`${'\n'.repeat(5000)}a${'\r\n'.repeat(5000)}`)).toBe(`${'\n'.repeat(5000)}a`);
+    expect(syncNormalizeText(`a${' \t\u0001\n'.repeat(3000)}x\n\n`)).toBe(`a${' \t\u0001\n'.repeat(3000)}x`);
+    expect(syncNormalizedName(`${'-'.repeat(5000)}a${' \t\n\u0001'.repeat(2000)}`)).toBe('a');
+    expect(syncNormalizedName(`${'!-'.repeat(5000)}!`)).toBe('');
   });
 });

@@ -112,6 +112,11 @@ describe('the body: merged by lines against the base', () => {
     for (const text of ['a\r\nb\r\n\r\n', 'a\rb\n', 'a\n\n\n', '', 'a b']) expect(merged(run(rec({ body: syncNormalizeText(text) }), { body: text }, { body: syncNormalizeText(text) })).body).toBe(syncNormalizeText(text));
     expect(syncNormalizeText('a\r\nb\r\n\r\n')).toBe('a\nb');
     expect(syncNormalizeText('a\rb\n')).toBe('a\nb');
+    // A table taken from the code before its regular expressions became loops, and a long run of line ends: the private copy and the reporter's agree on every one.
+    for (const [from, to] of [['', ''], ['\n\n\n', ''], ['\n\na', '\n\na'], ['a\r', 'a'], ['\r\n\r\n', ''], ['a\n \n', 'a\n '], ['a b\t\n', 'a b\t'], ['\n\r\n\r', ''], [`a${'\n'.repeat(5000)}`, 'a'], [`${'\n'.repeat(5000)}a${'\r\n'.repeat(5000)}`, `${'\n'.repeat(5000)}a`]] as [string, string][]) {
+      expect(syncNormalizeText(from)).toBe(to);
+      expect(merged(run(rec({ body: to }), { body: from }, { body: to })).body).toBe(to);
+    }
     expect(merged(body('one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n', 'one\ntwo\nthree\nFOUR\nfive\n')).body).toBe('one\ntwo\nthree\nFOUR\nfive');
     expect(merged(body('one\ntwo\nthree\nfour\nfive\n', 'one\ntwo\nthree\nfour\nfive')).body).toBe('one\ntwo\nthree\nfour\nfive');
   });

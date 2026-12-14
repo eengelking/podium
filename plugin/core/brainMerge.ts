@@ -32,7 +32,10 @@ export interface MergeInput {
 
 /** A text as a merge compares it: line ends `\n`, and no trailing line end. A body is the same text on a machine that writes CRLF or ends its files with a newline. (`syncNormalizeText` in `brainSync.ts` is the same; no value is imported between these files, because the server compiles them without the extension a plugin needs.) */
 function normalize(s: string): string {
-  return s.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const t = s.replace(/\r\n?/g, '\n');
+  let end = t.length;
+  while (end > 0 && t.charCodeAt(end - 1) === 10) end--;
+  return t.slice(0, end);
 }
 
 /** The most cells of the table a diff of two texts fills; a larger pair, after their common start and end are set aside, is one change. The result is a larger conflict and never a wrong merge. */
