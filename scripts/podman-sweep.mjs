@@ -25,7 +25,8 @@ An object is removable when
   - no run is going (no labelled container is running), it is not running itself, and its ${ISSUE} issue is closed on GitHub
     (\`gh issue view\`; an issue it cannot read, or "none", counts as open).
 An object with no ${PREFIX}* label, or only the older run label (${PREFIX}e2e, ${PREFIX}test-db), is reported as unknown and never removed.
-An object of a worktree that still exists with an open issue is kept. \`podium\` and \`podium-data\` are never touched. Removal is by id or
+An object is kept when it is running, when it belongs to a run that has a running container, when its worktree path still exists on disk
+though this checkout does not list it (another clone), and when its worktree exists and its issue is open or unknown. \`podium\` and \`podium-data\` are never touched. Removal is by id or
 name, one object at a time (rm -f -v, volume rm -f, network rm -f, rmi); there is no prune.
 
   --remove          remove what is listed as removable

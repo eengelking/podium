@@ -13,7 +13,8 @@ Takes the machine's database lock (scripts/db-lock.sh), starts one throwaway con
 (`node scripts/db-adapters.mjs kinds --server`; default: all of them), with a placeholder password on a free 127.0.0.1 port, waits up to
 two minutes for each to answer (and prints its last log lines when one does not), sets its test server variable (PODIUM_TEST_PG,
 PODIUM_TEST_MARIADB, ...), runs COMMAND in DIR (default: server/) and removes every container it started, however the run ends, and
-checks that none is left. Containers carry the label dev.podium.test-db.
+checks that none is left. Containers carry the label dev.podium.test-db, and with dev.podium.issue, dev.podium.branch and dev.podium.worktree (#1619)
+they and their named data volumes say whose they are; node scripts/podman-sweep.mjs lists what is safe to remove.
 
 Options:
   --image KIND=REF   Use this image for one kind (for example --image mariadb=docker.io/library/mariadb:11.8). Untested.
