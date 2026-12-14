@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gitBin } from "./git-bin.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PREFIX = "dev.podium.";
@@ -59,7 +60,7 @@ export function removeCommand(o) {
  * Sorts the objects into remove, keep and unknown. `worktrees` is a Set of paths, `issueStates` a Map from an issue number to "OPEN", "CLOSED" or
  * anything else (unknown); an issue not in the map is unknown, and so is "none".
  */
-export function planSweep({ objects, worktrees, issueStates, exists = () => false }) {
+export function planSweep({ objects, worktrees, issueStates, exists = (/** @type {string} */ _path) => false }) {
   const remove = [];
   const keep = [];
   const unknown = [];
@@ -137,7 +138,7 @@ function readIssueStates(objects, exec) {
 }
 
 /** The command. Returns the exit code. */
-export function run(argv, { out = (s) => process.stdout.write(`${s}\n`), exec = defaultExec, env = process.env } = {}) {
+export function run(argv, { out = (s) => void process.stdout.write(`${s}\n`), exec = defaultExec, env = process.env, git = "" } = {}) {
   let doRemove = false;
   let engine = env.CONTAINER_ENGINE || "podman";
   for (let i = 0; i < argv.length; i++) {
@@ -150,7 +151,7 @@ export function run(argv, { out = (s) => process.stdout.write(`${s}\n`), exec = 
     else if (a === "--engine" && argv[i + 1]) engine = argv[++i];
     else throw new Error(`unknown argument "${a}" (see --help)`);
   }
-  const wt = exec("git", ["worktree", "list", "--porcelain"]);
+  const wt = exec(git || gitBin(), ["worktree", "list", "--porcelain"]);
   if (wt.status !== 0) throw new Error("git worktree list failed, so no worktree can be told gone");
   const worktrees = parseWorktrees(wt.stdout);
   const objects = listObjects(engine, exec);

@@ -1,6 +1,6 @@
 // scripts/podman-sweep.mjs (#1619): which labelled containers, volumes, networks and images are safe to remove. The decision is a pure function over what
 // `podman ... --format json` printed, so it runs here with no engine, no git and no gh.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { normalize, parseWorktrees, planSweep, removeCommand, run } from "./podman-sweep.mjs";
 
 const L = (issue: string, wt: string, extra: Record<string, string> = {}) => ({ "dev.podium.issue": issue, "dev.podium.branch": `issue/${issue}-x`, "dev.podium.worktree": wt, ...extra });
@@ -111,7 +111,7 @@ describe("the command", () => {
       if (cmd === "gh") return { status: 1, stdout: "" };
       return { status: 0, stdout: JSON.stringify(engineOut[key] ?? []) };
     };
-    const code = run(args, { out: (s: string) => lines.push(s), exec });
+    const code = run(args, { out: (s: string) => void lines.push(s), exec: exec as never, git: "git" });
     return { code, text: lines.join("\n"), calls };
   }
   it("--help describes the dry run", () => {
@@ -132,5 +132,74 @@ describe("the command", () => {
   });
   it("rejects an unknown option", () => {
     expect(() => go(["--prune"])).toThrow(/unknown/);
+  });
+});
+
+describe("the command, edges", () => {
+  const liveWt = "/w/live";
+  type Over = { ps?: unknown; images?: unknown; inspect?: unknown; raw?: Record<string, string>; ghState?: string; rmFails?: boolean; failKey?: string; wtFails?: boolean; env?: Record<string, string> };
+  function go(args: string[], over: Over = {}) {
+    const lines: string[] = [];
+    const calls: string[] = [];
+    const exec = (cmd: string, a: string[]) => {
+      const key = a.join(" ");
+      calls.push(`${cmd} ${key}`);
+      if (cmd === "git") return { status: over.wtFails ? 1 : 0, stdout: `worktree ${liveWt}\n` };
+      if (cmd === "gh") return over.ghState ? { status: 0, stdout: `${over.ghState}\n` } : { status: 1, stdout: "" };
+      if (/^(rm|rmi|volume rm|network rm)\b/.test(key)) return { status: over.rmFails ? 1 : 0, stdout: "" };
+      if (over.failKey === key) return { status: 1, stdout: "" };
+      if (over.raw?.[key] !== undefined) return { status: 0, stdout: over.raw[key] };
+      if (key === "ps -a --format json") return { status: 0, stdout: JSON.stringify(over.ps ?? []) };
+      if (key === "images --format json") return { status: 0, stdout: JSON.stringify(over.images ?? []) };
+      if (key.startsWith("image inspect")) return { status: 0, stdout: JSON.stringify(over.inspect ?? []) };
+      return { status: 0, stdout: "[]" };
+    };
+    const code = run(args, { out: (s: string) => void lines.push(s), exec: exec as never, git: "git", env: over.env ?? {} });
+    return { code, text: lines.join("\n"), calls };
+  }
+  const orphan = { Id: "c1", Names: ["podium-e2e-11-1-srv"], Labels: L("11", gone), State: "exited" };
+
+  it("reads an engine that prints one json object per line", () => {
+    const lines = [JSON.stringify(orphan), JSON.stringify({ ...orphan, Id: "c2", Names: ["podium-e2e-11-2-srv"] })].join("\n");
+    const r = go([], { raw: { "ps -a --format json": lines } });
+    expect(r.text).toMatch(/would remove\s+container\s+podium-e2e-11-1-srv/);
+    expect(r.text).toMatch(/would remove\s+container\s+podium-e2e-11-2-srv/);
+  });
+  it("fails, and removes nothing, when git or the engine cannot list", () => {
+    expect(() => go([], { wtFails: true })).toThrow(/git worktree list failed/);
+    expect(() => go(["--remove"], { failKey: "volume ls --format json" })).toThrow(/volume ls --format json failed/);
+  });
+  it("reads an image's labels with image inspect when the list has none", () => {
+    const r = go([], { images: [{ Id: "i1", Names: ["localhost/podium-e2e:1"] }], inspect: [{ Id: "i1", Labels: L("11", gone) }] });
+    expect(r.calls).toContain("podman image inspect --format json i1");
+    expect(r.text).toMatch(/would remove\s+image\s+localhost\/podium-e2e:1/);
+  });
+  it("asks gh for the issue of a live worktree, and removes only when it says CLOSED", () => {
+    const mine = { Id: "c3", Names: ["podium-e2e-12-1-srv"], Labels: L("12", liveWt), State: "exited" };
+    const closed = go([], { ps: [mine], ghState: "CLOSED" });
+    expect(closed.calls).toContain("gh issue view 12 --json state -q .state");
+    expect(closed.text).toMatch(/would remove\s+container\s+podium-e2e-12-1-srv\s+no run is going and issue 12 is closed/);
+    expect(go([], { ps: [mine], ghState: "OPEN" }).text).toMatch(/keep\s+container\s+podium-e2e-12-1-srv/);
+    expect(go([], { ps: [mine] }).text).toMatch(/keep\s+container\s+podium-e2e-12-1-srv/);
+  });
+  it("exits 1 and says which object it could not remove", () => {
+    const r = go(["--remove"], { ps: [orphan], rmFails: true });
+    expect(r.code).toBe(1);
+    expect(r.text).toMatch(/could not remove container podium-e2e-11-1-srv/);
+    expect(r.text).toMatch(/removed: 0,/);
+  });
+  it("uses the engine named by --engine, then by CONTAINER_ENGINE, then podman", () => {
+    expect(go(["--engine", "nerdctl"]).calls[1]).toMatch(/^nerdctl ps/);
+    expect(go([], { env: { CONTAINER_ENGINE: "docker" } }).calls[1]).toMatch(/^docker ps/);
+    expect(go([]).calls[1]).toMatch(/^podman ps/);
+  });
+  it("writes to stdout when it is given no output function", () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(run(["--help"])).toBe(0);
+      expect(write).toHaveBeenCalledWith(expect.stringContaining("dry run"));
+    } finally {
+      write.mockRestore();
+    }
   });
 });

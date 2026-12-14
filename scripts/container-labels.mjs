@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gitBin } from "./git-bin.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -49,9 +50,9 @@ export function shellOf(labels) {
 }
 
 /** The checkout's branch and top folder; a folder that is not a git checkout has branch "none" and is its own worktree. */
-export function readCheckout(cwd) {
+export function readCheckout(cwd, gitPath = gitBin()) {
   const git = (...a) => {
-    const r = spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8" });
+    const r = spawnSync(gitPath, ["-C", cwd, ...a], { encoding: "utf8" });
     return r.status === 0 ? r.stdout.trim() : "";
   };
   const branch = git("branch", "--show-current") || (git("rev-parse", "--short", "HEAD") ? "detached" : "none");
@@ -59,7 +60,7 @@ export function readCheckout(cwd) {
 }
 
 /** The command. Returns the exit code. */
-export function run(argv, { out = (s) => process.stdout.write(`${s}\n`), env = process.env } = {}) {
+export function run(argv, { out = (s) => void process.stdout.write(`${s}\n`), env = process.env } = {}) {
   let mode = "--flags";
   let cwd = resolve(HERE, "..");
   for (let i = 0; i < argv.length; i++) {

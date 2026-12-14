@@ -2,11 +2,12 @@
 // an object is. scripts/container-labels.mjs derives them; scripts/podman-sweep.mjs reads them. The last test holds every script that creates an
 // object to carry the issue label, with `# label-ok: <why>` as the way out for one that cannot.
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { issueOf, labelArgs, labelsFor, run, shellOf } from "./container-labels.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { issueOf, labelArgs, labelsFor, readCheckout, run, shellOf } from "./container-labels.mjs";
 
 const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 
@@ -44,7 +45,32 @@ describe("labelsFor and the forms of it", () => {
 
 describe("the command", () => {
   const out: string[] = [];
-  const o = (s: string) => out.push(s);
+  const o = (s: string) => void out.push(s);
+  it("writes to stdout when it is given no output function", () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(run(["--issue"], { env: { PODIUM_ISSUE: "7" } })).toBe(0);
+      expect(write).toHaveBeenCalledWith("7\n");
+    } finally {
+      write.mockRestore();
+    }
+  });
+  it("prints the shell and json forms, and --cwd reads another checkout", () => {
+    out.length = 0;
+    expect(run(["--shell", "--cwd", SCRIPTS], { out: o, env: {} })).toBe(0);
+    expect(out[0]).toMatch(/^PODIUM_LABELS=\(.*\)\nPODIUM_ISSUE=/);
+    out.length = 0;
+    expect(run(["--json"], { out: o, env: { PODIUM_ISSUE: "5" } })).toBe(0);
+    expect(JSON.parse(out[0])["dev.podium.issue"]).toBe("5");
+  });
+  it("gives a folder that is not a git checkout branch none and itself as its worktree", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "labels-")));
+    try {
+      expect(readCheckout(dir)).toEqual({ branch: "none", worktree: dir });
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
   it("--help says what it prints", () => {
     expect(run(["--help"], { out: o })).toBe(0);
     expect(out.join("\n")).toMatch(/--shell/);
