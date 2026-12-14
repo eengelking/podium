@@ -28,7 +28,7 @@ export type AdminReadRecord = AdminReadRow;
 const LIST_PHRASE = 'is looking at your Podium conversation list';
 
 
-/** A reporter session of the person that is told, and what the Admin stopped, in the words after "the Admin": `removed all messages in your Podium group`. */
+/** A reporter session of the person that is told, and what the Admin stopped, in the words after "the Admin": `removed all but the pinned messages in your Podium group`. */
 export interface Told {
   sessionId: string;
   about: string;
@@ -589,7 +589,7 @@ export class AdminReads {
   async stopped(viewer: ChatViewer, thread: string, kind: Exclude<AdminReadKind, 'read'>, tells: Told[], people: number[]): Promise<void> {
     await this.store.mark(thread, viewer.actor, viewer.personId, kind, people);
     this.changed();
-    const verb = kind === 'cleared' ? 'removed all messages in' : kind;
+    const verb = kind === 'cleared' ? 'removed all but the pinned messages in' : kind;
     for (const t of tells) this.tell(t.sessionId, `${this.who(viewer)} ${verb} ${t.about}.`);
   }
 

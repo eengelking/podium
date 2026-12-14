@@ -340,7 +340,7 @@ describe('describing and removing a public channel', () => {
     expect((await w.edB.delete(`${CH}/channels/busy/messages`).set(H).send({})).status).toBe(403);
     const cleared = await w.rootB.delete(`${CH}/channels/busy/messages`).set(H).send({});
     expect(cleared.body).toEqual({ ok: true, removed: 2 });
-    expect((await noticesOf(w, 'dev')).at(-1)).toBe('Root (an Admin) removed all messages in busy.');
+    expect((await noticesOf(w, 'dev')).at(-1)).toBe('Root (an Admin) removed all but the pinned messages in busy.');
     w.tick(1);
     expect((await remove(w.rootB, 'busy')).status).toBe(200);
     expect((await noticesOf(w, 'dev')).at(-1)).toBe('Root (an Admin) removed the channel busy you opened.');
