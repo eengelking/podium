@@ -132,14 +132,14 @@ The `code` of a refusal, with its status:
 | `links-by-link-request` | 400 | `links` (not empty) on an add or an update of a project memory, in a request, a maintainer's change in the console or a maintainer's agent. A project memory is linked only by a `link` request, so the list is refused and nothing is changed (#1404) |
 | `already-asked`, `already-maintainer` | 409 | An ask to maintain a project by a person who has one open, or who is a maintainer already (#1404) |
 | `no-project` | 422 | A save that needs a project, from a directory that has none |
-| `not-a-member` | 403 | A request or an offer in a project the person is not a member of |
-| `invalid` | 400 | A field or tag breaks its rule, or a flag that must be true or false is not (the group channel pause and disconnect routes, #1489) |
+| `not-a-member` | 403 | A request or an offer in a project the person is not a member of; an Admin pinning a message in a conversation they are not one of the people of (Chat pins, #1036) |
+| `invalid` | 400 | A field or tag breaks its rule, or a flag that must be true or false is not (the group channel pause and disconnect routes, #1489); a Chat search field, a `picked` list, or a pin page, size or strip limit out of its range (#1036) |
 | `stale-proposal` | 409 | A proposal against a version that has changed |
 | `conflict-open` | 409 | An action that an open conflict blocks |
 | `paused` | 409 | A sync waiting for the person's approval |
 | `no-person` | 403 | The session has no person behind it |
 | `reporter-too-old`, `server-too-old` | 403 | The reporter is outside the three-version window, below it or above it |
-| `not-found` | 404 | No such memory, or one the reader may not read; also no such group or archived channel (Admin groups and channels, #1487, #1511) |
+| `not-found` | 404 | No such memory, or one the reader may not read; also no such group or archived channel (Admin groups and channels, #1487, #1511); no such message to pin in that conversation, and no such pin notice of the person's to acknowledge (#1036) |
 | `version-mismatch` | 409 | A save, delete or push whose version is not the current one |
 | `no-run` | 403 | A review tool with no run for this session |
 | `secret-found` | 422 | Any part of a memory matched a secret pattern, named without its text |
@@ -156,11 +156,20 @@ The `code` of a refusal, with its status:
 | `delete-pending` | 409 | An unarchive while a delete request is open (#1496) |
 | `not-archived` | 404 | A delete request for a group channel that is not archived (#1496) |
 | `deleted` | 404 | A group channel that was permanently deleted (#1496) |
-| `confirm` | 409 | An Admin's read of a group channel they are not in, without the confirmed warning (#1490); an Admin's read of a person's memories, or of a project's memories, log or requests when not a member, without `confirm=1` (#1403, #1404) |
+| `confirm` | 409 | An Admin's read of a group channel they are not in, without the confirmed warning (#1490); an Admin's read of a person's memories, or of a project's memories, log or requests when not a member, without `confirm=1` (#1403, #1404); an Admin's search of group channels they picked, without `confirm: true`, and its 15-second ping once none of its reads is live (#1036) |
 | `admin-no-edit` | 403 | An Admin's add, update or edit of a memory (#1403) |
 | `trashed` | 409 | A delete of a memory that is already in Recently deleted (#1403) |
 | `needs-named-admin` | 403 | The admin secret reading or searching group channels, which names no one a member could be told about (#1490) |
-| `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490) |
+| `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490); likewise an Admin's search of group channels, which then searches nothing (#1036) |
+| `needs-person` | 403 | The admin secret pinning, unpinning, searching Chat or acknowledging a pin notice: it has no person and no conversations of its own (#1036) |
+| `not-allowed` | 403 | A Chat search by a person whose token is not active (#1036) |
+| `not-admin` | 403 | A Chat search that picks group channels the person is not a member of, by a person who is not an Admin (#1036) |
+| `not-yours` | 403 | Unpinning a pin someone else placed, by a person who is not an Admin (#1036) |
+| `not-pinned` | 404 | Unpinning a message that is not pinned in that conversation (#1036) |
+| `not-reading` | 409 | An Admin who is not one of a conversation's people unpinning, or reading the pins, outside a live read of it (#1036) |
+| `pinned` | 409 | Deleting a pinned message: it is unpinned first (#1036) |
+| `deleted` | 409 | Pinning a message that was deleted (#1036) |
+| `bad-id` | 400 | Acknowledging a pin notice with an id that is not a whole number (#1036) |
 | `last-name` | 409 | Removing or moving the only repository name of a project |
 | `holds-memories` | 409 | Deleting a project that holds memories, counting Recently deleted |
 | `admin-maintainer` | 409 | Ending the appointment of an Admin who is a member, because they are a maintainer already |
