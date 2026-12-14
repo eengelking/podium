@@ -1,0 +1,1 @@
+The atlas shows the pins and search of Chat: the three pin tables (migration 85, PostgreSQL and MariaDB step 60), the in-process search index and its five routes, the Admin search of group channels, the pin_removed Admin read, the 7-day purge of pin notices, and the right panel with its Members and Pinned tabs.
