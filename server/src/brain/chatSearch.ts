@@ -267,6 +267,15 @@ export class ChatSearch {
     for (const part of this.loadedOf(thread)) this.stale.add(part);
   }
 
+  /** An agent session wrote a Direct Message and only its own end is known: every Direct Message part held that it is in is read again before the next search of it. */
+  noteSession(sessionId: string): void {
+    for (const part of this.loaded) {
+      if (audienceOf(part) !== 'direct') continue;
+      const ends = threadOfPart(part).slice('dm:'.length).split('|');
+      if (ends.includes(sessionId)) this.stale.add(part);
+    }
+  }
+
   /** Many messages of an audience changed at once (the retention sweep, a person deleted): every part of it held is read again before the next search of it. */
   noteAudience(audience: ChatSearchAudience): void {
     for (const part of this.loaded) if (audienceOf(part) === audience) this.stale.add(part);
@@ -431,9 +440,10 @@ export class ChatSearch {
   /** The parts read into the index before a search: each one not held yet, or marked stale. */
   private async ensure(parts: readonly string[]): Promise<void> {
     for (const part of parts) {
-      if (this.loaded.has(part) && !this.stale.has(part)) continue;
+      // A read in progress is waited for first: a part is marked held when its read begins, but holds no message until the read ends, so a search must not take it for ready.
       let pending = this.syncs.get(part);
       if (!pending) {
+        if (this.loaded.has(part) && !this.stale.has(part)) continue;
         pending = this.serial(async () => void (await this.sync(part))).finally(() => this.syncs.delete(part));
         this.syncs.set(part, pending);
       }
@@ -646,7 +656,9 @@ function watched<T extends object>(target: T, hooks: Record<string, Hook>, subs:
 }
 
 const idOf = (r: unknown): string | null => (r && typeof r === 'object' && 'id' in r && typeof r.id === 'string' ? r.id : null);
-const changedId = (r: unknown): string | null => (r && typeof r === 'object' && 'ok' in r && r.ok && 'message' in r ? idOf(r.message) : null);
+/** The message of a change that succeeded (`{ ok: true, message }`), or null. */
+const changedRow = (r: unknown): unknown => (r && typeof r === 'object' && 'ok' in r && r.ok && 'message' in r ? r.message : null);
+const changedId = (r: unknown): string | null => idOf(changedRow(r));
 
 /**
  * Chat's stores as the server uses them, telling the search of every write that changes what it finds: a post, an edit or a delete of one message, Remove all messages, the retention sweep, a channel or a
@@ -694,12 +706,26 @@ export function watchChatStore(store: ChatStoreApi, search: ChatSearch): ChatSto
 }
 
 /**
- * The messaging store as the server uses it, telling the search when a Direct Message may have changed: every write of a message, a delete of a conversation, the sweeps and a session deleted. Each marks the
- * Direct Messages held as stale, so the next search of one reads it again; a person's Direct Messages are few, so this costs little and misses nothing.
+ * The messaging store as the server uses it, telling the search when a Direct Message may have changed. A write of one message, and a delete of one conversation, mark only the conversation it touched as
+ * stale (every owner's part of it); an agent's send, whose answer names only its own end, marks the conversations that agent is in. The sweeps and a session deleted mark every Direct Message held. A marked
+ * one is read again before the next search of it.
  */
 export function watchPeerStore(store: PeerStoreApi, search: ChatSearch): PeerStoreApi {
-  const stale = (): void => search.noteAudience('direct');
-  const writes = ['send', 'sendFromPerson', 'sendAcross', 'editMessage', 'deleteMessage', 'deleteConversation', 'purgeHidden'];
-  const messages = watched(store.messages, Object.fromEntries(writes.map((k) => [k, stale])));
-  return watched(store, { retain: stale, deleted: stale }, { messages });
+  const all = (): void => search.noteAudience('direct');
+  const ofRow = (r: unknown): void => {
+    const m = r && typeof r === 'object' && 'fromSession' in r ? (r as MessageRow) : null;
+    if (m) search.noteThread(dmThread(m.fromSession, m.toSession));
+  };
+  const messages = watched(store.messages, {
+    send: (r, [from]) => {
+      if (r && typeof r === 'object' && 'ok' in r && r.ok) search.noteSession(from as string);
+    },
+    sendFromPerson: ofRow,
+    sendAcross: ofRow,
+    editMessage: (r) => ofRow(changedRow(r)),
+    deleteMessage: (r) => ofRow(changedRow(r)),
+    deleteConversation: (_r, [, a, b]) => search.noteThread(dmThread(a as string, b as string)),
+    purgeHidden: all,
+  });
+  return watched(store, { retain: all, deleted: all }, { messages });
 }

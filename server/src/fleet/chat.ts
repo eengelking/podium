@@ -397,14 +397,7 @@ export class ChatService {
   async pinNotices(viewer: ChatViewer): Promise<PinNoticeView[]> {
     if (viewer.personId === null) return [];
     const pid = viewer.personId;
-    const store = this.core.store;
-    const threads = [
-      publicThread,
-      ...(await store.channels.list()).map((c) => channelThread(c.name)),
-      ...(await store.groupChannels.listFor(pid)).map((c) => groupChannelThreadOf(c.id)),
-      ...(await store.conversations.listFor({ kind: 'person', ref: String(pid) })).map((c) => `convo:${c.id}`),
-    ];
-    const owed = await this.pins.owed(pid, threads);
+    const owed = await this.pins.owed(pid, await this.pinThreads(pid));
     const places = new Map<string, Promise<string>>();
     const whereOf = (thread: string): Promise<string> => {
       let got = places.get(thread);
@@ -419,6 +412,22 @@ export class ChatService {
         return { id: n.id, thread: n.thread, messageId: n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity: yours ? 'warning' : 'info', text, at: n.createdAt };
       }),
     );
+  }
+
+  /** The person closes one notice of a pin removed. False for none, one already closed, and one not owed to them (the same answer, so an id says nothing). */
+  async acknowledgePinNotice(personId: number, noticeId: number): Promise<boolean> {
+    return this.pins.acknowledge(personId, noticeId, await this.pinThreads(personId));
+  }
+
+  /** The conversations whose pin notices the person is owed: General, every public channel, the group channels they are a current member of and the conversations they are in. */
+  private async pinThreads(pid: number): Promise<string[]> {
+    const store = this.core.store;
+    return [
+      publicThread,
+      ...(await store.channels.list()).map((c) => channelThread(c.name)),
+      ...(await store.groupChannels.listFor(pid)).map((c) => groupChannelThreadOf(c.id)),
+      ...(await store.conversations.listFor({ kind: 'person', ref: String(pid) })).map((c) => `convo:${c.id}`),
+    ];
   }
 
   /** A pin's place in words, for the person told: names only. */

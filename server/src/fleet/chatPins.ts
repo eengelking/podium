@@ -123,7 +123,8 @@ export class ChatPins {
   /**
    * Unpins a message of the place: its pinner, or an Admin. The notice is written in the same store call: an Admin's removal of another person's pin names that person (shown to them as a warning, naming the
    * Admin, and in their reporter sessions), and a pin removed in a channel or a conversation is told to everyone in it but the one who removed it. A person who unpins their own pin in a place of their own tells no
-   * one. An Admin's removal is recorded on the person's record before it is made, so none goes unrecorded.
+   * one. An Admin's removal is recorded on the person's record before it is made, so none goes unrecorded; when the store then finds the pin already gone, the record stays and is marked seen for the
+   * person, so they are told of no removal that did not happen.
    */
   async unpin(viewer: ChatViewer, place: PinPlace<unknown>, messageId: string): Promise<{ ok: true; notice: number | null; told: number } | Fail> {
     if (viewer.personId === null) return fail(403, SECRET_WORDS, 'needs-person');
@@ -138,9 +139,14 @@ export class ChatPins {
     const byAdmin = !own;
     const notice: ChatPinNoticeInput | null = byAdmin ? { by, byAdmin: true, personId: pin.pinnedById, at } : place.shared ? { by, byAdmin: false, personId: null, at } : null;
     // The person whose pin an Admin removed is told in podium-reporter from the record (`owedStops`), owed until they have seen it, so a person with no live session now loses nothing.
-    const told = byAdmin && pin.pinnedById !== null ? await this.reads.stopOwed({ name: viewer.actor, id: viewer.personId }, pin.pinnedById, 'pin_removed', `removed your pin of a message in ${place.where}`) : 0;
+    const stop = byAdmin && pin.pinnedById !== null ? await this.reads.stopRecorded({ name: viewer.actor, id: viewer.personId }, pin.pinnedById, 'pin_removed', `removed your pin of a message in ${place.where}`) : null;
+    const told = stop?.told ?? 0;
     const out = await this.store.unpin(messageId, notice);
-    if (!out) return fail(404, 'This message is not pinned here.', 'not-pinned');
+    if (!out) {
+      // The pin went by another hand after the look: nothing was removed, so no notice was written, and the record stays but is no longer owed to the pinner.
+      if (stop?.record && pin.pinnedById !== null) await this.reads.stopWithdrawn(pin.pinnedById, stop.record);
+      return fail(404, 'This message is not pinned here.', 'not-pinned');
+    }
     this.core.onEvent({ kind: 'unpinned', by: viewer.actor, thread: place.thread, messageId, pinner: pin.pinnedByName, byAdmin, told });
     this.core.signal(place.scope);
     return { ok: true, notice: out.notice?.id ?? null, told };
@@ -172,8 +178,12 @@ export class ChatPins {
     return this.store.noticesOwed(personId, threads, this.core.host.now() - PIN_NOTICE_KEEP_MS);
   }
 
-  /** The person closes a notice. False when there is no such notice or it was already closed. */
-  async acknowledge(personId: number, noticeId: number): Promise<boolean> {
+  /**
+   * The person closes a notice. False when there is no such notice, it was already closed, or it is not owed to them (not of the `threads` they can read now and not naming them), so an id of
+   * someone else's notice answers the same as one that does not exist and cannot be probed.
+   */
+  async acknowledge(personId: number, noticeId: number, threads: readonly string[]): Promise<boolean> {
+    if (!(await this.owed(personId, threads)).some((n) => n.id === noticeId)) return false;
     const done = await this.store.ack(noticeId, personId, this.core.host.now());
     // The person's other open consoles drop it too.
     if (done) this.core.signal('group');

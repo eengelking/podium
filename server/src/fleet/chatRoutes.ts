@@ -190,7 +190,7 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     res.json({ ok: true, serverTime: fleet.now(), total: notices.length, notices });
   }));
 
-  /** The person closes one notice of a pin removed, by its id. `404` for none, or one already closed. */
+  /** The person closes one notice of a pin removed, by its id. `404` for none, one already closed, or one not owed to them, all alike. */
   browser.post('/chat/pin-notices/:id/acknowledge', chatHandler(async (req, res) => {
     const v = await viewer(req, res);
     if (!v) return;
@@ -198,7 +198,7 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     const raw = String(req.params.id);
     const id = /^\d{1,15}$/.test(raw) ? Number(raw) : 0;
     if (id < 1) return void refuse(req, res, { ok: false, status: 400, error: 'bad id', reason: 'bad-id' });
-    if (!(await fleet.chat.pins.acknowledge(v.personId, id))) return void refuse(req, res, { ok: false, status: 404, error: 'There is no such notice.', reason: 'not-found' });
+    if (!(await fleet.chat.acknowledgePinNotice(v.personId, id))) return void refuse(req, res, { ok: false, status: 404, error: 'There is no such notice.', reason: 'not-found' });
     res.json({ ok: true });
   }));
 

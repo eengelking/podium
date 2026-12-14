@@ -308,7 +308,9 @@ export function ChatSearchPane(p: SearchPaneProps) {
   const pickedKey = [...picked].sort((x, y) => x - y).join(",");
   const others = filters.conversations.filter((c) => c.other);
   const othersNames = namesOf(others.map((c) => c.name));
+  // A channel's count of members has no ids, and one person may be in several picked channels, so the sum says only whether anyone is told: with more than one channel no number is shown.
   const othersMembers = others.reduce((n, c) => n + (c.other?.members ?? 0), 0);
+  const many = others.length > 1;
   // The picked set the Admin accepted the warning for. A different set asks again; Stop, Clear and closing the results forget it.
   const [confirmed, setConfirmed] = useState("");
   const [warning, setWarning] = useState(false);
@@ -569,8 +571,8 @@ export function ChatSearchPane(p: SearchPaneProps) {
         <ChLock />
         <span>
           <b>You are searching {othersNames} as an Admin. You cannot send here.</b>{" "}
-          {othersMembers === 0 ? "The other Admins are told" : `All ${plural(othersMembers, "member is", "members are")} told`}, in the console and in the reporter, while you search. Podium logs that you searched
-          {others.length > 1 ? " them" : " it"}, never the text.
+          {othersMembers === 0 ? "The other Admins are told" : many ? "All their members are told" : `All ${plural(othersMembers, "member is", "members are")} told`}, in the console and in the reporter, while you search. Podium logs that you searched
+          {many ? " them" : " it"}, never the text.
         </span>
         <button type="button" className="btn sm" data-testid="chat-search-stop" onClick={stop}>
           Stop
@@ -624,7 +626,7 @@ export function ChatSearchPane(p: SearchPaneProps) {
     body = (
       <div className="sx-scope" data-testid="chat-search-pick">
         <p>
-          You are not in <bdi>{othersNames}</bdi>. Searching {others.length > 1 ? "them" : "it"} asks first, and tells {othersMembers === 0 ? "the other Admins" : `${others.length > 1 ? "their" : "its"} ${plural(othersMembers, "member", "members")}`}.
+          You are not in <bdi>{othersNames}</bdi>. Searching {many ? "them" : "it"} asks first, and tells {othersMembers === 0 ? "the other Admins" : many ? "their members" : `its ${plural(othersMembers, "member", "members")}`}.
         </p>
         <div className="gc-actrow">
           <button type="button" className="btn pri" aria-haspopup="dialog" data-testid="chat-search-ask" onClick={() => setWarning(true)}>

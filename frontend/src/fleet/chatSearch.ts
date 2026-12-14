@@ -251,17 +251,58 @@ export interface TextPiece {
 /** How long a result's text is shown before it is cut to the part around the words. */
 const EXCERPT_CHARS = 320;
 
+/** Greek's final sigma, the one letter whose lower case depends on where it stands, is folded to the other sigma on both sides of a match. */
+const foldSigma = (s: string): string => s.replace(/ς/g, "σ");
+
 /**
- * A result's text as pieces, the words searched for marked, cut to the part around the first word found when it is long (with an ellipsis at each cut). Every piece is drawn as a text node.
+ * A text in lower case, one character at a time, with where each of its code units came from in the text (`at`, one past the end last). A character's lower case can be longer than it ("İ" is "i̇"), so an
+ * index into the lower case is never used on the text itself: it goes through `at`.
+ */
+function lowerMap(text: string): { low: string; at: number[] } {
+  let low = "";
+  const at: number[] = [];
+  for (let i = 0; i < text.length; ) {
+    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    const l = foldSigma(ch.toLowerCase());
+    for (let k = 0; k < l.length; k++) at.push(i);
+    low += l;
+    i += ch.length;
+  }
+  at.push(text.length);
+  return { low, at };
+}
+
+/** Where a word found at `j` of the lower case starts and ends in the text, or null when it starts or ends inside one character's lower case. */
+function spanOf(at: readonly number[], j: number, length: number): { start: number; end: number } | null {
+  const k = j + length;
+  if ((j > 0 && at[j - 1] === at[j]) || at[k - 1] === at[k]) return null;
+  return { start: at[j]!, end: at[k]! };
+}
+
+/** The first of the words that the lower case has at `j`, as its span in the text; null for none. */
+function wordAt(low: string, at: readonly number[], j: number, words: readonly string[]): { start: number; end: number } | null {
+  for (const w of words) {
+    if (!low.startsWith(w, j)) continue;
+    const span = spanOf(at, j, w.length);
+    if (span) return span;
+  }
+  return null;
+}
+
+/**
+ * A result's text as pieces, the words searched for marked, cut to the part around the first word found when it is long (with an ellipsis at each cut). Every piece is drawn as a text node. The words are
+ * found in the lower case and marked where they are in the text, which is not the same index when a letter's lower case is longer than it.
  */
 export function excerptOf(text: string, words: readonly string[]): { pieces: TextPiece[]; cut: boolean } {
-  const lower = text.toLowerCase();
+  // An empty word would be found everywhere and mark nothing.
+  const folded = words.map(foldSigma).filter((w) => w.length > 0);
   let start = 0;
   let end = text.length;
   if (text.length > EXCERPT_CHARS) {
-    const first = words.reduce((best, w) => {
-      const at = lower.indexOf(w);
-      return at >= 0 && (best < 0 || at < best) ? at : best;
+    const { low, at } = lowerMap(text);
+    const first = folded.reduce((best, w) => {
+      const j = low.indexOf(w);
+      return j >= 0 && (best < 0 || at[j]! < best) ? at[j]! : best;
     }, -1);
     start = Math.max(0, (first < 0 ? 0 : first) - 80);
     end = Math.min(text.length, start + EXCERPT_CHARS);
@@ -269,17 +310,19 @@ export function excerptOf(text: string, words: readonly string[]): { pieces: Tex
   }
   const body = text.slice(start, end);
   const pieces: TextPiece[] = [];
-  const lowBody = body.toLowerCase();
-  let i = 0;
+  const { low, at } = lowerMap(body);
+  let j = 0;
   let from = 0;
-  while (i < body.length) {
-    const w = words.find((x) => lowBody.startsWith(x, i) && (i === 0 || !/[\p{L}\p{N}_]/u.test(body[i - 1]!)));
-    if (w) {
-      if (from < i) pieces.push({ text: body.slice(from, i), hit: false });
-      pieces.push({ text: body.slice(i, i + w.length), hit: true });
-      i += w.length;
-      from = i;
-    } else i += 1;
+  while (j < low.length) {
+    const i = at[j]!;
+    // A word is marked only where one begins: not inside another word.
+    const span = i === 0 || !/[\p{L}\p{N}_]/u.test(body[i - 1]!) ? wordAt(low, at, j, folded) : null;
+    if (span) {
+      if (from < span.start) pieces.push({ text: body.slice(from, span.start), hit: false });
+      pieces.push({ text: body.slice(span.start, span.end), hit: true });
+      from = span.end;
+      j = at.indexOf(span.end, j);
+    } else j += 1;
   }
   if (from < body.length) pieces.push({ text: body.slice(from), hit: false });
   if (start > 0) pieces.unshift({ text: "… ", hit: false });

@@ -351,6 +351,25 @@ describe("an Admin searches group channels they are not in (D14, D15, Q6)", () =
     expect(screen.getByTestId("chat-search-pick")).toBeInTheDocument();
   });
 
+  it("counts no members when several channels are picked, since one person may be in more than one of them", async () => {
+    const two = [
+      { thread: "gch:7", name: "data-ml", audience: "gchannel" as const, other: { groupId: 7, members: 2 } },
+      { thread: "gch:8", name: "infra", audience: "gchannel" as const, other: { groupId: 8, members: 3 } },
+    ];
+    const ctx: SearchContext = { ...CTX, conversations: [...CTX.conversations, ...two] };
+    const f = fakeSearch(ADMIN_ROWS);
+    render(<Pane api={f.api} query="retry" ctx={ctx} filters={{ ...NO_FILTERS, conversations: two }} />);
+    await settle();
+    expect(screen.getByTestId("chat-search-pick")).toHaveTextContent("You are not in data-ml and infra. Searching them asks first, and tells their members.");
+    fireEvent.click(screen.getByTestId("chat-search-ask"));
+    const dialog = screen.getByRole("alertdialog", { name: "Search data-ml and infra as an Admin?" });
+    expect(dialog).toHaveTextContent("so all their members are told, in the console and in podium-reporter");
+    expect(dialog).not.toHaveTextContent(/\d+ members/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Search and tell the members" }));
+    await settle();
+    expect(screen.getByTestId("chat-search-admin-reading")).toHaveTextContent("You are searching data-ml and infra as an Admin. You cannot send here. All their members are told, in the console and in the reporter, while you search.");
+  });
+
   it("says the server's words when the search cannot be recorded, and shows nothing it did not search", async () => {
     const f = fakeSearch(ADMIN_ROWS, { "group-channels": new RespondError(503, { error: "The group channels cannot be searched here: the search cannot be recorded, so it was not made.", reason: "not-recorded" }) });
     render(<Pane api={f.api} query="retry" ctx={ADMIN} />);

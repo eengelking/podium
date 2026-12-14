@@ -260,12 +260,12 @@ describe('chat: an Admin pauses and stops what is a person\'s', () => {
     cy.tid('chat-confirm').contains('button', 'Remove all messages').click();
     cy.tid('chat-message').should('have.length', 0);
     // What the Admin did stays on the thread for good, and Ed sees it too.
-    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed all but the pinned messages on `))));
+    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed messages on `))));
     cy.signIn('Ed');
     cy.openConsole('#/chat');
     cy.chatRow(GROUP).find('button.ch-row').click();
     cy.tid('chat-message').should('have.length', 0);
-    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed all but the pinned messages on `))));
+    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed messages on `))));
     cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes('disconnected the agents in this group')) && t.some((x) => x.includes('reconnected the agents in this group'))));
   });
 });

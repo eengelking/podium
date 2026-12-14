@@ -1525,7 +1525,8 @@ export const LIST_READING_REST =
 /** What an Admin did in a conversation that has since been deleted, in the words after their name. */
 const GONE_WHAT: Record<AdminReadKind, string> = {
   read: "read",
-  cleared: "removed all but the pinned messages in",
+  // A record from before pins removed every message, and one after keeps the pinned ones: these words are true of both.
+  cleared: "removed messages in",
   paused: "paused",
   resumed: "resumed",
   disconnected: "disconnected the agents in",
@@ -1611,7 +1612,8 @@ export function onDay(t: number): string {
 /** The quiet line an Admin's visit leaves among the messages. */
 export function recordLine(r: AdminRead): string {
   const WHAT: Record<string, string> = {
-    cleared: "removed all but the pinned messages",
+    // True of a record from before pins (every message went) and after (the pinned ones stay).
+    cleared: "removed messages",
     pin_removed: "removed a pin",
     paused: "paused this link",
     resumed: "resumed this link",

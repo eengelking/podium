@@ -442,7 +442,8 @@ describe("an Admin reading (#1034)", () => {
     expect(onDay(t)).toBe("Nov 6 at 14:20");
     expect(rec()).toBe("Root (an Admin) read this conversation on Nov 6 at 14:20.");
     expect(rec("read")).toBe("Root (an Admin) read this conversation on Nov 6 at 14:20.");
-    expect(rec("cleared")).toBe("Root (an Admin) removed all but the pinned messages on Nov 6 at 14:20.");
+    // True of a record from before pins (every message went) and after (the pinned ones stay).
+    expect(rec("cleared")).toBe("Root (an Admin) removed messages on Nov 6 at 14:20.");
     expect(rec("pin_removed")).toBe("Root (an Admin) removed a pin on Nov 6 at 14:20.");
     expect(rec("paused")).toBe("Root (an Admin) paused this link on Nov 6 at 14:20.");
     expect(rec("resumed")).toBe("Root (an Admin) resumed this link on Nov 6 at 14:20.");

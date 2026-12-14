@@ -107,7 +107,10 @@ export function ReadWarning(p: { name: string; members: number; as: string; sear
   );
 }
 
-/** The warning of an Admin's search of the group channels they picked: which, how many members are told, what the members see and what is logged. Cancel searches nothing and tells no one. */
+/**
+ * The warning of an Admin's search of the group channels they picked: which, how many members are told, what the members see and what is logged. Cancel searches nothing and tells no one. With more
+ * than one channel no number is given: `members` is a sum of counts with no ids, and one person may be in several of them.
+ */
 function SearchWarning(p: { name: string; members: number; as: string; channels?: number; cancel: { current: HTMLButtonElement | null }; onCancel: () => void; onRead: () => void }) {
   const many = (p.channels ?? 1) > 1;
   const empty = p.members === 0;
@@ -116,7 +119,7 @@ function SearchWarning(p: { name: string; members: number; as: string; channels?
       <div className="mb" id="gcr-b" data-testid="chat-group-warning">
         <p>
           <bdi>{p.name}</bdi> {many ? "are private group channels" : "is a private group channel"}. You are not a member. A search shows you what {many ? "their" : "its"} members wrote, so{" "}
-          {empty ? "the other Admins are told" : `all ${plural(p.members, "member is", "members are")} told`}, in the console and in <code>podium-reporter</code>, for as long as you search. Podium logs who
+          {empty ? "the other Admins are told" : many ? "all their members are told" : `all ${plural(p.members, "member is", "members are")} told`}, in the console and in <code>podium-reporter</code>, for as long as you search. Podium logs who
           searched, whose channel and when, never the text.
         </p>
         <div className="gc-see">
@@ -134,7 +137,7 @@ function SearchWarning(p: { name: string; members: number; as: string; channels?
             Cancel
           </button>
           <button type="button" className="btn pri" data-testid="chat-group-confirm-read" onClick={p.onRead}>
-            {empty ? "Search and tell the other Admins" : `Search and tell ${plural(p.members, "member", "members")}`}
+            {empty ? "Search and tell the other Admins" : many ? "Search and tell the members" : `Search and tell ${plural(p.members, "member", "members")}`}
           </button>
         </div>
       </div>

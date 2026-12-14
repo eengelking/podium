@@ -551,10 +551,24 @@ export class AdminReads {
    * what and when, the words naming a reporter or a channel and never any message text. Returns how many live sessions of the person will show it now.
    */
   async stopOwed(admin: { name: string; id: number | null }, ownerId: number, kind: AdminStopKindName, what: string): Promise<number> {
-    if (admin.id !== null && admin.id === ownerId) return 0;
-    await this.store.mark(actThread(ownerId), admin.name, admin.id, kind, [ownerId], what);
+    return (await this.stopRecorded(admin, ownerId, kind, what)).told;
+  }
+
+  /** `stopOwed`, with the record it wrote (null when nothing was owed), so a stop that turns out to have done nothing can be withdrawn from the person (`stopWithdrawn`). */
+  async stopRecorded(admin: { name: string; id: number | null }, ownerId: number, kind: AdminStopKindName, what: string): Promise<{ told: number; record: AdminReadRow | null }> {
+    if (admin.id !== null && admin.id === ownerId) return { told: 0, record: null };
+    const record = await this.store.mark(actThread(ownerId), admin.name, admin.id, kind, [ownerId], what);
     this.changed();
-    return this.sessionsOf(ownerId).length;
+    return { told: this.sessionsOf(ownerId).length, record };
+  }
+
+  /**
+   * A stop recorded first (`stopRecorded`) found nothing to stop (another hand got there between the look and the act): the record stays, as every Admin's record does, and is marked seen for the
+   * person, so neither their Chat overview nor their reporter sessions tell them of a stop that did not happen.
+   */
+  async stopWithdrawn(ownerId: number, record: AdminReadRow): Promise<void> {
+    await this.store.seenRecord(actThread(ownerId), record.admin, record.startedAt, ownerId);
+    this.changed();
   }
 
   /** The live reporter sessions of the person (`people.id`, #1284), or of everyone when it is null. A session is a person's by its owner id, never by its owner name. */

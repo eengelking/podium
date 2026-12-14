@@ -125,7 +125,7 @@ describe('chat: an Admin removes all messages of My group', () => {
     cy.tid('chat-confirm').should('contain.text', GONE);
     cy.tid('chat-confirm').contains('button', 'Remove all messages').click();
     cy.tid('chat-message').should('have.length', 1).first().should('contain.text', KEEP);
-    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed all but the pinned messages on `))));
+    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed messages on `))));
     open(GROUP);
     cy.tid('chat-message').should('have.length', 1).first().should('contain.text', KEEP);
     msg(KEEP).find('[data-testid=chat-pinned-by]').should('contain.text', 'Pinned by Ed');

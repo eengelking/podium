@@ -2204,7 +2204,7 @@ describe("the person an Admin reads, told in the console", () => {
       page({ chat: goneWorld([gone({ kind: "cleared" }), gone({ kind: "paused", with: "Notes" })]) });
       await flush();
       const lines = screen.getAllByTestId("chat-gone-record");
-      expect(lines[0]).toHaveTextContent("Root (an Admin) removed all but the pinned messages in your conversation with Tester on Nov 5 at 09:12. That conversation has since been deleted.");
+      expect(lines[0]).toHaveTextContent("Root (an Admin) removed messages in your conversation with Tester on Nov 5 at 09:12. That conversation has since been deleted.");
       expect(lines[1]).toHaveTextContent("Root (an Admin) paused your conversation with Notes on Nov 5 at 09:12. That conversation has since been deleted.");
       cleanup();
       page({ chat: fakeChat(world()) });
@@ -2306,7 +2306,7 @@ describe("the person an Admin reads, told in the console", () => {
       "rec:Root (an Admin) paused this link on Oct 12 at 14:21.",
       "msg:You",
       "rec:Alex (an Admin) resumed this link on Oct 12 at 14:28.",
-      "rec:Alex (an Admin) removed all but the pinned messages on Oct 12 at 14:29.",
+      "rec:Alex (an Admin) removed messages on Oct 12 at 14:29.",
     ]);
     expect(thread().querySelectorAll(".ch-rec input, .ch-rec button")).toHaveLength(0);
   });

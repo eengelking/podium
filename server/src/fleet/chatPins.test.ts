@@ -191,6 +191,26 @@ describe('pins in a group channel (#1036)', () => {
     expect((await logRows(w)).find((r) => r.kind === 'chat_unpinned')).toMatchObject({ actor: 'Sam' });
   });
 
+  it('closes a notice only for a person it is owed to, and answers every other id as no such notice, so ids cannot be probed', async () => {
+    const w = await world();
+    const id = await say(w.b.ed, w.gc, PRIVATE);
+    expect((await pin(w.b.sam, w.gc, id)).status).toBe(201);
+    expect((await unpin(w.b.sam, w.gc, id)).status).toBe(200);
+    const [owed] = await notices(w.b.ed);
+    const ack = (b: B, n: number) => b.post(`${CH}/pin-notices/${n}/acknowledge`).set(H);
+    // Mia is not in the channel and Sam removed it: for both, the notice is the same as one that does not exist.
+    for (const b of [w.b.mia, w.b.sam]) {
+      const res = await ack(b, owed!.id);
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject({ ok: false, reason: 'not-found', error: 'There is no such notice.' });
+      expect(await ack(b, owed!.id + 1000)).toMatchObject({ status: 404 });
+    }
+    // Ed, who is owed it, closes it; Alex still has it.
+    expect((await ack(w.b.ed, owed!.id)).status).toBe(200);
+    expect(await notices(w.b.ed)).toEqual([]);
+    expect(await notices(w.b.alex)).toHaveLength(1);
+  });
+
   it('lets an Admin who is not in a conversation read its pins only inside a live read, and notes the read for its people with no text', async () => {
     const w = await world();
     const id = await say(w.b.ed, w.gc, PRIVATE);
@@ -249,6 +269,32 @@ describe('pins in a group channel (#1036)', () => {
     expect(row).toMatchObject({ actor: 'Root' });
     expect(row.detail).toContain("Ed's pin");
     expect(JSON.stringify(row)).not.toContain(PRIVATE);
+  });
+
+  it('keeps the record of an Admin removal that found the pin already gone, and tells the pinner nothing of it', async () => {
+    const w = await world();
+    const id = await say(w.b.alex, w.gc, PRIVATE);
+    expect((await pin(w.b.ed, w.gc, id)).status).toBe(201);
+    expect((await w.b.root.post(`${w.gc}/read`).set(H).send({ confirm: true })).status).toBe(200);
+    await w.sessions.ed(); // The read's own notice is shown and seen first.
+    // The pin goes by another hand between the Admin's look and the removal: the store finds nothing to remove.
+    const store = w.fleet.chat.core.store.pins;
+    const real = store.unpin.bind(store);
+    store.unpin = async (messageId) => {
+      await real(messageId, null);
+      return null;
+    };
+    const out = await unpin(w.b.root, w.gc, id);
+    expect(out.status).toBe(404);
+    expect(out.body.reason).toBe('not-pinned');
+    // Ed is told of no removal by Root, neither in the console nor in the reporter.
+    expect(await notices(w.b.ed)).toEqual([]);
+    expect((await noticeTexts(w.sessions.ed())).filter((t) => t.includes('pin'))).toEqual([]);
+    const overview = await w.fleet.chat.adminReads.unseenFor(w.ed.person.id);
+    expect(overview.filter((r) => r.kind === 'pin_removed')).toEqual([]);
+    // The Admin's record was written first and stays.
+    const kept = await w.fleet.chat.adminReads.recordsUnder(`act:${w.ed.person.id}`);
+    expect(kept.filter((r) => r.kind === 'pin_removed')).toHaveLength(1);
   });
 });
 

@@ -92,15 +92,24 @@ function usePinActions(api: ChatApi, place: PinPlace | null, onDone: (said: stri
   return { error, busy, clear: () => setError(null), pin: (id: string) => void run(id, true), unpin: (id: string) => void run(id, false) };
 }
 
-/** A read of a conversation's pins, again on each `chat` signal and when asked. A failed read keeps what was shown and says so; it reads again on the next signal. */
-function usePinRead<R>(read: (() => Promise<R>) | null, deps: readonly unknown[]) {
+/**
+ * A read of a conversation's pins, again on each `chat` signal and when asked. A failed read keeps what was shown and says so; it reads again on the next signal. `scope` names the conversation
+ * read: when it changes, what was shown of the last one goes at once, so a read that fails for the new one never leaves the old one's pins under its name.
+ */
+function usePinRead<R>(read: (() => Promise<R>) | null, deps: readonly unknown[], scope: string) {
   const [data, setData] = useState<R | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [n, setN] = useState(0);
   const seq = useRef(0);
   const live = useRef(read);
   live.current = read;
+  const was = useRef(scope);
   useEffect(() => {
+    if (was.current !== scope) {
+      was.current = scope;
+      setData(null);
+      setError(null);
+    }
     const r = live.current;
     if (!r) {
       setData(null);
@@ -126,7 +135,7 @@ function usePinRead<R>(read: (() => Promise<R>) | null, deps: readonly unknown[]
 
 /** The strip's read: the newest three pins and how many there are. Its total is the header's count too. */
 function usePinStrip(api: ChatApi, place: PinPlace | null, rev: number) {
-  const r = usePinRead(place ? () => api.pinStrip(place.path, STRIP_SIZE, place.owner) : null, [place?.path, place?.owner, rev]);
+  const r = usePinRead(place ? () => api.pinStrip(place.path, STRIP_SIZE, place.owner) : null, [place?.path, place?.owner, rev], `${place?.path}|${place?.owner}`);
   return { items: r.data?.items ?? [], total: r.data?.total ?? 0, reload: r.reload };
 }
 
@@ -228,7 +237,7 @@ export function ChatPinnedView(p: { api: ChatApi; place: PinPlace; rev: number; 
   const [at, setAt] = useState(0);
   const [size, setSize] = useState<number>(PIN_SIZE_DEFAULT);
   const sizeId = useId();
-  const r = usePinRead(() => p.api.pins(p.place.path, at + 1, size, p.place.owner), [p.place.path, p.place.owner, at, size, p.rev]);
+  const r = usePinRead(() => p.api.pins(p.place.path, at + 1, size, p.place.owner), [p.place.path, p.place.owner, at, size, p.rev], `${p.place.path}|${p.place.owner}`);
   const total = r.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / size));
   // A page past the end (pins went while it was open) goes back to the last one that has any.

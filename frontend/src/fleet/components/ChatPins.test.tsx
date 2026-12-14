@@ -195,4 +195,28 @@ describe("ChatPinnedView", () => {
     await view(api(0, new RespondError(403, { ok: false, error: "You are not in this conversation." })).api);
     expect(screen.getByRole("alert")).toHaveTextContent("Could not read the pins: You are not in this conversation. It reads again when something changes.");
   });
+
+  it("drops the last conversation's pins at once when the place changes, and a failed read of the new one shows none of them", async () => {
+    const { RespondError } = await import("../respondApi");
+    let release: (() => void) | null = null;
+    const pins = vi.fn(async (path: string, page: number, size: number) => {
+      if (path === "/channels/group") return { ok: true as const, items: [item(0), item(1)], total: 2, page, size };
+      // The other conversation's read waits, then is refused.
+      await new Promise<void>((r) => (release = r));
+      throw new RespondError(403, { ok: false, error: "You are not in this conversation." });
+    });
+    const a = { pins } as unknown as ChatApi;
+    const r = await view(a);
+    expect(screen.getAllByTestId("chat-pinned-row")).toHaveLength(2);
+    const other = { path: "/dm/1/2", owner: null, label: "Maya" };
+    r.rerender(<ChatPinnedView api={a} place={other} rev={0} me={{ id: 1, admin: false }} busy={null} onUnpin={() => {}} onBlocked={() => {}} />);
+    await flush();
+    // While the new read is out, the old conversation's pins are not shown under the new name.
+    expect(screen.queryAllByTestId("chat-pinned-row")).toHaveLength(0);
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    release!();
+    await flush();
+    expect(screen.queryAllByTestId("chat-pinned-row")).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not read the pins: You are not in this conversation.");
+  });
 });

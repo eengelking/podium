@@ -180,6 +180,20 @@ describe("what a result shows", () => {
     expect(text.length).toBeLessThan(340);
   });
 
+  it("marks the words where they are in the text, when lower case is longer than the text (İ)", () => {
+    // "İ" is one character, and "i̇" (two) in lower case: the marks must not move by one after it.
+    const hits = (t: string, w: string[]) => excerptOf(t, w).pieces.map((x) => (x.hit ? `[${x.text}]` : x.text)).join("");
+    expect(hits("İstanbul incident", ["incident"])).toBe("İstanbul [incident]");
+    expect(hits("İstanbul incident", ["İstanbul".toLowerCase()])).toBe("[İstanbul] incident");
+    expect(hits("İİ retry İ", ["retry"])).toBe("İİ [retry] İ");
+    // The cut of a long text is around the word too, however many such characters come before it.
+    const long = `${"İ".repeat(300)} incident${" x".repeat(300)}`;
+    const cut = excerptOf(long, ["incident"]);
+    expect(cut.pieces.filter((x) => x.hit).map((x) => x.text)).toEqual(["incident"]);
+    // Greek's final sigma is the one letter whose lower case depends on where it is: a word ending in it is still found.
+    expect(hits("ΟΔΟΣ ένα", wordsOf("ΟΔΟΣ"))).toBe("[ΟΔΟΣ] ένα");
+  });
+
   it("names the kind of each conversation, and reads a refusal's code", () => {
     expect(["public", "public:x", "gch:3", "group:1", "convo:c1", "dm:a|b", "?"].map(kindOf)).toEqual(["Public channel", "Public channel", "Group channel", "My group", "Conversation", "Direct message", "Conversation"]);
     expect(reasonOf({ body: { reason: "confirm" } })).toBe("confirm");
