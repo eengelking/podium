@@ -458,7 +458,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "chat-conversation",
     title: "Conversation of people and agents",
-    files: ["components/ChatConversation.tsx"],
+    files: ["components/ChatThread.tsx"],
     purpose: "The thread of a Direct Message that is between people, with an agent in it only when a person added one. It has the same header, messages and message box as every other thread of Chat, with the members stack in the header and an Add button. A message that named an agent says who it was for and whether it was delivered. A message of your own can be edited or deleted, and a deleted one leaves a line. Only its members read it. An Admin reads one only when an agent is in it, and then everyone in it is told. When every agent in it has ended, it is deleted.",
     use: ["Talking with one or more people, and bringing your own agents into it.", "Addressing an agent in it with @."],
     avoid: ["Showing it to anyone who is not in it, except an Admin when an agent is in it.", "Drawing a message as markup. It is text."],

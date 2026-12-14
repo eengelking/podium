@@ -113,12 +113,22 @@ export type Selection = { kind: "channel"; id: string } | { kind: "dm"; a: strin
 
 export const selKey = (s: Selection | null): string | null => (s === null ? null : s.kind === "channel" ? `c:${s.id}` : `d:${s.key}`);
 
+/** A conversation of people and agents is open (#1278, #1346). It is drawn by the same thread as a channel and a Direct Message. */
+export type ConvoSel = { kind: "convo"; id: string };
+
+/** What the thread component draws: a channel, a Direct Message, or a conversation of people. */
+export type ThreadSel = Selection | ConvoSel;
+
 export interface ThreadMessage {
   id: string;
   at: number;
   /** Set for a channel message; null for a Direct Message. */
   channel: ChannelMessage | null;
   direct: DirectMessage | null;
+  /** Set for a message of a conversation of people (#1346); absent for the other two. */
+  convo?: ConversationMessage | null;
+  /** For a conversation's message written by an agent, the session of that agent when the conversation lists it; null otherwise. */
+  convoRef?: string | null;
 }
 
 interface ThreadHead {
@@ -147,7 +157,7 @@ export interface ThreadRead {
   loadEarlier: () => Promise<void>;
   reload: () => Promise<void>;
   /** Puts a message as the server answered an edit or a delete in place of the one with its id, in whichever page holds it (#1269). A message not loaded is not added. */
-  patch: (m: ChannelMessage | DirectMessage) => void;
+  patch: (m: ChannelMessage | DirectMessage | ConversationMessage) => void;
 }
 
 const fromChannel = (m: ChannelMessage): ThreadMessage => ({ id: m.id, at: m.createdAt, channel: m, direct: null });
@@ -365,7 +375,11 @@ export function useThread(api: ChatApi, sel: Selection | null, rev: number, owne
     [api, sel, owner],
   );
   const { extra, patch, ...t } = usePaged(selKey(sel) === null ? null : `${selKey(sel)}${owner ? `@${owner}` : ""}`, readPage, rev, landing);
-  const patchAny = useCallback((m: ChannelMessage | DirectMessage) => patch("authorKind" in m ? fromChannel(m) : fromDirect(m)), [patch]);
+  // A channel's or a Direct Message's own edit lands here; a conversation's lands through `useConvoThread`.
+  const patchAny = useCallback((m: ChannelMessage | DirectMessage | ConversationMessage) => {
+    if ("authorKind" in m) patch(fromChannel(m));
+    else if ("sentAt" in m) patch(fromDirect(m));
+  }, [patch]);
   return { ...t, head: extra?.head ?? null, reads: extra?.reads ?? [], patch: patchAny };
 }
 
@@ -420,6 +434,34 @@ export function useConversation(api: ChatApi, id: string | null, rev: number, la
   );
   const { extra, ...t } = usePaged(id, readPage, rev, landing);
   return { ...t, info: extra?.info ?? null, reads: extra?.reads ?? [] };
+}
+
+/** A message of a conversation as the thread holds it. One that is held and unchanged keeps its wrapper, so a memoized row is not drawn again (#1311). */
+const wrapped = new WeakMap<ConversationMessage, ThreadMessage>();
+function fromConvo(m: ConversationMessage, info: ConversationInfo | null): ThreadMessage {
+  let w = wrapped.get(m);
+  if (!w) {
+    const ref = m.author.kind === "agent" && !m.author.you ? (info?.members.find((x) => x.kind === "agent" && x.name === m.author.name)?.sessionId ?? null) : null;
+    w = { id: m.id, at: m.createdAt, channel: null, direct: null, convo: m, convoRef: ref };
+    wrapped.set(m, w);
+  }
+  return w;
+}
+
+/**
+ * The adapter that lets the one thread draw a conversation of people (#1346): the conversation's read as the thread reads (`ThreadRead`). The conversation keeps its own routes and its own read
+ * (`useConversation`); an edit or a delete lands through `patch`. The Admin reads the conversation came with are not drawn, as before: the conversation's own tag and notice say an Admin reads.
+ */
+export function useConvoThread(r: ConversationRead): ThreadRead {
+  const { messages, info, patch } = r;
+  const wrappedMessages = useMemo(() => messages.map((m) => fromConvo(m, info)), [messages, info]);
+  const patchAny = useCallback(
+    (m: ChannelMessage | DirectMessage | ConversationMessage) => {
+      if ("deliveries" in m) patch(m);
+    },
+    [patch],
+  );
+  return { messages: wrappedMessages, total: r.total, older: r.older, head: null, reads: [], loaded: r.loaded, error: r.error, loadingEarlier: r.loadingEarlier, loadEarlier: r.loadEarlier, reload: r.reload, patch: patchAny };
 }
 
 export interface GroupChannelsRead {

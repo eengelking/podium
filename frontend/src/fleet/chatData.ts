@@ -1414,7 +1414,10 @@ export const sameDay = (a: number, b: number): boolean => {
 export function authorKey(m: {
   channel: ChannelMessage | null;
   direct: DirectMessage | null;
+  convo?: ConversationMessage | null;
 }): string {
+  // A conversation of people: the kind and the name, as its own thread has always grouped a run (#1346).
+  if (m.convo) return `convo:${m.convo.author.kind}:${m.convo.author.name}`;
   const c = m.channel;
   if (c)
     return c.mine
