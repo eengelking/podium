@@ -9,6 +9,7 @@ import { PEER_DROP_WORDS } from './protocol.js';
 import { ChatCore, changeRefusal, changeState, endedNotice, sentWords, type ChangeWords, type DeliveryOutcome } from './chatCore.js';
 import { readSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import type { RequestReadRecord } from './requestReads.js';
+import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
 import { dmThread, emptyMessage, fail, isPersonId, noConversation, noOwnMessages, personId, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
 
 export interface PartyView {
@@ -113,6 +114,8 @@ interface DirectMessageView {
   canChange: boolean;
   /** In words, why the author cannot change it now: it has been sent to an agent. Null when they can, when it is deleted and when the viewer is not its author. */
   changeWhy: string | null;
+  /** Who pinned it and when (#1036), or null when it is not pinned. A pinned message cannot be deleted until it is unpinned; it can still be edited. */
+  pinned: PinMark | null;
 }
 
 const rank = (s: MessageState): number => (s === 'dropped' || s === 'declined' ? 3 : s === 'delivered' ? 0 : 1);
@@ -134,7 +137,7 @@ function changeOf(rows: MessageRow[], viewer: ChatViewer | null): { canChange: b
 }
 
 /** A conversation's rows as the thread shows them, each message with the rows it is made of: a person's text that went to both agents of a conversation is one message. */
-function groupRows(rows: MessageRow[], viewer: ChatViewer | null): { view: DirectMessageView; rows: MessageRow[] }[] {
+function groupRows(rows: MessageRow[], viewer: ChatViewer | null, pins: ReadonlyMap<string, PinMark> = new Map()): { view: DirectMessageView; rows: MessageRow[] }[] {
   const out: { view: DirectMessageView; rows: MessageRow[] }[] = [];
   for (const m of rows) {
     const target = { sessionId: m.toSession, name: m.toName, machine: m.toMachine, state: m.state, why: m.why };
@@ -167,15 +170,17 @@ function groupRows(rows: MessageRow[], viewer: ChatViewer | null): { view: Direc
         deletedAt: m.deletedAt,
         canChange: false,
         changeWhy: null,
+        pinned: null,
       },
     });
   }
-  for (const g of out) Object.assign(g.view, changeOf(g.rows, viewer));
+  // A message to two agents is one message, pinned by the id of any of its rows (the store refuses a delete of it for any).
+  for (const g of out) Object.assign(g.view, changeOf(g.rows, viewer), { pinned: g.rows.map((r) => pins.get(r.id)).find((p) => p !== undefined) ?? null });
   return out;
 }
 
 /** A conversation's messages as the page shows them. */
-const directMessages = (rows: MessageRow[], viewer: ChatViewer | null): DirectMessageView[] => groupRows(rows, viewer).map((g) => g.view);
+const directMessages = (rows: MessageRow[], viewer: ChatViewer | null, pins: ReadonlyMap<string, PinMark> = new Map()): DirectMessageView[] => groupRows(rows, viewer, pins).map((g) => g.view);
 
 /** A declined or dropped message's reason in words, for the person who wrote it. */
 function reasonOf(m: Pick<MessageRow, 'state' | 'why' | 'owner' | 'toName'>): string | null {
@@ -191,6 +196,7 @@ export class DirectChat {
   constructor(
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
+    private readonly pins: ChatPins,
   ) {
     // The channel side changes the copy of a message that waits for another person's approval through this (#1269).
     core.changeAcross = (viewer, copyId, op) => this.changeAcross(viewer, copyId, op);
@@ -416,7 +422,8 @@ export class DirectChat {
     if (role !== 'admin' && viewer.personId !== null) await this.reads.seen(info.thread, viewer.personId);
     // The owner also gets the records of an Admin reading a held message of this conversation (#1389). Loading the thread does not mark them seen: the console says which lines it drew.
     const requestReads = viewer.personId !== null && viewer.personId === c.ownerId ? await this.reads.requestRecordsOf(viewer.personId, [a, b]) : [];
-    return { ok: true as const, thread: info.thread, a: info.a, b: info.b, messages: directMessages(page.messages, viewer), older: page.older, total: c.messages, ended: info.ended, owner: c.owner, paused: info.paused, pausedBy: info.pausedBy, pausedByAdmin: info.pausedByAdmin, adminReads, requestReads, roundTrips: c.roundTrips, cross: await this.crossOf(c, viewer) };
+    const pins = await this.pins.marks(page.messages.map((m) => m.id));
+    return { ok: true as const, thread: info.thread, a: info.a, b: info.b, messages: directMessages(page.messages, viewer, pins), older: page.older, total: c.messages, ended: info.ended, owner: c.owner, paused: info.paused, pausedBy: info.pausedBy, pausedByAdmin: info.pausedByAdmin, adminReads, requestReads, roundTrips: c.roundTrips, cross: await this.crossOf(c, viewer) };
   }
 
   /** Who is told when an Admin reads this conversation: its owner, and the person who wrote when it is across owners, in every live reporter session of each. */
@@ -599,7 +606,57 @@ export class DirectChat {
 
   /** The message as a read returns it, now that it changed: every row it is made of, so a message to two agents answers with both. */
   private async viewAfter(viewer: ChatViewer, scope: { c: ConversationSummary; a: string; b: string }, row: MessageRow): Promise<DirectMessageView> {
-    return directMessages((await this.rowsOf(scope.c, scope.a, scope.b, row.id)) ?? [row], viewer)[0]!;
+    const rows = (await this.rowsOf(scope.c, scope.a, scope.b, row.id)) ?? [row];
+    return directMessages(rows, viewer, await this.pins.marks(rows.map((r) => r.id)))[0]!;
+  }
+
+  /** The stored row `id` when it is a message of this conversation, else null: a message of another conversation is not found here, so the id says nothing of where it is. */
+  private async rowIn(c: ConversationSummary, id: string): Promise<MessageRow | null> {
+    const row = id.length <= 64 ? await this.peers.message(id) : null;
+    return row && row.ownerId !== null && row.ownerId === c.ownerId && dmThread(row.fromSession, row.toSession) === dmThread(c.a.sessionId, c.b.sessionId) ? row : null;
+  }
+
+  /**
+   * The place a pin route is about (#1036): a Direct Message, for its owner or the person who wrote in it, or for an Admin who is not one of them, who works on it only inside a live read of it. Anyone
+   * else is answered "no such conversation". It is a place of the person's own, so their own unpin tells no one; an Admin's removal tells the pinner. A message is found by id in this conversation only.
+   */
+  async pinPlace(viewer: ChatViewer, rawA: string, rawB: string): Promise<PinPlace<DirectMessageView> | Fail> {
+    const [a, b] = this.ids(viewer, rawA, rawB);
+    const c = await this.find(a, b);
+    const role = c ? this.role(viewer, c) : null;
+    if (!c || !role || c.ownerId === null) return noConversation();
+    const ownerId = c.ownerId;
+    return {
+      thread: dmThread(c.a.sessionId, c.b.sessionId),
+      scope: 'dm',
+      where: `your Podium conversation between ${c.a.name} and ${c.b.name}`,
+      reader: role === 'admin' ? 'admin' : 'member',
+      shared: false,
+      subject: () => this.subject(c),
+      message: async (id) => {
+        const row = await this.rowIn(c, id);
+        return row ? { deleted: row.deletedAt !== null } : null;
+      },
+      views: async (ids, marks) => {
+        // One read of the newest page groups a message sent to two agents into one; an older one is shown from its own row.
+        let recent: { view: DirectMessageView; rows: MessageRow[] }[] = [];
+        try {
+          recent = groupRows((await this.peers.page(ownerId, c.a.sessionId, c.b.sessionId, { limit: 100 })).messages, viewer, marks);
+        } catch {
+          recent = [];
+        }
+        const out = new Map<string, DirectMessageView>();
+        for (const id of ids) {
+          const hit = recent.find((g) => g.rows.some((r) => r.id === id));
+          if (hit) out.set(id, hit.view);
+          else {
+            const row = await this.rowIn(c, id);
+            if (row) out.set(id, directMessages([row], viewer, marks)[0]!);
+          }
+        }
+        return out;
+      },
+    };
   }
 
   /** The author edits their own message: the new text is checked and redacted as a new one is, and nothing is delivered. */

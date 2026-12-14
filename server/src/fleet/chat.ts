@@ -14,8 +14,27 @@ import { DirectChat, type DirectInfo } from './chatDirect.js';
 import { GroupChannelChat } from './chatGroupChannels.js';
 import type { MessageTrail } from './peerTypes.js';
 import { PublicChannels } from './chatPublic.js';
-import { GENERAL, GROUP, channelName, channelOfThread, channelThread, fail, isPersonId, personId, type AdminReading, groupThread, publicThread, type ChatEvent, type ChatHost, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
+import { ChatPins } from './chatPins.js';
+import { adminWho } from './credentialReplacements.js';
+import { cut } from './groupNotices.js';
+import {
+  GENERAL, GROUP, channelName, channelOfThread, channelThread, fail, groupChannelOfThread, groupChannelThreadOf, isPersonId, personId, type AdminReading, groupThread, publicThread, type ChatEvent, type ChatHost, type ChatViewer, type Fail, type PersonRef,
+} from './chatTypes.js';
 import type { ChannelFlags, PublicChannel } from '../storage/types.js';
+
+/** One notice of a pin removed, as the person's lower-right notice shows it (#1036): ids, names, words and a time, never a message's text. `yours` is a pin of the person's that an Admin removed. */
+export interface PinNoticeView {
+  id: number;
+  thread: string;
+  messageId: string;
+  where: string;
+  byName: string;
+  byAdmin: boolean;
+  yours: boolean;
+  severity: 'warning' | 'info';
+  text: string;
+  at: number;
+}
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -114,15 +133,18 @@ export class ChatService {
   /** The group channels (#1489, DECISIONS 88): a fifth audience, on its own path. */
   readonly groupChannels: GroupChannelChat;
   readonly adminReads: AdminReads;
+  /** The pins of every audience and the notices of a pin removed (#1036). Each audience's service hands it the place; it reads no audience's store. */
+  readonly pins: ChatPins;
 
   constructor(host: ChatHost, store: ChatStoreApi) {
     this.core = new ChatCore(host, store);
     this.adminReads = new AdminReads(this.core);
-    this.channels = new ChannelChat(this.core, this.adminReads);
+    this.pins = new ChatPins(this.core, this.adminReads);
+    this.channels = new ChannelChat(this.core, this.adminReads, this.pins);
     this.publicChannels = new PublicChannels(this.core, this.adminReads);
-    this.direct = new DirectChat(this.core, this.adminReads);
-    this.conversations = new ConversationChat(this.core, this.adminReads);
-    this.groupChannels = new GroupChannelChat(this.core, this.adminReads);
+    this.direct = new DirectChat(this.core, this.adminReads, this.pins);
+    this.conversations = new ConversationChat(this.core, this.adminReads, this.pins);
+    this.groupChannels = new GroupChannelChat(this.core, this.adminReads, this.pins);
     this.adminReads.resolve = (thread) => (conversationOfThread(thread) ? this.conversations.subjectOf(thread) : this.direct.subjectOf(thread));
     // A person's @ of another person's agent (#1034): the channel asks the direct-message side, and hears back what came of it.
     this.adminReads.resolveChannel = (id) => this.groupChannels.subjectOf(id, null);
@@ -367,6 +389,54 @@ export class ChatService {
     return (others.length ? others : ends).map((e) => e.name).join(' and ');
   }
 
+  /**
+   * The notices of a pin removed that the person is owed (#1036), for the lower-right notice: those of the conversations they can read now (General, every public channel, the group channels they are a
+   * current member of and the conversations they are in) and those that name them (an Admin removed their pin, wherever it was), newest first. A warning for the person whose pin an Admin removed, naming
+   * the Admin; information for everyone else. Ids, names and times, never a message's text. The admin secret has no notices.
+   */
+  async pinNotices(viewer: ChatViewer): Promise<PinNoticeView[]> {
+    if (viewer.personId === null) return [];
+    const pid = viewer.personId;
+    const store = this.core.store;
+    const threads = [
+      publicThread,
+      ...(await store.channels.list()).map((c) => channelThread(c.name)),
+      ...(await store.groupChannels.listFor(pid)).map((c) => groupChannelThreadOf(c.id)),
+      ...(await store.conversations.listFor({ kind: 'person', ref: String(pid) })).map((c) => `convo:${c.id}`),
+    ];
+    const owed = await this.pins.owed(pid, threads);
+    const places = new Map<string, Promise<string>>();
+    const whereOf = (thread: string): Promise<string> => {
+      let got = places.get(thread);
+      if (!got) places.set(thread, (got = this.pinWhere(thread, pid)));
+      return got;
+    };
+    return Promise.all(
+      owed.map(async (n): Promise<PinNoticeView> => {
+        const where = await whereOf(n.thread);
+        const yours = n.personId === pid;
+        const text = yours ? `${adminWho(n.byName)} removed your pin of a message in ${where}.` : `${n.byAdmin ? adminWho(n.byName) : cut(n.byName)} unpinned a message in ${where}.`;
+        return { id: n.id, thread: n.thread, messageId: n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity: yours ? 'warning' : 'info', text, at: n.createdAt };
+      }),
+    );
+  }
+
+  /** A pin's place in words, for the person told: names only. */
+  private async pinWhere(thread: string, pid: number): Promise<string> {
+    const named = channelOfThread(thread);
+    if (thread === publicThread) return 'General';
+    if (named !== null) return `the channel ${cut(named)}`;
+    if (thread === groupThread(pid)) return 'your Podium group';
+    const gch = groupChannelOfThread(thread);
+    if (gch !== null) return `the group channel ${cut((await this.core.store.groupChannels.get(gch))?.name ?? String(gch))}`;
+    const convo = conversationOfThread(thread);
+    if (convo !== null) {
+      const others = ((await this.core.store.conversations.get(convo))?.members ?? []).filter((m) => m.leftAt === null && !(m.kind === 'person' && m.ref === String(pid))).map((m) => cut(m.name));
+      return others.length ? `your conversation with ${others.join(', ')}` : 'a conversation';
+    }
+    return thread.startsWith('dm:') ? 'one of your Direct Messages' : 'a conversation';
+  }
+
   /** The person read a thread of theirs: both counts go to 0. `upTo` is checked for its shape and then ignored, because no cursor is kept (#1296). */
   async markRead(viewer: ChatViewer, thread: unknown, upTo: unknown): Promise<{ ok: true; unread: number; mentions: number } | Fail> {
     if (viewer.personId === null) return fail(403, 'The admin secret has no unread counts of its own.');
@@ -451,6 +521,8 @@ export class ChatService {
     const convoThreads = await this.conversations.existing();
     await this.adminReads.maintain(now - limits.retainDays * DAY_MS, new Set([...threads, ...convoThreads]));
     const conversationMessages = await this.conversations.purge(now - limits.retainDays * DAY_MS);
+    // The notices of a pin removed are shown for a week; the older ones go here, those of a conversation that is gone too, since this is the only place they go (#1036).
+    await this.pins.purgeNotices(now);
     // The counts of a conversation that is gone (its hidden grace period ended, or its session was deleted) go with it (#1051).
     for (const thread of await this.core.store.readState.threads('dm:')) if (!threads.has(thread)) await this.core.store.readState.forget(thread);
     for (const thread of await this.core.store.readState.threads('convo:')) if (!convoThreads.has(thread)) await this.core.store.readState.forget(thread);

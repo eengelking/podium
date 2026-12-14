@@ -768,7 +768,7 @@ describe('the review findings of a group channel (#1489)', () => {
     const [q] = await requestsOf(w.b.alex);
     await w.b.alex.post(`/api/fleet/respond/peers/requests/${q!.id}`).set(H).send({ answer: 'deliver' });
     // A new service over the same store has nothing in memory, and still finds the call-in, 65 minutes after the post.
-    const fresh = new GroupChannelChat(w.fleet.chat.core, w.fleet.chat.adminReads);
+    const fresh = new GroupChannelChat(w.fleet.chat.core, w.fleet.chat.adminReads, w.fleet.chat.pins);
     const agent = w.fleet.peers.messages.live('sess-alex')!;
     w.tick(45 * 60_000);
     expect(await fresh.agentPost(agent, w.id, { text: 'on it' })).toMatchObject({ ok: true });

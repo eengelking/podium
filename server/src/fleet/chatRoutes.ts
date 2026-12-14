@@ -111,6 +111,18 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
         row(`gch_${e.what}`, `${words[e.what]} group channel gch:${e.id}${everyone}${e.messageId ? ` [${short(e.messageId)}]` : ''}${e.sessionId ? ` (${short(e.sessionId)})` : ''}`, actorName(e.by), { channel: `gch:${e.id}`, by: e.by, ...(e.messageId ? { message_id: short(e.messageId) } : {}) });
         break;
       }
+      case 'pinned':
+        row('chat_pinned', `Pinned a message in ${e.thread} [${short(e.messageId)}]`, actorName(e.by), { thread: e.thread, message_id: short(e.messageId), by: e.by });
+        break;
+      case 'unpinned':
+        // An Admin's removal of another person's pin names whose it was and how many of their sessions show it now: who, whose and when, never the text (#1036).
+        row(
+          e.byAdmin ? 'chat_admin_unpinned' : 'chat_unpinned',
+          e.byAdmin ? `Removed ${e.pinner}'s pin of a message in ${e.thread} [${short(e.messageId)}], ${e.told} session${e.told === 1 ? '' : 's'} told` : `Unpinned a message in ${e.thread} [${short(e.messageId)}]`,
+          actorName(e.by),
+          { thread: e.thread, message_id: short(e.messageId), by: e.by, ...(e.byAdmin ? { pinner: e.pinner, told: e.told } : {}) },
+        );
+        break;
       case 'purged':
         row('chat_purged', `Chat retention removed ${e.channelMessages} channel messages, ${e.groupChannelMessages} group channel messages and ${e.directMessages} messages of hidden conversations`, 'sweeper', { channel_messages: e.channelMessages, group_channel_messages: e.groupChannelMessages, direct_messages: e.directMessages });
         break;
@@ -163,6 +175,30 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     const out = await fleet.chat.markRead(v, b.thread, b.upTo);
     if ('status' in out) return void refuse(req, res, out);
     res.json(out);
+  }));
+
+  /**
+   * The notices of a pin removed that the signed-in person is owed (#1036), for the lower-right notice: `{ ok, serverTime, total, notices }`, newest first, each `{ id, thread, messageId, where, byName,
+   * byAdmin, yours, severity, text, at }`, a warning when an Admin removed the person's own pin and information otherwise. Ids, names and words, never a message's text. The console reads it again on each
+   * `chat` signal. The admin secret has none.
+   */
+  browser.get('/chat/pin-notices', chatHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    if (!v) return;
+    const notices = await fleet.chat.pinNotices(v);
+    res.json({ ok: true, serverTime: fleet.now(), total: notices.length, notices });
+  }));
+
+  /** The person closes one notice of a pin removed, by its id. `404` for none, or one already closed. */
+  browser.post('/chat/pin-notices/:id/acknowledge', chatHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    if (!v) return;
+    if (v.personId === null) return void refuse(req, res, { ok: false, status: 403, error: 'The admin secret has no notices of its own. Sign in with your own name and token.', reason: 'needs-person' });
+    const raw = String(req.params.id);
+    const id = /^\d{1,15}$/.test(raw) ? Number(raw) : 0;
+    if (id < 1) return void refuse(req, res, { ok: false, status: 400, error: 'bad id', reason: 'bad-id' });
+    if (!(await fleet.chat.pins.acknowledge(v.personId, id))) return void refuse(req, res, { ok: false, status: 404, error: 'There is no such notice.', reason: 'not-found' });
+    res.json({ ok: true });
   }));
 
   mountChatChannelRoutes(browser, deps);

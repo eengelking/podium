@@ -677,8 +677,11 @@ export type AdminReadKind = 'read' | 'cleared' | 'paused' | 'resumed' | 'disconn
 export type MemoryActKindName = 'memory_deleted' | 'memory_purged';
 /** An Admin's stop or delete of something of a person's, kept on the person's `act:` thread (#1078). */
 type AdminActKindName = 'recording_stopped' | 'recording_deleted' | 'activity_deleted' | 'session_deleted' | 'access_revoked' | 'person_deleted' | 'reporter_removed' | 'respond_refused' | 'group_renamed';
-/** An Admin's stop on a person's messaging links or on a public channel they opened (#1328): kept with its words in `detail`, owed to the person until they have seen it, and shown in their reporter sessions from the record. */
-export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed';
+/**
+ * An Admin's stop on a person's messaging links or on a public channel they opened (#1328), or an Admin's removal of a person's pin (#1036): kept with its words in `detail`, owed to the person until they
+ * have seen it, and shown in their reporter sessions from the record.
+ */
+export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed' | 'pin_removed';
 
 export interface AdminReadRow {
   admin: string;

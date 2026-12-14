@@ -104,8 +104,8 @@ const REPLY_KEPT = 8;
 
 const rowKey = (r: AdminReadRow & { thread: string }): string => `${r.thread}\n${r.admin}\n${r.startedAt}`;
 
-/** The kinds of an Admin's stop that a reporter shows from the record (#1328). */
-const STOP_KINDS: ReadonlySet<AdminReadKind> = new Set<AdminReadKind>(['links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed']);
+/** The kinds of an Admin's stop that a reporter shows from the record (#1328), and an Admin's removal of a person's pin (#1036). */
+const STOP_KINDS: ReadonlySet<AdminReadKind> = new Set<AdminReadKind>(['links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed', 'pin_removed']);
 
 /** The owed stops and the held notices in the order they happened, a stop first when both are at one moment (a stable sort). */
 const later = (stops: AdminNotice[], held: AdminNotice[]): AdminNotice[] => [...stops, ...held].sort((a, b) => a.at - b.at);

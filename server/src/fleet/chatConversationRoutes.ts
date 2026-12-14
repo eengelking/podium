@@ -1,7 +1,8 @@
 // The browser's routes for Chat's conversations of people and agents (#1278), under /respond/chat. Only a member may use them, and an Admin only to read one that has an
 // agent in it. These routes read and write `conversation_*` only: they never touch a channel or a `peer_messages` row.
-import { type Router } from 'express';
-import { pageOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import { type Request, type Response, type Router } from 'express';
+import { pageOf, pinPageOf, pinStripOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import type { ChatViewer } from './chatTypes.js';
 
 export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps): void {
   const chatHandler = d.fleet.chat.handler;
@@ -65,6 +66,56 @@ export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps)
     if (!v) return;
     const out = await conv().deleteMessage(v, req.params.id!, req.params.messageId!);
     if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  // ---- Pins (#1036): a member, or an Admin who is not one inside a live read of a conversation that has an agent in it (to unpin and to read the list, never to pin). -------------------------------
+
+  /** The place of a pin route for the signed-in viewer, or null with the refusal already sent. */
+  const placeOf = async (req: Request, res: Response, v: ChatViewer) => {
+    const place = await conv().pinPlace(v, String(req.params.id));
+    if (!('status' in place)) return place;
+    d.refuse(req, res, place);
+    return null;
+  };
+
+  browser.put('/chat/conversations/:id/messages/:messageId/pin', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    const place = v && (await placeOf(req, res, v));
+    if (!v || !place) return;
+    const out = await d.fleet.chat.pins.pin(v, place, String(req.params.messageId));
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.status(out.pinned ? 201 : 200).json(out);
+  }));
+
+  browser.delete('/chat/conversations/:id/messages/:messageId/pin', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    const place = v && (await placeOf(req, res, v));
+    if (!v || !place) return;
+    const out = await d.fleet.chat.pins.unpin(v, place, String(req.params.messageId));
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  browser.get('/chat/conversations/:id/pins', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    const place = v && (await placeOf(req, res, v));
+    if (!v || !place) return;
+    const q = pinPageOf(req, res);
+    if (!q) return;
+    const out = await d.fleet.chat.pins.list(v, place, q);
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  browser.get('/chat/conversations/:id/pins/strip', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    const place = v && (await placeOf(req, res, v));
+    if (!v || !place) return;
+    const limit = pinStripOf(req, res);
+    if (limit === null) return;
+    const out = await d.fleet.chat.pins.strip(v, place, limit);
+    if (!out.ok) return void d.refuse(req, res, out);
     res.json(out);
   }));
 

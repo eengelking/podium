@@ -3,6 +3,7 @@
 import { type Request, type Response, type Router } from 'express';
 import type { Fleet } from './fleet.js';
 import { messageView } from './chatChannels.js';
+import { PIN_PAGE_DEFAULT, PIN_PAGE_SIZES, PIN_STRIP_DEFAULT, PIN_STRIP_MAX } from './chatPins.js';
 import { fail, GROUP, GENERAL, isPublicChannel, noOwnMessages, type ChannelId, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 /** What Chat's browser routes share: the gate (messaging on, and a signed-in viewer) and how a refusal is answered. */
@@ -32,6 +33,26 @@ export function pageOf(req: Request, res: Response): { before: string | null; li
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+/** The page of the Pinned list a request asks for (#1036): `page` from 1 (1 when absent) and `size` 25, 50 or 100 (50 when absent). A bad one is answered 400 here and null returned. */
+export function pinPageOf(req: Request, res: Response): { page: number; size: number } | null {
+  const rawPage = req.query.page;
+  const rawSize = req.query.size;
+  const page = rawPage === undefined || rawPage === '' ? 1 : typeof rawPage === 'string' && /^\d{1,4}$/.test(rawPage) ? Number(rawPage) : 0;
+  const size = rawSize === undefined || rawSize === '' ? PIN_PAGE_DEFAULT : typeof rawSize === 'string' && /^\d{1,3}$/.test(rawSize) ? Number(rawSize) : 0;
+  if (page >= 1 && PIN_PAGE_SIZES.includes(size)) return { page, size };
+  res.status(400).json({ ok: false, error: `page must be a whole number from 1, and size one of ${PIN_PAGE_SIZES.join(', ')}`, reason: 'invalid' });
+  return null;
+}
+
+/** How many pins the strip asks for (#1036): 1 to 100, 3 when absent. A bad one is answered 400 here and null returned. */
+export function pinStripOf(req: Request, res: Response): number | null {
+  const raw = req.query.limit;
+  const n = raw === undefined || raw === '' ? PIN_STRIP_DEFAULT : typeof raw === 'string' && /^\d{1,3}$/.test(raw) ? Number(raw) : 0;
+  if (n >= 1 && n <= PIN_STRIP_MAX) return n;
+  res.status(400).json({ ok: false, error: `limit must be a whole number from 1 to ${PIN_STRIP_MAX}`, reason: 'invalid' });
+  return null;
+}
 
 export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
   const { fleet } = d;
@@ -99,7 +120,8 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     // An Admin's read of another person's group is recorded before it is answered, so none goes unrecorded; if recording fails the read fails. General is public and never is.
     const adminReads = await channels().readRecord(t.v, t.channel, t.owner);
     const owners = await channels().ownersOf(got.page.messages);
-    res.json({ ok: true, channel: t.channel, messages: got.page.messages.map((m) => messageView(m, t.v, owners)), older: got.page.older, total: got.total, adminReads });
+    const pins = await channels().pinMarks(got.page.messages);
+    res.json({ ok: true, channel: t.channel, messages: got.page.messages.map((m) => messageView(m, t.v, owners, pins)), older: got.page.older, total: got.total, adminReads });
   }));
 
   /** An Admin's open group pings this every 15 seconds so its person keeps seeing that it is being read. Answers only `ok`. */
@@ -154,7 +176,7 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     if (!t) return;
     const out = await channels().editMessage(t.v, t.channel, t.owner, t.id, (req.body ?? {}) as Record<string, unknown>);
     if (!out.ok) return void d.refuse(req, res, out);
-    res.json({ ok: true, message: messageView(out.message, t.v, await channels().ownersOf([out.message])) });
+    res.json({ ok: true, message: messageView(out.message, t.v, await channels().ownersOf([out.message]), await channels().pinMarks([out.message])) });
   }));
 
   /** The author deletes their own message; a tombstone stays. `DELETE .../messages` without an id is Remove all and stays as it was. */
@@ -164,6 +186,48 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     const out = await channels().deleteMessage(t.v, t.channel, t.owner, t.id);
     if (!out.ok) return void d.refuse(req, res, out);
     res.json({ ok: true, message: messageView(out.message, t.v, await channels().ownersOf([out.message])) });
+  }));
+
+  // ---- Pins (#1036). `owner` names another person's group for an Admin, in the body of a change and the query of a read, as for the messages. -------------------------------------------------------
+
+  /** Pins a message: `201 { ok, pinned: true, pin }`, or `200` with `pinned: false` when it was already pinned. Refused 403 (admin secret, an Admin in another's group), 404, 409 (`deleted`). */
+  browser.put('/chat/channels/:channel/messages/:id/pin', chatHandler(async (req, res) => {
+    const t = await target(req, res, ((req.body ?? {}) as Record<string, unknown>).owner);
+    if (!t) return;
+    const out = await fleet.chat.pins.pin(t.v, channels().pinPlace(t.v, t.channel, t.owner), String(req.params.id));
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.status(out.pinned ? 201 : 200).json(out);
+  }));
+
+  /** Unpins a message: its pinner or an Admin. `200 { ok, notice, told }`. Refused 403 (`not-yours`, the admin secret), 404 (`not-pinned`), 409 (`not-reading`: an Admin outside a live read of another's group). */
+  browser.delete('/chat/channels/:channel/messages/:id/pin', chatHandler(async (req, res) => {
+    const t = await target(req, res, ((req.body ?? {}) as Record<string, unknown>).owner);
+    if (!t) return;
+    const out = await fleet.chat.pins.unpin(t.v, channels().pinPlace(t.v, t.channel, t.owner), String(req.params.id));
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /** The Pinned list: `?page=&size=` (25, 50 or 100). `{ ok, items, total, page, size }`, newest pin first, each with its message as a read shows it. */
+  browser.get('/chat/channels/:channel/pins', chatHandler(async (req, res) => {
+    const t = await target(req, res, req.query.owner);
+    if (!t) return;
+    const q = pinPageOf(req, res);
+    if (!q) return;
+    const out = await fleet.chat.pins.list(t.v, channels().pinPlace(t.v, t.channel, t.owner), q);
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /** The strip: the newest `?limit=` pins (3 by default, at most 100) and how many there are. `{ ok, items, total }`. */
+  browser.get('/chat/channels/:channel/pins/strip', chatHandler(async (req, res) => {
+    const t = await target(req, res, req.query.owner);
+    if (!t) return;
+    const limit = pinStripOf(req, res);
+    if (limit === null) return;
+    const out = await fleet.chat.pins.strip(t.v, channels().pinPlace(t.v, t.channel, t.owner), limit);
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
   }));
 
   browser.put('/chat/channels/:channel/pause', chatHandler(async (req, res) => {

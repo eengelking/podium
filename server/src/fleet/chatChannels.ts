@@ -7,6 +7,7 @@ import type { ChannelFlags, ChannelMention, ChannelMessage, ChannelPage, Channel
 import { parseMentions, type ParsedMention } from './chatMentions.js';
 import { ChatCore, approvalWords, changeRefusal, changeState, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatLimits } from './chatCore.js';
 import { groupSubject, type AdminReads, type Told } from './chatAdminReads.js';
+import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
 import { CHANNEL_NAME, lockedByDelivery } from '../storage/chatRows.js';
 import {
   GENERAL, GROUP, channelGlobalScope, channelName, channelPersonScope, channelThread, fail, groupScope, groupThread, isPublicChannel, noOwnMessages, scopeOf, type ChannelId, type ChatViewer, type Fail, type PersonRef,
@@ -63,6 +64,8 @@ export interface ChannelMessageView {
   canChange: boolean;
   /** In words, why the author cannot change it now: it has been sent to an agent, or it waits for another person's approval. Null when they can, when it is deleted and when the viewer is not its author. */
   changeWhy: string | null;
+  /** Who pinned it and when (#1036), or null when it is not pinned. A pinned message cannot be deleted until it is unpinned; it can still be edited. */
+  pinned: PinMark | null;
 }
 
 /** The agents a person's message was sent to, as they were typed: the names of the mentions that lock it (`lockedByDelivery`, asked of each one). */
@@ -81,7 +84,7 @@ function changeOf(m: ChannelMessage, viewer: ChatViewer | null): { canChange: bo
   return changeState(mine, lockedByDelivery(m.mentions), () => lockedWords(m), approvalWords(m));
 }
 
-export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners: ReadonlyMap<string, string | null> = new Map()): ChannelMessageView {
+export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners: ReadonlyMap<string, string | null> = new Map(), pins: ReadonlyMap<string, PinMark> = new Map()): ChannelMessageView {
   return {
     id: m.id,
     authorKind: m.authorKind,
@@ -100,6 +103,7 @@ export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners
     editedAt: m.editedAt,
     deletedAt: m.deletedAt,
     ...changeOf(m, viewer),
+    pinned: pins.get(m.id) ?? null,
   };
 }
 
@@ -153,6 +157,7 @@ export class ChannelChat {
   constructor(
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
+    private readonly pins: ChatPins,
   ) {}
 
   private get store() {
@@ -300,6 +305,40 @@ export class ChannelChat {
 
   async total(channel: ChannelId, owner: PersonRef | null): Promise<number> {
     return this.handle(channel, owner).count();
+  }
+
+  // ---- Pins (#1036) ----------------------------------------------------------------------------------------------------
+
+  /** The pins among these messages, for the marker each one's view carries. */
+  pinMarks(messages: ChannelMessage[]): Promise<Map<string, PinMark>> {
+    return this.pins.marks(messages.map((m) => m.id));
+  }
+
+  /**
+   * The place a pin route is about (#1036), after `scopeFor`: General or a public channel, which every signed-in person reads and where a removal is told to everyone; or a person's My group, their own
+   * (where their own unpin tells no one) or, for an Admin who named it, another person's, which the Admin works on only inside a live read of it. A message is found by id in this channel only.
+   */
+  pinPlace(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null): PinPlace<ChannelMessageView> {
+    const h = this.handle(channel, owner);
+    const group = channel === GROUP ? (owner as PersonRef) : null;
+    const got = async (ids: string[]): Promise<ChannelMessage[]> => (await Promise.all(ids.map((id) => h.getMessage(id)))).filter((m): m is ChannelMessage => m !== null);
+    return {
+      thread: this.threadOf(channel, owner),
+      scope: scopeOf(channel),
+      where: group ? 'your Podium group' : channel === GENERAL ? 'General' : `the channel ${channel}`,
+      reader: group && group.id !== viewer.personId ? 'admin' : 'member',
+      shared: group === null,
+      subject: async () => (group ? groupSubject(group.id, group.name) : null),
+      message: async (id) => {
+        const m = await h.getMessage(id);
+        return m ? { deleted: m.deletedAt !== null } : null;
+      },
+      views: async (ids, marks) => {
+        const ms = await got(ids);
+        const owners = await this.ownersOf(ms);
+        return new Map(ms.map((m) => [m.id, messageView(m, viewer, owners, marks)]));
+      },
+    };
   }
 
   /**
@@ -654,6 +693,8 @@ export class ChannelChat {
     const h = this.handle(channel, owner);
     const found = id.length <= MAX_ID ? await h.getMessage(id) : null;
     if (!found) return this.refusal('not-found', null);
+    // A pinned message is refused a delete before its copies are touched (#1036): a deleted copy cannot be put back, so the store's own refusal would come too late for them.
+    if (edit === null && found.authorKind === 'person' && found.authorId === viewer.personId && found.deletedAt === null && (await this.store.pins.get(id))) return this.refusal('pinned', null);
     let copies: string[] = [];
     // Only the author's own live, unlocked message gets these checks; for any other the store gives its refusal below.
     if (found.authorKind === 'person' && found.authorId === viewer.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {

@@ -16,6 +16,7 @@ import { LIVE_MS, groupChannelSubject, type AdminReads, type ReadSubject, type T
 import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
+import type { ChatPins, PinPlace } from './chatPins.js';
 import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, noConversation, type AdminReading, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 const HOUR_MS = 3_600_000;
@@ -121,6 +122,7 @@ export class GroupChannelChat {
   constructor(
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
+    private readonly pins: ChatPins,
   ) {
     core.hearAcross((u) => this.core.also(this.heard(u)));
   }
@@ -242,9 +244,11 @@ export class GroupChannelChat {
       return fail(400, (err as Error).message);
     }
     if (!got) return noConversation();
-    const owners = await this.ownersOf(got.items.flatMap((i) => (i.kind === 'message' ? [i.message] : [])));
+    const messages = got.items.flatMap((i) => (i.kind === 'message' ? [i.message] : []));
+    const owners = await this.ownersOf(messages);
+    const pins = await this.pins.marks(messages.map((m) => m.id));
     const items: GroupChannelItemView[] = got.items.map((i) =>
-      i.kind === 'message' ? { kind: 'message', message: messageView(i.message, viewer, owners) } : { kind: 'line', line: { id: i.line.id, t: i.line.t, action: i.line.action, person: i.line.personName, by: i.line.byName, ...(i.line.from !== null && i.line.to !== null ? { from: i.line.from, to: i.line.to } : {}) } },
+      i.kind === 'message' ? { kind: 'message', message: messageView(i.message, viewer, owners, pins) } : { kind: 'line', line: { id: i.line.id, t: i.line.t, action: i.line.action, person: i.line.personName, by: i.line.byName, ...(i.line.from !== null && i.line.to !== null ? { from: i.line.from, to: i.line.to } : {}) } },
     );
     const thread = groupChannelThreadOf(id);
     const adminReads = await this.reads.list(thread);
@@ -646,6 +650,8 @@ export class GroupChannelChat {
     }
     const found = await this.find(id, messageId);
     if (!found) return refusal('not-found', null);
+    // A pinned message is refused a delete before its copies are touched (#1036): a deleted copy cannot be put back, so the store's own refusal would come too late for them.
+    if (edit === null && found.authorKind === 'person' && found.authorId === who.personId && found.deletedAt === null && (await this.core.store.pins.get(messageId))) return refusal('pinned', null);
     let copies: string[] = [];
     // Only the author's own live, unlocked message gets these checks; for any other the store gives its refusal below.
     if (found.authorKind === 'person' && found.authorId === who.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {
@@ -665,7 +671,36 @@ export class GroupChannelChat {
     }
     this.core.onEvent({ kind: 'gch', what: edit !== null ? 'edited' : 'deleted', id, by: viewer.actor, messageId });
     this.core.signal('group');
-    return { ok: true as const, message: messageView(out.message, viewer, await this.ownersOf([out.message])) };
+    return { ok: true as const, message: messageView(out.message, viewer, await this.ownersOf([out.message]), await this.pins.marks([out.message.id])) };
+  }
+
+  /**
+   * The place a pin route is about (#1036): a group channel that is not archived, for a current member, or for an Admin who is not one, who works on it only inside the live read the warning began (#1490).
+   * Anyone else is answered "no such conversation", as every other route of the channel answers. A removal is told to every current member. A message is found by id in this channel only.
+   */
+  async pinPlace(viewer: ChatViewer, id: number): Promise<PinPlace<ChannelMessageView> | Fail> {
+    const ch = await this.gc.get(id);
+    if (!ch) return noConversation();
+    const member = viewer.personId !== null && (await this.gc.isMember(id, viewer.personId));
+    if (!member && !viewer.admin) return noConversation();
+    const got = async (ids: string[]): Promise<ChannelMessage[]> => (await Promise.all(ids.map((m) => this.find(id, m)))).filter((m): m is ChannelMessage => m !== null);
+    return {
+      thread: groupChannelThreadOf(id),
+      scope: 'group',
+      where: `the group channel ${ch.name}`,
+      reader: member ? 'member' : 'admin',
+      shared: true,
+      subject: () => this.subjectOf(id, viewer),
+      message: async (messageId) => {
+        const m = await this.find(id, messageId);
+        return m ? { deleted: m.deletedAt !== null } : null;
+      },
+      views: async (ids, marks) => {
+        const ms = await got(ids);
+        const owners = await this.ownersOf(ms);
+        return new Map(ms.map((m) => [m.id, messageView(m, viewer, owners, marks)]));
+      },
+    };
   }
 
   // ---- Agents ------------------------------------------------------------------------------------------------------------

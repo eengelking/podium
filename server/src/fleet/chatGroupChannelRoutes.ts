@@ -2,8 +2,8 @@
 // Only a current member may use them: a stranger, a revoked person, a person who left and an archived or unknown channel are all answered "no such conversation". These routes read
 // and write `gchannel_*` only, through the group channel service; they never touch a public channel, My group, a direct message or a conversation. There is no clear.
 import { type Request, type Response, type Router } from 'express';
-import { pageOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
-import { groupChannelIdOf, noConversation } from './chatTypes.js';
+import { pageOf, pinPageOf, pinStripOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import { groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
 
 export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
   const chatHandler = d.fleet.chat.handler;
@@ -94,6 +94,56 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     if (!t) return;
     const out = await gc().change(t.v, t.id, String(req.params.messageId), null);
     if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  // ---- Pins (#1036): a current member, or an Admin who is not one inside the live read the warning began (to unpin and to read the list, never to pin). ----------------------------------------------
+
+  /** The place of a pin route for the signed-in viewer, or null with the refusal already sent. */
+  const placeOf = async (req: Request, res: Response, t: { v: ChatViewer; id: number }) => {
+    const place = await gc().pinPlace(t.v, t.id);
+    if (!('status' in place)) return place;
+    d.refuse(req, res, place);
+    return null;
+  };
+
+  browser.put('/chat/group-channels/:id/messages/:messageId/pin', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    const place = t && (await placeOf(req, res, t));
+    if (!t || !place) return;
+    const out = await d.fleet.chat.pins.pin(t.v, place, String(req.params.messageId));
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.status(out.pinned ? 201 : 200).json(out);
+  }));
+
+  browser.delete('/chat/group-channels/:id/messages/:messageId/pin', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    const place = t && (await placeOf(req, res, t));
+    if (!t || !place) return;
+    const out = await d.fleet.chat.pins.unpin(t.v, place, String(req.params.messageId));
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  browser.get('/chat/group-channels/:id/pins', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    const place = t && (await placeOf(req, res, t));
+    if (!t || !place) return;
+    const q = pinPageOf(req, res);
+    if (!q) return;
+    const out = await d.fleet.chat.pins.list(t.v, place, q);
+    if (!out.ok) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  browser.get('/chat/group-channels/:id/pins/strip', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    const place = t && (await placeOf(req, res, t));
+    if (!t || !place) return;
+    const limit = pinStripOf(req, res);
+    if (limit === null) return;
+    const out = await d.fleet.chat.pins.strip(t.v, place, limit);
+    if (!out.ok) return void d.refuse(req, res, out);
     res.json(out);
   }));
 

@@ -35,6 +35,7 @@ import type { BrainAdminDeps } from '../admin/adminMemories.js';
 import { expireDue } from './channelDelete.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
+import { ChatSearch, watchChatStore, watchPeerStore } from '../brain/chatSearch.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
 import { AdminActs, type AdminRef } from './adminActs.js';
 import { isPersonId, type ChatHost, type ChatSignal, type ChatViewer } from './chatTypes.js';
@@ -201,6 +202,8 @@ export class Fleet {
   readonly peers: PeerStoreApi;
   /** Chat (#1034): the channels, the direct messages a person adds to, and their counts. */
   readonly chat: ChatService;
+  /** Chat's search (#1036): an in-process index fed from `Storage`, one search for each audience. Its check of what it holds runs once `start()` is called (the server does it at boot). */
+  readonly chatSearch: ChatSearch;
   /** Tells a person when an Admin stops or deletes their recording, stored activity, session, access or reporter (#1078). */
   readonly adminActs: AdminActs;
   /** The daily check for a newer Podium release (#499); the wall's update notice reads its answer. */
@@ -352,7 +355,11 @@ export class Fleet {
         },
       },
     );
-    this.peers = storage.peers({ now, flagOn: () => this.features.featureOn(PEER_MESSAGING), startedAt: this.startedAt });
+    // Chat's search (#1036) reads Chat's stores and the Direct Messages through `Storage`, and hears of every write that changes what it finds through the stores the server uses, which tell it.
+    const peerStore = storage.peers({ now, flagOn: () => this.features.featureOn(PEER_MESSAGING), startedAt: this.startedAt });
+    const chatStore = storage.chat({ now });
+    this.chatSearch = new ChatSearch({ chat: chatStore, direct: peerStore.messages, people: storage.people }, this.logger);
+    this.peers = watchPeerStore(peerStore, this.chatSearch);
     const host: ChatHost = {
       now,
       peers: this.peers,
@@ -370,7 +377,7 @@ export class Fleet {
       signal: (s: ChatSignal) => void this.emit(() => ['chat', { rev: s.rev, scope: s.scope }]),
       warn: (what, err) => this.logger.warn('chat.failed', `podium: ${what}: ${(err as Error).message}`, { reason: (err as Error).message }),
     };
-    this.chat = new ChatService(host, storage.chat({ now }));
+    this.chat = new ChatService(host, watchChatStore(chatStore, this.chatSearch));
     const reads = this.chat.adminReads;
     this.projectReads = new ProjectReads({
       storage,
@@ -1419,6 +1426,7 @@ export class Fleet {
     for (const off of this.offBrainEvents) off();
     this.offBrainEvents = [];
     this.brainSearch.stop();
+    this.chatSearch.stop();
     this.memoryLog.stop();
     this.hub.closeAll();
   }

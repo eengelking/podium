@@ -116,6 +116,10 @@ export type ChatEvent =
   | { kind: 'conversation_members_added'; by: string; conversation: string; count: number }
   | { kind: 'conversation_left'; by: string; conversation: string; deleted: boolean }
   | { kind: 'purged'; channelMessages: number; groupChannelMessages: number; directMessages: number }
+  // A pin (#1036): the thread and the message id, never its text. `pinner` is the name of the person whose pin was removed, `byAdmin` that an Admin removed another person's, and `told` how many of that
+  // person's live reporter sessions show it now.
+  | { kind: 'pinned'; by: string; thread: string; messageId: string }
+  | { kind: 'unpinned'; by: string; thread: string; messageId: string; pinner: string; byAdmin: boolean; told: number }
   | { kind: 'channel_opened' | 'channel_edited' | 'channel_removed'; channel: ChannelId; by: string; messages?: number; /** An Admin's edit or removal of a channel somebody else opened (#1328): who opened it, and how many of their live reporter sessions show the notice now. */ opener?: string; told?: number; unrecorded?: true };
 
 /** What Chat tells the host changed, and so the whole of what the stream carries: a change counter and a coarse scope, no name, count or id (#1034). */
