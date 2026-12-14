@@ -439,9 +439,10 @@ export function useConversation(api: ChatApi, id: string | null, rev: number, la
 /** A message of a conversation as the thread holds it. One that is held and unchanged keeps its wrapper, so a memoized row is not drawn again (#1311). */
 const wrapped = new WeakMap<ConversationMessage, ThreadMessage>();
 function fromConvo(m: ConversationMessage, info: ConversationInfo | null): ThreadMessage {
+  // The agent's session id comes from the conversation's current members, so it is read each time and the held wrapper is reused only while it still names the same one.
+  const ref = m.author.kind === "agent" && !m.author.you ? (info?.members.find((x) => x.kind === "agent" && x.name === m.author.name)?.sessionId ?? null) : null;
   let w = wrapped.get(m);
-  if (!w) {
-    const ref = m.author.kind === "agent" && !m.author.you ? (info?.members.find((x) => x.kind === "agent" && x.name === m.author.name)?.sessionId ?? null) : null;
+  if (w?.convoRef !== ref) {
     w = { id: m.id, at: m.createdAt, channel: null, direct: null, convo: m, convoRef: ref };
     wrapped.set(m, w);
   }

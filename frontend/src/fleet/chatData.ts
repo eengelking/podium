@@ -4,6 +4,7 @@
 import { call } from "./respondApi";
 import type { SearchBody, SearchPage, SearchRoute } from "./chatSearch";
 import { hm } from "./trafficData";
+import type { StateKind } from "./components/Chips";
 import { PEER_DROP_WORDS } from "../../../plugin/core/protocol";
 
 export type AgentStatus = "running" | "waiting" | "done";
@@ -153,7 +154,7 @@ export interface PeopleEntry {
  * or an agent that is running, delegating or waiting for you, #1338) and the time of the last message in a Direct Message with them. `match` says whether a Direct Message's party is this one.
  * `state` is the agent's state kind (`running`, `deleg`, `waiting`, `bg`, `stale`, `done`), or `null` for a person; `leaving` forces needs (#1110).
  */
-export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => boolean, state: string | null, leaving = false): Pick<PeopleEntry, "needs" | "last"> {
+export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => boolean, state: StateKind | null, leaving = false): Pick<PeopleEntry, "needs" | "last"> {
   let last = 0;
   let unread = 0;
   for (const d of directs) {
