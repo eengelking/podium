@@ -70,7 +70,8 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
         const who = e.owners.join(', ');
         const told = e.unreachable ? ' It has no members and there is no other Admin, so no one else could be told.' : e.empty ? ` It has no members, so the other Admins were told: ${who}.` : e.sole ? ` Members told: ${who}. ${e.by} is the only Admin, so no other Admin could be told.` : ` Members told: ${who}.`;
         const where = e.scope === 'gch' ? `the group channel ${e.channel ?? e.thread} (${e.thread}).${told}` : e.scope === 'group' ? `${who}'s My group` : `a Direct Message of ${e.owners.join(' and ')}`;
-        row('chat_admin_read', `${e.by} read ${where}`, actorName(e.by), { scope: e.scope, thread: e.thread, owners: e.owners.join(','), by: e.by, ...(e.unreachable ? { unreachable: true } : {}), ...(e.sole ? { sole: true } : {}) });
+        // An Admin's search of group channels they picked (#1036) is the same record as a read and says it was a search; it never carries what was searched for.
+        row('chat_admin_read', `${e.by} ${e.search ? 'searched' : 'read'} ${where}`, actorName(e.by), { scope: e.scope, thread: e.thread, owners: e.owners.join(','), by: e.by, ...(e.unreachable ? { unreachable: true } : {}), ...(e.sole ? { sole: true } : {}), ...(e.search ? { search: true } : {}) });
         break;
       }
       case 'admin_browse':

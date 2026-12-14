@@ -264,7 +264,7 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
 });
 
 describe('an Admin searches group channels (#1490, #1036)', () => {
-  it('records one read of each live channel when the search runs and tells its members, never once per result', async () => {
+  it('records one read of each picked live channel when the search runs and tells its members, never a channel that was not picked and never once per result', async () => {
     const w = await world();
     const other = await w.people.createGroup('ops');
     await w.people.addToGroup(w.boss.person.id, other.id);
@@ -273,24 +273,48 @@ describe('an Admin searches group channels (#1490, #1036)', () => {
     await w.people.addToGroup(w.ed.person.id, gone.id);
     await w.people.addToGroup(w.sam.person.id, gone.id);
     await w.people.deleteGroup(gone.id, w.now());
-    const out = await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root));
-    expect(out).toEqual({ ok: true, channels: expect.arrayContaining([w.id, other.id]) });
-    expect('channels' in out && out.channels).toHaveLength(2);
+    // Root picks crew and the archived old, and not ops (Q6).
+    const out = await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id, gone.id, w.id]);
+    expect(out).toEqual({ ok: true, channels: [w.id] });
     expect(await noticeTexts(w.sessions.ed())).toEqual(['Root (an Admin) is searching the group channel crew, which you are in.']);
-    expect(await noticeTexts(w.sessions.boss())).toEqual(['Root (an Admin) is searching the group channel ops, which you are in.']);
-    // Searching again inside the session is the same record, and an archived channel was never searched.
-    await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root));
-    expect((await logRows(w)).filter((r) => r.kind === 'chat_admin_read')).toHaveLength(2);
-    expect((await logRows(w)).some((r) => String(r.detail).includes('group channel old'))).toBe(false);
+    expect(await noticeTexts(w.sessions.boss())).toEqual([]);
+    expect(await noticeTexts(w.sessions.mia())).toEqual([]);
+    // Searching again inside the session is the same record, and neither the archived channel nor the one not picked was ever recorded.
+    await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id]);
+    const rows = (await logRows(w)).filter((r) => r.kind === 'chat_admin_read');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.detail).toContain('Root searched the group channel crew');
+    expect((await logRows(w)).some((r) => /group channel (old|ops)/.test(String(r.detail)))).toBe(false);
+  });
+
+  it('searches a channel the Admin is a member of as a member, with no record', async () => {
+    const w = await world();
+    await w.people.addToGroup(w.root.person.id, w.id);
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id])).toEqual({ ok: true, channels: [] });
+    expect((await logRows(w)).some((r) => r.kind === 'chat_admin_read')).toBe(false);
+    expect(await noticeTexts(w.sessions.ed())).toEqual([]);
+  });
+
+  it('keeps a search live with a ping only on the picked channels the Admin has a live read of, and answers confirm when none is', async () => {
+    const w = await world();
+    const other = await w.people.createGroup('ops');
+    await w.people.addToGroup(w.boss.person.id, other.id);
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, reason: 'confirm' });
+    await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id]);
+    w.tick(20_000);
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id, other.id], true)).toEqual({ ok: true, channels: [w.id] });
+    expect(await noticeTexts(w.sessions.boss())).toEqual([]);
+    w.tick(31_000);
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, reason: 'confirm' });
   });
 
   it('refuses the admin secret and a person who is not an Admin, and searches nothing when a record cannot be made', async () => {
     const w = await world();
-    const secret = await w.fleet.chat.groupChannels.noteSearch({ name: 'Admin', actor: 'Admin secret', admin: true, personId: null });
+    const secret = await w.fleet.chat.groupChannels.noteSearch({ name: 'Admin', actor: 'Admin secret', admin: true, personId: null }, [w.id]);
     expect(secret).toMatchObject({ ok: false, status: 403, reason: 'needs-named-admin' });
-    expect(await w.fleet.chat.groupChannels.noteSearch({ ...w.viewer(w.mia), admin: false })).toMatchObject({ ok: false, status: 404 });
+    expect(await w.fleet.chat.groupChannels.noteSearch({ ...w.viewer(w.mia), admin: false }, [w.id])).toMatchObject({ ok: false, status: 404 });
     vi.spyOn(w.fleet.chat.adminReads, 'note').mockRejectedValue(new Error('the store is down'));
-    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root))).toMatchObject({ ok: false, status: 503, reason: 'not-recorded' });
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id])).toMatchObject({ ok: false, status: 503, reason: 'not-recorded' });
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
   });
 });

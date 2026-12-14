@@ -317,24 +317,31 @@ export class GroupChannelChat {
   }
 
   /**
-   * The Admin's search of group channels (#1036 builds the search; this is the warning's other half): one record and one notice for every live channel the Admin is not a member of, made when the search runs and
-   * never once per result opened. Returns the channels to search, by id. Only a named Admin; nothing is searched unless every record was made. An archived channel is not in the list, so it is not searched.
+   * The Admin's search of the group channels they picked (#1036, D14, Q6; this is the warning's other half): one record and one notice for each picked channel that is live and that the Admin is not a member
+   * of, made when the search runs and never once per result opened. A channel that was not picked is never recorded or searched, an archived or unknown one is left out, and one the Admin is a member of is
+   * searched as a member, with no record. Returns the channels to search as an Admin, by id. Only a named Admin; nothing is searched unless every record was made.
+   * `ping` keeps the search's reads live while its results are open: only the picked channels this Admin has a live read of are kept, and none at all answers `confirm`, so the console asks again.
    */
-  async noteSearch(viewer: ChatViewer): Promise<{ ok: true; channels: number[] } | Fail> {
+  async noteSearch(viewer: ChatViewer, picked: readonly number[], ping = false): Promise<{ ok: true; channels: number[] } | Fail> {
     if (!viewer.admin) return noConversation();
     if (viewer.personId === null) return fail(403, 'The admin secret cannot search group channels. Sign in with your name and token, as an Admin.', 'needs-named-admin');
+    const mine = new Set((await this.gc.listFor(viewer.personId)).map((c) => c.id));
+    const ids = [...new Set(picked)].filter((id) => !mine.has(id));
+    const live = ping ? await this.reads.liveFor(ids.map(groupChannelThreadOf)) : null;
     const subjects: ReadSubject[] = [];
-    for (const c of (await this.othersOf(viewer, new Set((await this.gc.listFor(viewer.personId)).map((x) => x.id))))) {
-      const s = await this.subjectOf(c.groupId, viewer, { search: true });
+    for (const id of ids) {
+      if (live && !(live.get(groupChannelThreadOf(id)) ?? []).some((r) => r.admin === viewer.actor)) continue;
+      const s = await this.subjectOf(id, viewer, { search: true });
       if (s) subjects.push(s);
     }
+    if (ping && ids.length > 0 && subjects.length === 0) return fail(409, 'This search is not open any more. Search again and confirm the warning.', 'confirm');
     try {
-      for (const s of subjects) await this.reads.note(viewer, s);
+      for (const s of subjects) await this.reads.note(viewer, s, ping);
     } catch (err) {
       this.core.host.warn('an Admin search of group channels could not be recorded', err);
       return fail(503, 'The group channels cannot be searched here: the search cannot be recorded, so it was not made.', 'not-recorded');
     }
-    return { ok: true, channels: subjects.map((s) => Number(s.thread.slice('gch:'.length))) };
+    return { ok: true, channels: subjects.map((s) => groupChannelOfThread(s.thread) as number) };
   }
 
   /**

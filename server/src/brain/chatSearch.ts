@@ -26,7 +26,7 @@ const OFFSET_MAX = 10_000;
 /** The longest query read: the rest is cut. */
 const QUERY_CHARS_MAX = 1_000;
 /** The most group channels an Admin may pick for one search. */
-const PICKED_MAX = 200;
+export const PICKED_MAX = 200;
 /** A page whose hits the store put right is searched again, at most this many times in all. */
 const ROUNDS = 3;
 const ID_MAX = 128;
@@ -92,8 +92,9 @@ export interface ChatSearchStores {
   people: Pick<PeopleStoreApi, 'getPerson'>;
 }
 
-const refuse = (status: number, code: string, error: string): ChatSearchOutcome => ({ ok: false, status, code, error });
-const invalid = (error: string): ChatSearchOutcome => refuse(400, 'invalid', error);
+type ChatSearchRefusal = Extract<ChatSearchOutcome, { ok: false }>;
+const refuse = (status: number, code: string, error: string): ChatSearchRefusal => ({ ok: false, status, code, error });
+const invalid = (error: string): ChatSearchRefusal => refuse(400, 'invalid', error);
 
 const convoThread = (id: string): string => `convo:${id}`;
 /** A Direct Message's part: its thread and its owner, since each owner keeps their own copy of a conversation between people. */
@@ -166,7 +167,7 @@ interface Filters {
 
 const wholeIn = (v: unknown, min: number, max: number): boolean => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
-function filtersOf(audience: ChatSearchAudience, req: ChatSearchRequest): Filters | ChatSearchOutcome {
+function filtersOf(audience: ChatSearchAudience, req: ChatSearchRequest): Filters | ChatSearchRefusal {
   if (typeof req.query !== 'string') return invalid('query must be a string.');
   const f: Filters = { query: req.query.slice(0, QUERY_CHARS_MAX), offset: req.offset ?? 0, limit: req.limit ?? CHAT_PAGE_DEFAULT };
   if (!wholeIn(f.offset, 0, OFFSET_MAX)) return invalid(`offset must be a whole number from 0 to ${OFFSET_MAX}.`);
@@ -204,6 +205,15 @@ function filtersOf(audience: ChatSearchAudience, req: ChatSearchRequest): Filter
 /** Whether a request asks for anything: words, or a filter. An empty request answers no results rather than every message. */
 const asksForAnything = (f: Filters): boolean =>
   f.query.trim().length > 0 || f.conversation !== undefined || f.author !== undefined || f.from !== undefined || f.to !== undefined || f.issue !== undefined || f.milestone !== undefined;
+
+/**
+ * Whether a request is well formed and asks for anything, read from the request alone: what a route checks before it records an Admin's search of group channels (#1036), so a request that would be
+ * refused, or that would read nothing, records nothing and tells no one. `empty` is a request with no words and no filter, which answers no results.
+ */
+export function checkSearchRequest(audience: ChatSearchAudience, req: ChatSearchRequest): { ok: true; empty: boolean } | ChatSearchRefusal {
+  const f = filtersOf(audience, req);
+  return 'ok' in f ? f : { ok: true, empty: !asksForAnything(f) };
+}
 
 export class ChatSearch {
   /** The parts read into the index, and kept up from then on. */
@@ -473,7 +483,9 @@ export class ChatSearch {
       case 'conversation':
         return (await chat.conversations.listFor({ kind: 'person', ref: String(personId) })).map((c) => convoThread(c.id));
       case 'direct':
-        return (await direct.ownerConversations(personId, { includeHidden: true })).map((c) => directPart(dmThread(c.a.sessionId, c.b.sessionId), personId));
+        // A conversation's rows are its owner's (`ownerId`), which is not the reader when a person writes to another person's agent: the Chat page reads those rows for both of them, and so does this.
+        // One whose owner is no longer anyone (a person since deleted) belongs to nobody, so no one searches it.
+        return (await direct.ownerConversations(personId, { includeHidden: true })).flatMap((c) => (c.ownerId === null ? [] : [directPart(dmThread(c.a.sessionId, c.b.sessionId), c.ownerId)]));
       case 'mygroup':
         return [groupThread(personId)];
     }
@@ -496,8 +508,13 @@ export class ChatSearch {
         const c = await chat.conversations.get(part.slice('convo:'.length));
         return c !== null && c.members.some((m) => m.leftAt === null && m.kind === 'person' && m.ref === String(personId));
       }
-      case 'direct':
-        return part.endsWith(`@${personId}`);
+      case 'direct': {
+        // Still one of the reader's conversations, with the same owner: the reader is its owner or the person who writes in it, as the Chat page decides.
+        const at = part.lastIndexOf('@');
+        const owner = Number(part.slice(at + 1));
+        const pair = part.slice('dm:'.length, at);
+        return (await this.stores.direct.ownerConversations(personId, { includeHidden: true, pairs: [pair] })).some((c) => c.ownerId === owner && dmThread(c.a.sessionId, c.b.sessionId) === threadOfPart(part));
+      }
       case 'mygroup':
         return part === groupThread(personId);
       default:

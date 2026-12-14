@@ -1,7 +1,7 @@
 // The browser's routes for Chat's conversations of people and agents (#1278), under /respond/chat. Only a member may use them, and an Admin only to read one that has an
 // agent in it. These routes read and write `conversation_*` only: they never touch a channel or a `peer_messages` row.
 import { type Request, type Response, type Router } from 'express';
-import { pageOf, pinPageOf, pinStripOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import { answerSearch, pageOf, pinPageOf, pinStripOf, searchReader, searchRequestOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 
 export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps): void {
@@ -24,6 +24,16 @@ export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps)
     const out = await conv().open(v, (req.body ?? {}) as Record<string, unknown>);
     if ('status' in out) return void d.refuse(req, res, out);
     res.status(out.created ? 201 : 200).json(out);
+  }));
+
+  /**
+   * Search of the conversations the person is in now (#1036): the body is the search (`searchRequestOf`), the answer a page of results. An Admin searches only their own; reading a conversation with an
+   * agent in it as an Admin is the read route above, never this one.
+   */
+  browser.post('/chat/search/conversations', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    answerSearch(d, req, res, await d.fleet.chatSearch.searchConversations(searchReader(v), searchRequestOf(req.body)));
   }));
 
   browser.get('/chat/conversations/:id/messages', chatHandler(async (req, res) => {

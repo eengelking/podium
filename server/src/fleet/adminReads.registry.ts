@@ -87,6 +87,24 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatPins.test.ts',
     'lets an Admin who is not in a conversation read its pins only inside a live read, and notes the read for its people with no text',
   ], 'fleet/chatPins.ts'),
+  // Chat's search (#1036): one route for each audience. Only an Admin's search of group channels they picked reaches content that is not theirs, and it is told; the others answer a person their own.
+  told({ call: 'chatSearch.searchGroupChannels', files: ['fleet/chatGroupChannelRoutes.ts'], what: "search results with their text from the group channels the person is a current member of; an Admin who is not a member adds only the channels they picked, after the warning, each read recorded before anything is searched and its members told; the admin secret is refused (#1036, D14 to D17)" }, 'reads.note', [
+    'fleet/chatSearchRoutes.test.ts',
+    'records the read of each picked channel before searching, tells its members in the console and in every reporter session, and logs it with no text',
+  ], 'fleet/chatGroupChannels.ts'),
+  ownerOnly({ call: 'chatSearch.searchDirect', files: ['fleet/chatDmRoutes.ts'], what: "search results with their text from the signed-in person's own Direct Messages; an Admin finds only their own, and the admin secret is refused (#1036)" }, [
+    'fleet/chatSearchRoutes.test.ts',
+    "answers each person only their own: an Admin finds nothing of another person's Direct Messages, My group or conversations, and the admin secret is refused",
+  ]),
+  ownerOnly({ call: 'chatSearch.searchMyGroup', files: ['fleet/chatChannelRoutes.ts'], what: "search results with their text from the signed-in person's own My group; an Admin finds only their own, never another person's group, and the admin secret is refused (#1036)" }, [
+    'fleet/chatSearchRoutes.test.ts',
+    "answers each person only their own: an Admin finds nothing of another person's Direct Messages, My group or conversations, and the admin secret is refused",
+  ]),
+  ownerOnly({ call: 'chatSearch.searchConversations', files: ['fleet/chatConversationRoutes.ts'], what: "search results with their text from the conversations the signed-in person is in now; an Admin finds only their own, and the admin secret is refused (#1036)" }, [
+    'fleet/chatSearchRoutes.test.ts',
+    "answers each person only their own: an Admin finds nothing of another person's Direct Messages, My group or conversations, and the admin secret is refused",
+  ]),
+  open({ call: 'chatSearch.searchPublic', files: ['fleet/chatChannelRoutes.ts'], what: 'search results with their text from General and the public channels, which every signed-in person reads, so an Admin\'s search of them is a person\'s search (#1036); the admin secret is refused' }, 69),
   ownerOnly({ call: 'diffs.ask', files: ['fleet/respondRoutes.ts'], what: "a file's diff, which is source code (DECISIONS 36)" }, [
     'fleet/fileDiffRoutes.test.ts',
     'lets only the owner: not another person, not an Administrator, not the admin secret',
@@ -224,11 +242,6 @@ export const NOT_A_READ: Record<string, string> = {
   openRequest: 'a write: answers the sender the request they just made (#1404)',
   requestsFor: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
   pinPlace: "each audience's place for a pin route (#1036): its thread and words, and the reads of its messages by id that only `pins.pin`, `pins.unpin`, `pins.list` and `pins.strip` call; the two that answer a message's text are listed above",
-  searchPublic:"Chat's search of General and the public channels (#1036); no route calls it yet, and the search routes add a read entry here and remove this line",
-  searchGroupChannels: "Chat's search of the group channels a person is a member of (#1036); no route calls it yet, and the search routes add a read entry here and remove this line",
-  searchConversations: "Chat's search of the conversations a person is in (#1036); no route calls it yet, and the search routes add a read entry here and remove this line",
-  searchDirect: "Chat's search of a person's own Direct Messages (#1036); no route calls it yet, and the search routes add a read entry here and remove this line",
-  searchMyGroup: "Chat's search of a person's own My group (#1036); no route calls it yet, and the search routes add a read entry here and remove this line",
   decideRequest: 'a write: answers the maintainer the request just decided, whose text it clears (#1404)',
   actProject: "a write: a maintainer's own act on a project memory, which answers the maintainer the memory they just wrote and no one else (#1404)",
   markOutcomeSeen: 'a write: answers the sender the request they just marked seen, whose text the store leaves out (#1404)',

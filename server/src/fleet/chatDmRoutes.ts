@@ -1,7 +1,7 @@
 // The browser's routes for Chat's direct messages (#1034), under /respond/chat/dm. Only the conversation's owner, or an Admin to read, may use them.
 // These routes read and write a conversation (`peer_messages`) only: they never touch a channel.
 import { type Request, type Response, type Router } from 'express';
-import { pageOf, pinPageOf, pinStripOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import { answerSearch, pageOf, pinPageOf, pinStripOf, searchReader, searchRequestOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 
 export function mountChatDmRoutes(browser: Router, d: ChatBrowserDeps): void {
@@ -31,6 +31,16 @@ export function mountChatDmRoutes(browser: Router, d: ChatBrowserDeps): void {
     if (!v) return;
     if (v.personId === null || !d.fleet.chat.core.concluded.dismiss(v.personId, req.params.id!)) return void res.status(404).json({ ok: false, error: 'There is no such notice.' });
     res.json({ ok: true });
+  }));
+
+  /**
+   * Search of the person's own Direct Messages, hidden ones too (#1036): the body is the search (`searchRequestOf`), the answer a page of results. Only the person's own: an Admin's search never reaches
+   * another person's conversations, and the admin secret is refused.
+   */
+  browser.post('/chat/search/dm', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    answerSearch(d, req, res, await d.fleet.chatSearch.searchDirect(searchReader(v), searchRequestOf(req.body)));
   }));
 
   browser.get('/chat/dm/:a/:b/messages', chatHandler(async (req, res) => {

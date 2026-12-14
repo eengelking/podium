@@ -31,6 +31,13 @@ const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'ch
   { file: 'chatConversationRoutes.ts', method: 'delete', path: '/chat/conversations/:id/messages/:messageId/pin', audience: 'convo' },
   { file: 'chatConversationRoutes.ts', method: 'get', path: '/chat/conversations/:id/pins', audience: 'convo' },
   { file: 'chatConversationRoutes.ts', method: 'get', path: '/chat/conversations/:id/pins/strip', audience: 'convo' },
+  // Search (#1036): one route for each audience, in that audience's file, so no answer holds the text of two. The group channels' ping keeps an Admin's search live and answers ids only.
+  { file: 'chatChannelRoutes.ts', method: 'post', path: '/chat/search/public', audience: 'channel' },
+  { file: 'chatChannelRoutes.ts', method: 'post', path: '/chat/search/my-group', audience: 'channel' },
+  { file: 'chatDmRoutes.ts', method: 'post', path: '/chat/search/dm', audience: 'dm' },
+  { file: 'chatConversationRoutes.ts', method: 'post', path: '/chat/search/conversations', audience: 'convo' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/search/group-channels', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/search/group-channels/reading', audience: 'gchannel' },
   // The notices of a pin removed (#1036): ids, names and words, never a message's text.
   { file: 'chatRoutes.ts', method: 'get', path: '/chat/pin-notices', audience: 'counts' },
   { file: 'chatRoutes.ts', method: 'post', path: '/chat/pin-notices/:id/acknowledge', audience: 'counts' },
@@ -151,6 +158,21 @@ describe('Chat keeps a direct message\'s text apart from a channel\'s (#1034)', 
     const textRoutes = ROUTES.filter((r) => r.audience === 'dm' && r.method === 'get');
     expect(textRoutes.map((r) => r.path).sort()).toEqual(['/chat/dm/:a/:b/messages', '/chat/dm/:a/:b/pins', '/chat/dm/:a/:b/pins/strip']);
     for (const r of ROUTES.filter((x) => x.audience !== 'dm')) expect(r.path, `${r.method} ${r.path}`).not.toContain('/dm/');
+  });
+
+  it('searches each audience from its own file and route only, so no search answers the text of two audiences (#1036)', () => {
+    // Each file calls the search of its own audiences and no other's; nothing else calls a search at all.
+    const want: Record<string, string[]> = {
+      'chatChannelRoutes.ts': ['searchMyGroup', 'searchPublic'],
+      'chatDmRoutes.ts': ['searchDirect'],
+      'chatConversationRoutes.ts': ['searchConversations'],
+      'chatGroupChannelRoutes.ts': ['searchGroupChannels'],
+      'chatRoutes.ts': [],
+      'chatAgentRoutes.ts': [],
+    };
+    for (const [file, calls] of Object.entries(want)) expect([...new Set([...code(file).matchAll(/chatSearch\.(search\w+)\(/g)].map((m) => m[1]))].sort(), file).toEqual(calls);
+    // A Direct Message's text comes back from no search but the Direct Messages' own.
+    expect(ROUTES.filter((r) => r.path.startsWith('/chat/search/') && r.path.includes('dm')).map((r) => `${r.file} ${r.path}`)).toEqual(['chatDmRoutes.ts /chat/search/dm']);
   });
 
   it('answers an Admin a conversation\'s text from no route that does not check for a person\'s Chat (#1051)', () => {

@@ -1,6 +1,7 @@
 // The browser's routes for Chat's channels (#1034), under /respond/chat/channels. Mounted on responding's browser router, so they share its sign-in
 // cookie, its cross-site check and its no-store header. These routes read and write General and My group only: they never touch a direct message.
 import { type Request, type Response, type Router } from 'express';
+import type { ChatSearchOutcome, ChatSearchReader, ChatSearchRequest } from '../brain/chatSearch.js';
 import type { Fleet } from './fleet.js';
 import { messageView } from './chatChannels.js';
 import { PIN_PAGE_DEFAULT, PIN_PAGE_SIZES, PIN_STRIP_DEFAULT, PIN_STRIP_MAX } from './chatPins.js';
@@ -52,6 +53,26 @@ export function pinStripOf(req: Request, res: Response): number | null {
   if (n >= 1 && n <= PIN_STRIP_MAX) return n;
   res.status(400).json({ ok: false, error: `limit must be a whole number from 1 to ${PIN_STRIP_MAX}`, reason: 'invalid' });
   return null;
+}
+
+/**
+ * The search a request's body asks for (#1036), with only the fields a search reads: `query`, `conversation` (a thread, never a name), `author` (a person by id or an agent by session id), `from` and `to` (ms),
+ * `issue`, `milestone`, `offset` and `limit`. The search checks each one. The query is in the body so that it is never in a URL, and nothing here or in the search logs it.
+ */
+export function searchRequestOf(body: unknown): ChatSearchRequest {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = { query: b.query };
+  for (const key of ['conversation', 'author', 'from', 'to', 'issue', 'milestone', 'offset', 'limit']) if (b[key] !== undefined) out[key] = b[key];
+  return out as unknown as ChatSearchRequest;
+}
+
+/** Who searches: the signed-in person and whether they are an Admin. The admin secret has no person, and the search refuses it (`needs-person`). */
+export const searchReader = (v: ChatViewer): ChatSearchReader => ({ personId: v.personId, admin: v.admin });
+
+/** Answers a search: the page (`{ ok, audience, items, total, offset, limit }`), or the refusal with its status and its code in `reason`, as Chat's other refusals carry it. */
+export function answerSearch(d: ChatBrowserDeps, req: Request, res: Response, out: ChatSearchOutcome): void {
+  if (!out.ok) return void d.refuse(req, res, fail(out.status, out.error, out.code));
+  res.json({ ok: true, ...out.page });
 }
 
 export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
@@ -228,6 +249,22 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     const out = await fleet.chat.pins.strip(t.v, channels().pinPlace(t.v, t.channel, t.owner), limit);
     if (!out.ok) return void d.refuse(req, res, out);
     res.json(out);
+  }));
+
+  // ---- Search (#1036): one route for each audience, so no answer holds the text of two. An Admin's search here is a person's own: it never names another person's group. -----------------------------
+
+  /** General and the public channels, which every signed-in person reads. The body is the search (`searchRequestOf`); the answer is a page of results, pinned first and then the newest. */
+  browser.post('/chat/search/public', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    answerSearch(d, req, res, await fleet.chatSearch.searchPublic(searchReader(v), searchRequestOf(req.body)));
+  }));
+
+  /** The person's own My group: them and their own orchestrators. */
+  browser.post('/chat/search/my-group', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    answerSearch(d, req, res, await fleet.chatSearch.searchMyGroup(searchReader(v), searchRequestOf(req.body)));
   }));
 
   browser.put('/chat/channels/:channel/pause', chatHandler(async (req, res) => {

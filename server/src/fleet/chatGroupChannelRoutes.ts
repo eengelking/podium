@@ -2,8 +2,26 @@
 // Only a current member may use them: a stranger, a revoked person, a person who left and an archived or unknown channel are all answered "no such conversation". These routes read
 // and write `gchannel_*` only, through the group channel service; they never touch a public channel, My group, a direct message or a conversation. There is no clear.
 import { type Request, type Response, type Router } from 'express';
-import { pageOf, pinPageOf, pinStripOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
-import { groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
+import { checkSearchRequest, PICKED_MAX } from '../brain/chatSearch.js';
+import { answerSearch, pageOf, pinPageOf, pinStripOf, searchReader, searchRequestOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
+import { fail, groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
+
+/**
+ * The group channels an Admin picked to search (#1036, D14): absent or empty for none, else each by its id (`12` or `gch:12`), at most PICKED_MAX, each once. Null for anything else.
+ */
+function pickedOf(raw: unknown): number[] | null {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > PICKED_MAX) return null;
+  const ids: number[] = [];
+  for (const x of raw) {
+    const id = groupChannelIdOf(typeof x === 'number' ? String(x) : x);
+    if (id === null) return null;
+    ids.push(id);
+  }
+  return [...new Set(ids)];
+}
+
+const BAD_PICKED = `picked must be a list of at most ${PICKED_MAX} group channels, by id.`;
 
 export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
   const chatHandler = d.fleet.chat.handler;
@@ -60,6 +78,45 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     const out = await gc().adminRead(t.v, t.id, { confirm: ((req.body ?? {}) as Record<string, unknown>).confirm, before: null, limit: 1 }, true);
     if ('status' in out) return void d.refuse(req, res, out);
     res.json({ ok: true });
+  }));
+
+  // ---- Search (#1036) ----------------------------------------------------------------------------------------------------
+
+  /**
+   * Search of the group channels the person is a current member of, never an archived one or one they left. The body is the search (`searchRequestOf`); the answer a page of results.
+   * An Admin may add group channels they are not a member of, and only the ones they picked (`picked`, by id), after the warning (`confirm: true`): before anything is searched, each picked live channel's
+   * read is recorded, its members are told in the console and in `podium-reporter`, and the Admin log names the Admin and the channel and never what was searched for. The admin secret is refused, a request
+   * that would be refused or would read nothing records nothing, and a read that cannot be recorded searches nothing.
+   */
+  browser.post('/chat/search/group-channels', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const search = searchRequestOf(body);
+    const picked = pickedOf(body.picked);
+    if (picked === null) return void d.refuse(req, res, fail(400, BAD_PICKED, 'invalid'));
+    if (picked.length === 0) return void answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search));
+    if (v.personId === null) return void d.refuse(req, res, fail(403, 'The admin secret cannot search group channels. Sign in with your name and token, as an Admin.', 'needs-named-admin'));
+    if (!v.admin) return void d.refuse(req, res, fail(403, 'Only an Admin can search group channels they are not a member of.', 'not-admin'));
+    const checked = checkSearchRequest('gchannel', search);
+    if (!checked.ok) return void answerSearch(d, req, res, checked);
+    if (body.confirm !== true) return void d.refuse(req, res, fail(409, 'Searching group channels you are not in asks first: it tells every member. Confirm the warning to search them.', 'confirm'));
+    // Nothing to search for reads nothing, so it is not recorded: the search answers its empty page.
+    if (checked.empty) return void answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search));
+    const noted = await gc().noteSearch(v, picked);
+    if ('status' in noted) return void d.refuse(req, res, noted);
+    answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search, { pickedByAdmin: noted.channels }));
+  }));
+
+  /** The Admin's open search results say they are still open, every 15 seconds, so the members of each picked channel keep seeing it: `{ picked }`. `{ ok, channels }`, the ids kept; `409 confirm` when none is. */
+  browser.post('/chat/search/group-channels/reading', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    const picked = pickedOf(((req.body ?? {}) as Record<string, unknown>).picked);
+    if (picked === null) return void d.refuse(req, res, fail(400, BAD_PICKED, 'invalid'));
+    const out = await gc().noteSearch(v, picked, true);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
   }));
 
   /** Who read the channel and when, for an Admin who is not a member: records only, never any text. */

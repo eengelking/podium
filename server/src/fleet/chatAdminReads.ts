@@ -56,6 +56,8 @@ export interface ReadSubject {
   unreachable?: boolean;
   /** For a group channel: the reader is the only Admin who can sign in, so no other Admin could be told (whether or not the channel has members), which the Admin log and the reader say. */
   sole?: boolean;
+  /** For a group channel: the Admin searched it (#1036) rather than opened it, which the Admin log says. */
+  search?: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ export interface ReadSubject {
 export function groupChannelSubject(id: number, channel: string, who: { names: readonly string[]; ids: readonly number[] }, how: { search?: boolean; empty?: boolean; unreachable?: boolean; sole?: boolean } = {}): ReadSubject {
   const doing = how.search ? 'is searching' : 'is reading';
   const phrase = how.empty ? `${doing} the group channel ${channel}, which has no members` : `${doing} the group channel ${channel}, which you are in`;
-  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}), ...(how.sole ? { sole: true } : {}) };
+  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}), ...(how.sole ? { sole: true } : {}), ...(how.search ? { search: true } : {}) };
 }
 
 /** Whose recorded session an Admin is replaying: the person told, and what the callout says. */
@@ -184,7 +186,7 @@ export class AdminReads {
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
     if (got.started) {
       if (s.scope === 'list') this.core.onEvent({ kind: 'admin_browse', by: viewer.actor, person: s.person ?? s.owners[0] ?? '' });
-      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}), ...(s.sole ? { sole: true } : {}) });
+      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}), ...(s.sole ? { sole: true } : {}), ...(s.search ? { search: true } : {}) });
     }
     if (got.started || ping) this.core.signal(s.scope === 'dm' ? 'dm' : 'group');
   }
