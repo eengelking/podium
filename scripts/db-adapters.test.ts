@@ -134,6 +134,13 @@ describe("db-adapters.mjs", () => {
     const r = spawnSync("bash", ["-c", script], { encoding: "utf8" });
     expect(r.stdout.trim().split("\n")).toEqual(["postgres://podium:p'w@it's:5432/podium_e2e", "POSTGRES_PASSWORD=p'w", "12", "docker.io/library/postgres:17-alpine"]);
     expect(shellOf(plan("mariadb", "test"))).toMatch(/^DB_LABEL='MariaDB'$/m);
+    // The data folder each image declares a VOLUME, so a script mounts a named, labelled volume there and leaves no anonymous one (#1619).
+    expect(shellOf(plan("mariadb", "test"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/mysql'$/m);
+    expect(shellOf(plan("postgres", "e2e"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/postgresql\/data'$/m);
+  });
+
+  it("gives every adapter with a test server the data folder to mount as a named volume (#1619)", () => {
+    for (const a of servers) expect(a.dataDir, `${a.kind} needs dataDir in scripts/db-adapters.mjs, or its container leaves an anonymous volume`).toMatch(/^\//);
   });
 
   it("answers its commands, and refuses a bad one", () => {
