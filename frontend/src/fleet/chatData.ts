@@ -35,7 +35,53 @@ export type AdminReadKind =
   | "links_resumed"
   | "link_removed"
   | "channel_edited"
-  | "channel_removed";
+  | "channel_removed"
+  | "pin_removed";
+
+/** Who pinned a message and when (#1036): a person by id and the name shown at the time. Never any text. Absent from a server older than #1036. */
+export interface PinMark {
+  byId: number | null;
+  byName: string;
+  at: number;
+}
+
+/** One row of the Pinned list or the strip: the pin and its message as the conversation's own read shows it, or null when the message is gone. */
+export interface PinItem<V> {
+  messageId: string;
+  pinnedBy: { id: number | null; name: string };
+  pinnedAt: number;
+  message: V | null;
+}
+
+/** A page of the Pinned list, newest pin first. `page` counts from 1; `size` is 25, 50 or 100. */
+export interface PinPage<V> {
+  ok: true;
+  items: PinItem<V>[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+/** The strip at the top of a conversation: its newest pins and how many there are. */
+export interface PinStrip<V> {
+  ok: true;
+  items: PinItem<V>[];
+  total: number;
+}
+
+/** A notice of a pin removed (#1036), as the person's lower-right notice shows it: ids, names and the server's words, never a message's text. `yours` is a pin of the person's that an Admin removed. */
+export interface PinNoticeView {
+  id: number;
+  thread: string;
+  messageId: string;
+  where: string;
+  byName: string;
+  byAdmin: boolean;
+  yours: boolean;
+  severity: "warning" | "info";
+  text: string;
+  at: number;
+}
 export interface AdminRead {
   admin: string;
   startedAt: number;
@@ -281,6 +327,8 @@ export interface ConversationMessage {
   changeWhy: string | null;
   /** Who it went to or named (#1282); empty for a message with no agent to hand it to and for one written before this was kept. */
   deliveries: ConversationDelivery[];
+  /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
+  pinned?: PinMark | null;
 }
 
 export interface ConversationPageRead {
@@ -357,6 +405,8 @@ export interface ChannelMessage {
   canChange?: boolean;
   /** In words, why the author cannot change it now; null otherwise. */
   changeWhy?: string | null;
+  /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
+  pinned?: PinMark | null;
 }
 
 type DirectState =
@@ -404,6 +454,8 @@ export interface DirectMessage {
   canChange?: boolean;
   /** In words, why the author cannot change it now; null otherwise. */
   changeWhy?: string | null;
+  /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
+  pinned?: PinMark | null;
 }
 
 export interface ChannelPageRead {
@@ -796,6 +848,23 @@ export const chatApi = {
       `${BASE}/dm/${enc(a)}/${enc(b)}/link`,
       { op },
     ),
+  /**
+   * Pins (#1036). `place` is the conversation's own path under Chat (`/channels/general`, `/group-channels/3`, `/conversations/<id>`, `/dm/<a>/<b>`), so every audience keeps its own route and no
+   * answer holds the text of two. `owner` names another person's group for an Admin reading it, in the body of a change and the query of a read, as the messages do.
+   */
+  pin: (place: string, id: string, owner?: string | null) =>
+    call<{ ok: true; pinned: boolean }>("PUT", `${BASE}${place}/messages/${enc(id)}/pin`, owner ? { owner } : {}),
+  unpin: (place: string, id: string, owner?: string | null) =>
+    call<{ ok: true; notice: number | null; told: number }>("DELETE", `${BASE}${place}/messages/${enc(id)}/pin`, owner ? { owner } : {}),
+  /** The Pinned list: `page` from 1, `size` 25, 50 or 100. Each message is as its conversation's own read answers it, which differs by audience, so it is read with `pinnedOf`. */
+  pins: (place: string, page: number, size: number, owner?: string | null) =>
+    call<PinPage<unknown>>("GET", `${BASE}${place}/pins?${new URLSearchParams({ page: String(page), size: String(size), ...(owner ? { owner } : {}) })}`),
+  /** The strip at the top of a conversation: its newest `limit` pins and how many there are. */
+  pinStrip: (place: string, limit: number, owner?: string | null) =>
+    call<PinStrip<unknown>>("GET", `${BASE}${place}/pins/strip?${new URLSearchParams({ limit: String(limit), ...(owner ? { owner } : {}) })}`),
+  /** The notices of a pin removed the signed-in person is owed, for the lower-right notice. */
+  pinNotices: () => call<{ ok: true; serverTime: number; total: number; notices: PinNoticeView[] }>("GET", `${BASE}/pin-notices`),
+  acknowledgePinNotice: (id: number) => call<{ ok: true }>("POST", `${BASE}/pin-notices/${id}/acknowledge`),
 };
 
 export type LinkOp = "pause" | "resume" | "remove" | "allow";
@@ -1448,7 +1517,7 @@ export const LIST_READING_REST =
 /** What an Admin did in a conversation that has since been deleted, in the words after their name. */
 const GONE_WHAT: Record<AdminReadKind, string> = {
   read: "read",
-  cleared: "removed all messages in",
+  cleared: "removed all but the pinned messages in",
   paused: "paused",
   resumed: "resumed",
   disconnected: "disconnected the agents in",
@@ -1467,6 +1536,7 @@ const GONE_WHAT: Record<AdminReadKind, string> = {
   link_removed: "removed a messaging link of one of your reporters",
   channel_edited: "edited the description of a channel you opened",
   channel_removed: "removed a channel you opened",
+  pin_removed: "removed your pin of a message",
 };
 
 /** An Admin's stop or delete of the person's own things (#1078): it has no conversation, so the line names no other party. */
@@ -1533,7 +1603,8 @@ export function onDay(t: number): string {
 /** The quiet line an Admin's visit leaves among the messages. */
 export function recordLine(r: AdminRead): string {
   const WHAT: Record<string, string> = {
-    cleared: "removed all messages",
+    cleared: "removed all but the pinned messages",
+    pin_removed: "removed a pin",
     paused: "paused this link",
     resumed: "resumed this link",
     disconnected: "disconnected the agents in this group",

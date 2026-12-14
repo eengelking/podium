@@ -8,6 +8,8 @@ import {
   groupChannelAddresses,
   groupChannelLineWords,
   groupChannelSub,
+  goneRecordParts,
+  isActRecord,
   type GroupChannelInfo,
   type GroupChannelLine,
   adminPauseOf,
@@ -440,11 +442,18 @@ describe("an Admin reading (#1034)", () => {
     expect(onDay(t)).toBe("Nov 6 at 14:20");
     expect(rec()).toBe("Root (an Admin) read this conversation on Nov 6 at 14:20.");
     expect(rec("read")).toBe("Root (an Admin) read this conversation on Nov 6 at 14:20.");
-    expect(rec("cleared")).toBe("Root (an Admin) removed all messages on Nov 6 at 14:20.");
+    expect(rec("cleared")).toBe("Root (an Admin) removed all but the pinned messages on Nov 6 at 14:20.");
+    expect(rec("pin_removed")).toBe("Root (an Admin) removed a pin on Nov 6 at 14:20.");
     expect(rec("paused")).toBe("Root (an Admin) paused this link on Nov 6 at 14:20.");
     expect(rec("resumed")).toBe("Root (an Admin) resumed this link on Nov 6 at 14:20.");
     expect(rec("disconnected")).toBe("Root (an Admin) disconnected the agents in this group on Nov 6 at 14:20.");
     expect(rec("reconnected")).toBe("Root (an Admin) reconnected the agents in this group on Nov 6 at 14:20.");
+  });
+  it("words an Admin's removal of a person's pin in a conversation that is gone as an act, naming no other party (#1036)", () => {
+    const t = new Date(2026, 10, 6, 14, 20).getTime();
+    const r = { admin: "Root", startedAt: t, kind: "pin_removed" as const, with: "Tester" };
+    expect(isActRecord(r)).toBe(true);
+    expect(goneRecordParts(r)).toEqual({ admin: "Root (an Admin)", what: "removed your pin of a message", with: "Tester", when: "Nov 6 at 14:20" });
   });
   it("finds a pause an Admin made, in a channel, a plain Direct Message and a conversation across owners", () => {
     expect(adminPauseOf({ paused: true, pausedByAdmin: "Root" })).toEqual({ name: "Root" });
@@ -516,6 +525,22 @@ describe("the calls for public channels and the direct message picker (#1035)", 
     const f = stub();
     await chatApi.addresses("issue-1035");
     expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/addresses?channel=issue-1035", method: "GET" });
+  });
+
+  it("pins and unpins through each conversation's own route, an owner in the body of a change and the query of a read (#1036)", async () => {
+    const f = stub();
+    await chatApi.pin("/channels/group", "m 1", "Maya");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/channels/group/messages/m%201/pin", method: "PUT", body: { owner: "Maya" } });
+    await chatApi.unpin("/group-channels/3", "m2");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/3/messages/m2/pin", method: "DELETE", body: {} });
+    await chatApi.pins("/conversations/cnv_1", 2, 25);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/conversations/cnv_1/pins?page=2&size=25", method: "GET" });
+    await chatApi.pinStrip("/channels/group", 3, "Maya");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/channels/group/pins/strip?limit=3&owner=Maya", method: "GET" });
+    await chatApi.pinNotices();
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/pin-notices", method: "GET" });
+    await chatApi.acknowledgePinNotice(7);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/pin-notices/7/acknowledge", method: "POST" });
   });
 
   it("reads a channel's messages by its encoded name, with the page size, cursor and owner", async () => {

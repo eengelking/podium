@@ -28,6 +28,7 @@ import {
   messageParts,
   sameDay,
   stamp,
+  type ChatApi,
   type ChatChannel,
   type AdminRead,
   type ChatOverview,
@@ -53,11 +54,14 @@ import {
   TagGlyph,
 } from "./ChatIcons";
 import { linkWords } from "./ChatForms";
-import { ChatMenu, agentMenu, messageMenu, personMenu, type MenuAct, type MenuAt, type MenuSpec } from "./ChatMenu";
+import { ChatMenu, PINNED_WORDS, agentMenu, messageMenu, othersMenu, personMenu, type MenuAct, type MenuAt, type MenuSpec } from "./ChatMenu";
 import { useOwnMessageNav } from "./useOwnMessageNav";
 import { agentState } from "./ChatSidebar";
 import { ChatAvatar, ChatAvatarPair } from "./ChatAvatar";
-import { ChatMembersPanel, ChatMembersStack, membersOf } from "./ChatMembers";
+import { ChatMembersStack, ChatMembersView, membersOf } from "./ChatMembers";
+import { ChatPinStrip, ChatPinnedView, PinBy, PinTag, usePins, type PinPlace } from "./ChatPins";
+import { ChatSidePanel, type SideTab } from "./ChatSidePanel";
+import { NewestButton, useAway } from "./useThreadEditing";
 import { ModelChip, StateIcon, type StateKind } from "./Chips";
 import { Modal } from "./Modal";
 import { familyName } from "../logic";
@@ -456,9 +460,10 @@ export const Message = memo(function Message({
   const failed = dl.icon === "no";
   const body = bodyOf(m);
   const gone = !!body.deletedAt;
+  const pin = !gone ? (body.pinned ?? null) : null;
   return (
     <li
-      className={`ch-msg${mine ? " mine" : ""}${cont ? " cont" : " first"}${re ? " reply" : ""}${marked ? " menu-open ch-sel" : ""}${editing ? " editing" : ""}`}
+      className={`ch-msg${mine ? " mine" : ""}${cont ? " cont" : " first"}${re ? " reply" : ""}${marked ? " menu-open ch-sel" : ""}${editing ? " editing" : ""}${pin ? " pn-on" : ""}`}
       data-testid="chat-message"
       aria-haspopup={menu ? "menu" : undefined}
       onContextMenu={menu ? (e) => acts.onContext(m, e) : undefined}
@@ -477,6 +482,8 @@ export const Message = memo(function Message({
             sender
               ? (e) => {
                   e.preventDefault();
+                  // The avatar's menu is the sender's alone; the message's own (Pin message, #1036) is a right-click on the message.
+                  e.stopPropagation();
                   acts.onSender(m, { x: e.clientX, y: e.clientY, from: e.currentTarget.closest("li") });
                 }
               : undefined
@@ -530,13 +537,17 @@ export const Message = memo(function Message({
             <span className="at" title={when}>
               {stamp(m.at, now)}
             </span>
+            {pin && <PinBy pin={pin} />}
           </div>
         )}
-        {cont && re && (
+        {cont && (re || pin) && (
           <div className="ch-mh">
-            <span className="who re">
-              replying to <bdi>{re}</bdi>
-            </span>
+            {re && (
+              <span className="who re">
+                replying to <bdi>{re}</bdi>
+              </span>
+            )}
+            {pin && <PinBy pin={pin} />}
           </div>
         )}
         {gone ? (
@@ -618,9 +629,13 @@ export interface ThreadProps {
   onBack: () => void;
   /** The Direct Message was concluded and deleted (#1283, #1340): nothing of it is read or shown, so the feed is empty and not "Loading…". */
   concluded?: boolean;
-  /** Whether the members panel is open, and the way to open or close it (#1236). */
+  /** Whether the right panel is open, and the way to open or close it (#1236), and which of its tabs shows (#1036). */
   members: boolean;
   onMembers: (open: boolean) => void;
+  tab: SideTab;
+  onTab: (t: SideTab) => void;
+  /** Where pins are read and changed (#1036), and the console's `chat` signal they read again on. */
+  pins: { api: ChatApi; rev: number };
   /** The person an Admin reads, or null. The thread is read only while it is set. */
   readAs: string | null;
   /** The server's clock now, for hiding a reading whose time has passed. */
@@ -653,19 +668,33 @@ export function ChatThread(p: ThreadProps) {
   useLayoutEffect(() => {
     live.current = p;
   });
+  // Pins (#1036): a channel's through its own route, an Admin's read of a person's group naming the person; a Direct Message's by its two ids. A concluded one has none.
+  const readOnly = p.readAs !== null && !(p.sel.kind === "channel" && p.sel.id !== "group");
+  const place: PinPlace | null = p.concluded
+    ? null
+    : p.sel.kind === "channel"
+      ? { path: `/channels/${encodeURIComponent(p.sel.id)}`, owner: readOnly ? p.readAs : null, label: p.channel?.name ?? p.sel.id }
+      : { path: `/dm/${encodeURIComponent(p.sel.a)}/${encodeURIComponent(p.sel.b)}`, owner: null, label: "this conversation" };
+  const pinSaid = useRef<(s: string) => void>(() => {});
+  const pins = usePins(p.pins.api, place, p.pins.rev, { id: o.me.id, admin: o.me.admin }, readOnly, (s) => pinSaid.current(s));
+  const choiceOf = (m: ThreadMessage) => pins.choice(bodyOf(m).pinned, deletedOf(m));
+  const away = useAway();
   // What a screen reader hears when a message of yours takes the focus: it, its state and the keys that work on it, or why none does.
   const saidOf = (m: ThreadMessage): string => {
     const b = bodyOf(m);
     const gone = !!b.deletedAt;
     const dl = m.channel ? channelDelivery(m.channel) : dmDelivery(m.direct!, t.head?.paused ?? p.direct?.paused ?? false, t.head?.owner ?? p.direct?.owner ?? o.me.name, undefined, (t.head?.cross ?? p.direct?.cross ?? null) !== null);
     const edited = !gone && b.editedAt ? ` (edited ${hm(b.editedAt)})` : "";
-    return `Your message, ${hm(m.at)}: ${noPeriod(gone ? tombstone(m, o.me) : b.text.trim())}${edited}. ${gone ? "" : `${noPeriod(dl.text)}. `}${whyNot(m) || "Press E to edit or Delete to delete."}`;
+    const keys = b.pinned ? "Pinned. Press E to edit. Unpin it before you delete it." : "Press E to edit or Delete to delete.";
+    return `Your message, ${hm(m.at)}: ${noPeriod(gone ? tombstone(m, o.me) : b.text.trim())}${edited}. ${gone ? "" : `${noPeriod(dl.text)}. `}${whyNot(m) || keys}`;
   };
   const nav = useOwnMessageNav<ThreadMessage>({
     messages: t.messages,
     isMine: (m) => mineOf(m, o.me),
     whyNot,
-    hasMenu: (m) => hasMenu(m, o.me),
+    whyNotDelete: (m) => (bodyOf(m).pinned ? PINNED_WORDS : ""),
+    hasMenu: (m) => hasMenu(m, o.me) || choiceOf(m) !== null,
+    othersMenu: (m) => choiceOf(m) !== null,
     hasSender: (m) => senderOf(m, o.me) !== null,
     readOnly: p.readAs !== null,
     saidOf,
@@ -682,6 +711,7 @@ export function ChatThread(p: ThreadProps) {
   });
   const roving = nav.roving;
   const { said, setSaid } = nav;
+  pinSaid.current = setSaid;
   const acts = useMemo<MessageActs>(
     () => ({
       onSave: (id, text) => live.current.change.onSave(id, text),
@@ -965,6 +995,29 @@ export function ChatThread(p: ThreadProps) {
 
   const openKey2 = p.menu?.startsWith("m:") ? p.menu.slice(2) : null;
   const openOwn = openKey2 ? (t.messages.find((m) => m.id === openKey2) ?? null) : null;
+  // A message's menu: yours has Edit, Pin or Unpin, and Delete; another's has Pin or Unpin and then its sender's items (#1036).
+  const openMine = openOwn !== null && mineOf(openOwn, o.me) && p.readAs === null;
+  const openSenderOf = openOwn && !openMine ? senderOf(openOwn, o.me) : null;
+  const openSpec = openOwn
+    ? openMine
+      ? messageMenu(bodyOf(openOwn), choiceOf(openOwn))
+      : othersMenu(openOwn.channel ? openOwn.channel.authorName : openOwn.direct!.from.name, choiceOf(openOwn), openSenderOf ? specOf(openSenderOf) : null)
+    : null;
+  const pickOwn = (act: MenuAct) => {
+    if (!openOwn) return;
+    if (act === "pin-message" || act === "unpin-message") {
+      p.onClose(true);
+      if (act === "pin-message") pins.acts.pin(openOwn.id);
+      else pins.acts.unpin(openOwn.id);
+      return;
+    }
+    // Another's message: its sender's items are the sender's menu's, and go where that menu's would.
+    if (!openMine) {
+      if (openSenderOf) p.onPick(`t:${openSenderOf.key}`, act);
+      return;
+    }
+    p.onPick(p.menu!, act);
+  };
   const rowOf = (m: ThreadMessage, cont: boolean, at: number) => {
     const mine = mineOf(m, o.me);
     const ref = agentRefOf(m, mine);
@@ -990,9 +1043,9 @@ export function ChatThread(p: ThreadProps) {
         cont={cont}
         tab={roving.itemProps(at).tabIndex}
         idx={at}
-        marked={yours && (p.menu === `m:${m.id}` || p.change.deleting === m.id)}
+        marked={p.menu === `m:${m.id}` || (yours && p.change.deleting === m.id)}
         editing={yours && p.change.editing?.id === m.id ? p.change.editing : null}
-        menu={yours && hasMenu(m, o.me) && p.change.editing?.id !== m.id}
+        menu={yours ? (hasMenu(m, o.me) || choiceOf(m) !== null) && p.change.editing?.id !== m.id : !mine && choiceOf(m) !== null}
         sender={senderOf(m, o.me) !== null}
         acts={acts}
       />
@@ -1033,6 +1086,7 @@ export function ChatThread(p: ThreadProps) {
               <TagGlyph icon={tag.icon} /> {tag.text}
             </span>
           )}
+          <PinTag total={pins.strip.total} />
           <AdminTags readers={[...readers, ...requestReaders]} pause={pause} />
         </div>
         {p.channel?.kind === "public" && p.channel.description && (
@@ -1076,7 +1130,28 @@ export function ChatThread(p: ThreadProps) {
           }
         />
       )}
-      <div className="ch-alert">{p.alert}</div>
+      <div className="ch-alert">
+        {p.alert}
+        {pins.acts.error && (
+          <div className="errbox" role="alert" data-testid="chat-pin-error">
+            {pins.acts.error}
+          </div>
+        )}
+      </div>
+      <ChatPinStrip
+        label={title}
+        items={pins.strip.items}
+        total={pins.strip.total}
+        me={{ id: o.me.id, admin: o.me.admin }}
+        busy={pins.acts.busy}
+        controls="ch-members"
+        onUnpin={pins.acts.unpin}
+        onBlocked={setSaid}
+        onShowAll={() => {
+          p.onTab("pinned");
+          p.onMembers(true);
+        }}
+      />
       <div
         className="ch-body"
         ref={body}
@@ -1086,6 +1161,7 @@ export function ChatThread(p: ThreadProps) {
         onScroll={(e) => {
           const el = e.currentTarget;
           near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          away.onScroll(el);
         }}
       >
         {/* A 404 on a Direct Message is a conversation that is gone, which the message box says; it is not a read to try again (#1340, as ChatConversation does). Any other thread keeps the box. */}
@@ -1156,28 +1232,46 @@ export function ChatThread(p: ThreadProps) {
             )}
           </div>
         )}
+        <NewestButton away={away.away} bodyRef={body} />
       </div>
       {p.composer}
       {openSender && <ChatMenu spec={specOf(openSender)} at={p.menuAt ?? undefined} onPick={(act) => p.onPick(p.menu!, act)} onClose={p.onClose} />}
-      {openOwn && <ChatMenu key={openOwn.id} spec={messageMenu(bodyOf(openOwn))} at={p.menuAt ?? undefined} onPick={(act) => p.onPick(p.menu!, act)} onClose={p.onClose} onBlocked={() => setSaid(whyNot(openOwn))} closeOnScroll />}
+      {openOwn && openSpec && <ChatMenu key={openOwn.id} spec={openSpec} at={p.menuAt ?? undefined} onPick={pickOwn} onClose={p.onClose} onBlocked={(act) => setSaid(act === "delete-message" && !whyNot(openOwn) ? PINNED_WORDS : whyNot(openOwn))} closeOnScroll />}
       <span className="vh" role="status" aria-live="polite" data-testid="chat-msg-said">
         {said}
       </span>
     </section>
-    {list && p.members && (
-      <ChatMembersPanel
+    {p.members && (list || place) && (
+      <ChatSidePanel
         key={threadKey}
         id="ch-members"
         label={title}
-        members={list.members}
-        partial={list.partial}
-        menu={p.menu}
-        mention={senderOpts.mention}
-        reading={ro}
-        onMenu={p.onMenu}
-        onMenuClose={p.onClose}
-        onPick={p.onPick}
+        tab={p.tab}
+        onTab={p.onTab}
         onClose={() => p.onMembers(false)}
+        members={
+          list
+            ? {
+                count: list.members.length,
+                view: (
+                  <ChatMembersView
+                    members={list.members}
+                    partial={list.partial}
+                    menu={p.menu}
+                    mention={senderOpts.mention}
+                    reading={ro}
+                    onMenu={p.onMenu}
+                    onMenuClose={p.onClose}
+                    onPick={p.onPick}
+                  />
+                ),
+              }
+            : null
+        }
+        pinned={{
+          count: pins.strip.total,
+          view: place ? <ChatPinnedView api={p.pins.api} place={place} rev={p.pins.rev} me={{ id: o.me.id, admin: o.me.admin }} busy={pins.acts.busy} onUnpin={pins.acts.unpin} onBlocked={setSaid} /> : null,
+        }}
       />
     )}
     </>

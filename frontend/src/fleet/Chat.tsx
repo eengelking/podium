@@ -18,6 +18,7 @@ import type { ConcludedRead } from "./useConcluded";
 import { ChannelModal, DirectModal, type DirectDone } from "./components/ChatForms";
 import { GoneRecordLines, ListReadingBanner, ListRecordLines } from "./components/ChatAdmin";
 import type { MenuAct, MenuAt } from "./components/ChatMenu";
+import type { SideTab } from "./components/ChatSidePanel";
 import { adminPauseOf, adminWho, crossNote, crossOff, dmKey, dmName, hasLink, liveReaders, ownDmWith, plain, type Address, type ChatAgent, type ChatApi, type ChatChannel, type DirectInfo } from "./chatData";
 import { useAddresses, useChatOverview, useGroupChannels, useLanding, useThread, selKey, type Selection } from "./useChat";
 import { RespondError } from "./respondApi";
@@ -103,6 +104,8 @@ function ChatBody(props: ChatPageProps) {
   const [mention, setMention] = useState<{ n: number; text: string } | null>(null);
   // The members panel is closed when a conversation opens and is not remembered (#1236).
   const [members, setMembers] = useState(false);
+  // Which tab of the right panel shows (#1036): Members when it opens with a conversation, Pinned from the strip's Show all.
+  const [sideTab, setSideTab] = useState<SideTab>("members");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   // /clear in a message to the person's own agent asks first (#1051); the question belongs to the open conversation.
   const [clearAsk, setClearAsk] = useState(false);
@@ -143,6 +146,7 @@ function ChatBody(props: ChatPageProps) {
   const key = gcInfo ? `g:${gcInfo.groupId}` : gcOther ? `g:${gcOther.groupId}` : cv ? `v:${cv.id}` : selKey(sel)!;
   useEffect(() => {
     setMembers(false);
+    setSideTab("members");
     setEditing(null);
     setDeleting(null);
   }, [key, readAs]);
@@ -596,13 +600,13 @@ function ChatBody(props: ChatPageProps) {
     if (confirm === "clear" && channel) {
       return (
         <div className="confirm" role="alertdialog" aria-label="Remove all messages" data-testid="chat-confirm">
-          Remove all {channel.messages} messages in {channel.name}? {channel.kind === "public" ? "Everyone loses the history, and it cannot be recovered." : "The history is deleted, and it cannot be recovered."}
+          Remove all {channel.messages} messages in {channel.name}? {channel.kind === "public" ? "Everyone loses the history, and it cannot be recovered." : "The history is deleted, and it cannot be recovered."} Pinned messages stay until they are unpinned.
           <button type="button" className="btn sm" ref={keepBtn} onClick={keep}>
             Keep them
           </button>
           <button type="button" className="btn sm dng" disabled={busy} onClick={() => {
             setConfirm(null);
-            void act(() => (own(channel) ? api.clear(channel.id, readAs) : api.clear(channel.id)), "All messages removed.", (w) => `Could not remove the messages: ${w}. Nothing changed. Try again.`);
+            void act(() => (own(channel) ? api.clear(channel.id, readAs) : api.clear(channel.id)), "All messages removed but the pinned ones.", (w) => `Could not remove the messages: ${w}. Nothing changed. Try again.`);
           }}>
             Remove all messages
           </button>
@@ -759,6 +763,8 @@ function ChatBody(props: ChatPageProps) {
             landing={landing}
             members={members}
             onMembers={setMembers}
+            tab={sideTab}
+            onTab={setSideTab}
             onBack={() => {
               setMembers(false);
               setPane("side");
@@ -786,9 +792,12 @@ function ChatBody(props: ChatPageProps) {
             rev={rev}
             now={props.now}
             landing={landing}
-            members={false}
+            members={members}
             onMembers={setMembers}
+            tab={sideTab}
+            onTab={setSideTab}
             onBack={() => {
+              setMembers(false);
               setPane("side");
             }}
             onGone={() => {
@@ -816,6 +825,8 @@ function ChatBody(props: ChatPageProps) {
             readAs={ro ? readAs : null}
             members={members}
             onMembers={setMembers}
+            tab={sideTab}
+            onTab={setSideTab}
             onBack={() => {
               setMembers(false);
               setPane("side");
@@ -861,6 +872,9 @@ function ChatBody(props: ChatPageProps) {
             onPick={pick}
             members={members}
             onMembers={setMembers}
+            tab={sideTab}
+            onTab={setSideTab}
+            pins={{ api, rev }}
             onBack={() => {
               setMembers(false);
               setPane("side");

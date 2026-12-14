@@ -11,8 +11,10 @@ import type { SessionView } from "../types";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatComposer } from "./ChatComposer";
 import { ChatIntro } from "./ChatIntro";
-import { ChatMembersPanel, ChatMembersStack, STATE_WORD, type Member } from "./ChatMembers";
-import { ChatMenu, messageMenu } from "./ChatMenu";
+import { ChatMembersStack, ChatMembersView, STATE_WORD, type Member } from "./ChatMembers";
+import { ChatMenu, PINNED_WORDS, messageMenu, othersMenu, type MenuAct } from "./ChatMenu";
+import { ChatPinStrip, ChatPinnedView, PinTag, usePins, type PinPlace } from "./ChatPins";
+import { ChatSidePanel, type SideTab } from "./ChatSidePanel";
 import { agentState } from "./ChatSidebar";
 import { ChEye, ChLock, ChPause, ChNo } from "./ChatIcons";
 import { AdminReadBanners, MemberReadBanner } from "./GroupChannelReads";
@@ -152,6 +154,9 @@ export interface GroupChannelProps {
   landing: Landing;
   members: boolean;
   onMembers: (open: boolean) => void;
+  /** Which tab of the right panel shows (#1036). */
+  tab: SideTab;
+  onTab: (t: SideTab) => void;
   onBack: () => void;
   /** The channel is no longer the viewer's (they left, or it was archived): the page goes back to the list. */
   onGone: () => void;
@@ -211,18 +216,27 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   const people = useMemo(() => names, [namesKey]);
 
 
+  // Pins (#1036), through the channel's own route. An Admin reading it from outside unpins (inside the read) and never pins.
+  const place = useMemo<PinPlace>(() => ({ path: `/group-channels/${c.groupId}`, owner: null, label: c.name }), [c.groupId, c.name]);
+  const me = { id: o.me.id, admin: o.me.admin };
+  const pins = usePins(p.api, place, p.rev, me, !!reader, (s) => nav.setSaid(s));
+  const choiceOf = (m: ThreadMessage) => pins.choice(bodyOf(m).pinned, !!bodyOf(m).deletedAt);
+
   const nav = useOwnMessageNav<ThreadMessage>({
     messages,
     isMine: (m) => mineOf(m, o.me),
     whyNot,
-    hasMenu: (m) => hasMenu(m, o.me),
+    whyNotDelete: (m) => (bodyOf(m).pinned ? PINNED_WORDS : ""),
+    hasMenu: (m) => hasMenu(m, o.me) || choiceOf(m) !== null,
+    othersMenu: (m) => choiceOf(m) !== null,
     hasSender: () => false,
     readOnly: false,
     saidOf: (m) => {
       const b = bodyOf(m);
       const gone = !!b.deletedAt;
       const edited = !gone && b.editedAt ? ` (edited ${hm(b.editedAt)})` : "";
-      return `Your message, ${hm(m.at)}: ${noPeriod(gone ? tombstone(m, o.me) : b.text.trim())}${edited}. ${gone ? "" : `${noPeriod(channelDelivery(m.channel!).text)}. `}${whyNot(m) || "Press E to edit or Delete to delete."}`;
+      const keys = b.pinned ? "Pinned. Press E to edit. Unpin it before you delete it." : "Press E to edit or Delete to delete.";
+      return `Your message, ${hm(m.at)}: ${noPeriod(gone ? tombstone(m, o.me) : b.text.trim())}${edited}. ${gone ? "" : `${noPeriod(channelDelivery(m.channel!).text)}. `}${whyNot(m) || keys}`;
     },
     focus,
     onEdit: startEdit,
@@ -312,9 +326,9 @@ export function ChatGroupChannel(p: GroupChannelProps) {
         cont={conts[i]!}
         tab={nav.roving.itemProps(at).tabIndex}
         idx={at}
-        marked={mine && (menu?.key === `m:${m.id}` || deleting?.id === m.id)}
+        marked={menu?.key === `m:${m.id}` || (mine && deleting?.id === m.id)}
         editing={mine && editing?.id === m.id ? editing : null}
-        menu={mine && hasMenu(m, o.me) && editing?.id !== m.id}
+        menu={mine ? (hasMenu(m, o.me) || choiceOf(m) !== null) && editing?.id !== m.id : choiceOf(m) !== null}
         sender={false}
         acts={acts}
       />,
@@ -325,6 +339,18 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   const list = useMemo(() => channelMembers(c, p.sessions), [c, p.sessions]);
   const addresses: Address[] = useMemo(() => groupChannelAddresses(c), [c]);
   const openOwn = menu?.key.startsWith("m:") ? (byId.get(menu.key.slice(2)) ?? null) : null;
+  // Yours: Edit, Pin or Unpin, Delete. Another's: Pin or Unpin (#1036); a group channel has no menu on a sender.
+  const openMine = openOwn !== null && mineOf(openOwn, o.me);
+  const openSpec = openOwn ? (openMine ? messageMenu(bodyOf(openOwn), choiceOf(openOwn)) : othersMenu(openOwn.channel!.authorName, choiceOf(openOwn), null)) : null;
+  const pickOwn = (act: MenuAct) => {
+    if (!openOwn) return;
+    if (act === "pin-message" || act === "unpin-message") {
+      closeMenu(true);
+      if (act === "pin-message") pins.acts.pin(openOwn.id);
+      else pins.acts.unpin(openOwn.id);
+    } else if (act === "delete-message") askDelete(openOwn.id);
+    else if (act === "edit-message") startEdit(openOwn.id);
+  };
   const deletingMsg = deleting ? (byId.get(deleting.id) ?? null) : null;
   // What the agents of this person may not do in it, in words: it does not stop the people, so the box stays on.
   const held = c.disconnected ? { word: c.disconnectedForEveryone ? "Agents disconnected for everyone" : "Your agents are disconnected", words: `Your agents here are disconnected: a message that names one of them is not sent to it. ${c.disconnectedForEveryone ? "Only an Admin can reconnect them" : "Reconnect them from the channel's menu"}.` } : c.paused ? { word: c.pausedForEveryone ? "Agents paused for everyone" : "Your agents are paused", words: `${c.pausedForEveryone ? "An Admin paused the agents in this channel" : "Your agents here are paused"}: a message that names one of them is not sent to it. ${c.pausedForEveryone ? "Only an Admin can resume them" : "Resume them from the channel's menu"}.` } : null;
@@ -344,6 +370,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           <div className="sub">
             <span>{reader ? `${reader.members} ${reader.members === 1 ? "member" : "members"}` : groupChannelSub(c)}</span>
             <span className="tag" data-testid="chat-group-private"><ChLock /> Private</span>
+            <PinTag total={pins.strip.total} />
             {held && (
               <span className="tag warn" data-testid="chat-group-held">
                 {c.disconnected ? <ChNo /> : <ChPause />} {held.word}
@@ -361,7 +388,26 @@ export function ChatGroupChannel(p: GroupChannelProps) {
         <div className="ch-alert">
           {reader ? <AdminReadBanners name={c.name} note={t.read} onStop={reader.onStop} /> : <MemberReadBanner readers={liveReaders(c.adminReading, p.serverNow)} />}
           {p.alert}
+          {pins.acts.error && (
+            <div className="errbox" role="alert" data-testid="chat-pin-error">
+              {pins.acts.error}
+            </div>
+          )}
         </div>
+        <ChatPinStrip
+          label={c.name}
+          items={pins.strip.items}
+          total={pins.strip.total}
+          me={me}
+          busy={pins.acts.busy}
+          controls="ch-members"
+          onUnpin={pins.acts.unpin}
+          onBlocked={nav.setSaid}
+          onShowAll={() => {
+            p.onTab("pinned");
+            p.onMembers(true);
+          }}
+        />
         <ThreadBody bodyRef={body} near={near} error={t.error} loaded={t.loaded}>
             <div className="ch-flow">
               {t.older && (
@@ -404,7 +450,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           stateOf={(a: Address) => (a.sessionId && !a.disabled ? agentState(p.sessions, a.sessionId, null, true) : null)}
           familyOf={(a: Address) => (a.sessionId ? p.sessions[a.sessionId]?.modelFamily : undefined)}
         />
-        {openOwn && <ChatMenu key={openOwn.id} spec={messageMenu(bodyOf(openOwn))} at={menu?.at} onPick={(act) => (act === "delete-message" ? askDelete(openOwn.id) : startEdit(openOwn.id))} onClose={closeMenu} onBlocked={() => nav.setSaid(whyNot(openOwn))} closeOnScroll />}
+        {openOwn && openSpec && <ChatMenu key={openOwn.id} spec={openSpec} at={menu?.at} onPick={pickOwn} onClose={closeMenu} onBlocked={(act) => nav.setSaid(act === "delete-message" && !whyNot(openOwn) ? PINNED_WORDS : whyNot(openOwn))} closeOnScroll />}
         <span className="vh" role="status" aria-live="polite" data-testid="chat-msg-said">
           {nav.said}
         </span>
@@ -422,21 +468,36 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           />
         )}
       </section>
-      {p.members && !reader && (
-        <ChatMembersPanel
+      {p.members && (
+        <ChatSidePanel
           id="ch-members"
           label={c.name}
-          members={list}
-          action={<OwnAgents api={p.api} channel={c} overview={o} sessions={p.sessions} onChanged={p.onChanged} onSaid={p.onSaid} />}
-          partial={false}
-          menu={null}
-          mention={false}
-          reading={false}
-          onMenu={() => {}}
-          onMenuClose={() => {}}
-          onPick={() => {}}
+          tab={p.tab}
+          onTab={p.onTab}
           onClose={() => p.onMembers(false)}
-          plain
+          // An Admin reading from outside has no member list here; the Pinned tab is theirs to unpin from.
+          members={
+            reader
+              ? null
+              : {
+                  count: list.length,
+                  view: (
+                    <ChatMembersView
+                      members={list}
+                      action={<OwnAgents api={p.api} channel={c} overview={o} sessions={p.sessions} onChanged={p.onChanged} onSaid={p.onSaid} />}
+                      partial={false}
+                      menu={null}
+                      mention={false}
+                      reading={false}
+                      onMenu={() => {}}
+                      onMenuClose={() => {}}
+                      onPick={() => {}}
+                      plain
+                    />
+                  ),
+                }
+          }
+          pinned={{ count: pins.strip.total, view: <ChatPinnedView api={p.api} place={place} rev={p.rev} me={me} busy={pins.acts.busy} onUnpin={pins.acts.unpin} onBlocked={nav.setSaid} /> }}
         />
       )}
     </>

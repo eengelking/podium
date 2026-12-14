@@ -13,6 +13,10 @@ export interface OwnMessageNavOptions<M extends { id: string }> {
   whyNot: (m: M) => string;
   /** Whether one of your own messages has a menu. */
   hasMenu: (m: M) => boolean;
+  /** Why one of your own messages cannot be deleted now when that differs from `whyNot`: a pinned one is edited but not deleted (#1036). */
+  whyNotDelete?: (m: M) => string;
+  /** Whether someone else's message has a menu of its own (Pin message, #1036), which Enter, the ContextMenu key and Shift+F10 open in place of its sender's. */
+  othersMenu?: (m: M) => boolean;
   /** Whether a message has a sender, and so a menu on its avatar. */
   hasSender: (m: M) => boolean;
   /** An Admin is reading: nothing of it can be changed. */
@@ -55,10 +59,12 @@ export function useOwnMessageNav<M extends { id: string }>(o: OwnMessageNavOptio
     (i) => {
       const m = items[i];
       if (m && o.isMine(m)) return; // yours opens its own menu, from the keys below
-      if (!m || !o.hasSender(m)) return;
+      const own = !!m && live.current.othersMenu?.(m) === true;
+      if (!m || (!own && !o.hasSender(m))) return;
+      // Under the avatar, as a sender's menu opens; a message with a menu of its own opens that one, which holds the sender's items too.
       const item = o.list.current?.querySelector<HTMLElement>(`[data-roving="${i}"]`);
       const r = (item?.querySelector(".ch-gut") ?? item)?.getBoundingClientRect();
-      if (r) o.openMenu(m, "sender", "button", { x: r.left, y: r.bottom, top: r.top, from: item ?? null });
+      if (r) o.openMenu(m, own ? "own" : "sender", "button", { x: r.left, y: r.bottom, top: r.top, from: item ?? null });
     },
     {
       onKey: (e, i, onItem) => {
@@ -89,7 +95,8 @@ export function useOwnMessageNav<M extends { id: string }>(o: OwnMessageNavOptio
         }
         if (k === "Delete" || k === "Backspace") {
           e.preventDefault();
-          if (why) setSaid(why);
+          const del = why || (o.whyNotDelete?.(m) ?? "");
+          if (del) setSaid(del);
           else o.onDelete(m.id);
           return true;
         }

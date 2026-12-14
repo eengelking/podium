@@ -12,6 +12,12 @@ import { NoticeCorner } from "./components/NoticeCorner";
 import { NoticeDock } from "./components/NoticeDock";
 import { useCornerNotices } from "./components/noticeStore";
 import { GroupNotices } from "./GroupNotices";
+import { PinNotices } from "./PinNotices";
+import { ChatPinStrip, ChatPinnedView } from "./components/ChatPins";
+import { ChatSidePanel, type SideTab } from "./components/ChatSidePanel";
+import { ChatMembersView } from "./components/ChatMembers";
+import type { ChatApi } from "./chatData";
+import { useState } from "react";
 import { AdminReadBanners, BeforeRead, MemberReadBanner, ReadWarning } from "./components/GroupChannelReads";
 import { HistoryView } from "./HistoryView";
 import { AdminView } from "./admin/AdminView";
@@ -117,6 +123,52 @@ describe("axe on the console's pages (#636)", () => {
     expect(await findAllByTestId("group-notice")).toHaveLength(1);
     expect(await violations(container, [])).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("Chat's right panel on each tab, the strip of pins, and a pin notice (#1036)", async () => {
+    const at = Date.now();
+    const pin = (i: number, byId: number) => ({ messageId: `m${i}`, pinnedBy: { id: byId, name: byId === 1 ? "Ed" : "Maya" }, pinnedAt: at - i, message: { id: `m${i}`, authorName: "Maya", mine: false, text: `Pinned text ${i}` } });
+    const items = Array.from({ length: 30 }, (_, i) => pin(i, i % 2 ? 1 : 2));
+    const api = {
+      pins: async (_p: string, page: number, size: number) => ({ ok: true as const, items: items.slice((page - 1) * size, page * size), total: items.length, page, size }),
+      pinNotices: async () => ({ ok: true as const, serverTime: at, total: 1, notices: [{ id: 1, thread: "group", messageId: "m1", where: "My group", byName: "Dana", byAdmin: true, yours: true, severity: "warning" as const, text: "Dana (an Admin) removed your pin of a message in My group.", at }] }),
+      acknowledgePinNotice: async () => ({ ok: true as const }),
+    } as unknown as ChatApi;
+    const place = { path: "/channels/group", owner: null, label: "My group" };
+    const me = { id: 1, admin: false };
+    function Panel() {
+      const [tab, setTab] = useState<SideTab>("members");
+      return (
+        <div className="ch-split mem-open">
+          <section className="ch-thread" aria-label="My group">
+            <ChatPinStrip label="My group" items={items.slice(0, 3)} total={items.length} me={me} busy={null} controls="ch-members" onUnpin={() => {}} onBlocked={() => {}} onShowAll={() => setTab("pinned")} />
+          </section>
+          <ChatSidePanel
+            id="ch-members"
+            label="My group"
+            tab={tab}
+            onTab={setTab}
+            onClose={() => {}}
+            members={{ count: 1, view: <ChatMembersView members={[{ key: "you", kind: "you", name: "Ed", line: "Owner", state: null, word: null }]} partial={false} menu={null} mention={false} reading={false} onMenu={() => {}} onMenuClose={() => {}} onPick={() => {}} /> }}
+            pinned={{ count: items.length, view: <ChatPinnedView api={api} place={place} rev={0} me={me} busy={null} onUnpin={() => {}} onBlocked={() => {}} /> }}
+          />
+        </div>
+      );
+    }
+    const { container, findAllByTestId } = render(
+      <div className="podium adminv">
+        <main>
+          <Panel />
+        </main>
+        <PinNotices api={api} on rev={0} />
+        <NoticeCorner />
+      </div>,
+    );
+    expect(await findAllByTestId("pin-notice")).toHaveLength(1);
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Pinned/ }));
+    expect(await findAllByTestId("chat-pinned-row")).toHaveLength(30);
     expect(await violations(container, [])).toEqual([]);
   });
 

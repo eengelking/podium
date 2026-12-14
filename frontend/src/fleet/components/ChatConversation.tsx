@@ -9,10 +9,12 @@ import type { SessionView } from "../types";
 import { AdminTags } from "./ChatAdmin";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatComposer } from "./ChatComposer";
-import { ChatMembersPanel, ChatMembersStack, type Member } from "./ChatMembers";
+import { ChatMembersStack, ChatMembersView, type Member } from "./ChatMembers";
 import { agentState, ConversationAvatar } from "./ChatSidebar";
 import { ChatIntro } from "./ChatIntro";
-import { ChatMenu, agentMenu, messageMenu, personMenu, type MenuAct, type MenuAt } from "./ChatMenu";
+import { ChatMenu, PINNED_WORDS, agentMenu, messageMenu, othersMenu, personMenu, type MenuAct, type MenuAt, type MenuSpec } from "./ChatMenu";
+import { ChatPinStrip, ChatPinnedView, PinBy, PinTag, usePins, type PinPlace } from "./ChatPins";
+import { ChatSidePanel, type SideTab } from "./ChatSidePanel";
 import { useOwnMessageNav } from "./useOwnMessageNav";
 import { ThreadBody, fail, useRowActs, useThreadEditing, useThreadSettled } from "./useThreadEditing";
 import { StateIcon } from "./Chips";
@@ -53,9 +55,10 @@ const whyNot = (m: ConversationMessage): string => (m.deletedAt !== null ? "Ther
 const Row = memo(function Row({ m, cont, meName, now, tab, idx, marked, editing, menu, sender, acts }: { m: ConversationMessage; cont: boolean; meName: string; now: number; tab: number; idx: number; marked: boolean; editing: { error: string | null; busy: boolean } | null; menu: boolean; sender: boolean; acts: RowActs }) {
   const mine = m.author.you;
   const gone = m.deletedAt !== null;
+  const pin = !gone ? (m.pinned ?? null) : null;
   return (
     <li
-      className={`ch-msg${mine ? " mine" : ""}${cont ? " cont" : " first"}${marked ? " menu-open ch-sel" : ""}${editing ? " editing" : ""}`}
+      className={`ch-msg${mine ? " mine" : ""}${cont ? " cont" : " first"}${marked ? " menu-open ch-sel" : ""}${editing ? " editing" : ""}${pin ? " pn-on" : ""}`}
       data-testid="chat-message"
       aria-haspopup={menu ? "menu" : undefined}
       onContextMenu={menu ? (e) => acts.onContext(m, e) : undefined}
@@ -72,6 +75,8 @@ const Row = memo(function Row({ m, cont, meName, now, tab, idx, marked, editing,
             sender
               ? (e) => {
                   e.preventDefault();
+                  // The avatar's menu is the sender's alone; the message's own (Pin message, #1036) is a right-click on the message.
+                  e.stopPropagation();
                   acts.onSender(m, { x: e.clientX, y: e.clientY, from: e.currentTarget.closest("li") });
                 }
               : undefined
@@ -81,11 +86,18 @@ const Row = memo(function Row({ m, cont, meName, now, tab, idx, marked, editing,
         </span>
       )}
       <div className="ch-col">
-        {!cont && (
+        {!cont ? (
           <div className="ch-mh">
             <span className={`who${mine ? " me" : ""}`}><bdi>{mine ? "You" : m.author.name}</bdi></span>
             <span className="at" title={new Date(m.createdAt).toLocaleString()}>{stamp(m.createdAt, now)}</span>
+            {pin && <PinBy pin={pin} />}
           </div>
+        ) : (
+          pin && (
+            <div className="ch-mh">
+              <PinBy pin={pin} />
+            </div>
+          )
         )}
         {gone ? (
           <div className="ed-del"><ChTrash />{mine ? "You deleted this message." : `${m.author.name} deleted this message.`}</div>
@@ -142,6 +154,9 @@ export interface ConversationProps {
   readAs: string | null;
   members: boolean;
   onMembers: (open: boolean) => void;
+  /** Which tab of the right panel shows (#1036). */
+  tab: SideTab;
+  onTab: (t: SideTab) => void;
   onBack: () => void;
   /** The conversation was left or no longer exists: the page goes back to the list. */
   onGone: () => void;
@@ -184,17 +199,25 @@ export function ChatConversation(p: ConversationProps) {
     const sid = info?.members.find((x) => x.kind === "agent" && x.name === m.author.name)?.sessionId ?? null;
     return sid ? { person: false, ref: sid } : null;
   };
+  // Pins (#1036), through the conversation's own route. An Admin reading it unpins and never pins.
+  const place = useMemo<PinPlace>(() => ({ path: `/conversations/${encodeURIComponent(p.id)}`, owner: null, label: "this conversation" }), [p.id]);
+  const me = { id: o.me.id, admin: o.me.admin };
+  const pins = usePins(p.api, place, p.rev, me, ro, (s) => nav.setSaid(s));
+  const choiceOf = (m: ConversationMessage) => pins.choice(m.pinned, m.deletedAt !== null);
   const nav = useOwnMessageNav<ConversationMessage>({
     messages: t.messages,
     isMine: (m) => m.author.you,
     whyNot,
-    hasMenu,
+    whyNotDelete: (m) => (m.pinned ? PINNED_WORDS : ""),
+    hasMenu: (m) => hasMenu(m) || choiceOf(m) !== null,
+    othersMenu: (m) => choiceOf(m) !== null,
     hasSender: (m) => senderRef(m) !== null,
     readOnly: ro,
     saidOf: (m) => {
       const dl = conversationDelivery(m);
       const gone = m.deletedAt !== null;
-      return `Your message, ${hm(m.createdAt)}: ${gone ? "You deleted this message" : plain(m.text.trim())}${!gone && m.editedAt ? ` (edited ${hm(m.editedAt)})` : ""}. ${!gone && dl ? `${plain(dl.text)}. ` : ""}${whyNot(m) || "Press E to edit or Delete to delete."}`;
+      const keys = m.pinned ? "Pinned. Press E to edit. Unpin it before you delete it." : "Press E to edit or Delete to delete.";
+      return `Your message, ${hm(m.createdAt)}: ${gone ? "You deleted this message" : plain(m.text.trim())}${!gone && m.editedAt ? ` (edited ${hm(m.editedAt)})` : ""}. ${!gone && dl ? `${plain(dl.text)}. ` : ""}${whyNot(m) || keys}`;
     },
     focus,
     onEdit: startEdit,
@@ -267,9 +290,9 @@ export function ChatConversation(p: ConversationProps) {
         now={p.now}
         tab={nav.roving.itemProps(at).tabIndex}
         idx={at}
-        marked={yours && (menu?.key === `m:${m.id}` || deleting?.id === m.id)}
+        marked={menu?.key === `m:${m.id}` || (yours && deleting?.id === m.id)}
         editing={yours && editing?.id === m.id ? editing : null}
-        menu={yours && hasMenu(m) && editing?.id !== m.id}
+        menu={yours ? (hasMenu(m) || choiceOf(m) !== null) && editing?.id !== m.id : !m.author.you && choiceOf(m) !== null}
         sender={senderRef(m) !== null}
         acts={acts}
       />,
@@ -288,13 +311,28 @@ export function ChatConversation(p: ConversationProps) {
   const openSenderMsg = menu?.key.startsWith("t:") ? (t.messages.find((m) => m.id === menu.key.slice(2)) ?? null) : null;
   const openSender = openSenderMsg ? senderRef(openSenderMsg) : null;
   const senderOpts = { reading: ro };
-  const pickSender = (act: MenuAct) => {
+  const senderSpec = (m: ConversationMessage, s: { person: boolean; ref: string }): MenuSpec => (s.person ? personMenu(m.author.name, senderOpts) : agentMenu(m.author.name, s.ref, agentState(p.sessions, s.ref, null, false), true, senderOpts));
+  const sendTo = (act: MenuAct, m: ConversationMessage | null, s: { person: boolean; ref: string } | null) => {
     const from = menu?.at.from ?? null;
-    const m = openSenderMsg;
     setMenu(null);
-    if (act !== "message" || !m || !openSender) return;
-    if (openSender.person) p.onMessagePerson(m.author.name, from);
-    else p.onMessageAgent(openSender.ref, m.author.name, from);
+    if (act !== "message" || !m || !s) return;
+    if (s.person) p.onMessagePerson(m.author.name, from);
+    else p.onMessageAgent(s.ref, m.author.name, from);
+  };
+  const pickSender = (act: MenuAct) => sendTo(act, openSenderMsg, openSender);
+  // Yours: Edit, Pin or Unpin, Delete. Another's: Pin or Unpin and then its sender's items (#1036).
+  const openMine = openOwn !== null && openOwn.author.you && !ro;
+  const ownSender = openOwn && !openMine ? senderRef(openOwn) : null;
+  const openSpec = openOwn ? (openMine ? messageMenu(openOwn, choiceOf(openOwn)) : othersMenu(openOwn.author.name, choiceOf(openOwn), ownSender ? senderSpec(openOwn, ownSender) : null)) : null;
+  const pickOwn = (act: MenuAct) => {
+    if (!openOwn) return;
+    if (act === "pin-message" || act === "unpin-message") {
+      closeMenu(true);
+      if (act === "pin-message") pins.acts.pin(openOwn.id);
+      else pins.acts.unpin(openOwn.id);
+    } else if (!openMine) sendTo(act, openOwn, ownSender);
+    else if (act === "delete-message") askDelete(openOwn.id);
+    else if (act === "edit-message") startEdit(openOwn.id);
   };
   return (
     <>
@@ -319,6 +357,7 @@ export function ChatConversation(p: ConversationProps) {
                 </span>
               </span>
             ))}
+            <PinTag total={pins.strip.total} />
             <AdminTags readers={readers} pause={null} />
           </div>
           <div className="sub">
@@ -333,7 +372,28 @@ export function ChatConversation(p: ConversationProps) {
             <b>Reading {p.readAs}&apos;s conversation as an Admin. You cannot send here.</b> {p.readAs} and everyone in it is told while you read, and a line stays in the conversation afterward.
           </div>
         )}
-        <div className="ch-alert">{p.alert}</div>
+        <div className="ch-alert">
+          {p.alert}
+          {pins.acts.error && (
+            <div className="errbox" role="alert" data-testid="chat-pin-error">
+              {pins.acts.error}
+            </div>
+          )}
+        </div>
+        <ChatPinStrip
+          label={title}
+          items={pins.strip.items}
+          total={pins.strip.total}
+          me={me}
+          busy={pins.acts.busy}
+          controls="ch-members"
+          onUnpin={pins.acts.unpin}
+          onBlocked={nav.setSaid}
+          onShowAll={() => {
+            p.onTab("pinned");
+            p.onMembers(true);
+          }}
+        />
         <ThreadBody bodyRef={body} near={near} error={t.error} loaded={t.loaded}>
             <div className="ch-flow">
               <div className="ch-earlier">
@@ -391,15 +451,8 @@ export function ChatConversation(p: ConversationProps) {
           familyOf={(a: Address) => (a.sessionId ? p.sessions[a.sessionId]?.modelFamily : undefined)}
           {...(ro ? { noteAction: <button type="button" className="btn sm" data-testid="chat-stop-reading-thread" onClick={p.onStopReading}>Stop reading</button> } : {})}
         />
-        {openSender && openSenderMsg && (
-          <ChatMenu
-            spec={openSender.person ? personMenu(openSenderMsg.author.name, senderOpts) : agentMenu(openSenderMsg.author.name, openSender.ref, agentState(p.sessions, openSender.ref, null, false), true, senderOpts)}
-            at={menu?.at}
-            onPick={pickSender}
-            onClose={closeMenu}
-          />
-        )}
-        {openOwn && <ChatMenu key={openOwn.id} spec={messageMenu(openOwn)} at={menu?.at} onPick={(act) => (act === "delete-message" ? askDelete(openOwn.id) : startEdit(openOwn.id))} onClose={closeMenu} onBlocked={() => nav.setSaid(whyNot(openOwn))} closeOnScroll />}
+        {openSender && openSenderMsg && <ChatMenu spec={senderSpec(openSenderMsg, openSender)} at={menu?.at} onPick={pickSender} onClose={closeMenu} />}
+        {openOwn && openSpec && <ChatMenu key={openOwn.id} spec={openSpec} at={menu?.at} onPick={pickOwn} onClose={closeMenu} onBlocked={(act) => nav.setSaid(act === "delete-message" && !whyNot(openOwn) ? PINNED_WORDS : whyNot(openOwn))} closeOnScroll />}
         <span className="vh" role="status" aria-live="polite" data-testid="chat-msg-said">
           {nav.said}
         </span>
@@ -409,20 +462,30 @@ export function ChatConversation(p: ConversationProps) {
         })()}
       </section>
       {p.members && (
-        <ChatMembersPanel
+        <ChatSidePanel
           id="ch-members"
           label={title}
-          members={members}
-          partial={false}
-          menu={null}
-          mention={false}
-          reading={ro}
-          onMenu={() => {}}
-          onMenuClose={() => {}}
-          onPick={() => {}}
+          tab={p.tab}
+          onTab={p.onTab}
           onClose={() => p.onMembers(false)}
-          plain
-          {...(!ro && o.me.person ? { action: <button type="button" className="btn sm" onClick={p.onAdd}>Add people or agents</button> } : {})}
+          members={{
+            count: members.length,
+            view: (
+              <ChatMembersView
+                members={members}
+                partial={false}
+                menu={null}
+                mention={false}
+                reading={ro}
+                onMenu={() => {}}
+                onMenuClose={() => {}}
+                onPick={() => {}}
+                plain
+                {...(!ro && o.me.person ? { action: <button type="button" className="btn sm" onClick={p.onAdd}>Add people or agents</button> } : {})}
+              />
+            ),
+          }}
+          pinned={{ count: pins.strip.total, view: <ChatPinnedView api={p.api} place={place} rev={p.rev} me={me} busy={pins.acts.busy} onUnpin={pins.acts.unpin} onBlocked={nav.setSaid} /> }}
         />
       )}
     </>
