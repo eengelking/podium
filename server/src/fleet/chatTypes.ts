@@ -107,7 +107,7 @@ export type ChatEvent =
   // A Direct Message concluded because an agent in it ended (#1283); nobody did it, so there is no `by`.
   | { kind: 'dm_concluded'; owner: string; a: string; b: string; count: number }
   // `gch` (#1490): `channel` is the group channel's name when it was read, `owners` the people told, `empty` that it had no members (so the other Admins are told) and `unreachable` that there was no one to tell at all.
-  | { kind: 'admin_read'; by: string; scope: 'group' | 'dm' | 'gch'; thread: string; owners: string[]; channel?: string; empty?: true; unreachable?: true; sole?: true }
+  | { kind: 'admin_read'; by: string; scope: 'group' | 'dm' | 'gch'; thread: string; owners: string[]; channel?: string; empty?: true; unreachable?: true; sole?: true; search?: true }
   // `owners` are the names the Admin log shows; who is told is found by id (#1284).
   | { kind: 'admin_browse'; by: string; person: string }
   | { kind: 'conversation_opened'; by: string; conversation: string; members: number }
@@ -116,6 +116,10 @@ export type ChatEvent =
   | { kind: 'conversation_members_added'; by: string; conversation: string; count: number }
   | { kind: 'conversation_left'; by: string; conversation: string; deleted: boolean }
   | { kind: 'purged'; channelMessages: number; groupChannelMessages: number; directMessages: number }
+  // A pin (#1036): the thread and the message id, never its text. `pinner` is the name of the person whose pin was removed, `byAdmin` that an Admin removed another person's, and `told` how many of that
+  // person's live reporter sessions show it now.
+  | { kind: 'pinned'; by: string; thread: string; messageId: string }
+  | { kind: 'unpinned'; by: string; thread: string; messageId: string; pinner: string; byAdmin: boolean; told: number }
   | { kind: 'channel_opened' | 'channel_edited' | 'channel_removed'; channel: ChannelId; by: string; messages?: number; /** An Admin's edit or removal of a channel somebody else opened (#1328): who opened it, and how many of their live reporter sessions show the notice now. */ opener?: string; told?: number; unrecorded?: true };
 
 /** What Chat tells the host changed, and so the whole of what the stream carries: a change counter and a coarse scope, no name, count or id (#1034). */

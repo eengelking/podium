@@ -9,6 +9,7 @@ import {
 } from '../groupChannelRows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState } from '../types.js';
 import type { PgDb } from './conn.js';
+import { NOT_PINNED, isPinned } from './chatPins.js';
 
 /** A current member of a live channel: a person of the group whose token is not revoked. */
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
@@ -152,10 +153,11 @@ class PgGroupChannels {
   }
 
   deleteMessage(groupId: number, id: string, x: { author: number; now: number }): Promise<ChannelChange> {
-    return this.db.tx(async () => {
+    return this.db.tx(async (): Promise<ChannelChange> => {
       if (!(await this.member(groupId, x.author))) return NOT_FOUND;
       const refused = refuseChange(await this.byId(groupId, id), x.author);
       if (refused) return refused;
+      if (await isPinned(this.db, id)) return { ok: false, reason: 'pinned' };
       await this.db.run("UPDATE gchannel_messages SET text = '', mentions_json = '[]', deleted_at = ? WHERE id = ?", [x.now, id]);
       return { ok: true as const, message: toChannelMessage((await this.byId(groupId, id)) as DbChannelRow) };
     });
@@ -201,7 +203,7 @@ class PgGroupChannels {
   purge(olderThan: number): Promise<number> {
     // The cutoff is given twice: for the message's time, and for the last unarchive of its channel (#1494).
     return this.db.run(
-      `DELETE FROM gchannel_messages WHERE created_at < ?
+      `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_PINNED}
        AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
       [olderThan, olderThan],
     );

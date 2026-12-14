@@ -3,6 +3,7 @@
 // `person_groups` and `people.revoked_at` each time a channel is read or written, and an archived channel is not found by anyone.
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { pageSize } from '../peerText.js';
+import { NOT_PINNED, isPinned } from './chatPins.js';
 import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, withMentionState, type DbChannelRow } from '../chatRows.js';
 import {
   CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent,
@@ -154,6 +155,7 @@ export class GroupChannels {
     if (!this.member(groupId, x.author)) return NOT_FOUND;
     const refused = refuseChange(this.byId(groupId, id), x.author);
     if (refused) return refused;
+    if (isPinned(this.db, id)) return { ok: false, reason: 'pinned' };
     this.stmt("UPDATE gchannel_messages SET text = '', mentions_json = '[]', deleted_at = ? WHERE id = ?").run(x.now, id);
     return { ok: true, message: toChannelMessage(this.byId(groupId, id) as DbChannelRow) };
   }
@@ -196,7 +198,7 @@ export class GroupChannels {
     // The cutoff is given twice: for the message's time, and for the last unarchive of its channel (#1494).
     return Number(
       this.stmt(
-        `DELETE FROM gchannel_messages WHERE created_at < ?
+        `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_PINNED}
          AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
       ).run(olderThan, olderThan).changes,
     );

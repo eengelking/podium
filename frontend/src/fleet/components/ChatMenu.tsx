@@ -6,7 +6,7 @@ import { adminPauseOf, adminWho, hasLink, dmName, whoWord, type ChatChannel, typ
 import { ChAt, ChMsg, ChNo, ChPause, ChPlay, ChTrash } from "./ChatIcons";
 import { StateIcon, type StateKind } from "./Chips";
 
-export type MenuAct = "pause-link" | "allow-link" | "remove-link" | "delete-dm" | "pause" | "disconnect" | "pause-all" | "clear" | "message" | "mention" | "open" | "edit" | "remove-channel" | "edit-message" | "delete-message" | "leave";
+export type MenuAct = "pause-link" | "allow-link" | "remove-link" | "delete-dm" | "pause" | "disconnect" | "pause-all" | "clear" | "message" | "mention" | "open" | "edit" | "remove-channel" | "edit-message" | "delete-message" | "leave" | "pin-message" | "unpin-message";
 
 interface MenuItem {
   act: MenuAct;
@@ -153,21 +153,66 @@ const ChEdit = () => (
   </svg>
 );
 
+/** A pin, for Pin message and the pinned marker (#1036). */
+export const ChPin = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z" />
+  </svg>
+);
+/** A pin struck through, for Unpin message. */
+const ChUnpin = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z" />
+    <path d="M2 2l12 12" />
+  </svg>
+);
+
+/** The words of a delete refused because the message is pinned: the server's (#1036). */
+export const PINNED_WORDS = "This message is pinned. Unpin it before you delete it.";
+/** Why someone may not unpin a pin another person placed. */
+export const NOT_YOUR_PIN = "Only the person who pinned it, or an Admin, can unpin it.";
+
 /**
- * The menu on one of your own messages (#1269): Edit message and Delete message. A message that cannot change (Podium has already sent
- * it to an agent) keeps both, disabled and focusable, with the reason under them, so the person learns why.
+ * What the viewer may do with a message's pin (#1036): pin it (`can` when they read it as one of its people), or unpin it (`mayUnpin` when they placed the pin or are an Admin). Null offers neither:
+ * an Admin reading a conversation they are not in unpins and never pins, and a deleted message is neither.
  */
-export function messageMenu(m: { canChange?: boolean; changeWhy?: string | null }): MenuSpec {
+export interface PinChoice {
+  pinned: boolean;
+  can: boolean;
+  mayUnpin: boolean;
+}
+
+/** The pin item of a message's menu, or none. An unpin the viewer may not make stays in the menu, off, and says who can. */
+export function pinItem(c: PinChoice | null): MenuItem | null {
+  if (!c) return null;
+  if (c.pinned) return { act: "unpin-message", label: "Unpin message", icon: <ChUnpin />, ...(c.mayUnpin ? {} : { disabled: NOT_YOUR_PIN }) };
+  return c.can ? { act: "pin-message", label: "Pin message", icon: <ChPin /> } : null;
+}
+
+/**
+ * The menu on one of your own messages (#1269): Edit message and Delete message, and Pin message or Unpin message (#1036). A message that cannot change (Podium has already sent
+ * it to an agent) keeps Edit and Delete, disabled and focusable, with the reason under them, so the person learns why. A pinned message keeps Edit and has Delete off until it is unpinned.
+ */
+export function messageMenu(m: { canChange?: boolean; changeWhy?: string | null }, pin: PinChoice | null = null): MenuSpec {
   const off = m.canChange !== true;
+  const held = !off && pin?.pinned === true;
+  const p = pinItem(pin);
   return {
     label: "Your message",
     cls: "ed-menu",
     items: [
       { act: "edit-message", label: "Edit message", icon: <ChEdit />, hint: "E", off },
-      { act: "delete-message", label: "Delete message", icon: <ChTrash />, hint: "Del", danger: true, off },
+      ...(p ? [p] : []),
+      { act: "delete-message", label: "Delete message", icon: <ChTrash />, hint: "Del", danger: true, off: off || held },
     ],
-    ...(off && m.changeWhy ? { why: m.changeWhy } : {}),
+    ...(off && m.changeWhy ? { why: m.changeWhy } : held ? { why: PINNED_WORDS } : {}),
   };
+}
+
+/** The menu on someone else's message (#1036): Pin message or Unpin message, then what its sender's menu offers, so the keyboard reaches both from the message. */
+export function othersMenu(author: string, pin: PinChoice | null, sender: MenuSpec | null): MenuSpec {
+  const p = pinItem(pin);
+  return { label: `Message by ${author}`, cls: "ed-menu", items: [...(p ? [p] : []), ...(sender?.items ?? [])], ...(sender?.why ? { why: sender.why } : {}) };
 }
 
 /** How long after a menu opens a scroll leaves it open: the one that brought its message into view. */

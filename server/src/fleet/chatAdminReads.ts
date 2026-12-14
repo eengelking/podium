@@ -28,7 +28,7 @@ export type AdminReadRecord = AdminReadRow;
 const LIST_PHRASE = 'is looking at your Podium conversation list';
 
 
-/** A reporter session of the person that is told, and what the Admin stopped, in the words after "the Admin": `removed all messages in your Podium group`. */
+/** A reporter session of the person that is told, and what the Admin stopped, in the words after "the Admin": `removed all but the pinned messages in your Podium group`. */
 export interface Told {
   sessionId: string;
   about: string;
@@ -56,6 +56,8 @@ export interface ReadSubject {
   unreachable?: boolean;
   /** For a group channel: the reader is the only Admin who can sign in, so no other Admin could be told (whether or not the channel has members), which the Admin log and the reader say. */
   sole?: boolean;
+  /** For a group channel: the Admin searched it (#1036) rather than opened it, which the Admin log says. */
+  search?: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ export interface ReadSubject {
 export function groupChannelSubject(id: number, channel: string, who: { names: readonly string[]; ids: readonly number[] }, how: { search?: boolean; empty?: boolean; unreachable?: boolean; sole?: boolean } = {}): ReadSubject {
   const doing = how.search ? 'is searching' : 'is reading';
   const phrase = how.empty ? `${doing} the group channel ${channel}, which has no members` : `${doing} the group channel ${channel}, which you are in`;
-  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}), ...(how.sole ? { sole: true } : {}) };
+  return { ...readSubject('gch', `gch:${id}`, phrase, who), channel, ...(how.empty ? { empty: true } : {}), ...(how.unreachable ? { unreachable: true } : {}), ...(how.sole ? { sole: true } : {}), ...(how.search ? { search: true } : {}) };
 }
 
 /** Whose recorded session an Admin is replaying: the person told, and what the callout says. */
@@ -104,8 +106,8 @@ const REPLY_KEPT = 8;
 
 const rowKey = (r: AdminReadRow & { thread: string }): string => `${r.thread}\n${r.admin}\n${r.startedAt}`;
 
-/** The kinds of an Admin's stop that a reporter shows from the record (#1328). */
-const STOP_KINDS: ReadonlySet<AdminReadKind> = new Set<AdminReadKind>(['links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed']);
+/** The kinds of an Admin's stop that a reporter shows from the record (#1328), and an Admin's removal of a person's pin (#1036). */
+const STOP_KINDS: ReadonlySet<AdminReadKind> = new Set<AdminReadKind>(['links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed', 'pin_removed']);
 
 /** The owed stops and the held notices in the order they happened, a stop first when both are at one moment (a stable sort). */
 const later = (stops: AdminNotice[], held: AdminNotice[]): AdminNotice[] => [...stops, ...held].sort((a, b) => a.at - b.at);
@@ -184,7 +186,7 @@ export class AdminReads {
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
     if (got.started) {
       if (s.scope === 'list') this.core.onEvent({ kind: 'admin_browse', by: viewer.actor, person: s.person ?? s.owners[0] ?? '' });
-      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}), ...(s.sole ? { sole: true } : {}) });
+      else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}), ...(s.sole ? { sole: true } : {}), ...(s.search ? { search: true } : {}) });
     }
     if (got.started || ping) this.core.signal(s.scope === 'dm' ? 'dm' : 'group');
   }
@@ -549,10 +551,24 @@ export class AdminReads {
    * what and when, the words naming a reporter or a channel and never any message text. Returns how many live sessions of the person will show it now.
    */
   async stopOwed(admin: { name: string; id: number | null }, ownerId: number, kind: AdminStopKindName, what: string): Promise<number> {
-    if (admin.id !== null && admin.id === ownerId) return 0;
-    await this.store.mark(actThread(ownerId), admin.name, admin.id, kind, [ownerId], what);
+    return (await this.stopRecorded(admin, ownerId, kind, what)).told;
+  }
+
+  /** `stopOwed`, with the record it wrote (null when nothing was owed), so a stop that turns out to have done nothing can be withdrawn from the person (`stopWithdrawn`). */
+  async stopRecorded(admin: { name: string; id: number | null }, ownerId: number, kind: AdminStopKindName, what: string): Promise<{ told: number; record: AdminReadRow | null }> {
+    if (admin.id !== null && admin.id === ownerId) return { told: 0, record: null };
+    const record = await this.store.mark(actThread(ownerId), admin.name, admin.id, kind, [ownerId], what);
     this.changed();
-    return this.sessionsOf(ownerId).length;
+    return { told: this.sessionsOf(ownerId).length, record };
+  }
+
+  /**
+   * A stop recorded first (`stopRecorded`) found nothing to stop (another hand got there between the look and the act): the record stays, as every Admin's record does, and is marked seen for the
+   * person, so neither their Chat overview nor their reporter sessions tell them of a stop that did not happen.
+   */
+  async stopWithdrawn(ownerId: number, record: AdminReadRow): Promise<void> {
+    await this.store.seenRecord(actThread(ownerId), record.admin, record.startedAt, ownerId);
+    this.changed();
   }
 
   /** The live reporter sessions of the person (`people.id`, #1284), or of everyone when it is null. A session is a person's by its owner id, never by its owner name. */
@@ -573,7 +589,7 @@ export class AdminReads {
   async stopped(viewer: ChatViewer, thread: string, kind: Exclude<AdminReadKind, 'read'>, tells: Told[], people: number[]): Promise<void> {
     await this.store.mark(thread, viewer.actor, viewer.personId, kind, people);
     this.changed();
-    const verb = kind === 'cleared' ? 'removed all messages in' : kind;
+    const verb = kind === 'cleared' ? 'removed all but the pinned messages in' : kind;
     for (const t of tells) this.tell(t.sessionId, `${this.who(viewer)} ${verb} ${t.about}.`);
   }
 

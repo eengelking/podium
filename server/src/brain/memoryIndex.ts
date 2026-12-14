@@ -1,5 +1,5 @@
-// The first implementation of `MemoryIndex` (#1399, SPEC 13.4, DECISIONS 81): Podium's own ranking over MiniSearch's `SearchableMap`, a radix tree that stores words and finds them by prefix. This is the only file that imports a search
-// library, and `searchLibrary.test.ts` fails any other that does. MiniSearch's own scoring is not used: it cannot score one index with the statistics of another, which a search over several parts needs, and it can let a body match or
+// The first implementation of `MemoryIndex` (#1399, SPEC 13.4, DECISIONS 81): Podium's own ranking over MiniSearch's `SearchableMap`, a radix tree that stores words and finds them by prefix. This and Chat's index (`chatIndex.ts`, #1036) are
+// the only files that import a search library, and `memoryIndex.test.ts` fails any other that does. MiniSearch's own scoring is not used: it cannot score one index with the statistics of another, which a search over several parts needs, and it can let a body match or
 // stuffed words beat a name match (DECISIONS 81, "Checked against the library"). It stores no access rule: the parts are cut along them, a search reads whole parts, and `BrainSearch` re-checks every page through `Storage`.
 import SearchableMap from 'minisearch/SearchableMap';
 import type { BrainReader, IndexedMemory } from '../storage/brainRows.js';

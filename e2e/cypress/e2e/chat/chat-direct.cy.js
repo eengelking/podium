@@ -352,7 +352,7 @@ describe('chat: the menu on a sender\'s avatar (#1235)', () => {
     cy.tid('chat-box').type('A line of my own{enter}');
     cy.tid('chat-message').last().should('contain.text', 'A line of my own').find('.ch-gut').rightclick();
     cy.tid('chat-menu').should('have.attr', 'aria-label', 'Your message').and('not.contain.text', 'Mention').and('not.contain.text', 'Message the');
-    cy.tid('chat-menu').find('[role=menuitem]').should(($i) => expect([...$i].map((i) => i.dataset.act)).to.deep.eq(['edit-message', 'delete-message']));
+    cy.tid('chat-menu').find('[role=menuitem]').should(($i) => expect([...$i].map((i) => i.dataset.act)).to.deep.eq(['edit-message', 'pin-message', 'delete-message']));
   });
 });
 

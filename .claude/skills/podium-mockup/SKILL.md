@@ -24,7 +24,7 @@ A mockup is how the maintainer and an agent agree on a change before code exists
 9. **Show what the standards require:** light and dark, a narrow width, and the empty, error and long-text cases where they matter.
 10. **Public and made up.** The repository is public. Names, projects, hosts and data are invented, addresses use 192.0.2.0/24, and there is no secret, home path or session link.
 
-Read `references/traps.md` before you draw: class-name collisions with the app's CSS, choices the maintainer has already made, and constraints that outrank a tidy picture (live updates, the lower-right notice, ids not names, the Admin-read notice).
+Read `references/traps.md` before you draw: class-name collisions with the app's CSS, choices the maintainer has already made, and constraints that outrank a tidy picture (such as live updates, the lower-right notice, ids not names, the Admin-read notice, the message input at the bottom of its pane).
 
 ## The board
 

@@ -74,6 +74,8 @@ const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger
 });
 // The brain's search index is built from the store in steps that give the event loop back (#1399); a search says `indexing` until it is done.
 void fleet.brainSearch.start().catch(() => undefined);
+// Chat's search index (#1036) reads a conversation the first time a search needs it; this starts its check of what it holds against the store every 10 minutes.
+fleet.chatSearch.start();
 const people = storage.people;
 const tlsSettings = new LiveTlsSettings(storage.tlsSettings, storage.tx);
 // The TLS settings are read synchronously (by the renewer and the issuer); load them before anything listens.

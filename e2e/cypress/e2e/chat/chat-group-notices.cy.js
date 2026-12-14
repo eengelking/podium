@@ -120,7 +120,7 @@ describe('chat: the notices of a group channel', () => {
     cy.tid('chat-group-line').last().should('contain.text', "An Admin revoked Kit's token. Kit is not a member while it is revoked, and has no access.");
     cy.tid('chat-members-toggle').click();
     cy.get('#ch-members').should('not.contain.text', 'Kit');
-    cy.get('#ch-members button[aria-label="Close members"]').click();
+    cy.get('#ch-members button[aria-label="Close panel"]').click();
     cy.then(() => asSecret('POST', `/people/${ids.Kit}/rotate`));
     // The revoke's Warning is still owed and stays in the popup; the restore's Info waits behind it, and both are in the list.
     cy.noticeBell({ timeout: 20000 }).should('contain.text', '2 notices').and('contain.text', '1 warning').and('contain.text', '1 info');

@@ -1,0 +1,1 @@
+Chat's retention and Remove all messages keep a pinned message until it is unpinned (#1036); after that it is removed by its own date as before. The Remove all messages confirmation says so, and the Admin log line of a remove all says the pinned messages were kept. Removing a channel, a conversation or a Direct Message still removes its pinned messages with it.

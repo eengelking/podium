@@ -22,6 +22,8 @@ Contents:
 - [Direct Messages](#direct-messages)
 - [Starting a Direct Message](#starting-a-direct-message)
 - [Who is in a channel](#who-is-in-a-channel)
+- [Pinning a message](#pinning-a-message)
+- [Searching Chat](#searching-chat)
 - [Addressing with @](#addressing-with)
 - [Another person's agent](#another-persons-agent)
 - [Who can read what](#who-can-read-what)
@@ -124,7 +126,31 @@ You can also start one from a person: right-click their avatar in a thread, pres
 
 ## Who is in a channel
 
-The header of *My group* and of a channel has a row of avatars with a count. Click it to open the members panel on the right, with a search, the filters **All**, **Waiting** and **Running**, and the people and agents under it with "Showing N of M". It is closed when you open a conversation. It lists the people and agents the console knows, which in a public channel is not everyone who can read it, and it says so. A Direct Message names its two parties before the title and has no panel.
+The header of *My group* and of a channel has a row of avatars with a count. Click it to open the panel on the right on its **Members** tab, with a search, the filters **All**, **Waiting** and **Running**, and the people and agents under it with "Showing N of M". Its other tab, **Pinned**, lists the pinned messages (below). It is closed when you open a conversation. It lists the people and agents the console knows, which in a public channel is not everyone who can read it, and it says so. A Direct Message names its two parties before the title and has no member list: its panel has the Pinned tab only.
+
+Drag the divider between the messages and the panel to make the panel wider or narrower (260 to 700 px), or focus it and use Left and Right (Shift for bigger steps); double-click it or press Home to reset it. Your width is kept in this browser. Escape or the X closes the panel. On a narrow screen the panel covers the whole thread instead.
+
+When you scroll up in a conversation, **Newest messages** appears above the message box and takes you back down.
+
+## Pinning a message
+
+Pin a message to keep it at the top of a conversation. Open its menu (right-click it, or focus it and press Enter, the Menu key or Shift+F10) and choose **Pin message**. You can pin wherever you are one of the conversation's people: General, a public channel, My group, a group channel you are in, a conversation and a Direct Message. A deleted message cannot be pinned, and a pin is always one message.
+
+- **What you see.** The three newest pins sit in a strip at the top of the conversation, each with its author and who pinned it. **Show all** opens the **Pinned** tab of the panel, which lists every pin, newest first, with Previous and Next arrows and **Rows per page** (25, 50 or 100; 50 to start). A pinned message carries "Pinned by <name>", and the header says how many are pinned. Pins and unpins show for everyone who has the conversation open, without a refresh.
+- **Unpinning.** **Unpin** in the strip, the Pinned tab or the message's menu. Only the person who pinned it, or an Admin, can unpin it; for anyone else the item is off and says so.
+- **A pinned message stays.** You cannot delete it while it is pinned ("This message is pinned. Unpin it before you delete it."), though you can still edit it. Chat's retention does not remove it, and neither does **Remove all messages**. Once it is unpinned, it goes by its own date like any other message, so an old one can go at the next sweep. Deleting a whole conversation or channel removes its pins with it.
+- **Who is told.** When someone unpins a message in General, a public channel, a group channel or a conversation, everyone else who reads it gets a notice in the lower-right corner of the console with **Acknowledge**. Unpinning your own pin in your My group or a Direct Message tells no one. If an Admin removes your pin, anywhere, you get a warning that names them, and `podium-reporter` tells you in your terminal too (your agent never reads it). A notice never holds the message's text, and it is shown for 7 days.
+
+## Searching Chat
+
+The field at the top of the sidebar, **Search all your chats**, searches every conversation you can read now. Type and press Enter: the results replace the conversation, newest first, with pinned messages at the top under **Pinned**. Before you type, the pane says what a search covers: General and the public channels, the group channels you are in now (not one you left or one that was archived), and your own Direct Messages, conversations and your orchestrators' chats in My group.
+
+- **Words.** A message must hold every word you type. A word of 3 letters or more also finds longer words it begins (`retr` finds `retry`). Case does not matter.
+- **Filters.** Narrow the search by **Conversation** (several can be chosen), **Author** (a person or an agent), **From** and **To** dates, and **Issue or milestone** (`1521` or `v1.8`, found in the message's text and on a channel post's own issue or milestone). Filters alone, with no words, are a search too.
+- **A result** names its conversation and kind, the author and the day, shows the text around your words with the words in bold, and says **Pinned** when it is. **Open the conversation** opens it at its newest messages and tells you when the message you chose was written. Results are paged with **Rows per page** (50 to start). **Clear search** goes back.
+- **Private.** What you type is never put in an address, a log or your browser's storage. A search shows only what you can read at that moment, so a channel you left shows nothing.
+
+If you are an Admin reading another person's Chat, a search still covers your own conversations, never theirs. The admin secret cannot search Chat: sign in with your name and token. An Admin can also search group channels they are not in, one by one, with a warning first (below).
 
 ## Addressing with @
 
@@ -147,9 +173,10 @@ When people have written to your agents, a notice above your Direct Messages say
 
 ## Edit or delete your own message
 
-You can edit or delete a message you wrote, in a channel or in a Direct Message. There is no button: right-click the message (press and hold on a touch screen) and choose **Edit message** or **Delete message**. From the keyboard, focus the message and press Enter, the Menu key or Shift+F10, which opens the menu beside it. Up, Down, Home and End move in the menu and Escape closes it. Only your own messages have the menu. An Admin cannot change anyone else's message.
+You can edit or delete a message you wrote, in a channel or in a Direct Message. There is no button: right-click the message (press and hold on a touch screen) and choose **Edit message** or **Delete message**. From the keyboard, focus the message and press Enter, the Menu key or Shift+F10, which opens the menu beside it. Up, Down, Home and End move in the menu and Escape closes it. Only your own messages have Edit and Delete. An Admin cannot change anyone else's message.
 
 - **Edit** turns the message into a box with **Save** and **Cancel**. Enter saves, Shift+Enter adds a line and Escape cancels. The message then shows "edited" and the time. An edit sends nothing again, and it cannot add or remove an `@`: to change who is addressed, delete the message and send a new one. The same length limit and secret redaction apply as for a new message.
+- **Pin message** and **Unpin message** are in the same menu, on your messages and on other people's ([Pinning a message](#pinning-a-message)). A pinned message of yours has Delete off until it is unpinned.
 - **Delete** asks first. "Delete this message?" shows the message, says who loses it and that this cannot be undone, with **Cancel** selected. Afterward the row says "This message was deleted by You at 14:20." and the text is gone from the server.
 - **Keys.** With the box empty, Up goes to your latest message and Up and Down move between your own. E edits, Delete or Backspace deletes, and Escape goes back one step.
 
@@ -197,7 +224,7 @@ says what else you see.
 An Admin can also stop a conversation. They can **Pause link** or **Resume link** on any Direct Message, and **Pause**, **Resume**, **Disconnect**
 or **Remove all messages** on your My group. They cannot remove a link, allow a message, delete a conversation or write in a conversation or in your My group. When an Admin pauses,
 you see a red **Paused by an Admin** tag and a banner that names them, and you cannot resume it yourself; only an Admin can. An Admin's pause,
-resume and remove all each leave a line in the conversation and a callout in your terminal. Removing all messages does not remove those lines.
+resume and remove all each leave a line in the conversation and a callout in your terminal. Removing all messages does not remove those lines, or the pinned messages.
 
 If you are an Admin, the **Read as an Admin** picker at the top of the sidebar ("Read a person's conversations") lets you choose a person. It covers My group and Direct Messages only, and never a group channel. You then see
 their My group and Direct Messages, read only, with no unread counts and no People and agents. Until you choose one, the thread area says what to do, and in a person's conversation the message box is off and says "An Admin cannot send here". Choosing a person shows only names and counts, and it is
@@ -211,7 +238,7 @@ An Admin who is not in a group channel opens it from **Group channels**, and see
 - **Every member is told**, in the console and in `podium-reporter` (never the agent), for as long as the Admin reads. A person who left the group is not told.
 - **A channel with no members** tells the other Admins instead, and the banner says so.
 - **An Admin who is the only Admin** sees a banner that no other Admin could be told, on every read. The members are told as always, and the Admin log records it.
-- **A search** across group channels, by an Admin who is not a member, carries the same warning (**Search and tell the members**) and the same notices.
+- **A search** of group channels by an Admin who is not a member covers only the channels the Admin chose in the **Conversation** filter, never every group channel; each one's suggestion says that searching it tells its members. It carries the same warning ("Search <name> as an Admin?", with **Cancel** and **Search and tell N members**, or **Search and tell the members** when you chose more than one channel, since one person may be in several) and the same notices. While the results are open a red banner says "You are searching <names> as an Admin. You cannot send here." with **Stop**; the members' notice clears about 30 seconds after the Admin stops. An archived channel is never searched.
 - **The admin secret is refused.** It names no one, so no member could be told who reads. Sign in with your name and token.
 
 An Admin's pause, resume, disconnect or reconnect of a group channel's agents is a record line too. An Admin who is a member of the group reads it as any member does.
@@ -225,7 +252,8 @@ A group channel keeps a permanent line for each change: a person added, removed,
 - Sending selected messages to an agent did not ship.
 - A channel message does not interrupt an agent that is working. It sees the message when it reads the channel or when its turn ends.
 - An agent's `@` of another agent in a channel is not delivered yet. The message is stored and says so.
-- You cannot join, leave or mute a channel, reply in a thread, react to a message, pin one or search a channel, except that an Admin who is not a member may search group channels (with the warning above). An opener who has no orchestrator open is not told when an Admin edits or removes their channel.
+- You cannot join, leave or mute a channel, reply in a thread (#1608) or react to a message. An opener who has no orchestrator open is not told when an Admin edits or removes their channel.
+- A search result opens its conversation at the newest messages, not at the message it found.
 - Orchestrators read your messages at their next step, after the tool call they are on, on both Claude Code and OpenCode. A long tool call finishes first, and a message never stops one.
 
 <!-- nav:start -->

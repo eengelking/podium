@@ -141,8 +141,48 @@ export function useRowActs<A extends { onContext: unknown; onSender: unknown }>(
   );
 }
 
-/** The scrolling body of a thread: a focusable region that says whether the reader is near the newest message, and the box for a failed read. */
+/** How far from the newest message the reader may be and still count as at it. */
+const NEAR_PX = 48;
+/** How far up the reader has to be before Newest messages shows, so a small scroll does not raise it. */
+const AWAY_PX = 160;
+
+/** Whether the reader has scrolled away from the newest message, kept as the list scrolls, for the Newest messages button (#1036, Q12). */
+export function useAway() {
+  const [away, setAway] = useState(false);
+  const onScroll = (el: HTMLElement) => {
+    const off = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setAway((was) => (was ? off >= NEAR_PX : off > AWAY_PX));
+  };
+  return { away, onScroll };
+}
+
+/**
+ * Newest messages (#1036, Q12, Q15): over the bottom edge of the list while the reader is scrolled up, above the message box. It takes them to the newest message and goes. It is the last
+ * thing in the scroller and sticks to its bottom edge, so it never scrolls away.
+ */
+export function NewestButton(p: { away: boolean; bodyRef: RefObject<HTMLDivElement | null> }) {
+  if (!p.away) return null;
+  return (
+    <button
+      type="button"
+      className="btn sm pn-jump"
+      data-testid="chat-newest"
+      onClick={() => {
+        const el = p.bodyRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      }}
+    >
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M3.5 6l4.5 4.5L12.5 6" />
+      </svg>
+      <span>Newest messages</span>
+    </button>
+  );
+}
+
+/** The scrolling body of a thread: a focusable region that says whether the reader is near the newest message, the box for a failed read, and Newest messages when scrolled up. */
 export function ThreadBody(p: { bodyRef: RefObject<HTMLDivElement | null>; near: MutableRefObject<boolean>; error: { status: number | null; text: string } | null; loaded: boolean; children: ReactNode }) {
+  const away = useAway();
   return (
     <div
       className="ch-body"
@@ -152,11 +192,13 @@ export function ThreadBody(p: { bodyRef: RefObject<HTMLDivElement | null>; near:
       aria-label="Messages, oldest first"
       onScroll={(e) => {
         const el = e.currentTarget;
-        p.near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        p.near.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
+        away.onScroll(el);
       }}
     >
       {p.error && p.error.status !== 404 && <div className="errbox" role="alert">Could not load the messages: {p.error.text}. It reads again when something changes.</div>}
       {p.loaded ? p.children : <div className="hint">Loading…</div>}
+      <NewestButton away={away.away} bodyRef={p.bodyRef} />
     </div>
   );
 }

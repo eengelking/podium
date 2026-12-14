@@ -41,6 +41,7 @@ import {
 } from '../../fleet/peerTypes.js';
 import { nameKey } from '../rows.js';
 import { decideChange, overLimitWords } from '../peerEdit.js';
+import { NOT_PINNED, dropPinsOf, inSavepoint, isPinned } from './chatPins.js';
 import { countConversations, type ConversationGroupRow } from '../conversationCounts.js';
 import { headOf, linksOf, pairsOf, toSummary, type SummaryHead } from '../peerSummary.js';
 import { leftOutWhy, listingOf, mayBeLeftOut, onPersonReporter, reachedOf, rightKeys, sameOwnerOn, sortListings } from '../peerReach.js';
@@ -526,7 +527,10 @@ export class PeerMessages implements PeerMessagesApi {
       for (const m of this.rows(`SELECT * FROM peer_messages WHERE (from_session = ? OR to_session = ?) AND state IN (${HELD_SQL}) ORDER BY sent_at, seq`, sid, sid)) {
         this.drop(m, 'session-deleted');
       }
-      this.stmt('DELETE FROM peer_messages WHERE from_session = ? OR to_session = ?').run(sid, sid);
+      inSavepoint(this.db, 'delete_session_messages', () => {
+        dropPinsOf(this.db, 'peer_messages', 'from_session = ? OR to_session = ?', sid, sid);
+        this.stmt('DELETE FROM peer_messages WHERE from_session = ? OR to_session = ?').run(sid, sid);
+      });
     }
   }
 
@@ -573,8 +577,9 @@ export class PeerMessages implements PeerMessagesApi {
     return this.rows(`SELECT * FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at, seq`, a, b, b, a);
   }
 
+  /** Retention of quiet links: a pinned message is kept until it is unpinned (#1036). */
   retain(cutoff: number): number {
-    const r = this.stmt('DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?)').run(cutoff);
+    const r = this.stmt(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) AND ${NOT_PINNED}`).run(cutoff);
     return Number(r.changes);
   }
 
@@ -700,6 +705,8 @@ export class PeerMessages implements PeerMessagesApi {
   deleteMessage(id: string, x: { author: number; now: number }): PeerChange {
     const change = this.changeOf(id, x.author);
     if (!change.ok) return change;
+    // A message is pinned when any of the rows it is stored as is (#1036): none of them is deleted until it is unpinned.
+    if (change.group.some((m) => isPinned(this.db, m.id))) return { ok: false, reason: 'pinned' };
     for (const m of change.group) {
       this.stmt(`UPDATE peer_messages SET text = '', deleted_at = ? WHERE id = ?`).run(x.now, m.id);
       // Never approved or handed over now: dropped, with its approval request closed.
@@ -711,7 +718,11 @@ export class PeerMessages implements PeerMessagesApi {
   deleteConversation(ownerId: number, a: string, b: string): number {
     if (!this.ownsPair(ownerId, a, b)) return 0;
     for (const m of this.rows(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND state IN (${HELD_SQL}) ORDER BY sent_at, seq`, a, b, b, a)) this.rights.closeMessageRequest(m.id, 'dropped');
-    return Number(this.stmt(`DELETE FROM peer_messages WHERE ${PAIR_WHERE}`).run(a, b, b, a).changes);
+    // Its pins go with it (#1036).
+    return inSavepoint(this.db, 'delete_conversation', () => {
+      dropPinsOf(this.db, 'peer_messages', PAIR_WHERE, a, b, b, a);
+      return Number(this.stmt(`DELETE FROM peer_messages WHERE ${PAIR_WHERE}`).run(a, b, b, a).changes);
+    });
   }
 
   conversationOf(a: string, b: string): ConversationSummary | null {
@@ -771,6 +782,10 @@ export class PeerMessages implements PeerMessagesApi {
 
   purgeHidden(now: number, graceMs: number): number {
     for (const m of this.rows(`SELECT * FROM peer_messages WHERE ${HIDDEN_DUE_SQL} AND state IN (${HELD_SQL}) ORDER BY sent_at, seq`, now, now - graceMs)) this.rights.closeMessageRequest(m.id, 'dropped');
-    return Number(this.stmt(`DELETE FROM peer_messages WHERE ${HIDDEN_DUE_SQL}`).run(now, now - graceMs).changes);
+    // A hidden conversation is one its person deleted: its pins go with it once the grace period ends (#1036).
+    return inSavepoint(this.db, 'purge_hidden', () => {
+      dropPinsOf(this.db, 'peer_messages', HIDDEN_DUE_SQL, now, now - graceMs);
+      return Number(this.stmt(`DELETE FROM peer_messages WHERE ${HIDDEN_DUE_SQL}`).run(now, now - graceMs).changes);
+    });
   }
 }

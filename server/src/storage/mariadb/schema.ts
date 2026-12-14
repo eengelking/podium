@@ -1297,6 +1297,27 @@ CREATE INDEX IF NOT EXISTS brain_project_notices_memory ON brain_project_notices
 CREATE INDEX IF NOT EXISTS brain_project_notices_project ON brain_project_notices(project_id);
 `),
   },
+  {
+    version: 60,
+    // The pins of Chat (#1036): `chat_pins`, `chat_pin_notices` and `chat_pin_notice_acks`, with their indexes. See SQLite migration 85. A step that stopped half way runs again: each is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS chat_pins (
+  message_id K(255) PRIMARY KEY, thread K(255) NOT NULL, pinned_by_id INT, pinned_by_name TXT NOT NULL, pinned_at INT NOT NULL, seq INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX IF NOT EXISTS chat_pins_seq ON chat_pins(seq);
+CREATE TABLE IF NOT EXISTS chat_pin_notices (
+  id INT PRIMARY KEY, thread K(255) NOT NULL, message_id K(255) NOT NULL, by_id INT, by_name TXT NOT NULL, by_admin INT NOT NULL, person_id INT, created_at INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX IF NOT EXISTS chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX IF NOT EXISTS chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE IF NOT EXISTS chat_pin_notice_acks (
+  notice_id INT NOT NULL, person_id INT NOT NULL, acknowledged_at INT NOT NULL,
+  PRIMARY KEY (notice_id, person_id)
+) TABLE_OPTIONS;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

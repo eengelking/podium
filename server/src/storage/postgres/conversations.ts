@@ -8,6 +8,7 @@ import {
 } from '../conversationRows.js';
 import type { Conversation, ConversationChange, ConversationDeliveryState, ConversationMemberInput, ConversationMemberKind, ConversationMessage, ConversationPage, ConversationPostInput, ConversationsApi } from '../types.js';
 import type { PgDb } from './conn.js';
+import { NOT_PINNED, dropPinsOf, isPinned } from './chatPins.js';
 
 type MemberRef = { kind: ConversationMemberKind; ref: string };
 
@@ -176,9 +177,10 @@ class PgConversations {
   }
 
   deleteMessage(id: string, messageId: string, x: { author: number; now: number }): Promise<ConversationChange> {
-    return this.db.tx(async () => {
+    return this.db.tx(async (): Promise<ConversationChange> => {
       const refused = refuseConversationChange(await this.raw(id, messageId), x.author);
       if (refused) return refused;
+      if (await isPinned(this.db, messageId)) return { ok: false, reason: 'pinned' };
       await this.db.run("UPDATE conversation_messages SET text = '', deleted_at = ? WHERE id = ?", [x.now, messageId]);
       return { ok: true, message: (await this.message(id, messageId)) as ConversationMessage };
     });
@@ -205,6 +207,7 @@ class PgConversations {
 
   /** Deletes the conversation, its members, its messages and their deliveries. Returns how many messages. */
   private async erase(id: string): Promise<number> {
+    await dropPinsOf(this.db, 'conversation_messages', 'conversation_id = ?', [id]);
     await this.db.run('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE conversation_id = ?)', [id]);
     const n = await this.db.run('DELETE FROM conversation_messages WHERE conversation_id = ?', [id]);
     await this.db.run('DELETE FROM conversation_members WHERE conversation_id = ?', [id]);
@@ -226,8 +229,9 @@ class PgConversations {
 
   purge(olderThan: number): Promise<number> {
     return this.db.tx(async () => {
-      await this.db.run('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ?)', [olderThan]);
-      return this.db.run('DELETE FROM conversation_messages WHERE created_at < ?', [olderThan]);
+      // A pinned message is kept, with its deliveries, until it is unpinned (#1036).
+      await this.db.run(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED})`, [olderThan]);
+      return this.db.run(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED}`, [olderThan]);
     });
   }
 }
@@ -247,6 +251,7 @@ export async function removePersonOf(db: PgDb, personId: number): Promise<number
     const now = left.filter((m) => m.left_at == null);
     if (now.some((m) => m.member_kind === 'person')) await db.run('UPDATE conversations SET members_key = ? WHERE id = ?', [membersKey(now.map((m) => ({ kind: m.member_kind, ref: m.member_ref }))), id]);
     else {
+      await dropPinsOf(db, 'conversation_messages', 'conversation_id = ?', [id]);
       await db.run('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE conversation_id = ?)', [id]);
       await db.run('DELETE FROM conversation_messages WHERE conversation_id = ?', [id]);
       await db.run('DELETE FROM conversation_members WHERE conversation_id = ?', [id]);

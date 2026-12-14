@@ -39,6 +39,8 @@ can be rebuilt at any time from `Storage`.
   How the parts of a search merge into one total order was settled by #1387 and is under [A search](#134-a-search).
 - **The search library is swappable, and the first one is MiniSearch.** Only the implementation of `MemoryIndex` that uses it may
   import it, and a test in the style of `storage/neutral.test.ts` fails a file that imports a search library from anywhere else.
+  Chat's search (#1036) is the one other user: its index is behind its own interface, `ChatIndex`, and its one implementation, `chatIndex.ts`, is the only other file the test allows
+  ([DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)).
   The first implementation uses its exported `SearchableMap` to store words and find them by prefix, and does the ranking of
   [A search](#134-a-search) itself (#1387). One contract test, `server/src/brain/indexContract.ts`, runs over every
   implementation. Another may score differently, so the contract asserts behavior and not scores, each property with the fixture

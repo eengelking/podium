@@ -59,10 +59,14 @@ export function AdminReadBanners({ name, note, onStop }: { name: string; note: G
   );
 }
 
-/** The warning, with a way to cancel: it says who is told and what is logged, and reads nothing until the Admin says so. `search` is the Admin's search of group channels in place of one read. */
-export function ReadWarning(p: { name: string; members: number; as: string; search?: boolean; onCancel: () => void; onRead: () => void }) {
+/**
+ * The warning, with a way to cancel: it says who is told and what is logged, and reads nothing until the Admin says so. `search` is the Admin's search of group channels in place of one read; with a
+ * `name` (the channels picked, `channels` of them) it names them and how many members are told (#1036, mockup/podium-align-chat.html section 8).
+ */
+export function ReadWarning(p: { name: string; members: number; as: string; search?: boolean; channels?: number; onCancel: () => void; onRead: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const empty = p.members === 0;
+  if (p.search && p.name) return <SearchWarning {...p} cancel={cancel} />;
   const title = p.search ? "Search group channels as an Admin?" : `Read ${p.name} as an Admin?`;
   const tells = p.search ? (
     <>Searching tells every member of the channels it searches, in the console and in <code>podium-reporter</code>, when it runs.</>
@@ -96,6 +100,44 @@ export function ReadWarning(p: { name: string; members: number; as: string; sear
           </button>
           <button type="button" className="btn pri" data-testid="chat-group-confirm-read" onClick={p.onRead}>
             {empty && !p.search ? "Read and tell the other Admins" : p.search ? "Search and tell the members" : `Read and tell ${plural(p.members, "member", "members")}`}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The warning of an Admin's search of the group channels they picked: which, how many members are told, what the members see and what is logged. Cancel searches nothing and tells no one. With more
+ * than one channel no number is given: `members` is a sum of counts with no ids, and one person may be in several of them.
+ */
+function SearchWarning(p: { name: string; members: number; as: string; channels?: number; cancel: { current: HTMLButtonElement | null }; onCancel: () => void; onRead: () => void }) {
+  const many = (p.channels ?? 1) > 1;
+  const empty = p.members === 0;
+  return (
+    <Modal titleId="gcr-h" title={`Search ${p.name} as an Admin?`} className="ed-confirm gc-warn-modal" role="alertdialog" describedBy="gcr-b" initialFocus={p.cancel} onClose={p.onCancel}>
+      <div className="mb" id="gcr-b" data-testid="chat-group-warning">
+        <p>
+          <bdi>{p.name}</bdi> {many ? "are private group channels" : "is a private group channel"}. You are not a member. A search shows you what {many ? "their" : "its"} members wrote, so{" "}
+          {empty ? "the other Admins are told" : many ? "all their members are told" : `all ${plural(p.members, "member is", "members are")} told`}, in the console and in <code>podium-reporter</code>, for as long as you search. Podium logs who
+          searched, whose channel and when, never the text.
+        </p>
+        <div className="gc-see">
+          <h3>What they see</h3>
+          <div className="ch-nav ro crit">
+            <ChEye />
+            <span>
+              <b>{adminWho(p.as)} is reading this channel.</b> Everyone in it is told while an Admin reads.
+            </span>
+          </div>
+        </div>
+        <p className="hint">You search as {p.as}. The admin secret cannot search a group channel. An archived channel is not searched.</p>
+        <div className="acts">
+          <button type="button" className="btn" ref={p.cancel} onClick={p.onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="btn pri" data-testid="chat-group-confirm-read" onClick={p.onRead}>
+            {empty ? "Search and tell the other Admins" : many ? "Search and tell the members" : `Search and tell ${plural(p.members, "member", "members")}`}
           </button>
         </div>
       </div>

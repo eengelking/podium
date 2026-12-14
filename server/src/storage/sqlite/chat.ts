@@ -4,6 +4,8 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { conversationsOver } from './conversations.js';
+import { NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, sqliteChatPinDb } from './chatPins.js';
+import { chatPinStoreOver } from '../chatPinStore.js';
 import { GroupChannels, groupChannelsApi } from './groupChannels.js';
 import { chunksOf } from '../batches.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
@@ -118,10 +120,11 @@ class Channel {
     return { ok: true, message: toChannelMessage(this.byId(id, scope) as DbChannelRow) };
   }
 
-  /** The author deletes their own message (#1269): the row stays, with no text and no mentions. */
+  /** The author deletes their own message (#1269): the row stays, with no text and no mentions. A pinned message is refused until it is unpinned (#1036). */
   deleteMessage(scope: Scope, id: string, x: { author: number; now: number }): ChannelChange {
     const refused = refuseChange(this.byId(id, scope), x.author);
     if (refused) return refused;
+    if (isPinned(this.db, id)) return { ok: false, reason: 'pinned' };
     this.stmt(`UPDATE ${this.table} SET text = '', mentions_json = '[]', deleted_at = ? WHERE id = ?`).run(x.now, id);
     return { ok: true, message: toChannelMessage(this.byId(id, scope) as DbChannelRow) };
   }
@@ -146,9 +149,10 @@ class Channel {
     return Object.fromEntries(rows.map((r) => [r.channel, Number(r.n)]));
   }
 
+  /** Remove all messages but the pinned ones, which stay with their pins until they are unpinned (#1036). */
   clear(scope: Scope): number {
     const w = this.where(scope);
-    return Number(this.stmt(`DELETE FROM ${this.table} WHERE ${w.sql}`).run(...w.args).changes);
+    return Number(this.stmt(`DELETE FROM ${this.table} WHERE ${w.sql} AND ${NOT_PINNED}`).run(...w.args).changes);
   }
 
   count(scope: Scope): number {
@@ -156,8 +160,9 @@ class Channel {
     return (this.stmt(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql}`).get(...w.args) as { n: number }).n;
   }
 
+  /** Retention: a pinned message is kept until it is unpinned (#1036). */
   purge(olderThan: number): number {
-    return Number(this.stmt(`DELETE FROM ${this.table} WHERE created_at < ?`).run(olderThan).changes);
+    return Number(this.stmt(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_PINNED}`).run(olderThan).changes);
   }
 }
 
@@ -209,6 +214,9 @@ class PublicChannels {
     if (!this.row(key)) return { removed: false, messages: 0 };
     this.db.exec('SAVEPOINT remove_public_channel');
     try {
+      // Its pins and the notices of its pins removed go with it, so a channel opened later under the same name starts with none (#1036).
+      dropPinsOf(this.db, 'public_messages', 'channel = ?', key);
+      dropNoticesOf(this.db, `public:${key}`);
       const messages = Number(this.db.prepare('DELETE FROM public_messages WHERE channel = ?').run(key).changes);
       this.db.prepare('DELETE FROM public_channels WHERE name = ?').run(key);
       this.db.exec('RELEASE remove_public_channel');
@@ -501,5 +509,6 @@ export function chatStoreOver(db: DatabaseSync, lock: AsyncLock, opts: ChatStore
     prefixed: (prefix) => step(() => db.prepare("SELECT key, value FROM settings WHERE substr(key, 1, ?) = ? ORDER BY key").all(prefix.length, prefix) as unknown as { key: string; value: string }[]),
   });
   const groupChannels = groupChannelsApi(new GroupChannels(db, scope), step, opts.now);
-  return { serverScope: () => step(scope), group: groupApi, public: publicApi, channels: channelsApi, conversations: conversationsOver(db, lock, scope), readState, adminReads, settings, groupChannels };
+  const pins = chatPinStoreOver(sqliteChatPinDb(db, lock));
+  return { serverScope: () => step(scope), group: groupApi, public: publicApi, channels: channelsApi, conversations: conversationsOver(db, lock, scope), readState, adminReads, settings, groupChannels, pins };
 }

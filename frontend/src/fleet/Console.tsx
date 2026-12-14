@@ -7,6 +7,7 @@ import { CredentialNotices } from "./CredentialHistory";
 import { AccessNotices } from "./AccessNotices";
 import { MemoryReadNotices } from "./MemoryReadNotices";
 import { GroupNotices } from "./GroupNotices";
+import { PinNotices } from "./PinNotices";
 import { chatApi as liveChatApi, undeliveredWords, type ChatApi, type Concluded } from "./chatData";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { resetNoticeBoard, sayStatus, useCornerNotices, type CornerNotice } from "./components/noticeStore";
@@ -122,6 +123,7 @@ function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = live
           {/* Keyed by the sign-in, so what each holds (a confirmation, rows read, ones being acknowledged) goes with it. */}
           <WallNotices key={`wall ${turn}`} fleet={fleet} concluded={concluded} mine={me ? concluded.items : NONE} />
           <GroupNotices key={`group ${turn}`} api={groupNoticesApi} on={me} rev={fleet.groupNoticesRev} />
+          <PinNotices key={`pin ${turn}`} api={chatApi} on={me && peersOn} rev={fleet.chatRev} />
           <AccessNotices key={`access ${turn}`} api={accessNoticesApi} on={me} rev={fleet.accessNoticesRev} />
           <MemoryReadNotices key={`memory ${turn}`} api={memoryNoticesApi} on={me} rev={fleet.accessNoticesRev} />
           <ProjectNotices key={`project ${turn}`} api={projectNoticesApi} on={me} rev={fleet.accessNoticesRev} />

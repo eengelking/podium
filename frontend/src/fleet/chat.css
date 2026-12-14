@@ -378,7 +378,8 @@
 .ch-stack-av > span:first-child { margin-left: 0; }
 .podium .ch-stack-av .ch-av.person, .podium .ch-stack-av .ch-av.me { box-shadow: inset 0 0 0 var(--gap) var(--surface), 0 0 0 2px var(--surface); }
 .podium .ch-stack-av .ch-av.agent { box-shadow: 0 0 0 2px var(--surface); }
-.ch-split.mem-open { grid-template-columns: clamp(300px, 30%, 360px) minmax(0, 1fr) 300px; }
+/* The panel's column and its divider's are as wide as they are: the panel's width is the reader's own (--pn-w, ChatSidePanel). */
+.ch-split.mem-open { grid-template-columns: clamp(300px, 30%, 360px) minmax(0, 1fr) auto auto; }
 .ch-mem { display: flex; min-width: 0; min-height: 0; flex-direction: column; border-left: 1px solid var(--grid); background: var(--surface); }
 .ch-mem-h { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--grid); }
 .ch-mem-h h3 { flex: 1; margin: 0; font-size: 14px; font-weight: 650; }
@@ -415,8 +416,57 @@
 /* Narrow: the panel is a sheet over the thread, one layer above its header. */
 @media (max-width: 760px) {
   .ch-split.mem-open { grid-template-columns: minmax(0, 1fr); }
-  .ch-split.mem-open .ch-mem { position: absolute; inset: 0; z-index: 7; border-left: 0; }
+  .ch-split.mem-open .ch-mem { position: absolute; inset: 0; z-index: 7; border-left: 0; width: auto; }
+  .ch-split.mem-open .pn-rz { display: none; }
 }
+
+/* Pins and the right panel (#1036, mockup/podium-align-chat.html sections 1 to 3). New classes, prefixed pn-: the pinned marker (pn-by), the strip at the top of a conversation (pn-strip,
+   pn-h, pn-it), the panel's tab row with its arrows (pn-bar, pn-tabs, pn-tab, pn-nav), the divider with a visible grip (pn-rz, pn-grip), the Pinned view's Rows per page row (pn-rows) and
+   the Newest messages button (pn-jump). The panel is the members panel (.ch-mem) with a tab row where its title was; the tab look is the Activity window's (.tabs [role=tab]). */
+.ch-mem.pn-panel { width: var(--pn-w, 300px); }
+.pn-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pn-rz { position: relative; width: 11px; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; }
+.pn-rz::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--grid); }
+.pn-rz:hover::before, .pn-rz:focus-visible::before, .pn-rz.drag::before { background: var(--sonnet); }
+.pn-rz:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; border-radius: 4px; }
+.pn-grip { position: relative; width: 7px; height: 36px; border: 1px solid var(--axis); border-radius: 4px; background: var(--raised); }
+.pn-bar { display: flex; align-items: stretch; gap: 2px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--grid); }
+.podium .pn-bar .tabs.pn-tabs { flex: 1; min-width: 0; margin: 0; padding: 0; gap: 0; flex-wrap: nowrap; border-bottom: 0; overflow: hidden; }
+.podium .pn-tabs [role="tab"] { flex: none; }
+.podium .pn-tabs [role="tab"]:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; }
+.pn-tl { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium .pn-nav { align-self: center; flex: none; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--ink2); display: inline-flex; align-items: center; justify-content: center; }
+.pn-nav svg { width: 12px; height: 12px; }
+.pn-nav.l svg { transform: rotate(90deg); }
+.pn-nav.r svg { transform: rotate(-90deg); }
+.podium .pn-nav:hover:not(:disabled) { background: var(--hover); }
+.podium .pn-nav:disabled { opacity: .4; cursor: default; }
+.pn-bar .ch-mem-x { align-self: center; }
+.ch-mem-t.pn-row span { white-space: normal; }
+.podium .pn-panel .pager { padding: 8px 12px; row-gap: 8px; }
+.pn-rows { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
+.adminv .pn-rows .hint { margin: 0; }
+/* The marker on a pinned message, in the line of its name and time, and a 3 px rule beside its text. */
+.pn-by { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink2); }
+.podium .pn-by svg { width: 12px; height: 12px; flex: none; display: inline-block; }
+.ch-msg.pn-on .ch-tx { box-shadow: inset 3px 0 0 var(--ink2); }
+/* The strip of the newest pins, above the messages. */
+.pn-strip { flex: none; margin: 10px 16px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); }
+.pn-h { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
+.pn-h svg { width: 13px; height: 13px; flex: none; }
+.pn-h .n { font-weight: 500; color: var(--muted); }
+.pn-h .sp { flex: 1; }
+.pn-strip ul { list-style: none; margin: 0; padding: 0; }
+.pn-it { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--grid); }
+.pn-it .t { flex: 1; min-width: 0; display: grid; }
+.pn-it .t b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-it .t span { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.pn-it .btn, .ch-mem-row .btn { flex: none; }
+.podium .pn-strip .btn[aria-disabled="true"], .podium .pn-panel .btn[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
+@media (max-width: 760px) { .pn-h { flex-wrap: wrap; } .pn-strip { margin: 8px 12px 0; } }
+/* Newest messages (Q12, Q15): over the bottom edge of the list while it is scrolled up, above the message box. It sticks to the scroller's bottom edge, so it never scrolls away. */
+.podium .btn.pn-jump { position: sticky; bottom: 10px; align-self: center; z-index: 2; display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; background: var(--raised); box-shadow: 0 4px 14px color-mix(in srgb, var(--ink) 28%, transparent); }
+.pn-jump svg { width: 12px; height: 12px; }
 
 /* Edit and delete your own messages (#1269, mockup/podium-chat-edit-delete.html). There is no "..." button: a right-click, a long press or Enter on the
    focused message opens the menu. New classes: ed-box (the editor), ed-del (a deleted message's note), ed-edited (the "edited" mark), ed-kbd (a key hint
@@ -498,3 +548,39 @@
 .ch-side .gc-keep { display: flex; gap: 6px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
 .ch-side .gc-keep svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
 .ch-side .gc-keep b { color: var(--ink); font-weight: 600; }
+
+/* Search (#1036, mockup/podium-align-chat.html sections 6 to 8). New classes, prefixed sx-: the field at the top of the sidebar (sx-find, the same 12 px on every side), the results pane in the
+   thread's place (sx-pane, its scrolling list sx-body), the filter row (sx-filters), the scope and notes under it (sx-scope), the chosen conversations (sx-chosen), and a result (sx-list, sx-hit,
+   sx-top, sx-tx, sx-foot). The filters are the app's search-to-pick fields (.mm-combo with Chat's .ch-ac list); a chosen conversation is the chip with its X (.chip.mm-tag.mm-edit). */
+.sx-find { padding: 12px; }
+.podium .sx-find .ch-mem-srch input { height: 36px; }
+.sx-pane { background: var(--surface); min-height: 0; }
+.sx-filters { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.adminv .sx-filters .f label { display: grid; gap: 4px; }
+.adminv .sx-filters .field { width: 100%; min-width: 0; box-sizing: border-box; }
+.adminv .sx-filters .mm-combo { max-width: none; }
+.sx-scope { flex: none; padding: 8px 16px 0; color: var(--ink2); font-size: 12.5px; display: grid; gap: 4px; }
+.sx-scope p { margin: 0; }
+.sx-scope ul { margin: 0; padding-left: 18px; }
+.adminv .sx-scope .err { padding: 0; border-top: 0; }
+.sx-chosen { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+.sx-chosen .chip svg { width: 11px; height: 11px; flex: none; }
+.sx-chosen .chip bdi { overflow-wrap: anywhere; }
+.adminv .sx-chosen .chip.mm-tag { white-space: normal; }
+.ch-body.sx-body { padding-top: 0; }
+/* The pane's empty states line up with their heading, on the left (the older .ch-blank rule centres the text). */
+.sx-pane .ch-blank { text-align: start; }
+.sx-list { list-style: none; margin: 0; padding: 0 0 8px; }
+.sx-list .ch-day { margin: 14px 0 4px; }
+.sx-hit { display: grid; gap: 4px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.sx-hit.pinned { border-color: var(--axis); }
+.sx-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: var(--ink2); }
+.sx-top .nm { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+.podium .sx-top svg { width: 12px; height: 12px; flex: none; display: inline-block; }
+.sx-top .sp { flex: 1; }
+.sx-tx { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; color: var(--ink); }
+.sx-tx b { font-weight: 650; background: color-mix(in srgb, var(--sonnet) 22%, transparent); border-radius: 3px; padding: 0 2px; }
+.sx-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.sx-foot .btn { margin-left: auto; }
+.podium .sx-pane > .pager { flex: none; padding: 8px 16px; row-gap: 8px; border-top: 1px solid var(--grid); }
+@media (max-width: 760px) { .sx-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 12px; } .sx-filters .mm-combo:first-child { grid-column: 1 / -1; } }

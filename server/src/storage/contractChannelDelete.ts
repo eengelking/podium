@@ -219,8 +219,12 @@ export function channelDeleteCases(o: Openers): void {
     const dee = await person(s, 'dee', [ops.id], T0 + 15);
     for (const [gid, by, other] of [[id, w.ann, w.bob], [ops.id, cy, dee]] as const) {
       clock.at += 10;
-      await gc.post(gid, said(by, 'one'));
-      await gc.post(gid, said(other, 'two'));
+      const one = await gc.post(gid, said(by, 'one'));
+      const two = await gc.post(gid, said(other, 'two'));
+      // A pin, and the notice of another pin removed (#1036).
+      await chat.pins.pin(groupChannelThread(gid), one!.id, { id: by.id, name: by.name }, clock.at);
+      await chat.pins.pin(groupChannelThread(gid), two!.id, { id: other.id, name: other.name }, clock.at);
+      await chat.pins.unpin(two!.id, { by: { id: other.id, name: other.name }, byAdmin: false, personId: null, at: clock.at });
       await gc.joinAgent(gid, `sess-${gid}`, by.id, clock.at + 1);
       await chat.readState.bumpMany(groupChannelThread(gid), [{ personId: by.id, mention: false }]);
       await chat.adminReads.mark(groupChannelThread(gid), 'root1', a.id, 'read', [by.id]);
@@ -248,7 +252,7 @@ export function channelDeleteCases(o: Openers): void {
     const gone: [string, string, string | number][] = [
       ['gchannel_messages', 'channel_id', id], ['gchannel_agents', 'channel_id', id], ['chat_read_state', 'thread', thread], ['chat_admin_reads', 'thread', thread], ['chat_admin_owed', 'thread', thread],
       ['settings', 'key', `chat.flag.${thread}:global`], ['settings', 'key', `chat.flag.${thread}:person:${w.ann.id}`], ['group_change_told', 'group_id', id], ['person_groups', 'group_id', id], ['project_groups', 'group_id', id],
-      ['gchannels', 'id', id], ['group_renames', 'group_id', id], ['channel_delete_requests', 'group_id', id], ['channel_delete_answers', 'group_id', id],
+      ['gchannels', 'id', id], ['group_renames', 'group_id', id], ['channel_delete_requests', 'group_id', id], ['channel_delete_answers', 'group_id', id], ['chat_pins', 'thread', thread], ['chat_pin_notices', 'thread', thread],
       ['usage_daily', 'group_name', 'crew'], ['person_sessions_daily', 'group_name', 'crew'], ['person_places_daily', 'group_name', 'crew'], ['project_changes', 'group_name', 'crew'], ['project_changes', 'group_name', archivedName],
     ];
     for (const [table, column, value] of gone) expect(await count(table, column, value), `${table}.${column} = ${value}`).toBe(0);
@@ -263,6 +267,7 @@ export function channelDeleteCases(o: Openers): void {
     // Nothing of another group went.
     expect([await count('gchannel_messages', 'channel_id', ops.id), await count('gchannel_agents', 'channel_id', ops.id), await count('chat_read_state', 'thread', groupChannelThread(ops.id)), await count('chat_admin_reads', 'thread', groupChannelThread(ops.id))]).toEqual([2, 1, 1, 1]);
     expect([await count('settings', 'key', `chat.flag.gch:${ops.id}:global`), await count('person_groups', 'group_id', ops.id), await count('gchannels', 'id', ops.id)]).toEqual([1, 2, 1]);
+    expect([await count('chat_pins', 'thread', groupChannelThread(ops.id)), await count('chat_pin_notices', 'thread', groupChannelThread(ops.id))]).toEqual([1, 1]);
     // It is in no list, cannot be found, unarchived or deleted again, and its name is free; the id is never given out again.
     expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators', 'ops']);
     expect(await s.people.getGroup(id)).toBeUndefined();
