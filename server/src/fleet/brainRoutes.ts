@@ -3,7 +3,7 @@
 // They are the signed-in person's own data: there is no Admin read of them, so nothing here needs the notice an Admin read of a person's content carries.
 import type { Request, Response, Router } from 'express';
 import { BRAIN_MODES, brainModeOf, type BrainMode } from '../../../plugin/core/protocol.js';
-import { BRAIN_ACCESS, type BrainAccess } from '../storage/types.js';
+import { BRAIN_ACCESS, SYNC_DIRECTIONS, type BrainAccess, type SyncDirection } from '../storage/types.js';
 import { asyncHandler } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
@@ -14,13 +14,14 @@ import type { Paged } from '../storage/rows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 import { AGENT_REASONS, PERSON_REASONS, type AgentReason } from '../brain/brainWeights.js';
 import type { VoteReason } from '../storage/brainWeight.js';
-import { CALL_RATES, FLAG_RATES, RateWindows } from '../brain/rateLimit.js';
+import { CALL_RATES, FLAG_RATES, RateWindows, type Rate } from '../brain/rateLimit.js';
 import { brainRefusal } from './brainWindow.js';
 import { CODE_STATUS, MEMORY_ID, callOf, toolCall, withinRate } from './brainCall.js';
 import { secretPatternNames } from './secretPatterns.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
 import { mountBrainLoadRoute } from './brainLoadRoute.js';
+import { mountBrainSyncRoutes } from './brainSyncRoutes.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
 import { mountProjectStateRoutes } from './brainProjectRoutes.js';
@@ -84,7 +85,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
    * `write` is for a call that saves, deletes, checks, votes or flags: a session its person set to Read is refused `read-only` (#1401) before the call is counted. On success it
    * gives the reader the access rules of SPEC 13.3 apply to: the session's project (none when it has none) and the projects its person is a member of.
    */
-  const reader = async (req: Request, res: Response, write = false): Promise<BrainReader | null> => {
+  const reader = async (req: Request, res: Response, write = false, rates: readonly Rate[] = CALL_RATES): Promise<BrainReader | null> => {
     const row = await fleet.db.getSession(String(req.params.id));
     const id = d.identityOf(res);
     const no = (out: BrainRefusal): null => {
@@ -110,7 +111,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
       const ro = fleet.brain.writeRefusal(out);
       if (ro) return no(ro);
     }
-    if (!withinRate(limits, `calls:${row.id}`, CALL_RATES, 'brain calls from this session', refuse, req, res)) return null;
+    if (!withinRate(limits, `${rates === CALL_RATES ? 'calls' : 'sync'}:${row.id}`, rates, 'brain calls from this session', refuse, req, res)) return null;
     const [project, member] = await Promise.all([fleet.storage.projects.projectOfSession(row.id), fleet.storage.projects.projectsOf(id.person.id)]);
     // An agent reads the project its session started in, if its person is a member of it, and no other (SPEC 13.3): the reader's list is that one project or none, so the store's own check and the tag list hold the rule too.
     const projectId = project?.projectId ?? null;
@@ -253,6 +254,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
 
   // The session-start load of `memory` mode (#1430) is behind it too.
   mountBrainLoadRoute(router, d, reader);
+  // The routes of a sync of the brain with a harness's memory files (#1408) are behind it too, with a rate of their own: a sync is the reporter's traffic and not a model's tool calls.
+  mountBrainSyncRoutes(router, d, reader);
   // The routes that read, save, delete and check a memory (#1398) are behind the same gate.
   mountBrainMemoryRoutes(router, d, reader, limits, requests);
   // The requests to a project's maintainers and a maintainer's agent acting as one (#1404) are behind it too.
@@ -302,8 +305,9 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   browser.get('/brain/access', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     if (!me) return;
-    const [reporters, modes, projects, grants] = await Promise.all([fleet.peers.reporters.ofOwner(me.id), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id)]);
+    const [reporters, modes, projects, grants, directions] = await Promise.all([fleet.peers.reporters.ofOwner(me.id), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id), store.syncDirectionsOf(me.id)]);
     const settingOf = new Map(modes.map((m) => [m.reporterKey, m]));
+    const directionOf = new Map(directions.map((d) => [d.reporterKey, d.direction]));
     const maintained = projects.filter((p) => p.maintainer).map((p) => ({ id: p.id, name: p.name }));
     res.set('Cache-Control', 'no-store').json({
       on: fleet.brain.adminOn(),
@@ -319,7 +323,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
           const access = set?.access ?? 'read';
           const effective = fleet.brain.effective(on ? mode : 'off', option);
           // `canWrite` is what the Maintainer tab depends on (SPEC 13.1): the brain works for this reporter and its person chose Read and write.
-          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, effective, canWrite: effective !== 'off' && access === 'readwrite' };
+          // `syncDirection` is what the person chose for the sync of memory files (#1408): `off` until they choose.
+          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, syncDirection: directionOf.get(r.key) ?? 'off', effective, canWrite: effective !== 'off' && access === 'readwrite' };
         }),
       projects: maintained,
       others: projects.filter((p) => !p.maintainer).map((p) => p.name),
@@ -561,12 +566,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const key = me && (await mine(req, res, me));
     if (!me || key === null || key === undefined) return;
     // `on` turns the brain on (back to the mode they chose) or off; `mode` sets the mode, and `off` there is the same as `on: false`. `access` (`read` or `readwrite`, #1401) is what the reporter's agents may do, and may be sent alone.
-    const body = (req.body ?? {}) as { mode?: unknown; on?: unknown; access?: unknown };
+    const body = (req.body ?? {}) as { mode?: unknown; on?: unknown; access?: unknown; syncDirection?: unknown };
     const was = await store.modeOf(key);
     if (body.access !== undefined && !(BRAIN_ACCESS as readonly unknown[]).includes(body.access)) return void res.status(400).json({ ok: false, error: 'access must be read or readwrite', path: '$.access' });
     const access = body.access as BrainAccess | undefined;
+    if (body.syncDirection !== undefined && !SYNC_DIRECTIONS.includes(body.syncDirection as string)) return void res.status(400).json({ ok: false, error: 'syncDirection must be off, pull or both', path: '$.syncDirection' });
+    const direction = body.syncDirection as SyncDirection | undefined;
     let mode: BrainMode | null;
-    if (body.on === undefined && body.mode === undefined && access !== undefined) mode = null;
+    if (body.on === undefined && body.mode === undefined && (access !== undefined || direction !== undefined)) mode = null;
     else if (body.on !== undefined) {
       if (typeof body.on !== 'boolean') return void res.status(400).json({ ok: false, error: 'on must be true or false', path: '$.on' });
       mode = body.on ? was.chosen : 'off';
@@ -574,11 +581,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     else return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
     if (mode !== null) await store.setMode(me.id, key, mode, now());
     if (access !== undefined) await store.setAccess(me.id, key, access, now());
+    const directionWas = (await store.syncDirectionOf(key)).direction;
+    if (direction !== undefined) await store.setSyncDirection(me.id, key, direction, now());
     const after = await store.modeOf(key);
     fleet.brainAccessChanged();
     if (was.access !== after.access) logger.info('brain.access_set', `podium: ${me.actor} set what the agents of one of their reporters may do to ${after.access}`, { person_id: me.id, reporter: key, access: after.access, was: was.access });
     if (was.mode !== after.mode || was.chosen !== after.chosen) logger.info('brain.mode_set', `podium: ${me.actor} set the brain to ${after.mode} on one of their reporters`, { person_id: me.id, reporter: key, mode: after.mode, was: was.mode });
-    res.json({ ok: true, mode: after.chosen, on: after.on, access: after.access });
+    if (direction !== undefined && direction !== directionWas) logger.info('brain.sync_direction_set', `podium: ${me.actor} set the sync of memory files of one of their reporters to ${direction}`, { person_id: me.id, reporter: key, direction, was: directionWas });
+    res.json({ ok: true, mode: after.chosen, on: after.on, access: after.access, syncDirection: (await store.syncDirectionOf(key)).direction });
   }));
 
   browser.put('/brain/access/:reporterKey/agents/:projectId', asyncHandler(async (req, res) => {

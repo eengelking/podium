@@ -179,7 +179,7 @@ describe('My reporters: the person sets the mode of their own reporters', () => 
     const read = await w.edA.get('/api/fleet/respond/brain/access');
     expect(read.body).toMatchObject({ on: true, reporters: [{ key, machine: 'ed-mbp', option: 'sync', mode: 'sync', on: false, effective: 'off' }], projects: [], agents: [] });
     expect(read.headers['cache-control']).toBe('no-store');
-    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true, access: 'read' });
+    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true, access: 'read', syncDirection: 'off' });
     expect((await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0]).toMatchObject({ mode: 'memory', on: true, option: 'sync', effective: 'sync' });
     // The admin flag off: what sessions do is off, and the choice is kept.
     await w.fleet.features.setFeature(BRAIN, false);
@@ -199,12 +199,12 @@ describe('My reporters: the person sets the mode of their own reporters', () => 
     const row = async () => (await w.edA.get('/api/fleet/respond/brain/access')).body.reporters[0];
     expect(await row()).toMatchObject({ access: 'read', on: false, canWrite: false });
     // The access alone is a choice that turns nothing on, and it keeps the mode.
-    expect((await w.edA.put(url).set(H).send({ access: 'readwrite' })).body).toEqual({ ok: true, mode: 'sync', on: false, access: 'readwrite' });
+    expect((await w.edA.put(url).set(H).send({ access: 'readwrite' })).body).toEqual({ ok: true, mode: 'sync', on: false, access: 'readwrite', syncDirection: 'off' });
     expect(await row()).toMatchObject({ access: 'readwrite', on: false, effective: 'off', canWrite: false });
-    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true, access: 'readwrite' });
+    expect((await setMode(w, 'memory')).body).toEqual({ ok: true, mode: 'memory', on: true, access: 'readwrite', syncDirection: 'off' });
     expect(await row()).toMatchObject({ access: 'readwrite', mode: 'memory', on: true, effective: 'memory', canWrite: true });
     // Mode and access together, and Read takes the writing away at once.
-    expect((await w.edA.put(url).set(H).send({ mode: 'sync', access: 'read' })).body).toEqual({ ok: true, mode: 'sync', on: true, access: 'read' });
+    expect((await w.edA.put(url).set(H).send({ mode: 'sync', access: 'read' })).body).toEqual({ ok: true, mode: 'sync', on: true, access: 'read', syncDirection: 'off' });
     expect(await row()).toMatchObject({ access: 'read', canWrite: false });
     // The grant a session gets carries it, and Off keeps the choice.
     await w.fleet.brain.noteReport('s1', { reporterKey: key, personId: w.ed.person.id, option: 'memory' });

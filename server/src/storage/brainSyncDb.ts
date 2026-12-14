@@ -1,0 +1,84 @@
+// The queries sync of the brain needs (#1408, SPEC 13.5 and 13.9): mirrors, the rolling 24 hours of trashes, the uploads of a first or a paused sync, and conflicts. An adapter writes `BrainSyncDb` beside `BrainDb`'s
+// other queries, and `brainStoreOver` (in `brainStore.ts`) holds the rules once for every adapter. Each query is one statement and the order of rows is the one named. Nothing here names a database.
+
+/** One folder of one reporter: the part of a mirror's key that is not a memory. */
+export interface DbFolder { reporter_key: string; harness: string; folder_id: string }
+/** A mirror: one memory in one folder, with the version both sides last agreed on and when the mirror last synced. */
+export interface DbMirror extends DbFolder { memory_id: string; base_version: string; synced_at: number }
+/** A trash a reporter made, for the rolling 24 hours: one row for each reporter and memory. */
+export interface DbTrashMark { reporter_key: string; memory_id: string; t: number }
+/** A first sync's or a paused sync's upload, for its person to approve. */
+export interface DbUpload extends DbFolder { id: string; person_id: number; kind: string; created_at: number }
+/** One file of an upload. `content_json` is the cleaned text of the file's record, and `hash` is the hash of that content. */
+export interface DbUploadItem { upload_id: string; pos: number; name: string; memory_id: string | null; hash: string; scan: string | null; approved: number; content_json: string }
+/** A conflict: the local side is a version on a side branch (`side_version`, whose parent is `base_version`), and `server_version` is the memory's version it was made against. */
+export interface DbConflict extends DbFolder {
+  id: string;
+  memory_id: string;
+  base_version: string;
+  side_version: string;
+  server_version: string;
+  created_at: number;
+  resolved_at: number | null;
+  resolution: string | null;
+  resolved_version: string | null;
+}
+
+export interface BrainSyncDb {
+  /** The id of the newest change, and undefined when there is none. */
+  latestChangeId(): Promise<string | undefined>;
+  /** Inserts the mirror, or sets the base version and the time of the one that has this key. */
+  upsertMirrorRow(m: DbMirror): Promise<void>;
+  mirrorRow(f: DbFolder, memoryId: string): Promise<DbMirror | undefined>;
+  /** The mirrors of a folder, by memory id. */
+  mirrorRows(f: DbFolder): Promise<DbMirror[]>;
+  /** Removes the mirrors of these memories (at most one batch) from a folder. Resolves with how many. */
+  deleteMirrorRows(f: DbFolder, memoryIds: string[]): Promise<number>;
+  /** The base versions named by the mirrors of a memory that last synced at or after the time, by version id. */
+  mirrorBaseIds(memoryId: string, notBefore: number): Promise<string[]>;
+  /** The mirrors that last synced before the time, oldest first, then by key. */
+  expiredMirrorRows(before: number, limit: number): Promise<DbMirror[]>;
+  /** Removes the mirrors with these keys (at most one batch). */
+  deleteMirrors(list: DbMirror[]): Promise<void>;
+  trashMarkRow(reporterKey: string, memoryId: string): Promise<DbTrashMark | undefined>;
+  /** Inserts the mark, or sets the time of the one that exists. */
+  upsertTrashMark(m: DbTrashMark): Promise<void>;
+  /** How many memories the reporter trashed after the time. */
+  countTrashMarks(reporterKey: string, after: number): Promise<number>;
+  /** Removes the marks made at or before the time. Resolves with how many. */
+  deleteTrashMarksBefore(at: number): Promise<number>;
+  insertUploadRow(u: DbUpload): Promise<void>;
+  insertUploadItemRow(i: DbUploadItem): Promise<void>;
+  uploadRow(id: string): Promise<DbUpload | undefined>;
+  /** The files of an upload, by position. */
+  uploadItemRows(uploadId: string): Promise<DbUploadItem[]>;
+  /** Marks these positions of an upload approved. Resolves with how many were marked. */
+  approveUploadItems(uploadId: string, positions: number[]): Promise<number>;
+  /** Removes an upload and its files. True when it existed. */
+  deleteUploadRow(id: string): Promise<boolean>;
+  /** The uploads made before the time, oldest first, then by id. */
+  uploadIdsBefore(before: number, limit: number): Promise<string[]>;
+  deleteUploadRows(ids: string[]): Promise<void>;
+  /** Removes the files of any upload that name the memory, or whose hash is one of these (at most one batch). Resolves with how many. */
+  deleteUploadItemsHolding(memoryId: string, hashes: string[]): Promise<number>;
+  /** Removes the uploads with no file left. Resolves with how many. */
+  deleteEmptyUploads(): Promise<number>;
+  /** The content hash of every version of a memory, by hash. */
+  versionHashes(memoryId: string): Promise<string[]>;
+  /** The id and content hash of these versions, by id. At most one batch of ids. */
+  versionHashesByIds(ids: string[]): Promise<{ id: string; hash: string }[]>;
+  insertConflictRow(c: DbConflict): Promise<void>;
+  /** Writes every column of the row but its id. */
+  updateConflictRow(c: DbConflict): Promise<void>;
+  conflictRow(id: string): Promise<DbConflict | undefined>;
+  /** The conflicts of a memory, open ones and resolved, oldest first, then by id. */
+  conflictRowsOf(memoryId: string): Promise<DbConflict[]>;
+  /** The open conflict of one mirror, if there is one. */
+  openConflictRow(f: DbFolder, memoryId: string): Promise<DbConflict | undefined>;
+  /** The open conflicts of a folder, by memory id. */
+  openConflictRowsOfFolder(f: DbFolder): Promise<DbConflict[]>;
+  /** The resolved conflicts resolved before the time, oldest first, then by id. */
+  resolvedConflictIdsBefore(before: number, limit: number): Promise<string[]>;
+  deleteConflictRows(ids: string[]): Promise<void>;
+  deleteConflictsOf(memoryId: string): Promise<number>;
+}

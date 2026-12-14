@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1431,6 +1431,10 @@ export interface ProjectStoreApi {
 export type BrainAccess = 'read' | 'readwrite';
 export const BRAIN_ACCESS: readonly BrainAccess[] = ['read', 'readwrite'];
 
+/** How a reporter syncs its memory folders (#1408, SPEC 13.5): not at all, only from the brain to the files (`pull`), or both ways. */
+export type SyncDirection = 'off' | 'pull' | 'both';
+export const SYNC_DIRECTIONS: readonly string[] = ['off', 'pull', 'both'];
+
 /** One reporter's brain setting: the mode chosen, whether the brain is on, the mode that comes to, and what its agents may do (`read` until the person chooses). */
 export interface BrainSetting {
   mode: BrainMode;
@@ -1449,6 +1453,12 @@ export interface BrainAccessApi {
   setMode(personId: number, reporterKey: string, mode: BrainMode, now: number): Promise<void>;
   /** Sets what the reporter's agents may do, `read` or `readwrite`, and keeps the mode and whether the brain is on; a reporter with no row gets one that is off. Rejects with a RangeError for any other value. */
   setAccess(personId: number, reporterKey: string, access: BrainAccess, now: number): Promise<void>;
+  /** The sync direction of a reporter (#1408, SPEC 13.5): `off` until its person sets it, and the person who set it (none when no row). Whether the brain is on and its mode are other settings and are kept. */
+  syncDirectionOf(reporterKey: string): Promise<{ personId: number | null; direction: SyncDirection }>;
+  /** The direction of every reporter the person has set, on or off: by reporter key. */
+  syncDirectionsOf(personId: number): Promise<{ reporterKey: string; direction: SyncDirection; updatedAt: number }[]>;
+  /** Sets the direction, `off`, `pull` or `both`, and keeps the mode, whether the brain is on and the access; a reporter with no row gets one that is off. Rejects with a RangeError for any other value. */
+  setSyncDirection(personId: number, reporterKey: string, direction: SyncDirection, now: number): Promise<void>;
   /** Every project a reporter of the person has the permission to act as maintainer in: by reporter key, then project. Membership is not checked here; a person who left the project no longer has the role. */
   agentGrantsOf(personId: number): Promise<{ reporterKey: string; projectId: number; grantedAt: number }[]>;
   /** Whether this person gave the permission for this reporter and project: one given by an earlier owner of the reporter is not theirs. */
@@ -1588,6 +1598,48 @@ export interface BrainStore {
   projectMemoryCount(projectId: number): Promise<number>;
   /** Whether the server knows a change id, so that it can tell whether it knows the last one a mirror saw. */
   changeKnown(id: string): Promise<boolean>;
+  /**
+   * The memories a folder mirrors (SPEC 13.5): the owner's own active and flagged personal memories of `projectId` (none for no project) and, when `includeGlobal`, their Global ones, each with its current version's name and hash.
+   * Never a project memory. By memory id.
+   */
+  syncSet(ownerId: number, projectId: number | null, includeGlobal: boolean): Promise<SyncSetItem[]>;
+  /** The memory a version belongs to, or undefined when there is no such version. It reads no text. */
+  memoryOfVersion(versionId: string): Promise<string | undefined>;
+  /** The id of the newest change, which each reply of the brain carries so that a mirror can say the last one it saw (SPEC 13.5); null when there is none. */
+  latestChange(): Promise<string | null>;
+  /**
+   * Sync (#1408, SPEC 13.5). Confirms mirrors: for each entry, the memory's version both sides now agree on, and the time of the sync, in one transaction. A memory that is not an active or flagged personal memory of `ownerId`
+   * is `not-found` or `invalid` (a project memory is never mirrored), and so is a version that is not of the memory. Resolves with how many were set.
+   */
+  setMirrors(folder: MirrorFolder, entries: MirrorEntryIn[], ownerId: number, now: number): Promise<number>;
+  /** The mirrors of one folder, by memory id, each with its memory's state, current version and the hashes the plan compares, whether it has expired and its open conflict. */
+  mirrorsOf(folder: MirrorFolder, now: number): Promise<MirrorRow[]>;
+  /** Drops the mirrors of these memories from the folder, which a sync does for a memory that is gone. Resolves with how many were there. */
+  removeMirrors(folder: MirrorFolder, memoryIds: string[]): Promise<number>;
+  /** Counts a trash a reporter is about to make or has made, and resolves with how many memories it trashed in the last 24 hours. A memory the reporter already counted in that window counts once, however often it is noted (a repeated or waiting delete). */
+  noteSyncTrash(reporterKey: string, memoryId: string, now: number): Promise<number>;
+  /** How many memories the reporter trashed in the 24 hours before `now`. */
+  syncTrashes(reporterKey: string, now: number): Promise<number>;
+  /** Stores a first or a paused sync's upload, each file's text cleaned of controls and hashed. It is the person's own data: purged 7 days after it was made, and by a purge for an exposed secret. Rejects with `invalid` or `over-limit`. */
+  saveSyncUpload(input: NewSyncUpload, now: number, limits?: Partial<BrainLimits>): Promise<{ id: string; items: number }>;
+  syncUpload(id: string): Promise<SyncUpload | undefined>;
+  /** Approves the files at these positions of an upload, or all. Resolves with how many were newly approved; `not-found` for an upload that is not there. */
+  approveSyncUpload(id: string, positions: number[] | 'all'): Promise<number>;
+  /** Removes an upload once a sync has carried it out. True when it was there. */
+  deleteSyncUpload(id: string): Promise<boolean>;
+  /**
+   * Stores the local side of a file that changed on both sides as a version on a side branch, whose parent is the base and which is not the memory's current version, and opens the conflict. The memory is unchanged.
+   * One conflict is open for a mirror: the same text again is that conflict (`made` false), and a text that changed since replaces its side. Rejects with `invalid` for a base that is the current version or a text
+   * equal to it (that is no conflict), and with `not-found` or `invalid` as `setMirrors` does.
+   */
+  openConflict(input: NewConflict, now: number, limits?: Partial<BrainLimits>): Promise<{ conflict: ConflictRow; made: boolean }>;
+  /** The conflicts of a memory, open and resolved, oldest first. */
+  conflictsOf(memoryId: string): Promise<ConflictRow[]>;
+  /**
+   * Resolves an open conflict with either side as it is or a text: a new version whose parents are the memory's current version and the stored local side, which becomes the memory's version. The conflicted mirror's
+   * base then becomes the stored local side, so its next sync is a fast-forward. Rejects with `not-found`, or `invalid` for a conflict that is already resolved.
+   */
+  resolveConflict(id: string, choice: ConflictChoice, by: BrainActor, now: number, limits?: Partial<BrainLimits>): Promise<{ conflict: ConflictRow; memory: MemoryView }>;
   /** Links two memories that are not tombstones. The same link again is the one that exists. */
   addEdge(e: { kind: 'related' | 'supersedes'; fromId: string; toId: string; by: BrainActor }, now: number): Promise<BrainEdge>;
   removeEdge(id: string): Promise<boolean>;

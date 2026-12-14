@@ -213,7 +213,7 @@ adds nothing new.
 
 - **After a restore, every mirror reconciles in full.** Each reply from the brain carries the id of the server's latest change, a
   random id. A mirror sends the last one it saw, and a server that does not have it was restored (or is another server). So does
-  a base the server does not know. Either way the mirror is treated as expired, below: nothing is written or deleted unasked.
+  a base the server does not know. Either way the mirror is treated as expired, below: nothing is written or deleted unasked, and a file that is missing for such a mirror is listed as a write, which the person approves.
   This works whether the restore used `podiumctl` or a database's own tools.
 - **A missing folder is not a deleted folder.** A sync trashes on the server only when the folder exists, is readable and holds at
   least one memory file the reporter manages. Otherwise it does nothing and says why.

@@ -23,3 +23,7 @@ The Report has two versions (SPEC 6.2, #850). `validateReport` in `server/src/fl
 
 Previous: [Logging](16-logging.md) · Up: [Components](README.md) · Next: [Other server parts](18-other-server-parts.md)
 <!-- nav:end -->
+
+## Sync of the brain's memory files (#1408)
+
+The parts of a sync that every harness's reporter must do the same way are in `plugin/core/` and have no harness and no Node import (DECISIONS 80, SPEC 13.5). `brainSync.ts` holds the wire types of the six sync routes, the text a record is hashed as, and what a reporter does before it uploads a file: the record cleaned as the server cleans a save, its SHA-256 through Web Crypto, the secret scan (which takes `secretPatternNames` from the caller and returns pattern names, never text) and the check of a body that shrank to less than half. `brainMerge.ts` is the three-way merge of a memory's record, a pure function that the reporter calls to merge a local edit with the server's version and the server calls to draft a conflict for the console, so the two cannot disagree. A file that the server compiles imports no other file of `plugin/core/` by value, because the server's compiler refuses the `.ts` a plugin's imports need, so each of these two is self-contained. The server's test `brain/syncRecord.test.ts` holds the cleaning equal to the server's own, so a file's hash is the hash of the version it makes. What reads and writes files, the state file and the lock are each harness's own, in its folder under `plugin/`.

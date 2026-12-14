@@ -87,6 +87,23 @@ export const BRAIN_METHODS = {
   brainLimits: 'metadata',
   setBrainLimits: 'system',
   personMemoryCounts: 'metadata',
+  // Sync (#1408): a mirror, a count of trashes and a conflict's row hold no text. What stores or returns the text of a person's own file (an upload, a conflict's local side) and changes no memory is the sync service's own;
+  // settling a conflict changes the memory, so it is on record as a change.
+  latestChange: 'metadata',
+  syncSet: 'metadata',
+  memoryOfVersion: 'metadata',
+  setMirrors: 'metadata',
+  mirrorsOf: 'metadata',
+  removeMirrors: 'metadata',
+  noteSyncTrash: 'metadata',
+  syncTrashes: 'metadata',
+  saveSyncUpload: 'internal',
+  syncUpload: 'internal',
+  approveSyncUpload: 'metadata',
+  deleteSyncUpload: 'metadata',
+  openConflict: 'internal',
+  conflictsOf: 'metadata',
+  resolveConflict: 'logged',
 } as const satisfies Record<keyof BrainStore, BrainMethodClass>;
 
 /** The names of the store's methods of one class. */
@@ -336,6 +353,11 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if ((was?.pinnedAt ?? null) !== (row.pinnedAt ?? null)) note('change', now, row);
       return row;
     },
+    async resolveConflict(id, choice, by, now, limits) {
+      const out = await store.resolveConflict(id, choice, by, now, limits);
+      note('change', now, out.memory);
+      return out;
+    },
     async restoreMemory(id, now, limits) {
       const row = await store.restoreMemory(id, now, limits);
       note('change', now, row);
@@ -457,6 +479,17 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     weightHistory: store.weightHistory,
     projectMemoryCount: store.projectMemoryCount,
     changeKnown: store.changeKnown,
+    latestChange: store.latestChange,
+    syncSet: store.syncSet,
+    memoryOfVersion: store.memoryOfVersion,
+    setMirrors: store.setMirrors,
+    mirrorsOf: store.mirrorsOf,
+    removeMirrors: store.removeMirrors,
+    noteSyncTrash: store.noteSyncTrash,
+    syncTrashes: store.syncTrashes,
+    approveSyncUpload: store.approveSyncUpload,
+    deleteSyncUpload: store.deleteSyncUpload,
+    conflictsOf: store.conflictsOf,
     edgesOf: store.edgesOf,
     recordQuery: store.recordQuery,
     queryCount: store.queryCount,

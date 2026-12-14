@@ -1246,6 +1246,41 @@ CREATE TABLE chat_pin_notice_acks (
 );
 `),
   },
+  {
+    version: 61,
+    // Sync of the brain on the server (#1408): the sync direction on `brain_reporters`, and the mirrors, trash marks, sync uploads with their items and conflicts. See SQLite migration 86.
+    sql: typed(`
+ALTER TABLE brain_reporters ADD COLUMN sync_direction TXT NOT NULL DEFAULT 'off';
+CREATE TABLE brain_mirrors (
+  reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, base_version TXT NOT NULL, synced_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id, memory_id)
+);
+CREATE INDEX brain_mirrors_memory ON brain_mirrors(memory_id, synced_at);
+CREATE INDEX brain_mirrors_synced ON brain_mirrors(synced_at);
+CREATE TABLE brain_trash_marks (
+  reporter_key TXT NOT NULL, memory_id TXT NOT NULL, t INT NOT NULL, PRIMARY KEY (reporter_key, memory_id)
+);
+CREATE INDEX brain_trash_marks_t ON brain_trash_marks(t);
+CREATE TABLE brain_sync_uploads (
+  id TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, kind TXT NOT NULL, created_at INT NOT NULL
+);
+CREATE INDEX brain_sync_uploads_person ON brain_sync_uploads(person_id, created_at);
+CREATE INDEX brain_sync_uploads_created ON brain_sync_uploads(created_at);
+CREATE TABLE brain_sync_upload_items (
+  upload_id TXT NOT NULL REFERENCES brain_sync_uploads(id) ON DELETE CASCADE, pos INT NOT NULL, name TXT NOT NULL, memory_id TXT, hash TXT NOT NULL, scan TXT, approved INT NOT NULL, content_json TXT NOT NULL,
+  PRIMARY KEY (upload_id, pos)
+);
+CREATE INDEX brain_sync_upload_items_hash ON brain_sync_upload_items(hash);
+CREATE INDEX brain_sync_upload_items_memory ON brain_sync_upload_items(memory_id);
+CREATE TABLE brain_conflicts (
+  id TXT PRIMARY KEY, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, base_version TXT NOT NULL,
+  side_version TXT NOT NULL, server_version TXT NOT NULL, created_at INT NOT NULL, resolved_at INT, resolution TXT, resolved_version TXT
+);
+CREATE INDEX brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
+CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
+CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

@@ -28,6 +28,7 @@ import { mariaCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { brainStoreOver } from '../brainStore.js';
 import { mariaBrainDb } from './brain.js';
+import { mariaBrainSyncDb } from './brainSync.js';
 import { mariaBrainAccessDb } from './brainAccess.js';
 import { mariaAccessAlertDb } from './accessAlerts.js';
 import { mariaProjectDb } from './projects.js';
@@ -76,7 +77,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
   let connection: MariaActivityConnection | null = null;
   const activityOf = (): MariaActivityConnection => (connection ??= new MariaActivityConnection(activityDb));
   let closed = false;
-  const brain = brainStoreOver(mariaBrainDb(main));
+  const brain = brainStoreOver({ ...mariaBrainDb(main), ...mariaBrainSyncDb(main) });
   const tx: Storage['tx'] = (fn) => main.tx(fn);
   const notices = accessNoticesOver(mariaAccessNoticeDb(main));
   const projects = projectsWithAccessNotices(projectStoreOver(mariaProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);

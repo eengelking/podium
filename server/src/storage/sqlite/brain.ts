@@ -2,7 +2,7 @@
 // transaction that holds the lock for its callback as `Storage.tx` does. A list of ids to delete is at most one batch long, so its placeholders are bounded.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
+import type { DbProjectNotice, BrainCoreDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason`;
@@ -73,7 +73,7 @@ const LIST_ORDER: Record<DbList['sort'], string> = {
 };
 const listOrder = (sort: DbList['sort']): string => `CASE WHEN m.pinned_at IS NULL THEN 1 ELSE 0 END, m.pinned_at DESC, ${LIST_ORDER[sort]}, m.seq DESC`;
 
-export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainDb {
+export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainCoreDb {
   const get = <T>(sql: string, ...args: SQLInputValue[]): Promise<T | undefined> => lock.run(() => db.prepare(sql).get(...args) as unknown as T | undefined);
   const run = (sql: string, ...args: SQLInputValue[]): Promise<number> => lock.run(() => Number(db.prepare(sql).run(...args).changes));
   const idList = (rows: { id: string }[]): string[] => rows.map((r) => r.id);
