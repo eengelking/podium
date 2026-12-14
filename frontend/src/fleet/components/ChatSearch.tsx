@@ -254,7 +254,7 @@ function Hit({ item, words, name, onOpen }: { item: SearchItem; words: string[];
             {r}
           </span>
         ))}
-        <button type="button" className="btn sm" onClick={onOpen} aria-label={`Open ${name}, where ${item.authorName} wrote this on ${onDay(item.at)}`}>
+        <button type="button" className="btn sm" onClick={onOpen} aria-label={`Open the conversation ${name}, where ${item.authorName} wrote this on ${onDay(item.at)}`}>
           Open the conversation
         </button>
       </div>
