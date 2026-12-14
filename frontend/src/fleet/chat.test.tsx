@@ -6271,7 +6271,7 @@ describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)"
     const hits = screen.getAllByTestId("chat-search-hit");
     expect(hits.map((h) => h.querySelector(".sx-top .nm")!.textContent)).toEqual(["infra-notes", "General"]);
     expect(p.chat.api.search).toHaveBeenCalledWith("public", { query: "retry loop", offset: 0, limit: 50 });
-    fireEvent.click(within(hits[0]!).getByRole("button", { name: /^Open infra-notes/ }));
+    fireEvent.click(within(hits[0]!).getByRole("button", { name: /^Open the conversation infra-notes/ }));
     await flush();
     expect(screen.queryByTestId("chat-search-pane")).toBeNull();
     expect(thread()).toBeInTheDocument();
@@ -6312,7 +6312,7 @@ describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)"
     await searchFor("retry");
     expect(screen.getByText(/Search covers your own conversations, never theirs\./)).toBeInTheDocument();
     // The lists on hand are Maya's, so a result of the Admin's own Direct Messages is named by its kind until it opens.
-    fireEvent.click(screen.getByRole("button", { name: /^Open Direct message/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Open the conversation Direct message/ }));
     await flush();
     await flush();
     expect(screen.getByTestId("chat-read-as")).toHaveValue("");

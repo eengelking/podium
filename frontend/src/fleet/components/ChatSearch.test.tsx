@@ -137,7 +137,7 @@ describe("the results pane", () => {
     const f = fakeSearch(HITS);
     render(<Pane api={f.api} query="retry" onOpen={onOpen} />);
     await settle();
-    fireEvent.click(within(screen.getAllByTestId("chat-search-hit")[3]!).getByRole("button", { name: /^Open release-cutter/ }));
+    fireEvent.click(within(screen.getAllByTestId("chat-search-hit")[3]!).getByRole("button", { name: /^Open the conversation release-cutter/ }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "m3", thread: "dm:person:ed|s-rc" }), "release-cutter");
   });
 
