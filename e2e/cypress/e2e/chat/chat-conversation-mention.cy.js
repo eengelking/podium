@@ -30,7 +30,7 @@ describe('chat: an @ in a conversation with an agent', () => {
   it('starts a conversation with Maya and two agents, and its header names who is in it and says nothing of an Admin', () => {
     cy.signIn('Ed');
     cy.openConsole('#/chat');
-    cy.chatRow('p:Maya').find('button.ch-row').click();
+    cy.showChatRow('p:Maya').find('button.ch-row').click();
     cy.get('[role=dialog]').should('contain.text', 'New direct message');
     cy.tid('dm-form').find('input[type=checkbox][value="a:e2e-s-invoice"]').check();
     cy.tid('dm-form').find('input[type=checkbox][value="a:e2e-s-tester"]').check();

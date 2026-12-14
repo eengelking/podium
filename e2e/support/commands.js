@@ -109,6 +109,26 @@ Cypress.Commands.add('tid', (id, opts) => cy.get(`[data-testid="${id}"]`, opts))
 /** A row of Chat's sidebar by its key: `c:general`, `c:group`, `d:<the server's thread, dm:a|b with the two ids sorted>` or `a:<session id>` (its data-testid is `chat-row-<key>`). */
 Cypress.Commands.add('chatRow', (key) => cy.get(`[data-testid="chat-row-${key}"]`));
 
+/**
+ * A row of People and agents, found on whichever page it is on. The list is paged ten at a time and a row that needs the person (an agent running, delegating or waiting for you, #1338)
+ * sorts above one that does not, so a person with no Direct Message may be past page 1: the first page is waited for, then Next is pressed until the row is on the page.
+ * Yields the row.
+ */
+const showChatRow = (key, pagesLeft = 8) => {
+  cy.get('#list-pe > li').should('have.length.greaterThan', 0);
+  cy.get('body').then(($b) => {
+    if ($b.find(`[data-testid="chat-row-${key}"]`).length) return;
+    const next = $b.find('nav[aria-label="People and agents pages"] button[aria-label="Next page"]:not(:disabled)');
+    if (!next.length || pagesLeft === 0) throw new Error(`chat-row-${key} is on no page of People and agents`);
+    cy.wrap(next).click();
+    showChatRow(key, pagesLeft - 1);
+  });
+};
+Cypress.Commands.add('showChatRow', (key) => {
+  showChatRow(key);
+  return cy.chatRow(key);
+});
+
 /** Sets the feature flags (and other settings) through Admin's route. The admin secret stays in Node's env, never in a log. */
 Cypress.Commands.add('putSettings', (body) => {
   cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {

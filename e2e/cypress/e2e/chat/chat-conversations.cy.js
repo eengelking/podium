@@ -42,7 +42,7 @@ describe('chat: a conversation of people', () => {
 
   it('lets Ed message Maya, who has no orchestrator running, and shows his first message in his thread', () => {
     openChat('Ed');
-    cy.chatRow('p:Maya').should('contain.text', 'Person').find('button.ch-row').click();
+    cy.showChatRow('p:Maya').should('contain.text', 'Person').find('button.ch-row').click();
     cy.get('[role=dialog]').should('contain.text', 'New direct message');
     cy.tid('dm-form').find('input[type=checkbox]:checked').should('have.length', 1).and('have.value', 'p:Maya');
     cy.tid('dm-summary').should('have.text', 'To Maya.');
@@ -85,7 +85,7 @@ describe('chat: a conversation of people', () => {
   it('reuses the one conversation when Ed messages the same person again, and says so in the dialog', () => {
     openChat('Ed');
     cy.get(ROW).should('have.length', 1);
-    cy.chatRow('p:Maya').find('button.ch-row').click();
+    cy.showChatRow('p:Maya').find('button.ch-row').click();
     cy.tid('dm-exists').should('contain.text', 'You already have a conversation with Maya. Your message goes into it.');
     send(SECOND);
     cy.tid('chat-conversation').should('exist');

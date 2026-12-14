@@ -12,16 +12,7 @@ const openMenu = (row) => {
   return cy.tid('chat-menu').should('be.visible');
 };
 // People and agents is paged ten at a time (#1272): a row that is not on the first page is found by paging forward.
-const showRow = (key, pagesLeft = 6) => {
-  cy.get('#list-pe > li').should('have.length.greaterThan', 0);
-  return cy.get('body').then(($b) => {
-    if ($b.find(`[data-testid="chat-row-${key}"]`).length) return;
-    const next = $b.find('nav[aria-label="People and agents pages"] button[aria-label="Next page"]:not(:disabled)');
-    if (!next.length || pagesLeft === 0) throw new Error(`chat-row-${key} is on no page of People and agents`);
-    cy.wrap(next).click();
-    showRow(key, pagesLeft - 1);
-  });
-};
+const showRow = (key) => cy.showChatRow(key);
 const openDm = () => {
   cy.signIn('Ed');
   cy.openConsole('#/chat');
@@ -383,6 +374,37 @@ describe('chat: People and agents is paged (#1272)', () => {
     cy.get('@pe').find('h2 button[aria-label="New direct message"]').click();
     cy.get('[role=dialog][aria-labelledby="dm-h"]').should('contain.text', 'New direct message');
     cy.focused().type('{esc}');
+  });
+});
+
+describe('chat: People and agents puts the rows that need the person first (#1338)', () => {
+  // Tester has a Direct Message (the seeded one with invoice-v2), which used to lift it above every agent that has none. It is made idle on a background shell, which does not need
+  // the person by its state, so each running, waiting and delegating agent, with no message at all, sorts above it, and the idle one stays above the rows with no message.
+  before(() => cy.resetServer({ seedArgs: '--talk' }));
+
+  it('sorts an agent that is running, waiting for you or delegating above an idle one with a Direct Message, and a done agent after it', () => {
+    cy.signIn('Ed');
+    cy.openConsole('#/chat');
+    cy.chatRow('a:e2e-s-tester').should('have.class', 'hl-waiting');
+    // Unread messages need the person too, so the seeded Direct Message is read first.
+    cy.chatRow(DM).find('button.ch-row').click();
+    cy.tid('chat-message').should('have.length', 4);
+    cy.chatRow(DM).should('not.have.class', 'un');
+    cy.reportAgain('tester', { status: 'waiting', waitReason: null, background: { tasks: [{ type: 'shell', description: 'nightly build', status: 'running' }], wakeAt: null } });
+    cy.chatRow('a:e2e-s-tester').should('have.class', 'hl-bg');
+    cy.get('#list-pe > li').should(($li) => {
+      const rows = [...$li];
+      const at = rows.findIndex((li) => li.dataset.testid === 'chat-row-a:e2e-s-tester');
+      expect(at, 'Tester is on the first page, after the rows that need the person').to.be.greaterThan(0);
+      const before = rows.slice(0, at).map((li) => li.className);
+      before.forEach((c) => expect(c).to.match(/hl-(running|waiting|deleg)\b/));
+      // Running (arm64-check), waiting for you (claude-dashboard) and delegating (invoice-v2), none with a message but invoice-v2's, which Tester shares.
+      for (const id of ['e2e-s-arm64-check', 'e2e-s-claude-dashboard', 'e2e-s-invoice']) {
+        expect(rows.findIndex((li) => li.dataset.testid === `chat-row-a:${id}`), `${id} sorts before Tester`).to.be.within(0, at - 1);
+      }
+      const done = rows.findIndex((li) => li.className.includes('hl-done'));
+      if (done >= 0) expect(done, 'a done agent sorts after Tester').to.be.greaterThan(at);
+    });
   });
 });
 
