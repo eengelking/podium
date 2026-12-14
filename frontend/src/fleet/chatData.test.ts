@@ -144,10 +144,18 @@ describe("the order of People and agents (#1272)", () => {
       dm(agent("s1", "dash"), agent("s2", "infra"), { lastAt: 90, unread: 2, mentions: 1 }),
       dm(meP, agent("s3", "other"), { lastAt: 70 }),
     ];
-    expect(peopleSort(ds, (p) => p.sessionId === "s2", false)).toEqual({ needs: true, last: 90 });
-    expect(peopleSort(ds, (p) => p.sessionId === "s3", false)).toEqual({ needs: false, last: 70 });
-    expect(peopleSort(ds, (p) => p.sessionId === "s3", true)).toEqual({ needs: true, last: 70 });
-    expect(peopleSort(ds, (p) => p.sessionId === "nobody", false)).toEqual({ needs: false, last: 0 });
+    expect(peopleSort(ds, (p) => p.sessionId === "s2", null)).toEqual({ needs: true, last: 90 });
+    expect(peopleSort(ds, (p) => p.sessionId === "s3", null)).toEqual({ needs: false, last: 70 });
+    expect(peopleSort(ds, (p) => p.sessionId === "s3", "running")).toEqual({ needs: true, last: 70 });
+    expect(peopleSort(ds, (p) => p.sessionId === "nobody", null)).toEqual({ needs: false, last: 0 });
+  });
+  it("counts an agent that is running, delegating or waiting for you as needing the person, and one that is done, idle on background work or stale as not (#1338)", () => {
+    const ds = [dm(meP, agent("s3", "other"), { lastAt: 70 })];
+    const needs = (state: Parameters<typeof peopleSort>[2]) => peopleSort(ds, (p) => p.sessionId === "s3", state).needs;
+    for (const s of ["running", "deleg", "waiting"] as const) expect(needs(s), s).toBe(true);
+    for (const s of ["done", "bg", "stale"] as const) expect(needs(s), s).toBe(false);
+    const unread = [dm(meP, agent("s3", "other"), { lastAt: 70, unread: 1 })];
+    expect(peopleSort(unread, (p) => p.sessionId === "s3", "done").needs).toBe(true);
   });
   it("puts rows that need the person first, then the newest last message, then the name, and leaves its input alone", () => {
     const rows = [

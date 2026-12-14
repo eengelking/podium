@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
 import { PAGE_INFO } from "./pageInfo";
-import { makeSession } from "./fixtures";
+import { makeAgent, makeSession } from "./fixtures";
 import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
 import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
@@ -4055,6 +4055,28 @@ describe("the redesigned sidebar", () => {
       fireEvent.click(pager().getByRole("button", { name: "Next page" }));
       expect(rows()).toContain("chat-row-p:Pat 14");
       expect(rows()).not.toContain("chat-row-a:s-dash");
+    });
+
+    // #1338: "needs this person" follows the whole of "a running agent": running, delegating and waiting for you, not done, idle on background work or heartbeat lost.
+    it.each<[string, "above" | "below", Partial<ReturnType<typeof makeSession>>]>([
+      ["running", "above", { status: "running" }],
+      ["delegating", "above", { status: "running", agents: [makeAgent({ id: "a1", description: "Map call sites" })] }],
+      ["waiting for you", "above", { status: "waiting", waitReason: "input" }],
+      ["done", "below", { status: "done" }],
+      ["idle on background work", "below", { status: "waiting", waitReason: null, background: { tasks: [{ type: "shell", description: "nightly build", status: "running" }], wakeAt: null } }],
+      ["heartbeat lost", "below", { status: "stale" }],
+    ])("puts an agent that is %s %s the idle rows that have Direct Messages", async (_word, where, over) => {
+      const w = world();
+      const idle = (id: string, name: string) => agent(id, name, "ed-mbp", { status: "done" });
+      const [i1, i2] = [idle("s-i1", "Idle one"), idle("s-i2", "Idle two")];
+      const info = (a: Party) => ({ sessionId: a.sessionId, name: a.name, machine: "ed-mbp", reporterKey: "k-ed-mbp", address: `${a.name}@ed-mbp`, status: "done" as const, waitReason: null, peers: true });
+      w.overview.agents = [{ ...info(agent("s-x", "Mover")), status: "running", peers: true }, info(i1), info(i2)];
+      w.overview.directs = [direct(ME, i1, { lastAt: T0 }), direct(ME, i2, { lastAt: T0 - 1000 })];
+      w.overview.people = [{ name: "Ed", you: true }];
+      page({ chat: fakeChat(w), sessions: [makeSession({ id: "s-x", name: "Mover", lastSeenAt: T0, owner: "Ed", ownerId: 1, machine: { name: "ed-mbp", id: "m1", os: "macOS 26.1" }, ...over })] });
+      await flush();
+      const idleRows = ["chat-row-a:s-i1", "chat-row-a:s-i2"];
+      expect(rows()).toEqual(where === "above" ? ["chat-row-a:s-x", ...idleRows] :[...idleRows, "chat-row-a:s-x"]);
     });
 
     it("folds with the list: the footer and its page buttons go when the section is folded, and come back when it opens", async () => {

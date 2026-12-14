@@ -142,7 +142,7 @@ export const PEOPLE_PER_PAGE = 10;
 export interface PeopleEntry {
   key: string;
   name: string;
-  /** A running agent, or anyone this person has unread messages or mentions from. */
+  /** A running, delegating or waiting-for-you agent, or anyone this person has unread messages or mentions from. */
   needs: boolean;
   /** The last message with this person or agent, 0 when there is no conversation. */
   last: number;
@@ -150,9 +150,10 @@ export interface PeopleEntry {
 
 /**
  * What a person or an agent sorts by in People and agents (#1272): whether they need this person (unread messages or mentions in a Direct Message with them,
- * or a running agent) and the time of the last message in a Direct Message with them. `match` says whether a Direct Message's party is this one.
+ * or an agent that is running, delegating or waiting for you, #1338) and the time of the last message in a Direct Message with them. `match` says whether a Direct Message's party is this one.
+ * `state` is the agent's state kind (`running`, `deleg`, `waiting`, `bg`, `stale`, `done`), or `null` for a person; `leaving` forces needs (#1110).
  */
-export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => boolean, running: boolean): Pick<PeopleEntry, "needs" | "last"> {
+export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => boolean, state: string | null, leaving = false): Pick<PeopleEntry, "needs" | "last"> {
   let last = 0;
   let unread = 0;
   for (const d of directs) {
@@ -160,7 +161,7 @@ export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => 
     last = Math.max(last, d.lastAt);
     unread += d.unread + d.mentions;
   }
-  return { needs: running || unread > 0, last };
+  return { needs: leaving || state === "running" || state === "deleg" || state === "waiting" || unread > 0, last };
 }
 
 /** Rows that need the person first, then the newest last message, then the name. Returns a new array. */
