@@ -548,3 +548,39 @@
 .ch-side .gc-keep { display: flex; gap: 6px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; }
 .ch-side .gc-keep svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
 .ch-side .gc-keep b { color: var(--ink); font-weight: 600; }
+
+/* Search (#1036, mockup/podium-align-chat.html sections 6 to 8). New classes, prefixed sx-: the field at the top of the sidebar (sx-find, the same 12 px on every side), the results pane in the
+   thread's place (sx-pane, its scrolling list sx-body), the filter row (sx-filters), the scope and notes under it (sx-scope), the chosen conversations (sx-chosen), and a result (sx-list, sx-hit,
+   sx-top, sx-tx, sx-foot). The filters are the app's search-to-pick fields (.mm-combo with Chat's .ch-ac list); a chosen conversation is the chip with its X (.chip.mm-tag.mm-edit). */
+.sx-find { padding: 12px; }
+.podium .sx-find .ch-mem-srch input { height: 36px; }
+.sx-pane { background: var(--surface); min-height: 0; }
+.sx-filters { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.adminv .sx-filters .f label { display: grid; gap: 4px; }
+.adminv .sx-filters .field { width: 100%; min-width: 0; box-sizing: border-box; }
+.adminv .sx-filters .mm-combo { max-width: none; }
+.sx-scope { flex: none; padding: 8px 16px 0; color: var(--ink2); font-size: 12.5px; display: grid; gap: 4px; }
+.sx-scope p { margin: 0; }
+.sx-scope ul { margin: 0; padding-left: 18px; }
+.adminv .sx-scope .err { padding: 0; border-top: 0; }
+.sx-chosen { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+.sx-chosen .chip svg { width: 11px; height: 11px; flex: none; }
+.sx-chosen .chip bdi { overflow-wrap: anywhere; }
+.adminv .sx-chosen .chip.mm-tag { white-space: normal; }
+.ch-body.sx-body { padding-top: 0; }
+/* The pane's empty states line up with their heading, on the left (the older .ch-blank rule centres the text). */
+.sx-pane .ch-blank { text-align: start; }
+.sx-list { list-style: none; margin: 0; padding: 0 0 8px; }
+.sx-list .ch-day { margin: 14px 0 4px; }
+.sx-hit { display: grid; gap: 4px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.sx-hit.pinned { border-color: var(--axis); }
+.sx-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: var(--ink2); }
+.sx-top .nm { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+.podium .sx-top svg { width: 12px; height: 12px; flex: none; display: inline-block; }
+.sx-top .sp { flex: 1; }
+.sx-tx { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; color: var(--ink); }
+.sx-tx b { font-weight: 650; background: color-mix(in srgb, var(--sonnet) 22%, transparent); border-radius: 3px; padding: 0 2px; }
+.sx-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.sx-foot .btn { margin-left: auto; }
+.podium .sx-pane > .pager { flex: none; padding: 8px 16px; row-gap: 8px; border-top: 1px solid var(--grid); }
+@media (max-width: 760px) { .sx-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 12px; } .sx-filters .mm-combo:first-child { grid-column: 1 / -1; } }

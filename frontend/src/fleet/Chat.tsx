@@ -19,7 +19,9 @@ import { ChannelModal, DirectModal, type DirectDone } from "./components/ChatFor
 import { GoneRecordLines, ListReadingBanner, ListRecordLines } from "./components/ChatAdmin";
 import type { MenuAct, MenuAt } from "./components/ChatMenu";
 import type { SideTab } from "./components/ChatSidePanel";
-import { adminPauseOf, adminWho, crossNote, crossOff, dmKey, dmName, hasLink, liveReaders, ownDmWith, plain, type Address, type ChatAgent, type ChatApi, type ChatChannel, type DirectInfo } from "./chatData";
+import { ChatSearchField, ChatSearchPane, type SearchContext } from "./components/ChatSearch";
+import { NO_FILTERS, type AuthorChoice, type ConversationChoice, type SearchFilters, type SearchItem } from "./chatSearch";
+import { adminPauseOf, adminWho, conversationName, crossNote, crossOff, dmKey, dmName, hasLink, liveReaders, onDay, ownDmWith, plain, type Address, type ChatAgent, type ChatApi, type ChatChannel, type ChatOverview, type DirectInfo, type GroupChannelInfo, type GroupChannelOther } from "./chatData";
 import { useAddresses, useChatOverview, useGroupChannels, useLanding, useThread, selKey, type Selection } from "./useChat";
 import { RespondError } from "./respondApi";
 import { failReason } from "./useMyPeers";
@@ -37,6 +39,41 @@ type ConvoSel = { kind: "convo"; id: string };
 
 /** A group channel is open (#1492). It is named by the id of its group, and has its own thread view like a conversation. */
 type GchSel = { kind: "gch"; id: number };
+
+/**
+ * What the search pane is told of the reader (#1036): the conversations the Conversation filter offers and the authors the Author filter offers, by id, and the name each result's thread is
+ * shown under. While an Admin reads as someone, the overview is that person's, so only the public channels, which are the same for everyone, are offered: search stays the Admin's own.
+ */
+function searchContext(o: ChatOverview, gchs: GroupChannelInfo[], others: GroupChannelOther[], sessions: Record<string, SessionView>, readAs: string | null): SearchContext {
+  const own = readAs === null;
+  const conversations: ConversationChoice[] = [];
+  for (const c of o.channels) if (c.kind === "public" || own) conversations.push({ thread: c.thread, name: c.name, audience: c.kind === "public" ? "public" : "mygroup" });
+  if (own) {
+    for (const g of gchs) conversations.push({ thread: g.id, name: g.name, audience: "gchannel" });
+    for (const c of o.conversations ?? []) conversations.push({ thread: c.thread, name: conversationName(c), audience: "conversation" });
+    for (const d of o.directs) conversations.push({ thread: d.thread, name: dmName(d), audience: "direct" });
+    // A group channel an Admin is not in can be picked by a named Admin only: its members must be told who searched.
+    if (o.me.admin && o.me.person) for (const g of others) conversations.push({ thread: g.id, name: g.name, audience: "gchannel", other: { groupId: g.groupId, members: g.members } });
+  }
+  const authors = new Map<string, AuthorChoice>();
+  if (own && o.me.person && typeof o.me.id === "number") authors.set(`person:${o.me.id}`, { kind: "person", id: o.me.id, name: o.me.name });
+  if (own) for (const a of o.agents) authors.set(`agent:${a.sessionId}`, { kind: "agent", sessionId: a.sessionId, name: a.name });
+  for (const s of Object.values(sessions)) {
+    if (typeof s.ownerId === "number" && s.owner) authors.set(`person:${s.ownerId}`, { kind: "person", id: s.ownerId, name: s.owner });
+    if (!authors.has(`agent:${s.id}`)) authors.set(`agent:${s.id}`, { kind: "agent", sessionId: s.id, name: s.name });
+  }
+  const nameOf = (thread: string): string | null => {
+    const ch = o.channels.find((c) => c.thread === thread);
+    if (ch && (ch.kind === "public" || own)) return ch.name;
+    if (thread.startsWith("gch:")) return [...gchs, ...others].find((g) => g.id === thread)?.name ?? null;
+    if (!own) return null;
+    const cv = o.conversations?.find((c) => c.thread === thread);
+    if (cv) return conversationName(cv);
+    const d = o.directs.find((x) => x.thread === thread);
+    return d ? dmName(d) : null;
+  };
+  return { conversations, authors: [...authors.values()], nameOf, readAs, secret: !o.me.person, as: o.me.name };
+}
 
 /** What an error of a send says: the server's own words for 429, 409 and 422, and what to do for the rest. */
 function sendFailure(err: unknown): string {
@@ -128,6 +165,13 @@ function ChatBody(props: ChatPageProps) {
   const [editing, setEditing] = useState<{ id: string; error: string | null; busy: boolean } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; error: string | null; busy: boolean } | null>(null);
   const [focusMsg, setFocusMsg] = useState<{ id: string; n: number } | null>(null);
+  // Search (#1036): the field's text, what was searched for when Enter was pressed (and how many times), the filters, and whether the results are in the thread's place. Kept while a result's
+  // conversation is open, so Enter in the field shows the results again. Never stored anywhere but here.
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState<{ query: string; run: number; open: boolean; focus: number }>({ query: "", run: 0, open: false, focus: 0 });
+  const [filters, setFilters] = useState<SearchFilters>(NO_FILTERS);
+  // A result chosen while an Admin read as someone: it opens once the Admin's own lists are back.
+  const [openLater, setOpenLater] = useState<{ item: SearchItem; name: string } | null>(null);
 
   // The selected row, or General. A conversation that left the list (deleted, or every agent ended) falls back to General.
   let sel: Selection = picked && picked.kind !== "convo" && picked.kind !== "gch" ? picked : GENERAL;
@@ -166,6 +210,7 @@ function ChatBody(props: ChatPageProps) {
 
   const select = (next: (Selection & { fresh?: boolean }) | ConvoSel | GchSel) => {
     setPicked(next);
+    setSearch((s) => (s.open ? { ...s, open: false } : s));
     setPane("thread");
     setMenu(null);
     setConfirm(null);
@@ -229,6 +274,34 @@ function ChatBody(props: ChatPageProps) {
     // The thread is named by selId; `sel` itself is a new object on every render.
   }, [api, reading, readAs, selId]);
 
+  /**
+   * Opens a search result's conversation (#1036), by its thread, from the reader's own lists. The thread opens at its newest messages: Chat has no way yet to move to one message, so the page
+   * says so and says when the message was written. A thread the lists no longer hold (left, deleted, archived) is said in words.
+   */
+  const openResult = (item: SearchItem, name: string): boolean => {
+    if (!o) return false;
+    const t = item.thread;
+    const gid = t.startsWith("gch:") ? Number(t.slice("gch:".length)) : NaN;
+    const ch = o.channels.find((c) => c.thread === t);
+    const d = t.startsWith("dm:") ? o.directs.find((x) => dmKey(x) === t) : undefined;
+    const cid = t.startsWith("convo:") ? t.slice("convo:".length) : null;
+    if (ch) select({ kind: "channel", id: ch.id });
+    else if (Number.isSafeInteger(gid) && [...gchs.list, ...gchs.others].some((g) => g.groupId === gid)) select({ kind: "gch", id: gid });
+    else if (cid !== null && o.conversations?.some((c) => c.id === cid)) select({ kind: "convo", id: cid });
+    else if (d) select({ kind: "dm", a: d.a.sessionId, b: d.b.sessionId, key: dmKey(d) });
+    else {
+      setSaid(`${name} is no longer in your list, so it cannot be opened.`);
+      return true;
+    }
+    setSaid(`Opened ${name} at its newest messages. The message you chose was written ${onDay(item.at)}; scroll up to it if it is not in view.`);
+    return true;
+  };
+  useEffect(() => {
+    if (!openLater || !o || stale || readAs !== null) return;
+    if (openResult(openLater.item, openLater.name)) setOpenLater(null);
+    // Waits for the Admin's own overview to land after Stop reading.
+  }, [openLater, o, stale, readAs]);
+
   const closeMenu = (restore: boolean) => {
     const k = menu?.key;
     const from = menu?.at?.from;
@@ -279,6 +352,7 @@ function ChatBody(props: ChatPageProps) {
   const chooseReader = (name: string | null) => {
     setReadAs(name);
     setPicked(null);
+    setSearch((s) => (s.open ? { ...s, open: false } : s));
     setMenu(null);
     setConfirm(null);
     setClearAsk(false);
@@ -288,6 +362,33 @@ function ChatBody(props: ChatPageProps) {
     if (!name) setTimeout(() => document.getElementById("read-as")?.focus(), 0);
   };
   const openDm = (d: DirectInfo) => select({ kind: "dm", a: d.a.sessionId, b: d.b.sessionId, key: dmKey(d) });
+
+  // ---- Search (#1036) ------------------------------------------------------------------------------------------------------------
+  /** Enter in the field: the results take the thread's place (at 400 px, the screen), and the focus goes to their heading. */
+  const runSearch = () => {
+    setSearch((s) => ({ query: searchText.trim(), run: s.run + 1, open: true, focus: s.focus + 1 }));
+    setMembers(false);
+    setMenu(null);
+    setPane("thread");
+  };
+  const clearSearch = () => {
+    setSearch((s) => ({ query: "", run: s.run, open: false, focus: s.focus }));
+    setSearchText("");
+    setFilters(NO_FILTERS);
+    setPane("side");
+    setSaid("Search cleared.");
+    setTimeout(() => document.getElementById("chat-search")?.focus(), 0);
+  };
+  const openHit = (item: SearchItem, name: string) => {
+    if (readAs !== null) {
+      // Search is the Admin's own: their own lists come back first, then the result opens.
+      chooseReader(null);
+      setOpenLater({ item, name });
+      return;
+    }
+    openResult(item, name);
+  };
+  const searchCtx = searchContext(o, readAs === null ? gchs.list : [], readAs === null ? gchs.others : [], sessions, ro ? readAs : null);
   /** Leaves a conversation of people (#1345): from its header or from its row's menu. The page says so, or says why not, and goes back to the list. */
   const leaveConvo = (id: string) =>
     void act(
@@ -722,7 +823,8 @@ function ChatBody(props: ChatPageProps) {
         <ChatSidebar
           overview={o}
           sessions={sessions}
-          selected={idle ? null : rowKey}
+          search={<ChatSearchField value={searchText} onChange={setSearchText} onSearch={runSearch} />}
+          selected={idle || search.open ? null : rowKey}
           menu={menu?.key ?? null}
           onMenu={(k) => setMenu(k ? { key: k } : null)}
           onClose={closeMenu}
@@ -744,7 +846,22 @@ function ChatBody(props: ChatPageProps) {
           serverNow={serverNow}
           groupNow={groupNow}
         />
-        {idle ? (
+        {search.open ? (
+          <ChatSearchPane
+            api={api}
+            query={search.query}
+            run={search.run}
+            filters={filters}
+            onFilters={setFilters}
+            ctx={searchCtx}
+            rev={rev}
+            onOpen={openHit}
+            onClear={clearSearch}
+            onBack={() => setPane("side")}
+            onSaid={setSaid}
+            focus={search.focus}
+          />
+        ) : idle ? (
           <section className="ch-thread" aria-label="Chat" data-testid="chat-idle">
             <div className="ch-blank">
               <p>Choose General or a channel to read it.</p>

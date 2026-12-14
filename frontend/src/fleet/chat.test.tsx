@@ -15,6 +15,7 @@ import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } 
 import { messageParts, onDay } from "./chatData";
 import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinNoticeView } from "./chatData";
 import type { RespondMe } from "./types";
+import type { SearchBody, SearchItem, SearchRoute } from "./chatSearch";
 
 // A pass-through, so a test can count how many messages the thread parsed (#1311).
 vi.mock("./chatData", async (orig) => {
@@ -138,6 +139,9 @@ interface Fake {
   pinError?: RespondError;
   /** The notices of a pin removed the person is owed. */
   pinNotices?: PinNoticeView[];
+  /** What each search route holds (#1036), and a refusal by route. */
+  found?: Partial<Record<SearchRoute, SearchItem[]>>;
+  searchError?: Partial<Record<SearchRoute, RespondError>>;
 }
 
 /** The messages a pin path names, as the fake keeps them, so a pin marks the message the next read answers. */
@@ -417,6 +421,16 @@ function fakeChat(w: Fake = world()) {
       w.pinNotices = (w.pinNotices ?? []).filter((n) => n.id !== id);
       return { ok: true as const };
     }),
+    // Each route answers its own audience only, the words all in the text, narrowed to a conversation, pinned first and then the newest, as the server does.
+    search: vi.fn(async (route: SearchRoute, body: SearchBody) => {
+      const err = w.searchError?.[route];
+      if (err) throw err;
+      const words = body.query.toLowerCase().split(/\s+/).filter(Boolean);
+      const all = (w.found?.[route] ?? []).filter((i) => (!body.conversation || i.thread === body.conversation) && words.every((x) => i.text.toLowerCase().includes(x)));
+      all.sort((a, b) => (a.pinned === b.pinned ? b.at - a.at || (a.id < b.id ? -1 : 1) : a.pinned ? -1 : 1));
+      return { ok: true as const, audience: all[0]?.audience ?? "public", items: structuredClone(all.slice(body.offset, body.offset + body.limit)), total: all.length, offset: body.offset, limit: body.limit };
+    }),
+    searchReading: vi.fn(async (picked: number[]) => ({ ok: true as const, channels: picked })),
   } satisfies ChatApi;
   return { api, w };
 }
@@ -6218,5 +6232,111 @@ describe("pins in a conversation (#1036)", () => {
     expect(body.scrollTop).toBe(2000);
     fireEvent.scroll(body);
     expect(within(thread()).queryByTestId("chat-newest")).toBeNull();
+  });
+});
+
+describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)", () => {
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 320))));
+  const hit = (id: string, thread: string, text: string, over: Partial<SearchItem> = {}): SearchItem => ({ id, audience: "public", thread, at: T0 - 3_600_000, pinned: false, authorKind: "person", author: "person:2", authorName: "Maya", text, editedAt: null, ...over });
+  const field = () => screen.getByRole("searchbox", { name: "Search all your chats" });
+  const said = () => document.querySelector('.ch-asec > [role="status"][aria-live="polite"]')!;
+  const searchFor = async (words: string) => {
+    fireEvent.change(field(), { target: { value: words } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+  };
+
+  it("puts the field first in the sidebar, above Read as an Admin", async () => {
+    const w = world();
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    page({ chat: fakeChat(w), me: ROOT });
+    await flush();
+    const side = screen.getByRole("navigation", { name: "Chat" });
+    const first = side.firstElementChild!;
+    expect(first).toHaveClass("sx-find");
+    expect(first).toContainElement(field());
+    expect(first.nextElementSibling).toContainElement(screen.getByRole("heading", { name: "Read as an Admin" }));
+  });
+
+  it("shows the results in the thread's place, opens a result's conversation and says so, and Enter shows the results again", async () => {
+    const w = world({ found: { public: [hit("g9", "public", "the staging retry loop")], dm: [hit("n9", "dm:person:ed|s-notes", "retry loop in the install steps", { audience: "direct", at: T0 - 60_000 })] } });
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await searchFor("retry loop");
+    expect(screen.queryByTestId("chat-thread")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Results for “retry loop”" })).toHaveFocus();
+    expect(screen.getByTestId("chat-split")).toHaveAttribute("data-pane", "thread");
+    // No row is marked as the open one while the results are.
+    expect(document.querySelector('.ch-side [aria-current="true"]')).toBeNull();
+    const hits = screen.getAllByTestId("chat-search-hit");
+    expect(hits.map((h) => h.querySelector(".sx-top .nm")!.textContent)).toEqual(["infra-notes", "General"]);
+    expect(p.chat.api.search).toHaveBeenCalledWith("public", { query: "retry loop", offset: 0, limit: 50 });
+    fireEvent.click(within(hits[0]!).getByRole("button", { name: /^Open infra-notes/ }));
+    await flush();
+    expect(screen.queryByTestId("chat-search-pane")).toBeNull();
+    expect(thread()).toBeInTheDocument();
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+    expect(said()).toHaveTextContent(/^Opened infra-notes at its newest messages\. The message you chose was written .+; scroll up to it if it is not in view\.$/);
+    // The field keeps the words, and Enter shows the results again.
+    expect(field()).toHaveValue("retry loop");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+    expect(screen.getAllByTestId("chat-search-hit")).toHaveLength(2);
+    // Clear search empties the field and puts the focus back in it.
+    fireEvent.click(screen.getByTestId("chat-search-clear"));
+    await settle();
+    expect(screen.queryByTestId("chat-search-pane")).toBeNull();
+    expect(field()).toHaveValue("");
+    expect(field()).toHaveFocus();
+  });
+
+  it("closes the results when a conversation is chosen in the sidebar", async () => {
+    page({ chat: fakeChat(world({ found: { public: [hit("g9", "public", "retry")] } })) });
+    await flush();
+    await searchFor("retry");
+    expect(screen.getByTestId("chat-search-pane")).toBeInTheDocument();
+    await open("c:group");
+    expect(screen.queryByTestId("chat-search-pane")).toBeNull();
+    expect(thread()).toBeInTheDocument();
+  });
+
+  it("keeps an Admin's search their own while they read as someone, and opens a result from their own lists", async () => {
+    const w = world({ found: { dm: [hit("n9", "dm:person:ed|s-notes", "retry", { audience: "direct" })] } });
+    w.overview.me = { id: 1, name: "Ed", admin: true, person: true };
+    w.overview.people = [{ name: "Ed", you: true }, { name: "Maya", you: false }];
+    w.owners = { Maya: { directs: [] } };
+    page({ chat: fakeChat(w), me: { ...ED, admin: true } });
+    await flush();
+    fireEvent.change(screen.getByTestId("chat-read-as"), { target: { value: "Maya" } });
+    await flush();
+    await searchFor("retry");
+    expect(screen.getByText(/Search covers your own conversations, never theirs\./)).toBeInTheDocument();
+    // The lists on hand are Maya's, so a result of the Admin's own Direct Messages is named by its kind until it opens.
+    fireEvent.click(screen.getByRole("button", { name: /^Open Direct message/ }));
+    await flush();
+    await flush();
+    expect(screen.getByTestId("chat-read-as")).toHaveValue("");
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("offers an Admin the group channels they are not in, and searches one only after the warning", async () => {
+    const w = world({ found: { "group-channels": [hit("x1", "gch:7", "retry in docs", { audience: "gchannel" })] } });
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    w.gcOthers = [{ id: "gch:7", groupId: 7, name: "docs-team", members: 3, adminReading: [] }];
+    const p = page({ chat: fakeChat(w), me: ROOT });
+    await flush();
+    await searchFor("retry");
+    const conv = screen.getByRole("combobox", { name: "Conversation" });
+    fireEvent.change(conv, { target: { value: "docs" } });
+    fireEvent.keyDown(conv, { key: "Enter" });
+    p.chat.api.search.mockClear();
+    await settle();
+    expect(p.chat.api.search).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("chat-search-ask"));
+    fireEvent.click(screen.getByRole("button", { name: "Search and tell 3 members" }));
+    await settle();
+    expect(p.chat.api.search).toHaveBeenCalledWith("group-channels", { query: "retry", conversation: "gch:7", picked: [7], confirm: true, offset: 0, limit: 50 });
+    expect(screen.getByTestId("chat-search-admin-reading")).toHaveTextContent("You are searching docs-team as an Admin.");
+    expect(screen.getAllByTestId("chat-search-hit")[0]).toHaveTextContent("docs-team");
   });
 });

@@ -2,6 +2,7 @@
 // the words and small rules the page uses, so each can be tested without drawing. Nothing here holds a token. The server
 // sends a `chat` event that carries no text; the page reads again on it, and message text only ever comes from the routes.
 import { call } from "./respondApi";
+import type { SearchBody, SearchPage, SearchRoute } from "./chatSearch";
 import { hm } from "./trafficData";
 import { PEER_DROP_WORDS } from "../../../plugin/core/protocol";
 
@@ -865,6 +866,13 @@ export const chatApi = {
   /** The notices of a pin removed the signed-in person is owed, for the lower-right notice. */
   pinNotices: () => call<{ ok: true; serverTime: number; total: number; notices: PinNoticeView[] }>("GET", `${BASE}/pin-notices`),
   acknowledgePinNotice: (id: number) => call<{ ok: true }>("POST", `${BASE}/pin-notices/${id}/acknowledge`),
+  /**
+   * Search (#1036): one route for each audience, so no answer holds the text of two (`chatSearch.ts` merges them). The query is in the body of a POST, never in the address. An Admin's
+   * search of group channels they are not in carries `picked` and, after the warning, `confirm`.
+   */
+  search: (route: SearchRoute, body: SearchBody) => call<SearchPage>("POST", `${BASE}/search/${route}`, body),
+  /** The Admin's open results of group channels they are not in say they are still open, so the members keep seeing it. A 409 `confirm` says the search is not open any more. */
+  searchReading: (picked: number[]) => call<{ ok: true; channels: number[] }>("POST", `${BASE}/search/group-channels/reading`, { picked }),
 };
 
 export type LinkOp = "pause" | "resume" | "remove" | "allow";

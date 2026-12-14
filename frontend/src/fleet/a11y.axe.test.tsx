@@ -16,6 +16,8 @@ import { PinNotices } from "./PinNotices";
 import { ChatPinStrip, ChatPinnedView } from "./components/ChatPins";
 import { ChatSidePanel, type SideTab } from "./components/ChatSidePanel";
 import { ChatMembersView } from "./components/ChatMembers";
+import { ChatSearchField, ChatSearchPane, type SearchContext } from "./components/ChatSearch";
+import { NO_FILTERS, type SearchFilters } from "./chatSearch";
 import type { ChatApi } from "./chatData";
 import { useState } from "react";
 import { AdminReadBanners, BeforeRead, MemberReadBanner, ReadWarning } from "./components/GroupChannelReads";
@@ -170,6 +172,58 @@ describe("axe on the console's pages (#636)", () => {
     fireEvent.click(screen.getByRole("tab", { name: /^Pinned/ }));
     expect(await findAllByTestId("chat-pinned-row")).toHaveLength(30);
     expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("Chat's search: the field, the start page, results with pinned first and the pager, an Admin's picked channel with its warning and red note, and the admin secret (#1036)", async () => {
+    const at = Date.now();
+    const hits = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, audience: "public" as const, thread: i % 2 ? "public" : "gch:7", at: at - i * 60_000, pinned: i < 2, authorKind: "person" as const, author: "person:2", authorName: "Maya", text: `The retry loop, note ${i}. See #1521.`, editedAt: null }));
+    const api = {
+      search: async (route: string, body: { offset: number; limit: number; picked?: number[] }) => {
+        const mine = hits.filter((h) => (route === "group-channels") === h.thread.startsWith("gch:") && (route === "public" || route === "group-channels"));
+        return { ok: true as const, audience: "public" as const, items: mine.slice(body.offset, body.offset + body.limit), total: mine.length, offset: body.offset, limit: body.limit };
+      },
+      searchReading: async (picked: number[]) => ({ ok: true as const, channels: picked }),
+    } as unknown as ChatApi;
+    const ctx: SearchContext = {
+      conversations: [
+        { thread: "public", name: "General", audience: "public" },
+        { thread: "gch:7", name: "data-ml", audience: "gchannel", other: { groupId: 7, members: 2 } },
+      ],
+      authors: [{ kind: "person", id: 2, name: "Maya" }],
+      nameOf: (t) => (t === "public" ? "General" : t === "gch:7" ? "data-ml" : null),
+      readAs: null,
+      secret: false,
+      as: "Dana",
+    };
+    function Search(p: { query: string; secret?: boolean; filters?: SearchFilters }) {
+      const [filters, setFilters] = useState<SearchFilters>(p.filters ?? NO_FILTERS);
+      return (
+        <div className="ch-split" data-pane="thread">
+          <nav className="ch-side" aria-label="Chat">
+            <ChatSearchField value={p.query} onChange={() => {}} onSearch={() => {}} />
+          </nav>
+          <ChatSearchPane api={api} query={p.query} run={1} filters={filters} onFilters={setFilters} ctx={{ ...ctx, secret: !!p.secret }} rev={0} onOpen={() => {}} onClear={() => {}} onBack={() => {}} onSaid={() => {}} focus={0} />
+        </div>
+      );
+    }
+    const wrap = (node: React.ReactNode) => render(<div className="podium adminv"><main>{node}</main></div>);
+    let view = wrap(<Search query="" />);
+    expect(await violations(view.container, [])).toEqual([]);
+    cleanup();
+    view = wrap(<Search query="retry loop" />);
+    expect(await view.findAllByTestId("chat-search-hit")).toHaveLength(30);
+    expect(await violations(view.container, [])).toEqual([]);
+    cleanup();
+    view = wrap(<Search query="retry" filters={{ ...NO_FILTERS, conversations: [ctx.conversations[1]!] }} />);
+    fireEvent.click(await view.findByTestId("chat-search-ask"));
+    expect(await violations(view.baseElement, ["region"])).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Search and tell 2 members" }));
+    expect(await view.findByTestId("chat-search-admin-reading")).toBeInTheDocument();
+    expect(await violations(view.container, [])).toEqual([]);
+    cleanup();
+    view = wrap(<Search query="retry" secret />);
+    expect(view.getByTestId("chat-search-secret")).toBeInTheDocument();
+    expect(await violations(view.container, [])).toEqual([]);
   });
 
   it("an Admin's read of a group channel: the page before the read, the warning, and the banners of a read, a sole Admin and a channel with no members (#1490)", async () => {

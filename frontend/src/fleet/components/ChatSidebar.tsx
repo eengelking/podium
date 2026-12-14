@@ -90,6 +90,8 @@ function Tags({ tag, admin }: { tag: Tag | null; admin: ReactNode }) {
 }
 
 export interface SidebarProps {
+  /** The search field (#1036, Q4, C2): first in the sidebar, above Read as an Admin. */
+  search?: ReactNode;
   overview: ChatOverview;
   sessions: Record<string, SessionView>;
   /** The selected row's key: `c:general`, `c:group`, or `d:<agents>`. */
@@ -329,6 +331,7 @@ export function ChatSidebar(p: SidebarProps) {
   const capped = o.channels.filter((c) => c.kind === "public" && c.id !== "general").length >= MAX_PUBLIC_CHANNELS;
   return (
     <nav className="ch-side" aria-label="Chat">
+      {p.search}
       {o.me.admin && <ReadPicker people={o.people.filter((x) => !x.you).map((x) => x.name)} value={p.picked} onChange={p.onReadAs} />}
       <Sec id="ch" title="Channels" count={o.channels.length + p.groupChannels.length} shut={!!shut.ch} onToggle={fold("ch")} add={{ label: "New channel", tip: "Create a channel", onClick: p.onNewChannel, disabled: capped, describedBy: capped ? "cap-why" : undefined }}>
         {capped && (
