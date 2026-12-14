@@ -1,5 +1,7 @@
 // scripts/podman-sweep.mjs (#1619): which labelled containers, volumes, networks and images are safe to remove. The decision is a pure function over what
 // `podman ... --format json` printed, so it runs here with no engine, no git and no gh.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { normalize, parseWorktrees, planSweep, removeCommand, run } from "./podman-sweep.mjs";
 
@@ -64,6 +66,15 @@ describe("planSweep", () => {
   it("needs a worktree label to remove anything: an issue label alone is kept", () => {
     const p = planSweep({ ...base, objects: [ctr("half", { "dev.podium.issue": "11" })] });
     expect(kinds(p)).toEqual({ remove: [], keep: [], unknown: ["half"] });
+  });
+});
+
+// `e2e-up.sh down` removes the e2e objects of every run on the machine, so no npm script puts it one command away. The sweep above is the way to clear leftovers.
+describe("no npm script runs `e2e-up.sh down`", () => {
+  it("package.json has no script that calls it, and no e2e:down", () => {
+    const scripts = (JSON.parse(readFileSync(resolve(__dirname, "..", "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+    expect(Object.keys(scripts)).not.toContain("e2e:down");
+    expect(Object.values(scripts).filter((c) => /e2e-up\.sh\s+down\b/.test(c))).toEqual([]);
   });
 });
 
