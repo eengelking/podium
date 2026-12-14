@@ -114,7 +114,7 @@ export function mapProblems(root) {
     const text = readFileSync(f, "utf8");
     for (const m of text.matchAll(/data-testid=["{]\s*["'`]?([A-Za-z0-9_-]+)/g)) defined.add(m[1]);
     // A test id chosen by a condition (`data-testid={a ? "x" : "y"}`, ChatThread) defines each of its quoted ids.
-    for (const m of text.matchAll(/data-testid=\{([^}]*\?[^}]*)\}/g)) for (const q of m[1].matchAll(/["']([A-Za-z0-9_-]+)["']/g)) defined.add(q[1]);
+    for (const m of text.matchAll(/data-testid=\{([^}?]*\?[^}]*)\}/g)) for (const q of m[1].matchAll(/["']([A-Za-z0-9_-]+)["']/g)) defined.add(q[1]);
   }
   for (const s of specs) for (const id of testIdsUsed(root, s)) if (!defined.has(id)) problems.push(`${s} uses data-testid "${id}", which no frontend source defines`);
   for (const s of specs) {
