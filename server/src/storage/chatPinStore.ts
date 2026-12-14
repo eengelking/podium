@@ -51,7 +51,7 @@ export interface ChatPinDb {
 }
 
 /** The most notices one read returns. */
-export const PIN_NOTICES_MAX = 200;
+const PIN_NOTICES_MAX = 200;
 /** The most pins one read of a thread returns. */
 const PINS_PAGE_MAX = 100;
 const NAME_MAX = 200;

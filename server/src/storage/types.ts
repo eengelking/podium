@@ -920,7 +920,7 @@ export interface ChatStoreApi {
 }
 
 /** Who pinned or unpinned (#1036): a person by `people.id`, null for the admin secret, with the name shown at the time. */
-export interface ChatPinActor {
+interface ChatPinActor {
   id: number | null;
   name: string;
 }
