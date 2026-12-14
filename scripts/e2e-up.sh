@@ -97,7 +97,7 @@ E="$ENGINE"
 LABEL="dev.podium.e2e"
 # The issue, branch and worktree this run is for (#1619), on every container, volume, network and image it makes, beside LABEL.
 # shellcheck disable=SC2154
-labels_sh="$(node "$ROOT/scripts/container-labels.mjs" --shell)" || { echo "could not read scripts/container-labels.mjs (is node on PATH?)" >&2; exit 2; }
+labels_sh="$(node "$ROOT/scripts/container-labels.mjs" --shell)" || { echo "could not read scripts/container-labels.mjs (see the error above; node and git must be installed)" >&2; exit 2; }
 eval "$labels_sh"
 say(){ echo "e2e: $*"; }
 fail() { echo "e2e: FAIL  $*" >&2; }
