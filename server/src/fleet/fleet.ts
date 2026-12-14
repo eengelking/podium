@@ -21,6 +21,7 @@ import { DiffBroker } from './fileDiffs.js';
 import { BrainSwitches } from '../brain/switches.js';
 import { BrainSessionState } from '../brain/sessionState.js';
 import { BrainWeights } from '../brain/brainWeights.js';
+import { BrainSync } from './brainSync.js';
 import { BrainSearch, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
 import type { BrainReader } from '../storage/brainRows.js';
 import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
@@ -180,6 +181,8 @@ export class Fleet {
   readonly brainSessions = new BrainSessionState();
   /** Who may vote on and flag a memory, and what that does (#1400). A route reaches a memory's weight only through it. */
   readonly brainWeights: BrainWeights;
+  /** The server's side of a sync of the brain with a harness's memory files (#1408). It holds the store's `internal` methods, which no route is given. */
+  readonly brainSync: BrainSync;
   /** The memory log's write path (#1427): entries are noted in memory and written in batches. A route reaches a memory only through `brainFor`, which notes them. */
   readonly memoryLog: MemoryLog;
   /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
@@ -275,6 +278,7 @@ export class Fleet {
     this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
     // A memory changed (a write, a vote, a flag): open consoles are told that something did, never what (#1402).
     this.offBrainEvents = [storage.brain.onChange((ids) => this.brainChanged(ids).catch(() => undefined)), storage.brain.onWeight((c) => this.brainChanged(c.ids).catch(() => undefined))];
+    this.brainSync = new BrainSync(storage.brain, storage.brainAccess, now);
     this.brainWeights = new BrainWeights(storage.brain, (who) => this.brainFor(who), this.brainSessions, now, (projectId, personId) => storage.projects.maintainerOf(projectId, personId), this.logger);
     this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
     this.groupNotices = new GroupNotices(storage, now, () => {

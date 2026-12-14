@@ -1,0 +1,337 @@
+// The server's side of a sync of the brain with a harness's memory files (#1408, SPEC 13.5 and 13.11, DECISIONS 80 and 82). It gathers what the plan needs, answers it (`syncPlan.ts` decides), and carries out what the
+// reporter asks: a push (a compare-and-swap through the save path), a conflict's local side, the list of a first or a paused sync, and a confirm that moves mirrors and trashes.
+//
+// Everything here is the signed-in person's own data, reached through their reporter's certificate and their live session. A memory is reached through `fleet.brainFor`, so each touch of one is in the memory log
+// (an `open` for a version read, a `change` for a push, a `create` for a new memory, a `delete` for a trash); a pull that only compares hashes reads no text and leaves no entry. What stores or returns the text of a
+// file that changes no memory (an upload, a conflict's local side) goes through the store's `internal` methods, which only this service holds. No Admin read goes through here: an Admin is a person like any other
+// on these routes, with their own memories, and the admin secret has no person (`no-person`).
+import type {
+  SyncConfirmAnswer, SyncConfirmRequest, SyncConflictAnswer, SyncConflictRequest, SyncFolderRef, SyncPlanAnswer, SyncPlanRequest, SyncPushAnswer, SyncPushRequest, SyncRecordIn, SyncUploadAnswer, SyncUploadFileIn, SyncUploadRequest, SyncVersionAnswer,
+} from '../../../plugin/core/brainSync.js';
+import { SYNC_CALL_MAX, SYNC_TRASHES_DAY_MAX, SYNC_TRASHES_MAX } from '../../../plugin/core/brainSync.js';
+import type { BrainActor, BrainContentIn, BrainReader, MirrorFolder, VersionRow } from '../storage/brainRows.js';
+import { BrainError, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, uploadStub } from '../storage/brainRows.js';
+import type { BrainAccessApi, BrainStore } from '../storage/types.js';
+import type { AuditedBrain } from '../brain/memoryLog.js';
+import type { BrainGrant } from '../brain/switches.js';
+import { planSync } from '../brain/syncPlan.js';
+import { MEMORY_ID } from './brainCall.js';
+import { Refused, checkContent, invalid, isObject } from './brainMemoryRoutes.js';
+
+/** The store's methods that hold or return the text of a file without changing a memory. Only this service has them. */
+type Internal = Pick<BrainStore, 'saveSyncUpload' | 'syncUpload' | 'openConflict'>;
+
+/** Who is calling: the person's reader, the reporter's grant, the agent behind the session, and the store that writes the memory log for them. */
+export interface SyncCaller {
+  reader: BrainReader;
+  grant: BrainGrant;
+  author: BrainActor;
+  brain: AuditedBrain;
+}
+
+const NOT_FOUND = 'No such memory';
+const WORDS = {
+  off: 'Sync is off for this reporter: its person has not turned it on in My reporters.',
+  pull: 'Sync is set to pull only for this reporter (or it is set to Read): files are written from the brain and nothing is uploaded.',
+  memory: 'This reporter is in memory mode, where the brain does not sync files.',
+  noProject: 'This directory has no project, so only its Global memories sync, and only when Include Global memories is on for the folder.',
+  paused: 'This sync waits for its person: more would be trashed than a sync may without being asked. They approve it in the console.',
+} as const;
+
+const HASH = /^[0-9a-f]{16,128}$/;
+const FOLDER_TEXT = /^[A-Za-z0-9._:-]+$/;
+const FILE_MAX = 300;
+const NAME_MAX = 300;
+
+const str = (v: unknown, what: string, max: number): string => {
+  if (typeof v !== 'string' || v === '' || v.length > max) throw invalid(`${what} is text of 1 to ${max} characters`);
+  return v;
+};
+const memoryIdOf = (v: unknown, what: string): string => {
+  if (typeof v !== 'string' || !MEMORY_ID.test(v)) throw invalid(`${what} is a memory id`);
+  return v;
+};
+const listOf = <T>(v: unknown, what: string, item: (x: unknown) => T): T[] => {
+  if (!Array.isArray(v) || v.length > SYNC_CALL_MAX) throw invalid(`${what} is a list of at most ${SYNC_CALL_MAX}`);
+  return v.map(item);
+};
+const obj = (v: unknown, what: string): Record<string, unknown> => {
+  if (!isObject(v)) throw invalid(`${what} is an object`);
+  return v;
+};
+const bool = (v: unknown, what: string): boolean => {
+  if (typeof v !== 'boolean') throw invalid(`${what} is true or false`);
+  return v;
+};
+
+/** The folder a call is about. */
+function folderIn(b: Record<string, unknown>): SyncFolderRef {
+  const harness = str(b.harness, 'harness', SYNC_HARNESS_MAX);
+  const folderId = str(b.folderId, 'folderId', SYNC_FOLDER_MAX);
+  if (!FOLDER_TEXT.test(harness) || !FOLDER_TEXT.test(folderId)) throw invalid('harness and folderId are letters, digits and . _ : -');
+  return { harness, folderId };
+}
+
+function recordIn(v: unknown): SyncRecordIn {
+  const r = obj(v, 'record');
+  const text = (k: string): string => {
+    if (typeof r[k] !== 'string') throw invalid(`record.${k} must be text`);
+    return r[k] as string;
+  };
+  if (!Array.isArray(r.tags) || r.tags.some((t) => typeof t !== 'string')) throw invalid('record.tags is a list of text');
+  if (!Array.isArray(r.resources) || r.resources.length > 100) throw invalid('record.resources is a list of at most 100');
+  const resources = r.resources.map((x) => {
+    const o = obj(x, 'a resource');
+    for (const k of ['name', 'description', 'content']) if (typeof o[k] !== 'string') throw invalid(`a resource's ${k} must be text`);
+    if (o.id !== undefined && typeof o.id !== 'string') throw invalid("a resource's id must be text");
+    return { ...(o.id === undefined ? {} : { id: o.id as string }), name: o.name as string, description: o.description as string, content: o.content as string };
+  });
+  const type = text('type');
+  if (!['user', 'feedback', 'project', 'reference'].includes(type)) throw invalid('type is user, feedback, project or reference');
+  return { type: type as SyncRecordIn['type'], name: text('name'), description: text('description'), body: text('body'), tags: r.tags as string[], resources };
+}
+
+const contentOf = (r: SyncRecordIn): BrainContentIn => ({ type: r.type, name: r.name, description: r.description, body: r.body, tags: r.tags, resources: r.resources });
+
+export function planIn(body: unknown): SyncPlanRequest {
+  const b = obj(body, 'the body');
+  const folder = obj(b.folder, 'folder');
+  const count = folder.managedFiles;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw invalid('folder.managedFiles is a count');
+  return {
+    ...folderIn(b),
+    lastChange: b.lastChange === null ? null : str(b.lastChange, 'lastChange', 64),
+    includeGlobal: bool(b.includeGlobal, 'includeGlobal'),
+    folder: { exists: bool(folder.exists, 'folder.exists'), readable: bool(folder.readable, 'folder.readable'), managedFiles: count },
+    entries: listOf(b.entries, 'entries', (x) => {
+      const e = obj(x, 'an entry');
+      const hash = e.hash === 'missing' || e.hash === 'unreadable' ? e.hash : HASH.test(String(e.hash)) ? String(e.hash) : null;
+      if (hash === null) throw invalid('an entry hash is a hash, missing or unreadable');
+      return { memoryId: memoryIdOf(e.memoryId, 'an entry'), baseVersion: memoryIdOf(e.baseVersion, 'an entry base'), hash };
+    }),
+    files: listOf(b.files, 'files', (x) => {
+      const f = obj(x, 'a file');
+      if (!HASH.test(String(f.hash))) throw invalid('a file hash is a hash');
+      return { file: str(f.file, 'a file key', FILE_MAX), name: str(f.name, 'a file name', NAME_MAX), hash: String(f.hash) };
+    }),
+    released: listOf(b.released, 'released', (x) => memoryIdOf(x, 'a released file')),
+    ...(b.upload === undefined ? {} : { upload: memoryIdOf(b.upload, 'upload') }),
+  };
+}
+
+export function pushIn(body: unknown): SyncPushRequest {
+  const b = obj(body, 'the body');
+  const out: SyncPushRequest = { memoryId: b.memoryId === null ? null : memoryIdOf(b.memoryId, 'memoryId'), record: recordIn(b.record) };
+  if (b.version !== undefined) out.version = memoryIdOf(b.version, 'version');
+  if (b.mergedFrom !== undefined) out.mergedFrom = memoryIdOf(b.mergedFrom, 'mergedFrom');
+  if (b.global !== undefined) out.global = bool(b.global, 'global');
+  return out;
+}
+
+export function conflictIn(body: unknown): SyncConflictRequest {
+  const b = obj(body, 'the body');
+  return { ...folderIn(b), memoryId: memoryIdOf(b.memoryId, 'memoryId'), base: memoryIdOf(b.base, 'base'), record: recordIn(b.record) };
+}
+
+export function uploadIn(body: unknown): SyncUploadRequest {
+  const b = obj(body, 'the body');
+  if (b.kind !== 'import' && b.kind !== 'pause') throw invalid('kind is import or pause');
+  return {
+    ...folderIn(b),
+    kind: b.kind,
+    files: listOf<SyncUploadFileIn>(b.files, 'files', (x) => {
+      const f = obj(x, 'a file');
+      const memoryId = f.memoryId === undefined || f.memoryId === null ? null : memoryIdOf(f.memoryId, 'a file memoryId');
+      const scan = f.scan === undefined || f.scan === null ? null : str(f.scan, 'a scan result', 120);
+      return { name: str(f.name, 'a file name', NAME_MAX), memoryId, scan, ...(f.content === undefined ? {} : { content: recordIn(f.content) }) };
+    }),
+  };
+}
+
+export function confirmIn(body: unknown): SyncConfirmRequest {
+  const b = obj(body, 'the body');
+  const pair = (x: unknown): { memoryId: string; version: string } => {
+    const e = obj(x, 'an entry');
+    return { memoryId: memoryIdOf(e.memoryId, 'an entry'), version: memoryIdOf(e.version, 'an entry version') };
+  };
+  return {
+    ...folderIn(b),
+    entries: listOf(b.entries, 'entries', pair),
+    dropped: listOf(b.dropped, 'dropped', (x) => memoryIdOf(x, 'a dropped memory')),
+    trashed: listOf(b.trashed, 'trashed', pair),
+    ...(b.upload === undefined ? {} : { upload: memoryIdOf(b.upload, 'upload') }),
+  };
+}
+
+export class BrainSync {
+  constructor(
+    private readonly store: Internal,
+    private readonly access: Pick<BrainAccessApi, 'syncDirectionOf'>,
+    private readonly now: () => number,
+  ) {}
+
+  /**
+   * What the reporter may do: `off` (the person has not turned sync on, or the mode is memory), `pull`, or `both`. A reporter set to Read pulls whatever the person set, because nothing may be saved from it (SPEC 13.1).
+   * Another person's setting for this reporter's key is not this person's choice.
+   */
+  async direction(c: Pick<SyncCaller, 'grant'>): Promise<'off' | 'pull' | 'both'> {
+    if (c.grant.mode !== 'sync') return 'off';
+    const set = await this.access.syncDirectionOf(c.grant.reporterKey);
+    if (set.personId !== c.grant.personId || set.direction === 'off') return 'off';
+    return set.direction === 'both' && c.grant.access === 'readwrite' ? 'both' : 'pull';
+  }
+
+  /** The refusal of a call that needs a direction the reporter does not have, or null. `write` is for a call that uploads: only `both`. */
+  async refusal(c: Pick<SyncCaller, 'grant'>, write: boolean): Promise<Refused | null> {
+    const d = await this.direction(c);
+    if (d === 'off') return new Refused(403, 'brain-off', c.grant.mode === 'memory' ? WORDS.memory : WORDS.off);
+    if (write && d !== 'both') return new Refused(403, 'brain-off', WORDS.pull);
+    return null;
+  }
+
+  private folderOf(c: SyncCaller, f: SyncFolderRef): MirrorFolder {
+    return { reporterKey: c.grant.reporterKey, harness: f.harness, folderId: f.folderId };
+  }
+
+  /** The person's own memory a call names, or `not-found`: another person's, a project's, a trashed one and one that is not there are one answer. */
+  private async own(c: SyncCaller, id: string, states: string[] = ['active', 'flagged']): Promise<void> {
+    const h = await c.brain.memoryHeader(id);
+    if (!h || h.kind !== 'personal' || h.ownerId !== c.reader.personId || !states.includes(h.state)) throw new BrainError('not-found', NOT_FOUND);
+  }
+
+  private async upload(c: SyncCaller, id: string, folder: MirrorFolder) {
+    const u = await this.store.syncUpload(id);
+    if (!u || u.personId !== c.reader.personId || u.reporterKey !== folder.reporterKey || u.harness !== folder.harness || u.folderId !== folder.folderId) throw new BrainError('not-found', 'No such upload');
+    return u;
+  }
+
+  async plan(c: SyncCaller, req: SyncPlanRequest): Promise<SyncPlanAnswer> {
+    const direction = await this.direction(c);
+    if (direction === 'off') throw (await this.refusal(c, false))!;
+    if (c.reader.projectId === null && !req.includeGlobal) throw new Refused(422, 'no-project', WORDS.noProject);
+    const folder = this.folderOf(c, req);
+    const now = this.now();
+    const [mirrors, set, known, upload, change] = await Promise.all([
+      c.brain.mirrorsOf(folder, now),
+      c.brain.syncSet(c.reader.personId, c.reader.projectId, req.includeGlobal),
+      req.lastChange === null ? Promise.resolve(true) : c.brain.changeKnown(req.lastChange),
+      req.upload === undefined ? Promise.resolve(null) : this.upload(c, req.upload, folder),
+      c.brain.latestChange(),
+    ]);
+    const input = { direction, folder: req.folder, changeKnown: known, entries: req.entries, files: req.files, released: new Set(req.released), mirrors, set, upload, trashesToday: 0 };
+    let out = planSync(input);
+    // A trash this plan would make is counted for the reporter now, so that one that waits for its person, or is asked for again, counts once toward the rolling day.
+    if (out.wouldTrash.length > 0) {
+      let today = 0;
+      for (const id of out.wouldTrash) today = Math.max(today, await c.brain.noteSyncTrash(folder.reporterKey, id, now));
+      out = planSync({ ...input, trashesToday: today });
+    }
+    return { ok: true, direction, change, ...out.answer };
+  }
+
+  async version(c: SyncCaller, versionId: string): Promise<SyncVersionAnswer> {
+    const memoryId = MEMORY_ID.test(versionId) ? await c.brain.memoryOfVersion(versionId) : undefined;
+    if (memoryId === undefined) throw new BrainError('not-found', 'No such version');
+    // A version of a memory in the trash can still be read, so that a file can be compared with it; one that was purged is not there.
+    await this.own(c, memoryId, ['active', 'flagged', 'trashed']);
+    const v = (await c.brain.memoryVersion(versionId)) as VersionRow | undefined;
+    if (!v) throw new BrainError('not-found', 'No such version');
+    return { ok: true, memoryId, version: v.id, parent: v.parentId, mergedFrom: v.parent2Id, record: v.content };
+  }
+
+  async push(c: SyncCaller, req: SyncPushRequest, now = this.now()): Promise<SyncPushAnswer> {
+    const content = contentOf(req.record);
+    const limits = await c.brain.brainLimits();
+    if (req.memoryId === null) {
+      const projectId = req.global === true ? null : c.reader.projectId;
+      if (req.global !== true && projectId === null) throw new Refused(422, 'no-project', 'This directory has no project, so only a Global memory (of type user or feedback) can be created here.');
+      if (projectId === null && content.type !== 'user' && content.type !== 'feedback') throw invalid('A Global memory is of type user or feedback');
+      checkContent(content, limits);
+      const m = await c.brain.createMemory({ kind: 'personal', ownerId: c.reader.personId, projectId, content, author: c.author }, now);
+      return { ok: true, memoryId: m.id, version: m.versionId!, created: true, changed: true, change: await c.brain.latestChange() };
+    }
+    if (req.version === undefined) throw invalid('A push names the version it was made from');
+    const id = req.memoryId;
+    await this.own(c, id);
+    const out = await c.brain.changeMemory(id, (current) => {
+      if (current.id !== req.version) throw new BrainError('version-mismatch', 'The memory has a newer version: plan the sync again');
+      checkContent(content, limits, current.content);
+      return { version: req.version, content, author: c.author, ...(req.mergedFrom === undefined ? {} : { mergedFrom: req.mergedFrom }) };
+    }, now);
+    return { ok: true, memoryId: id, version: out.memory.versionId!, created: false, changed: out.changed, change: await c.brain.latestChange() };
+  }
+
+  async conflict(c: SyncCaller, req: SyncConflictRequest, now = this.now()): Promise<SyncConflictAnswer> {
+    await this.own(c, req.memoryId);
+    const content = contentOf(req.record);
+    // The store checks the resources' ids against the memory's and the base's; here the texts are scanned and the limits held.
+    checkContent(content, await c.brain.brainLimits(), uploadStub(content));
+    const out = await this.store.openConflict({ ...this.folderOf(c, req), memoryId: req.memoryId, ownerId: c.reader.personId, baseVersion: req.base, content, author: c.author }, now);
+    return { ok: true, conflictId: out.conflict.id, made: out.made, serverVersion: out.conflict.serverVersion, sideVersion: out.conflict.sideVersion, change: await c.brain.latestChange() };
+  }
+
+  async uploadList(c: SyncCaller, req: SyncUploadRequest, now = this.now()): Promise<SyncUploadAnswer> {
+    const limits = await c.brain.brainLimits();
+    const items = [];
+    for (const [pos, f] of req.files.entries()) {
+      let content: BrainContentIn;
+      if (f.content !== undefined) content = contentOf(f.content);
+      else if (f.memoryId != null && f.scan == null) {
+        // A file the person only sees the name of, or whose text is the server's: the memory's own current text stands in for it.
+        await this.own(c, f.memoryId, ['active', 'flagged', 'trashed']);
+        const view = await c.brain.memoryView(f.memoryId);
+        content = view?.current?.content ?? this.stub(f.name);
+      } else content = this.stub(f.name);
+      try {
+        checkContent(content, limits, uploadStub(content));
+      } catch (err) {
+        if (err instanceof Refused) throw new Refused(err.status, err.code, `File ${pos + 1}: ${err.message}`);
+        throw err;
+      }
+      items.push({ name: f.name, memoryId: f.memoryId ?? null, scan: f.scan ?? null, content });
+    }
+    const out = await this.store.saveSyncUpload({ ...this.folderOf(c, req), personId: c.reader.personId, kind: req.kind, items }, now, limits);
+    return { ok: true, id: out.id, files: out.items, change: await c.brain.latestChange() };
+  }
+
+  private stub(name: string): BrainContentIn {
+    return { type: 'feedback', name, description: '', body: '', tags: [], resources: [] };
+  }
+
+  async confirm(c: SyncCaller, req: SyncConfirmRequest, now = this.now()): Promise<SyncConfirmAnswer> {
+    const folder = this.folderOf(c, req);
+    const upload = req.upload === undefined ? null : await this.upload(c, req.upload, folder);
+    let mirrors = 0;
+    // Another person's memory, a project's and one that is not there are one answer (the store tells them apart, which would say that an id exists).
+    for (const e of req.entries) await this.own(c, e.memoryId);
+    // The guard on trashes comes before any mirror moves: a confirm that waits for the person changes nothing, so the reporter's retry is of the whole confirm.
+    if (req.trashed.length > 0) {
+      // More than 3 in one sync, or more than 10 in a rolling day, is asked of the person first: their approval is a file of the upload that names the memory.
+      const approvedIds = new Set((upload?.items ?? []).filter((i) => i.approved && i.memoryId !== null).map((i) => i.memoryId));
+      const counts = [];
+      for (const t of req.trashed) counts.push(await c.brain.noteSyncTrash(folder.reporterKey, t.memoryId, now));
+      const over = req.trashed.length > SYNC_TRASHES_MAX || Math.max(...counts) > SYNC_TRASHES_DAY_MAX;
+      if (over && !req.trashed.every((t) => approvedIds.has(t.memoryId))) throw new Refused(409, 'paused', WORDS.paused);
+    }
+    if (req.entries.length > 0) mirrors = await c.brain.setMirrors(folder, req.entries.map((e) => ({ memoryId: e.memoryId, baseVersion: e.version })), c.reader.personId, now);
+    let dropped = 0;
+    if (req.dropped.length > 0) dropped = await c.brain.removeMirrors(folder, req.dropped);
+    const trashed: string[] = [];
+    const notTrashed: { memoryId: string; code: string }[] = [];
+    if (req.trashed.length > 0) {
+      for (const t of req.trashed) {
+        try {
+          await this.own(c, t.memoryId);
+          await c.brain.trashMemory(t.memoryId, c.author, now, t.version);
+          trashed.push(t.memoryId);
+        } catch (err) {
+          if (!(err instanceof BrainError)) throw err;
+          notTrashed.push({ memoryId: t.memoryId, code: err.code });
+        }
+      }
+      if (trashed.length > 0) await c.brain.removeMirrors(folder, trashed);
+    }
+    if (upload) await c.brain.deleteSyncUpload(upload.id);
+    return { ok: true, mirrors, dropped, trashed, notTrashed, change: await c.brain.latestChange() };
+  }
+}

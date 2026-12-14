@@ -5,8 +5,8 @@ import type { MariaDbConn } from './conn.js';
 export function mariaBrainAccessDb(db: MariaDbConn): BrainAccessDb {
   const run = (sql: string, params: (string | number | null)[]): Promise<number> => db.run(sql, params);
   return {
-    mode: (key) => db.get<DbBrainMode>('SELECT reporter_key, person_id, mode, enabled, access, updated_at FROM brain_reporters WHERE reporter_key = ?', [key]),
-    modes: (personId) => db.all<DbBrainMode>('SELECT reporter_key, person_id, mode, enabled, access, updated_at FROM brain_reporters WHERE person_id = ? ORDER BY reporter_key', [personId]),
+    mode: (key) => db.get<DbBrainMode>('SELECT reporter_key, person_id, mode, enabled, access, sync_direction, updated_at FROM brain_reporters WHERE reporter_key = ?', [key]),
+    modes: (personId) => db.all<DbBrainMode>('SELECT reporter_key, person_id, mode, enabled, access, sync_direction, updated_at FROM brain_reporters WHERE person_id = ? ORDER BY reporter_key', [personId]),
     upsertMode: async (personId, key, mode, now) =>
       void (await run(
         'INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, updated_at) VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE person_id = VALUES(person_id), mode = VALUES(mode), enabled = 1, updated_at = VALUES(updated_at)',
@@ -17,6 +17,11 @@ export function mariaBrainAccessDb(db: MariaDbConn): BrainAccessDb {
       void (await run(
         "INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, access, updated_at) VALUES (?, ?, 'sync', 0, ?, ?) ON DUPLICATE KEY UPDATE person_id = VALUES(person_id), access = VALUES(access), updated_at = VALUES(updated_at)",
         [key, personId, access, now],
+      )),
+    setSyncDirection: async (personId, key, direction, now) =>
+      void (await run(
+        "INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, sync_direction, updated_at) VALUES (?, ?, 'sync', 0, ?, ?) ON DUPLICATE KEY UPDATE person_id = VALUES(person_id), sync_direction = VALUES(sync_direction), updated_at = VALUES(updated_at)",
+        [key, personId, direction, now],
       )),
     agents: (personId) => db.all<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE person_id = ? ORDER BY reporter_key, project_id', [personId]),
     agent: (key, projectId) => db.get<DbBrainAgent>('SELECT reporter_key, person_id, project_id, granted_at FROM brain_agent_maintainers WHERE reporter_key = ? AND project_id = ?', [key, projectId]),

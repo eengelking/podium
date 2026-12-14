@@ -350,6 +350,16 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   markChecked: { acts: ['change'], run: async (f) => f.a.markChecked((await f.shared()).id, ADMIN, T0 + 1) },
   pinMemory: { acts: ['change'], run: async (f) => f.a.pinMemory((await f.personal()).id, true, T0 + 1) },
   restoreMemory: { acts: ['change'], run: async (f) => { const m = await f.shared(); await f.storage.brain.trashMemory(m.id, ADMIN, T0); return f.a.restoreMemory(m.id, T0 + 1); } },
+  resolveConflict: {
+    acts: ['change'],
+    run: async (f) => {
+      const m = await f.personal();
+      const kind = { type: 'feedback' as const };
+      await f.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('server', kind), author: AGENT }, T0 + 1);
+      const c = await f.storage.brain.openConflict({ reporterKey: 'k', harness: 'claude-code', folderId: 'f1', memoryId: m.id, ownerId: m.ownerId!, baseVersion: m.versionId!, content: text('local', kind), author: AGENT }, T0 + 2);
+      return f.a.resolveConflict(c.conflict.id, 'server', ADMIN, T0 + 3);
+    },
+  },
   flagMemory: { acts: ['flag'], run: async (f) => f.a.flagMemory((await f.shared()).id, true, T0 + 1) },
   moveMemory: { acts: ['change'], run: async (f) => f.a.moveMemory((await f.personal()).id, f.project, T0 + 1) },
   purgeExposedSecret: { acts: ['purge'], run: async (f) => f.a.purgeExposedSecret((await f.shared()).id, ADMIN, T0 + 1) },

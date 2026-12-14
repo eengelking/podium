@@ -1318,6 +1318,46 @@ CREATE TABLE IF NOT EXISTS chat_pin_notice_acks (
 ) TABLE_OPTIONS;
 `),
   },
+  {
+    version: 61,
+    // Sync of the brain on the server (#1408): the sync direction on `brain_reporters`, and the mirrors, trash marks, sync uploads with their items and conflicts. See SQLite migration 86. A step that stopped half way runs again: each is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_reporters ADD COLUMN IF NOT EXISTS sync_direction K(8) NOT NULL DEFAULT 'off';
+CREATE TABLE IF NOT EXISTS brain_mirrors (
+  reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, memory_id K(36) NOT NULL, base_version K(36) NOT NULL, synced_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id, memory_id),
+  CONSTRAINT fk_brain_mirrors_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_mirrors_memory ON brain_mirrors(memory_id, synced_at);
+CREATE INDEX IF NOT EXISTS brain_mirrors_synced ON brain_mirrors(synced_at);
+CREATE TABLE IF NOT EXISTS brain_trash_marks (
+  reporter_key ${REPORTER_KEY} NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL,
+  PRIMARY KEY (reporter_key, memory_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_trash_marks_t ON brain_trash_marks(t);
+CREATE TABLE IF NOT EXISTS brain_sync_uploads (
+  id K(36) PRIMARY KEY, person_id INT NOT NULL, reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, kind K(16) NOT NULL, created_at INT NOT NULL,
+  CONSTRAINT fk_brain_sync_uploads_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_sync_uploads_person ON brain_sync_uploads(person_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_sync_uploads_created ON brain_sync_uploads(created_at);
+CREATE TABLE IF NOT EXISTS brain_sync_upload_items (
+  upload_id K(36) NOT NULL, pos INT NOT NULL, name TXT NOT NULL, memory_id K(36), hash K(64) NOT NULL, scan TXT, approved INT NOT NULL, content_json TXT NOT NULL,
+  PRIMARY KEY (upload_id, pos),
+  CONSTRAINT fk_brain_sync_upload_items_upload FOREIGN KEY (upload_id) REFERENCES brain_sync_uploads(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_sync_upload_items_hash ON brain_sync_upload_items(hash);
+CREATE INDEX IF NOT EXISTS brain_sync_upload_items_memory ON brain_sync_upload_items(memory_id);
+CREATE TABLE IF NOT EXISTS brain_conflicts (
+  id K(36) PRIMARY KEY, memory_id K(36) NOT NULL, reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, base_version K(36) NOT NULL,
+  side_version K(36) NOT NULL, server_version K(36) NOT NULL, created_at INT NOT NULL, resolved_at INT, resolution K(16), resolved_version K(36),
+  CONSTRAINT fk_brain_conflicts_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
+CREATE INDEX IF NOT EXISTS brain_conflicts_resolved ON brain_conflicts(resolved_at);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

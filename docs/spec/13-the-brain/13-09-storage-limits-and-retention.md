@@ -36,6 +36,7 @@ the data the build needs. The column names are not fixed until the schema lands.
 | Projects | One row per project; its names (each unique by folded key), groups and maintainers; a person's directory rules; a maintainer's agent permissions |
 | Shown memories | Which project memories a session was shown, so that a non-member Admin's read of the session is told to the maintainers |
 | Mirrors | One row per server-side reporter, harness, folder id and memory: the base version and the time of the last sync ([13.5](13-05-sync-with-local-memory-files.md)) |
+| Trash marks | One row for each reporter and memory it trashed in the last 24 hours, so a repeated or waiting delete counts once against the guard ([13.5](13-05-sync-with-local-memory-files.md)); removed by the sweep after a day |
 | Conflicts | An open conflict: the stored local version, the base, the folder, the time, and how it was resolved |
 | Offers | An offer to one person: sender, recipient, memory, the version it is bound to, a copy of that version's text for the offer's life, state, times |
 | Proposals | The review log ([13.6](13-06-the-reviewer.md)): run, reviewer, session, memory, base version, change, reason, outcome |

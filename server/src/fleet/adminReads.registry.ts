@@ -157,6 +157,31 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainQueries.test.ts',
     'refuses another person, an Administrator who is not the owner and the admin secret, with no text, and no one who is not signed in',
   ]),
+  // The sync of the brain with memory files (#1408, SPEC 13.5): the person's own reporter reads and writes their own files' text. The route is behind the person's certificate and their own live session, so an Admin who is not the person is told the session is not found and the admin secret has no person.
+  ownerOnly({ call: 'sync.plan', files: ['fleet/brainSyncRoutes.ts'], covers: ['syncSet'], what: "the names of the memories a folder mirrors and what to do with each, for the person's own reporter (#1408); another person's session is not found for an Admin too, and the admin secret has no person" }, [
+    'fleet/brainSyncRoutes.test.ts',
+    "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
+  ownerOnly({ call: 'sync.version', files: ['fleet/brainSyncRoutes.ts'], what: "one version's text of the person's own memory, for a merge or a write; an Admin who is not the owner is told the session is not found (#1408)" }, [
+    'fleet/brainSyncRoutes.test.ts',
+    "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
+  ownerOnly({ call: 'sync.push', files: ['fleet/brainSyncRoutes.ts'], what: "the text of a memory a reporter pushes, answered the version it made and no text (#1408)" }, [
+    'fleet/brainSyncRoutes.test.ts',
+    "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
+  ownerOnly({ call: 'sync.conflict', files: ['fleet/brainSyncRoutes.ts'], covers: ['openConflict'], what: "the local side of a file that changed on both sides, stored for its owner and answered no text (#1408)" }, [
+    'fleet/brainSyncRoutes.test.ts',
+    "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
+  ownerOnly({ call: 'sync.uploadList', files: ['fleet/brainSyncRoutes.ts'], covers: ['saveSyncUpload', 'syncUpload'], what: "the list of a first or a paused sync with each file's text, the person's own data, answered no text (#1408)" }, [
+    'fleet/brainSyncRoutes.test.ts',
+    "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
+  ownerOnly({ call: 'sync.confirm', files: ['fleet/brainSyncRoutes.ts'], what: "what a reporter did, answered the counts and the ids and no text (#1408)" }, [
+    'fleet/brainSyncRoutes.test.ts',
+    "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
   // Admin > Memories (#1403, SPEC 13.3): an Admin reads a person's memories as a told read, and a project's as a maintainer's read (logged, no one told) when a member and a told read when not.
   told({ call: 'adminMemoryList', files: ['admin/adminMemories.ts'], what: "the names, descriptions and tags of one person's memories, with no body, weight or use, or of a project's memories (#1403); the person, or the project's maintainers, are told, and the read is confirmed first" }, 'memoryReads.readPersonal', [
     'admin/adminMemories.test.ts',
@@ -240,6 +265,7 @@ export const NOT_A_READ: Record<string, string> = {
   saveMemory: "a write: the agent's save route answers the writer the id and version, and no text (#1398)",
   changeMemory: 'a write: `saveMemory` made from the current version, whose text builds the save and is answered to no one (#1398)',
   openRequest: 'a write: answers the sender the request they just made (#1404)',
+  resolveConflict: "a write: the person settles their own conflict and is answered the memory they just wrote; no route calls it yet, and the issue that adds the console's choice adds its entry (#1408)",
   requestsFor: 'no route calls it yet, and the route issue that does adds a read entry here and removes this line (#1397)',
   pinPlace: "each audience's place for a pin route (#1036): its thread and words, and the reads of its messages by id that only `pins.pin`, `pins.unpin`, `pins.list` and `pins.strip` call; the two that answer a message's text are listed above",
   decideRequest: 'a write: answers the maintainer the request just decided, whose text it clears (#1404)',

@@ -468,6 +468,14 @@ export interface BrainSweep {
   marks: number;
   /** Stored weights and votes faded to the moment the Admin changed the half-life, when that change was still being applied (#1400). */
   faded: number;
+  /** Mirrors that had not synced for the tombstone retention, removed (#1408). */
+  mirrors: number;
+  /** Resolved conflicts kept for 30 days, removed. */
+  conflicts: number;
+  /** Uploads of a first or paused sync made 7 days ago or more, removed with their files. */
+  uploads: number;
+  /** Trashes a reporter made more than 24 hours ago, removed from the rolling count. */
+  trashMarks: number;
   /** True when a limit on the batches stopped the run before everything was done, so the next run continues. */
   more: boolean;
 }
@@ -525,6 +533,14 @@ export function checkedContent(input: BrainContentIn, limits: BrainLimits, curre
   if (new Set(resources.map((r) => r.name)).size !== resources.length) throw new BrainError('invalid', 'A resource name is unique within the memory');
   if (resources.length > limits.resources && resources.length > (current?.resources.length ?? 0)) throw new BrainError('over-limit', `A memory has at most ${limits.resources} resources`, 'resources');
   return { type: input.type, name, description, body, tags, resources };
+}
+
+/**
+ * What `checkedContent` is given as the current content for a file in a list a person approves (SPEC 13.5, "Dry run and pause"): a file's resources carry the ids the memory gave them, and the list has no memory to
+ * check them against, so each id is taken as known. Every text is empty here, so every limit still applies to the file's own. Without it a file of a memory that has a resource could not be listed at all.
+ */
+export function uploadStub(input: BrainContentIn): BrainContent {
+  return { type: input.type, name: '', description: '', body: '', tags: [], resources: input.resources.flatMap((r) => (r.id === undefined ? [] : [{ id: r.id, name: '', description: '', content: '' }])) };
 }
 
 export const trashEndsAt = (trashedAt: number, limits: BrainLimits): number => trashedAt + limits.trashDays * DAY_MS;
@@ -615,4 +631,116 @@ export interface MemorySummary {
 export interface TagCount {
   tag: string;
   count: number;
+}
+
+/** An upload of a first or a paused sync that is not approved is purged after this many days (SPEC 13.5, 13.9). */
+export const SYNC_UPLOAD_KEEP_DAYS = 7;
+/** A resolved conflict is kept this many days (SPEC 13.9). */
+export const CONFLICT_KEEP_DAYS = 30;
+/** The longest a harness name, a folder id and a list of mirrors in one call may be. A reporter key is at most 383 characters, as everywhere. */
+export const SYNC_HARNESS_MAX = 32;
+export const SYNC_FOLDER_MAX = 64;
+export const SYNC_ENTRIES_MAX = 1000;
+
+/** One folder of one reporter on this server: the part of a mirror's key that is not a memory (SPEC 13.5). */
+export interface MirrorFolder {
+  reporterKey: string;
+  harness: string;
+  folderId: string;
+}
+
+/** What a sync confirms for one memory of a folder: the version both sides now agree on. */
+export interface MirrorEntryIn {
+  memoryId: string;
+  baseVersion: string;
+}
+
+/**
+ * A mirror with what the plan of a sync needs to answer for it (SPEC 13.5): the memory's state (`missing` when the row is gone), its current version and that version's hash, the base's hash (null when the base version
+ * was removed, as a purge does), and the open conflict of this mirror. `expired` is true when the mirror has not synced for the tombstone retention, so its next sync is a full reconcile.
+ */
+export interface MirrorRow extends MirrorFolder {
+  memoryId: string;
+  baseVersion: string;
+  syncedAt: number;
+  expired: boolean;
+  state: BrainState | 'missing';
+  currentVersion: string | null;
+  currentHash: string | null;
+  baseHash: string | null;
+  conflictId: string | null;
+}
+
+export type ConflictResolution = 'local' | 'server' | 'merged';
+
+/** A conflict (SPEC 13.5): the local side is the version `sideVersion` on a side branch (its parent is `baseVersion`), and `serverVersion` is the memory's version it was made against. It holds no text. */
+export interface ConflictRow extends MirrorFolder {
+  id: string;
+  memoryId: string;
+  baseVersion: string;
+  sideVersion: string;
+  serverVersion: string;
+  createdAt: number;
+  resolvedAt: number | null;
+  resolution: ConflictResolution | null;
+  resolvedVersion: string | null;
+}
+
+/** A file of a first or a paused sync's upload: its name, the memory it was matched to (if any), the secret scan's result (a pattern name, never the matched text), and its record. */
+interface NewSyncUploadItem {
+  name: string;
+  memoryId?: string | null;
+  scan?: string | null;
+  content: BrainContentIn;
+}
+
+/** A first or a paused sync's upload, which is the person's own data. */
+export interface NewSyncUpload extends MirrorFolder {
+  personId: number;
+  kind: 'import' | 'pause';
+  items: NewSyncUploadItem[];
+}
+
+interface SyncUploadItem {
+  pos: number;
+  name: string;
+  memoryId: string | null;
+  /** The hash of `content`, taken after its controls were stripped and with a resource the file had no id for as an empty id, which is how a reporter hashes its file, so an approval matches the file's own hash. */
+  hash: string;
+  scan: string | null;
+  approved: boolean;
+  content: BrainContent;
+}
+
+export interface SyncUpload extends MirrorFolder {
+  id: string;
+  personId: number;
+  kind: 'import' | 'pause';
+  createdAt: number;
+  items: SyncUploadItem[];
+}
+
+/** How a person resolves a conflict: with either side as it is, or with a text they wrote. */
+export type ConflictChoice = 'server' | 'local' | { content: BrainContentIn };
+
+/** The local side of a file that changed on both sides (SPEC 13.5): the memory, its owner, the base version the file was made from, and the file's record. */
+export interface NewConflict extends MirrorFolder {
+  memoryId: string;
+  ownerId: number;
+  baseVersion: string;
+  content: BrainContentIn;
+  author: BrainActor;
+}
+
+/** One memory of the set a folder mirrors (SPEC 13.5), with its current version's name and hash, which the plan of a sync compares. */
+export interface SyncSetItem {
+  memoryId: string;
+  /** The current version. */
+  versionId: string;
+  /** The hash of the current version's content. */
+  hash: string;
+  name: string;
+  state: 'active' | 'flagged';
+  /** The project, and null for a Global memory. */
+  projectId: number | null;
 }

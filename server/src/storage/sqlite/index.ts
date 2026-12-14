@@ -20,6 +20,7 @@ import { sqliteCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { brainStoreOver } from '../brainStore.js';
 import { sqliteBrainDb } from './brain.js';
+import { sqliteBrainSyncDb } from './brainSync.js';
 import { sqliteBrainAccessDb } from './brainAccess.js';
 import { sqliteAccessAlertDb } from './accessAlerts.js';
 import { sqliteProjectDb } from './projects.js';
@@ -88,7 +89,7 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
   // spans the two files.
   let activityConn: ActivityConnection | null = null;
   const activityOf = (): ActivityConnection => (activityConn ??= new ActivityConnection(openActivityDb(activityDbPath(file))));
-  const brain = brainStoreOver(sqliteBrainDb(db, lock));
+  const brain = brainStoreOver({ ...sqliteBrainDb(db, lock), ...sqliteBrainSyncDb(db, lock) });
   const tx: Storage['tx'] = (fn) =>
     lock.inside() ? fn() : lock.run(async () => {
       db.exec('BEGIN');

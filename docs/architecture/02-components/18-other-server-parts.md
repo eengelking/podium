@@ -30,8 +30,9 @@ order: 18
   reported (`brainRoutes.ts`, #1398). `checkReporter` and `REPORTER_SUPPORT` are separate and still only warn.
   `scripts/versions.test.ts` holds the list's shape and that it ends at the line of `package.json`'s version.
 - **The brain's reporter routes (#1398).** `brainRoutes.ts` holds the gate (the person's certificate, their live session,
-  the switches, the version window and 60 calls a minute per session) with `status`, `search`, `tags`, `vote`, `flag` and
-  `load` (`brainLoadRoute.ts`, #1430: the summaries a `memory` mode session starts with, read with `listReadable`, one `session-load` log entry),
+  the switches, the version window and 60 calls a minute per session) with `status`, `search`, `tags`, `vote`, `flag`,
+  `sync/*` (`brainSyncRoutes.ts` over `brainSync.ts`, #1408: `plan`, `versions/:id`, `push`, `conflicts`, `uploads` and `confirm`; `brain/syncPlan.ts` is the plan, a pure function of what the reporter sees and what the store holds, one outcome for each row of SPEC 13.5; the service alone holds the store's `internal` methods for an upload and a conflict's local side, every memory it touches goes through `brainFor`, and the routes have a call rate of their own, `SYNC_RATES`; `brain/syncModel.ts` is the model test of SPEC 13.5, run over every adapter through the contract: a small reference reporter and a seeded random sequence of edits, deletes, conflicts, restores, restarts and a restored database, checked against six invariants),
+  and `load` (`brainLoadRoute.ts`, #1430: the summaries a `memory` mode session starts with, read with `listReadable`, one `session-load` log entry),
   and mounts `brainMemoryRoutes.ts` behind it: `GET .../brain/memories/:memoryId`, `GET .../resources/:resourceId`, `POST`,
   `PUT` and `DELETE .../brain/memories` and `POST .../checked` ([SPEC 13.11](../../spec/13-the-brain/13-11-interfaces.md)).
   A `get` counts as a use and sets the memory's last use; a `DELETE` names the version in its query and trashes; `checked`

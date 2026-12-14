@@ -1611,6 +1611,45 @@ CREATE TABLE chat_pin_notice_acks (
   notice_id INTEGER NOT NULL, person_id INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (notice_id, person_id)
 );`,
   },
+  {
+    version: 86,
+    // Sync of the brain on the server (#1408, SPEC 13.5 and 13.9, DECISIONS 80). `brain_reporters` gets the sync direction (`off`, `pull` or `both`), `off` for every row that exists, so no row is rewritten and no upgrade case is needed.
+    // `brain_mirrors` holds one row for each reporter key, harness, folder id and memory: the base version both sides last agreed on, and when the mirror last synced. It goes with its memory (a foreign key), and the store removes it
+    // once it has not synced for the tombstone retention. `brain_trash_marks` is the rolling 24 hours of trashes a reporter made (one row for each reporter and memory, so a repeated delete counts once). `brain_sync_uploads` and
+    // `brain_sync_upload_items` hold what a first or paused sync uploaded for its person to approve (the person's own data, which goes with them), with the hash of each text so that a purge for an exposed secret finds it;
+    // `memory_id` has no foreign key, because an item may name a memory that is purged. `brain_conflicts` holds an open or resolved conflict: the version on the side branch that holds the local side, the base, and the server's
+    // version it was made against. All are new. The same step is PostgreSQL step 61 and MariaDB step 61.
+    sql: `
+ALTER TABLE brain_reporters ADD COLUMN sync_direction TEXT NOT NULL DEFAULT 'off';
+CREATE TABLE brain_mirrors (
+  reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, base_version TEXT NOT NULL, synced_at INTEGER NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id, memory_id)
+);
+CREATE INDEX brain_mirrors_memory ON brain_mirrors(memory_id, synced_at);
+CREATE INDEX brain_mirrors_synced ON brain_mirrors(synced_at);
+CREATE TABLE brain_trash_marks (
+  reporter_key TEXT NOT NULL, memory_id TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (reporter_key, memory_id)
+);
+CREATE INDEX brain_trash_marks_t ON brain_trash_marks(t);
+CREATE TABLE brain_sync_uploads (
+  id TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX brain_sync_uploads_person ON brain_sync_uploads(person_id, created_at);
+CREATE INDEX brain_sync_uploads_created ON brain_sync_uploads(created_at);
+CREATE TABLE brain_sync_upload_items (
+  upload_id TEXT NOT NULL REFERENCES brain_sync_uploads(id) ON DELETE CASCADE, pos INTEGER NOT NULL, name TEXT NOT NULL, memory_id TEXT, hash TEXT NOT NULL, scan TEXT, approved INTEGER NOT NULL, content_json TEXT NOT NULL,
+  PRIMARY KEY (upload_id, pos)
+);
+CREATE INDEX brain_sync_upload_items_hash ON brain_sync_upload_items(hash);
+CREATE INDEX brain_sync_upload_items_memory ON brain_sync_upload_items(memory_id);
+CREATE TABLE brain_conflicts (
+  id TEXT PRIMARY KEY, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, base_version TEXT NOT NULL,
+  side_version TEXT NOT NULL, server_version TEXT NOT NULL, created_at INTEGER NOT NULL, resolved_at INTEGER, resolution TEXT, resolved_version TEXT
+);
+CREATE INDEX brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
+CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
+CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

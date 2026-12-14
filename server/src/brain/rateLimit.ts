@@ -8,6 +8,8 @@ export interface Rate {
 
 /** Tool calls per session. */
 export const CALL_RATES: readonly Rate[] = [{ max: 60, ms: 60_000 }];
+/** Calls of a sync per session (#1408): a sync reads one version for each file it writes or merges, so a first sync of a few hundred files must not be held to a model's 60 tool calls a minute. */
+export const SYNC_RATES: readonly Rate[] = [{ max: 600, ms: 60_000 }];
 /** Saves per session: a minute and an hour. */
 export const SAVE_RATES: readonly Rate[] = [
   { max: 20, ms: 60_000 },

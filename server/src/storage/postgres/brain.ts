@@ -1,5 +1,5 @@
 // The queries of the memory store (#1397) on PostgreSQL: the same statements as SQLite's `brain.ts`, over `PgDb`. The logic is `brainStoreOver` in `../brainStore.ts`.
-import type { DbProjectNotice, BrainDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
+import type { DbProjectNotice, BrainCoreDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
 import type { PgDb } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
@@ -73,7 +73,7 @@ const LIST_ORDER: Record<DbList['sort'], string> = {
 };
 const listOrder = (sort: DbList['sort']): string => `CASE WHEN m.pinned_at IS NULL THEN 1 ELSE 0 END, m.pinned_at DESC, ${LIST_ORDER[sort]}, m.seq DESC`;
 
-export function pgBrainDb(db: PgDb): BrainDb {
+export function pgBrainDb(db: PgDb): BrainCoreDb {
   const run = (sql: string, params: Arg[]): Promise<number> => db.run(sql, params);
   const idList = (rows: { id: string }[]): string[] => rows.map((r) => r.id);
   return {

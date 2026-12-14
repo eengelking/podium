@@ -3,12 +3,12 @@
 // Nothing here names a database. Both settings are off until the person turns them on, and an absent row is `off`: turning a mode off deletes its row, which keeps nothing else the
 // person set (the mirror state of #1400 is kept in its own table).
 import { BRAIN_MODES, brainModeOf } from '../../../plugin/core/protocol.js';
-import { BRAIN_ACCESS, type BrainAccess, type BrainAccessApi, type BrainSetting } from './types.js';
+import { BRAIN_ACCESS, SYNC_DIRECTIONS, type BrainAccess, type BrainAccessApi, type BrainSetting, type SyncDirection } from './types.js';
 
 /** The longest reporter key a table holds on every database (`reporters.key`). */
 const REPORTER_KEY_MAX = 383;
 
-export interface DbBrainMode { reporter_key: string; person_id: number; mode: string; enabled: number; access: string; updated_at: number }
+export interface DbBrainMode { reporter_key: string; person_id: number; mode: string; enabled: number; access: string; sync_direction: string; updated_at: number }
 export interface DbBrainAgent { reporter_key: string; person_id: number; project_id: number; granted_at: number }
 
 /** The queries the brain access store needs. The order of rows is the one named. */
@@ -23,6 +23,8 @@ export interface BrainAccessDb {
   disableMode(reporterKey: string, now: number): Promise<void>;
   /** Sets what a reporter's agents may do and keeps the rest of its row; a reporter with no row gets one that is off, with mode `sync`. */
   setAccess(personId: number, reporterKey: string, access: string, now: number): Promise<void>;
+  /** Sets how a reporter syncs its memory folders (#1408) and keeps the rest of its row; a reporter with no row gets one that is off, with mode `sync`. */
+  setSyncDirection(personId: number, reporterKey: string, direction: string, now: number): Promise<void>;
   /** Every permission of a person for an agent to act as maintainer: by reporter key, then project id. */
   agents(personId: number): Promise<DbBrainAgent[]>;
   /** The permission a reporter's agents have in one project, with the person who gave it. */
@@ -39,6 +41,11 @@ function settingOf(r: DbBrainMode | undefined): BrainSetting {
   const on = !!r && r.enabled === 1;
   const access: BrainAccess = r?.access === 'readwrite' ? 'readwrite' : 'read'; // anything else reads as the safe side
   return { mode: on ? chosen : 'off', chosen, on, access };
+}
+
+/** The sync direction a stored row comes to: `off` for no row, and for anything that is not `pull` or `both`, so a value this server does not know never syncs. */
+function directionOf(r: DbBrainMode | undefined): SyncDirection {
+  return r?.sync_direction === 'pull' || r?.sync_direction === 'both' ? r.sync_direction : 'off';
 }
 
 const checkTime = (t: number): void => {
@@ -71,6 +78,20 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
       checkTime(now);
       if (!BRAIN_ACCESS.includes(access)) throw new RangeError('A brain access is read or readwrite');
       await db.setAccess(personId, reporterKey, access, now);
+    },
+    async syncDirectionOf(reporterKey) {
+      checkKey(reporterKey);
+      const r = await db.mode(reporterKey);
+      return { personId: r?.person_id ?? null, direction: directionOf(r) };
+    },
+    async syncDirectionsOf(personId) {
+      return (await db.modes(personId)).map((r) => ({ reporterKey: r.reporter_key, direction: directionOf(r), updatedAt: r.updated_at }));
+    },
+    async setSyncDirection(personId, reporterKey, direction, now) {
+      checkKey(reporterKey);
+      checkTime(now);
+      if (!SYNC_DIRECTIONS.includes(direction)) throw new RangeError('A sync direction is off, pull or both');
+      await db.setSyncDirection(personId, reporterKey, direction, now);
     },
     async agentGrantsOf(personId) {
       return (await db.agents(personId)).map((r) => ({ reporterKey: r.reporter_key, projectId: r.project_id, grantedAt: r.granted_at }));

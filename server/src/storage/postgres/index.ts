@@ -27,6 +27,7 @@ import { pgCredentialHistoryDb } from './credentialHistory.js';
 import { projectStoreOver } from '../projectStore.js';
 import { brainStoreOver } from '../brainStore.js';
 import { pgBrainDb } from './brain.js';
+import { pgBrainSyncDb } from './brainSync.js';
 import { pgBrainAccessDb } from './brainAccess.js';
 import { pgAccessAlertDb } from './accessAlerts.js';
 import { pgProjectDb } from './projects.js';
@@ -65,7 +66,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
   let connection: PgActivityConnection | null = null;
   const activityOf = (): PgActivityConnection => (connection ??= new PgActivityConnection(activityDb));
   let closed = false;
-  const brain = brainStoreOver(pgBrainDb(main));
+  const brain = brainStoreOver({ ...pgBrainDb(main), ...pgBrainSyncDb(main) });
   const tx: Storage['tx'] = (fn) => main.tx(fn);
   const notices = accessNoticesOver(pgAccessNoticeDb(main));
   const projects = projectsWithAccessNotices(projectStoreOver(pgProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);

@@ -4,15 +4,16 @@
 import { referencesOf } from './brainReferences.js';
 import { pageIn } from './projectRows.js';
 import {
-  BRAIN_LIMIT_RANGES, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt,
+  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
   type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
-  type BrainLimitsResult, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
-  type SaveMemory, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
+  type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
+  type SaveMemory, type SyncSetItem, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
 } from './brainRows.js';
 import {
   addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
   type StoredWeight, type UseKind, type UseResult, type VoteEvent, type VoteReason, type VoteResult, type WeightChange, type WeightHistory, type WeightSettings, type WeightSettingsResult, type WeightState,
 } from './brainWeight.js';
+import type { BrainSyncDb, DbConflict, DbFolder, DbMirror } from './brainSyncDb.js';
 import type { Paged, PageIn } from './rows.js';
 import type { BrainStore } from './types.js';
 
@@ -160,7 +161,10 @@ const SHOWN_SCAN_MAX = 5000;
 interface DbLogFilter { by: 'project_id' | 'owner_id' | 'memory_id' | 'session_id'; value: string | number }
 
 /** The queries the memory store needs. Each is one statement; the order of rows is the one named. A list of ids to delete is at most one batch long. */
-export interface BrainDb {
+/** What `BrainDb` holds beside the queries of sync (`BrainSyncDb`), which each adapter writes in its own file. */
+export type BrainCoreDb = Omit<BrainDb, keyof BrainSyncDb>;
+
+export interface BrainDb extends BrainSyncDb {
   /** One transaction; a call made inside one that is open joins it. */
   tx<T>(fn: () => Promise<T>): Promise<T>;
   insertMemoryRow(m: DbMemory): Promise<void>;
@@ -337,6 +341,8 @@ const scopeOf = (reader: BrainReader, hideAt: number): DbScope => ({
 const checkId = (n: number, what: string): void => {
   if (!Number.isSafeInteger(n) || n < 1) throw new BrainError('invalid', `${what} is a person or project id`);
 };
+/** The rows a read of the set a folder mirrors takes at a time. */
+const SYNC_SET_PAGE = 500;
 const GLOBAL_TYPES: BrainType[] = ['user', 'feedback'];
 const REQUEST_ACTIONS: BrainRequestAction[] = ['add', 'update', 'remove', 'link'];
 const EDGE_KINDS = ['related', 'supersedes'];
@@ -555,7 +561,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
   /**
    * Removes the versions a memory no longer keeps: it keeps the current one, the newest 20 and every one of the last 30 days, up to the cap, and the rest go with their text.
-   * A version a mirror names as its base is kept as well while the mirror lasts; the sync that makes mirrors adds its test here (#1400). Resolves with how many it removed.
+   * A version a live mirror names as its base is kept as well, and the version cap does not remove it: the mirror wins until it expires (SPEC 13.9). So is the local side of an open conflict (#1408).
+   * Resolves with how many it removed.
    */
   async function trimVersions(memoryId: string, currentId: string | null, now: number, limits: BrainLimits): Promise<number> {
     const all = await db.versionTimes(memoryId);
@@ -566,6 +573,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       kept = [...current, ...kept.filter((v) => v.id !== currentId).slice(0, Math.max(0, limits.versionsPerMemory - current.length))];
     }
     const keep = new Set(kept.map((v) => v.id));
+    for (const id of await db.mirrorBaseIds(memoryId, now - limits.tombstoneDays * DAY_MS)) keep.add(id);
+    for (const c of await db.conflictRowsOf(memoryId)) if (c.resolved_at === null) keep.add(c.side_version);
     const drop = all.filter((v) => !keep.has(v.id)).map((v) => v.id);
     if (drop.length > 0) await db.deleteVersionRows(drop);
     return drop.length;
@@ -573,6 +582,12 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
   /** Makes a memory a tombstone in the step that removes its text, every old version, the proposed text of its requests and its edges. */
   async function tombstone(row: DbMemory, reason: BrainDeleteReason, by: BrainActor | null, now: number, typed?: string): Promise<{ versions: number; requests: number }> {
+    // Whatever the retention, no version goes while a mirror or an upload still holds its text: every version of the memory goes, a mirror base and a conflict's local side included, and so does any
+    // upload of a first or paused sync that names the memory or holds a text with the hash of one of its versions (#1408). A mirror row keeps only a version id, so the next sync of that mirror deletes its file.
+    const hashes = await db.versionHashes(row.id);
+    for (let i = 0; i === 0 || i < hashes.length; i += 100) await db.deleteUploadItemsHolding(row.id, hashes.slice(i, i + 100));
+    await db.deleteEmptyUploads();
+    await db.deleteConflictsOf(row.id);
     const versions = await db.deleteVersionsOf(row.id);
     const requests = await db.blankRequestsOf(row.id);
     await db.deleteEdgesOf(row.id);
@@ -823,6 +838,56 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     return ids.length === 0 ? new Map() : new Map((await db.flagCounts(ids)).map((c) => [c.memory_id, Number(c.n)]));
   }
 
+  // Sync (#1408, SPEC 13.5): the mirrors, the rolling count of trashes, the uploads of a first or a paused sync, and conflicts.
+  const chunks = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+  const syncText = (what: string, s: unknown, max: number): string => {
+    if (typeof s !== 'string' || s.length < 1 || s.length > max) throw new BrainError('invalid', `${what} is 1 to ${max} characters`);
+    return s;
+  };
+  /** A folder of a reporter, checked: the lengths every database holds. */
+  function checkedFolder(f: MirrorFolder): DbFolder {
+    return { reporter_key: syncText('A reporter key', f.reporterKey, 383), harness: syncText('A harness', f.harness, SYNC_HARNESS_MAX), folder_id: syncText('A folder id', f.folderId, SYNC_FOLDER_MAX) };
+  }
+  const folderOfRow = (r: DbFolder): MirrorFolder => ({ reporterKey: r.reporter_key, harness: r.harness, folderId: r.folder_id });
+  const conflictOf = (c: DbConflict): ConflictRow => ({
+    ...folderOfRow(c), id: c.id, memoryId: c.memory_id, baseVersion: c.base_version, sideVersion: c.side_version, serverVersion: c.server_version, createdAt: c.created_at,
+    resolvedAt: c.resolved_at, resolution: c.resolution as ConflictResolution | null, resolvedVersion: c.resolved_version,
+  });
+  /** The personal memory of this owner that is active or flagged, or a refusal: only a person's own memories are mirrored, and no sync changes a project memory. */
+  async function ownMemoryRow(id: string, ownerId: number): Promise<DbMemory> {
+    const row = await db.memoryRow(syncText('A memory id', id, 64));
+    if (!row || (row.state !== 'active' && row.state !== 'flagged')) throw notFound();
+    if (row.kind !== 'personal' || row.owner_id !== ownerId) throw new BrainError('invalid', "Only the owner's own personal memories are synced");
+    return row;
+  }
+  /** A version of the memory, or a refusal. */
+  async function versionOfMemory(versionId: string, memoryId: string): Promise<DbVersion> {
+    const v = await db.versionRow(syncText('A version id', versionId, 64));
+    if (!v || v.memory_id !== memoryId) throw new BrainError('invalid', 'A version of the memory is named');
+    return v;
+  }
+  /** The mirrors of a folder with the state of each memory, as the plan of a sync reads them. */
+  async function mirrorRowsOf(folder: MirrorFolder, now: number): Promise<MirrorRow[]> {
+    const f = checkedFolder(folder);
+    const limits = await limitsFor();
+    const rows = await db.mirrorRows(f);
+    const memories = new Map<string, DbMemory>();
+    for (const part of chunks(rows.map((r) => r.memory_id), 200)) for (const m of await db.memoryRowsByIds(part)) memories.set(m.id, m);
+    const wanted = new Set<string>();
+    for (const r of rows) (wanted.add(r.base_version), memories.get(r.memory_id)?.version_id && wanted.add(memories.get(r.memory_id)!.version_id!));
+    const hashes = new Map<string, string>();
+    for (const part of chunks([...wanted], 200)) for (const v of await db.versionHashesByIds(part)) hashes.set(v.id, v.hash);
+    const open = new Map((await db.openConflictRowsOfFolder(f)).map((c) => [c.memory_id, c.id]));
+    return rows.map((r) => {
+      const m = memories.get(r.memory_id);
+      return {
+        ...folderOfRow(r), memoryId: r.memory_id, baseVersion: r.base_version, syncedAt: r.synced_at, expired: r.synced_at < now - limits.tombstoneDays * DAY_MS,
+        state: (m?.state as BrainState | undefined) ?? 'missing', currentVersion: m?.version_id ?? null, currentHash: (m?.version_id && hashes.get(m.version_id)) || null,
+        baseHash: hashes.get(r.base_version) ?? null, conflictId: open.get(r.memory_id) ?? null,
+      };
+    });
+  }
+
   return {
     async createMemory(input: NewMemory, now, o) {
       checkTime(now);
@@ -1054,6 +1119,12 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         (ids) => db.tx(async () => (await db.deleteLogRows(ids.map(Number)), ids.length)),
         size,
       );
+      // A mirror that has not synced for the tombstone retention expires and goes (SPEC 13.9), before the versions are checked, so the same sweep trims the base versions it named.
+      const mirrors = await batches(
+        async (n) => (await db.expiredMirrorRows(now - limits.tombstoneDays * DAY_MS, n)).map((m) => JSON.stringify(m)),
+        (keys) => db.tx(async () => (await db.deleteMirrors(keys.map((k) => JSON.parse(k) as DbMirror)), keys.length)),
+        size,
+      );
       const versions = await batches(
         (n) => db.versionCheckIds(now - DAY_MS, n),
         (ids) =>
@@ -1076,15 +1147,200 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const requests = await batches((n) => db.decidedRequestIds(now - REQUEST_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteRequestRows(ids), ids.length)), size);
       const queries = await batches((n) => db.queryIdsBefore(now - QUERY_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteQueryRows(ids), ids.length)), size);
       const changes = await batches((n) => db.changeIdsBefore(now - limits.tombstoneDays * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteChangeRows(ids), ids.length)), size);
+      const conflicts = await batches((n) => db.resolvedConflictIdsBefore(now - CONFLICT_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteConflictRows(ids), ids.length)), size);
+      // An upload that nobody approved is purged after 7 days, and an approved one that the next plan did not take is too: no text of a file waits longer.
+      const uploads = await batches((n) => db.uploadIdsBefore(now - SYNC_UPLOAD_KEEP_DAYS * DAY_MS, n), (ids) => db.tx(async () => (await db.deleteUploadRows(ids), ids.length)), size);
+      const trashMarks = await db.deleteTrashMarksBefore(now - DAY_MS);
       return {
         trashed: trashed.n, ownerless: ownerless.n, tombstones: tombstones.n, versions: versions.n, requests: requests.n, notices, queries: queries.n, changes: changes.n, log: logged + loads.n, marks: marks.n, faded: faded.n,
-        more: [faded, trashed, ownerless, tombstones, loads, versions, requests, marks, queries, changes].some((b) => b.more),
+        mirrors: mirrors.n, conflicts: conflicts.n, uploads: uploads.n, trashMarks,
+        more: [faded, trashed, ownerless, tombstones, loads, versions, requests, marks, queries, changes, mirrors, conflicts, uploads].some((b) => b.more),
       };
     },
 
     projectMemoryCount: (projectId) => db.countMemoryRows({ project_id: projectId, states: LIVE }),
 
     changeKnown: (id) => db.changeRow(id),
+
+    latestChange: async () => (await db.latestChangeId()) ?? null,
+
+    async syncSet(ownerId, projectId, includeGlobal) {
+      checkId(ownerId, 'A person');
+      if (projectId !== null) checkId(projectId, 'A project');
+      const out = new Map<string, SyncSetItem>();
+      // The owner's own personal memories, a page at a time (a memory that changes between two pages is kept once); the project is kept here because a Global memory has none, which a filter of the query cannot say.
+      for (let offset = 0; ; offset += SYNC_SET_PAGE) {
+        const rows = await db.memoryRows({ kind: 'personal', owner_id: ownerId, states: ['active', 'flagged'] }, SYNC_SET_PAGE, offset);
+        for (const r of rows) {
+          const mine = r.project_id === null ? includeGlobal : r.project_id === projectId;
+          const v = mine && r.version_id !== null ? await db.versionRow(r.version_id) : undefined;
+          if (v) out.set(r.id, { memoryId: r.id, versionId: v.id, hash: v.hash, name: v.name, state: r.state as 'active' | 'flagged', projectId: r.project_id });
+        }
+        if (rows.length < SYNC_SET_PAGE) break;
+      }
+      return [...out.values()].sort((a, b) => byCodeUnit(a.memoryId, b.memoryId));
+    },
+
+    async memoryOfVersion(versionId) {
+      return (await db.versionRow(versionId))?.memory_id;
+    },
+
+    async setMirrors(folder, entries, ownerId, now) {
+      checkTime(now);
+      checkId(ownerId, 'A person');
+      const f = checkedFolder(folder);
+      if (!Array.isArray(entries) || entries.length > SYNC_ENTRIES_MAX) throw new BrainError('invalid', `A call names at most ${SYNC_ENTRIES_MAX} mirrors`);
+      await db.tx(async () => {
+        for (const e of entries) {
+          await ownMemoryRow(e.memoryId, ownerId);
+          await versionOfMemory(e.baseVersion, e.memoryId);
+          await db.upsertMirrorRow({ ...f, memory_id: e.memoryId, base_version: e.baseVersion, synced_at: now });
+        }
+      });
+      return entries.length;
+    },
+
+    async mirrorsOf(folder, now) {
+      checkTime(now);
+      return mirrorRowsOf(folder, now);
+    },
+
+    async removeMirrors(folder, memoryIds) {
+      const f = checkedFolder(folder);
+      let n = 0;
+      for (const part of chunks(memoryIds, 200)) n += await db.deleteMirrorRows(f, part);
+      return n;
+    },
+
+    async noteSyncTrash(reporterKey, memoryId, now) {
+      checkTime(now);
+      const key = syncText('A reporter key', reporterKey, 383);
+      const id = syncText('A memory id', memoryId, 64);
+      const since = now - DAY_MS;
+      // A delete the reporter repeats, or that waits for the person's approval, is one: the mark keeps the time of the first within the window.
+      await db.tx(async () => {
+        const mark = await db.trashMarkRow(key, id);
+        if (!mark || mark.t <= since) await db.upsertTrashMark({ reporter_key: key, memory_id: id, t: now });
+      });
+      return db.countTrashMarks(key, since);
+    },
+
+    async syncTrashes(reporterKey, now) {
+      checkTime(now);
+      return db.countTrashMarks(syncText('A reporter key', reporterKey, 383), now - DAY_MS);
+    },
+
+    async saveSyncUpload(input, now, limits) {
+      checkTime(now);
+      checkId(input.personId, 'A person');
+      const f = checkedFolder(input);
+      if (input.kind !== 'import' && input.kind !== 'pause') throw new BrainError('invalid', 'An upload is an import or a pause');
+      if (!Array.isArray(input.items) || input.items.length > SYNC_ENTRIES_MAX) throw new BrainError('invalid', `An upload holds at most ${SYNC_ENTRIES_MAX} files`);
+      const l = await limitsFor(limits);
+      const items = input.items.map((i, pos) => {
+        const content = checkedContent(i.content, l, uploadStub(i.content));
+        return {
+          upload_id: '', pos, name: syncText('A file name', i.name, 300), memory_id: i.memoryId == null ? null : syncText('A memory id', i.memoryId, 64), hash: contentHash({ ...content, resources: content.resources.map((r, k) => ({ ...r, id: i.content.resources[k]!.id ?? '' })) }),
+          scan: i.scan == null ? null : syncText('A scan result', i.scan, 120), approved: 0, content_json: JSON.stringify(content),
+        };
+      });
+      const id = randomId();
+      await db.tx(async () => {
+        await db.insertUploadRow({ ...f, id, person_id: input.personId, kind: input.kind, created_at: now });
+        for (const i of items) await db.insertUploadItemRow({ ...i, upload_id: id });
+      });
+      return { id, items: items.length };
+    },
+
+    async syncUpload(id) {
+      const u = await db.uploadRow(id);
+      if (!u) return undefined;
+      const items = (await db.uploadItemRows(id)).map((i) => ({
+        pos: i.pos, name: i.name, memoryId: i.memory_id, hash: i.hash, scan: i.scan, approved: i.approved === 1, content: JSON.parse(i.content_json) as BrainContent,
+      }));
+      return { ...folderOfRow(u), id: u.id, personId: u.person_id, kind: u.kind as 'import' | 'pause', createdAt: u.created_at, items };
+    },
+
+    async approveSyncUpload(id, positions) {
+      const u = await db.uploadRow(id);
+      if (!u) throw new BrainError('not-found', 'No such upload');
+      const all = (await db.uploadItemRows(id)).map((i) => i.pos);
+      const named = positions === 'all' ? all : positions.filter((p) => all.includes(p));
+      return named.length === 0 ? 0 : db.approveUploadItems(id, named);
+    },
+
+    deleteSyncUpload: (id) => db.deleteUploadRow(id),
+
+    async openConflict(input, now, limits) {
+      checkTime(now);
+      checkId(input.ownerId, 'A person');
+      const f = checkedFolder(input);
+      const l = await limitsFor(limits);
+      const out = await db.tx(async () => {
+        const row = await ownMemoryRow(input.memoryId, input.ownerId);
+        const baseRow = await versionOfMemory(input.baseVersion, row.id);
+        if (input.baseVersion === row.version_id) throw new BrainError('invalid', 'A conflict is for a memory that has moved on from the base');
+        const current = await loadVersion((await db.versionRow(row.version_id!))!);
+        // The file was made from the base, so its resources are the base's, including one the server removed since, and the ones the side this folder has open gave to its new ones, which a reporter calls them by from then on.
+        const open = await db.openConflictRow(f, row.id);
+        const openSide = open ? await db.versionRow(open.side_version) : undefined;
+        const known = [...current.content.resources];
+        for (const r of [...(await loadVersion(baseRow)).content.resources, ...(openSide ? (await loadVersion(openSide)).content.resources : [])]) if (!known.some((x) => x.id === r.id)) known.push(r);
+        const content = checkedContent(input.content, l, { ...current.content, resources: known });
+        const hash = contentHash(content);
+        if (hash === current.hash) throw new BrainError('invalid', "The local text is the server's: that converges and is no conflict");
+        // The same text is the same file again, though the server made an id for each resource the file had none for.
+        const noIds = (c: BrainContent): string => contentHash({ ...c, resources: c.resources.map((r) => ({ ...r, id: '' })) });
+        if (open && openSide && noIds((await loadVersion(openSide)).content) === noIds(content)) return { conflict: open, made: false };
+        // A file that changed again after its conflict was stored replaces that side: one conflict is open for a mirror, and the old side goes with its text.
+        if (open) await db.deleteVersionRows([open.side_version]);
+        const sideId = randomId();
+        await insertVersion(versionOf(sideId, row.id, input.baseVersion, null, input.author, null, null, now, content), content);
+        const conflict: DbConflict = {
+          ...f, id: open?.id ?? randomId(), memory_id: row.id, base_version: input.baseVersion, side_version: sideId, server_version: row.version_id!, created_at: now, resolved_at: null, resolution: null, resolved_version: null,
+        };
+        await (open ? db.updateConflictRow(conflict) : db.insertConflictRow(conflict));
+        return { conflict, made: true };
+      });
+      return { conflict: conflictOf(out.conflict), made: out.made };
+    },
+
+    async conflictsOf(memoryId) {
+      return (await db.conflictRowsOf(memoryId)).map(conflictOf);
+    },
+
+    async resolveConflict(id, choice, by, now, limits) {
+      checkTime(now);
+      const l = await limitsFor(limits);
+      const out = await db.tx(async () => {
+        const c = await db.conflictRow(id);
+        if (!c) throw new BrainError('not-found', 'No such conflict');
+        if (c.resolved_at !== null) throw new BrainError('invalid', 'The conflict is resolved');
+        const row = await db.memoryRow(c.memory_id);
+        if (!row || row.state === 'deleted' || row.state === 'trashed') throw notFound();
+        const sideRow = await db.versionRow(c.side_version);
+        if (!sideRow) throw notFound();
+        const current = await loadVersion((await db.versionRow(row.version_id!))!);
+        const content = choice === 'server' ? current.content : choice === 'local' ? (await loadVersion(sideRow)).content : checkedContent(choice.content, l, current.content);
+        checkGlobal(row.kind, row.project_id, content.type);
+        // The choice makes a version whose parents are the server's current version and the stored local side, even when its text is the current one's: the history says the conflict was settled.
+        const versionId = randomId();
+        await insertVersion(versionOf(versionId, row.id, current.id, sideRow.id, by, null, null, now, content), content);
+        row.version_id = versionId;
+        row.type = content.type;
+        await change(row, 'resolve', now);
+        await trimVersions(row.id, versionId, now, l);
+        const resolved: DbConflict = { ...c, resolved_at: now, resolution: choice === 'server' || choice === 'local' ? choice : 'merged', resolved_version: versionId };
+        await db.updateConflictRow(resolved);
+        // The conflicted mirror's base becomes the stored local side, so its next sync finds the file the same as its base and the server changed: a fast-forward. Without this the conflict would open at every sync.
+        const mirror = await db.mirrorRow(c, c.memory_id);
+        // A server restored to an earlier point has no mirror for it: it is made at the side, or the same file would open this conflict again at every sync.
+        await db.upsertMirrorRow({ ...(mirror ?? { reporter_key: c.reporter_key, harness: c.harness, folder_id: c.folder_id, memory_id: c.memory_id, synced_at: now }), base_version: sideRow.id });
+        return { conflict: resolved, row };
+      });
+      await changed([out.row.id]);
+      return { conflict: conflictOf(out.conflict), memory: await viewOf(out.row) };
+    },
 
     addEdge: async (e, now) => {
       checkTime(now);
