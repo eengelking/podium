@@ -12,7 +12,7 @@ import { storageSpec } from "../server/src/storage/index.ts";
 import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
-  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, containerStartVerdict, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel,
+  bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, containerStartVerdict, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel, objectNames, checkoutLabels, readCheckout,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -1591,7 +1591,7 @@ describe("podiumctl backup and restore in container mode (#1392)", () => {
    * A stand-in engine. `run` does what the real one would: it runs the script podiumctl sends, on this machine, with the
    * mounted paths put where this test keeps them. Every call is written down.
    */
-  function fakeEngine(s: Sandbox, opts: { volume?: boolean; image?: boolean; build?: string; fail?: boolean } = {}) {
+  function fakeEngine(s: Sandbox, opts: { volume?: boolean; image?: boolean; build?: string; fail?: boolean; imageName?: string } = {}) {
     const vol = path.join(s.root, "volume");
     const app = path.join(s.root, "image-app");
     const calls = path.join(s.root, "calls");
@@ -1606,7 +1606,7 @@ if (['--version', 'info'].includes(argv[0])) process.exit(0);
 if (argv[0] === 'volume') process.exit(${opts.volume === false ? 1 : 0});
 if (argv[0] === 'image') process.exit(${opts.image === false ? 1 : 0});
 if (argv[0] !== 'run') process.exit(1);
-const at = argv.indexOf('localhost/podium:latest');
+const at = argv.indexOf(${JSON.stringify(opts.imageName ?? "localhost/podium:latest")});
 const [node, e, script, op, arg] = argv.slice(at + 1);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify([...argv.slice(0, at + 1), op]) + '\\n');
 if (${!!opts.fail}) { process.stderr.write('Error: the engine broke'); process.exit(125); }
@@ -1712,11 +1712,187 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, [e, script, op, mapp
     expect(r.stderr).not.toContain("    at ");
   }));
 
+  it("reaches an instance's own volume and image, never the install's (#1624)", () => container((s) => {
+    const { vol, called } = fakeEngine(s, { imageName: "localhost/podium-t1:latest" });
+    seedVolume(vol, path.join(s.home, "tls"));
+    const dir = path.join(s.root, "backup");
+    const env = { PODIUMCTL_INSTANCE: "t1", PODIUM_ISSUE: "1624" };
+    const b = s.run(["backup", dir], env);
+    expect(b.stderr).toBe("");
+    expect(b.status).toBe(0);
+    const r = s.run(["restore", dir, "--yes"], env);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("in the volume podium-t1-data");
+    const runs = called().filter((c) => c[0] === "run");
+    expect(runs.length).toBeGreaterThan(4);
+    for (const c of runs) {
+      expect(c).toContain("podium-t1-data:/data");
+      expect(c).toContain("localhost/podium-t1:latest");
+      expect(c).toContain("dev.podium.issue=1624");
+      expect(c).not.toContain("podium-data:/data");
+      expect(c).not.toContain("localhost/podium:latest");
+    }
+    for (const c of called()) expect(c.filter((a) => /^(podium-data|localhost\/podium:latest)$/.test(a))).toEqual([]);
+  }));
+
   it("mounts the TLS folder as the server's container does, under each engine", () => {
     const base = { image: "img", volume: "vol" };
     expect(dataRunArgs({ ...base, engine: "podman", tlsDir: "/h/tls" })).toEqual(["run", "--rm", "-i", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", "vol:/data", "-v", "/h/tls:/data/tls:U", "img"]);
     expect(dataRunArgs({ ...base, engine: "docker", tlsDir: "/h/tls" })).toContain("/h/tls:/data/tls");
     expect(dataRunArgs({ ...base, engine: "docker", tlsDir: null }).join(" ")).not.toContain("/data/tls");
+  });
+});
+
+describe("podiumctl PODIUMCTL_INSTANCE names every object for a throwaway run (#1624)", () => {
+  /** The install's own objects, and the fixed names of a database podiumctl runs (SPEC 4, "A database podiumctl runs"). An instance's engine calls name none of them. */
+  const FIXED = ["podium", "podium-data", "localhost/podium:latest", "podium-postgres", "podium-postgres-data", "podium-mariadb", "podium-mariadb-data", "podium-net"];
+  /** Whether one engine argument names an object: the name alone, or a volume mounted as `name:/path`. */
+  const names = (arg: string, name: string) => arg === name || arg.startsWith(`${name}:/`);
+  const container = "PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman";
+
+  /**
+   * A stand-in podman that writes down every call. It runs nothing: a container is "running" while `<root>/running` exists, and a
+   * volume exists while `<root>/volume` does (`volume create` makes it, `volume rm` removes it).
+   */
+  function standIn(s: Sandbox) {
+    const J = JSON.stringify;
+    fs.writeFileSync(path.join(s.bin, "podman"), `#!${process.execPath}
+const fs = require('fs');
+const argv = process.argv.slice(2);
+fs.appendFileSync(${J(path.join(s.root, "calls"))}, JSON.stringify(argv) + '\\n');
+const [a, b] = argv;
+if (a === 'container' && b === 'inspect') {
+  if (!fs.existsSync(${J(path.join(s.root, "running"))})) process.exit(1);
+  process.stdout.write(argv.some((x) => x.includes('Mounts')) ? '[{"Destination":"/data/tls"}]' : 'running healthy');
+} else if (a === 'volume' && b === 'inspect') process.exit(fs.existsSync(${J(path.join(s.root, "volume"))}) ? 0 : 1);
+else if (a === 'volume' && b === 'create') fs.writeFileSync(${J(path.join(s.root, "volume"))}, '');
+else if (a === 'volume' && b === 'rm') fs.rmSync(${J(path.join(s.root, "volume"))}, { force: true });
+`, { mode: 0o755 });
+  }
+
+  const COMMANDS = [["build"], ["start"], ["stop"], ["restart"], ["status"], ["logs"], ["shell"], ["health"], ["config"], ["backup", "BACKUP"], ["restore", "BACKUP", "--yes"], ["rm"], ["rm", "--purge", "--yes"]];
+
+  /** Runs every command, with the container stopped and then running, and returns each one's engine calls. */
+  function everyCommand(s: Sandbox, env: Record<string, string>) {
+    const calls = path.join(s.root, "calls");
+    const out: { cmd: string; calls: string[][]; stdout: string }[] = [];
+    for (const state of ["stopped", "running"]) {
+      if (state === "running") fs.writeFileSync(path.join(s.root, "running"), "");
+      for (const args of COMMANDS) {
+        // A backup needs a volume to look at; `start` under an instance has made it already, and `rm --purge` takes it away.
+        if (args[0] === "backup") fs.writeFileSync(path.join(s.root, "volume"), "");
+        fs.rmSync(calls, { force: true });
+        const r = s.run(args.map((a) => (a === "BACKUP" ? path.join(s.root, "backup") : a)), env);
+        out.push({ cmd: `${state}: ${args.join(" ")}`, calls: fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]) : [], stdout: r.stdout });
+      }
+    }
+    return out;
+  }
+
+  it("names each object as the design's table says, the database's included", () => {
+    expect(objectNames()).toEqual({
+      container: "podium", volume: "podium-data", image: "localhost/podium:latest", network: "podium-net",
+      db: { postgres: { container: "podium-postgres", volume: "podium-postgres-data" }, mariadb: { container: "podium-mariadb", volume: "podium-mariadb-data" } },
+    });
+    expect(objectNames("t1")).toEqual({
+      container: "podium-t1", volume: "podium-t1-data", image: "localhost/podium-t1:latest", network: "podium-t1-net",
+      db: { postgres: { container: "podium-t1-postgres", volume: "podium-t1-postgres-data" }, mariadb: { container: "podium-t1-mariadb", volume: "podium-t1-mariadb-data" } },
+    });
+    const all = (n: ReturnType<typeof objectNames>) => [n.container, n.volume, n.image, n.db.postgres.container, n.db.postgres.volume, n.db.mariadb.container, n.db.mariadb.volume, n.network];
+    expect(all(objectNames())).toEqual(FIXED);
+  });
+
+  it("names none of the install's objects in any engine call under an instance, and names the instance's in every command that reaches the engine", () => sandbox((s) => {
+    standIn(s);
+    const runs = everyCommand(s, { PODIUMCTL_INSTANCE: "t1", PODIUM_ISSUE: "1624" });
+    const bad = runs.flatMap((r) => r.calls.filter((c) => c.some((a) => FIXED.some((n) => names(a, n)))).map((c) => `${r.cmd}: ${c.join(" ")}`));
+    expect(bad).toEqual([]);
+    const mine = ["podium-t1", "podium-t1-data", "localhost/podium-t1:latest"];
+    for (const r of runs.filter((x) => !/: (health|config)$/.test(x.cmd))) {
+      expect(r.calls.some((c) => c.some((a) => mine.some((n) => names(a, n)))), r.cmd).toBe(true);
+    }
+    for (const n of mine) expect(runs.some((r) => r.calls.some((c) => c.some((a) => names(a, n)))), n).toBe(true);
+  }, container));
+
+  it("puts the issue, branch and worktree labels on everything it makes under an instance, the volume included", () => sandbox((s) => {
+    standIn(s);
+    const runs = everyCommand(s, { PODIUMCTL_INSTANCE: "t1", PODIUM_ISSUE: "1624" });
+    const makes = runs.flatMap((r) => r.calls.filter((c) => c[0] === "run" || c[0] === "build" || (c[0] === "volume" && c[1] === "create")));
+    expect(makes.filter((c) => c[0] === "run" && c.includes("-d"))).toHaveLength(2); // the stopped start and the stopped restart
+    expect(makes.filter((c) => c[0] === "build")).toHaveLength(2);
+    expect(makes.filter((c) => c[0] === "volume")).toEqual([["volume", "create", "--label", "dev.podium.issue=1624", "--label", "dev.podium.branch=none", "--label", `dev.podium.worktree=${path.join(s.root, "repo")}`, "podium-t1-data"]]);
+    for (const c of makes) {
+      expect(c, c.join(" ")).toEqual(expect.arrayContaining(["dev.podium.issue=1624", "dev.podium.branch=none", `dev.podium.worktree=${path.join(s.root, "repo")}`]));
+    }
+    // The volume is made, with its labels, before the container that mounts it.
+    const start = runs.find((r) => r.cmd === "stopped: start")!.calls;
+    expect(start.findIndex((c) => c[0] === "volume" && c[1] === "create")).toBeLessThan(start.findIndex((c) => c[0] === "run"));
+  }, container));
+
+  it("gives an install without the variable the same engine arguments as before", () => sandbox((s) => {
+    standIn(s);
+    const runs = everyCommand(s, {});
+    const shown = runs.map((r) => [r.cmd, ...r.calls.map((c) => c.map((a) => (a.startsWith("const ops = ") ? "<data helper>" : a.split(s.root).join("<root>").split(`:${s.port}:`).join(":<port>:"))))]);
+    expect(shown).toEqual(BEFORE_1624);
+  }, container));
+
+  it.each(["", "T1", "t-1", "t_1", "t 1", "a".repeat(21), "data", "net", "postgres", "mariadb", "test", "e2e"])("refuses the instance name %j before it does anything", (name) => sandbox((s) => {
+    standIn(s);
+    const r = s.run(["status"], { PODIUMCTL_INSTANCE: name });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("PODIUMCTL_INSTANCE");
+    expect(fs.existsSync(path.join(s.root, "calls"))).toBe(false);
+  }, container));
+
+  it.each(["t1", "0", "a".repeat(20), "e2e1", "datanet"])("takes the instance name %j", (name) => sandbox((s) => {
+    const r = s.run(["url"], { PODIUMCTL_INSTANCE: name });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  }));
+
+  it("refuses enable and disable, whose boot unit belongs to the install, and writes no unit", () => sandbox((s) => {
+    for (const cmd of ["enable", "disable"]) {
+      const r = s.run([cmd], { PODIUMCTL_INSTANCE: "t1" });
+      expect(r.status, cmd).toBe(1);
+      expect(r.stderr).toContain("PODIUMCTL_INSTANCE");
+    }
+    expect(fs.existsSync(path.join(s.root, "Library"))).toBe(false);
+    expect(fs.existsSync(path.join(s.root, ".config"))).toBe(false);
+  }));
+
+  it("is never saved: config set refuses it, and the config file never holds it", () => sandbox((s) => {
+    expect(s.run(["config", "set", "PODIUMCTL_INSTANCE=t1"]).status).toBe(1);
+    expect(s.run(["url", "--port", "4999"], { PODIUMCTL_INSTANCE: "t1" }).status).toBe(0);
+    expect(fs.readFileSync(path.join(s.home, "config.env"), "utf8")).not.toContain("INSTANCE");
+  }));
+
+  it("status names the instance and its objects, and says the boot unit is not the instance's; an install without one shows neither", () => sandbox((s) => {
+    standIn(s);
+    const r = s.run(["status"], { PODIUMCTL_INSTANCE: "t1" });
+    expect(r.stdout).toContain("instance: t1 (container podium-t1, volume podium-t1-data, image localhost/podium-t1:latest)");
+    expect(r.stdout).toMatch(/on boot: +not for an instance/);
+    const plain = s.run(["status"]);
+    expect(plain.stdout).not.toContain("instance:");
+    expect(plain.stdout).toMatch(/on boot: +disabled/);
+  }, container));
+
+  it("--help describes the variable", () => sandbox((s) => {
+    const help = s.run(["--help"]).stdout;
+    expect(help).toContain("PODIUMCTL_INSTANCE");
+    expect(help).toContain("podium-NAME-data");
+    expect(help).toContain("localhost/podium-NAME:latest");
+    expect(help).toMatch(/enable and disable refuse/);
+  }));
+
+  it("derives the labels as scripts/container-labels.mjs does", async () => {
+    const labels = await import("./container-labels.mjs");
+    for (const branch of ["issue/1624-x", "review/7-y", "hotfix/3", "development", "detached", "none", "issue/x-1"]) {
+      for (const env of [{}, { PODIUM_ISSUE: "77" }, { PODIUM_ISSUE: "none" }, { PODIUM_ISSUE: "x y" }]) {
+        expect(checkoutLabels({ branch, worktree: "/w/x" }, env), `${branch} ${JSON.stringify(env)}`).toEqual(labels.labelsFor({ branch, worktree: "/w/x", env }));
+      }
+    }
+    const here = path.join(__dirname, "..");
+    expect(readCheckout(here)).toEqual(labels.readCheckout(here));
   });
 });
 
@@ -2176,3 +2352,204 @@ describe("podiumctl person add, the first-person line and the credential counts 
     await f.close();
   });
 });
+
+/**
+ * The engine calls of every command for an install without PODIUMCTL_INSTANCE, recorded from podiumctl as it was before #1624, against
+ * the stand-in engine of "podiumctl PODIUMCTL_INSTANCE names every object". `<root>` is the sandbox, `<port>` its free port, and
+ * `<data helper>` the script a data copy runs in the image (its text is dataFiles' source, which other changes may edit).
+ */
+const BEFORE_1624: [string, ...string[][]][] = [
+  ["stopped: build",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["build", "--build-arg", "PODIUM_BUILD=", "--build-arg", "PODIUM_NIGHTLY=", "-t", "localhost/podium:latest", "-f", "<root>/repo/Containerfile", "<root>/repo"],
+  ],
+  ["stopped: start",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["--version"],
+    ["image", "inspect", "localhost/podium:latest"],
+    ["rm", "-f", "podium"],
+    ["run", "-d", "--name", "podium", "--restart", "unless-stopped", "-p", "127.0.0.1:<port>:4317", "-p", "127.0.0.1:4318:4318", "-v", "podium-data:/data", "-v", "<root>/home/tls:/data/tls:U", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--health-cmd", "node -e \"fetch('http://127.0.0.1:4317/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"", "--health-interval", "30s", "-e", "PODIUM_TOKEN", "-e", "TZ", "-e", "HOST", "-e", "PORT", "-e", "PODIUM_DB", "-e", "PODIUM_DATA_DIR", "-e", "PODIUM_HOST_HOME", "-e", "PODIUM_TLS_PORT", "-e", "PODIUM_TLS_PUBLIC_PORT", "localhost/podium:latest"],
+    ["container", "inspect", "podium", "--format", "{{json .Mounts}}"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["logs", "--tail", "15", "podium"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["logs", "--tail", "15", "podium"],
+    ["logs", "--tail", "15", "podium"],
+  ],
+  ["stopped: stop",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["--version"],
+  ],
+  ["stopped: restart",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["--version"],
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["--version"],
+    ["image", "inspect", "localhost/podium:latest"],
+    ["rm", "-f", "podium"],
+    ["run", "-d", "--name", "podium", "--restart", "unless-stopped", "-p", "127.0.0.1:<port>:4317", "-p", "127.0.0.1:4318:4318", "-v", "podium-data:/data", "-v", "<root>/home/tls:/data/tls:U", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--health-cmd", "node -e \"fetch('http://127.0.0.1:4317/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"", "--health-interval", "30s", "-e", "PODIUM_TOKEN", "-e", "TZ", "-e", "HOST", "-e", "PORT", "-e", "PODIUM_DB", "-e", "PODIUM_DATA_DIR", "-e", "PODIUM_HOST_HOME", "-e", "PODIUM_TLS_PORT", "-e", "PODIUM_TLS_PUBLIC_PORT", "localhost/podium:latest"],
+    ["container", "inspect", "podium", "--format", "{{json .Mounts}}"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["logs", "--tail", "15", "podium"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["logs", "--tail", "15", "podium"],
+    ["logs", "--tail", "15", "podium"],
+  ],
+  ["stopped: status",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["--version"],
+    ["logs", "--tail", "30", "podium"],
+  ],
+  ["stopped: logs",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["logs", "--tail", "100", "podium"],
+  ],
+  ["stopped: shell",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["exec", "-it", "podium", "/bin/sh"],
+  ],
+  ["stopped: health",
+    ["--version"],
+  ],
+  ["stopped: config",
+    ["--version"],
+  ],
+  ["stopped: backup BACKUP",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["image", "inspect", "localhost/podium:latest"],
+    ["volume", "inspect", "podium-data"],
+    ["--version"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["run", "--rm", "-i", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", "podium-data:/data", "-v", "<root>/home/tls:/data/tls:U", "localhost/podium:latest", "node", "-e", "<data helper>", "text", "\"/data/server-version.json\""],
+  ],
+  ["stopped: restore BACKUP --yes",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["image", "inspect", "localhost/podium:latest"],
+    ["--version"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+  ],
+  ["stopped: rm",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["rm", "-f", "podium"],
+  ],
+  ["stopped: rm --purge --yes",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["rm", "-f", "podium"],
+    ["volume", "rm", "-f", "podium-data"],
+    ["rmi", "-f", "localhost/podium:latest"],
+  ],
+  ["running: build",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["build", "--build-arg", "PODIUM_BUILD=", "--build-arg", "PODIUM_NIGHTLY=", "-t", "localhost/podium:latest", "-f", "<root>/repo/Containerfile", "<root>/repo"],
+  ],
+  ["running: start",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+  ],
+  ["running: stop",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["stop", "-t", "10", "podium"],
+  ],
+  ["running: restart",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+    ["stop", "-t", "10", "podium"],
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+  ],
+  ["running: status",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+  ],
+  ["running: logs",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["logs", "--tail", "100", "podium"],
+  ],
+  ["running: shell",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["exec", "-it", "podium", "/bin/sh"],
+  ],
+  ["running: health",
+    ["--version"],
+  ],
+  ["running: config",
+    ["--version"],
+  ],
+  ["running: backup BACKUP",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["image", "inspect", "localhost/podium:latest"],
+    ["volume", "inspect", "podium-data"],
+    ["--version"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+  ],
+  ["running: restore BACKUP --yes",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["image", "inspect", "localhost/podium:latest"],
+    ["--version"],
+    ["container", "inspect", "podium", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"],
+  ],
+  ["running: rm",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["rm", "-f", "podium"],
+  ],
+  ["running: rm --purge --yes",
+    ["--version"],
+    ["--version"],
+    ["info"],
+    ["rm", "-f", "podium"],
+    ["volume", "rm", "-f", "podium-data"],
+    ["rmi", "-f", "localhost/podium:latest"],
+  ],
+];

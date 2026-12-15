@@ -11,10 +11,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = path.join(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))), '..');
-export const IMAGE = 'localhost/podium:latest';
-export const CONTAINER = 'podium';
-export const VOLUME = 'podium-data';
 export const SERVICE_LABEL = 'dev.podium.server';
+/** The kinds of database podiumctl may run, each in a container and a volume of its own (SPEC 4, "A database podiumctl runs"). */
+const DB_KINDS = ['postgres', 'mariadb'];
+/** Instance names that would make a name the install or a test script uses (`podium-data`, `podium-net`, `podium-test-*`, `podium-e2e-*`). */
+const RESERVED_INSTANCES = ['data', 'net', 'postgres', 'mariadb', 'test', 'e2e'];
+
+/**
+ * The name of every object podiumctl makes (SPEC 4, "A database podiumctl runs", #1624). With no instance they are the install's own fixed names. An instance
+ * (PODIUMCTL_INSTANCE) puts its name into each of them, the image included, so a throwaway run never acts on the install's objects
+ * and a throwaway `build` never replaces the image the install runs.
+ */
+export function objectNames(instance) {
+  const base = instance ? `podium-${instance}` : 'podium';
+  return {
+    container: base, volume: `${base}-data`, image: `localhost/${base}:latest`, network: `${base}-net`,
+    db: Object.fromEntries(DB_KINDS.map((kind) => [kind, { container: `${base}-${kind}`, volume: `${base}-${kind}-data` }])),
+  };
+}
 const INNER_PORT = 4317;
 const INNER_TLS_PORT = 4318;
 /** Container engines podiumctl drives, in the order it prefers them when more than one is installed. */
@@ -94,7 +108,7 @@ Options:
 
 Files (set PODIUMCTL_HOME to move them; default ~/.podium):
   config.env     Settings, one KEY=VALUE per line, mode 0600. Holds the generated token.
-  data/          SQLite database (standalone mode); container mode uses the volume "${VOLUME}".
+  data/          SQLite database (standalone mode); container mode uses the volume "${objectNames().volume}".
   tls/           The CA and serving certificate (container mode; standalone keeps them in data/tls).
                  Back it up and keep it private: it holds the CA key. rm and rm --purge keep it.
   podium.log     Server log (standalone mode); container mode: \`podiumctl logs\`.
@@ -152,6 +166,15 @@ Logging (server output; \`podiumctl logs\` shows it):
   Example: podiumctl config set PODIUM_LOG_SHIP_URL=http://host.containers.internal:9428
   (in container mode that name reaches this machine under Podman, host.docker.internal under Docker; standalone,
   use 127.0.0.1), then podiumctl restart
+
+A throwaway instance (for test runs; read from the environment, never saved in config.env):
+  PODIUMCTL_INSTANCE    NAME goes into the name of every object podiumctl makes, so a test run never acts on the install's own:
+                        the container podium-NAME, the volume podium-NAME-data and the image localhost/podium-NAME:latest (a
+                        build under it cannot replace the image the install runs). NAME is 1 to 20 lower-case letters and
+                        digits, and not data, net, postgres, mariadb, test or e2e. enable and disable refuse while it is set,
+                        because the boot unit is the install's. What it makes carries the dev.podium.issue, dev.podium.branch
+                        and dev.podium.worktree labels, so node scripts/podman-sweep.mjs can remove it once its worktree is
+                        gone. Give it its own PODIUMCTL_HOME and free ports (--port, PODIUM_TLS_PORT).
 
 Config keys: ${ALL_KEYS.join(', ')}.
 `;
@@ -275,21 +298,22 @@ export function serverEnv(cfg, inContainer) {
  * container and the volume, and a person can find it and back it up. Podman's :U gives the container's `node` user
  * the folder (rootless Podman maps users); Docker uses the folder as the host user made it.
  */
-export function containerRunArgs(cfg, envNames, tlsDir) {
+export function containerRunArgs(cfg, envNames, tlsDir, { names: n = objectNames(null), labels = [] } = {}) {
   return [
-    'run', '-d', '--name', CONTAINER, '--restart', 'unless-stopped',
+    'run', '-d', '--name', n.container, '--restart', 'unless-stopped',
     '-p', `${cfg.bind}:${cfg.port}:${INNER_PORT}`,
     '-p', `${cfg.bind}:${cfg.tlsPort}:${INNER_TLS_PORT}`,
     // Podman always maps host.containers.internal to this machine; Docker maps host.docker.internal only on Desktop.
     ...(cfg.engine === 'docker' ? ['--add-host', 'host.docker.internal:host-gateway'] : []),
-    '-v', `${VOLUME}:/data`,
+    '-v', `${n.volume}:/data`,
     '-v', `${tlsDir}:/data/tls${cfg.engine === 'podman' ? ':U' : ''}`,
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     // /api/health, not the fleet state route: that route builds every session's view (1.39 MB and about 13 ms at 50 sessions) every 30 s for a yes/no answer (#767).
     '--health-cmd', `node -e "fetch('http://127.0.0.1:${INNER_PORT}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"`,
     '--health-interval', '30s',
-    ...envNames.flatMap((n) => ['-e', n]),
-    IMAGE,
+    ...envNames.flatMap((e) => ['-e', e]),
+    ...labels,
+    n.image,
   ];
 }
 
@@ -384,6 +408,52 @@ const say = (m) => console.log(m);
 const sayRequested = (m) => { process.stdout.write(`${m}\n`); };
 class Fail extends Error {}
 const fail = (m) => { throw new Fail(m); };
+
+/** The instance this run acts on (null for the install itself) and the names of its objects. main sets both from PODIUMCTL_INSTANCE. */
+let instance = null;
+let names = objectNames(null);
+
+/** The instance PODIUMCTL_INSTANCE names, or null when it is not set. It is read from the environment only, never from config.env. */
+function instanceFrom(env) {
+  const name = env.PODIUMCTL_INSTANCE;
+  if (name === undefined) return null;
+  if (!/^[a-z0-9]{1,20}$/.test(name)) fail(`PODIUMCTL_INSTANCE must be 1 to 20 lower-case letters and digits, not ${JSON.stringify(name)}. Nothing was done.`);
+  if (RESERVED_INSTANCES.includes(name)) fail(`PODIUMCTL_INSTANCE cannot be "${name}": none of ${RESERVED_INSTANCES.join(', ')} may be used, because each would make a name the install or a test script uses. Nothing was done.`);
+  return name;
+}
+
+/**
+ * The labels scripts/container-labels.mjs puts on what the test scripts make (#1619): the issue, the branch and the worktree. podiumctl
+ * has no dependencies and may be copied on its own, so it cannot import that script; scripts/podiumctl.test.ts holds the two to the
+ * same answers. PODIUM_ISSUE (a number or "none") overrides the issue the branch names, as it does there.
+ */
+export function checkoutLabels({ branch, worktree }, env = {}) {
+  const forced = String(env.PODIUM_ISSUE ?? '').trim();
+  const issue = /^(\d+|none)$/.test(forced) ? forced : /^(?:issue|review|hotfix)\/(\d+)(?:-|$)/.exec(String(branch ?? ''))?.[1] ?? 'none';
+  return { 'dev.podium.issue': issue, 'dev.podium.branch': branch || 'none', 'dev.podium.worktree': worktree };
+}
+
+/** git, run in `cwd`. */
+const gitAt = (cwd) => (...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+
+/** The checkout's branch and top folder, as scripts/container-labels.mjs reads them; a folder that is not a git checkout is branch "none" and its own worktree. */
+export function readCheckout(cwd) {
+  const git = gitAt(cwd);
+  const out = (...args) => { const r = git(...args); return r.status === 0 ? r.stdout.trim() : ''; };
+  const branch = out('branch', '--show-current') || (out('rev-parse', '--short', 'HEAD') ? 'detached' : 'none');
+  return { branch, worktree: out('rev-parse', '--show-toplevel') || path.resolve(cwd) };
+}
+
+let labelCache = null;
+/**
+ * `--label k=v` for each #1619 label, for what an instance makes, so scripts/podman-sweep.mjs can remove it once the worktree that ran
+ * it is gone. The install's own objects get none, so its engine arguments are what they always were.
+ */
+function labelArgs() {
+  if (!instance) return [];
+  labelCache ??= Object.entries(checkoutLabels(readCheckout(REPO_ROOT), process.env)).flatMap(([k, v]) => ['--label', `${k}=${v}`]);
+  return labelCache;
+}
 
 function readConfigFile() {
   try { return parseEnvFile(fs.readFileSync(configPath(), 'utf8')); } catch { return {}; }
@@ -491,7 +561,7 @@ function ensureEngine(cfg) {
   fail(`${engine} is not usable (\`${engine} info\` fails)${engine === 'docker' ? '. Is Docker Desktop or the Docker daemon running, and may you use it?' : '.'}${why ? `\n${why}` : ''}`);
 }
 const containerState = (engine) => {
-  const r = ce(engine, ['container', 'inspect', CONTAINER, '--format', '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}']);
+  const r = ce(engine, ['container', 'inspect', names.container, '--format', '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}']);
   return r.status === 0 ? r.stdout.trim() : null;
 };
 /** Another installed engine that runs the podium container, e.g. Podman's while cfg.engine is now docker. */
@@ -507,12 +577,21 @@ function makePrivateDir(dir) {
 }
 /** The warning for a started container, from its mounts; says nothing when the engine cannot be asked. */
 function checkTlsStorage(cfg) {
-  const r = ce(cfg.engine, ['container', 'inspect', CONTAINER, '--format', '{{json .Mounts}}']);
+  const r = ce(cfg.engine, ['container', 'inspect', names.container, '--format', '{{json .Mounts}}']);
   if (r.status !== 0) return;
   let mounts = [];
   try { mounts = JSON.parse(r.stdout); } catch { return; }
   const warning = tlsStorageWarning(Array.isArray(mounts) ? mounts : []);
   if (warning) console.error(`podiumctl: warning: ${warning}`);
+}
+
+/**
+ * Makes an instance's data volume, with its labels, before anything mounts it: a volume the engine makes by itself for a `run` carries
+ * no label, and the sweep would never remove it. The install's volume is left to the engine, as it always was.
+ */
+function ensureInstanceVolume(cfg) {
+  if (!instance || ce(cfg.engine, ['volume', 'inspect', names.volume], { stdio: 'ignore' }).status === 0) return;
+  if (ce(cfg.engine, ['volume', 'create', ...labelArgs(), names.volume], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} volume create ${names.volume} failed`);
 }
 
 // ---------- standalone ----------
@@ -589,7 +668,7 @@ export function buildId({ hash, tag, dirty }) {
 
 /** buildId() for the checkout at `cwd`; empty when it is not a git checkout or git is missing. */
 export function gitBuild(cwd) {
-  const git = (...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const git = gitAt(cwd);
   const head = git('rev-parse', '--short=8', 'HEAD');
   if (head.status !== 0) return '';
   const tag = git('describe', '--exact-match', '--tags', 'HEAD');
@@ -632,9 +711,9 @@ async function cmdBuild(cfg) {
   const what = ` (Podium ${versionLabel(sourceVersion(), build, nightly)})`;
   if (cfg.mode === 'container') {
     ensureEngine(cfg);
-    const r = ce(cfg.engine, ['build', '--build-arg', `PODIUM_BUILD=${build}`, '--build-arg', `PODIUM_NIGHTLY=${nightly}`, '-t', IMAGE, '-f', path.join(REPO_ROOT, 'Containerfile'), REPO_ROOT], { stdio: 'inherit' });
+    const r = ce(cfg.engine, ['build', ...labelArgs(), '--build-arg', `PODIUM_BUILD=${build}`, '--build-arg', `PODIUM_NIGHTLY=${nightly}`, '-t', names.image, '-f', path.join(REPO_ROOT, 'Containerfile'), REPO_ROOT], { stdio: 'inherit' });
     if (r.status !== 0) fail('image build failed');
-    say(`Built ${IMAGE} with ${cfg.engine}${what}`);
+    say(`Built ${names.image} with ${cfg.engine}${what}`);
   } else {
     const run = (args) => { if (spawnSync('npm', args, { cwd: REPO_ROOT, stdio: 'inherit' }).status !== 0) fail(`npm ${args.join(' ')} failed`); };
     if (!fs.existsSync(path.join(REPO_ROOT, 'node_modules'))) run(['install']);
@@ -664,11 +743,12 @@ async function cmdStart(cfg) {
     const elsewhere = otherEngineRunning(cfg);
     if (elsewhere) fail(`Podium is already running under ${elsewhere}. Stop it first (podiumctl stop --engine ${elsewhere}).`);
     // `image inspect`, not `image exists`: Docker has no `image exists`.
-    if (ce(cfg.engine, ['image', 'inspect', IMAGE], { stdio: 'ignore' }).status !== 0) { say('No image yet; building it...'); await cmdBuild(cfg); }
-    ce(cfg.engine, ['rm', '-f', CONTAINER], { stdio: 'ignore' });
+    if (ce(cfg.engine, ['image', 'inspect', names.image], { stdio: 'ignore' }).status !== 0) { say('No image yet; building it...'); await cmdBuild(cfg); }
+    ce(cfg.engine, ['rm', '-f', names.container], { stdio: 'ignore' });
+    ensureInstanceVolume(cfg);
     const env = serverEnv(cfg, true);
     makePrivateDir(tlsDirPath());
-    const r = ce(cfg.engine, containerRunArgs(cfg, Object.keys(env), tlsDirPath()), { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
+    const r = ce(cfg.engine, containerRunArgs(cfg, Object.keys(env), tlsDirPath(), { names, labels: labelArgs() }), { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
     if (r.status !== 0) fail(`${cfg.engine} run failed`);
     checkTlsStorage(cfg);
   } else {
@@ -690,7 +770,7 @@ async function cmdStart(cfg) {
   // The container runs with `--restart unless-stopped`, which a server that exits at start-up turns into a crash loop (state `restarting`,
   // or `running` between two tries), so the state alone is not enough: `containerStartVerdict` also reads the log for the refusal.
   // The policy stays, because it is what brings Podium back after a reboot; a refusal stops the container instead.
-  const containerLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '15', CONTAINER]); return `${l.stdout ?? ''}${l.stderr ?? ''}`.trimEnd(); };
+  const containerLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '15', names.container]); return `${l.stdout ?? ''}${l.stderr ?? ''}`.trimEnd(); };
   const containerFailed = () => cfg.mode === 'container' && containerStartVerdict(containerState(cfg.engine), containerLog()).failed;
   const up = await waitHealthy(cfg, 30, () => exited || containerFailed());
   if (exited || containerFailed()) {
@@ -698,7 +778,7 @@ async function cmdStart(cfg) {
     if (cfg.mode === 'container') {
       tail = containerLog();
       // Stop the crash loop, so it does not keep restarting and rewriting the CA folder every few seconds; `podiumctl start` runs it again.
-      if (tlsRefusal(tail)) ce(cfg.engine, ['stop', '-t', '1', CONTAINER], { stdio: 'ignore' });
+      if (tlsRefusal(tail)) ce(cfg.engine, ['stop', '-t', '1', names.container], { stdio: 'ignore' });
     } else {
       fs.rmSync(pidPath(), { force: true });
       tail = logTail(logFrom);
@@ -740,7 +820,7 @@ async function cmdStop(cfg) {
       say(elsewhere ? `Not running under ${cfg.engine}, but it is under ${elsewhere}: podiumctl stop --engine ${elsewhere}` : 'Not running');
       return;
     }
-    if (ce(cfg.engine, ['stop', '-t', '10', CONTAINER], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} stop failed`);
+    if (ce(cfg.engine, ['stop', '-t', '10', names.container], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} stop failed`);
     say('Stopped');
     return;
   }
@@ -758,6 +838,7 @@ async function cmdStop(cfg) {
 
 async function cmdStatus(cfg) {
   const lines = [`mode:     ${cfg.mode}`];
+  if (instance) lines.push(`instance: ${instance} (container ${names.container}, volume ${names.volume}, image ${names.image})`);
   let running = false;
   if (cfg.mode === 'container') {
     lines.push(`engine:   ${cfg.engine ?? 'none (install podman or docker)'}`);
@@ -780,7 +861,7 @@ async function cmdStatus(cfg) {
   lines.push(`tls:      on (reporter port ${cfg.tlsPort}, mutual TLS, always on)`);
   // A server that did not start because it cannot make its certificates (#683) says why in its log: show that line, not only "stopped".
   if (!running) {
-    const contLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '30', CONTAINER]); return `${l.stdout ?? ''}\n${l.stderr ?? ''}`; };
+    const contLog = () => { const l = ce(cfg.engine, ['logs', '--tail', '30', names.container]); return `${l.stdout ?? ''}\n${l.stderr ?? ''}`; };
     const refusal = tlsRefusal(cfg.mode === 'container' ? (engineInstalled(cfg.engine) ? contLog() : '') : logTail(0, 30));
     if (refusal) lines.push(`problem:  ${refusal}`, 'see:      podiumctl logs');
   }
@@ -790,7 +871,8 @@ async function cmdStatus(cfg) {
   const hint = facts ? firstPersonHint({ people: facts.people }) : null;
   if (hint) lines.push(`next:     ${hint}`);
   lines.push(`token:    ${cfg.token === undefined ? 'not generated yet (created on first start)' : cfg.token === '' ? 'none (auth off)' : 'set (podiumctl token)'}`);
-  lines.push(`on boot:  ${bootState()}`);
+  // The boot unit is the install's: an instance never has one (enable and disable refuse under it).
+  lines.push(`on boot:  ${instance ? 'not for an instance (enable and disable refuse while PODIUMCTL_INSTANCE is set)' : bootState()}`);
   lines.push(`config:   ${configPath()}`);
   say(lines.join('\n'));
   return running ? 0 : 3;
@@ -801,7 +883,7 @@ function cmdLogs(cfg, flags) {
   let r;
   if (cfg.mode === 'container') {
     ensureEngine(cfg);
-    r = ce(cfg.engine, ['logs', '--tail', tail, ...(flags.follow ? ['--follow'] : []), CONTAINER], { stdio: 'inherit' });
+    r = ce(cfg.engine, ['logs', '--tail', tail, ...(flags.follow ? ['--follow'] : []), names.container], { stdio: 'inherit' });
   } else {
     if (!fs.existsSync(logPath())) fail(`no log yet (${logPath()})`);
     r = spawnSync('tail', ['-n', tail, ...(flags.follow ? ['-f'] : []), logPath()], { stdio: 'inherit' });
@@ -1072,13 +1154,13 @@ function cmdRm(cfg, flags) {
   // Refuse before anything is removed, so a forgotten --yes leaves the container as it was.
   if (flags['purge-tls'] && !flags.yes) fail('--purge-tls deletes the CA, so every reporter config must be reissued. Re-run with --purge-tls --yes to confirm.');
   ensureEngine(cfg);
-  ce(cfg.engine, ['rm', '-f', CONTAINER], { stdio: 'ignore' });
+  ce(cfg.engine, ['rm', '-f', names.container], { stdio: 'ignore' });
   say('Container removed (the data volume is kept).');
   if (flags.purge) {
     if (!flags.yes) fail('--purge deletes the database and the image. Re-run with --purge --yes to confirm.');
     say('--purge deletes the database (the data volume) and the image.');
-    ce(cfg.engine, ['volume', 'rm', '-f', VOLUME], { stdio: 'ignore' });
-    ce(cfg.engine, ['rmi', '-f', IMAGE], { stdio: 'ignore' });
+    ce(cfg.engine, ['volume', 'rm', '-f', names.volume], { stdio: 'ignore' });
+    ce(cfg.engine, ['rmi', '-f', names.image], { stdio: 'ignore' });
     say('Volume and image removed.');
   }
   const tlsDir = tlsDirPath();
@@ -1393,19 +1475,20 @@ try {
  * The `run` that reaches a data volume: a throwaway container of the Podium image with the volume at /data and the TLS folder
  * mounted as the server's container has it. Files written there belong to the image's `node` user. No environment is passed.
  */
-export function dataRunArgs({ engine, image, volume, tlsDir }) {
+export function dataRunArgs({ engine, image, volume, tlsDir, labels = [] }) {
   return [
     // No log driver: what `send` writes to stdout is the database and the CA key, and an engine would otherwise log it (to the journal under Podman).
     'run', '--rm', '-i', '--log-driver', 'none', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '-v', `${volume}:/data`,
     ...(tlsDir ? ['-v', `${tlsDir}:/data/tls${engine === 'podman' ? ':U' : ''}`] : []),
+    ...labels,
     image,
   ];
 }
 
 /** dataFiles' operations, run inside that container. File contents go through open file descriptors, not through memory. */
-function containerData({ engine, image, volume, tlsDir }) {
+function containerData({ engine, image, volume, tlsDir, labels }) {
   const call = (op, arg, stdin = 'ignore', stdout = 'pipe') => {
-    const args = dataRunArgs({ engine, image, volume, tlsDir: fs.existsSync(tlsDir) ? tlsDir : null });
+    const args = dataRunArgs({ engine, image, volume, tlsDir: fs.existsSync(tlsDir) ? tlsDir : null, labels });
     const r = ce(engine, [...args, 'node', '-e', DATA_HELPER, op, JSON.stringify(arg)], { stdio: [stdin, stdout, 'pipe'] });
     if (r.status !== 0) fail(`could not reach the data through ${engine} (${op}): ${(r.stderr ?? r.error?.message ?? '').trim()}`);
     return stdout === 'pipe' ? JSON.parse(r.stdout) : undefined;
@@ -1427,7 +1510,7 @@ const hostFiles = () => dataFiles(fs, path, crypto);
  * Where the data of the configured server is, and how to reach it. The container's image, volume and TLS folder are
  * parameters, so the copies can be tried on a volume of another name.
  */
-export function dataTarget(cfg, { image = IMAGE, volume = VOLUME, hostTls = tlsDirPath() } = {}) {
+export function dataTarget(cfg, { image = names.image, volume = names.volume, hostTls = tlsDirPath(), labels = labelArgs() } = {}) {
   const inContainer = cfg.mode === 'container';
   const p = inContainer ? path.posix : path;
   const here = inContainer ? { db: isNetworkDb(cfg.db) ? cfg.db : '/data/podium.sqlite', dataDir: '/data' } : standalonePaths(cfg);
@@ -1449,7 +1532,7 @@ export function dataTarget(cfg, { image = IMAGE, volume = VOLUME, hostTls = tlsD
   }
   return {
     kind, label, db, dbFiles, dataDir, tlsDir, path: p,
-    files: inContainer ? containerData({ engine: cfg.engine, image, volume, tlsDir: hostTls }) : hostFiles(),
+    files: inContainer ? containerData({ engine: cfg.engine, image, volume, tlsDir: hostTls, labels }) : hostFiles(),
     serverDir: inContainer ? '/app/server' : path.join(REPO_ROOT, 'server'),
     /** The folders of this machine a backup must not be inside. */
     hostDirs: inContainer ? [hostTls] : [dataDir, tlsDir, ...(db ? [path.dirname(db)] : [])],
@@ -1619,11 +1702,12 @@ async function cmdBackupRestore(cmd, cfg, args, flags) {
   if (args.length !== 1) fail(`usage: podiumctl ${cmd} DIR ${cmd === 'backup' ? '[--dump FILE]' : '[--yes]'}`);
   if (cfg.mode === 'container') {
     ensureEngine(cfg);
-    if (ce(cfg.engine, ['image', 'inspect', IMAGE], { stdio: 'ignore' }).status !== 0) fail(`there is no ${IMAGE} image, which podiumctl ${cmd} uses to reach the data. Run: podiumctl build`);
+    if (ce(cfg.engine, ['image', 'inspect', names.image], { stdio: 'ignore' }).status !== 0) fail(`there is no ${names.image} image, which podiumctl ${cmd} uses to reach the data. Run: podiumctl build`);
     // Mounting a volume that does not exist makes an empty one, so a backup looks first.
-    if (cmd === 'backup' && ce(cfg.engine, ['volume', 'inspect', VOLUME], { stdio: 'ignore' }).status !== 0) fail(`there is no data volume ${VOLUME}, so there is nothing to back up`);
+    if (cmd === 'backup' && ce(cfg.engine, ['volume', 'inspect', names.volume], { stdio: 'ignore' }).status !== 0) fail(`there is no data volume ${names.volume}, so there is nothing to back up`);
   }
   await refuseIfRunning(cfg);
+  if (cfg.mode === 'container' && cmd === 'restore') ensureInstanceVolume(cfg);
   try {
     if (cmd === 'backup') backupData(dataTarget(cfg), args[0], flags.dump);
     else restoreData(dataTarget(cfg), args[0], !!flags.yes);
@@ -1638,6 +1722,12 @@ async function cmdBackupRestore(cmd, cfg, args, flags) {
 export async function main(argv) {
   const { cmd, args, flags } = parseArgs(argv);
   if (!cmd || flags.help || cmd === 'help') { say(HELP); return cmd || flags.help ? 0 : 1; }
+  // Before anything else reads the config or asks an engine, so a bad name acts on nothing.
+  instance = instanceFrom(process.env);
+  names = objectNames(instance);
+  if (instance && (cmd === 'enable' || cmd === 'disable')) {
+    fail(`${cmd} refuses while PODIUMCTL_INSTANCE is set (${instance}): the boot unit (${SERVICE_LABEL} under launchd, podium.service under systemd) has one fixed name and belongs to the install. Unset PODIUMCTL_INSTANCE to ${cmd} the install's.`);
+  }
   if (cmd === 'context') { cmdContext(args); return 0; }
   const persist = ['build', 'start', 'restart', 'enable'].includes(cmd);
   // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports.
@@ -1657,7 +1747,7 @@ export async function main(argv) {
     case 'enable': cmdEnable(cfg); return 0;
     case 'disable': cmdDisable(); return 0;
     case 'run': await cmdRun(cfg); return null;
-    case 'shell': ensureEngine(cfg); return ce(cfg.engine, ['exec', '-it', CONTAINER, '/bin/sh'], { stdio: 'inherit' }).status ?? 1;
+    case 'shell': ensureEngine(cfg); return ce(cfg.engine, ['exec', '-it', names.container, '/bin/sh'], { stdio: 'inherit' }).status ?? 1;
     case 'rm': cmdRm(cfg, flags); return 0;
     case 'backup':
     case 'restore': await cmdBackupRestore(cmd, cfg, args, flags); return 0;

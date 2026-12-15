@@ -48,6 +48,16 @@ describe("planSweep", () => {
     const p = planSweep({ ...base, objects: [ctr("podium", L("11", gone)), vol("podium-data", L("11", gone))] });
     expect(kinds(p)).toEqual({ remove: [], keep: ["podium", "podium-data"], unknown: [] });
   });
+  it("never touches the fixed names of a database podiumctl runs, labelled or not, even with a gone worktree (#1624)", () => {
+    const fixed = ["podium-postgres", "podium-postgres-data", "podium-mariadb", "podium-mariadb-data", "podium-net"];
+    const p = planSweep({ ...base, objects: fixed.map((n) => (n.endsWith("-data") ? vol(n, L("11", gone)) : ctr(n, L("11", gone)))) });
+    expect(kinds(p)).toEqual({ remove: [], keep: fixed, unknown: [] });
+    for (const o of p.keep) expect(o.reason).toBe("the maintainer's own Podium");
+  });
+  it("removes an instance's objects like any other test leftover once its worktree is gone (#1624)", () => {
+    const p = planSweep({ ...base, objects: [ctr("podium-t1", L("1624", gone)), vol("podium-t1-data", L("1624", gone)), ctr("podium-t1-postgres", L("1624", gone))] });
+    expect(kinds(p)).toEqual({ remove: ["podium-t1", "podium-t1-data", "podium-t1-postgres"], keep: [], unknown: [] });
+  });
   it("never touches an object of a worktree that still exists, whatever state its issue is in or what else is running", () => {
     // The old rule removed "done" and "vdone" because issue 10 is closed and nothing was running. A live worktree may be about to start a run.
     const objs = [ctr("done", L("10", live)), vol("vdone", L("10", live)), ctr("open", L("20", live)), ctr("none", L("none", live)), ctr("unk", L("30", live))];
