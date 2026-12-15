@@ -66,8 +66,13 @@ async function scanFolder(c: Ctx, cur: SyncFolderState | null): Promise<{ reques
   for (const name of listing.names.filter((n) => !known.has(n))) {
     const read = await readLocal(c.env, name, []);
     c.locals.set(name, read);
-    if (read.state === 'ok') files.push({ file: name, name: read.record.name, hash: read.hash });
-    else skip(c, name, 'unreadable');
+    if (read.state !== 'ok') skip(c, name, 'unreadable');
+    else {
+      // The plan carries a file's name and its memory's name, which are text of the file: one that holds a secret is kept out of the plan altogether, so it leaves the machine in no request (SPEC 13.5).
+      const found = [...new Set([...c.io.scan(name), ...c.io.scan(read.record.name)])];
+      if (found.length === 0) files.push({ file: name, name: read.record.name, hash: read.hash });
+      else c.sum.secrets.push({ file: name, patterns: found });
+    }
   }
   const request: SyncPlanRequest = {
     harness: c.io.harness, folderId: c.io.folderId, lastChange: c.change ?? cur?.lastChange ?? null, includeGlobal: c.io.includeGlobal,
@@ -276,7 +281,7 @@ export function syncReport(s: SyncSummary): string {
   // A sync that planned and then stopped says why, after what it did. `folder` is a word about the folder, said above.
   if (s.reason !== null) lines.push(STOPPED[s.reason] ?? `Podium stopped the sync (${s.reason}); the next sync carries on.`);
   if (s.conflicts.length > 0) lines.push(`${s.conflicts.length} conflict${s.conflicts.length === 1 ? '' : 's'} kept for you to settle in Podium (the files are untouched).`);
-  if (s.secrets.length > 0) lines.push(`Not uploaded because of a secret pattern: ${s.secrets.map((x) => `${x.file} (${x.patterns.join(', ')})`).join('; ')}.`);
+  if (s.secrets.length > 0) lines.push(`Held back here and not uploaded, because it looks like a secret (the check ran on this machine, and no text of it is sent): ${s.secrets.map((x) => `${x.file} (${x.patterns.join(', ')})`).join('; ')}.`);
   if (s.shrunk.length > 0) lines.push(`Not uploaded until you confirm it in Podium, because the text shrank to under half: ${s.shrunk.join(', ')}.`);
   if (s.awaiting) lines.push(`${s.awaiting.files} file${s.awaiting.files === 1 ? ' waits' : 's wait'} for your approval in Podium; the next sync carries it out.`);
   return lines.join(' ');

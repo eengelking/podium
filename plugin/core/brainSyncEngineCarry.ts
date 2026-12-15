@@ -42,7 +42,6 @@ function vet(c: Ctx, acc: Acc, file: string, memoryId: string | null, local: Loc
   if (found.length > 0) {
     c.sum.secrets.push({ file, patterns: found });
     acc.secret.push({ name: file, memoryId, patterns: found });
-    bump(c, 'refused');
     return null;
   }
   const key = memoryId ?? file;
@@ -120,7 +119,6 @@ async function doMerge(c: Ctx, acc: Acc, e: SyncPlanEntry, entry: SyncEntryState
     // The merged text holds what the server's side had: it is listed for the person as a file with a secret does, with the pattern names and never the text.
     c.sum.secrets.push({ file: local.fileName, patterns: found });
     acc.secret.push({ name: local.fileName, memoryId: entry.memoryId, patterns: found });
-    bump(c, 'refused');
     return;
   }
   const ans = await send<SyncPushAnswer>(c, 'POST', '/push', { memoryId: entry.memoryId, version: e.version, mergedFrom: baseId, record: out.merged });

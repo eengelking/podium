@@ -26,6 +26,9 @@ interface Call {
 
 function world(on: On, env: Record<string, string> = {}) {
   const calls: Call[] = []
+  /** The requests to Podium in the order they were made: `report` for a report, the sync route's path for a sync call. */
+  const order: string[] = []
+  const reportAt: number[] = []
   const toasts: string[] = []
   const registered: { name: string; description?: string; inputSchema?: unknown }[] = []
   const host = new FakeHost()
@@ -94,6 +97,11 @@ function world(on: On, env: Record<string, string> = {}) {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'
     const body = typeof e.init?.body === 'string' ? JSON.parse(e.init.body) : undefined
+    if (url.pathname === '/api/fleet/report') {
+      order.push('report')
+      reportAt.push(clock.now())
+    }
+    else if (url.pathname.startsWith(`${BASE}/brain/sync`)) order.push(url.pathname.slice(`${BASE}/brain/sync`.length))
     if (url.pathname === '/api/fleet/report') return ok({ ok: true, ackedEvents: (body as Report).events.length, liveSessions: 1, watch: [], respond: false, deliveries: [] })
     if (server.down && url.pathname.startsWith(BASE)) throw new Error('connect ECONNREFUSED')
     if (url.pathname.startsWith(BASE)) calls.push({ method, path: url.pathname.slice(BASE.length), body })
@@ -110,7 +118,7 @@ function world(on: On, env: Record<string, string> = {}) {
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('prompt.section', (_$, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: { ok: true }, text: 'ok' }))
-  return { calls, toasts, registered, host, brain, server, clock, refuse }
+  return { calls, order, reportAt, toasts, registered, host, brain, server, clock, refuse }
 }
 
 type World = ReturnType<typeof world>
@@ -362,6 +370,41 @@ describe('the end of a session', () => {
     await done
     expect(w.clock.now() - began, 'the bound is 1 second, and the exit is not held by the sync').toBeLessThanOrEqual(1500)
     expect(w.toasts).toEqual([])
+  })
+
+  test('the courtesy sync is made before the final report, which is what marks the session done for the server', SYNC, async ($, on) => {
+    const w = world(on)
+    serving(w)
+    await started($, w)
+    await callTool($, w, 'podium_brain_sync', {})
+    w.brain.plans = [[]]
+    w.order.length = 0
+    const done = end($)
+    await drive(w, 12)
+    await done
+    expect(w.order.includes('/plan'), 'the courtesy sync was made').toBe(true)
+    expect(w.order.includes('report'), 'the final report was sent').toBe(true)
+    expect(w.order.lastIndexOf('/plan'), 'every sync call comes before the report').toBeLessThan(w.order.indexOf('report'))
+  })
+
+  test('a server that never answers the courtesy sync costs the final report at most half of the bound', SYNC, async ($, on) => {
+    const w = world(on)
+    serving(w)
+    await started($, w)
+    await callTool($, w, 'podium_brain_sync', {})
+    w.brain.hang.add('/plan')
+    w.order.length = 0
+    w.reportAt.length = 0
+    const began = w.clock.now()
+    const done = end($)
+    for (let i = 0; i < 30; i++) {
+      await w.clock.advance(50)
+      await settle(w, 3)
+    }
+    await done
+    expect(w.order, 'the hung sync call was tried first').toContain('/plan')
+    expect(w.reportAt.length, 'the final report was still sent').toBeGreaterThan(0)
+    expect(w.reportAt[0]! - began, 'the report waited no more than the courtesy\'s half of the bound').toBeLessThanOrEqual(550)
   })
 
   test('with no sync run in the session nothing is tried', SYNC, async ($, on) => {

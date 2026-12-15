@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'claude-code/testing'
 import { syncCleanRecord, syncRecordHash, type SyncPlanAnswer, type SyncPlanEntry, type SyncPlanRequest, type SyncRecord, type SyncRecordIn } from '../../core/brainSync.ts'
-import { runSync, type SyncIo } from '../../core/brainSyncEngine.ts'
+import { runSync, syncReport, type SyncIo } from '../../core/brainSyncEngine.ts'
 import type { SyncSummary } from '../../core/brainSyncEngineTypes.ts'
 import { secretPatternNames } from '../../core/diffRedact.ts'
 import type { PeerCallOutcome } from '../../core/peerTools.ts'
@@ -326,5 +326,95 @@ describe('resources', () => {
     const id = [...w.server.mems.keys()][0]!
     expect(w.server.current(id).resources.map((r) => r.content)).toEqual(['step one\nstep two\nstep three'])
     expect(JSON.parse(w.host.text(`${PODIUM}/sync-claudecode.json`)!).folders).toBeDefined()
+  })
+})
+
+// A secret never leaves the machine (SPEC 13.5): every request body the reporter makes in a sync is recorded by the fake server, and none of them may hold the text of a secret. The `refused` count of a secret is the
+// reporter's own, kept before any request.
+const KEY = `AKIA${'Q3EGWXLZ7P2NRTVB'}`
+const LIVE = `sk-live-${'a1B2c3D4e5F6g7H8i9J0k1L2'}`
+const wire = (w: { server: FakeServer }): string => JSON.stringify(w.server.calls)
+
+describe('a secret is never in a request', () => {
+  test('a first sync (the dry run), the one after the approval and a later edit send no secret, in a body, a name, a resource or a conflict', async () => {
+    const w = setup()
+    w.host.put(`${ROOT}/key.md`, claudeFile('Key', 'a key', `the key is ${LIVE}`))
+    w.host.put(`${ROOT}/res.md`, claudeFile('Res', 'has a resource', 'clean text'))
+    w.host.put(`${ROOT}/res.resources/note.md`, `---\nname: note\ndescription: a note\n---\n\ntoken ${KEY}\n`)
+    w.host.put(`${ROOT}/fine.md`, claudeFile('Fine', 'no secret here', 'clean text'))
+    const first = await w.run()
+    expect(first.secrets.map((s) => s.file).sort()).toEqual(['key.md', 'res.md'])
+    expect(wire(w)).not.toContain(LIVE)
+    expect(wire(w)).not.toContain(KEY)
+    expect(JSON.stringify(first)).not.toContain(LIVE)
+    w.server.approveAll()
+    const second = await w.run()
+    expect(second.counts.imported).toBe(1)
+    expect(second.counts.refused, 'Podium refused nothing: a file held back here for a secret is no refusal by Podium').toBe(0)
+    expect(syncReport(second)).not.toContain('refused by Podium')
+    expect(syncReport(second)).toContain('Held back here and not uploaded, because it looks like a secret')
+    expect(w.server.routes('/push').length).toBe(1)
+    expect(wire(w)).not.toContain(LIVE)
+    expect(wire(w)).not.toContain(KEY)
+    // A later edit of a synced file that adds a secret is not pushed.
+    w.host.put(`${ROOT}/fine.md`, claudeFile('Fine', 'no secret here', `clean text\n${LIVE}`))
+    const later = await w.run()
+    expect(later.secrets.map((s) => s.file)).toContain('fine.md')
+    expect(wire(w)).not.toContain(LIVE)
+  })
+
+  test('a merged result that holds a secret of the server\'s side is not pushed, and a conflict side with a secret is not stored', async () => {
+    const w = await atRest()
+    w.host.put(`${ROOT}/tabs.md`, claudeFile('Tabs', 'Use tabs in this repo', 'ONE\ntwo\nthree\nfour\nfive'))
+    await w.server.edit(w.id, rec({ body: `one\ntwo\nthree\nfour\nfive\n${LIVE}` }))
+    const pushes = w.server.routes('/push').length
+    const sum = await w.run()
+    expect(sum.secrets.map((s) => s.file)).toEqual(['tabs.md'])
+    expect(w.server.routes('/push').length).toBe(pushes)
+    expect(wire(w)).not.toContain(LIVE)
+    // A conflict whose local side holds a secret stores nothing.
+    const v = await atRest()
+    v.host.put(`${ROOT}/tabs.md`, claudeFile('Tabs', 'Use tabs in this repo', `one\ntwo\n${LIVE}\nfour\nfive`))
+    await v.server.edit(v.id, rec({ body: 'one\ntwo\nREMOTE\nfour\nfive' }))
+    await v.run()
+    expect(v.server.routes('/conflicts')).toEqual([])
+    expect(wire(v)).not.toContain(LIVE)
+  })
+
+  test('a secret in a memory\'s name is not sent with the plan either', async () => {
+    const w = setup()
+    w.host.put(`${ROOT}/odd.md`, claudeFile(LIVE, 'a name that is a key', 'clean text'))
+    await w.run()
+    w.server.approveAll()
+    await w.run()
+    expect(wire(w)).not.toContain(LIVE)
+  })
+})
+
+describe('a dry run writes nothing', () => {
+  test('a first sync changes no byte of the memory folder, with no index in it, a folder of files with no entry and a memory on the server', async () => {
+    const w = setup()
+    w.host.put(`${ROOT}/mine.md`, claudeFile('Mine', 'my own memory', 'my text'))
+    w.host.put(`${ROOT}/res.md`, claudeFile('Res', 'has a resource', 'clean text'))
+    w.host.put(`${ROOT}/res.resources/note.md`, '---\nname: note\ndescription: a note\n---\n\ntext\n')
+    await w.server.add(rec({ name: 'Theirs' }))
+    const before = new Map(w.host.files)
+    const inRoot = () => [...w.host.dirs].filter((d) => d.startsWith(ROOT)).sort()
+    const dirs = inRoot()
+    const sum = await w.run()
+    expect(sum.awaiting?.files).toBe(3)
+    expect(new Map([...w.host.files].filter(([p]) => p.startsWith(ROOT)))).toEqual(new Map([...before].filter(([p]) => p.startsWith(ROOT))))
+    expect(w.host.names(ROOT)).not.toContain('MEMORY.md')
+    expect(inRoot()).toEqual(dirs)
+  })
+
+  test('an imported file adds no line to the index, and no index is made for it: only a file the reporter writes is in it', async () => {
+    const w = setup()
+    w.host.put(`${ROOT}/mine.md`, claudeFile('Mine', 'my own memory', 'my text'))
+    await w.run()
+    w.server.approveAll()
+    const sum = await w.run()
+    expect(sum.counts.imported).toBe(1)
+    expect(w.host.names(ROOT)).not.toContain('MEMORY.md')
   })
 })

@@ -134,7 +134,9 @@ const GIT_POLL_MS = 10_000;
 const APP_TITLE_EVERY = 3;
 /** session.end has one ~1.5 s bound for every hook and core together; stay well inside it. */
 const END_FLUSH_MS = 1000;
-/** The courtesy sync of a session's end stops its calls this long before `END_FLUSH_MS` is spent, so its lock on the memory folder is let go of. */
+/** The courtesy sync of a session's end, made before the final report (the server refuses a sync once that report marks the session done), has this much of `END_FLUSH_MS` at most. The report keeps the rest. */
+const END_COURTESY_MS = 500;
+/** The courtesy sync stops its calls this long before `END_COURTESY_MS` is spent, so its lock on the memory folder is let go of. */
 const END_SYNC_MARGIN_MS = 200;
 const ERRORS_KEPT = 20;
 /** Text read from one watched step before the rest is let through unread: far more than one 300-character entry needs. */
@@ -2062,17 +2064,18 @@ async function end($: Engine, e: { reason: string; sessionId: string; resume?: {
     // The hooks sandbox has no setTimeout: the deadline is the engine's clock. A sleep the dispatch
     // abandons rejects; either way the race is over.
     const deadline = $.clock.sleep(END_FLUSH_MS, signal ? { signal } : undefined).catch(() => undefined);
-    // A courtesy sync of the memory files (SPEC 13.5) shares that one bound with the report, stops its calls shortly before it so the engine lets go of the folder's lock, and says nothing. A /clear is no end.
-    const courtesy = e.reason === 'clear' ? Promise.resolve() : (syncSession?.courtesy(now + END_FLUSH_MS - END_SYNC_MARGIN_MS) ?? Promise.resolve());
     await Promise.race([
-      Promise.all([
-        (async () => {
-          await r.transport.idle();
-          await flushOnce($, r, now, true);
-          await sendRecording($, now);
-        })(),
-        courtesy,
-      ]),
+      (async () => {
+        // A courtesy sync of the memory files (SPEC 13.5) goes BEFORE the final report, because the server closes the session's sync routes (404) once that report marks it done. It has the first half of the
+        // bound at most, stops its calls shortly before that half is spent so the engine lets go of the folder's lock, and says nothing; a server that does not answer cannot take the report's half. A /clear is no end.
+        if (e.reason !== 'clear' && syncSession) {
+          const half = $.clock.sleep(END_COURTESY_MS, signal ? { signal } : undefined).catch(() => undefined);
+          await Promise.race([syncSession.courtesy(now + END_COURTESY_MS - END_SYNC_MARGIN_MS), half]);
+        }
+        await r.transport.idle();
+        await flushOnce($, r, now, true);
+        await sendRecording($, now);
+      })(),
       deadline,
     ]);
   }

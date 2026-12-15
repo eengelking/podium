@@ -5,7 +5,8 @@
 //  - when the model calls `podium_brain_sync`: it waits for the answer at most `TOOL_WAIT_MS`, and a call that comes while a sync runs gets that sync's answer (or says it is still running);
 //  - after a save of the model's own (`podium_brain_save`), as a sync of its own, because the server's reply carries no memory text to write and the engine writes the file with every one of its guards; only when this
 //    session's own sync ran, so a folder that does not sync (the person's direction is off, the mode is `memory`, no state) is never written;
-//  - at the end of a session, as a courtesy, inside the time the session's end leaves: calls stop at the cutoff, so the engine unwinds and lets go of the folder's lock at once, and nothing is said.
+//  - at the end of a session, as a courtesy, BEFORE the final report (the server refuses a sync once that report marks the session done) and inside the first part of the time the session's end leaves: calls stop at the
+//    cutoff, so the engine unwinds and lets go of the folder's lock at once, and nothing is said.
 //
 // There is no file watcher. One sync runs at a time in the session; two sessions are told apart by the folder's lock (`syncState.ts`). The reporter never states the person's direction: `brain-off` is a quiet nothing.
 // What the person is told (a toast and a transcript line, never sent to the model) is the sync's report, and a line that Claude Code does not load the files while its auto memory is off.
