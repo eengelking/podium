@@ -5,7 +5,7 @@ description: How to test Podium against its databases (SQLite, PostgreSQL, Maria
 
 # Testing against the databases
 
-This is the one place that says which databases each run uses, which runs happen locally and which in CI, when the full run on every database is required, and when the maintainer may defer it. `PROJECT.md`, `CONTRIBUTING.md` and the other skills point here and do not restate it.
+This is the one place that decides which databases each run uses, which runs happen locally and which in CI, when the full run is required, and when the maintainer may defer it. `PROJECT.md`, `CONTRIBUTING.md`, the other skills and the agents only point here, or state the one fact of it they need; where one of them seems to say more or differ, this page wins.
 
 A full run takes about 20 minutes and holds the machine's database lock (an estimate from its parts: the server suite on every adapter about 7, the e2e run on SQLite about 9; it was about 30 while the e2e run also covered PostgreSQL and MariaDB). Most of what you change can be proved faster, so the loop spends the cheap runs first and the full run once, at the end. Steps 1 and 2 are for development. Step 3 is the gate, run once before the PR. When step 3 does not apply to a change, its gate is the checks for where it sits (see step 3).
 
@@ -53,14 +53,14 @@ The maintainer may defer step 3 for a batch of PRs (an issue worked as several P
 
 - Every PR before the last one says LIMITED, names what ran and on which databases, and says where and when the full run happens. The last PR carries the full `TEST ALL RESULT:` line.
 - **A sequential batch:** the full run happens in the worktree of the last PR, once the earlier PRs have merged into its base and the branch has that base merged in, before that PR is opened, and so before any issue of the batch closes.
-- **A parallel batch (an integration branch):** the orchestrator runs step 3 once, in the integration branch's worktree, before the batch-final PR. A sub-agent's PR into the integration branch runs steps 1 and 2 and says LIMITED and that step 3 runs on the integration branch before the batch-final PR.
+- **A parallel batch (an integration branch):** the orchestrator runs step 3 once, in the integration branch's worktree, before the batch-final PR. A sub-agent's PR into the integration branch runs steps 1 and 2 and says LIMITED and that step 3 runs on the integration branch before the batch-final PR. The CI `E2E` run does not run on a PR into the integration branch either; it runs on the batch-final PR.
 
 ## The whole e2e run
 
 Which databases the whole e2e run uses (the maintainer's decision on #1620):
 
 - **Locally, SQLite, for every change.** That is the default of `npm run e2e:fast` (no `--db` needed), and the e2e inside `test:all` when step 3 applies. A spec alone, with no code change, is the same.
-- **PostgreSQL and MariaDB, in CI.** The `E2E` workflow (`.github/workflows/e2e.yml`) runs the whole suite on every database it lists on each PR into `development` that changes an app, mod, e2e or workflow file, and on every PR into `main`. So a failure only one database shows is found on the PR that caused it. Its `E2E summary` check on the PR is part of the gate: watch it with the other checks, and treat a failure there like a failure of a local run ("When a step fails" below, on the database CI names; `docs/e2e/COVERAGE.md`, "Read a CI failure").
+- **PostgreSQL and MariaDB, in CI.** The `E2E` workflow (`.github/workflows/e2e.yml`) runs the whole suite on every database it lists on each PR into `development` that changes an app, mod, e2e or workflow file (the `changes` job's list, which also counts `scripts/db-adapters.mjs`, the `Containerfile` and the package files), and on every PR into `main`. So a failure only one database shows is found on the PR that caused it. Its `E2E summary` check on the PR is part of the gate: watch it with the other checks, and treat a failure there like a failure of a local run ("When a step fails" below, on the database CI names; `docs/e2e/COVERAGE.md`, "Read a CI failure").
 - **Every registered database locally, only when asked or to reproduce a CI failure:** `npm run e2e:fast -- --db "$(node scripts/db-adapters.mjs kinds e2e)"`, or one with `--db <kind>`. In `test:all`, `--db` with every kind runs e2e on all of them and is not LIMITED.
 - The registered kinds are the table in `scripts/db-adapters.mjs` (`node scripts/db-adapters.mjs kinds`); never name one from memory. Leave `--shards N` off unless there is a reason: `e2e:fast` follows the machine and the number of databases (at most 3).
 
@@ -70,6 +70,7 @@ Which databases the whole e2e run uses (the maintainer's decision on #1620):
 2. **It passes alone and everything else in the run passed:** a flaky test. Log it under "The whole pass and a flaky test" in `PROJECT.md`. Never add a retry, skip or weaker assertion, because that hides the failure.
 3. **It fails alone, or it covers code you changed:** a real failure. Fix it, then go back to step 1.
 4. After a fix at step 3, run the fixed test alone and then the gate again. A change has at most two whole e2e runs, because each holds the lock for 10 to 20 minutes or more, and a third needs the maintainer's permission.
+5. **A real failure only the CI `E2E` run shows** (steps 1 to 3, on the database CI names) is fixed on the branch, the fixed spec is run alone on that database (the step 1 command with that `--db`), and the push runs CI again. It needs no new local gate, and neither the CI run nor that push counts against the two whole e2e runs.
 
 ## Rules that stay
 

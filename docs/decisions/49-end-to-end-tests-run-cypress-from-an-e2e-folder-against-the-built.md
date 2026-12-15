@@ -12,7 +12,7 @@ order: 49
 
 *Extended by 53 and #823: the suite runs on every registered database (`E2E_DB`: sqlite, postgres, mariadb), not only on a SQLite file.*
 
-*Amended by #1620: the `E2E` workflow also runs on a PR into `development` that changes an app, mod, e2e or workflow file, where the suite meets PostgreSQL and MariaDB before a merge; the local gate runs it on SQLite. "When it runs" below describes the trigger before that.*
+*Amended by #1620: the `E2E` workflow also runs on a PR into `development` that changes an app, mod, e2e or workflow file, where the suite meets PostgreSQL and MariaDB before a merge; the local gate runs it on SQLite. "When it runs" below describes the trigger before that, and the last sentence of "A local sharded run" (every registered database for a change that touches storage, routes or database behavior) describes the local run before that: the local whole run is now SQLite for every change.*
 
 **Context.** CI ran unit tests (vitest with jsdom) and the build, and nothing exercised the real console in a browser, so a change could pass every check and still break a page (#787 was found that way). jsdom does no layout, so several tests only read `fleet.css`. The maintainer asked for a suite that covers every feature and for a process that keeps it true. #403 and #782 asked for the same platform; #403 was closed in favor of #782.
 
