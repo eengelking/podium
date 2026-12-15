@@ -8,6 +8,15 @@
 // In a template, {host}, {port}, {user}, {password} and {db} are filled in by the caller; nothing else is.
 import { fileURLToPath } from "node:url";
 
+// The optional `dataTmpfs` of a `test` or `e2e` part (#1621): the mount options of a tmpfs over the container's data folder (`dataDir`), so the
+// database lives in memory and goes with the container. Measured on a Mac: MariaDB's whole adapter file takes a third of the time (about 125 s
+// against 375 s), its e2e restart a quarter less, and PostgreSQL's server tests about 12% less; PostgreSQL's e2e restart was no faster there, but on
+// the CI runner (btrfs on LUKS, about 5 ms per synced write) every database's restart is far faster with a tmpfs (MariaDB's whole e2e job 68 min to 12).
+// The data of a whole server run peaks near 370 MB (MariaDB; PostgreSQL 250 MB), so 1g is nearly three times what it needs; a run that fills it
+// fails with "no space left on device" and its tmpfs memory is freed with the container.
+// A part without it mounts a named, labelled volume (#1619). A database you deploy never has this: only these test and e2e containers.
+const DATA_IN_MEMORY = "rw,size=1g";
+
 export const DB_ADAPTERS = [
   // The default: a file in the server's data folder. No container and no test server variable.
   { kind: "sqlite", label: "SQLite" },
@@ -17,12 +26,13 @@ export const DB_ADAPTERS = [
     schemes: ["postgres", "postgresql"],
     testVar: "PODIUM_TEST_PG",
     port: 5432,
-    dataDir: "/var/lib/postgresql/data", // the image declares it a VOLUME; a named, labelled volume here keeps the engine from making an anonymous one (#1619)
+    dataDir: "/var/lib/postgresql/data", // the image declares it a VOLUME; a tmpfs (dataTmpfs) or a named, labelled volume here keeps the engine from making an anonymous one (#1619, #1621)
     // The image first runs a temporary server on its socket only, then restarts: -h 127.0.0.1 answers from the final one alone.
     ready: ["pg_isready", "-h", "127.0.0.1", "-U", "{user}"],
     // PostgreSQL 17 is the one version tested (ci.yml's "Test with PostgreSQL", sonar.yml, and the e2e image below); others are untested.
-    test: { image: "docker.io/library/postgres:17", user: "postgres", env: { POSTGRES_PASSWORD: "{password}" }, url: "postgres://{user}:{password}@{host}:{port}/postgres" },
+    test: { image: "docker.io/library/postgres:17", user: "postgres", dataTmpfs: DATA_IN_MEMORY, env: { POSTGRES_PASSWORD: "{password}" }, url: "postgres://{user}:{password}@{host}:{port}/postgres" },
     e2e: {
+      dataTmpfs: DATA_IN_MEMORY,
       image: "docker.io/library/postgres:17-alpine", // the tested version; an untested override needs 13 or newer, for DROP DATABASE ... WITH (FORCE)
       imageVar: "E2E_PG_IMAGE",
       env: { POSTGRES_USER: "{user}", POSTGRES_PASSWORD: "{password}", POSTGRES_DB: "{db}" },
@@ -43,8 +53,9 @@ export const DB_ADAPTERS = [
     ready: ["healthcheck.sh", "--connect", "--innodb_initialized"],
     // MariaDB 11.x is supported and 11.4, the long-term release, is the one version tested (ci.yml's "Test with MariaDB 11.4",
     // sonar.yml, and the e2e image below); other versions are untested.
-    test: { image: "docker.io/library/mariadb:11.4", user: "root", env: { MARIADB_ROOT_PASSWORD: "{password}", MARIADB_DATABASE: "podium_test" }, url: "mariadb://{user}:{password}@{host}:{port}/podium_test" },
+    test: { image: "docker.io/library/mariadb:11.4", user: "root", dataTmpfs: DATA_IN_MEMORY, env: { MARIADB_ROOT_PASSWORD: "{password}", MARIADB_DATABASE: "podium_test" }, url: "mariadb://{user}:{password}@{host}:{port}/podium_test" },
     e2e: {
+      dataTmpfs: DATA_IN_MEMORY,
       image: "docker.io/library/mariadb:11.4.13", // 11.4, pinned to a patch release so a run does not change under the suite
       imageVar: "E2E_MARIADB_IMAGE",
       env: { MARIADB_USER: "{user}", MARIADB_PASSWORD: "{password}", MARIADB_DATABASE: "{db}", MARIADB_ROOT_PASSWORD: "{password}" },
@@ -65,7 +76,7 @@ The databases the tooling starts in a container, one entry per storage kind (the
 kinds     prints the kinds, space separated: every kind, those with a test server (--server), or those E2E_DB accepts (--e2e).
 kind-of   prints the kind a PODIUM_DB value names (sqlite for a path), exit 1 for a URL of no known kind.
 shell     prints bash assignments for one kind, for scripts/db-servers.sh and scripts/e2e-up.sh to eval: DB_LABEL, DB_IMAGE, DB_PORT,
-          DB_TEST_VAR, DB_DATA_DIR, DB_URL, and the arrays DB_ENV (NAME=value lines for an env file), DB_ARGS, DB_READY and DB_RESET. --set fills a
+          DB_TEST_VAR, DB_DATA_DIR, DB_DATA_TMPFS (the tmpfs options for the data folder, empty when it is a volume), DB_URL, and the arrays DB_ENV (NAME=value lines for an env file), DB_ARGS, DB_READY and DB_RESET. --set fills a
           template's {name}; {password} comes from the DB_PASSWORD environment variable, so it is never on a command line. test picks
           the kind's test image; e2e picks its e2e image, or the one its image variable names (E2E_PG_IMAGE, E2E_MARIADB_IMAGE).
           --image overrides both.`;
@@ -114,6 +125,7 @@ export function plan(kind, use, values = {}, opts = {}) {
     image: imageFor(a, use, opts),
     port: a.port,
     dataDir: a.dataDir,
+    dataTmpfs: part.dataTmpfs,
     testVar: a.testVar,
     url: fill(part.url, v),
     env: Object.entries(part.env).map(([k, x]) => `${k}=${fill(x, v)}`),
@@ -134,6 +146,7 @@ export function shellOf(p) {
     `DB_IMAGE=${q(p.image)}`,
     `DB_PORT=${q(p.port)}`,
     `DB_DATA_DIR=${q(p.dataDir ?? "")}`,
+    `DB_DATA_TMPFS=${q(p.dataTmpfs ?? "")}`,
     `DB_TEST_VAR=${q(p.testVar ?? "")}`,
     `DB_URL=${q(p.url)}`,
     arr("DB_ENV", p.env),

@@ -23,8 +23,9 @@ dir="$FAKE_DIR"; echo "$*" >> "$dir/calls"
 kind() { echo "$1" | sed 's/^podium-test-\\(.*\\)-[0-9]*$/\\1/'; }
 case "$1" in
   info) exit "\${FAKE_INFO:-0}" ;;
-  run) shift; name=""; while [ $# -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; *) shift ;; esac; done
-       touch "$dir/c-$name" "$dir/v-$name"
+  run) shift; name=""; tmp=0; while [ $# -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; --tmpfs) tmp=1; shift 2 ;; *) shift ;; esac; done
+       # A tmpfs over the data folder overrides the image's VOLUME, so the engine makes no anonymous volume (#1621).
+       touch "$dir/c-$name"; [ "$tmp" = 1 ] || touch "$dir/v-$name"
        # $FAKE_RUN_FAILS names a kind whose start fails after the container was made, as an engine that dies half way does.
        [ "$(kind "$name")" = "\${FAKE_RUN_FAILS:-}" ] && exit 1
        echo "id-$name" ;;
@@ -206,12 +207,12 @@ describe("npm run test:db", () => {
     const removals = r.calls.filter((c) => c.startsWith("rm "));
     expect(removals).toHaveLength(2);
     for (const c of removals) expect(c).toMatch(/^rm -f -v podium-test-(postgres|mariadb)-\d+$/);
-    // Each container has a named volume of its own at its data folder, made and removed with the labels of #1619, so none is anonymous.
-    const made = r.calls.filter((c) => c.startsWith("volume create "));
-    expect(made).toHaveLength(2);
-    for (const c of made) expect(c).toMatch(/--label dev\.podium\.issue=none --label dev\.podium\.branch=\S+ --label dev\.podium\.worktree=\/\S+ podium-test-(postgres|mariadb)-\d+-data$/);
-    for (const c of r.runs) expect(c).toMatch(/--label dev\.podium\.issue=none .* -v podium-test-(postgres|mariadb)-\d+-data:\/var\/lib\/(postgresql\/data|mysql) /);
-    expect(r.calls.filter((c) => c.startsWith("volume rm -f "))).toHaveLength(2);
+    // Each container keeps its data folder in memory, a tmpfs of a set size over the image's VOLUME (#1621): no volume is made or removed, none is anonymous,
+    // and the container still carries the labels of #1619.
+    expect(r.calls.filter((c) => c.startsWith("volume "))).toEqual([]);
+    expect(r.runs).toHaveLength(2);
+    for (const c of r.runs) expect(c).toMatch(/--label dev\.podium\.issue=none .* --tmpfs \/var\/lib\/(postgresql\/data|mysql):rw,size=1g /);
+    for (const c of r.runs) expect(c).not.toMatch(/ -v /);
     expect(r.result).toBe("DB TEST RESULT: sqlite=FAIL(0) postgres=FAIL(0) mariadb=FAIL(0)");
   });
 

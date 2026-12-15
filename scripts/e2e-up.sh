@@ -29,7 +29,10 @@ Commands:
   build   Build the server image and pull the Cypress image, then exit (0, or 2 if either fails). scripts/e2e-all.sh runs it once
           before its runs, which then use --no-build, so parallel runs do not build the same image at the same time. With
           --no-build it only checks the server image is there and pulls a missing Cypress image.
-  down    Remove containers, networks and volumes left behind by an interrupted run of this script (matched by label).
+  down    Remove containers, networks and volumes carrying the e2e label, whichever run made them. That includes another session's
+          suite that is running right now, so never use it by hand. To clear leftovers, use
+          `node scripts/podman-sweep.mjs` instead: a dry run that lists only what belongs to a worktree that is gone, and keeps
+          what a running run uses. The E2E workflow runs `down` as its last step because its self-hosted job runs alone.
 
 Options:
   --no-build        Reuse the image already built (localhost/podium-e2e:<checksum of this checkout>). Fails if it is not there.
@@ -45,17 +48,22 @@ Environment:
                     and masks it.
   E2E_CPUS / E2E_MEMORY
                     Limit the server and Cypress containers (for example E2E_CPUS=2 E2E_MEMORY=4g, the size of a GitHub runner), to
-                    reproduce a slow machine. Default: unlimited.
+                    reproduce a slow machine. Default: unlimited. A tmpfs data folder (up to 1g, about 400 MB used) counts against a
+                    container's memory limit, so give E2E_MEMORY at least 2g with a database server.
   E2E_DB            One of: @DB_KINDS@ (default sqlite; the list is scripts/db-adapters.mjs). With a database server (postgres,
                     mariadb) its container runs beside the server on the same private network, the server gets PODIUM_DB=<kind>://...
                     for it, and "a fresh database" (the specs' restart) drops and recreates that database instead of emptying /data.
                     The password is random per run, kept in mode-600 env files and scrubbed from the server log copy, and printed
-                    nowhere; the server's own output shows host:port/dbname only.
+                    nowhere; the server's own output shows host:port/dbname only. A database whose entry has a dataTmpfs
+                    (scripts/db-adapters.mjs: PostgreSQL and MariaDB today) keeps its data folder in memory, and SQLite's /data is
+                    a tmpfs too, so a restart does not wait on the disk (#1621); a database with no dataTmpfs uses a named volume.
   E2E_PG_IMAGE      The PostgreSQL image for E2E_DB=postgres (default docker.io/library/postgres:17-alpine, the tested version 17;
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
   E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
                     pinned; another version is untested).
-  E2E_KEEP=1        Keep the temp folder and the server container's data volume for looking at (tear down the rest).
+  E2E_KEEP=1        Keep the temp folder, the server container's data volume (a kept SQLite run uses a volume, not the tmpfs) and the database
+                    container for looking at (tear down the rest). A tmpfs data folder lives only as long as its container runs, so
+                    a kept database's data is there until the removal command this prints runs, and is gone if the container is stopped.
   E2E_CYPRESS_IMAGE Override the pinned Cypress image (a different version needs a new digest and a DECISIONS 49 note).
   PODIUM_DB_LOCK    off skips the machine's database lock. `run` takes it (scripts/db-lock.sh) so that only one database test job runs at
                     a time per user, and waits its turn; a run started by scripts/e2e-all.sh is already under it and does not wait.
@@ -214,7 +222,12 @@ teardown() {
   chmod 666 "$OUT/server.log" 2>/dev/null
   if [[ "${E2E_KEEP:-0}" == 1 ]]; then
     $E rm -f -v "$CYC" >/dev/null 2>&1
-    say "kept $WORK and volume $VOL (container $SRV is stopped); remove them with: scripts/e2e-up.sh down"
+    keep_db="" ; keep_dbv="" ; keep_vol=" $VOL"
+    # A database whose data folder is a tmpfs has no volume: its data goes with the container, which stays up. The server's /data is a volume in a kept run.
+    [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; [[ -n "$DB_DATA_TMPFS" ]] || keep_dbv=" $DBV" ; }
+    # Names this run's own objects, never `down`, which removes every run's.
+    vols="$keep_vol$keep_dbv"
+    say "kept $WORK${keep_vol:+ and volume $VOL} (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db;${vols:+ $E volume rm -f$vols;} $E network rm -f $NET; rm -rf $WORK"
     $E stop "$SRV" >/dev/null 2>&1
   else
     remove_labelled "$RUN"
@@ -247,10 +260,17 @@ server_wait() {
 # name, run inside the container with the credentials it already holds).
 
 db_create() {
-  # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place.
-  $E volume rm -f "$DBV" >/dev/null 2>&1
-  $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$DBV" >/dev/null || return 1
-  $E run -d --name "$DBC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" -v "$DBV:$DB_DATA_DIR" --network "$NET" --network-alias "$DBC" ${LIMITS[@]+"${LIMITS[@]}"} \
+  local data_mount
+  if [[ -n "$DB_DATA_TMPFS" ]]; then
+    # The data folder is memory: it overrides the image's VOLUME, so there is no volume at all, and it goes with the container (#1621).
+    data_mount=(--tmpfs "$DB_DATA_DIR:$DB_DATA_TMPFS")
+  else
+    # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place.
+    $E volume rm -f "$DBV" >/dev/null 2>&1
+    $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$DBV" >/dev/null || return 1
+    data_mount=(-v "$DBV:$DB_DATA_DIR")
+  fi
+  $E run -d --name "$DBC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "${data_mount[@]}" --network "$NET" --network-alias "$DBC" ${LIMITS[@]+"${LIMITS[@]}"} \
     --env-file "$WORK/db.env" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null || return 1
   local i
   for i in $(seq 1 120); do
@@ -314,11 +334,19 @@ client_wait() {
 # Creates the server container (first start only, with a fresh volume).
 server_create() {
   $E rm -f -v "$SRV" >/dev/null 2>&1
-  $E volume rm -f "$VOL" >/dev/null 2>&1
-  $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$VOL" >/dev/null || return 1
+  local data_mount
+  if [[ "$DB_KIND" == sqlite && "${E2E_KEEP:-0}" != 1 ]]; then
+    # SQLite's file is in /data, so /data is memory too (#1621): mode 1777 because the image runs as `node` and a tmpfs is root's. It goes with the container,
+    # so a run kept for looking at (E2E_KEEP=1, whose server container is stopped) uses the named volume instead.
+    data_mount=(--tmpfs "/data:rw,size=1g,mode=1777")
+  else
+    $E volume rm -f "$VOL" >/dev/null 2>&1
+    $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$VOL" >/dev/null || return 1
+    data_mount=(-v "$VOL:/data")
+  fi
   if [[ "$DB_KIND" != sqlite ]]; then db_create || return 1; fi
   $E run -d --name "$SRV" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --ip "$SRV_IP" --network-alias "$SRV" ${LIMITS[@]+"${LIMITS[@]}"} \
-    --env-file "$WORK/server.env" -v "$VOL:/data" --entrypoint sh "$SERVER_IMAGE" -c "$SUPERVISOR" >/dev/null || return 1
+    --env-file "$WORK/server.env" "${data_mount[@]}" --entrypoint sh "$SERVER_IMAGE" -c "$SUPERVISOR" >/dev/null || return 1
   server_wait
 }
 

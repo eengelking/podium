@@ -13,7 +13,8 @@ Takes the machine's database lock (scripts/db-lock.sh), starts one throwaway con
 (`node scripts/db-adapters.mjs kinds --server`; default: all of them), with a placeholder password on a free 127.0.0.1 port, waits up to
 two minutes for each to answer (and prints its last log lines when one does not), sets its test server variable (PODIUM_TEST_PG,
 PODIUM_TEST_MARIADB, ...), runs COMMAND in DIR (default: server/) and removes every container it started, however the run ends, and
-checks that none is left. Containers carry the label dev.podium.test-db, and with dev.podium.issue, dev.podium.branch and dev.podium.worktree (#1619)
+checks that none is left. A kind whose entry in the table has a dataTmpfs keeps its data folder in memory (a tmpfs of that size, #1621; it goes with
+the container and leaves no volume), any other kind in a named volume. Containers carry the label dev.podium.test-db, and with dev.podium.issue, dev.podium.branch and dev.podium.worktree (#1619)
 they and their named data volumes say whose they are; node scripts/podman-sweep.mjs lists what is safe to remove.
 
 Options:
@@ -89,11 +90,18 @@ for k in $servers; do
   envs=() ; for e in "${DB_ENV[@]}"; do envs+=(-e "$e"); done
   echo "test-db: starting $DB_LABEL ($DB_IMAGE)"
   # Named before it starts, so a start that fails half way is still removed with its volume.
-  NAMES+=("$name") ; KINDS+=("$k") ; PORTS+=("$DB_PORT") ; VOLS+=("$name-data")
-  # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place (#1619).
-  "$engine" volume create --label dev.podium.test-db="$$" "${PODIUM_LABELS[@]}" "$name-data" >/dev/null \
-    || { echo "test-db: could not create the volume of $name" >&2; exit 2; }
-  "$engine" run -d --name "$name" --label dev.podium.test-db="$$" "${PODIUM_LABELS[@]}" -v "$name-data:$DB_DATA_DIR" "${envs[@]}" -p "127.0.0.1::$DB_PORT" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null \
+  NAMES+=("$name") ; KINDS+=("$k") ; PORTS+=("$DB_PORT")
+  if [[ -n "$DB_DATA_TMPFS" ]]; then
+    # The data folder is memory: it overrides the image's VOLUME, so there is no volume at all, and it goes with the container (#1621).
+    data_mount=(--tmpfs "$DB_DATA_DIR:$DB_DATA_TMPFS")
+  else
+    # The image declares its data folder a VOLUME, which the engine would make anonymous and label with nothing: a named, labelled one takes its place (#1619).
+    VOLS+=("$name-data")
+    "$engine" volume create --label dev.podium.test-db="$$" "${PODIUM_LABELS[@]}" "$name-data" >/dev/null \
+      || { echo "test-db: could not create the volume of $name" >&2; exit 2; }
+    data_mount=(-v "$name-data:$DB_DATA_DIR")
+  fi
+  "$engine" run -d --name "$name" --label dev.podium.test-db="$$" "${PODIUM_LABELS[@]}" "${data_mount[@]}" "${envs[@]}" -p "127.0.0.1::$DB_PORT" "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null \
     || { echo "test-db: could not start $DB_LABEL from $DB_IMAGE" >&2; exit 2; }
 done
 

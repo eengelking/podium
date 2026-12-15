@@ -1,12 +1,14 @@
 // scripts/podman-sweep.mjs (#1619): which labelled containers, volumes, networks and images are safe to remove. The decision is a pure function over what
 // `podman ... --format json` printed, so it runs here with no engine, no git and no gh.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { normalize, parseWorktrees, planSweep, removeCommand, run } from "./podman-sweep.mjs";
 
 const L = (issue: string, wt: string, extra: Record<string, string> = {}) => ({ "dev.podium.issue": issue, "dev.podium.branch": `issue/${issue}-x`, "dev.podium.worktree": wt, ...extra });
 const live = "/w/issue-10-live";
 const gone = "/w/issue-11-gone";
-const base = { worktrees: new Set([live, "/repo"]), issueStates: new Map<string, string>() };
+const base = { worktrees: new Set([live, "/repo"]) };
 const ctr = (name: string, labels: Record<string, string>, state = "exited") => ({ type: "container", id: `id-${name}`, name, labels, running: state === "running" });
 const vol = (name: string, labels: Record<string, string>) => ({ type: "volume", id: name, name, labels, running: false });
 
@@ -46,25 +48,33 @@ describe("planSweep", () => {
     const p = planSweep({ ...base, objects: [ctr("podium", L("11", gone)), vol("podium-data", L("11", gone))] });
     expect(kinds(p)).toEqual({ remove: [], keep: ["podium", "podium-data"], unknown: [] });
   });
-  it("removes an object of a live worktree only when its issue is closed, nothing labelled is running, and it is not running itself", () => {
+  it("never touches an object of a worktree that still exists, whatever state its issue is in or what else is running", () => {
+    // The old rule removed "done" and "vdone" because issue 10 is closed and nothing was running. A live worktree may be about to start a run.
     const objs = [ctr("done", L("10", live)), vol("vdone", L("10", live)), ctr("open", L("20", live)), ctr("none", L("none", live)), ctr("unk", L("30", live))];
-    const states = new Map([["10", "CLOSED"], ["20", "OPEN"], ["30", "unknown"]]);
-    const p = planSweep({ ...base, issueStates: states, objects: objs });
-    expect(kinds(p)).toEqual({ remove: ["done", "vdone"], keep: ["open", "none", "unk"], unknown: [] });
-    expect(p.remove[0].reason).toMatch(/issue 10 is closed/);
+    const p = planSweep({ ...base, objects: objs });
+    expect(kinds(p)).toEqual({ remove: [], keep: ["done", "vdone", "open", "none", "unk"], unknown: [] });
+    expect(p.keep[0].reason).toMatch(/worktree is still in git worktree list/);
   });
-  it("removes nothing for a closed issue while any labelled container is running (a run is going), but still removes a gone worktree's", () => {
-    const states = new Map([["10", "CLOSED"]]);
-    const p = planSweep({ ...base, issueStates: states, objects: [ctr("run", L("20", live), "running"), ctr("done", L("10", live)), ctr("orphan", L("11", gone))] });
+  it("still removes a gone worktree's objects while a run of another worktree is going", () => {
+    const p = planSweep({ ...base, objects: [ctr("run", L("20", live), "running"), ctr("done", L("10", live)), ctr("orphan", L("11", gone))] });
     expect(kinds(p)).toEqual({ remove: ["orphan"], keep: ["run", "done"], unknown: [] });
   });
-  it("keeps a running container of a live worktree even if its issue is closed", () => {
-    const p = planSweep({ ...base, issueStates: new Map([["10", "CLOSED"]]), objects: [ctr("run", L("10", live), "running")] });
+  it("keeps a running container of a live worktree", () => {
+    const p = planSweep({ ...base, objects: [ctr("run", L("10", live), "running")] });
     expect(kinds(p).keep).toEqual(["run"]);
   });
   it("needs a worktree label to remove anything: an issue label alone is kept", () => {
     const p = planSweep({ ...base, objects: [ctr("half", { "dev.podium.issue": "11" })] });
     expect(kinds(p)).toEqual({ remove: [], keep: [], unknown: ["half"] });
+  });
+});
+
+// `e2e-up.sh down` removes the e2e objects of every run on the machine, so no npm script puts it one command away. The sweep above is the way to clear leftovers.
+describe("no npm script runs `e2e-up.sh down`", () => {
+  it("package.json has no script that calls it, and no e2e:down", () => {
+    const scripts = (JSON.parse(readFileSync(resolve(__dirname, "..", "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+    expect(Object.keys(scripts)).not.toContain("e2e:down");
+    expect(Object.values(scripts).filter((c) => /e2e-up\.sh\s+down\b/.test(c))).toEqual([]);
   });
 });
 
@@ -174,13 +184,12 @@ describe("the command, edges", () => {
     expect(r.calls).toContain("podman image inspect --format json i1");
     expect(r.text).toMatch(/would remove\s+image\s+localhost\/podium-e2e:1/);
   });
-  it("asks gh for the issue of a live worktree, and removes only when it says CLOSED", () => {
+  it("keeps an object of a live worktree even when its issue is closed, and never asks GitHub", () => {
     const mine = { Id: "c3", Names: ["podium-e2e-12-1-srv"], Labels: L("12", liveWt), State: "exited" };
-    const closed = go([], { ps: [mine], ghState: "CLOSED" });
-    expect(closed.calls).toContain("gh issue view 12 --json state -q .state");
-    expect(closed.text).toMatch(/would remove\s+container\s+podium-e2e-12-1-srv\s+no run is going and issue 12 is closed/);
-    expect(go([], { ps: [mine], ghState: "OPEN" }).text).toMatch(/keep\s+container\s+podium-e2e-12-1-srv/);
-    expect(go([], { ps: [mine] }).text).toMatch(/keep\s+container\s+podium-e2e-12-1-srv/);
+    const r = go(["--remove"], { ps: [mine], ghState: "CLOSED" });
+    expect(r.text).toMatch(/keep\s+container\s+podium-e2e-12-1-srv\s+its worktree is still in git worktree list/);
+    expect(r.calls.some((c) => c.startsWith("gh "))).toBe(false);
+    expect(r.calls.some((c) => /^podman (rm|rmi|volume rm|network rm)\b/.test(c))).toBe(false);
   });
   it("exits 1 and says which object it could not remove", () => {
     const r = go(["--remove"], { ps: [orphan], rmFails: true });
