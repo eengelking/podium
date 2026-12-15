@@ -2,6 +2,9 @@
 // where the sync depends on it: `mv` onto a link replaces the link, a write through `io.write` follows a link, `mkdir` without `-p` fails when the folder is there. Tests only; nothing ships it in a way that runs.
 import type { SyncHostIO } from './syncHost.ts';
 
+/** Orders by UTF-16 code unit, as the sync does. */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 export interface FakeHostOptions {
   /** Executables that are not there: running one rejects. */
   missing?: string[];
@@ -55,7 +58,7 @@ export class FakeHost {
   names(dir: string): string[] {
     const prefix = dir === '/' ? '/' : `${dir}/`;
     const all = [...this.files.keys(), ...this.dirs, ...this.links.keys()];
-    return [...new Set(all.filter((p) => p.startsWith(prefix) && p.length > prefix.length && !p.slice(prefix.length).includes('/')).map((p) => p.slice(prefix.length)))].sort();
+    return [...new Set(all.filter((p) => p.startsWith(prefix) && p.length > prefix.length && !p.slice(prefix.length).includes('/')).map((p) => p.slice(prefix.length)))].sort(byCodeUnit);
   }
 
   /** The path with every link on the way followed. */
@@ -163,7 +166,7 @@ export class FakeHost {
     if (cmd === 'chmod') {
       const f = this.files.get(this.real(args[0]!));
       if (!f) return null;
-      f.mode = parseInt(argv[1]!, 8);
+      f.mode = Number.parseInt(argv[1]!, 8);
       return '';
     }
     if (cmd === 'stat') {

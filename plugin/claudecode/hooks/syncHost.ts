@@ -61,7 +61,7 @@ async function modeOf(io: SyncHostIO, path: string): Promise<number | null> {
   for (const argv of [['stat', '-c', '%a', '--', path], ['stat', '-f', '%Lp', '--', path]]) {
     const out = await attempt(() => io.run(argv), null);
     const bits = out?.trim() ?? '';
-    if (/^[0-7]{3,4}$/.test(bits)) return parseInt(bits, 8);
+    if (/^[0-7]{3,4}$/.test(bits)) return Number.parseInt(bits, 8);
   }
   return null;
 }

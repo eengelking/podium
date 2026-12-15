@@ -4,6 +4,9 @@
 import { syncCleanRecord, syncNormalizedName, syncRecordHash, type SyncRecord } from './brainSync.ts';
 import type { MemoryFormat, SyncFs, SyncMain, SyncResourcePart } from './brainSyncEngineTypes.ts';
 
+/** Orders by UTF-16 code unit, so a list reads the same on every machine and locale. */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** What the local checks need: the memory folder, where it really is, and the harness's file access and format. */
 export interface LocalEnv {
   root: string;
@@ -53,7 +56,7 @@ function recordOf(main: SyncMain, resources: LocalResource[]): SyncRecord {
 export async function listManaged(env: LocalEnv): Promise<{ exists: boolean; readable: boolean; names: string[] }> {
   const exists = (await env.fs.stat(env.root)).kind === 'dir';
   const names = exists ? await env.fs.list(env.root) : null;
-  return { exists, readable: names !== null, names: (names ?? []).filter((n) => env.format.isManaged(n)).sort() };
+  return { exists, readable: names !== null, names: (names ?? []).filter((n) => env.format.isManaged(n)).sort(byCodeUnit) };
 }
 
 /** Reads a memory's main file and its resource files (the ones `known` maps to ids, in order, and then any new file in its resource folder). One file the format cannot read makes the whole memory unreadable. */
@@ -74,7 +77,7 @@ export async function readLocal(env: LocalEnv, fileName: string, known: { id: st
   }
   const dir = env.format.resources.dir(fileName);
   // A hidden name is never a resource: a temporary file a write left behind (`.<name>.<id>.sync-tmp`) or the host's own (`.DS_Store`) would otherwise be uploaded as one, or make the whole memory unreadable.
-  for (const n of ((await env.fs.list(joinPath(env.root, dir))) ?? []).filter((x) => !x.startsWith('.')).sort()) {
+  for (const n of ((await env.fs.list(joinPath(env.root, dir))) ?? []).filter((x) => !x.startsWith('.')).sort(byCodeUnit)) {
     const file = `${dir}/${n}`;
     if (have.has(file)) continue;
     const t = await env.fs.read(joinPath(env.root, file));

@@ -44,13 +44,89 @@ export interface Frontmatter {
   keep: FrontmatterKeep;
 }
 
-const splitLines = (t: string): string[] => t.match(/[^\n]*\n|[^\n]+/g) ?? [];
+/** The characters `.` does not match in a regular expression, and the ones a YAML line cannot hold. */
+const isTerminator = (c: string): boolean => c === '\n' || c === '\r' || c === ' ' || c === ' ';
+const hasTerminator = (s: string): boolean => [...s].some(isTerminator);
+const isSpace = (c: string): boolean => c === ' ' || c === '\t';
+const isKeyStart = (c: string): boolean => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '_';
+const isKeyChar = (c: string): boolean => isKeyStart(c) || c === '.' || c === '-';
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The lines of a text, each with its line end (`\n`), the last with none when the text does not end in one. */
+export function splitLines(t: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  while (from < t.length) {
+    const at = t.indexOf('\n', from);
+    const to = at < 0 ? t.length : at + 1;
+    out.push(t.slice(from, to));
+    from = to;
+  }
+  return out;
+}
+
+/** The text without the line breaks at its end (`s.replace(/\n+$/, '')`, in one pass). */
+export function trimEndNewlines(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\n') end--;
+  return s.slice(0, end);
+}
+
+/** The text without a trailing comment: from the whitespace before the first `#` that is preceded by whitespace and followed by no line break (`s.replace(/\s+#.*$/, '')`, in one pass). */
+export function stripComment(s: string): string {
+  let last = -1;
+  for (let i = 0; i < s.length; i++) if (isTerminator(s[i]!)) last = i;
+  for (let e = Math.max(last + 1, 1); e < s.length; e++) {
+    if (s[e] !== '#' || s[e - 1]!.trim() !== '') continue;
+    let start = e - 1;
+    while (start > 0 && s[start - 1]!.trim() === '') start--;
+    return s.slice(0, start);
+  }
+  return s;
+}
+
+/** A line `key: value` or `key:`: the key and what follows the colon after its blanks (`undefined` when nothing does). Null for any other line (`/^([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/`). */
+export function keyLine(t: string): { key: string; value: string | undefined } | null {
+  if (t === '' || !isKeyStart(t[0]!)) return null;
+  let i = 1;
+  while (i < t.length && isKeyChar(t[i]!)) i++;
+  const key = t.slice(0, i);
+  while (i < t.length && isSpace(t[i]!)) i++;
+  if (t[i] !== ':') return null;
+  i++;
+  if (i === t.length) return { key, value: undefined };
+  if (!isSpace(t[i]!)) return null;
+  while (i < t.length && isSpace(t[i]!)) i++;
+  const value = t.slice(i);
+  return hasTerminator(value) ? null : { key, value };
+}
+
+/** Whether a block scalar's header is `|` or `>`, an optional `+` or `-`, an optional digit, and then only blanks or a comment (`/^[|>][+-]?[0-9]?\s*(#.*)?$/`). */
+export function isBlockHeader(h: string): boolean {
+  if (h[0] !== '|' && h[0] !== '>') return false;
+  let i = 1;
+  if (h[i] === '+' || h[i] === '-') i++;
+  if (h[i] !== undefined && h[i]! >= '0' && h[i]! <= '9') i++;
+  const rest = h.slice(i).trimStart();
+  return rest === '' || (rest[0] === '#' && !hasTerminator(rest));
+}
+
+/** A `- item` line of a block list: what follows the dash and its blanks, or null (`/^[ \t]*-[ \t]+(.*)$/`). */
+export function listItem(t: string): string | null {
+  let i = 0;
+  while (i < t.length && isSpace(t[i]!)) i++;
+  if (t[i] !== '-' || !isSpace(t[i + 1] ?? '')) return null;
+  i++;
+  while (i < t.length && isSpace(t[i]!)) i++;
+  const value = t.slice(i);
+  return hasTerminator(value) ? null : value;
+}
+
 const eolOf = (l: string): string => (l.endsWith('\r\n') ? '\r\n' : l.endsWith('\n') ? '\n' : '');
 const textOf = (l: string): string => l.slice(0, l.length - eolOf(l).length);
 const isBlank = (l: string): boolean => textOf(l).trim() === '';
 const isIndented = (l: string): boolean => /^[ \t]/.test(l) && !isBlank(l);
 
-const KEY = /^([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
 const COMMENT_AFTER = /^\s*(#.*)?$/;
 
 /** The text of a double- or single-quoted scalar at the start of `v`, and what follows it; null when it is not closed or not valid. */
@@ -82,16 +158,16 @@ function quoted(v: string): { text: string; rest: string } | null {
 
 /** A block scalar's lines (`|` keeps line ends, `>` folds them), without the indent of its first line. */
 function block(header: string, lines: string[]): string | null {
-  if (!/^[|>][+-]?[0-9]?\s*(#.*)?$/.test(header)) return null;
+  if (!isBlockHeader(header)) return null;
   const texts = lines.map(textOf);
   const first = texts.find((t) => t.trim() !== '');
   if (first === undefined) return '';
   const indent = /^[ \t]*/.exec(first)![0].length;
   const cut = texts.map((t) => (t.trim() === '' ? '' : t.slice(indent)));
-  if (header[0] === '|') return cut.join('\n').replace(/\n+$/, '');
+  if (header[0] === '|') return trimEndNewlines(cut.join('\n'));
   let out = '';
   for (const t of cut) out += t === '' ? '\n' : out === '' || out.endsWith('\n') ? t : ` ${t}`;
-  return out.replace(/\n+$/, '');
+  return trimEndNewlines(out);
 }
 
 /** A scalar value: `first` is what follows the key's colon on its line and `rest` the lines that continue it. Null for a shape this does not read. */
@@ -103,20 +179,20 @@ function scalar(first: string, rest: string[]): string | null {
     return q && COMMENT_AFTER.test(q.rest) && rest.every(isBlank) ? q.text : null;
   }
   if (/^[[{&*!%@`]/.test(v)) return null;
-  const head = v.startsWith('#') ? '' : v.replace(/\s+#.*$/, '').trim();
+  const head = v.startsWith('#') ? '' : stripComment(v).trim();
   const cont = rest.map((l) => textOf(l).trim()).filter((t) => t !== '' && !t.startsWith('#'));
   return [head, ...cont].filter((t) => t !== '').join(' ');
 }
 
 /** `tags`: a flow list on the key's line (`[a, "b c"]`), or a block list of `- item` lines. Null for another shape. */
 function list(first: string, rest: string[]): string[] | null {
-  const v = first.replace(/\s+#.*$/, '').trim();
+  const v = stripComment(first).trim();
   if (v === '') {
     const out: string[] = [];
     for (const l of rest) {
       if (isBlank(l)) continue;
-      const m = /^[ \t]*-[ \t]+(.*)$/.exec(textOf(l));
-      const item = m ? scalar(m[1]!, []) : null;
+      const text = listItem(textOf(l));
+      const item = text === null ? null : scalar(text, []);
       if (item === null) return null;
       out.push(item);
     }
@@ -169,30 +245,34 @@ export function parseFrontmatter(text: string): Frontmatter | null {
   const inner = lines.slice(1, closeAt);
   const slots: Record<'name' | 'description' | 'type' | 'tags', Slot<unknown> | null> = { name: null, description: null, type: null, tags: null };
   let nestedType: Slot<string> | null = null;
-  for (let i = 0; i < inner.length; i++) {
-    const m = KEY.exec(textOf(inner[i]!));
-    if (!m) continue;
-    const key = m[1]!;
+  let i = 0;
+  while (i < inner.length) {
+    const m = keyLine(textOf(inner[i]!));
+    if (!m) {
+      i++;
+      continue;
+    }
+    const key = m.key;
     const end = spanEnd(inner, i);
     const rest = inner.slice(i + 1, end);
-    if (key === 'metadata' && (m[2] ?? '').trim() === '') {
+    if (key === 'metadata' && (m.value ?? '').trim() === '') {
       const kid = rest.find((l) => !isBlank(l));
       const indent = kid ? /^[ \t]*/.exec(kid)![0] : '';
       for (let j = i + 1; j < end && indent !== ''; j++) {
         const t = textOf(inner[j]!);
-        const km = t.startsWith(indent) && !/^[ \t]/.test(t.slice(indent.length)) ? /^type[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/.exec(t.slice(indent.length)) : null;
-        if (!km) continue;
-        const value = scalar(km[1] ?? '', []);
+        const km = t.startsWith(indent) && !/^[ \t]/.test(t.slice(indent.length)) ? keyLine(t.slice(indent.length)) : null;
+        if (km?.key !== 'type') continue;
+        const value = scalar(km.value ?? '', []);
         if (value === null) return null;
         nestedType = { value, start: j, end: j + 1, indent };
       }
     } else if (key === 'name' || key === 'description' || key === 'type' || key === 'tags') {
       if (slots[key]) return null;
-      const value = key === 'tags' ? list(m[2] ?? '', rest) : scalar(m[2] ?? '', rest);
+      const value = key === 'tags' ? list(m.value ?? '', rest) : scalar(m.value ?? '', rest);
       if (value === null) return null;
       slots[key] = { value, start: i, end, indent: '' };
     }
-    i = end - 1;
+    i = end;
   }
   const name = slots.name as Slot<string> | null;
   if (!name || syncCleanLine(name.value) === '') return null;
@@ -232,7 +312,7 @@ export interface FrontmatterFields {
 
 const sameLine = (a: string, b: string): boolean => syncCleanLine(a) === syncCleanLine(b);
 const sameTags = (a: string[], b: string[]): boolean => {
-  const norm = (t: string[]) => [...new Set(t.map((x) => syncCleanLine(x).toLowerCase()))].sort().join('\n');
+  const norm = (t: string[]) => [...new Set(t.map((x) => syncCleanLine(x).toLowerCase()))].sort(byCodeUnit).join('\n');
   return norm(a) === norm(b);
 };
 
@@ -259,12 +339,16 @@ export function renderFrontmatter(f: FrontmatterFields, keep: FrontmatterKeep | 
   edit(keep.type, 'type', keep.type !== null && keep.type.value.trim() === f.type, f.type);
   edit(keep.tags, 'tags', sameTags(keep.tags?.value ?? [], f.tags), f.tags.length === 0 ? null : yamlList(f.tags));
   const out: string[] = [];
-  for (let i = 0; i < keep.inner.length; i++) {
-    const e = edits.find((x) => x.start === i);
+  let at = 0;
+  while (at < keep.inner.length) {
+    const e = edits.find((x) => x.start === at);
     if (e) {
       out.push(...e.lines);
-      i = e.end - 1;
-    } else out.push(keep.inner[i]!);
+      at = e.end;
+    } else {
+      out.push(keep.inner[at]!);
+      at++;
+    }
   }
   out.push(...append);
   const tail = f.body === keep.bodyNorm ? keep.body : f.body === '' ? '' : `${eol}${f.body.replace(/\n/g, eol)}${eol}`;

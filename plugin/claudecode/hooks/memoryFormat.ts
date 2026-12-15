@@ -11,7 +11,7 @@
 //  - `[[name]]` links are extracted for `related` edges. They are never rewritten: a rewrite would make a file differ from the hash both sides agreed on (the engine does not call `rewrite`).
 import { syncCleanLine } from '../../core/brainSync.ts';
 import type { MemoryFormat, SyncIndexChange, SyncMain, SyncParsed, SyncResourcePart } from '../../core/brainSyncEngineTypes.ts';
-import { parseFrontmatter, renderFrontmatter, type FrontmatterKeep } from './memoryFrontmatter.ts';
+import { parseFrontmatter, renderFrontmatter, splitLines, trimEndNewlines, type FrontmatterKeep } from './memoryFrontmatter.ts';
 
 /** The index's file name, and Claude Code's documented limits for it. */
 const INDEX_FILE = 'MEMORY.md';
@@ -23,7 +23,6 @@ const HOOK_MAX = 120;
 
 const MANAGED = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 
-const splitLines = (t: string): string[] => t.match(/[^\n]*\n|[^\n]+/g) ?? [];
 const eolOf = (l: string): string => (l.endsWith('\r\n') ? '\r\n' : l.endsWith('\n') ? '\n' : '');
 const textOf = (l: string): string => l.slice(0, l.length - eolOf(l).length);
 
@@ -42,7 +41,7 @@ function render(main: SyncMain, keep: unknown): string {
 function resourceParse(fileName: string, text: string): SyncResourcePart | null {
   if (!text.startsWith('---') && !text.startsWith('﻿---')) {
     const stem = fileName.slice(fileName.lastIndexOf('/') + 1).replace(/\.md$/, '');
-    return { name: stem, description: '', content: text.replace(/\r\n?/g, '\n').replace(/\n+$/, '') };
+    return { name: stem, description: '', content: trimEndNewlines(text.replace(/\r\n?/g, '\n')) };
   }
   const f = parseFrontmatter(text);
   return f ? { name: f.name, description: f.description, content: f.body } : null;
