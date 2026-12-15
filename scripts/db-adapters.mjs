@@ -31,6 +31,7 @@ export const DB_ADAPTERS = [
     // PostgreSQL 17 is the one version tested (ci.yml's "Test with PostgreSQL", sonar.yml, and the e2e image below); others are untested.
     test: { image: "docker.io/library/postgres:17", user: "postgres", dataTmpfs: DATA_IN_MEMORY, env: { POSTGRES_PASSWORD: "{password}" }, url: "postgres://{user}:{password}@{host}:{port}/postgres" },
     e2e: {
+      dataTmpfs: DATA_IN_MEMORY,
       image: "docker.io/library/postgres:17-alpine", // the tested version; an untested override needs 13 or newer, for DROP DATABASE ... WITH (FORCE)
       imageVar: "E2E_PG_IMAGE",
       env: { POSTGRES_USER: "{user}", POSTGRES_PASSWORD: "{password}", POSTGRES_DB: "{db}" },

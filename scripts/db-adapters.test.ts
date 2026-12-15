@@ -149,7 +149,7 @@ describe("db-adapters.mjs", () => {
     expect(tmpfs("postgres", "test")).toBe("rw,size=1g");
     expect(tmpfs("mariadb", "test")).toBe("rw,size=1g");
     expect(tmpfs("mariadb", "e2e")).toBe("rw,size=1g");
-    expect(tmpfs("postgres", "e2e")).toBe("");
+    expect(tmpfs("postgres", "e2e")).toBe("rw,size=1g");
     for (const a of servers) for (const part of [a.test, a.e2e]) if (part?.dataTmpfs) expect(part.dataTmpfs, `${a.kind} needs a size, or the tmpfs is half the VM's memory`).toMatch(/(^|,)size=\d+[kmg]($|,)/);
   });
 
