@@ -45,7 +45,7 @@ export interface Frontmatter {
 }
 
 /** The characters `.` does not match in a regular expression, and the ones a YAML line cannot hold. */
-const isTerminator = (c: string): boolean => c === '\n' || c === '\r' || c === ' ' || c === ' ';
+const isTerminator = (c: string): boolean => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
 const hasTerminator = (s: string): boolean => [...s].some(isTerminator);
 const isSpace = (c: string): boolean => c === ' ' || c === '\t';
 const isKeyStart = (c: string): boolean => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '_';
