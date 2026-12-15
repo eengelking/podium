@@ -2,9 +2,10 @@
 // person's own reporters without their words; reading one asks first, shows a red notice and tells the person, who sees it on My reporters, in the top bar, on the
 // conversation in Chat and in a line afterward. The callout in the person's terminal is the reporter's and is not in the console (docs/e2e/COVERAGE.md).
 // Order: the tests run in order on one server, and a later one reads what an earlier one left (named where it matters). The seed (--talk) gives Ed's reporters an
-// Admin's proposal and an agent's request for access; `before` adds a message held for Ed's approval. A read clears about 30 seconds after its last ping, by the
-// server's clock, so the spec waits that out in a retrying query.
-import { seeded } from '../../../support/commands';
+// Admin's proposal and an agent's request for access; `before` adds a message held for Ed's approval. The server runs with the test read window (SHORT_READS, #1623): a read
+// clears about 15 seconds after its last ping instead of 30, by the server's clock, so the spec waits that out in a retrying query, and the Admin's open page pings every
+// 7.5 seconds. The words still say 30 seconds. While Ed's pages show a live read, the Admin pings again from Node (`adminPing`), as the open page would.
+import { SHORT_READS, seeded } from '../../../support/commands';
 
 const H = { 'X-Podium-Admin': '1' };
 const MACHINE = 'ed-mbp';
@@ -40,20 +41,25 @@ const declines = (kind) => asEd('GET', '/peers').then(({ body }) => {
 });
 // Read inside `then`: the seed's manifest exists once cy.resetServer() has run.
 const hold = (text) => cy.then(() => cy.task('mod:post', { who: 'Ed', path: `/sessions/${seeded().sessions.invoice}/peers/messages`, body: { to: 'arm64-check@build-pi', text } })).its('status').should('be.oneOf', [200, 202]);
+/** The held message's reading route, once the Admin has read it (`adminReads`). */
+let readingPath = null;
 /** The Admin reads the held message and pings it, as the open page does. */
 const adminReads = () => {
   cy.unlockAdmin();
   cy.request({ url: `/api/admin/reporters/${seeded().machines.mbp.id}/peers`, log: false }).then(({ body }) => {
     const id = body.requests.rows.find((r) => r.kind === 'message').id;
-    const url = `/api/admin/reporters/${seeded().machines.mbp.id}/peers/requests/${id}`;
-    cy.request({ method: 'POST', url: `${url}/read`, headers: H, log: false }).its('status').should('eq', 200);
-    cy.request({ method: 'POST', url: `${url}/reading`, headers: H, log: false }).its('status').should('eq', 200);
+    const path = `/reporters/${seeded().machines.mbp.id}/peers/requests/${id}`;
+    readingPath = `${path}/reading`;
+    cy.request({ method: 'POST', url: `/api/admin${path}/read`, headers: H, log: false }).its('status').should('eq', 200);
+    cy.request({ method: 'POST', url: `/api/admin${readingPath}`, headers: H, log: false }).its('status').should('eq', 200);
   });
 };
+/** The Admin's open page pings the read again, from Node, so the browser stays Ed's. */
+const adminPing = () => cy.then(() => cy.task('admin:as', { method: 'POST', path: readingPath }, { log: false })).its('status').should('eq', 200);
 
 describe('an Admin reads a waiting request, and the person is told', () => {
   before(() => {
-    cy.resetServer({ seedArgs: '--talk' });
+    cy.resetServer({ seedArgs: '--talk', env: SHORT_READS });
     hold(HELD_WORDS);
   });
 
@@ -96,7 +102,8 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     cy.atWidth(400);
     cy.document().its('documentElement').should((el) => expect(el.scrollWidth).to.be.at.most(400));
     cy.atWidth(1440);
-    cy.wait('@ping', { timeout: 40000 }).its('response.statusCode').should('eq', 200);
+    // The page pings every 7.5 seconds with the test window (the server gives it half of 15 seconds).
+    cy.wait('@ping', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
     cy.get('#ar-words').should('have.text', HELD_WORDS);
     section().find('button').filter(':contains("Stop reading")').should('have.length', 2).last().click();
     cy.get('#ar-words').should('not.exist');
@@ -109,7 +116,7 @@ describe('an Admin reads a waiting request, and the person is told', () => {
   });
 
   it('counts the read in the top bar until Ed has seen its line on My reporters', () => {
-    // The read of the last test, once its 30 seconds have passed.
+    // The read of the last test, once its 15 seconds (the test window) have passed.
     cy.signIn('Ed');
     cy.openConsole('#/');
     bar().contains('a', 'My reporters · 3 waiting · 1 Admin read', { timeout: 60000 }).should('exist');
@@ -124,8 +131,10 @@ describe('an Admin reads a waiting request, and the person is told', () => {
   it('shows Ed a live read on every page: the tag, a red notice on My reporters, on the request and on the conversation in Chat', () => {
     adminReads();
     cy.signIn('Ed');
+    adminPing();
     cy.visit('/#/history');
     bar().contains('a', 'My reporters').find('[data-testid="request-read-tag"]').should('contain.text', 'Admin reading');
+    adminPing();
     cy.openConsole('#/me/reporters');
     cy.tid('request-read-notice').should('contain.text', `${ADMIN} (an Admin) is ${DOING}.`).and('contain.text', `The notice clears about 30 seconds after ${ADMIN} stops.`).find('button').should('not.exist');
     cy.get('[role=group][aria-label="A message waiting for approval"]').should('contain.text', 'Admin reading');
@@ -134,10 +143,11 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     cy.checkA11y();
     const { invoice, arm } = seeded().sessions;
     const key = `d:dm:${[invoice, arm].sort().join('|')}`;
+    adminPing();
     cy.openConsole('#/chat');
     cy.chatRow(key).should('contain.text', 'Admin reading').find('button.ch-row').click();
     cy.tid('request-read-notice').should('contain.text', `${ADMIN} (an Admin) is ${DOING}.`);
-    // No more pings: it clears about 30 seconds after the last one, and the line stays among the messages.
+    // No more pings: it clears about 15 seconds (the test window) after the last one, and the line stays among the messages.
     cy.tid('request-read-notice', { timeout: 60000 }).should('not.exist');
     cy.tid('chat-record').filter(`:contains("${ADMIN} (an Admin) ${DID} on ")`).should('have.length', 2);
   });
@@ -151,7 +161,7 @@ describe('an Admin reads a waiting request, and the person is told', () => {
     banner().should('contain.text', "Reading an agent's reason to Ed as an Admin.");
     cy.get('#ar-words').should('have.text', REASON_WORDS);
     section().should('not.contain.text', HELD_WORDS);
-    // Ed answers it meanwhile: the next ping (15 seconds at most) says so.
+    // Ed answers it meanwhile: the next ping (7.5 seconds at most with the test window) says so.
     declines('access');
     section().contains('That request was answered or removed while you were reading', { timeout: 30000 }).should('exist');
     cy.get('#ar-words').should('not.exist');

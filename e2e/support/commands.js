@@ -1,6 +1,13 @@
 // Helpers every spec uses. Each one is a retrying query or a quiet request: none waits a fixed time.
 let manifest = null;
 
+/**
+ * The server timings a spec of an Admin's read passes to cy.resetServer({ env }) (#1623, DECISIONS 50): a read stays live 15 seconds after its last ping instead of 30,
+ * and the page pings every 7.5 seconds instead of 15, which the server tells it. A spec that shows a read live for longer than a few steps pings again from Node
+ * (`respond:as`, `admin:as`, `console:call`), as the Admin's open page would, so the read never lapses on a slow machine.
+ */
+export const SHORT_READS = ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_READ_LIVE_MS=15000'];
+
 /** The seed manifest (fake tokens, session ids, machine ids) after cy.resetServer(). */
 export const seeded = () => {
   if (!manifest) throw new Error('call cy.resetServer() in before() first');

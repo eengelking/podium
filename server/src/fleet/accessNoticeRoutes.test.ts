@@ -32,11 +32,11 @@ const H = { 'X-Podium-Respond': '1' };
 const R = '/api/fleet/respond';
 const HA = { 'X-Podium-Admin': '1' };
 
-async function setup() {
+async function setup(readLiveMs?: number) {
   const clock = { t: T0 };
   const now = () => clock.t;
   const storage = openSqliteStorage(':memory:', T0);
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, now, undefined, { authOn: true });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', readLiveMs }, now, undefined, { authOn: true });
   await fleet.init();
   await fleet.features.setFeature(PEER_MESSAGING, true);
   await fleet.features.setFeature(RESPOND, true);
@@ -204,8 +204,8 @@ describe('GET /respond/access-notices', () => {
 });
 
 describe('the Admin\'s read of a group channel, as a notice of its members', () => {
-  async function reading() {
-    const w = await setup();
+  async function reading(readLiveMs?: number) {
+    const w = await setup(readLiveMs);
     const priya = w.viewer(w.priya);
     const ann = await w.signIn('Ann', w.ann.token);
     const out = await w.fleet.chat.groupChannels.adminRead(priya, w.crew.id, { confirm: true, before: null, limit: 10 });
@@ -231,6 +231,15 @@ describe('the Admin\'s read of a group channel, as a notice of its members', () 
     expect((await ann.post(`${R}/group-channel-reads/seen`).set(H).send(body)).status).toBe(200);
     expect((await ann.get(`${R}/group-channel-reads`).set(H)).body.ended).toEqual([]);
     expect((await ann.post(`${R}/group-channel-reads/seen`).set(H).send(body)).status).toBe(404);
+  });
+
+  it('is live for the test window instead of 30 seconds when a test timing sets it (#1623)', async () => {
+    const { w, ann } = await reading(15_000);
+    expect((await ann.get(`${R}/group-channel-reads`).set(H)).body.live).toEqual([expect.objectContaining({ admin: 'Priya', since: T0, until: T0 + 15_000 })]);
+    w.clock.t = T0 + 15_001;
+    const ended = (await ann.get(`${R}/group-channel-reads`).set(H)).body;
+    expect(ended.live).toEqual([]);
+    expect(ended.ended).toEqual([expect.objectContaining({ admin: 'Priya', startedAt: T0, severity: 'info' })]);
   });
 
   it('refuses a bad body, no sign-in and the admin secret', async () => {

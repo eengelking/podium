@@ -1047,9 +1047,13 @@ read the open routes.
 
 ## Test-only timings (#791)
 
-- The end-to-end suite shortens three times with environment variables: `PODIUM_TEST_ADMIN_IDLE_MS` (the Admin idle lock, 10 minutes),
-  `PODIUM_TEST_SIGN_IN_IDLE_MS` (the sign-in to respond ending when idle, 12 hours) and `PODIUM_TEST_LOCK_MS` (the lockout, 15 minutes).
+- The end-to-end suite shortens five times with environment variables: `PODIUM_TEST_ADMIN_IDLE_MS` (the Admin idle lock, 10 minutes),
+  `PODIUM_TEST_SIGN_IN_IDLE_MS` (the sign-in to respond ending when idle, 12 hours), `PODIUM_TEST_LOCK_MS` (the lockout, 15 minutes),
+  `PODIUM_TEST_READ_LIVE_MS` (how long an Admin's read stays live after its last ping, 30 seconds) and `PODIUM_TEST_SIGN_IN_CHECK_MS`
+  (how often the page checks its sign-in, once a minute) (#1623).
   Each is a whole number of milliseconds from 1 to 999999999, read once at start. The number of wrong tries stays 5.
+- The page learns the last two from the server, only when they are set: the snapshot's `config.readPingMs` (half the read window, in
+  place of the page's 15-second ping) and `checkMs` on `/api/fleet/respond/me`. A real server sends neither.
 - They count only with `PODIUM_TEST_TIMINGS=1`. A timing set without the flag, a value that is not a whole number in that range, or a
   flag that is not `0` or `1` stops the server at start.
 - When any is active the server logs a `warn` event `server.test_timings` (fields: the timings in effect) saying never to set it on a real

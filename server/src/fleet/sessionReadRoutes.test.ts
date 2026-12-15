@@ -28,14 +28,14 @@ const T0 = 1_791_648_000_000;
 const SID = 'sess-ed';
 const BASE = `/api/fleet/respond/sessions/${SID}/admin-reads`;
 
-async function setup() {
+async function setup(timings: { readLiveMs?: number; signInCheckMs?: number } = {}) {
   const storage = openSqliteStorage(':memory:');
   const clock = { now: T0 };
   const logger = loggerFromLine(() => undefined);
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => clock.now, logger, { authOn: true, secret: SECRET });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', readLiveMs: timings.readLiveMs }, () => clock.now, logger, { authOn: true, secret: SECRET });
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger, signInCheckMs: timings.signInCheckMs }));
   await fleet.init();
   closers.push(() => fleet.close());
   // A browser signs in only while a feature that needs the sign-in is on.
@@ -143,6 +143,30 @@ describe('the person is told', () => {
     expect(rec.body.adminReading).toEqual([]);
     expect(JSON.stringify(rec.body)).not.toMatch(/text|plan/i);
     expect(await fleet.chat.adminReads.unseenFor(1)).toEqual([]);
+  });
+
+  it('keeps a read live for the test window instead, and gives the page half of it as its ping, only under test timings (#1623)', async () => {
+    const { app, fleet, clock, ed, boss } = await setup({ readLiveMs: 15_000, signInCheckMs: 10_000 });
+    const b = await signedIn(app, 'Boss', boss.token);
+    const e = await signedIn(app, 'Ed', ed.token);
+    await b.post(`${BASE}/ask/reading`).set(H).send({});
+    expect((await e.get('/api/fleet/respond/session-reads').set(H)).body.readers.ask[SID]).toEqual([{ admin: 'Boss', since: T0, until: T0 + 15_000 }]);
+    clock.now += 15_001;
+    expect((await e.get('/api/fleet/respond/session-reads').set(H)).body.readers).toEqual({});
+    // A read that lapsed after the short window and resumes wakes the consoles again, as one after 30 seconds does on a real server.
+    const changed = vi.spyOn(fleet, 'sessionReadsChanged');
+    await b.post(`${BASE}/ask/reading`).set(H).send({});
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect((await fleet.state()).config.readPingMs).toBe(7_500);
+    expect((await e.get('/api/fleet/respond/me')).body.checkMs).toBe(10_000);
+  });
+
+  it('sends the page no ping or check interval of its own when no test timing is set, so it keeps its defaults', async () => {
+    const { app, fleet, ed } = await setup();
+    expect((await fleet.state()).config).not.toHaveProperty('readPingMs');
+    const me = (await (await signedIn(app, 'Ed', ed.token)).get('/api/fleet/respond/me')).body;
+    expect(me.signedIn).toBe(true);
+    expect(me).not.toHaveProperty('checkMs');
   });
 
   it('wakes the consoles again when a read that lapsed resumes inside the same record', async () => {

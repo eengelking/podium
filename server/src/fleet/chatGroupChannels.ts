@@ -12,7 +12,7 @@ import { nameKey } from '../storage/rows.js';
 import { lockedByDelivery } from '../storage/chatRows.js';
 import type { ChannelFlags, ChannelMessage, ChannelPostInput, GroupChannelItem, GroupChannelPage, MentionState } from '../storage/types.js';
 import type { LiveOrchestrator } from './peerTypes.js';
-import { LIVE_MS, groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
+import { groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
@@ -356,7 +356,7 @@ export class GroupChannelChat {
     for (const c of mine) for (const r of live.get(groupChannelThreadOf(c.id)) ?? []) out.live.push({ groupId: c.id, group: c.name, admin: r.admin, since: r.since, until: r.until });
     for (const r of await this.reads.unseenFor(personId)) {
       const id = groupChannelOfThread(r.thread);
-      if (id === null || r.kind !== 'read' || r.lastSeenAt + LIVE_MS > now) continue;
+      if (id === null || r.kind !== 'read' || r.lastSeenAt + this.reads.liveMs > now) continue;
       out.ended.push({ groupId: id, group: await this.nameOf(id), admin: r.admin, startedAt: r.startedAt, lastSeenAt: r.lastSeenAt });
     }
     return out;

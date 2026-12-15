@@ -142,7 +142,12 @@ export class AdminReads {
   /** The record (by its start) whose Admin log line a read has written, per thread and Admin, so a ping that began the reading does not leave the read quiet (#1166). */
   private readonly lined = new Map<string, number>();
 
-  constructor(private readonly core: ChatCore) {}
+  /** How long a reading is live after the Admin's last read: `LIVE_MS`, or a test server's shorter window (#1623). Every path that tells of a read uses this one. */
+  readonly liveMs: number;
+
+  constructor(private readonly core: ChatCore) {
+    this.liveMs = core.host.readLiveMs ?? LIVE_MS;
+  }
 
   private get store(): ChatAdminReadsApi {
     return this.core.store.adminReads;
@@ -197,7 +202,7 @@ export class AdminReads {
    */
   async noteProject(viewer: ChatViewer, s: ReadSubject, ping = false): Promise<{ changed: boolean; started: boolean }> {
     if (ping) {
-      const kept = await this.store.extend(s.thread, viewer.actor, viewer.personId, this.core.host.now() - LIVE_MS);
+      const kept = await this.store.extend(s.thread, viewer.actor, viewer.personId, this.core.host.now() - this.liveMs);
       if (kept) this.changed();
       return { changed: false, started: false };
     }
@@ -205,7 +210,7 @@ export class AdminReads {
     this.changed();
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
     this.replayAt = this.core.host.now();
-    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > LIVE_MS;
+    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > this.liveMs;
     return { changed: got.started || resumed, started: got.started };
   }
 
@@ -224,11 +229,11 @@ export class AdminReads {
   private async readsOf(personId: number, prefix: string): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
     const now = this.core.host.now();
     const mine = (await this.owedTo(personId)).filter((r) => r.thread.startsWith(prefix) && r.kind === 'read');
-    const live = (await this.store.recent(now - LIVE_MS)).filter((r) => r.thread.startsWith(prefix));
+    const live = (await this.store.recent(now - this.liveMs)).filter((r) => r.thread.startsWith(prefix));
     const keys = new Set(mine.map(rowKey));
     const liveMine = live.filter((r) => keys.has(rowKey(r)));
     const liveKeys = new Set(liveMine.map(rowKey));
-    return { live: liveMine, ended: mine.filter((r) => !liveKeys.has(rowKey(r)) && r.lastSeenAt + LIVE_MS <= now) };
+    return { live: liveMine, ended: mine.filter((r) => !liveKeys.has(rowKey(r)) && r.lastSeenAt + this.liveMs <= now) };
   }
 
   /**
@@ -256,13 +261,13 @@ export class AdminReads {
   async replayersOf(personId: number): Promise<Map<string, AdminReading[]>> {
     const now = this.core.host.now();
     const out = new Map<string, AdminReading[]>();
-    for (const r of await this.store.recent(now - LIVE_MS)) {
+    for (const r of await this.store.recent(now - this.liveMs)) {
       if (!r.thread.startsWith('replay:')) continue;
       const subject = await this.subjectOf(r.thread);
       if (!subject || !subject.people.includes(personId)) continue;
       const id = r.thread.slice('replay:'.length);
       const list = out.get(id) ?? [];
-      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + LIVE_MS });
+      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + this.liveMs });
       out.set(id, list);
     }
     return out;
@@ -352,7 +357,7 @@ export class AdminReads {
     // The recent rows win: they carry the latest time a ping kept the read live.
     for (const r of [...(await this.owedTo(person)), ...recent]) if (r.thread.startsWith(prefix)) rows.set(rowKey(r), r);
     const now = this.core.host.now();
-    return [...rows.values()].map((r) => requestRecord(r, now, LIVE_MS, true));
+    return [...rows.values()].map((r) => requestRecord(r, now, this.liveMs, true));
   }
 
   /** What the person (`people.id`) is owed and has not seen, from the store once for every session's report. */
@@ -381,7 +386,7 @@ export class AdminReads {
 
   /** The Admin still has the words open: their latest read of the request stays live. False when that read has ended (or there is none), and nothing is recorded. */
   async pingRequest(viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> {
-    const kept = await this.store.extend(requestThread(ownerId, requestId), viewer.actor, viewer.personId, this.core.host.now() - LIVE_MS);
+    const kept = await this.store.extend(requestThread(ownerId, requestId), viewer.actor, viewer.personId, this.core.host.now() - this.liveMs);
     if (kept) this.changed();
     return kept;
   }
@@ -392,7 +397,7 @@ export class AdminReads {
     if (!rows.length) return [];
     const unseen = new Set((await this.store.unseenFor(personId)).map(rowKey));
     const now = this.core.host.now();
-    const all = rows.map((r) => requestRecord(r, now, LIVE_MS, unseen.has(rowKey(r))));
+    const all = rows.map((r) => requestRecord(r, now, this.liveMs, unseen.has(rowKey(r))));
     return sessions ? all.filter((r) => r.sessions !== null && sessions.every((id) => r.sessions!.includes(id))) : all;
   }
 
@@ -401,7 +406,7 @@ export class AdminReads {
     const rows = await this.store.under(requestPrefix(personId));
     const now = this.core.host.now();
     let seen = 0;
-    for (const r of rows) if (ids.has(requestRecord(r, now, LIVE_MS, true).id)) seen += await this.store.seenRecord(r.thread, r.admin, r.startedAt, personId);
+    for (const r of rows) if (ids.has(requestRecord(r, now, this.liveMs, true).id)) seen += await this.store.seenRecord(r.thread, r.admin, r.startedAt, personId);
     if (seen) this.changed();
     return seen;
   }
@@ -473,8 +478,8 @@ export class AdminReads {
     this.replayAt = this.core.host.now();
     await this.onSessionRead?.(viewer, kind, session);
     this.known.set(s.thread, { subject: readSubject('session', s.thread, s.phrase, { names: [s.owner], ids: [session.owner_id] }), at: this.core.host.now() });
-    // a read that lapsed (no ping for LIVE_MS) and resumes is live again, which no console holds an end for, so it wakes them like a start
-    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > LIVE_MS;
+    // a read that lapsed (no ping for `liveMs`) and resumes is live again, which no console holds an end for, so it wakes them like a start
+    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > this.liveMs;
     let logDue = false;
     if (serving) {
       const key = `${s.thread}\n${nameKey(viewer.actor)}`;
@@ -490,7 +495,7 @@ export class AdminReads {
    */
   async sessionReadersOf(personId: number): Promise<Record<string, Record<string, AdminReading[]>>> {
     const out: Record<string, Record<string, AdminReading[]>> = {};
-    for (const r of await this.store.recent(this.core.host.now() - LIVE_MS)) {
+    for (const r of await this.store.recent(this.core.host.now() - this.liveMs)) {
       const parsed = parseSessionThread(r.thread);
       if (!parsed) continue;
       const subject = await this.subjectOf(r.thread);
@@ -498,7 +503,7 @@ export class AdminReads {
       const bySession = (out[parsed.kind] ??= {});
       const list = (bySession[parsed.sessionId] ??= []);
       const mine = list.find((x) => nameKey(x.admin) === nameKey(r.admin));
-      const until = r.lastSeenAt + LIVE_MS;
+      const until = r.lastSeenAt + this.liveMs;
       if (!mine) list.push({ admin: r.admin, since: r.startedAt, until });
       else {
         mine.since = Math.min(mine.since, r.startedAt);
@@ -621,9 +626,9 @@ export class AdminReads {
   async liveFor(threads: string[]): Promise<Map<string, AdminReading[]>> {
     const now = this.core.host.now();
     const out = new Map<string, AdminReading[]>();
-    for (const r of await this.store.live(threads, now - LIVE_MS)) {
+    for (const r of await this.store.live(threads, now - this.liveMs)) {
       const list = out.get(r.thread) ?? [];
-      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + LIVE_MS });
+      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + this.liveMs });
       out.set(r.thread, list);
     }
     return out;
@@ -632,7 +637,7 @@ export class AdminReads {
   /** The Direct Message threads an Admin is reading now (#1063): a small read of the records, so the caller loads only those conversations. */
   async liveDmThreads(): Promise<string[]> {
     const now = this.core.host.now();
-    return [...new Set((await this.store.recent(now - LIVE_MS)).map((r) => r.thread).filter((t) => t.startsWith('dm:')))];
+    return [...new Set((await this.store.recent(now - this.liveMs)).map((r) => r.thread).filter((t) => t.startsWith('dm:')))];
   }
 
   /**

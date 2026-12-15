@@ -1,7 +1,7 @@
 // An Admin who is not a member of a project reads its memories, its log, or a session that was shown them (#1433, SPEC 13.13, DECISIONS 82): the read is recorded before anything is answered and the project's maintainers are
 // told (with none, its members and the other Admins). An Admin who is a member is a maintainer: the read is logged and no one is told. Never any text. The time is injected.
 import type { AdminReads, ReadSubject } from './chatAdminReads.js';
-import { LIVE_MS, readSubject } from './chatAdminReads.js';
+import { readSubject } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
 import type { Storage } from '../storage/types.js';
@@ -148,7 +148,7 @@ export class ProjectReads {
       const words = p ? await this.wordsOf(p.projectId, p.what) : null;
       if (!p || !words) return [];
       return [{
-        thread: r.thread, projectId: p.projectId, project: words.project, admin: r.admin, startedAt: r.startedAt, until: r.lastSeenAt + LIVE_MS, endedAt: r.lastSeenAt, severity: live ? 'critical' : 'info',
+        thread: r.thread, projectId: p.projectId, project: words.project, admin: r.admin, startedAt: r.startedAt, until: r.lastSeenAt + this.d.reads.liveMs, endedAt: r.lastSeenAt, severity: live ? 'critical' : 'info',
         text: `${readerWho(r.admin)} ${projectPhrase(p.what, words, live)}.`,
       }];
     };

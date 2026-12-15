@@ -61,7 +61,10 @@ if (TOKEN && TOKEN.length < 24) {
 
 warnIfTlsNotPersistent({ dataDir: DATA_DIR, logger });
 
-const fleetConfig = configFromEnv(process.env, { home: os.homedir(), dbPath: DB_PATH, dbKind: DB_SPEC.kind });
+// The end-to-end suite shortens the idle, lock and read-notice times behind PODIUM_TEST_TIMINGS=1 (#791, #1623, DECISIONS 50); a real server never sets it.
+// They are read before the fleet is built, because the read window is the fleet's.
+const testTimings = readTestTimings(process.env, logger);
+const fleetConfig = { ...configFromEnv(process.env, { home: os.homedir(), dbPath: DB_PATH, dbKind: DB_SPEC.kind }), readLiveMs: testTimings.readLiveMs };
 // The data folder keeps the version that last migrated the data, for `podiumctl backup` (#1392). It is written only once every
 // database is open: the Fleet opens the Activity history's, which an adapter may keep apart and migrate only then.
 const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger, async () => {
@@ -123,8 +126,6 @@ app.use(securityHeaders({ scriptHashes: pageScripts }));
 app.use(reporterHttpGate({ signedIn: () => TOKEN !== null, logger, refusedToken: refusedTokenNoter({ people, reporters, logger }), rejected: (source, reason) => void reporters.rejected(source, reason, Date.now()).catch((err: Error) => logger.warn("reporters.reject_note_failed", `podium: could not note a refused reporter request: ${err.message}`, { reason: err.message })) }));
 app.use(requestLog(logger));
 // Five wrong credentials from one address lock it out of Admin's unlock and the sign-in to respond together (#206).
-// The end-to-end suite shortens the idle and lock times behind PODIUM_TEST_TIMINGS=1 (#791, DECISIONS 50); a real server never sets it.
-const testTimings = readTestTimings(process.env, logger);
 const lockout = new Lockout(Date.now, undefined, testTimings.lockMs);
 // Admin opens without a second sign-in for a browser already signed in to respond as an Administrator (#215).
 const respondBridge = createRespondBridge();
@@ -132,7 +133,7 @@ const respondBridge = createRespondBridge();
 const plainHttp = createPlainHttpWatch({ bind: HOST, respondOn: () => fleet.features.featureOn(RESPOND), logger });
 // Failed requests from one address are limited ahead of every /api route; successful ones are never counted. PODIUM_FAILURE_LIMIT raises it.
 app.use("/api", failureLimiter({ logger, max: parseFailureLimit(process.env.PODIUM_FAILURE_LIMIT) }));
-app.use("/api/fleet", createFleetRouter(fleet, { token: TOKEN, people, reporters, logger, lockout, signInIdleMs: testTimings.signInIdleMs, respondBridge, onSignIn: plainHttp.onSignIn, certs: { store: personCerts, trustedIssuers }, compression: parseCompression(process.env.PODIUM_COMPRESSION) }));
+app.use("/api/fleet", createFleetRouter(fleet, { token: TOKEN, people, reporters, logger, lockout, signInIdleMs: testTimings.signInIdleMs, signInCheckMs: testTimings.signInCheckMs, respondBridge, onSignIn: plainHttp.onSignIn, certs: { store: personCerts, trustedIssuers }, compression: parseCompression(process.env.PODIUM_COMPRESSION) }));
 // A reporter renews its own certificate, authenticated by the one it holds (#585).
 app.use("/api/reporter", createReporterRenewRouter({ certs: personCerts, people, tx: storage.tx, logger, now: Date.now, settings: () => tlsSettings.getReporter(), trustedIssuers, issuer: personIssuer }));
 app.use("/api/admin", createAdminRouter({ secret: TOKEN, storage, people, credentials: fleet.credentials, projects: storage.projects, brainAdmin: fleet.brainAdmin, onBrainAccessChanged: () => fleet.brainAccessChanged(), onGroupsChanged: () => void fleet.groupsChanged(), onGroupNoticesChanged: () => fleet.groupNotices.changed(), onAccessNoticesChanged: () => fleet.accessNotices.changed(), onAsksEnded: (projectId, asks, appointed) => fleet.projectAsksEnded(projectId, asks, appointed), reporters, peers: fleet.peers, chat: fleet.chat.settings, stopOwed: (admin, ownerId, kind, what) => fleet.chat.stopOwed(admin, ownerId, kind, what), noteConversationRead: (viewer, a, b) => fleet.chat.noteConversationRead(viewer, a, b), requestReads: fleet.requestReads, activityHistory: { history: fleet.activityHistory, settings: fleet.activityHistorySettings }, onActivityHistoryChanged: () => void fleet.activityHistoryChanged(), adminActs: fleet.adminActs, recordings: { service: fleet.recordings, settings: fleet.recordingSettings, changed: (sid) => fleet.recordingChanged(sid) }, logRetainMs: fleetConfig.retention.adminLogMs, wall: fleet.wall, prices: fleet.prices, features: fleet.features, reports: reportDepsOf(fleet), certificates: { settings: tlsSettings, renewer: () => tlsBoot.listener!.renewer, rotation: () => tlsBoot.listener!.rotation, people: { store: personCerts, issuer: personIssuer } }, logger, lockout, idleMs: testTimings.adminIdleMs, respondBridge, onRespondOn: plainHttp.onFlagOn }));

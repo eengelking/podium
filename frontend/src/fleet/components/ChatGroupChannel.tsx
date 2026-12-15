@@ -22,6 +22,7 @@ import { DeleteMessageDialog, Message, agentRefOf, bodyOf, hasMenu, mineOf, noPe
 import { useOwnMessageNav } from "./useOwnMessageNav";
 import { ThreadBody, fail, useRowActs, useThreadEditing, useThreadSettled } from "./useThreadEditing";
 import { hm } from "../trafficData";
+import { useReadPingMs } from "../readPing";
 
 /** The shapes inside a line's circle (the mockup's): a plus, a minus, a slash for a revoked person, a turn back for a restored one, an arrow for a rename. */
 const GLYPH: Record<GroupChannelLine["action"], { kind: string; d: string }> = {
@@ -176,9 +177,6 @@ export interface GroupChannelProps {
   asAdmin?: { members: number; onStop: () => void };
 }
 
-/** How often an Admin's open read says it is still being read, so its members keep seeing it. */
-const KEEP_ALIVE_MS = 15_000;
-
 export function ChatGroupChannel(p: GroupChannelProps) {
   const c = p.channel;
   const o = p.overview;
@@ -187,6 +185,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   // An Admin's open read pings every 15 seconds, and while the tab is hidden it does not. A ping that fails shows nothing: the next one tries again. A ping the server answers 409
   // says the read is not open any more (it ran out, or the Admin's place in the channel changed), so the page goes back to the warning and reads nothing until it is confirmed (#1490).
   const stop = reader?.onStop;
+  const every = useReadPingMs();
   useEffect(() => {
     if (!reader || !t.loaded || t.error) return;
     const ping = () => {
@@ -195,13 +194,13 @@ export function ChatGroupChannel(p: GroupChannelProps) {
         if (err instanceof RespondError && err.status === 409) stop?.();
       });
     };
-    const timer = setInterval(ping, KEEP_ALIVE_MS);
+    const timer = setInterval(ping, every);
     document.addEventListener("visibilitychange", ping);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
     };
-  }, [p.api, c.groupId, reader, stop, t.loaded, t.error]);
+  }, [p.api, c.groupId, reader, stop, t.loaded, t.error, every]);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ed = useThreadEditing<ChannelMessage>({ wasText: (id) => byId.get(id)?.channel?.text ?? "", edit: async (id, text) => (await p.api.editGroupChannelMessage(c.groupId, id, text)).message, patch: (m) => t.patch(m), remove: async (id) => (await p.api.deleteGroupChannelMessage(c.groupId, id)).message });

@@ -42,8 +42,11 @@ export function WithoutRespond({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={null}>{children}</Ctx.Provider>;
 }
 
-/** How often the page checks the sign-in is still there, so an ended one is noticed before the next answer. */
-const CHECK_MS = 60_000;
+/**
+ * How often the page checks the sign-in is still there, so an ended one is noticed before the next answer. A test server sends a shorter one on /me (`checkMs`,
+ * behind PODIUM_TEST_TIMINGS=1, #1623); a real server sends none.
+ */
+export const SIGN_IN_CHECK_MS = 60_000;
 
 export function RespondProvider(props: { children: ReactNode; api?: RespondApi; flagsOn: boolean; diffOn?: boolean; peersOn?: boolean; historyOn?: boolean; recordingOn?: boolean; myUsageOn?: boolean; askAlways?: boolean }) {
   const api = props.api ?? respondApi;
@@ -65,22 +68,28 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
     }
   }, [api]);
 
-  // Asked again when the Admin's flags flip, and once a minute.
+  // Asked again when the Admin's flags flip, and once a minute (SIGN_IN_CHECK_MS).
   // With the Admin's flags off nobody can respond, so a provider inside a page does not ask. A person's sign-in to the console never depends on a
   // feature (#684): the server offers it whenever authentication is on, so the two page-level providers always ask (`askAlways`), to show Sign in
   // for My reporters (the machines Podium revoked) and an Admin's reads of the person's requests (#1389).
   const nothingOn = !props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn;
+  const asking = !nothingOn || props.askAlways === true;
   useEffect(() => {
-    if (nothingOn && !props.askAlways) {
+    if (!asking) {
       setMe(null);
       return;
     }
-    // A hidden tab asks nothing; showing it again re-runs this effect, which asks once and starts the timer (#1054).
+    // A hidden tab asks nothing; showing it again re-runs this effect, which asks once, and the timer below starts again (#1054).
     if (!visible) return;
     void refresh();
-    const t = setInterval(() => void refresh(), CHECK_MS);
+  }, [refresh, visible, asking, props.flagsOn, props.diffOn, props.peersOn, props.historyOn, props.recordingOn, props.myUsageOn]);
+  // The timer has an effect of its own, so an interval that /me changes restarts it without asking again.
+  const checkMs = typeof me?.checkMs === "number" && me.checkMs > 0 ? me.checkMs : SIGN_IN_CHECK_MS;
+  useEffect(() => {
+    if (!asking || !visible) return;
+    const t = setInterval(() => void refresh(), checkMs);
     return () => clearInterval(t);
-  }, [refresh, visible, nothingOn, props.askAlways, props.flagsOn, props.diffOn, props.peersOn, props.historyOn, props.recordingOn, props.myUsageOn]);
+  }, [refresh, visible, asking, checkMs]);
 
   const signIn = useCallback(
     async (name: string, token: string): Promise<SignInResult> => {

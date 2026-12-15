@@ -108,6 +108,17 @@ function registerTasks(on, config) {
       if (login.status !== 200) throw new Error(`sign-in as ${as}: ${login.status}`);
       return c.browser(method ?? 'POST', path, body);
     },
+    /**
+     * Calls an Admin route (under /api/admin) from Node, unlocked as `name` with `token` (a person made with cy.addPerson), or as the admin secret when they are left out: the browser's
+     * cookies are not touched, so a page stays open as the person looking at it. For an Admin's ping of an open read (#1623). Yields { status, body }, whatever the status.
+     */
+    async 'admin:as'({ name, token, method, path, body }) {
+      const seed = await seedModule();
+      const c = seed.client(origin);
+      const unlock = await c.admin('POST', '/unlock', name ? { name, token } : { name: 'Admin', token: config.env.ADMIN_SECRET });
+      if (unlock.status !== 200) throw new Error(`Admin unlock as ${name ?? 'the admin secret'} answered ${unlock.status}`);
+      return c.admin(method ?? 'POST', path, body);
+    },
     /** Posts as the reporter mod of a seeded person (their reporter config, over mutual TLS), under /api/fleet: for a delivery's result, which the feed turns into a note. */
     async 'mod:post'({ who, path, body }) {
       const seed = await seedModule();

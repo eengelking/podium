@@ -45,6 +45,8 @@ export interface FleetRouterOptions {
   lockout?: Lockout;
   /** Idle time before a sign-in to respond ends; 12 hours when absent. Only the end-to-end suite sets it (#791). */
   signInIdleMs?: number;
+  /** How often the page checks its sign-in, sent to it on /me; the page's once a minute when absent. Only the end-to-end suite sets it (#1623). */
+  signInCheckMs?: number;
   /** Throttle for wrong secrets sent as X-Podium-Token, separate from `lockout` (#255). A fresh one when absent. */
   guesses?: GuessThrottle;
   /** Filled in so Admin can open for a browser already signed in to respond as an Administrator (#215). */
@@ -629,6 +631,7 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
     logger,
     lockout: opts.lockout ?? new Lockout(fleet.now),
     signInIdleMs: opts.signInIdleMs,
+    signInCheckMs: opts.signInCheckMs,
     bridge: opts.respondBridge,
     onSignIn: opts.onSignIn,
     requireCertificate,

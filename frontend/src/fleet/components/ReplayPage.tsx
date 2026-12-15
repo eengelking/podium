@@ -8,6 +8,7 @@ import { bashCommand, bashResult, buildItems, COLLAPSE_AT, firstLine, nextFailur
 import type { RecordingGrant, RecordingLoopInfo, RecordingPage, RecordingRow, SessionView } from "../types";
 import { nameKey } from "../respond";
 import { usePersonLeft } from "../signInTurn";
+import { useReadPingMs } from "../readPing";
 import { useRespond } from "../useRespond";
 import { feedTime, ICON_REASONING, ICON_TEXT, ICON_TOOL, ICON_YOU, Redacted } from "./ActivityFeed";
 import { Blank } from "./Blank";
@@ -21,9 +22,6 @@ const CLASS: Record<ReplayItem["kind"], string> = { prompt: "you", text: "txt", 
 
 /** The longest a loop's name gets in the filter before it is cut; the whole name is the option's title. */
 const NAME_CUT = 28;
-
-/** An Admin's open replay tells the server it is still open this often, so its owner's notice stays (the server counts a replay live for 30 seconds). */
-const PING_MS = 15_000;
 
 type Load =
   | { state: "loading" }
@@ -291,14 +289,15 @@ export function ReplayPage({ id, session, now }: { id: string; session: SessionV
   const ownerId = load.state === "ok" ? load.ownerId : null;
   const admin = respond?.me?.admin === true && ownerId !== null && respond.me.id !== ownerId;
   const ping = api?.recordingReading;
+  const every = useReadPingMs();
   useEffect(() => {
     if (!admin || !ping) return;
     // A page that is hidden is not being read, so it does not say so (the polls of the console pause while hidden too).
     const t = setInterval(() => {
       if (document.visibilityState !== "hidden") void ping(id).catch(() => undefined);
-    }, PING_MS);
+    }, every);
     return () => clearInterval(t);
-  }, [admin, ping, id]);
+  }, [admin, ping, id, every]);
 
   usePersonLeft(() => {
     setAsking(false);
