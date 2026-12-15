@@ -326,7 +326,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `reader` | The gate of the brain's own calls; a write by a session its person set to Read is refused read-only (#1401). In `server/src/fleet/brainRoutes.ts`. |
 | Server | `writeRefusal` | The read-only refusal of a save, delete, check, vote or flag. In `server/src/brain/switches.ts`. |
 | Server | `mountBrainRoutes` | The brain's reporter routes behind one gate (the person, their live session, the switches, the version window and the call rate). In `server/src/fleet/brainRoutes.ts`. |
-| Server | `mountBrainShownRoute` | POST /api/fleet/sessions/:id/brain/shown takes the notes of what the reporter's offline copy served a session, for the person's own sessions and projects only. In `server/src/fleet/brainShownRoute.ts`. |
+| Server | `mountBrainShownRoute` | POST /api/fleet/sessions/:id/brain/shown takes the notes of what the reporter's offline copy served a session, for the person's own sessions and projects only, and names in kept the notes for a session the server does not hold yet. In `server/src/fleet/brainShownRoute.ts`. |
 | Server | `mountBrainMemoryRoutes` | Reads, saves, deletes and checks a memory for a session's agent. In `server/src/fleet/brainMemoryRoutes.ts`. |
 | Server | `toolCall` | Writes the brain.call log line of one tool call, never a memory's text or a query. In `server/src/fleet/brainCall.ts`. |
 | Server | `withinRate` | Counts a call against a limit, or answers 429 with Retry-After. In `server/src/fleet/brainCall.ts`. |

@@ -70,12 +70,18 @@ export class ProjectReads {
     return { people: [...ids].sort((a, b) => a - b), empty };
   }
 
-  private async wordsOf(projectId: number, w: ProjectWhat): Promise<ProjectWords | null> {
+  /** The words of a read. `strict` is for a read being recorded now, which is made only on a record that can be read; a notice already owed is worded without the count when it cannot be (#1406). */
+  private async wordsOf(projectId: number, w: ProjectWhat, strict = false): Promise<ProjectWords | null> {
     const project = await this.d.storage.projects.get(projectId);
     if (!project) return null;
     if (w.kind !== 'session') return { project: project.name };
     const row = await this.d.sessionOf(w.sessionId);
-    const shown = (await this.d.shown(w.sessionId)).find((x) => x.projectId === projectId)?.memories;
+    let shown: number | undefined;
+    try {
+      shown = (await this.d.shown(w.sessionId)).find((x) => x.projectId === projectId)?.memories;
+    } catch (err) {
+      if (strict) throw err;
+    }
     return { project: project.name, session: row?.name ?? '', owner: row?.owner ?? 'someone', ...(shown === undefined ? {} : { shown }) };
   }
 
@@ -95,7 +101,7 @@ export class ProjectReads {
    */
   async note(viewer: ChatViewer, projectId: number, what: ProjectWhat, ping = false): Promise<{ told: boolean }> {
     if (!viewer.admin) return { told: false };
-    const words = await this.wordsOf(projectId, what);
+    const words = await this.wordsOf(projectId, what, true);
     if (!words) return { told: false };
     // The admin secret is no person and so is never a member: it is told like any Admin who is not one (#1406).
     if (viewer.personId !== null && (await this.d.storage.projects.memberOf(projectId, viewer.personId))) {

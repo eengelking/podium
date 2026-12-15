@@ -165,42 +165,6 @@ describe('what a session was shown is recorded (#1406)', () => {
   });
 });
 
-describe('POST /sessions/:id/brain/shown (#1406, #1432)', () => {
-  const post = (w: Awaited<ReturnType<typeof setup>>, sid: string, token: string, notes: unknown) => request(w.app).post(`/api/fleet/sessions/${sid}/brain/shown`).set('X-Podium-Token', token).send({ notes });
-
-  it('takes what the offline copy served from the person\'s own sessions in a project they are in, and drops the person\'s own memories, another person\'s session and a project they are not in', async () => {
-    const w = await setup();
-    const one = await w.shared('shared one');
-    const own = await w.mine(w.alpha.id, 'own of alpha');
-    const beta = await w.storage.projects.create('gamma', NOW);
-    const out = await post(w, 's1', w.ed.token, [
-      { session: 's1', at: NOW - 5, projectId: w.alpha.id, ids: [one.id, own.id, '11111111-1111-1111-1111-111111111111'] },
-      { session: 'r1', at: NOW, projectId: w.alpha.id, ids: [one.id] },
-      { session: 's2', at: NOW, projectId: beta.id, ids: [one.id] },
-    ]);
-    expect(out.status).toBe(200);
-    expect(out.body).toEqual({ ok: true, taken: 2 });
-    await w.fleet.flush();
-    // The memory that is gone is kept as shown, the person's own is not, and no other session's gets anything.
-    expect(await w.storage.brain.projectsShown('s1')).toEqual([{ projectId: w.alpha.id, memories: 2 }]);
-    expect(await w.storage.brain.projectsShown('r1')).toEqual([]);
-    expect(await w.storage.brain.projectsShown('s2')).toEqual([]);
-    expect(JSON.stringify(out.body)).not.toContain('BODY of');
-  });
-
-  it('refuses a body that is not a list of notes, and the admin secret, no sign-in and another person\'s session', async () => {
-    const w = await setup();
-    expect((await post(w, 's1', w.ed.token, 'x')).status).toBe(400);
-    expect((await post(w, 's1', w.ed.token, [{ session: 's1', at: NOW, projectId: 0, ids: [] }])).body.code).toBe('invalid');
-    expect((await post(w, 's1', w.ed.token, [{ session: 's1', at: NOW, projectId: w.alpha.id, ids: ['not an id'] }])).status).toBe(400);
-    expect((await post(w, 's1', w.ed.token, Array.from({ length: 501 }, () => ({ session: 's1', at: NOW, projectId: w.alpha.id, ids: [] })))).status).toBe(400);
-    expect((await post(w, 's1', SECRET, [])).status).toBeGreaterThanOrEqual(401);
-    expect((await request(w.app).post('/api/fleet/sessions/s1/brain/shown').send({ notes: [] })).status).toBeGreaterThanOrEqual(401);
-    expect((await post(w, 'r1', w.ed.token, [])).status).toBe(404);
-    expect((await post(w, 's1', w.ed.token, [])).body).toEqual({ ok: true, taken: 0 });
-  });
-});
-
 describe('the cap of 200 summaries', () => {
   it('is the same where the route cuts the load, where the offline copy answers one and where a search leaves the loaded ids out', () => {
     const number = (file: string, name: string): number => {

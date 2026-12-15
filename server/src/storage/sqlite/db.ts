@@ -8,6 +8,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { cleanBinds } from './bind.js';
 import { mainGroupName } from './mainGroup.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
+import { readShownLog, SHOWN_BACKFILL_IDS, SHOWN_BACKFILL_PAGE, shownOfNamed, type ShownLogRow } from '../brainShownBackfill.js';
 import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
 import { type SessionRow, type SessionWaitRow, type AgentRow, type EventRow, type BlowoutRow, type SampleRow, SAME_USAGE, type CostRow, type CostOf, type SessionSpend, type RetentionPolicy, type StorageInfo, ADMIN_LOG_KEEP, nameKey } from '../rows.js';
@@ -291,6 +292,31 @@ function convertGroupNames(db: DatabaseSync): void {
     if (!tell) continue;
     db.prepare('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)').run(now, r.id, r.from, r.to);
     db.prepare('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)').run(now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR);
+  }
+}
+
+/**
+ * Fills `brain_shown`, the record of what a session was shown (#1406), from the memory log, so a session that was shown project memories before the upgrade is still read with its maintainers told: the opens
+ * under the project the log named and the ids of loads and searches under the project the memory belongs to now (`brainShownBackfill.ts` says what is and is not made). Written with a conflict-ignoring
+ * insert, so a step that stopped half way runs again and adds nothing twice.
+ */
+function fillShown(db: DatabaseSync): void {
+  const add = db.prepare('INSERT INTO brain_shown (session_id, project_id, memory_id, t) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING');
+  let after = 0;
+  for (;;) {
+    // order-insensitive: a page of the log by `seq`, each row of which is written under its own key, whatever the order.
+    const rows = db.prepare("SELECT seq, t, act, memory_id, project_id, session_id, loaded FROM brain_log WHERE seq > ? AND session_id IS NOT NULL AND (act = 'open' OR loaded IS NOT NULL) ORDER BY seq LIMIT ?").all(after, SHOWN_BACKFILL_PAGE) as unknown as ShownLogRow[];
+    if (rows.length === 0) return;
+    after = rows[rows.length - 1]!.seq;
+    const { opens, named } = readShownLog(rows);
+    const ids = [...new Set(named.map((n) => n.id))];
+    const projects = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += SHOWN_BACKFILL_IDS) {
+      const part = ids.slice(i, i + SHOWN_BACKFILL_IDS);
+      // order-insensitive: the projects are read into a map by memory id.
+      for (const m of db.prepare(`SELECT id, project_id FROM brain_memories WHERE kind = 'project' AND project_id IS NOT NULL AND id IN (${part.map(() => '?').join(', ')})`).all(...part) as unknown as { id: string; project_id: number }[]) projects.set(m.id, Number(m.project_id));
+    }
+    for (const r of [...opens, ...shownOfNamed(named, projects)]) add.run(r.session_id, r.project_id, r.memory_id, r.t);
   }
 }
 
@@ -1654,13 +1680,14 @@ CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);`,
     version: 87,
     // The record of which project memories a session was shown (#1406, SPEC 13.9, DECISIONS 82). One row for each session, project and memory, with the project the memory belonged to when it was shown (a later move
     // of the memory does not change it, and shown again under the new project it is a second row) and when it was first shown. It holds ids and a time, never any text. No foreign key: a row outlives the memory (a
-    // purge, a tombstone) and the person, and is removed with its session by the store's `dropMissingShown`, never by the memory log's sweep. The primary key serves a session's lookup. The table is new, so no row is
-    // rewritten and no upgrade case is needed. The same step is PostgreSQL step 62 and MariaDB step 62.
+    // purge, a tombstone) and the person, and is removed with its session by the store's `dropMissingShown`, never by the memory log's sweep. The primary key serves a session's lookup. A database that has a memory log is given the
+    // record of what its sessions were shown by `fillShown`, from the log: an open under the project the log row names and the ids of a load or a search under the project the memory belongs to NOW, which the log did not keep for each id. The same step is PostgreSQL step 62 and MariaDB step 62.
     sql: `
 CREATE TABLE brain_shown (
   session_id TEXT NOT NULL, project_id INTEGER NOT NULL, memory_id TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
 );
 CREATE INDEX brain_shown_t ON brain_shown(t);`,
+    after: fillShown,
   },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;

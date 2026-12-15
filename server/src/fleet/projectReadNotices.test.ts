@@ -267,6 +267,36 @@ describe('the record of what a session was shown is complete and lasts (#1406)',
     expect((await w.feed(w.as.ed)).live).toEqual([]);
   });
 
+  it('refuses the read of a session whose shown entries were dropped, until the session is deleted, and tells no one', async () => {
+    const w = await setup();
+    await seen(w);
+    const incomplete = vi.spyOn(w.fleet.memoryLog, 'shownIncomplete').mockImplementation((id) => id === 'sess-s');
+    await expect(w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', session(w))).rejects.toThrow('could not be written');
+    expect((await w.feed(w.as.ed)).live).toEqual([]);
+    // Another session is read as ever.
+    await w.storage.brain.recordShown([{ sessionId: 'sess-t', t: T0, items: [{ id: w.shared.id, projectId: w.shop.id }] }]);
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', { ...session(w), id: 'sess-t' });
+    expect((await w.feed(w.as.ed)).live).toHaveLength(1);
+    // Deleting the session removes its record, and with it the reason to refuse.
+    const forget = vi.spyOn(w.fleet.memoryLog, 'forgetShown');
+    await w.fleet.deleteSession('sess-s');
+    expect(forget).toHaveBeenCalledWith('sess-s');
+    incomplete.mockRestore();
+  });
+
+  it('words a notice without the count when the record cannot be read now, and still refuses to record the read', async () => {
+    const w = await setup();
+    await seen(w);
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', session(w));
+    expect((await w.feed(w.as.ed)).live).toHaveLength(1);
+    vi.spyOn(w.storage.brain, 'projectsShown').mockRejectedValue(new Error('disk'));
+    // The notice already owed is still listed, its count left out, and nothing throws.
+    const owed = await w.feed(w.as.ed);
+    expect(owed.live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is reading a waiting question, plan or tool request of Dana’s session sess-s, which was shown memories of shop.']);
+    // A new read is not made.
+    await expect(w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'text', session(w), 'main')).rejects.toThrow('disk');
+  });
+
   it('tells for the admin secret, naming it, and it is never a member', async () => {
     const w = await setup();
     await seen(w);

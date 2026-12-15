@@ -394,7 +394,8 @@ export class Fleet {
       shown: async (sessionId) => {
         // What was shown a moment ago may not be written yet: write it first, and refuse the read when it cannot be, so that no read goes by on a record that is missing an entry (#1406).
         await this.memoryLog.flush();
-        if (this.memoryLog.pendingShown(sessionId) > 0) throw new Error('what this session was shown could not be written, so it cannot be checked');
+        // Entries of it that were dropped unwritten leave a record that may be missing a memory, so the read is refused until the session is deleted.
+        if (this.memoryLog.pendingShown(sessionId) > 0 || this.memoryLog.shownIncomplete(sessionId)) throw new Error('what this session was shown could not be written, so it cannot be checked');
         return storage.brain.projectsShown(sessionId);
       },
       reads,
@@ -1224,6 +1225,7 @@ export class Fleet {
     // Its recording goes with it, in chunks after this returns; a failure is logged.
     this.recordings.removeSession(id).catch((err: Error) => this.logger.error('recording.delete_failed', `podium: could not remove the recording of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
     this.brain.forget(id);
+    this.memoryLog.forgetShown(id);
     this.brainSessions.forget(id);
     this.diffs.drop(id);
     this.respond.dropSession(id);
@@ -1440,11 +1442,9 @@ export class Fleet {
       this.logger.error('retention.recording_failed', `podium: could not remove the recordings of expired sessions: ${err.message}`, { reason: err.message });
     });
     // What a session was shown lasts as long as anything of it an Admin could read (SPEC 13.9, #1406): the memory log's own sweep leaves it, and it goes here, with the session's activity and recordings, once the main database no longer holds the session.
-    try {
-      await this.storage.brain.dropMissingShown(exists, this.now());
-    } catch (err) {
-      this.logger.error('retention.shown_failed', `podium: could not remove the record of what expired sessions were shown: ${(err as Error).message}`, { reason: (err as Error).message });
-    }
+    this.storage.brain.dropMissingShown(exists, this.now()).catch((err: Error) => {
+      this.logger.error('retention.shown_failed', `podium: could not remove the record of what expired sessions were shown: ${err.message}`, { reason: err.message });
+    });
     const peers = await this.peers.retain();
     await this.chatSafely('retention', () => this.chat.maintain());
     return { ...out, peerMessages: peers.messages, peerRequests: peers.requests };

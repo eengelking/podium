@@ -150,6 +150,17 @@ export function openUpgradedSqlite(rows: LegacyRequest[], reporters: LegacyRepor
     }
     late.close();
   }
+  if (extras.brainLog) {
+    // The memory log is migration 76 and the record of what a session was shown migration 87 (#1406), which fills it from the log, so the rows go in at the schema before it.
+    const late = openDb(file, 86);
+    const insertMemory = late.prepare(
+      "INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', 'agent:1', 'w', 0, 0, 1, 'c', 0)",
+    );
+    for (const m of extras.brainLog.memories) insertMemory.run(m.id, m.kind, m.ownerId, m.projectId);
+    const insertLog = late.prepare('INSERT INTO brain_log (t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded) VALUES (?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?)');
+    for (const r of extras.brainLog.log) insertLog.run(r.t, r.act, r.memoryId, r.projectId, r.sessionId, r.loaded === null ? null : JSON.stringify(r.loaded));
+    late.close();
+  }
   if (extras.brainRequests?.length) {
     // The memory of the brain comes from migration 75; migration 84 gave a request the memory it was copied from, the other end of a link and when its outcome was seen (#1404), so the rows go in at the schema before it.
     const late = openDb(file, 83);

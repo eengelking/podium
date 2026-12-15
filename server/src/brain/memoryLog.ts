@@ -147,6 +147,8 @@ const DEFAULT_BATCH = 200;
 /** The most entries held in memory while the database cannot be written. Past it the oldest are dropped, which is said in the log, because a server that cannot write must not also run out of memory. */
 const DEFAULT_MAX_HELD = 50_000;
 const RETRY_AFTER_MS = 5_000;
+/** The most sessions remembered as incomplete; past it the oldest is forgotten and the log says so. */
+const INCOMPLETE_MAX = 10_000;
 /** A batch the database keeps refusing is dropped after this many tries in a row, so one entry it cannot take does not block the rest. */
 const MAX_ATTEMPTS = 5;
 
@@ -165,6 +167,8 @@ export class MemoryLog {
   private heldShown: NewShown[] = [];
   /** Failed attempts in a row at the shown entries at the front. */
   private shownFailures = 0;
+  /** The sessions whose entries were dropped unwritten, in the order they were marked. */
+  private readonly incomplete = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
   /** The last flush that is running or waiting, which the next one follows; null when none is. A flush never rejects. */
   private tail: Promise<void> | null = null;
@@ -211,10 +215,33 @@ export class MemoryLog {
     this.heldShown.push(entry);
     if (this.heldShown.length > this.maxHeld) {
       const dropped = this.heldShown.length - this.maxHeld;
-      this.heldShown.splice(0, dropped);
+      this.markIncomplete(this.heldShown.splice(0, dropped));
       this.logger.error('brain.shown_dropped', `podium: the record of what sessions were shown could not be written and held too many entries, so ${dropped} of the oldest were dropped`, { dropped });
     }
     if (!this.backoff) this.arm(this.delayMs);
+  }
+
+  /** Remembers that what these sessions were shown is not all in the record, so a read of one is refused rather than made on a record that may be missing something. */
+  private markIncomplete(entries: NewShown[]): void {
+    for (const e of entries) {
+      this.incomplete.delete(e.sessionId);
+      this.incomplete.add(e.sessionId);
+    }
+    if (this.incomplete.size > INCOMPLETE_MAX) {
+      const oldest = this.incomplete.values().next().value as string;
+      this.incomplete.delete(oldest);
+      this.logger.error('brain.shown_incomplete_full', 'podium: too many sessions have an incomplete record of what they were shown, so the oldest is forgotten', { held: this.incomplete.size });
+    }
+  }
+
+  /** True when entries of what this session was shown were dropped without being written (the database kept refusing them, or too many waited): the record may be missing a memory, until the session is forgotten. */
+  shownIncomplete(sessionId: string): boolean {
+    return this.incomplete.has(sessionId);
+  }
+
+  /** The session is gone: its record is removed, so it has nothing left to be incomplete about. */
+  forgetShown(sessionId: string): void {
+    this.incomplete.delete(sessionId);
   }
 
   /** How many entries wait to be written. */
@@ -279,13 +306,34 @@ export class MemoryLog {
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         if (err instanceof BrainError) {
-          this.logger.error('brain.shown_refused', `podium: the record of what sessions were shown refused ${take.length} entries and dropped them: ${reason}`, { dropped: take.length });
+          // An entry the store refuses is a bug in the one that made it, and the entries beside it are good: they are written one at a time, and only the one refused is dropped.
+          let i = 0;
+          for (; i < take.length; i++) {
+            if (take.length === 1) break;
+            try {
+              await this.store.recordShown([take[i]!]);
+            } catch (again) {
+              if (again instanceof BrainError) {
+                this.logger.error('brain.shown_refused', `podium: the record of what sessions were shown refused an entry and dropped it: ${again.message}`, { dropped: 1 });
+                continue;
+              }
+              this.heldShown.unshift(...take.slice(i));
+              this.logger.error('brain.shown_failed', `podium: the record of what sessions were shown could not be written, ${this.heldShown.length} entries wait: ${again instanceof Error ? again.message : String(again)}`, { held: this.heldShown.length, reason: again instanceof Error ? again.message : String(again) });
+              if (!this.stopped) {
+                this.backoff = true;
+                this.arm(RETRY_AFTER_MS);
+              }
+              return;
+            }
+          }
+          if (take.length === 1) this.logger.error('brain.shown_refused', `podium: the record of what sessions were shown refused an entry and dropped it: ${reason}`, { dropped: 1 });
           this.shownFailures = 0;
           continue;
         }
         this.shownFailures += 1;
         if (this.shownFailures >= MAX_ATTEMPTS) {
           this.logger.error('brain.shown_dropped', `podium: the record of what sessions were shown could not be written in ${this.shownFailures} tries and ${take.length} entries were dropped: ${reason}`, { dropped: take.length, attempts: this.shownFailures });
+          this.markIncomplete(take);
           this.shownFailures = 0;
           continue;
         }

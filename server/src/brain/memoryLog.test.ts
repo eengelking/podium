@@ -226,6 +226,46 @@ it('keeps its five second wait after a failed write: notes of a full batch do no
       log.stop();
     });
 
+    it('retries a batch the store refuses one entry at a time and drops only the entry it refuses, which leaves no session incomplete', async () => {
+      const calls: NewShown[][] = [];
+      const store = {
+        appendLog: async (e: NewLogEntry[]) => e.length,
+        recordShown: async (e: NewShown[]) => {
+          if (e.some((x) => x.items.some((i) => i.id === 'bad'))) throw new BrainError('invalid', 'bad');
+          calls.push(e);
+          return e.length;
+        },
+      };
+      const { out, lines } = logger();
+      const log = new MemoryLog(store, out, () => T0, { delayMs: 10_000 });
+      log.noteShown(shown('s1', 'a'));
+      log.noteShown(shown('s1', 'bad'));
+      log.noteShown(shown('s2', 'c'));
+      await log.flush();
+      expect(calls).toEqual([[shown('s1', 'a')], [shown('s2', 'c')]]);
+      expect(lines.filter((l) => l.event === 'brain.shown_refused')).toEqual([{ event: 'brain.shown_refused', fields: { dropped: 1 } }]);
+      expect([log.pendingShown('s1'), log.shownIncomplete('s1'), log.shownIncomplete('s2')]).toEqual([0, false, false]);
+      log.stop();
+    });
+
+    it('marks a session incomplete when entries of it were dropped for any other reason, until it is forgotten, so a read of it keeps being refused', async () => {
+      const { store } = shownStore(() => new Error('down'));
+      const log = new MemoryLog(store, logger().out, () => T0, { delayMs: 10 });
+      log.noteShown(shown('s1', 'a'));
+      for (let i = 0; i < 7; i++) await vi.advanceTimersByTimeAsync(5_000);
+      expect(log.pendingShown('s1')).toBe(0);
+      expect(log.shownIncomplete('s1')).toBe(true);
+      expect(log.shownIncomplete('s2')).toBe(false);
+      log.forgetShown('s1');
+      expect(log.shownIncomplete('s1')).toBe(false);
+      // Entries dropped for want of room mark their sessions too.
+      const full = new MemoryLog(shownStore(() => new Error('down')).store, logger().out, () => T0, { delayMs: 10_000, batch: 2, maxHeld: 3 });
+      for (const [s, id] of [['s1', 'a'], ['s2', 'b'], ['s3', 'c'], ['s4', 'd']] as const) full.noteShown(shown(s, id));
+      expect([full.shownIncomplete('s1'), full.shownIncomplete('s2'), full.shownIncomplete('s4')]).toEqual([true, false, false]);
+      full.stop();
+      log.stop();
+    });
+
     it('holds at most so many entries while the database is down, drops the oldest and says so', () => {
       const { store } = shownStore(() => new Error('down'));
       const { out, lines } = logger();
