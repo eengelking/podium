@@ -5,9 +5,9 @@ description: How to test Podium against its databases (SQLite, PostgreSQL, Maria
 
 # Testing against the databases
 
-This is the one place that says which databases each run uses, when the full run on every database is required, and when the maintainer may defer it. `PROJECT.md`, `CONTRIBUTING.md` and the other skills point here and do not restate it.
+This is the one place that says which databases each run uses, which runs happen locally and which in CI, when the full run on every database is required, and when the maintainer may defer it. `PROJECT.md`, `CONTRIBUTING.md` and the other skills point here and do not restate it.
 
-A full run on every database takes about 30 minutes and holds the machine's database lock. Most of what you change can be proved faster, so the loop spends the cheap runs first and the full run once, at the end. Steps 1 and 2 are for development. Step 3 is the gate, run once before the PR. When step 3 does not apply to a change, its gate is the checks for where it sits (see step 3).
+A full run takes about 20 minutes and holds the machine's database lock (an estimate from its parts: the server suite on every adapter about 7, the e2e run on SQLite about 9; it was about 30 while the e2e run also covered PostgreSQL and MariaDB). Most of what you change can be proved faster, so the loop spends the cheap runs first and the full run once, at the end. Steps 1 and 2 are for development. Step 3 is the gate, run once before the PR. When step 3 does not apply to a change, its gate is the checks for where it sits (see step 3).
 
 ## At a glance
 
@@ -39,13 +39,13 @@ Commands: `npm run test:db -- --db <kind>` (about 5 to 6 minutes) and, only when
 
 This run is a canary. A red result on one database means go back to step 1 for the failing test on all of them. A green one says nothing about the other databases.
 
-## Step 3: the gate, on every database
+## Step 3: the gate, the server suite on every database and e2e on SQLite
 
 - **Required for** a change to storage, the contract, an adapter, a route that reads or writes the database, or database behavior. Any other change keeps the checks for where it sits (`/podium-pr-workflow`) and its PR body says what ran: a change under `server/` still runs `npm run test:db` on every adapter, and a spec runs the whole e2e run in "The whole e2e run" below.
-- **What:** `npm run test:all`, about 30 minutes, one run.
+- **What:** `npm run test:all`, about 20 minutes, one run: the server suite on every adapter (`test:db`) and the whole e2e run on SQLite, with the other suites. The e2e run on PostgreSQL and MariaDB is not part of it: the `E2E` workflow runs it in CI on the PR into `development` (#1620; "The whole e2e run" below).
 - **Where and when:** locally, in the worktree of the branch that carries the change, before the PR is opened. Never on `development` after the merge, because it would only report a failure and could no longer stop it.
-- **PR body:** it holds the `TEST ALL RESULT:` line, which must not be LIMITED. A run narrowed with `--db` or `--suite`, or with a suite NOT RUN, is never the gate, because it hides an adapter or a suite.
-- **The e2e inside it:** `test:all` runs e2e on every registered kind, so it is the whole e2e run and counts as one of the at most two whole runs. The e2e keeper and `/podium-e2e-update` stop after the focused runs and leave the whole run to it.
+- **PR body:** it holds the `TEST ALL RESULT:` line, which must not be LIMITED. A run narrowed with `--db` or `--suite`, or with a suite NOT RUN, is never the gate, because it hides an adapter or a suite. With no `--db`, the line ends `(e2e ran here on SQLite; on PostgreSQL and MariaDB it runs in CI on the pull request)`: that is the gate, not a LIMITED run. The PR is not ready until the `E2E` check on it has passed too (`/podium-pr-workflow`, after the PR is open).
+- **The e2e inside it:** `test:all` runs e2e on SQLite, so it is the whole local e2e run and counts as one of the at most two whole runs. The e2e keeper and `/podium-e2e-update` stop after the focused runs and leave the whole run to it.
 
 ### Deferring step 3 for a batch
 
@@ -57,12 +57,11 @@ The maintainer may defer step 3 for a batch of PRs (an issue worked as several P
 
 ## The whole e2e run
 
-Which databases the whole e2e run uses:
+Which databases the whole e2e run uses (the maintainer's decision on #1620):
 
-- A change that touches no storage, contract, adapter, route that reads or writes the database, or database behavior: SQLite, the default of `npm run e2e:fast` (no `--db` needed).
-- A spec alone, with no code change, follows that rule, even when it asserts behavior that comes from storage.
-- One specific database needs testing: `--db <kind>`.
-- A change to storage, a route that reads or writes the database, or database behavior, or a request for the whole check: every registered database, so a failure only one database shows is found before the release PR and not at it. When step 3 applies, that is the e2e inside `test:all`.
+- **Locally, SQLite, for every change.** That is the default of `npm run e2e:fast` (no `--db` needed), and the e2e inside `test:all` when step 3 applies. A spec alone, with no code change, is the same.
+- **PostgreSQL and MariaDB, in CI.** The `E2E` workflow (`.github/workflows/e2e.yml`) runs the whole suite on every database it lists on each PR into `development` that changes an app, mod, e2e or workflow file, and on every PR into `main`. So a failure only one database shows is found on the PR that caused it. Its `E2E summary` check on the PR is part of the gate: watch it with the other checks, and treat a failure there like a failure of a local run ("When a step fails" below, on the database CI names; `docs/e2e/COVERAGE.md`, "Read a CI failure").
+- **Every registered database locally, only when asked or to reproduce a CI failure:** `npm run e2e:fast -- --db "$(node scripts/db-adapters.mjs kinds e2e)"`, or one with `--db <kind>`. In `test:all`, `--db` with every kind runs e2e on all of them and is not LIMITED.
 - The registered kinds are the table in `scripts/db-adapters.mjs` (`node scripts/db-adapters.mjs kinds`); never name one from memory. Leave `--shards N` off unless there is a reason: `e2e:fast` follows the machine and the number of databases (at most 3).
 
 ## When a step fails
@@ -70,7 +69,7 @@ Which databases the whole e2e run uses:
 1. Run the failing test alone, on the database it failed on, with nothing changed (the step 1 command with that `--db`).
 2. **It passes alone and everything else in the run passed:** a flaky test. Log it under "The whole pass and a flaky test" in `PROJECT.md`. Never add a retry, skip or weaker assertion, because that hides the failure.
 3. **It fails alone, or it covers code you changed:** a real failure. Fix it, then go back to step 1.
-4. After a fix at step 3, run the fixed test alone and then the gate again. A change has at most two whole e2e runs, because each takes about 30 minutes under the lock, and a third needs the maintainer's permission.
+4. After a fix at step 3, run the fixed test alone and then the gate again. A change has at most two whole e2e runs, because each holds the lock for 10 to 20 minutes or more, and a third needs the maintainer's permission.
 
 ## Rules that stay
 
