@@ -105,6 +105,28 @@ describe('the state file', () => {
     }
   })
 
+  test('a read that fails is not a file that is not there: the update throws and the file keeps every other folder', async () => {
+    const w = world()
+    await w.make().update('fa', () => folder('fa', '/a', 3))
+    const before = w.host.text(FILE)
+    const failing = world({ failRead: (p) => p === FILE })
+    failing.host.files = w.host.files
+    failing.host.dirs = w.host.dirs
+    const state = failing.make()
+    await expect(state.read('fa')).rejects.toThrow('state file')
+    await expect(state.update('fb', () => folder('fb', '/b'))).rejects.toThrow('state file')
+    await expect(state.folderIdFor('/c')).rejects.toThrow('state file')
+    expect(failing.host.text(FILE)).toBe(before)
+    expect(failing.host.names(DIR)).toEqual(['sync-claudecode.json'])
+  })
+
+  test('a file that is not there, in a folder that is or is not there, is a state with nothing in it', async () => {
+    const w = world()
+    w.host.mkdirs(DIR)
+    expect(await w.make().read('f1')).toBeNull()
+    expect(await world().make().read('f1')).toBeNull()
+  })
+
   test('a file that is empty is a state with nothing in it, and is not moved aside', async () => {
     const w = world()
     w.host.put(FILE, '  \n')

@@ -5,7 +5,7 @@ import {
 } from './brainSync.ts';
 import { mergeRecords } from './brainMerge.ts';
 import { hashOf, freeName, removeMemory, writeMemory, type LocalMemory } from './brainSyncEngineLocal.ts';
-import { bump, okLocal, send, skip, toIn, versionOf, type Acc, type Ctx } from './brainSyncEngineCall.ts';
+import { bump, okLocal, outOfTime, send, skip, toIn, versionOf, type Acc, type Ctx } from './brainSyncEngineCall.ts';
 import type { SyncCount, SyncEntryState } from './brainSyncEngineTypes.ts';
 
 /** The ids the server gave a record's resources, taken over by the files that are new: a file's resource is the version's by id, or, when it has none the version knows, by name. */
@@ -56,6 +56,7 @@ function vet(c: Ctx, acc: Acc, file: string, memoryId: string | null, local: Loc
 
 /** The memory written to its file (a new file for a memory with none), and the entry made. Returns whether it was written. */
 async function writeRecord(c: Ctx, acc: Acc, memoryId: string, version: string, rec: SyncRecord, count: SyncCount): Promise<boolean> {
+  if (outOfTime(c)) return false;
   const entry = c.entryOf.get(memoryId);
   const fileName = entry?.fileName ?? freeName(c.io.format.fileNameFor, rec.name, c.taken);
   const read = c.locals.get(fileName);
@@ -115,7 +116,13 @@ async function doMerge(c: Ctx, acc: Acc, e: SyncPlanEntry, entry: SyncEntryState
   const out = mergeRecords({ base, local: rec, server });
   if ('conflicts' in out) return conflictOf(c, acc, e, entry, rec);
   const found = syncSecretsIn(out.merged, c.io.scan);
-  if (found.length > 0) return void c.sum.secrets.push({ file: local.fileName, patterns: found });
+  if (found.length > 0) {
+    // The merged text holds what the server's side had: it is listed for the person as a file with a secret does, with the pattern names and never the text.
+    c.sum.secrets.push({ file: local.fileName, patterns: found });
+    acc.secret.push({ name: local.fileName, memoryId: entry.memoryId, patterns: found });
+    bump(c, 'refused');
+    return;
+  }
   const ans = await send<SyncPushAnswer>(c, 'POST', '/push', { memoryId: entry.memoryId, version: e.version, mergedFrom: baseId, record: out.merged });
   // The file is written from what the server holds now. A file that cannot be written is left for the next sync, which converges on this version.
   await writeRecord(c, acc, entry.memoryId, ans.version, (await versionOf(c, ans.version)).record, 'merged');
@@ -137,6 +144,7 @@ async function doDelete(c: Ctx, acc: Acc, e: SyncPlanEntry, entry: SyncEntryStat
   if (read?.state === 'unreadable') return skip(c, fileName!, 'unreadable');
   const local = okLocal(read);
   if (local) {
+    if (outOfTime(c)) return;
     const why = await removeMemory(c.env, local);
     if (why) return skip(c, local.fileName, why);
     acc.index.push({ kind: 'remove', fileName: local.fileName });

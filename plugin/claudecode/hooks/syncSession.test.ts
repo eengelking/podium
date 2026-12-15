@@ -230,6 +230,35 @@ describe('what the person is told', () => {
     expect(w.notices[0]).not.toContain('auto memory')
   })
 
+  test('a steady state that repeats at every start (an edit a reporter that only reads does not upload, a file left alone) is in the answer but is not told to the person', async () => {
+    const w = world()
+    w.brain.direction = 'pull'
+    w.brain.plans = [[{ outcome: 'nothing', reason: 'not-uploaded', memoryId: 'm1', file: 'a.md', name: 'A', version: 'v1', base: 'v1' }]]
+    const s = new SyncSession(w.host)
+    expect(await s.tool(false)).toBe('Synced: 1 edit not uploaded (this reporter only reads).')
+    expect(w.notices).toEqual([])
+    w.brain.plans = [[write('m2', 'v2', 'New')]]
+    w.brain.versions.set('v2', record('New'))
+    await s.tool(false)
+    expect(w.notices).toEqual(['Podium: Synced: 1 written.'])
+  })
+
+  test('a courtesy that runs out of its time starts no more work, writes nothing, lets go of the lock and says nothing', async () => {
+    const w = world()
+    serving(w, [{ name: 'Tabs' }])
+    const s = new SyncSession(w.host)
+    await s.tool(false)
+    w.notices.length = 0
+    w.brain.plans = [[write('m9', 'v9', 'More')]]
+    w.brain.versions.set('v9', record('More'))
+    // The plan takes longer than the time the courtesy was given.
+    w.brain.gate = new Promise((r) => setTimeout(r, 250))
+    await s.courtesy(w.clock.now + 150)
+    expect(w.files.text(`${ROOT}/more.md`)).toBeNull()
+    expect(w.notices).toEqual([])
+    expect(w.files.names(PODIUM).filter((n) => n.endsWith('.lock'))).toEqual([])
+  })
+
   test('a courtesy at the end of a session says nothing', async () => {
     const w = world()
     serving(w, [{ name: 'Tabs' }])

@@ -52,7 +52,9 @@ function world(on: On, env: Record<string, string> = {}) {
   }
   for (const [event, value] of Object.entries(values)) stub(event, () => ({ value }))
   on('session.id', () => ({ value: SID }))
+  const refuse = { names: new Set<string>() }
   on('tool.register', (_$, e) => {
+    if (refuse.names.delete(e.name)) throw new Error('refused')
     registered.push(e as never)
     return { value: { tool: `mcp__podium-reporter__${e.name}` } }
   })
@@ -108,7 +110,7 @@ function world(on: On, env: Record<string, string> = {}) {
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('prompt.section', (_$, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: { ok: true }, text: 'ok' }))
-  return { calls, toasts, registered, host, brain, server, clock }
+  return { calls, toasts, registered, host, brain, server, clock, refuse }
 }
 
 type World = ReturnType<typeof world>
@@ -153,6 +155,19 @@ describe('the tool is registered in sync mode only', () => {
     expect(w.registered.map((t) => t.name).filter((n) => n.startsWith('podium_brain_'))).toEqual([...BRAIN_TOOL_NAMES, 'podium_brain_sync'])
     expect(w.registered.at(-1)).toEqual(syncToolDefinition())
     expect(BRAIN_TOOL_NAMES, 'core\'s list, which OpenCode registers whole, does not hold it').not.toContain('podium_brain_sync')
+  })
+
+  test('a failure to register podium_brain_sync is tried again alone: the other brain tools are not registered a second time', SYNC, async ($, on) => {
+    const w = world(on)
+    w.refuse.names.add('podium_brain_sync')
+    await started($, w)
+    const brainNames = () => w.registered.map((t) => t.name).filter((n) => n.startsWith('podium_brain_'))
+    expect(brainNames()).toEqual([...BRAIN_TOOL_NAMES])
+    for (let i = 0; i < 5; i++) {
+      await w.clock.advance(30_000)
+      await settle(w)
+    }
+    expect(brainNames()).toEqual([...BRAIN_TOOL_NAMES, 'podium_brain_sync'])
   })
 
   test('in memory mode the brain tools are offered and the sync is not', { options: { brain: 'memory', userName: 'Ed' } }, async ($, on) => {

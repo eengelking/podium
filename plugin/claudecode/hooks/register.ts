@@ -408,6 +408,9 @@ let peerCalls: PeerCall[] = [];
 let peerToolsRegistered = false;
 /** The brain's tools were registered in this load: once the session has reported with the `brain` option on (#1401). */
 let brainToolsRegistered = false;
+let syncToolRegistered = false;
+/** The registration of core's brain tools, which `podium_brain_sync` waits for. */
+let brainRegistering: Promise<void> = Promise.resolve();
 /** `memory` mode in this load (#1430): the load, the search on each prompt and what is done about Claude Code's own memory. Made by `register`. */
 let memoryMode: MemoryMode | null = null;
 /** The sync of the brain with Claude Code's memory files in this load (#1409, SPEC 13.5): at a session's start, by `podium_brain_sync`, after a save and, as a courtesy, at the session's end. Made by `register`. */
@@ -1573,18 +1576,32 @@ function handlePeers($: Engine, r: Runtime): void {
  * so one that stays after the option or the console turns the brain off is refused by the server in words the model reads. With the option off at the start they are never registered.
  */
 function handleBrain($: Engine, r: Runtime): void {
-  if (brainToolsRegistered || !brainOn(r) || r.transport.sent === 0) return;
-  brainToolsRegistered = true;
-  void (async () => {
-    try {
-      for (const def of brainToolDefinitions()) await $.tool.register(def);
-      // `podium_brain_sync` is Claude Code's alone (OpenCode has no memory files) and is offered only in `sync` mode (SPEC 13.7).
-      if (opts.brain === 'sync') await $.tool.register(syncToolDefinition());
-    } catch (err) {
-      brainToolsRegistered = false;
-      record($, 'tool.register', err);
-    }
-  })();
+  if (!brainOn(r) || r.transport.sent === 0) return;
+  if (!brainToolsRegistered) {
+    brainToolsRegistered = true;
+    brainRegistering = (async () => {
+      try {
+        for (const def of brainToolDefinitions()) await $.tool.register(def);
+      } catch (err) {
+        brainToolsRegistered = false;
+        record($, 'tool.register', err);
+      }
+    })();
+  }
+  // `podium_brain_sync` is Claude Code's alone (OpenCode has no memory files) and is offered only in `sync` mode (SPEC 13.7). It is registered in a step and with a flag of its own, so a failure of it is tried again alone and never registers the others a second time.
+  if (opts.brain === 'sync' && !syncToolRegistered) {
+    syncToolRegistered = true;
+    const first = brainRegistering;
+    void (async () => {
+      try {
+        await first; // after the others, so the tools are listed in the same order
+        await $.tool.register(syncToolDefinition());
+      } catch (err) {
+        syncToolRegistered = false;
+        record($, 'tool.register', err);
+      }
+    })();
+  }
 }
 
 /** Whether the brain's tools may run now: the machine's option is on and the session is live. The server judges the rest (the console's switch, the Admin flag, the person). */
@@ -2339,6 +2356,8 @@ export const register: Register = (on, rawOptions) => {
   peerCalls = [];
   peerToolsRegistered = false;
   brainToolsRegistered = false;
+  syncToolRegistered = false;
+  brainRegistering = Promise.resolve();
   memoryMode = new MemoryMode(memoryHost());
   syncSession = new SyncSession(syncSessionHost());
   peerRequests = new RequestBook();

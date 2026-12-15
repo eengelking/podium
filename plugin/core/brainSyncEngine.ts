@@ -4,7 +4,7 @@
 // outcomes are `brainSyncEngineCarry.ts`, the local guards `brainSyncEngineLocal.ts`, the shapes `brainSyncEngineTypes.ts`. No Node module is imported.
 import { SYNC_CALL_MAX, syncCleanRecord, syncSecretsIn, type SyncPlanAnswer, type SyncPlanEntry, type SyncPlanEntryIn, type SyncPlanFileIn, type SyncPlanRequest, type SyncUploadAnswer, type SyncConfirmAnswer } from './brainSync.ts';
 import { carry } from './brainSyncEngineCarry.ts';
-import { Fatal, Mismatch, newAcc, okLocal, Refused, send, skip, toIn, type Acc, type Ctx, type SyncIo } from './brainSyncEngineCall.ts';
+import { Fatal, Mismatch, newAcc, okLocal, outOfTime, Refused, send, skip, toIn, type Acc, type Ctx, type SyncIo } from './brainSyncEngineCall.ts';
 import { joinPath, listManaged, putFile, readLocal } from './brainSyncEngineLocal.ts';
 import { applySyncPatch, type SyncCount, type SyncFolderState, type SyncPending, type SyncSummary } from './brainSyncEngineTypes.ts';
 import { UNANSWERED, UNREACHABLE } from './peerTools.ts';
@@ -107,7 +107,12 @@ async function oneRound(c: Ctx): Promise<boolean> {
   const acc = newAcc();
   let stop: Fatal | null = null;
   try {
-    for (const e of plan.entries) await carryOne(c, acc, e);
+    for (const e of plan.entries) {
+      if (outOfTime(c)) break;
+      await carryOne(c, acc, e);
+    }
+    // Out of time: nothing more is started, not the index, the list for the person, the confirm or the state file. What was written and not confirmed is found again by the next sync, as after a call that fails.
+    if (outOfTime(c)) return false;
     await finish(c, acc, cur, pending, sentUpload);
   } catch (err) {
     if (!(err instanceof Fatal)) throw err;
@@ -222,6 +227,36 @@ async function finish(c: Ctx, acc: Acc, cur: SyncFolderState | null, pending: Sy
   await c.io.state.update(c.io.folderId, (now) => applySyncPatch(now ?? cur, patch, fresh(c)));
 }
 
+const files = (n: number): string => `${n} file${n === 1 ? '' : 's'}`;
+/** Each count in plain words for the person: never the count's key. */
+const WORDS: Record<SyncCount, (n: number) => string> = {
+  written: (n) => `${n} written`,
+  pushed: (n) => `${n} uploaded`,
+  merged: (n) => `${n} merged`,
+  imported: (n) => `${n} imported`,
+  converged: (n) => `${n} already the same on both sides`,
+  adopted: (n) => `${n} matched with a memory the brain already had`,
+  removed: (n) => `${n} removed here`,
+  trashed: (n) => `${n} removed in the brain`,
+  dropped: (n) => `${n} no longer mirrored`,
+  conflicts: (n) => `${n} in conflict`,
+  notUploaded: (n) => `${n} edit${n === 1 ? '' : 's'} not uploaded (this reporter only reads)`,
+  unreadable: (n) => `${files(n)} could not be read`,
+  left: (n) => `${files(n)} left alone`,
+  held: (n) => `${n} waiting for you in Podium`,
+  refused: (n) => `${n} refused by Podium`,
+};
+
+/** What a sync that planned and then stopped says of why. */
+const STOPPED: Record<string, string> = {
+  unreachable: 'It stopped part way because Podium could not be reached; the next sync carries on.',
+  unanswered: 'It stopped part way because Podium did not answer in time; the next sync carries on.',
+  'too-many': `Part of it waits: this folder holds more than ${SYNC_CALL_MAX} files, which is more than one sync can name.`,
+  'read-only': 'It stopped because this reporter is set to Read, so it cannot change the brain.',
+  'version-mismatch': 'The brain changed under the sync again and again. Try again in a minute.',
+  'out-of-time': 'It ran out of time and stopped; the next sync carries on.',
+};
+
 /** The words for a person or a tool answer: why nothing ran, or what the sync did and what waits for them. A caller may use its own words; the counts and reasons are in the summary. */
 export function syncReport(s: SyncSummary): string {
   const why: Record<string, string> = {
@@ -233,10 +268,13 @@ export function syncReport(s: SyncSummary): string {
     'no-project': 'This folder has no project, and Include Global memories is off. Nothing was done.',
     'read-only': 'This reporter is set to Read, so it cannot change the brain. Nothing was done.',
     'version-mismatch': 'The brain changed under the sync again and again. Try again in a minute.',
+    'out-of-time': 'The sync ran out of time before it began its work. Nothing was done.',
   };
   if (!s.ran || s.reason === 'folder') return why[s.reason ?? ''] ?? (s.reason === 'folder' ? 'The memory folder is missing, cannot be read or holds no memory file, so nothing was changed.' : `Podium refused the sync (${s.reason}). Nothing was done.`);
-  const done = COUNTS.filter((k) => s.counts[k] > 0).map((k) => `${s.counts[k]} ${k}`);
+  const done = COUNTS.filter((k) => s.counts[k] > 0 && !(k === 'conflicts' || (k === 'held' && s.awaiting))).map((k) => WORDS[k](s.counts[k]));
   const lines = [done.length > 0 ? `Synced: ${done.join(', ')}.` : 'Synced: nothing to change.'];
+  // A sync that planned and then stopped says why, after what it did. `folder` is a word about the folder, said above.
+  if (s.reason !== null) lines.push(STOPPED[s.reason] ?? `Podium stopped the sync (${s.reason}); the next sync carries on.`);
   if (s.conflicts.length > 0) lines.push(`${s.conflicts.length} conflict${s.conflicts.length === 1 ? '' : 's'} kept for you to settle in Podium (the files are untouched).`);
   if (s.secrets.length > 0) lines.push(`Not uploaded because of a secret pattern: ${s.secrets.map((x) => `${x.file} (${x.patterns.join(', ')})`).join('; ')}.`);
   if (s.shrunk.length > 0) lines.push(`Not uploaded until you confirm it in Podium, because the text shrank to under half: ${s.shrunk.join(', ')}.`);

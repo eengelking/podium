@@ -313,6 +313,12 @@ class FakeServer {
   }
 }
 
+const emptySum = (): SyncSummary => ({
+  ran: false, reason: null, direction: null,
+  counts: { written: 0, pushed: 0, merged: 0, imported: 0, converged: 0, adopted: 0, removed: 0, trashed: 0, dropped: 0, conflicts: 0, notUploaded: 0, unreadable: 0, left: 0, held: 0, refused: 0 },
+  conflicts: [], skipped: [], secrets: [], shrunk: [], awaiting: null, notices: [], links: [],
+});
+
 interface Setup {
   fs: FakeFs;
   server: FakeServer;
@@ -1247,7 +1253,117 @@ describe('a paused plan', () => {
   });
 });
 
+describe('a merged result with a secret', () => {
+  test('is not uploaded, and is on the list made for the person with the name of its pattern and never its text', async () => {
+    const s = setup();
+    const id = await synced(s);
+    const other = await synced(s, rec({ name: 'Other' }), 'other.md');
+    const base = s.server.mems.get(id)!.cur;
+    const cur = await s.server.edit(id, rec({ body: `one\ntwo\nthree\nfour\ntoken ${KEY}` }));
+    s.fs.put('tabs.md', fileOf(rec({ body: 'ONE\ntwo\nthree\nfour\nfive' }), 'K1'));
+    s.fs.put('other.md', fileOf(rec({ name: 'Other', body: `${EDITED} other` }), 'K1'));
+    const oc = s.server.mems.get(other)!.cur;
+    const row = (memoryId: string, over: Partial<SyncPlanEntry>): SyncPlanEntry => ({ outcome: 'merge', reason: 'both-changed', memoryId, file: null, name: 'Tabs', version: cur, base, ...over });
+    s.server.script = { status: 'paused', entries: [row(id, {}), row(other, { outcome: 'push', reason: 'local-edit', version: oc, base: oc, held: 'mass-change' })] };
+    const sum = await s.run();
+    expect(s.server.routes('/push')).toEqual([]);
+    expect(sum.secrets.map((x) => x.file)).toEqual(['tabs.md']);
+    const list = s.server.routes('/uploads')[0]!.body as { files: { name: string; memoryId: string | null; scan?: string }[] };
+    const mine = list.files.find((f) => f.name === 'tabs.md');
+    expect(mine).toMatchObject({ memoryId: id });
+    expect(mine!.scan).toBeTruthy();
+    expect(JSON.stringify(list)).not.toContain(KEY);
+  });
+});
+
+describe('a sync that runs out of time', () => {
+  test('stops between entries, starts no more work, confirms nothing, writes no state for what it did not confirm and lets go of the lock', async () => {
+    let t = 1000;
+    const s = setup({ now: () => t, deadline: 1500 });
+    const a = await synced(s);
+    const b = await synced(s, rec({ name: 'Other' }), 'other.md');
+    s.fs.put('tabs.md', fileOf(rec({ body: EDITED }), 'K1'));
+    s.fs.put('other.md', fileOf(rec({ name: 'Other', body: `${EDITED} other` }), 'K1'));
+    const before = structuredClone(s.state.value);
+    s.server.before = async (route) => {
+      if (route === '/push') t = 2000;
+    };
+    const sum = await s.run();
+    expect(s.server.routes('/push').length).toBe(1);
+    expect(s.server.routes('/confirm')).toEqual([]);
+    expect(sum).toMatchObject({ ran: true, reason: 'out-of-time' });
+    expect(sum.counts.pushed).toBe(1);
+    expect(s.state.value).toEqual(before);
+    expect(s.state.held).toBe(false);
+    expect(syncReport(sum)).toContain('ran out of time');
+    expect([a, b].length).toBe(2);
+  });
+
+  test('writes no file once the time is up', async () => {
+    let t = 1000;
+    const s = setup({ now: () => t, deadline: 1500 });
+    const id = await synced(s);
+    await s.server.edit(id, rec({ body: 'server edit' }));
+    s.server.before = async () => void (t = 2000);
+    const sum = await s.run();
+    expect(s.fs.writes).toEqual([]);
+    expect(sum.reason).toBe('out-of-time');
+    expect(s.state.held).toBe(false);
+  });
+
+  test('writes no file when the time ran out while it fetched the version to write', async () => {
+    let t = 1000;
+    const s = setup({ now: () => t, deadline: 1500 });
+    const id = await synced(s);
+    await s.server.edit(id, rec({ body: 'server edit' }));
+    let fetched = false;
+    s.server.before = async (route) => {
+      if (route.startsWith('/versions/')) {
+        fetched = true;
+        t = 2000;
+      }
+    };
+    const sum = await s.run();
+    expect(fetched).toBe(true);
+    expect(s.fs.writes).toEqual([]);
+    expect(sum.reason).toBe('out-of-time');
+    expect(s.server.routes('/confirm')).toEqual([]);
+  });
+
+  test('a deadline that is not reached changes nothing', async () => {
+    const s = setup({ now: () => 1000, deadline: 5000 });
+    await synced(s);
+    const sum = await s.run();
+    expect(sum.reason).toBeNull();
+  });
+});
+
 describe('the words of a report', () => {
+  test('a sync that planned and then stopped says why after what it did', () => {
+    const base = { ...emptySum(), ran: true };
+    const done = { ...base, counts: { ...base.counts, pushed: 2 } };
+    expect(syncReport(done)).toBe('Synced: 2 uploaded.');
+    expect(syncReport({ ...done, reason: 'rate-limited' })).toBe('Synced: 2 uploaded. Podium stopped the sync (rate-limited); the next sync carries on.')
+    expect(syncReport({ ...done, reason: 'version-mismatch' })).toContain('Try again in a minute');
+    expect(syncReport({ ...done, reason: 'out-of-time' })).toContain('ran out of time');
+    expect(syncReport({ ...done, reason: 'too-many' })).toContain('more than 1000 files');
+    expect(syncReport({ ...done, reason: 'unreachable' })).toContain('could not be reached');
+    expect(syncReport({ ...done, reason: 'unanswered' })).toContain('did not answer');
+    expect(syncReport({ ...done, reason: 'read-only' })).toContain('set to Read');
+    expect(syncReport({ ...emptySum(), reason: 'out-of-time' })).toContain('before it began');
+  });
+
+  test('each count is said in plain words and never by its key', () => {
+    const base = emptySum();
+    const all = { ...base, ran: true, counts: Object.fromEntries(Object.keys(base.counts).map((k) => [k, 2])) as SyncSummary['counts'] };
+    const text = syncReport(all);
+    for (const key of ['notUploaded', 'unreadable', 'converged', 'adopted', 'held', 'trashed', 'dropped']) expect(text).not.toContain(key);
+    expect(text).toContain('2 edits not uploaded (this reporter only reads)');
+    expect(text).toContain('2 files left alone');
+    expect(text).toContain('2 files could not be read');
+    expect(syncReport({ ...base, ran: true, counts: { ...base.counts, left: 1, notUploaded: 1 } })).toBe('Synced: 1 edit not uploaded (this reporter only reads), 1 file left alone.');
+  });
+
   test('a sync that changed nothing says so, and an unknown refusal is named', () => {
     const s = setup();
     return s.run().then((sum) => {

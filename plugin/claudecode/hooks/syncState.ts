@@ -5,11 +5,11 @@
 // A lock is a folder made with `mkdir`, which is atomic on the machines Claude Code runs on, with a `holder` file inside (who and when). A lock older than its limit, or one whose holder was never written, is taken
 // over: the dead lock is moved aside and a new one made. Two sessions that find the same lock stale at the same instant can both take it over; the limits are long enough (minutes) that this needs a session that held
 // a lock for that long and then continued. Where `mkdir` does not exist (Windows, not checked) no lock can be taken, so `lock` answers null and no sync runs.
-import type { HostIO } from '../../core/machineHost.ts';
+import type { SyncHostIO } from './syncHost.ts';
 import { applySyncPatch, type SyncFolderState, type SyncStateStore } from '../../core/brainSyncEngineTypes.ts';
 
 export interface SyncStateOptions {
-  io: HostIO;
+  io: SyncHostIO;
   /** The reporter's data folder for the brain: `<~/.podium>/brain`. Made for its user only (0700) when it is not there. */
   dir: string;
   /** Names the files, so the files of two harnesses never meet. */
@@ -127,9 +127,23 @@ export function hostSyncState(o: SyncStateOptions): HostSyncState {
     }
   }
 
+  /**
+   * The file's text, or null when the file is not there (the first run). `$.fs.read` rejects for a missing file as it does for a file it cannot read (EIO, a permission), so a rejection is told apart by looking: the file is missing
+   * only when its folder lists without it, or the folder itself is not there. Anything else throws, so a failed read never looks like a first run and a write never replaces the file with one that holds only the current folder.
+   */
+  async function readFile(): Promise<string | null> {
+    try {
+      return await io.read(file);
+    } catch (err) {
+      const names = await attempt(() => io.list(dir), null);
+      if (names ? !names.includes(file.slice(file.lastIndexOf('/') + 1)) : (await attempt(() => io.run(['test', '-e', dir]), undefined)) === null) return null;
+      throw new Error(`the state file could not be read (${err instanceof Error ? err.message : 'unknown'})`);
+    }
+  }
+
   /** The file as it is, with nothing in it when it is not there. A file that is not ours to read is moved aside, so a write never builds on it and never loses it. */
   async function load(): Promise<StateFile> {
-    const text = await attempt(() => io.read(file), null);
+    const text = await readFile();
     if (text === null || text.trim() === '') return { version: 1, folders: {} };
     try {
       const v = JSON.parse(text) as StateFile;

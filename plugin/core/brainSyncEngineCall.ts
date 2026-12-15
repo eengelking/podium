@@ -20,6 +20,8 @@ export interface SyncIo {
   state: SyncStateStore;
   scan: (text: string) => string[];
   now: () => number;
+  /** When `now()` reaches it (epoch milliseconds) the sync starts no new work: it stops between entries and before a local write, lets go of the lock and says `out-of-time`. The session's end sets it, because a hook that is cut off mid-sync would leave the lock and a temporary file. */
+  deadline?: number;
 }
 
 /** A call that ends the sync: the reason is `unreachable`, `unanswered` or the `code` of the refusal. */
@@ -95,7 +97,14 @@ export interface Ctx {
   plan: SyncPlanAnswer | null;
 }
 
-export const bump = (c: Ctx, k: SyncCount, n = 1): void => void (c.sum.counts[k] += n);
+/** Whether the sync's deadline has passed. It says so in the summary, once, so that the report tells the person why the sync stopped. */
+export function outOfTime(c: Ctx): boolean {
+  if (c.io.deadline === undefined || c.io.now() < c.io.deadline) return false;
+  c.sum.reason = 'out-of-time';
+  return true;
+}
+
+export const bump =(c: Ctx, k: SyncCount, n = 1): void => void (c.sum.counts[k] += n);
 
 export function skip(c: Ctx, file: string, why: string): void {
   c.sum.skipped.push({ file, why });

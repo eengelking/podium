@@ -13,6 +13,8 @@ export interface FakeHostOptions {
   fail?: (argv: string[]) => 'null' | 'throw' | undefined;
   /** Makes a `write` through the engine's `io.write` throw. */
   failWrite?: (path: string) => boolean;
+  /** Makes a `read` through the engine's `io.read` throw something other than a missing file (EIO, a permission). */
+  failRead?: (path: string) => boolean;
 }
 
 export class FakeHost {
@@ -80,6 +82,7 @@ export class FakeHost {
   io(): SyncHostIO {
     return {
       read: async (p) => {
+        if (this.o.failRead?.(p)) throw new Error('EIO');
         const f = this.files.get(this.real(p));
         if (!f) throw new Error('ENOENT');
         return f.text;
@@ -168,6 +171,10 @@ export class FakeHost {
       const flavor = this.o.stat ?? 'bsd';
       if (!f || flavor === 'none' || (flavor === 'gnu') !== (argv[1] === '-c')) return null;
       return `${f.mode.toString(8)}\n`;
+    }
+    if (cmd === 'test') {
+      const p = this.real(args[args.length - 1]!);
+      return this.files.has(p) || this.dirs.has(p) ? '' : null;
     }
     if (cmd === 'git') return this.o.git ? this.o.git(argv) : null;
     return null;

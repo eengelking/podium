@@ -12,7 +12,7 @@
 import { raceDeadline } from '../../core/brainMemory.ts';
 import { SUBAGENT_BRAIN } from '../../core/brainTools.ts';
 import { runSync, syncReport, type SyncIo } from '../../core/brainSyncEngine.ts';
-import type { SyncFs, SyncSummary } from '../../core/brainSyncEngineTypes.ts';
+import type { SyncCount, SyncFs, SyncSummary } from '../../core/brainSyncEngineTypes.ts';
 import { secretPatternNames } from '../../core/diffRedact.ts';
 import type { PeerCallOutcome } from '../../core/peerTools.ts';
 import { sessionPath } from '../../core/respond.ts';
@@ -181,6 +181,8 @@ export class SyncSession {
         state: place.state,
         scan: secretPatternNames,
         now: () => Date.now(),
+        // The cutoff is on the host's clock; the engine reads its own, so the time left is carried over.
+        ...(cutoff === undefined ? {} : { deadline: Date.now() + (cutoff - (await this.host.now())) }),
         call: async (method, route, body) => {
           const left = cutoff === undefined ? CALL_WAIT_MS : Math.min(CALL_WAIT_MS, cutoff - (await this.host.now()));
           return left <= 0 ? 'unreachable' : this.host.call(method, `${sessionPath(id)}/brain/sync${route}`, body, left);
@@ -222,7 +224,8 @@ export class SyncSession {
   /** What a person is told of a sync that did something: its report, and that Claude Code may not load the files it wrote. Nothing for a sync with nothing to say. */
   private async tell(summary: SyncSummary, text: string): Promise<void> {
     const c = summary.counts;
-    const did = Object.values(c).some((n) => n > 0) || summary.conflicts.length > 0 || summary.secrets.length > 0 || summary.shrunk.length > 0 || summary.awaiting !== null;
+    // Only what changed or needs the person. `notUploaded`, `unreadable` and `left` are steady states that come back at every session start; they are in the tool's answer and not told again.
+    const did = CHANGED.some((k) => c[k] > 0) || (summary.reason !== null && summary.reason !== 'folder') ||summary.conflicts.length > 0 || summary.secrets.length > 0 || summary.shrunk.length > 0 || summary.awaiting !== null;
     if (!summary.ran || !did) return;
     const files = c.written + c.merged + c.removed > 0;
     if (files && this.nativeOff === null && (await this.host.autoMemoryOff().catch(() => false))) this.nativeOff = true;
@@ -232,6 +235,9 @@ export class SyncSession {
     this.host.notify(`Podium: ${text}${native ? ` ${AUTO_MEMORY_OFF}` : ''}`);
   }
 }
+
+/** The counts that mean the sync changed something or that something needs the person. */
+const CHANGED: SyncCount[] = ['written', 'pushed', 'merged', 'imported', 'converged', 'adopted', 'removed', 'trashed', 'dropped', 'conflicts', 'held', 'refused'];
 
 const EMPTY: SyncSummary = {
   ran: false, reason: null, direction: null, counts: { written: 0, pushed: 0, merged: 0, imported: 0, converged: 0, adopted: 0, removed: 0, trashed: 0, dropped: 0, conflicts: 0, notUploaded: 0, unreadable: 0, left: 0, held: 0, refused: 0 },
