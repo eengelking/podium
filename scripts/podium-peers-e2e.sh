@@ -34,6 +34,10 @@ down  Kills the tmux server up started (a private one, see --tmux), stops the se
       unless --keep (which keeps both). It removes only a folder up made, and
       never /, the home folder, this checkout, a folder holding it, or a link. Nothing is
       left behind: no tmux server, no process, no port, no scratch folder.
+verify  Compares what the server was told by each Claude Code session with the options up wrote (options.json in the work
+      folder), and fails when a session shows one it did not set, so a setting of your own that leaked in cannot pass (#931).
+      Run it about a minute after up, once a Claude Code window has sent its first prompt. It sees the options the server
+      is told, not peers, sessionRecording, fullPrompts or explainFailures, which up only sets explicitly. OpenCode windows are not compared.
 
 Options:
   --dir PATH      work folder (default: $TMPDIR/podium-peers-e2e); not a symbolic link
@@ -328,7 +332,7 @@ up() {
     PODIUM_TOKEN="$(cat "$SECRET_FILE")" node "$ROOT/scripts/podium-peers-seed.mjs" --url "$URL" --name "$PERSON" --talk --config-out "$CONFIG_FILE" $seed_flags >"$SEED_FILE"
   fi
 
-  if (( USES_CLAUDE )); then step "write $SETTINGS: the installed podium-reporter off, this checkout's copy reporting to $URL with peers, activityFeed and respond on$opts_json"; fi
+  if (( USES_CLAUDE )); then step "write $SETTINGS: the installed podium-reporter off, this checkout's copy reporting to $URL with every option set (peers, activityFeed and respond on$opts_json), so nothing of your own settings decides one"; fi
   if (( ! DRY )) && (( USES_CLAUDE )); then
     # EVERY option of the mod is written (the rest at its default), so nothing in your own ~/.claude/settings.json reaches the
     # session (#931). A flag above that is off still writes the option off.

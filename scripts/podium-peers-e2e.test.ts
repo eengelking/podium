@@ -150,8 +150,16 @@ describe("podium-peers-e2e.sh", () => {
     expect(run("up", "--sessions", "0", "--dry-run").stderr).toMatch(/--sessions must be a number from 1 to 20/);
     expect(run("up", "--port", "70000", "--dry-run").stderr).toMatch(/--port must be a number/);
     expect(run("up", "--port").stderr).toMatch(/--port needs a value/);
-    expect(run("up", "down").stderr).toMatch(/one of up or down/);
+    expect(run("up", "down").stderr).toMatch(/one of up, down or verify/);
     expect(run("up", "--tmux", "a b", "--dry-run").status).toBe(2);
+  });
+
+  it("has a verify step that needs the options file up wrote (#931)", () => {
+    const dir = tempDir();
+    const r = run("verify", "--dir", dir, "--port", "4999");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(`no ${dir}/options.json`);
+    expect(run("--help").stdout).toContain("podium-peers-e2e.sh verify");
   });
 
   it("says what up would do with --dry-run, and makes nothing", () => {
@@ -161,6 +169,7 @@ describe("podium-peers-e2e.sh", () => {
     expect(r.stdout).toContain(`would: make the work folder ${dir}`);
     expect(r.stdout).toContain("http://127.0.0.1:4999");
     expect(r.stdout).toContain("podium-peers-seed.mjs --talk");
+    expect(r.stdout).toContain("with every option set");
     for (const name of ["planner", "tester", "notes", "docs", "s5"]) expect(r.stdout).toContain(`as ${name} in ${dir}/proj-${name}`);
     expect(r.stdout).toContain("Claude Code (sonnet)");
     expect(r.stdout).toContain("tmux -L e2e-dry-test attach -t e2e-dry-test");
