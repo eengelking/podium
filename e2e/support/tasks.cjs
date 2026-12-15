@@ -22,13 +22,15 @@ async function control(cmd, opts = {}) {
   }
   fs.writeFileSync(path.join(CTL, 'req.tmp'), `${lines.join('\n')}\n`);
   fs.renameSync(path.join(CTL, 'req.tmp'), path.join(CTL, 'req'));
-  for (let i = 0; i < 1200; i++) {
+  // Checked every 25 ms (#1623): a restart's answer is read as soon as it is written, and a check is one stat of a mounted file.
+  const end = Date.now() + 120_000;
+  while (Date.now() < end) {
     if (fs.existsSync(path.join(CTL, 'ack'))) {
       const answer = fs.readFileSync(path.join(CTL, 'ack'), 'utf8').trim();
       if (answer !== 'ok') throw new Error(`the server control request "${cmd}" failed (see the run log)`);
       return;
     }
-    await sleep(100);
+    await sleep(25);
   }
   throw new Error(`the server control request "${cmd}" got no answer in 120 s`);
 }
