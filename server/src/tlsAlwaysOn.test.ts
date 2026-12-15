@@ -9,14 +9,18 @@ import path from 'node:path';
 
 const SERVER_DIR = path.resolve(__dirname, '..');
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as net.AddressInfo;
-      s.close(() => resolve(port));
+// Picks two ports at once, holding the first while the second is picked, so they always differ. Picked one after another, Linux
+// can hand the same port back (CI run 49458044477 got 43355 twice), and the server then refuses to start because PODIUM_TLS_PORT is PORT.
+async function twoFreePorts(): Promise<[number, number]> {
+  const open = () =>
+    new Promise<net.Server>((resolve) => {
+      const s = net.createServer();
+      s.listen(0, '127.0.0.1', () => resolve(s));
     });
-  });
+  const servers = [await open(), await open()];
+  const [a, b] = servers.map((s) => (s.address() as net.AddressInfo).port);
+  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+  return [a, b];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -28,15 +32,17 @@ const canConnect = (port: number) =>
 
 async function start(extra: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-tlson-'));
-  const port = await freePort();
-  const tlsPort = await freePort();
+  const [port, tlsPort] = await twoFreePorts();
   const env: Record<string, string | undefined> = { ...process.env, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: path.join(dir, 'podium.sqlite'), PODIUM_DATA_DIR: dir, PODIUM_TOKEN: '', PODIUM_TLS_PORT: String(tlsPort), PODIUM_TLS: undefined, ...extra };
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { cwd: SERVER_DIR, env: env as NodeJS.ProcessEnv });
   let out = '';
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (out += d));
   const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
-  return { dir, port, tlsPort, child, exited, out: () => out };
+  // 'close' comes after the child's output streams end, so once gone() is true out() holds everything it wrote.
+  let closed = false;
+  child.on('close', () => (closed = true));
+  return { dir, port, tlsPort, child, exited, out: () => out, gone: () => closed };
 }
 
 describe('TLS is always on', () => {
@@ -46,7 +52,8 @@ describe('TLS is always on', () => {
   ])('makes the CA and opens the reporter port with %s', async (_name, extra) => {
     const s = await start(extra);
     try {
-      for (let i = 0; i < 150 && !s.out().includes('Podium fleet console'); i++) await sleep(100);
+      // Wait for the console line, or stop at once if the server exits: a start that failed then shows its own reason, not 15 s of waiting.
+      for (let i = 0; i < 150 && !s.gone() && !s.out().includes('Podium fleet console'); i++) await sleep(100);
       expect(s.out()).toContain('Podium HTTPS listening');
       expect(fs.existsSync(path.join(s.dir, 'tls', 'ca.crt'))).toBe(true);
       expect(await canConnect(s.tlsPort)).toBe(true);

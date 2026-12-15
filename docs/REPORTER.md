@@ -281,7 +281,9 @@ Limits found so far:
 
 Set the mod's options with `/plugin configure podium-reporter@eengelking-marketplace`, or in
 `~/.claude/settings.json` under `pluginConfigs`, `podium-reporter@eengelking-marketplace`, `options`
-(`podium-reporter` for a copy loaded with `--plugin-dir`). Every option also has a row in the `/config` menu. `/podium config` changes the consent and timing options from a
+(`podium-reporter` for a copy loaded with `--plugin-dir`). A copy loaded with `--plugin-dir` still takes an option it is not
+given under `podium-reporter` from your own settings, so a test session sets every option in its `--settings` file
+(`scripts/podium-session-options.mjs options`, #931). Every option also has a row in the `/config` menu. `/podium config` changes the consent and timing options from a
 pane (see [The settings window](#the-settings-window)).
 
 | Option | Default | Meaning |
