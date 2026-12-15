@@ -110,6 +110,11 @@ export class ConversationChat {
     return null;
   }
 
+  /** The sessions of every agent that is or was in it, whose messages it still holds: whose projects' maintainers are told when an Admin reads it (#1406). */
+  private agentSessionsOf(c: Conversation): string[] {
+    return c.members.filter((m) => m.kind === 'agent').map((m) => m.ref);
+  }
+
   /** The people in it by `people.id` (a person member's `ref`, #1284): who is told and owed the record, whatever they are called now. */
   private personIdsOf(c: Conversation): number[] {
     return [...new Set(c.members.filter((m) => m.leftAt === null && m.kind === 'person').map((m) => Number(m.ref)))];
@@ -344,7 +349,7 @@ export class ConversationChat {
       return fail(400, (err as Error).message);
     }
     // An Admin's read is recorded before it is answered, so no conversation is read without a record, and its people are told.
-    if (role === 'admin') await this.reads.note(viewer, this.subject(c));
+    if (role === 'admin') await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c));
     const thread = conversationThread(id);
     const adminReads = await this.reads.list(thread);
     if (role === 'member' && viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
@@ -357,7 +362,7 @@ export class ConversationChat {
     if (!viewer.admin) return fail(403, 'Only an Admin reads a conversation that is not their own.');
     const c = await this.store.get(id);
     if (!c || this.roleOf(viewer, c) !== 'admin') return noConversation();
-    await this.reads.note(viewer, this.subject(c), true);
+    await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c), true);
     return { ok: true };
   }
 

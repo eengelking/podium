@@ -147,7 +147,7 @@ export interface OfflineDeps {
   call: OfflineCall;
   /** A change that could not be applied when it was sent, kept for the person. The harness shows it as a callout the model never sees. */
   onConflict?: (c: Conflict) => void;
-  /** Hands on the notes of what a session was shown from the copy. True when taken, and then they are dropped. Absent until the server has a record to take them (#1406). */
+  /** Hands on the notes of what a session was shown from the copy. True when taken, and then they are dropped. Absent, it posts them to `brain/shown` itself (#1406). */
   sendShown?: (records: Shown[]) => Promise<boolean>;
 }
 
@@ -626,11 +626,21 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     }
   }
 
+  /**
+   * Hands the notes to Podium (#1406): the ids and the project of what a session was shown from the copy, never any text. Taken on a 200, and on a 400, which says the notes are not ones Podium reads and would be refused
+   * again; any other answer, and no answer, keeps them for the next contact. Podium takes only the person's own sessions and projects, and answers 200 whatever it leaves out.
+   */
+  const sendToPodium = async (records: Shown[]): Promise<boolean> => {
+    const out = await deps.call('POST', `${base}/shown`, { notes: records.map((r) => ({ session: r.session, at: r.at, projectId: r.projectId, ids: r.ids })) });
+    if (out === 'unreachable' || out === 'unanswered' || unreached(out)) return false;
+    return out.status === 200 || out.status === 400;
+  };
+  const send = deps.sendShown ?? sendToPodium;
+
   async function sendShown(): Promise<void> {
-    if (!deps.sendShown) return;
     const records = (await locked(loadOutbox)).shown;
     if (!records.length) return;
-    const taken = await deps.sendShown(records).catch(() => false);
+    const taken = await send(records).catch(() => false);
     if (!taken) return;
     const sent = new Set(records.map((r) => r.id));
     await locked(async () => {

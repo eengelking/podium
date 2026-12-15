@@ -188,11 +188,7 @@ describe('an Admin reads the log of one of a project\'s memories', () => {
 describe('an Admin reads a session that was shown the project\'s memories', () => {
   async function shownSession(w: W) {
     expect((await request(w.app).post('/api/fleet/report').set('X-Podium-Token', w.dana.token).send(reportOf('sess-s', 'Dana'))).status).toBe(200);
-    const rows: NewLogEntry[] = [
-      { t: T0, act: 'open', memoryId: w.shared.id, ownerId: null, projectId: w.shop.id, personId: w.dana.person.id, agentId: null, agentName: null, sessionId: 'sess-s', loaded: null },
-      { t: T0, act: 'session-load', memoryId: null, ownerId: w.dana.person.id, projectId: w.shop.id, personId: w.dana.person.id, agentId: null, agentName: null, sessionId: 'sess-s', loaded: [w.shared.id, w.mine.id] },
-    ];
-    await w.storage.brain.appendLog(rows);
+    await w.storage.brain.recordShown([{ sessionId: 'sess-s', t: T0, items: [{ id: w.shared.id, projectId: w.shop.id }] }]);
     return { id: 'sess-s', name: 'sess-s', owner: 'Dana', owner_id: w.dana.person.id };
   }
 
@@ -214,6 +210,100 @@ describe('an Admin reads a session that was shown the project\'s memories', () =
     expect((await w.feed(w.as.ed)).live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is replaying a recording of Dana’s session sess-s, which was shown 1 memory of shop.']);
     const other = { id: 'sess-none', name: 'sess-none', owner: 'Dana', owner_id: w.dana.person.id };
     await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', other);
+    expect((await w.feed(w.as.ed)).live).toHaveLength(1);
+  });
+});
+
+describe('the record of what a session was shown is complete and lasts (#1406)', () => {
+  const session = (w: W) => ({ id: 'sess-s', name: 'sess-s', owner: 'Dana', owner_id: w.dana.person.id });
+  const seen = async (w: W) => {
+    expect((await request(w.app).post('/api/fleet/report').set('X-Podium-Token', w.dana.token).send(reportOf('sess-s', 'Dana'))).status).toBe(200);
+    await w.storage.brain.recordShown([{ sessionId: 'sess-s', t: T0, items: [{ id: w.shared.id, projectId: w.shop.id }] }]);
+  };
+  const secret: ChatViewer = { name: 'Admin', actor: 'Admin', admin: true, personId: null };
+
+  it('tells for a session with more than 5,000 memory log rows, which the log decided before the record did', async () => {
+    const w = await setup();
+    await seen(w);
+    // The session's newest rows are all of another project; the old derivation read only the newest 5,000 and would have found shop nowhere.
+    const rows: NewLogEntry[] = Array.from({ length: 5_100 }, (_, i) => ({ t: T0 + 1 + i, act: 'open', memoryId: `x${i}`, ownerId: null, projectId: w.quiet.id, personId: w.dana.person.id, agentId: null, agentName: null, sessionId: 'sess-s', loaded: null }));
+    for (let i = 0; i < rows.length; i += 500) await w.storage.brain.appendLog(rows.slice(i, i + 500));
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', session(w));
+    expect((await w.feed(w.as.ed)).live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is reading a waiting question, plan or tool request of Dana’s session sess-s, which was shown 1 memory of shop.']);
+    expect((await w.feed(w.as.dana)).live).toEqual([]);
+  });
+
+  it('tells after the memory log was swept, because the sweep leaves the record', async () => {
+    const w = await setup();
+    await seen(w);
+    await w.storage.brain.sweepBrain(T0 + 800 * 86_400_000);
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'text', session(w), 'main');
+    expect((await w.feed(w.as.ed)).live).toHaveLength(1);
+  });
+
+  it('sees what was shown a moment ago and is not written yet', async () => {
+    const w = await setup();
+    expect((await request(w.app).post('/api/fleet/report').set('X-Podium-Token', w.dana.token).send(reportOf('sess-s', 'Dana'))).status).toBe(200);
+    // An agent of the session opens a project memory: noted at once, written a moment later.
+    const agent = w.fleet.brainFor({ personId: w.dana.person.id, agent: { id: '9', name: 'worker' }, sessionId: 'sess-s' });
+    await agent.memoryView(w.shared.id);
+    expect(w.fleet.memoryLog.pendingShown('sess-s')).toBe(1);
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'activity', session(w), 'main');
+    expect((await w.feed(w.as.ed)).live).toHaveLength(1);
+    expect(await w.storage.brain.projectsShown('sess-s')).toEqual([{ projectId: w.shop.id, memories: 1 }]);
+  });
+
+  it('refuses the read when the record cannot be read or what was shown cannot be written, and tells no one', async () => {
+    const w = await setup();
+    await seen(w);
+    vi.spyOn(w.storage.brain, 'projectsShown').mockRejectedValue(new Error('disk'));
+    await expect(w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', session(w))).rejects.toThrow('disk');
+    expect((await w.feed(w.as.ed)).live).toEqual([]);
+    vi.restoreAllMocks();
+    const agent = w.fleet.brainFor({ personId: w.dana.person.id, sessionId: 'sess-s' });
+    vi.spyOn(w.storage.brain, 'recordShown').mockRejectedValue(new Error('disk'));
+    await agent.memoryView(w.shared.id);
+    await expect(w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', session(w))).rejects.toThrow('could not be written');
+    expect((await w.feed(w.as.ed)).live).toEqual([]);
+  });
+
+  it('tells for the admin secret, naming it, and it is never a member', async () => {
+    const w = await setup();
+    await seen(w);
+    await w.fleet.chat.adminReads.noteSession(secret, 'activity', session(w), 'main');
+    expect((await w.feed(w.as.ed)).live.map((r) => r.text)).toEqual(['Admin (not a member) is reading the stored Activity of Dana’s session sess-s, which was shown 1 memory of shop.']);
+    expect(await w.log()).toEqual(['Admin read the stored Activity of Dana’s session sess-s, which was shown 1 memory of shop, not being a member']);
+    expect(await w.fleet.chat.adminReads.noteReplay(secret, session(w))).toBe(true);
+    expect((await w.feed(w.as.ed)).live).toHaveLength(2);
+  });
+
+  it('tells for a session whose owner was deleted and for one with no owner, and only the maintainers', async () => {
+    const w = await setup();
+    await seen(w);
+    for (const owner of [{ owner: 'Gone', owner_id: null }, { owner: null, owner_id: null }]) {
+      await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'live', { id: 'sess-s', name: 'sess-s', ...owner }, 'main');
+    }
+    expect((await w.feed(w.as.ed)).live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is watching the live activity of an agent in Dana’s session sess-s, which was shown 1 memory of shop.']);
+    expect(await w.fleet.chat.adminReads.noteReplay(w.viewer(w.root), { id: 'sess-s', name: 'sess-s', owner: null, owner_id: null })).toBe(false);
+    expect((await w.feed(w.as.ed)).live).toHaveLength(2);
+    // The Admin who is a member only logs it, and the owner who is the Admin reads their own.
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.rita), 'ask', { id: 'sess-s', name: 'sess-s', owner: null, owner_id: null });
+    expect((await w.feed(w.as.ed)).live).toHaveLength(2);
+    expect((await w.log()).filter((l) => l.startsWith('Rita'))).toHaveLength(1);
+    await w.fleet.chat.adminReads.noteSession(w.viewer(w.root), 'ask', { id: 'sess-s', name: 'sess-s', owner: 'Root', owner_id: w.root.person.id });
+    expect((await w.feed(w.as.ed)).live).toHaveLength(2);
+  });
+
+  it('tells for the messages of a session when an Admin reads a conversation it is in, and keeps that read live while it is pinged', async () => {
+    const w = await setup();
+    await seen(w);
+    await w.fleet.chat.adminReads.onConversationRead?.(w.viewer(w.root), ['sess-s', 'person:1', 'sess-none'], false);
+    expect((await w.feed(w.as.ed)).live.map((r) => r.text)).toEqual(['Root (an Admin, not a member) is reading the messages of an agent in Dana’s session sess-s, which was shown 1 memory of shop.']);
+    w.clock.t = T0 + 20_000;
+    await w.fleet.chat.adminReads.onConversationRead?.(w.viewer(w.root), ['sess-s'], true);
+    expect((await w.feed(w.as.ed)).live).toEqual([expect.objectContaining({ until: T0 + 20_000 + LIVE_MS })]);
+    // A person who is not an Admin tells no one.
+    await w.fleet.chat.adminReads.onConversationRead?.({ ...w.viewer(w.root), admin: false }, ['sess-s'], false);
     expect((await w.feed(w.as.ed)).live).toHaveLength(1);
   });
 });

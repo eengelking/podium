@@ -220,6 +220,31 @@ describe('a conversation with an agent in it', () => {
   });
 });
 
+describe('an Admin reads a conversation with the agent of a session that was shown project memories (#1406)', () => {
+  it('tells that project\'s maintainers, once the read is recorded and not on a read that is refused, and keeps the read live while the page pings', async () => {
+    const w = await world();
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
+    const root = await w.people.createPerson('Root', admins.id);
+    const rootB = await signedIn(w, 'Root', root.token);
+    const project = await w.storage.projects.create('shop', w.now());
+    const crew = await w.people.createGroup('crew', w.now());
+    const max = await w.people.createPerson('Max', [crew.id]);
+    await w.storage.projects.assignGroup(project.id, crew.id, w.now());
+    await w.storage.projects.appoint(project.id, max.person.id, w.now());
+    await w.storage.brain.recordShown([{ sessionId: 'sess-tester', t: w.now(), items: [{ id: 'm1', projectId: project.id }] }]);
+    const maxB = await signedIn(w, 'Max', max.token);
+    const reads = async () => ((await maxB.get('/api/fleet/respond/access-notices').set(H)).body.projectReads.live as { text: string }[]).map((r) => r.text);
+    const id = (await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-tester' }], 'run the suite')).body.conversation.id as string;
+    // The owner's own page tells no one.
+    expect((await page(w.edB, id)).status).toBe(200);
+    expect(await reads()).toEqual([]);
+    expect((await page(rootB, id)).status).toBe(200);
+    expect(await reads()).toEqual(['Root (an Admin, not a member) is reading the messages of an agent in Ed’s session Tester, which was shown 1 memory of shop.']);
+    expect((await rootB.post(`${CH}/conversations/${id}/reading`).set(H)).status).toBe(200);
+    expect(await reads()).toHaveLength(1);
+  });
+});
+
 // An Admin never reads in silence (PROJECT.md): each person in a conversation is told in the console (the record line and the live reading), in every live reporter session
 // (the callout), and the Admin log gets a row without the text. The same path serves the ping an open page sends (#1310).
 describe('an Admin reads a conversation with an agent in it', () => {

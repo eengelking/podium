@@ -68,6 +68,10 @@ for again on a prompt after 30 seconds. A server that is rebuilding its index an
   write whose version is no longer current is kept as a conflict for the person, never dropped. Votes, flags and checked marks are
   not queued, and an approval never is.
 
+- What the copy serves a session is noted (the session, the way, the project and the ids, never a text) and sent to the server when the
+  reporter is back in contact (`POST /shown`, [13.11](13-11-interfaces.md)), where it joins the record of what the session was shown
+  ([13.9](13-09-storage-limits-and-retention.md)). Until it is taken it waits in the outbox, at most 500 notes.
+
 A purge or a lost membership cannot reach a copy until the reporter is in contact again or the copy expires.
 
 ## Related

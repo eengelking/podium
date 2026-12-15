@@ -4,7 +4,7 @@
 // is never held for more than one batch. `auditedBrain` is the store a route is given: each of its methods that returns a memory's text or changes a memory notes the entry for it, so a route cannot touch a memory
 // and leave none. `BRAIN_METHODS` names, for every method of `BrainStore`, which of four things it is. It is typed by the store's own keys, so a method added to the store does not compile until someone says which it is,
 // and `memoryLog.test.ts` and `brainGuard.test.ts` fail a method or a route that reaches a memory another way (DoD of #1427).
-import { BrainError, LOG_LOADED_MAX, type BrainRequest, type MemoryAct, type MemoryRow, type NewLogEntry, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
+import { BrainError, LOG_LOADED_MAX, type BrainRequest, type MemoryAct, type MemoryRow, type NewLogEntry, type NewShown, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
 import type { BrainStore } from '../storage/types.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 
@@ -75,6 +75,8 @@ export const BRAIN_METHODS = {
   personLog: 'metadata',
   memoryLog: 'metadata',
   projectsShown: 'internal',
+  recordShown: 'internal',
+  dropMissingShown: 'system',
   recordUse: 'logged',
   castVote: 'logged',
   withdrawVote: 'logged',
@@ -116,15 +118,18 @@ export interface Toucher {
   sessionId?: string | null;
 }
 
+/** A project memory a session was shown, with the project it belongs to as it is shown. */
+type ShownItem = NewShown['items'][number];
+
 /** What a route is given in place of the store: the methods that touch a memory, each writing its entry, and those that return no text. */
 export type AuditedBrain = Pick<BrainStore, Of<'logged'> | Of<'metadata'>> & {
   /** The one entry of a session for what it was loaded with at its start: the ids, never the text. `ownerId` is the person whose session it was. */
-  sessionLoaded(a: { sessionId: string; ownerId: number; projectId: number | null; loaded: string[]; now: number }): void;
+  sessionLoaded(a: { sessionId: string; ownerId: number; projectId: number | null; loaded: string[]; shown: ShownItem[]; now: number }): void;
   /**
    * The one entry of a memory search: the ids it returned (the page, at most `LOG_LOADED_MAX`), never the query, a filter or any text. It is written for every search, with no hits too. `ownerId` is the searcher,
    * whose own log holds the ids (a personal memory is only ever returned to its owner); a project's log gets the count and no ids. `Fleet.searchBrain` is the one door a route searches through.
    */
-  searched(a: { sessionId: string | null; ownerId: number; projectId: number | null; returned: string[]; now: number }): void;
+  searched(a: { sessionId: string | null; ownerId: number; projectId: number | null; returned: string[]; shown: ShownItem[]; now: number }): void;
   /**
    * A save that keeps what it does not name (#1398): `build` is given the current version to make the save from, and what it returns is saved. One touch, so one `change` entry and no `open`:
    * the current text is for building the save and is never answered to anyone. A `build` that throws saves and records nothing.
@@ -156,6 +161,10 @@ export interface MemoryLogOptions {
 /** Entries are noted at once and written in batches, in the order they were noted. */
 export class MemoryLog {
   private held: NewLogEntry[] = [];
+  /** What sessions were shown (#1406), written with the log in the same flush and the same way, but kept apart: a shown entry is never lost to a log entry the store refuses. */
+  private heldShown: NewShown[] = [];
+  /** Failed attempts in a row at the shown entries at the front. */
+  private shownFailures = 0;
   private timer: NodeJS.Timeout | null = null;
   /** The last flush that is running or waiting, which the next one follows; null when none is. A flush never rejects. */
   private tail: Promise<void> | null = null;
@@ -171,7 +180,7 @@ export class MemoryLog {
   private readonly maxHeld: number;
 
   constructor(
-    private readonly store: Pick<BrainStore, 'appendLog'>,
+    private readonly store: Pick<BrainStore, 'appendLog' | 'recordShown'>,
     private readonly logger: Logger = silentLogger,
     readonly now: () => number = Date.now,
     o: MemoryLogOptions = {},
@@ -193,9 +202,29 @@ export class MemoryLog {
     if (!this.backoff) this.arm(this.held.length >= this.batch ? 0 : this.delayMs);
   }
 
+  /**
+   * Notes that a session was shown these project memories (#1406): the record an Admin's read of the session is checked against. It never waits for the database and never throws. Past `maxHeld` entries the
+   * oldest are dropped and the log says so, as for the memory log.
+   */
+  noteShown(entry: NewShown): void {
+    if (entry.items.length === 0) return;
+    this.heldShown.push(entry);
+    if (this.heldShown.length > this.maxHeld) {
+      const dropped = this.heldShown.length - this.maxHeld;
+      this.heldShown.splice(0, dropped);
+      this.logger.error('brain.shown_dropped', `podium: the record of what sessions were shown could not be written and held too many entries, so ${dropped} of the oldest were dropped`, { dropped });
+    }
+    if (!this.backoff) this.arm(this.delayMs);
+  }
+
   /** How many entries wait to be written. */
   pending(): number {
     return this.held.length;
+  }
+
+  /** How many entries of what this session was shown wait to be written: what a read of the session must not miss. */
+  pendingShown(sessionId: string): number {
+    return this.heldShown.filter((e) => e.sessionId === sessionId).length;
   }
 
   /**
@@ -231,11 +260,48 @@ export class MemoryLog {
     this.timer.unref?.();
   }
 
-  /** Never rejects: a failure is logged, kept for the next try, and dropped after `MAX_ATTEMPTS`. */
+  /** Never rejects. The log is written first and what sessions were shown after it; a failure of the first does not keep the second from being tried. */
   private async drain(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.backoff = false;
+    await this.drainLog();
+    await this.drainShown();
+  }
+
+  /** Never rejects: a failure is logged, kept for the next try, and dropped after `MAX_ATTEMPTS`. */
+  private async drainShown(): Promise<void> {
+    while (this.heldShown.length > 0) {
+      const take = this.heldShown.splice(0, this.batch);
+      try {
+        await this.store.recordShown(take);
+        this.shownFailures = 0;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        if (err instanceof BrainError) {
+          this.logger.error('brain.shown_refused', `podium: the record of what sessions were shown refused ${take.length} entries and dropped them: ${reason}`, { dropped: take.length });
+          this.shownFailures = 0;
+          continue;
+        }
+        this.shownFailures += 1;
+        if (this.shownFailures >= MAX_ATTEMPTS) {
+          this.logger.error('brain.shown_dropped', `podium: the record of what sessions were shown could not be written in ${this.shownFailures} tries and ${take.length} entries were dropped: ${reason}`, { dropped: take.length, attempts: this.shownFailures });
+          this.shownFailures = 0;
+          continue;
+        }
+        this.heldShown.unshift(...take);
+        this.logger.error('brain.shown_failed', `podium: the record of what sessions were shown could not be written, ${this.heldShown.length} entries wait: ${reason}`, { held: this.heldShown.length, reason });
+        if (!this.stopped) {
+          this.backoff = true;
+          this.arm(RETRY_AFTER_MS);
+        }
+        return;
+      }
+    }
+  }
+
+  /** Never rejects: a failure is logged, kept for the next try, and dropped after `MAX_ATTEMPTS`. */
+  private async drainLog(): Promise<void> {
     while (this.held.length > 0) {
       const take = this.held.splice(0, this.batch);
       try {
@@ -286,8 +352,13 @@ function unscoped(who: Toucher, act: 'session-load' | 'search', t: number, owner
  * leaves its entry. An entry is noted only when the call succeeded: a refused call touched nothing. A call that finds no memory leaves none.
  */
 export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): AuditedBrain {
+  /** A session was shown these project memories: the record an Admin's read of the session is checked against (#1406). A person's own memory is never named in it. */
+  const noteShown = (sessionId: string, t: number, items: ShownItem[]): void => log.noteShown({ sessionId, t, items });
   const note = (act: MemoryAct, t: number, memory: MemoryRow | undefined): void => {
-    if (memory) log.note(entryOf(who, act, t, memory));
+    if (!memory) return;
+    log.note(entryOf(who, act, t, memory));
+    // An agent opening a project memory is shown it, under the project it belongs to now.
+    if (act === 'open' && who.sessionId && memory.kind === 'project' && memory.projectId !== null) noteShown(who.sessionId, t, [{ id: memory.id, projectId: memory.projectId }]);
   };
   /** The entry for a memory known by its id, which the call did not return. */
   const noteById = async (act: MemoryAct, t: number, id: string): Promise<void> => note(act, t, await store.memoryHeader(id));
@@ -502,8 +573,14 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     memoryLog: store.memoryLog,
     brainLimits: store.brainLimits,
     personMemoryCounts: store.personMemoryCounts,
-    sessionLoaded: (a) => log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded)),
-    searched: (a) => log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned)),
+    sessionLoaded: (a) => {
+      log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded));
+      noteShown(a.sessionId, a.now, a.shown);
+    },
+    searched: (a) => {
+      log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned));
+      if (a.sessionId !== null) noteShown(a.sessionId, a.now, a.shown);
+    },
     async requestsWithText(ids) {
       const found: BrainRequest[] = [];
       for (const id of ids) {

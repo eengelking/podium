@@ -189,3 +189,45 @@ describe('an Admin paging through stored Activity (#1074)', () => {
     expect(await s.logRows()).toHaveLength(0);
   });
 });
+
+// An Admin's read of a session the maintainers of a project are told of (#1406): its stored Activity, and the other kinds of read a ping begins, for an Admin and for the admin secret.
+describe('the maintainers of a project the session was shown memories of are told', () => {
+  async function shown() {
+    const s = await setup();
+    const project = await s.fleet.storage.projects.create('shop', T0);
+    const crew = await s.people.createGroup('crew', T0);
+    const max = await s.people.createPerson('Max', [crew.id]);
+    await s.fleet.storage.projects.assignGroup(project.id, crew.id, T0);
+    await s.fleet.storage.projects.appoint(project.id, max.person.id, T0);
+    await s.fleet.storage.brain.recordShown([{ sessionId: SID, t: T0, items: [{ id: 'm1', projectId: project.id }, { id: 'm2', projectId: project.id }] }]);
+    const maxB = await signedIn(s.app, 'Max', max.token);
+    const told = async () => ((await maxB.get('/api/fleet/respond/access-notices').set(H)).body.projectReads.live as { text: string }[]).map((r) => r.text);
+    return { ...s, told };
+  }
+
+  it('tells for an Admin paging stored Activity, with the count, and for the admin secret', async () => {
+    const s = await shown();
+    expect(await s.told()).toEqual([]);
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    expect((await boss.get(READ())).status).toBe(200);
+    expect(await s.told()).toEqual([`Boss (an Admin, not a member) is reading the stored Activity of Ed’s session ${s.name}, which was shown 2 memories of shop.`]);
+    const secret = await signedIn(s.app, 'Admin', SECRET);
+    expect((await secret.get(READ())).status).toBe(200);
+    expect(await s.told()).toHaveLength(2);
+    expect((await s.told()).join(' ')).toContain('Admin secret (an Admin, not a member) is reading the stored Activity');
+  });
+
+  it('tells for the ask, the whole text and the live activity an Admin opens, as the ping begins them', async () => {
+    const s = await shown();
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    const ping = (kind: string, loop?: string) => boss.post(`/api/fleet/respond/sessions/${SID}/admin-reads/${kind}/reading`).set(H).send(loop === undefined ? {} : { loop });
+    expect((await ping('ask')).status).toBe(200);
+    expect((await ping('text', s.agentId)).status).toBe(200);
+    expect((await ping('live', s.agentId)).status).toBe(200);
+    const words = await s.told();
+    expect(words).toHaveLength(3);
+    expect(words.join('\n')).toMatch(/waiting question, plan or tool request of Ed’s session/);
+    expect(words.join('\n')).toMatch(/whole prompt and answer of an agent in Ed’s session/);
+    expect(words.join('\n')).toMatch(/live activity of an agent in Ed’s session/);
+  });
+});
