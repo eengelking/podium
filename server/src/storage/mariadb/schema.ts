@@ -1358,6 +1358,16 @@ CREATE INDEX IF NOT EXISTS brain_conflicts_mirror ON brain_conflicts(reporter_ke
 CREATE INDEX IF NOT EXISTS brain_conflicts_resolved ON brain_conflicts(resolved_at);
 `),
   },
+  {
+    version: 62,
+    // The record of which project memories a session was shown (#1406): one row for each session, project and memory, never any text. See SQLite migration 87. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_shown (
+  session_id ${ID} NOT NULL, project_id INT NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_shown_t ON brain_shown(t);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

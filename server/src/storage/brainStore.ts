@@ -153,12 +153,21 @@ export interface DbLog {
   session_id: string | null;
   loaded: string | null;
 }
-/** How many log rows of one session are read at a time and at most, to find which projects it was shown memories of (#1433). */
-const SHOWN_PAGE = 200;
-const SHOWN_SCAN_MAX = 5000;
+/** How many sessions `dropMissingShown` looks at in one batch. */
+const SHOWN_BATCH = 100;
+/** A session whose newest shown entry is younger than this is not gone yet: it may have loaded memories before its first report reached the main database. */
+const SHOWN_GRACE_MS = DAY_MS;
 
 /** The one column a read of the log goes by: a project, the person whose log it is, or one memory. */
-interface DbLogFilter { by: 'project_id' | 'owner_id' | 'memory_id' | 'session_id'; value: string | number }
+interface DbLogFilter { by: 'project_id' | 'owner_id' | 'memory_id'; value: string | number }
+
+/** A row of the record of what a session was shown (#1406): the project the memory belonged to when it was shown, and when. */
+interface DbShown {
+  session_id: string;
+  memory_id: string;
+  project_id: number;
+  t: number;
+}
 
 /** The queries the memory store needs. Each is one statement; the order of rows is the one named. A list of ids to delete is at most one batch long. */
 /** What `BrainDb` holds beside the queries of sync (`BrainSyncDb`), which each adapter writes in its own file. */
@@ -270,6 +279,14 @@ export interface BrainDb extends BrainSyncDb {
   /** The `seq` and time of the entries of one act made before the time, oldest first: served in order by the index on act and time. */
   logSeqsBefore(act: string, before: number, limit: number): Promise<{ seq: number; t: number }[]>;
   deleteLogRows(seqs: number[]): Promise<void>;
+  /** Records that a session was shown a memory under a project; nothing changes when that pair is there already. */
+  insertShownRow(r: DbShown): Promise<void>;
+  /** The projects a session was shown memories of, each with its number of distinct memories, by project id. */
+  shownCountRows(sessionId: string): Promise<{ project_id: number; n: number }[]>;
+  /** The ids of up to `limit` sessions after `after` (by id) whose newest shown entry is older than `before`, by id. */
+  shownSessionsBefore(before: number, after: string, limit: number): Promise<string[]>;
+  /** Removes everything shown to one session. Resolves with how many rows. */
+  deleteShownOf(sessionId: string): Promise<number>;
   /** The saved weight settings as JSON, and undefined when none were saved. */
   weightSettingsRow(): Promise<string | undefined>;
   saveWeightSettingsRow(json: string): Promise<void>;
@@ -1789,24 +1806,47 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     },
     memoryLog: (memoryId, page) => logPage({ by: 'memory_id', value: memoryId }, page),
 
-    async projectsShown(sessionId) {
-      const byProject = new Map<number, Set<string>>();
-      const add = (projectId: number, id: string): void => void byProject.set(projectId, (byProject.get(projectId) ?? new Set<string>()).add(id));
-      const loose = new Set<string>();
-      for (let offset = 0; offset < SHOWN_SCAN_MAX; offset += SHOWN_PAGE) {
-        const rows = await db.logRows({ by: 'session_id', value: sessionId }, SHOWN_PAGE, offset);
-        for (const r of rows) {
-          if (r.act === 'open' && r.project_id !== null && r.memory_id !== null) add(Number(r.project_id), r.memory_id);
-          else if (r.loaded !== null) for (const id of JSON.parse(r.loaded) as string[]) loose.add(id);
+    async recordShown(entries) {
+      for (const e of entries) {
+        checkTime(e.t);
+        if (e.sessionId === '') throw new BrainError('invalid', 'A session is named by its id');
+        if (e.items.length > LOG_LOADED_MAX) throw new BrainError('invalid', `At most ${LOG_LOADED_MAX} memories are recorded as shown at once`);
+        for (const i of e.items) {
+          if (i.id === '') throw new BrainError('invalid', 'A memory is named by its id');
+          checkId(i.projectId, 'A project');
         }
-        if (rows.length < SHOWN_PAGE) break;
       }
-      // A load or a search lists ids that may be a person's own: only a project memory counts, by the project it belongs to now.
-      const ids = [...loose];
-      for (let i = 0; i < ids.length; i += SHOWN_PAGE) {
-        for (const m of await db.memoryRowsByIds(ids.slice(i, i + SHOWN_PAGE))) if (m.kind === 'project' && m.project_id !== null) add(Number(m.project_id), m.id);
+      return db.tx(async () => {
+        let named = 0;
+        for (const e of entries) {
+          for (const i of e.items) {
+            await db.insertShownRow({ session_id: e.sessionId, memory_id: i.id, project_id: i.projectId, t: e.t });
+            named++;
+          }
+        }
+        return named;
+      });
+    },
+
+    async projectsShown(sessionId) {
+      return (await db.shownCountRows(sessionId)).map((r) => ({ projectId: Number(r.project_id), memories: Number(r.n) })).sort((a, b) => a.projectId - b.projectId);
+    },
+
+    async dropMissingShown(exists, now) {
+      checkTime(now);
+      let after = '';
+      let dropped = 0;
+      for (;;) {
+        const ids = await db.shownSessionsBefore(now - SHOWN_GRACE_MS, after, SHOWN_BATCH);
+        for (const id of ids) {
+          // Asked again just before the rows go: a session that reported in between keeps them.
+          if (await exists(id)) continue;
+          await db.deleteShownOf(id);
+          dropped++;
+        }
+        if (ids.length < SHOWN_BATCH) return dropped;
+        after = ids[ids.length - 1]!;
       }
-      return [...byProject].map(([projectId, set]) => ({ projectId, memories: set.size })).sort((a, b) => a.projectId - b.projectId);
     },
 
     onWeight(listener) {

@@ -1281,6 +1281,16 @@ CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, fo
 CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);
 `),
   },
+  {
+    version: 62,
+    // The record of which project memories a session was shown (#1406): one row for each session, project and memory, never any text. See SQLite migration 87.
+    sql: typed(`
+CREATE TABLE brain_shown (
+  session_id TXT NOT NULL, project_id INT NOT NULL, memory_id TXT NOT NULL, t INT NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+);
+CREATE INDEX brain_shown_t ON brain_shown(t);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

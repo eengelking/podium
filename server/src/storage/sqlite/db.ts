@@ -1650,6 +1650,18 @@ CREATE INDEX brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
 CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
 CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);`,
   },
+  {
+    version: 87,
+    // The record of which project memories a session was shown (#1406, SPEC 13.9, DECISIONS 82). One row for each session, project and memory, with the project the memory belonged to when it was shown (a later move
+    // of the memory does not change it, and shown again under the new project it is a second row) and when it was first shown. It holds ids and a time, never any text. No foreign key: a row outlives the memory (a
+    // purge, a tombstone) and the person, and is removed with its session by the store's `dropMissingShown`, never by the memory log's sweep. The primary key serves a session's lookup. The table is new, so no row is
+    // rewritten and no upgrade case is needed. The same step is PostgreSQL step 62 and MariaDB step 62.
+    sql: `
+CREATE TABLE brain_shown (
+  session_id TEXT NOT NULL, project_id INTEGER NOT NULL, memory_id TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+);
+CREATE INDEX brain_shown_t ON brain_shown(t);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

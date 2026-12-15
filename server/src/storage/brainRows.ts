@@ -450,6 +450,16 @@ export interface LogEntry extends NewLogEntry {
   id: number;
 }
 
+/**
+ * A session was shown these project memories, by a session-start load, a search or an open (#1406, SPEC 13.9): each is the memory's id and the project it belonged to at time `t`. At most `LOG_LOADED_MAX` items,
+ * the most a load or a search names. A person's own memory is never named here. The record holds ids and a time, never any text.
+ */
+export interface NewShown {
+  sessionId: string;
+  t: number;
+  items: { id: string; projectId: number }[];
+}
+
 export interface BrainSweep {
   /** Trashed memories whose window ended and became tombstones. */
   trashed: number;
