@@ -1,5 +1,6 @@
 // The PostgreSQL adapter as the storage tests see it (#1008): one entry of the registry in `../index.ts`, like any other adapter.
-// Each storage gets a database of its own on the server `PODIUM_TEST_PG` names; closing the storage drops it, and `dispose` drops what a failed test left.
+// Each storage gets a database of its own on the server `PODIUM_TEST_PG` names, copied from one migrated template (#1620); closing the storage drops it,
+// and `dispose` drops what a failed test left and the template.
 import pg from 'pg';
 import type { ContractAdapter, SchemaNames } from '../contractAdapter.js';
 import type { Storage } from '../types.js';
@@ -17,6 +18,20 @@ const target = (td: TestDatabase): string => td.url.replace(/^postgres:\/\//, ''
 
 export function postgresContractAdapter(): ContractAdapter {
   const open: { td: TestDatabase; storage: Storage }[] = [];
+  /**
+   * A database that `openPostgresStorage` has opened (and so migrated) and closed, made once for this adapter and dropped by `dispose` (#1620).
+   * `open` copies it with `CREATE DATABASE ... TEMPLATE`, which is a copy of the files and not a second run of every migration step, and
+   * then opens the copy, whose migration finds every step applied. The copy holds what a fresh open holds and nothing more: the Activity
+   * tables are still built on demand. Nobody connects to it after it is made, which `TEMPLATE` needs. The name is random, so two runs or
+   * two workers never share one. A failure to make it drops what was made and is not kept, so the next `open` tries again.
+   */
+  let template: Promise<TestDatabase> | null = null;
+  const makeTemplate = async (): Promise<TestDatabase> => {
+    const td = await createTestDatabase();
+    await openPostgresStorage(target(td), 0).then((s) => s.close()).catch(async (err: unknown) => { await td.drop(); throw err; });
+    return td;
+  };
+  const migrated = (): Promise<TestDatabase> => (template ??= makeTemplate().catch((err: unknown) => { template = null; throw err; }));
   /** The URL of the database a storage this adapter opened uses, which `countWhere` reads. It is a plain property, so the wrapper that notes calls passes it through. */
   const urlOf = (s: Storage): string => (s as unknown as { testDatabaseUrl: string }).testDatabaseUrl;
   const track = (td: TestDatabase, storage: Storage): Storage => {
@@ -52,7 +67,7 @@ export function postgresContractAdapter(): ContractAdapter {
     serverVar: 'PODIUM_TEST_PG',
     available: () => Boolean(TEST_PG),
     open: async () => {
-      const td = await createTestDatabase();
+      const td = await createTestDatabase((await migrated()).name);
       return track(td, await openPostgresStorage(target(td), 0));
     },
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
@@ -101,6 +116,9 @@ export function postgresContractAdapter(): ContractAdapter {
         await Promise.race([storage.close().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);
         await td.drop();
       }
+      const made = template;
+      template = null;
+      if (made) await (await made.catch(() => null))?.drop();
     },
   };
 }
