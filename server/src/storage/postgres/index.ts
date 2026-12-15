@@ -1,7 +1,8 @@
 // The PostgreSQL storage (#822): the stores of `types.ts` over the `pg` driver. The main schema (`podium`) holds the fleet, people, reporters
 // and settings; the Activity history and the recordings live in their own schema (`podium_activity`) on their own pool, as the SQLite
 // adapter keeps them in their own file. Only this folder knows PostgreSQL; the registry loads this module when a `postgres://` target is chosen.
-import type { Storage } from '../types.js';
+import type { Storage, StorageOptions } from '../types.js';
+import { reportingMsOf } from '../rows.js';
 import { PgDb } from './conn.js';
 import { ACTIVITY_SCHEMA, ACTIVITY_STEPS, MAIN_SCHEMA, MAIN_STEPS, migrate } from './schema.js';
 import { acquireSingleProcessLock, exitOnLockLost, type LockOptions } from './singleProcess.js';
@@ -38,9 +39,11 @@ const ACTIVITY_POOL = 4;
 /**
  * Opens the database `target` names (what follows `postgres://`), takes the single-process lock and brings both schemas up to date.
  * If the lock is lost later (its connection dropped and could not be taken again, or another server took it) every call rejects and
- * `onLockLost` is called once; the default stops the process through its normal shutdown. `lockOptions` tunes the retries.
+ * `onLockLost` is called once; the default stops the process through its normal shutdown. `lockOptions` tunes the retries. `options` are the
+ * store's own values (#1623); a bad one throws before any connection is made.
  */
-export async function openPostgresStorage(target: string, now: number = Date.now(), onLockLost: (err: Error) => void = exitOnLockLost, lockOptions: Omit<LockOptions, 'onLost'> = {}): Promise<Storage> {
+export async function openPostgresStorage(target: string, now: number = Date.now(), onLockLost: (err: Error) => void = exitOnLockLost, lockOptions: Omit<LockOptions, 'onLost'> = {}, options: StorageOptions = {}): Promise<Storage> {
+  const reportingMs = reportingMsOf(options.reportingMs);
   const url = `postgres://${target}`;
   const dbs: PgDb[] = [];
   const lock = await acquireSingleProcessLock(url, {
@@ -74,13 +77,13 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     activity: (opts) => activityOf().build(opts),
     fleet: pgFleet(main),
     people: peopleWithAccessNotices(pgPeople(main), notices.core, tx),
-    reporters: pgReporters(main, now),
+    reporters: pgReporters(main, now, reportingMs),
     featureFlags: pgFeatureFlags(main),
     wallSettings: pgWallSettings(main),
     modelPrices: pgModelPrices(main),
     recordingSettings: pgRecordingSettings(main),
     activityHistorySettings: (authOn) => pgActivityHistorySettings(main, authOn),
-    peers: (opts) => pgPeers(main, opts),
+    peers: (opts) => pgPeers(main, opts, reportingMs),
     chat: (opts) => pgChat(main, opts),
     tlsSettings: pgTlsSettings(main),
     personCerts: pgPersonCerts(main),

@@ -62,13 +62,14 @@ if (TOKEN && TOKEN.length < 24) {
 warnIfTlsNotPersistent({ dataDir: DATA_DIR, logger });
 
 // The end-to-end suite shortens the idle, lock and read-notice times behind PODIUM_TEST_TIMINGS=1 (#791, #1623, DECISIONS 50); a real server never sets it.
-// They are read before the fleet is built, because the read window is the fleet's.
+// They are read before the storage is opened and the fleet is built, because the reporting threshold is the storage's and the read window is the fleet's.
 const testTimings = readTestTimings(process.env, logger);
 const fleetConfig = { ...configFromEnv(process.env, { home: os.homedir(), dbPath: DB_PATH, dbKind: DB_SPEC.kind }), readLiveMs: testTimings.readLiveMs };
 // The data folder keeps the version that last migrated the data, for `podiumctl backup` (#1392). It is written only once every
 // database is open: the Fleet opens the Activity history's, which an adapter may keep apart and migrate only then.
 const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger, async () => {
-  const storage = await openStorage(process.env);
+  // A real server sets no test timing, so `reportingMs` is undefined and the storage keeps its 2-minute reporting threshold (#1623).
+  const storage = await openStorage(process.env, { reportingMs: testTimings.reportingMs });
   // The Activity history lives in its own file beside the database (#432), opened by the storage; nothing is written to it under the default policy.
   const fleet = new Fleet(storage, fleetConfig, Date.now, logger, { authOn: TOKEN !== null, secret: TOKEN });
   // The live set is read from the database before anything listens or sweeps.

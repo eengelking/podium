@@ -449,7 +449,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Storage | `ConversationsApi` | The store of conversations of people and agents, kept in their own tables. In `server/src/storage/types.ts`. |
 | Storage | `setDelivery` | Moves an agent's delivery of a conversation message to delivered or dropped, once. In `server/src/storage/types.ts`. |
 | Storage | `storageSpec` | Reads PODIUM_DB once into a kind, a target and a label; an unknown kind throws. In `server/src/storage/index.ts`. |
-| Storage | `openStorage` | Async; loads the chosen kind's adapter on demand. In `server/src/storage/index.ts`. |
+| Storage | `openStorage` | Async; loads the chosen kind's adapter on demand and opens it with the store options (the test reporting threshold, #1623). In `server/src/storage/index.ts`. |
 | Storage | `registerStorageKind` | Adds an implementation to the registry. In `server/src/storage/index.ts`. |
 | Storage | `StorageKind` | What a registered kind declares: fileBased, defaultTarget(), load and label(). In `server/src/storage/index.ts`. |
 | Storage | `defaultDbFile` | The default kind's default target, taken from the registry. In `server/src/storage/index.ts`. |

@@ -339,6 +339,16 @@ export const sourceAddress = (ip: string | undefined): string => (ip ?? 'unknown
 /** A reporter heard from within this long is "reporting". */
 export const REPORTING_MS = 2 * 60_000;
 
+/**
+ * The reporting threshold a store is opened with (`StorageOptions.reportingMs`, #1623): `REPORTING_MS` when none is given. Each adapter binds it as the
+ * `:reportingMs` parameter of its state SQL, so the SQL text is the same for every value. Anything but a whole number of milliseconds of at least 1 throws.
+ */
+export function reportingMsOf(given: number | undefined): number {
+  if (given === undefined) return REPORTING_MS;
+  if (!Number.isSafeInteger(given) || given < 1) throw new RangeError(`storage: the reporting threshold must be a whole number of milliseconds of at least 1, not ${given}`);
+  return given;
+}
+
 /** Up to this long since its last report it is "idle"; after that, "silent". */
 export const IDLE_MS = 60 * 60_000;
 

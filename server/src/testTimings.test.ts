@@ -5,6 +5,7 @@ import { LIVE_MS } from './fleet/chatAdminReads.js';
 import { Lockout } from './fleet/lockout.js';
 import { SIGN_IN_IDLE_MS } from './fleet/respondRoutes.js';
 import { createLogger } from './logging/logger.js';
+import { REPORTING_MS } from './storage/rows.js';
 import { parseTestTimings, readTestTimings } from './testTimings.js';
 
 describe('readTestTimings', () => {
@@ -34,7 +35,8 @@ describe('readTestTimings', () => {
 });
 
 describe('the defaults', () => {
-  it('stay 10 minutes for the Admin idle lock, 12 hours for the sign-in to respond, 15 minutes (after 5 wrong tries) for the lockout and 30 seconds for an Admin read to stay live', () => {
+  it('stay 10 minutes for the Admin idle lock, 12 hours for the sign-in to respond, 15 minutes (after 5 wrong tries) for the lockout, 30 seconds for an Admin read to stay live and 2 minutes for a reporter to stay reporting', () => {
+    expect(REPORTING_MS).toBe(2 * 60_000);
     expect(ADMIN_IDLE_MS).toBe(10 * 60_000);
     expect(SIGN_IN_IDLE_MS).toBe(12 * 3_600_000);
     expect(LIVE_MS).toBe(30_000);
@@ -49,12 +51,18 @@ describe('parseTestTimings', () => {
     expect(parseTestTimings({})).toEqual({});
   });
 
-  it('reads the five timings, in milliseconds, when the test flag is on', () => {
+  it('reads the six timings, in milliseconds, when the test flag is on', () => {
     const env = {
       PODIUM_TEST_TIMINGS: '1', PODIUM_TEST_ADMIN_IDLE_MS: '4000', PODIUM_TEST_SIGN_IN_IDLE_MS: '5000', PODIUM_TEST_LOCK_MS: '6000',
-      PODIUM_TEST_READ_LIVE_MS: '15000', PODIUM_TEST_SIGN_IN_CHECK_MS: '10000',
+      PODIUM_TEST_READ_LIVE_MS: '15000', PODIUM_TEST_SIGN_IN_CHECK_MS: '10000', PODIUM_TEST_REPORTING_MS: '20000',
     };
-    expect(parseTestTimings(env)).toEqual({ adminIdleMs: 4000, signInIdleMs: 5000, lockMs: 6000, readLiveMs: 15000, signInCheckMs: 10000 });
+    expect(parseTestTimings(env)).toEqual({ adminIdleMs: 4000, signInIdleMs: 5000, lockMs: 6000, readLiveMs: 15000, signInCheckMs: 10000, reportingMs: 20000 });
+  });
+
+  it('refuses the reporting threshold without the flag, and stops the server on a bad value (#1623)', () => {
+    expect(() => parseTestTimings({ PODIUM_TEST_REPORTING_MS: '20000' })).toThrow(/PODIUM_TEST_REPORTING_MS.*PODIUM_TEST_TIMINGS=1/);
+    expect(() => parseTestTimings({ PODIUM_TEST_TIMINGS: '0', PODIUM_TEST_REPORTING_MS: '20000' })).toThrow(/PODIUM_TEST_REPORTING_MS/);
+    for (const bad of ['0', '1.5', '-1', '20s']) expect(() => parseTestTimings({ PODIUM_TEST_TIMINGS: '1', PODIUM_TEST_REPORTING_MS: bad }), bad).toThrow(/PODIUM_TEST_REPORTING_MS/);
   });
 
   it('refuses the read window and the sign-in check without the flag, and stops the server on a bad value (#1623)', () => {

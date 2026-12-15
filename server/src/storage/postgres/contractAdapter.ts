@@ -66,9 +66,9 @@ export function postgresContractAdapter(): ContractAdapter {
     name: 'postgres',
     serverVar: 'PODIUM_TEST_PG',
     available: () => Boolean(TEST_PG),
-    open: async () => {
+    open: async (options) => {
       const td = await createTestDatabase((await migrated()).name);
-      return track(td, await openPostgresStorage(target(td), 0));
+      return track(td, await openPostgresStorage(target(td), 0, undefined, undefined, options));
     },
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
       const { storage, td } = await openUpgradedPostgres(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);

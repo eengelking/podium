@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { openSqliteStorage } from './sqlite/index.js';
+import { REPORTING_MS, reportingMsOf } from './rows.js';
 import { DEFAULT_STORAGE_KIND, dataDir, defaultDbFile, openStorage, registerStorageKind, storageSpec } from './index.js';
 
 describe('which storage PODIUM_DB names', () => {
@@ -141,6 +142,25 @@ describe('loading an adapter only when its kind is chosen', () => {
       await (await openStorage({ PODIUM_DB: 'lazydb://h/db' })).close();
       expect(loaded).toBe(1);
     } finally { off(); }
+  });
+
+  it('hands the opener the store options it is given, and none when it is given none (#1623)', async () => {
+    const got: unknown[] = [];
+    const off = registerStorageKind('optsdb', { fileBased: false, load: async () => (target, options) => { got.push([target, options]); return openSqliteStorage(':memory:'); } });
+    try {
+      await (await openStorage({ PODIUM_DB: 'optsdb://h/db' }, { reportingMs: 20_000 })).close();
+      await (await openStorage({ PODIUM_DB: 'optsdb://h/db' })).close();
+      expect(got).toEqual([['h/db', { reportingMs: 20_000 }], ['h/db', {}]]);
+    } finally { off(); }
+  });
+
+  it('keeps the 2-minute reporting threshold when none is given, and refuses one that is not a whole number of milliseconds of at least 1 (#1623)', () => {
+    expect(reportingMsOf(undefined)).toBe(REPORTING_MS);
+    expect(reportingMsOf(15_000)).toBe(15_000);
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => reportingMsOf(bad), String(bad)).toThrow(/reporting threshold/);
+      expect(() => openSqliteStorage(':memory:', 0, { reportingMs: bad }), String(bad)).toThrow(/reporting threshold/);
+    }
   });
 
   it('fails an unknown kind before any loader runs, with the same message', () => {

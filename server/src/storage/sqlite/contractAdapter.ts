@@ -67,7 +67,7 @@ export function sqliteContractAdapter(): ContractAdapter {
     name: 'sqlite',
     serverVar: null,
     available: () => true,
-    open: async () => openSqliteStorage(':memory:', 0),
+    open: async (options) => openSqliteStorage(':memory:', 0, options),
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
       const { storage, dir } = openUpgradedSqlite(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);
       dirs.push(dir);

@@ -1794,6 +1794,15 @@ export interface BrainStore {
   personMemoryCounts(personIds: number[]): Promise<{ personId: number; memories: number; trashed: number }[]>;
 }
 
+/**
+ * What a storage is opened with besides its target. Each is the store's own value for one open storage, the same on every adapter, and the default holds when it is left out.
+ * `reportingMs` is how long a reporter heard from stays "reporting" before it is "idle" (`REPORTING_MS`, 2 minutes). Only the end-to-end suite's test server shortens it
+ * (PODIUM_TEST_REPORTING_MS behind PODIUM_TEST_TIMINGS=1, #1623, DECISIONS 50): a real server never passes it.
+ */
+export interface StorageOptions {
+  reportingMs?: number;
+}
+
 /** All the stores over one backing database. */
 export interface Storage {
   readonly fleet: FleetStore;

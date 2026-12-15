@@ -6,8 +6,10 @@ import type { PeerStoreApi, PeerStoreOptions, AsyncPeerReporterLookup } from '..
 import type { PgDb } from './conn.js';
 import { PgPeerService } from './peerService.js';
 import { pgPeerLookup } from './peerLookup.js';
+import { REPORTING_MS } from '../rows.js';
 
-export const pgPeers = (db: PgDb, opts: PeerStoreOptions): PeerStoreApi => peerStoreOver(db, pgPeerLookup(db, opts.startedAt), opts);
+/** `reportingMs` is the storage's reporting threshold (#1623), so a person's own reporters show the state the Admin's list does. */
+export const pgPeers = (db: PgDb, opts: PeerStoreOptions, reportingMs: number = REPORTING_MS): PeerStoreApi => peerStoreOver(db, pgPeerLookup(db, opts.startedAt, reportingMs), opts);
 
 /** The store over a given reporter lookup (the tests pass a hand-written one). */
 export function peerStoreOver(db: PgDb, lookup: AsyncPeerReporterLookup, opts: PeerStoreOptions): PeerStoreApi {
