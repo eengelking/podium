@@ -112,12 +112,12 @@ export interface LegacyExtras {
   ownerSettings?: { owner: string; trust: boolean }[];
   /** People as a database from before a person could be in several groups stores them (#1390): each with the one group they are in, made once however many are in it. */
   members?: { name: string; group: string | null; createdAt: number; revoked?: boolean }[];
-  /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
   /** Memories and memory log rows as a database from before the record of what a session was shown stores them (#1406): a memory with only the columns the older schema requires, and a log row as the log wrote it. */
   brainLog?: {
     memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null }[];
     log: { t: number; act: string; memoryId: string | null; projectId: number | null; sessionId: string | null; loaded: string[] | null }[];
   };
+  /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
   brainRequests?: { id: string; action: string; memoryId: string | null; projectId: number; requesterId: number; requesterName: string; baseVersion: string | null; contentJson: string | null; state: string; createdAt: number; decidedAt: number | null; decidedBy: string | null }[];
 }
 
