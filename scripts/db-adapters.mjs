@@ -26,7 +26,7 @@ export const DB_ADAPTERS = [
     schemes: ["postgres", "postgresql"],
     testVar: "PODIUM_TEST_PG",
     port: 5432,
-    dataDir: "/var/lib/postgresql/data", // the image declares it a VOLUME; a named, labelled volume here keeps the engine from making an anonymous one (#1619)
+    dataDir: "/var/lib/postgresql/data", // the image declares it a VOLUME; a tmpfs (dataTmpfs) or a named, labelled volume here keeps the engine from making an anonymous one (#1619, #1621)
     // The image first runs a temporary server on its socket only, then restarts: -h 127.0.0.1 answers from the final one alone.
     ready: ["pg_isready", "-h", "127.0.0.1", "-U", "{user}"],
     // PostgreSQL 17 is the one version tested (ci.yml's "Test with PostgreSQL", sonar.yml, and the e2e image below); others are untested.

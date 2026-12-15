@@ -30,7 +30,7 @@ Commands:
           before its runs, which then use --no-build, so parallel runs do not build the same image at the same time. With
           --no-build it only checks the server image is there and pulls a missing Cypress image.
   down    Remove containers, networks and volumes carrying the e2e label, whichever run made them. That includes another session's
-          suite that is running right now, so do not use it by hand while any other run may be going. To clear leftovers, use
+          suite that is running right now, so never use it by hand. To clear leftovers, use
           `node scripts/podman-sweep.mjs` instead: a dry run that lists only what belongs to a worktree that is gone, and keeps
           what a running run uses. The E2E workflow runs `down` as its last step because its self-hosted job runs alone.
 
@@ -60,8 +60,9 @@ Environment:
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
   E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
                     pinned; another version is untested).
-  E2E_KEEP=1        Keep the temp folder and the server container's data volume for looking at (tear down the rest). A tmpfs data folder
-                    (every database today, and SQLite's /data) is not kept: it goes with its container.
+  E2E_KEEP=1        Keep the temp folder, the server container's data volume (not SQLite's: its /data is a tmpfs) and the database
+                    container for looking at (tear down the rest). A tmpfs data folder lives only as long as its container runs, so
+                    a kept database's data is there until the removal command this prints runs, and is gone if the container is stopped.
   E2E_CYPRESS_IMAGE Override the pinned Cypress image (a different version needs a new digest and a DECISIONS 49 note).
   PODIUM_DB_LOCK    off skips the machine's database lock. `run` takes it (scripts/db-lock.sh) so that only one database test job runs at
                     a time per user, and waits its turn; a run started by scripts/e2e-all.sh is already under it and does not wait.
@@ -225,7 +226,8 @@ teardown() {
     [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; [[ -n "$DB_DATA_TMPFS" ]] || keep_dbv=" $DBV" ; }
     [[ "$DB_KIND" == sqlite ]] && keep_vol=""
     # Names this run's own objects, never `down`, which removes every run's.
-    say "kept $WORK${keep_vol:+ and volume $VOL} (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db; $E volume rm -f$keep_vol$keep_dbv; $E network rm -f $NET; rm -rf $WORK"
+    vols="$keep_vol$keep_dbv"
+    say "kept $WORK${keep_vol:+ and volume $VOL} (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db;${vols:+ $E volume rm -f$vols;} $E network rm -f $NET; rm -rf $WORK"
     $E stop "$SRV" >/dev/null 2>&1
   else
     remove_labelled "$RUN"

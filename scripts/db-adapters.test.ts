@@ -134,7 +134,7 @@ describe("db-adapters.mjs", () => {
     const r = spawnSync("bash", ["-c", script], { encoding: "utf8" });
     expect(r.stdout.trim().split("\n")).toEqual(["postgres://podium:p'w@it's:5432/podium_e2e", "POSTGRES_PASSWORD=p'w", "12", "docker.io/library/postgres:17-alpine"]);
     expect(shellOf(plan("mariadb", "test"))).toMatch(/^DB_LABEL='MariaDB'$/m);
-    // The data folder each image declares a VOLUME, so a script mounts a named, labelled volume there and leaves no anonymous one (#1619).
+    // The data folder each image declares a VOLUME, so a script mounts a tmpfs there, or a named, labelled volume where the part has no dataTmpfs, and leaves no anonymous one (#1619, #1621).
     expect(shellOf(plan("mariadb", "test"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/mysql'$/m);
     expect(shellOf(plan("postgres", "e2e"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/postgresql\/data'$/m);
   });
@@ -145,7 +145,7 @@ describe("db-adapters.mjs", () => {
 
   it("puts a test or e2e container's data folder in memory only where it was measured faster (#1621)", () => {
     const tmpfs = (kind: string, use: "test" | "e2e") => /^DB_DATA_TMPFS='(.*)'$/m.exec(shellOf(plan(kind, use)))?.[1];
-    // PostgreSQL's server tests and both of MariaDB's use a tmpfs of a set size; PostgreSQL's e2e container, which was no faster on one, keeps its named volume.
+    // Every test and e2e container of PostgreSQL and MariaDB uses a tmpfs of a set size (PostgreSQL's e2e one is a win on the CI runner, not on a Mac).
     expect(tmpfs("postgres", "test")).toBe("rw,size=1g");
     expect(tmpfs("mariadb", "test")).toBe("rw,size=1g");
     expect(tmpfs("mariadb", "e2e")).toBe("rw,size=1g");

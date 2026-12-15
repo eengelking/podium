@@ -62,7 +62,7 @@ describe("no advice to run `down` to clear leftovers", () => {
     expect(kept).toHaveLength(1);
     expect(kept[0]).not.toMatch(/e2e-up\.sh down|e2e:down/);
     expect(kept[0]).toMatch(/\$E rm -f -v \$SRV/);
-    expect(kept[0]).toMatch(/volume rm -f\$keep_vol/);
+    expect(kept[0]).toMatch(/volume rm -f\$vols/);
     expect(kept[0]).toMatch(/network rm -f \$NET/);
   });
 
