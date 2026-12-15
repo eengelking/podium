@@ -328,7 +328,7 @@ set to another name, the status line (on OpenCode, the console line below) says 
 file's name. Set `PODIUM_REPORTER_CONFIG` to use a file somewhere else. With no file, the reporter sends nothing and says it needs a config (a token over HTTP is gone since 1.8).
 A person has one live certificate, so on several machines copy the same file to each `~/.podium/`; a new config from **Reissue config** revokes the
 earlier one on all of them. If you use more than one Podium server, name each file with a context (below).
-The OpenCode reporter finds and uses the file the same way, with no helper: it makes the connection inside the OpenCode process, and it has no status line, so what is wrong (a file others can read, an expired or refused certificate, the wrong name) is written once to the console as a `podium-reporter:` line.
+The OpenCode reporter finds and uses the file the same way, with no helper: it makes the connection inside the OpenCode process, and it draws no status line of its own in the connection, so what is wrong (a file others can read, an expired or refused certificate, the wrong name) is written once to the console as a `podium-reporter:` line.
 
 ### Contexts: more than one Podium server
 
@@ -384,7 +384,7 @@ unless you say otherwise. A context is a name for one file, and the current cont
   another name than this session's, an expired or revoked certificate, or a server certificate that is expired, for
   another name or from another CA. It never falls back to HTTP.
 - **What the status line is telling you.** The server's side of this (turning TLS on and the reporter port) is in
-  [SERVER.md](SERVER.md#built-in-tls). OpenCode has no status line: its reporter writes a problem once to the console as a
+  [SERVER.md](SERVER.md#built-in-tls). OpenCode shows the status line in the prompt's footer, and its reporter also writes a problem once to the console as a
   `podium-reporter:` line, and `/podium` shows it, so read the table below as that line and the `TLS:` line on OpenCode.
 
   | Status line says | What it means and what to do |
@@ -616,7 +616,7 @@ put on record:
 - That loop's prompts, what the model wrote, each tool call's whole input and whole result, and marks for `/clear`,
   `/compact` and where the model thought (never the thinking text), redacted and cut at 100,000 characters each. Each
   tool call's input and result goes out whole, so file contents and command output go too.
-- Answers and approvals sent from Podium, once Claude Code took them.
+- Answers and approvals sent from Podium, once the harness took them.
 - The server keeps it for 6 hours unless the Admin sets longer, and only the session's owner and an Admin can read it.
   The owner's terminal says when recording starts and stops. What is and is not captured, and the limits of the
   redaction, are in [REPLAY.md](REPLAY.md).

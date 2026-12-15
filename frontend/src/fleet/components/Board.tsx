@@ -359,7 +359,7 @@ export function Board(props: {
               {board.withoutSteps.length} {board.withoutSteps.length === 1 ? "session has" : "sessions have"} no open steps
             </b>
             <InfoNote label="How to get steps here">
-              Podium builds the board from each session's task list. Start Claude Code with <code>CLAUDE_CODE_ENABLE_TODO_TOOLS=1</code> or add it to the <code>env</code> block of <code>~/.claude/settings.json</code>, then ask Claude to track the work as a task list.{" "}
+              Podium builds the board from each session's task list. Start Claude Code with <code>CLAUDE_CODE_ENABLE_TODO_TOOLS=1</code> or add it to the <code>env</code> block of <code>~/.claude/settings.json</code>, then ask Claude to track the work as a task list. In OpenCode, turn on <code>experimental.todo</code> in <code>opencode.json</code>.{" "}
               <a href={GOTCHAS_URL} target="_blank" rel="noreferrer">
                 A session shows no plan
               </a>

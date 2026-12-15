@@ -384,9 +384,9 @@ A card has four layers in a fixed order, divided by hairlines, with the content 
 3. **Cost and health.**
    - Four readouts in fixed columns: Cost, Tokens, Time and Context.
    - Context carries a thin bar and the blowout badge.
-   - A session Claude Code compacted on its own (`compactions` above 0) also gets the **Comp pill** after the badge: a compress mark and
+   - A session its harness compacted on its own (`compactions` above 0) also gets the **Comp pill** after the badge: a compress mark and
      the word Comp, in the delegation blue (`--deleg`), because it is information and not a warning. Its title and screen-reader text read
-     "Claude Code compacted this session automatically N times". It stays for the life of the session, since the count is of the stored
+     "<harness> compacted this session automatically N times", with the session's own harness name. It stays for the life of the session, since the count is of the stored
      events. The label row wraps, so in the narrow cell the pill drops to its own line instead of being clipped, with or without the
      blowout badge. The orchestrator panel shows it after the Context readout.
    - A level 2 blowout adds the red card edge and turns the context figure red. Its sentence ("Context
@@ -1177,7 +1177,7 @@ like the rest of Admin.
 - Selecting a row opens its detail in place with an **All reporters** link.
 - The header has the name, state and **Remove from list**, which asks "Remove X from the list? It comes back if
   it reports again. Its sessions are not touched." with **Remove reporter** and **Keep it**.
-- **Reporter** shows version, compatibility, Claude Code version, first seen, last report, and sessions seen
+- **Reporter** shows version, compatibility, the harness version (labelled with the reporter's own harness, Claude Code or OpenCode), first seen, last report, and sessions seen
   (with a tooltip).
 - **Where it comes from** shows machine, machine id, source address, person, and token as `pdm_<key id>` or
   "admin secret" on an old row.

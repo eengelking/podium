@@ -98,7 +98,7 @@ For each recorded loop, in the order things happened ([6.4](spec/06-reporter-pro
 | Result | That call's whole output: a file's contents for Read, command output for Bash, a Grep's matches. Marked failed when it failed |
 | Thinking | A mark where the model thought, with no text |
 | Clear, compact | A mark for a `/clear` or a compaction, with who sent it when it came from Podium |
-| Decision | An answer or approval sent from Podium that Claude Code took: a question's answer, a plan approved or sent back, a tool allowed once or denied |
+| Decision | An answer or approval sent from Podium that the harness took: a question's answer, a plan approved or sent back, a tool allowed once or denied |
 | Gap, stopped, limit | Marks where entries were lost on the machine, or where the recording ended |
 
 A text longer than 100,000 characters is redacted and then cut, with a visible `[cut off at 100,000 characters]` marker.
@@ -124,7 +124,7 @@ so it never reads as if the agent did not think.
   10 minutes, whitespace folded). A short message never marks a longer prompt that contains it, and a message Claude Code
   rewraps or rewrites before the mod sees it goes unmarked. An unmarked prompt is shown as a person's own, never under a
   wrong sender.
-- A decision is recorded only once Claude Code took it. A Podium answer the terminal beat, or one nobody collected,
+- A decision is recorded only once the harness took it. A Podium answer the terminal beat, or one nobody collected,
   leaves nothing. The mod names the sender itself, because only it knows what it took.
 
 ### Gaps

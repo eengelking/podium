@@ -601,6 +601,28 @@ describe("Your reporters", () => {
     expect(screen.getByText(/win-lab's reporter is too old to message/)).toBeInTheDocument();
   });
 
+  it("gives a too-old reporter's update steps for the harness the machine runs, never Claude Code's for an OpenCode one (#1359)", async () => {
+    const old = () => {
+      const d = baseRead();
+      d.reporters[3] = { ...d.reporters[3]!, peers: null };
+      return d;
+    };
+    const note = () => screen.getByText(/win-lab's reporter is too old to message/);
+    page({ server: fakeServer(old()), sessions: [makeSession({ id: "s-oc", harness: "opencode", owner: "Ed", ownerId: 1, machine: { name: "win-lab", id: "k4" } })] });
+    await flush();
+    expect(note()).toHaveTextContent("Update podium-reporter on that machine: in OpenCode there, run opencode plugin update, then opencode service restart.");
+    expect(note()).not.toHaveTextContent("Claude Code");
+    cleanup();
+    page({ server: fakeServer(old()), sessions: [makeSession({ id: "s-cc", harness: "claude-code", owner: "Ed", ownerId: 1, machine: { name: "win-lab", id: "k4" } })] });
+    await flush();
+    expect(note()).toHaveTextContent("Update podium-reporter on that machine: in Claude Code there, run /plugin, pick podium-reporter on the Installed tab and choose Update now.");
+    expect(note()).not.toHaveTextContent("OpenCode");
+    cleanup();
+    page({ server: fakeServer(old()) });
+    await flush();
+    expect(note()).toHaveTextContent(/in Claude Code there, run \/plugin.*Update now\. In OpenCode there, run opencode plugin update/);
+  });
+
   it("does not send an OpenCode reporter that has not stated messaging to Claude Code's update steps (#967, #985)", async () => {
     const d = baseRead();
     d.reporters[3] = { ...d.reporters[3]!, peers: null, reporterName: "podium-reporter-opencode" };

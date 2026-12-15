@@ -15,7 +15,7 @@ order: 33
 **Why:** Podium keeps a session off the wall until it has done something (it is running, or has tokens, cost, context
 use, a blowout, an agent or a plan). Claude Code's background daemon runs a parked twin of each interactive window and
 a pool of spares, and each of them reports as a session. Without this rule one window showed three identical cards. The
-number in the status line is the cards on the wall, not the Claude Code processes. A session known only from settings
+number in the status line is the cards on the wall, not the harness processes. A session known only from settings
 hooks is never hidden.
 
 **Do:** Send a prompt. The count becomes `1` or more. The rule is SPEC 7.5, and the user guide explains it in

@@ -202,14 +202,14 @@ export function StatusChip({ status, delegating, background }: { status: StatusK
 }
 
 /**
- * `n` automatic compactions (#805): Claude Code compacted the session on its own, often after a quiet stretch. An information mark,
+ * `n` automatic compactions (#805): the session's harness compacted it on its own, often after a quiet stretch. An information mark,
  * not a warning, so it is blue where the blowout badge is amber.
  */
-export function CompBadge({ n }: { n: number }) {
+export function CompBadge({ n, harness }: { n: number; harness?: string | null }) {
   if (!n) return null;
   const times = `${n} time${n > 1 ? "s" : ""}`;
   return (
-    <span className="comp" title={`Claude Code compacted this session automatically ${times}`}>
+    <span className="comp" title={`${harnessOf(harness).name} compacted this session automatically ${times}`}>
       <IconCompact />
       <span aria-hidden="true">Comp</span>
       <span className="vh">Compacted automatically {times}</span>

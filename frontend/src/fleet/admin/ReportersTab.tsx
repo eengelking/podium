@@ -3,7 +3,7 @@
 // reporter that stops moves from "Reporting" to "Silent" without a reload. "Silent" means nothing has arrived for a while; the
 // server cannot tell a reporter that is turned off from one that cannot reach it.
 import { useEffect, useState } from "react";
-import { updateHint } from "../reporterUpdate";
+import { reporterHarnessName, updateHint } from "../reporterUpdate";
 import { Label, labelOf } from "../versionLabel";
 import { AdminError, query, type AdminApi, type IgnoreRule, type RemoveBody, type ReporterDetail, type ReporterList, type ReporterRow, type ReporterSort, type ReporterState } from "./adminApi";
 import { Tip } from "../components/Tip";
@@ -593,7 +593,7 @@ function Detail(props: { api: AdminApi; id: string; onBack: () => void; onLocked
             ["Version", <span key="v" className="mono"><Label text={labelOf(d)} /></span>],
             ["Compatibility", <span key="c" className={`compat ${d.compat}`}>{compatText(d.compat, d.reporterName)}</span>],
             ...messaging.rows,
-            ["Claude Code", <span key="e" className="mono">{d.engineVersion ?? "not reported"}</span>],
+            [reporterHarnessName(d.reporterName), <span key="e" className="mono">{d.engineVersion ?? "not reported"}</span>],
             ["First seen", <>{day(d.firstSeenAt)} <span className="hint">({ago(d.serverTime, d.firstSeenAt)})</span></>],
             ["Last report", ago(d.serverTime, d.lastSeenAt)],
             ["Sessions seen", <span key="s" className="tt" title="Totals outlive the sessions themselves, which are deleted 30 days after they end."><span className="mono">{d.sessions}</span> in total, {d.live} running now</span>],

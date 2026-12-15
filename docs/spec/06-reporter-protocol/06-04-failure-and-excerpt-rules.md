@@ -220,7 +220,7 @@ Admin turning the flag off also stops every recording, and what was recorded is 
 - `thinking`: a mark where the model thought, with no text (below).
 - `clear` and `compact`: marks for a `/clear` and for a compaction, with the loop it happened in. When the command came
   from Podium, the mark carries who sent it (`by`).
-- `decision`: an answer or approval sent from Podium that Claude Code took ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)), so a replay
+- `decision`: an answer or approval sent from Podium that the harness took ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)), so a replay
   shows that a question was asked, who answered it from Podium and with what, and that a plan or a tool's permission
   prompt was approved or denied and by whom, in order after the call it answers. `name` is the kind of ask it settled
   (`question`, `plan` or `permission`), `callSeq` points at the call (`AskUserQuestion`, `ExitPlanMode` or the tool),
@@ -237,9 +237,9 @@ Admin turning the flag off also stops every recording, and what was recorded is 
   | A tool allowed once | `permission` | `Allowed once` |
   | A tool denied (or a message in place of the answer) | `permission` | `Denied: <reason>`, `failed` |
 
-  The mod records a `decision` where it takes the answer, never the server, and only once Claude Code took it: a plan's
+  The mod records a `decision` where it takes the answer, never the server, and only once the harness took it: a plan's
   approval after the call resolved approved, a tool's decision after the call ended the way the decision said. A Podium
-  answer the terminal beat, an approval Claude Code did not take and an answer nobody collected leave no entry. The
+  answer the terminal beat, an approval the harness did not take and an answer nobody collected leave no entry. The
   mod names the sender (`by`) itself, since only it knows what it took; the server keeps `by` for `decision`, `clear` and
   `compact` from the mod and ignores it on any other kind.
 - `gap`: a mark, with `lost`, where entries of a loop were dropped on the machine (below).

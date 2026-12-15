@@ -9,9 +9,9 @@ order: 4
 # 4. Architecture
 
 ```
- Claude Code session A  ──┐   POST /api/fleet/report (JSON, ~1/s while changing, heartbeat every 5 s)
- Claude Code session B  ──┼──────────────────────────────►  Podium server (Express, 127.0.0.1:4317)
- Claude Code session C  ──┘   (reporter mod, via $.http.fetch)     │  validate → upsert → derive → persist (storage adapter)
+ harness session A      ──┐   POST /api/fleet/report (JSON, ~1/s while changing, heartbeat every 5 s)
+ harness session B      ──┼──────────────────────────────►  Podium server (Express, 127.0.0.1:4317)
+ harness session C      ──┘   (reporter mod, via $.http.fetch)     │  validate → upsert → derive → persist (storage adapter)
                                                                    │
  Browser tab  ◄──────────  GET /api/fleet/stream (SSE)  ◄──────────┘  sweeper: stale / done / dropped
               ───────────► GET /api/fleet/state (first paint + resync)
@@ -171,7 +171,7 @@ the server binds.
 
 ### The mod is not containerized
 
-The mod runs inside each Claude Code process and posts to `serverUrl`. It is installed from
+The mod runs inside each agentic harness process (Claude Code or OpenCode) and posts to `serverUrl`. It is installed from
 `eengelking-marketplace`:
 
 - `eengelking/skills` lists `podium-reporter` in its `.claude-plugin/marketplace.json` with a `git-subdir`

@@ -2,6 +2,7 @@ import { fmtTok, fmtUsd } from "../format";
 import { SORTS, STATUS_FILTERS, type SortKey, type StatusFilter } from "../logic";
 import type { Kpis, LifecycleConfig, SessionView } from "../types";
 import { mixedHarnesses } from "../harness";
+import { setupHarnessNames } from "../pluginOptions";
 import { NO_PRICE_TITLE } from "./Chips";
 import { splitText, type Split } from "./Rail";
 import { SessionCard } from "./SessionCard";
@@ -203,9 +204,9 @@ export function Wall(props: {
         <div className="none">No orchestrators match. Clear the filter to see all {props.totalLive}.</div>
       ) : props.detached.count ? null : (
         <div className="none">
-          <b>No Claude Code sessions are reporting.</b>
+          <b>No sessions are reporting.</b>
           <br />
-          Build the reporter mod with <code>npm run plugin:build</code>, then start one: <code>claude --plugin-dir dist-dev/claudecode</code>. Or run the simulator with a reporter config:{" "}
+          Start a session in an agentic harness that has podium-reporter: {setupHarnessNames()}. For Claude Code, build the reporter mod with <code>npm run plugin:build</code>, then start one: <code>claude --plugin-dir dist-dev/claudecode</code>. Or run the simulator with a reporter config:{" "}
           <code>npm run podium:sim -- --config &lt;file&gt;</code>.
         </div>
       )}

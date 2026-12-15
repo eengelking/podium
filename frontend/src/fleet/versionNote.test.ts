@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { versionNote } from "./components/SessionCard";
 import { compatText } from "./admin/ReportersTab";
-import { reporterKind, updateSentence } from "./reporterUpdate";
+import { reporterHarnessName, reporterKind, updateSentence } from "./reporterUpdate";
 
 describe("the version warning names the reporter (#852)", () => {
   it("says which reporter is out of its range on a session", () => {
@@ -34,5 +34,14 @@ describe("the version warning names the reporter (#852)", () => {
     expect(compatText("outdated", "nobody-reporter")).toContain("Update nobody-reporter.");
     expect(compatText("ok", "podium-reporter-opencode")).toBe("Supported");
     expect(compatText("unknown", "podium-reporter-opencode")).toBe("There is no version to check.");
+  });
+});
+
+describe("reporterHarnessName (#1359)", () => {
+  it("names the harness a reporter runs in, and a reporter it does not know as it sent itself", () => {
+    expect(reporterHarnessName("podium-reporter")).toBe("Claude Code");
+    expect(reporterHarnessName("podium-reporter-claudecode")).toBe("Claude Code");
+    expect(reporterHarnessName("podium-reporter-opencode")).toBe("OpenCode");
+    expect(reporterHarnessName("podium-reporter-codex")).toBe("podium-reporter-codex");
   });
 });

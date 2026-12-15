@@ -285,7 +285,7 @@ describe("a question", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Review your answers")).toBeInTheDocument();
     expect(screen.getByText("The page number, The scroll position")).toBeInTheDocument();
-    expect(screen.getByText("Submitting sends both at once, as Claude Code does.")).toBeInTheDocument();
+    expect(screen.getByText("Submitting sends both at once.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Submit answers" }));
     await flush();
     expect(api.answer).toHaveBeenCalledWith("sess-ed", "toolu_q", { kind: "question", answers: [{ options: [0] }, { options: [0, 1] }] });
@@ -399,8 +399,15 @@ describe("when Podium can't send the answer", () => {
   it("Approval not taken", async () => {
     const d = { ...mine, askId: "toolu_p", kind: "plan-approve" as const, mode: "auto" as const, answers: undefined, result: "not-taken" as const };
     await modal(session({ waitReason: "permission" }, PLAN, "not-taken"), fakeApi({}, ME, detailOf(PLAN, { state: "not-taken", delivery: d })));
-    expect(screen.getByText("Claude Code didn't take this approval. Approve it in the terminal.")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code didn't take this plan approval. Approve it in the terminal.")).toBeInTheDocument();
     expect(screen.getByText("Also open in the terminal")).toBeInTheDocument();
+  });
+
+  it("Approval not taken names the session's own harness, never Claude Code for an OpenCode one (#1359)", async () => {
+    const d = { ...mine, askId: "toolu_p", kind: "plan-approve" as const, mode: "auto" as const, answers: undefined, result: "not-taken" as const };
+    await modal(session({ waitReason: "permission", harness: "opencode" }, PLAN, "not-taken"), fakeApi({}, ME, detailOf(PLAN, { state: "not-taken", delivery: d })));
+    expect(screen.getByText("OpenCode didn't take this plan approval. Approve it in the terminal.")).toBeInTheDocument();
+    expect(screen.queryByText(/Claude Code didn't take/)).toBeNull();
   });
 
   it("Answered in the terminal, a plan approved there, and a tool allowed there", async () => {

@@ -177,7 +177,7 @@ export function QuestionForm(props: { detail: AskDetail; tab: number; drafts: Dr
         {inner}
       </div>
       <div className="af">
-        <span className="grow">{onReview ? (n === 1 ? "Submitting sends it, as Claude Code does." : n === 2 ? "Submitting sends both at once, as Claude Code does." : `Submitting sends all ${countWord(n)} at once, as Claude Code does.`) : `Question ${tab + 1} of ${n}`}</span>
+        <span className="grow">{onReview ? (n === 1 ? "Submitting sends it." : n === 2 ? "Submitting sends both at once." : `Submitting sends all ${countWord(n)} at once.`) : `Question ${tab + 1} of ${n}`}</span>
         {tab > 0 && (
           <button className="btn" type="button" onClick={() => props.onTab(tab - 1)}>
             Back

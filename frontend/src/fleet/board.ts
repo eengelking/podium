@@ -16,7 +16,7 @@ export const EMPTY_COLUMN: Record<BoardColumn, string> = {
   pending: "Nothing waiting. Every step has started or finished.",
   active: "Nothing in progress. Sessions are idle or between steps.",
   review: "Nothing waiting on a person right now.",
-  blocked: "No blocked steps. Claude Code marks a step blocked when it cannot proceed.",
+  blocked: "No blocked steps. Claude Code marks a step blocked when it cannot proceed. OpenCode's todo list has no blocked state.",
   done: "Nothing done yet.",
 };
 

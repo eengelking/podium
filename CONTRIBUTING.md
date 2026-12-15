@@ -23,7 +23,7 @@ If your idea needs one of those, open an issue and say why before writing code.
 
 ## Setting up
 
-You need Node 26 and npm. The Claude Code reporter's own tests and type check also need Claude Code installed.
+You need Node 26 and npm. The Claude Code reporter's own tests and type check (`test:mod:claudecode`, `typecheck:mod:claudecode`) also need Claude Code installed. The OpenCode reporter's (`test:mod:opencode`, `typecheck:mod:opencode`) do not.
 
 ```sh
 git clone https://github.com/eengelking/podium.git && cd podium
@@ -132,15 +132,15 @@ big new state gets a case there. It cannot judge contrast or target size, which 
 `axe.min.js` in a page and run it in each theme and mode) when a change touches color or size. A violation that is known goes in its
 `KNOWN` list with the issue that tracks it, and comes out when it is fixed.
 
-CI runs `npm test` and `npm run build` on every PR into `development` or `main`, on the project's self-hosted runners (`runs-on: [self-hosted, Linux, X64]`; a PR from a fork uses GitHub's `ubuntu-latest`); a job waits in the queue when none is free. It cannot run the two mod checks, because the runners
-have no Claude Code, so run those yourself when you touch a reporter (see "Testing a reporter" below).
+CI runs `npm test` and `npm run build` on every PR into `development` or `main`, on the project's self-hosted runners (`runs-on: [self-hosted, Linux, X64]`; a PR from a fork uses GitHub's `ubuntu-latest`); a job waits in the queue when none is free. It cannot run the Claude Code mod's two checks, because the runners
+have no Claude Code (it does run OpenCode's pair), so run those yourself when you touch the Claude Code reporter (see "Testing a reporter" below).
 The shared code's own tests in `plugin/core/` need no Claude Code: CI runs them in their own job (`npm run test:core`) and under `npm test`.
 
 Two scanners also run on PRs, and after a merge to `development` or `main`: SonarCloud (`.github/workflows/sonar.yml`, quality gate and coverage on new code) and CodeQL
 (`.github/workflows/codeql.yml`, the `security-extended` queries; results are under Security > Code scanning). Neither runs on
 your machine. Fix what they flag in your PR.
 
-SonarCloud cannot see the mod's own tests, because they run only inside Claude Code, so a line added to
+SonarCloud cannot see the Claude Code mod's own tests, because they run only inside Claude Code, so a line added to
 `plugin/claudecode/hooks/register.ts` counts as uncovered. Put new mod logic in a plain module beside it that imports
 nothing from the engine (see `place.ts`, which takes what it needs from `$` as an argument), test it from `scripts/` with vitest,
 and keep `register.ts` to a few lines of glue. `server/vitest.config.ts` measures `plugin/claudecode/hooks/*.ts` for this, and it measures `plugin/core/` too.
@@ -298,8 +298,8 @@ The templates for these pages are `topic-index.md` (the folder's `README.md`), `
   kind, and a default in its own column.
 - **Links.** Relative links with the file name (`[Server](SERVER.md#built-in-tls)`), never a full URL to a doc in this
   repo. They work on GitHub and on the site. Link the first mention of another page's topic, not every mention.
-- **Terms.** One word for one thing. The app is the **console**, its page of cards is the **wall**, a Claude Code
-  session is a **session**, and the main agent in it is the **orchestrator**. Use the words the app shows, then check
+- **Terms.** One word for one thing. The app is the **console**, its page of cards is the **wall**, a session of any
+  agentic harness (Claude Code, OpenCode) is a **session**, and the main agent in it is the **orchestrator**. Use the words the app shows, then check
   `docs/user-guide/` before you coin another.
 
 To check a page against the template, run `node scripts/check-doc-frontmatter.mjs` (it also runs in `npm test`), then

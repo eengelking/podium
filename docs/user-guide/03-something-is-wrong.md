@@ -8,8 +8,8 @@ order: 3
 # Something is wrong
 
 Find what you see, then follow the fix. [docs/gotchas/](../gotchas/README.md) has more. A row that names the status line is
-about Claude Code. OpenCode has no status line: its reporter writes the same message once to the console as a `podium-reporter:`
-line, and `/podium` shows it.
+about the line Claude Code draws. OpenCode shows the same text in the prompt's footer, and its reporter also writes a problem once
+to the console as a `podium-reporter:` line, and `/podium` shows it.
 
 | You see | Likely cause and fix |
 |---|---|
@@ -18,7 +18,7 @@ line, and `/podium` shows it.
 | `/podium` says offline, no 401 | The server is not running. Run `podiumctl status`, then `podiumctl start` |
 | The wall is empty | No session has the mod loaded yet, it has no reporter config file or its certificate is refused, or none has been sent a prompt |
 | A new session is not on the wall, or its status line says `podium ● 0 live` | It has not done anything yet. Send a prompt |
-| A session I closed is still on the wall | It moved to the background. `claude agents` lists it and `claude stop <id>` ends it. See [Closing a background session](04-reading-the-console/09-closing-a-background-session.md) |
+| A session I closed is still on the wall | In Claude Code it moved to the background: `claude agents` lists it and `claude stop <id>` ends it. These are Claude Code's commands; OpenCode's side is in its own documentation. See [Closing a background session](04-reading-the-console/09-closing-a-background-session.md) |
 | A card turned stale | The session stopped reporting (closed, crashed or lost the connection). It goes away by itself, or press Remove |
 | I changed the config and nothing happened | Run `podiumctl restart` |
 | The status line names a certificate, the config file or `node` | That is the reporter's certificate connection, the standard one. See [what each message means](../REPORTER.md#over-tls) |

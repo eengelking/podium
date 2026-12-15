@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { familyName, ORCHESTRATOR_ROW as MAIN_LOOP, reporterBelow } from "../logic";
 import { RespondError } from "../respondApi";
 import { HarnessContext } from "../harnessContext";
+import { harnessOf } from "../harness";
 import { askLead, ASK_WORD, canAnswer, cantReason, clockOf, deliverySummary, canRespond, isMine, minSec, ownsSession, planBackOnly, respondGate, shownAsk } from "../respond";
 import { useReadingPing } from "../sessionReads";
 import type { AskDetail, SessionView } from "../types";
@@ -286,7 +287,7 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
           <div className="ab">
             <Outcome cls="wait" icon={<span className="spin" role="img" aria-label="Sending" style={{ transform: `rotate(${(Math.floor(now / 1000) % 4) * 90}deg)` }} />} title={`Sending to ${s.name}.`}>
               Your answer, <Q>{summary}</Q>, goes out with the reporter's next check-in. It counts as answered once the session confirms it, usually within 2 seconds.
-              {notTaken && <span className="nt">Claude Code didn't take this approval. Approve it in the terminal.</span>}
+              {notTaken && <span className="nt">{harnessOf(s.harness).name} didn't take this plan approval. Approve it in the terminal.</span>}
             </Outcome>
           </div>
           {foot("If the terminal answers first, that answer stands and this one is dropped.")}

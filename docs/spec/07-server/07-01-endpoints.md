@@ -163,7 +163,7 @@ Issue #206 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-fr
 - Body: `{ result: "took" | "queued" | "not-taken" | "refused" | "closed", at }`:
   - `took`: the session took it (for an answer this closes the ask as `podium`).
   - `queued`: a message waits for the session to be idle (a later `took` follows).
-  - `not-taken`: Claude Code didn't take a plan approval. The ask stays open, and no further answer from Podium
+  - `not-taken`: the session's harness didn't take a plan approval. The ask stays open, and no further answer from Podium
     is accepted for it.
   - `refused`: the mod refused it ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)).
   - `closed`: its ask had closed first.
@@ -628,7 +628,7 @@ Needs the client certificate of the session's owner ([7.7](07-07-hardening.md)),
 **`POST /api/fleet/sessions/:id/recording`**: the mod's batch of recorded entries ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).
 - Body: one `RecordingBatch`, `{ v: 1, sentAt, entries }`, at most 200 entries. Each entry is `{ loop, seq, at, kind,
   text, name?, callSeq?, failed?, cut?, lost?, by? }` with `kind` one of `prompt`, `text`, `tool`, `result`, `thinking`,
-  `clear`, `compact`, `decision`, `gap` (`stopped` and `limit` are written by the server and refused). `decision` is an answer or approval sent from Podium and taken by Claude Code, and its optional `by` (also allowed on `clear` and `compact`) says who sent it. `text` keeps its line
+  `clear`, `compact`, `decision`, `gap` (`stopped` and `limit` are written by the server and refused). `decision` is an answer or approval sent from Podium and taken by the harness, and its optional `by` (also allowed on `clear` and `compact`) says who sent it. `text` keeps its line
   breaks and is clipped to 100,000 characters plus the cut-off marker.
 - `200 { ok: true, stored, recording }`: `stored` is how many entries were new (an entry held already, by
   `(loop, seq)`, is dropped and not an error) and `recording` is the `RecordingGrant` after the batch, so a limit
@@ -886,7 +886,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
         - `mix`: `mixof` is `model` (default) or `effort`. Rows `period, harness, <model or effort>, sessions, sharePct`, the share being of that period and harness. `combined` is the same with every
           harness together, `periods` has the sessions in each period, and `total` is `{ sessions }`.
         - `context`: rows `period, harness, sessions, endedLow, endedMid, endedHigh, endedUnknown, endedHighPct, compacted, cleared`. A session ended low under 50% of its context window, mid from 50%
-          to 80% and high above 80%, or unknown when its last report gave no size. `compacted` counts sessions Claude Code compacted on its own (a `compact` event with trigger `auto`, so a day older
+          to 80% and high above 80%, or unknown when its last report gave no size. `compacted` counts sessions that were compacted on their own (a `compact` event with trigger `auto`, so a day older
           than the 30 days events are kept is not rebuilt), and `cleared` counts sessions that continue after a `/clear` (`cleared_from` is set). `byHarness` has the whole period for each harness.
       - `harness` (#724): what a version of a harness stopped sending, the reporters behind the newest version, and what each reporter runs on, for every harness. `harness` narrows the rows to
         one harness and the reply's `harnesses` lists every harness the period holds; a `person`, `group` or `model` is a `400`. `breakdown` is `stopped` (default), `behind` or `platform`.

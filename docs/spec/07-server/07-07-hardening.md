@@ -628,7 +628,7 @@ This is the only way anything reaches a session from Podium, so every rule here 
     mod retrying, writes no second row.
   - `respond_dropped` when the server let go of it with no result: its sender discarded it, its ask closed
     first, the session ended first (for a message, command or handed-over answer still waiting for a result),
-    the session ended while a message was still queued (Podium cannot tell whether Claude Code read it), the
+    the session ended while a message was still queued (Podium cannot tell whether the harness read it), the
     session was deleted first, or responding was turned off first.
 - Deleting a session or turning responding off writes one row for each such delivery, not one for the lot, so
   a row always pairs with its `respond_sent` by id (DECISIONS 34).

@@ -50,7 +50,7 @@ export function OrchestratorDetail(props: { s: SessionView; now: number; onBack:
                 <ContextBar percent={s.context.percent} blowouts={s.blowouts.orchestrator} width={90} />
                 <span>{fmtPct(s.context.percent)}</span>
                 <BlowBadge n={s.blowouts.orchestrator} />
-                <CompBadge n={s.compactions} />
+                <CompBadge n={s.compactions} harness={s.harness} />
               </dd>
             </>
           )}
