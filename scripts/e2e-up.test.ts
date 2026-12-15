@@ -47,7 +47,7 @@ describe("the e2e database's data folder", () => {
 describe("the e2e server's /data", () => {
   it("is a tmpfs of mode 1777 for SQLite and a named, labelled volume otherwise", () => {
     const text = lines("e2e-up.sh").join("\n");
-    expect(text).toMatch(/if \[\[ "\$DB_KIND" == sqlite \]\]; then\s+data_mount=\(--tmpfs "\/data:rw,size=1g,mode=1777"\)\s+else[\s\S]*?volume create --label "\$LABEL=\$RUN" "\$\{PODIUM_LABELS\[@\]\}" "\$VOL"[\s\S]*?data_mount=\(-v "\$VOL:\/data"\)/);
+    expect(text).toMatch(/if \[\[ "\$DB_KIND" == sqlite && "\$\{E2E_KEEP:-0\}" != 1 \]\]; then\s+data_mount=\(--tmpfs "\/data:rw,size=1g,mode=1777"\)\s+else[\s\S]*?volume create --label "\$LABEL=\$RUN" "\$\{PODIUM_LABELS\[@\]\}" "\$VOL"[\s\S]*?data_mount=\(-v "\$VOL:\/data"\)/);
     expect(lines("e2e-up.sh").filter((l) => /\$E run -d --name "\$SRV"/.test(l))).toHaveLength(1);
     expect(text).toContain('"${data_mount[@]}" --entrypoint sh "$SERVER_IMAGE"');
   });

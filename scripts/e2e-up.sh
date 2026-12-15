@@ -48,7 +48,8 @@ Environment:
                     and masks it.
   E2E_CPUS / E2E_MEMORY
                     Limit the server and Cypress containers (for example E2E_CPUS=2 E2E_MEMORY=4g, the size of a GitHub runner), to
-                    reproduce a slow machine. Default: unlimited.
+                    reproduce a slow machine. Default: unlimited. A tmpfs data folder (up to 1g, about 400 MB used) counts against a
+                    container's memory limit, so give E2E_MEMORY at least 2g with a database server.
   E2E_DB            One of: @DB_KINDS@ (default sqlite; the list is scripts/db-adapters.mjs). With a database server (postgres,
                     mariadb) its container runs beside the server on the same private network, the server gets PODIUM_DB=<kind>://...
                     for it, and "a fresh database" (the specs' restart) drops and recreates that database instead of emptying /data.
@@ -60,7 +61,7 @@ Environment:
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
   E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
                     pinned; another version is untested).
-  E2E_KEEP=1        Keep the temp folder, the server container's data volume (not SQLite's: its /data is a tmpfs) and the database
+  E2E_KEEP=1        Keep the temp folder, the server container's data volume (a kept SQLite run uses a volume, not the tmpfs) and the database
                     container for looking at (tear down the rest). A tmpfs data folder lives only as long as its container runs, so
                     a kept database's data is there until the removal command this prints runs, and is gone if the container is stopped.
   E2E_CYPRESS_IMAGE Override the pinned Cypress image (a different version needs a new digest and a DECISIONS 49 note).
@@ -222,9 +223,8 @@ teardown() {
   if [[ "${E2E_KEEP:-0}" == 1 ]]; then
     $E rm -f -v "$CYC" >/dev/null 2>&1
     keep_db="" ; keep_dbv="" ; keep_vol=" $VOL"
-    # A database whose data folder is a tmpfs has no volume: its data goes with the container. SQLite's /data is one too.
+    # A database whose data folder is a tmpfs has no volume: its data goes with the container, which stays up. The server's /data is a volume in a kept run.
     [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; [[ -n "$DB_DATA_TMPFS" ]] || keep_dbv=" $DBV" ; }
-    [[ "$DB_KIND" == sqlite ]] && keep_vol=""
     # Names this run's own objects, never `down`, which removes every run's.
     vols="$keep_vol$keep_dbv"
     say "kept $WORK${keep_vol:+ and volume $VOL} (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db;${vols:+ $E volume rm -f$vols;} $E network rm -f $NET; rm -rf $WORK"
@@ -335,8 +335,9 @@ client_wait() {
 server_create() {
   $E rm -f -v "$SRV" >/dev/null 2>&1
   local data_mount
-  if [[ "$DB_KIND" == sqlite ]]; then
-    # SQLite's file is in /data, so /data is memory too (#1621): mode 1777 because the image runs as `node` and a tmpfs is root's. It goes with the container.
+  if [[ "$DB_KIND" == sqlite && "${E2E_KEEP:-0}" != 1 ]]; then
+    # SQLite's file is in /data, so /data is memory too (#1621): mode 1777 because the image runs as `node` and a tmpfs is root's. It goes with the container,
+    # so a run kept for looking at (E2E_KEEP=1, whose server container is stopped) uses the named volume instead.
     data_mount=(--tmpfs "/data:rw,size=1g,mode=1777")
   else
     $E volume rm -f "$VOL" >/dev/null 2>&1
