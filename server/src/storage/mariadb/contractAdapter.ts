@@ -1,5 +1,6 @@
 // The MariaDB adapter as the storage tests see it (#1008, #823): one entry of the registry in `../index.ts`, like any other adapter.
-// Each storage gets a database of its own on the server `PODIUM_TEST_MARIADB` names; closing the storage drops it, and `dispose` drops what a failed test left.
+// Each storage gets a database of its own on the server `PODIUM_TEST_MARIADB` names, in its migrated state; closing the storage brings the database
+// back to that state for the next one (#1620), and `dispose` drops them all, with what a failed test left.
 import type { ContractAdapter, SchemaNames } from '../contractAdapter.js';
 import type { Storage } from '../types.js';
 import { countCalls } from '../statementCount.js';
@@ -8,7 +9,7 @@ import { openMariaDbStorage } from './index.js';
 import { openUpgradedMariaDb } from './upgradeTesting.js';
 import { mariadbSamplesPerf } from './samplesPerf.js';
 import { ACTIVITY_MIGRATIONS, CONSTRAINT_INDEX, MAIN_MIGRATIONS } from './schema.js';
-import { TEST_MARIADB, createTestDatabase, withConnection, type TestDatabase } from './testing.js';
+import { TEST_MARIADB, createTestDatabase, readPristine, resetTo, withConnection, type Pristine, type TestDatabase } from './testing.js';
 
 // Every statement the stores send goes through `MariaDbConn.statement` (#1309).
 countCalls(MariaDbConn.prototype, ['statement']);
@@ -61,14 +62,33 @@ export function mariadbContractAdapter(): ContractAdapter {
       await td.drop();
     }
   };
-  const track = (td: TestDatabase, storage: Storage): Storage => {
+  /**
+   * Databases a closed storage used, brought back to their migrated state, for `open` to take before it makes a new one (#1620). MariaDB has
+   * no template database, and making a database and migrating it costs about 190 ms; bringing a used one back costs a few. `pristine` is a
+   * database migrated once and never used, which `resetTo` copies the migration's rows from and checks the result against. `dispose` drops them all.
+   */
+  const free: TestDatabase[] = [];
+  let pristine: Promise<Pristine & { td: TestDatabase }> | null = null;
+  const makePristine = async (): Promise<Pristine & { td: TestDatabase }> => {
+    const td = await createTestDatabase();
+    await openMariaDbStorage(target(td), 0).then((s) => s.close()).catch(async (err: unknown) => { await td.drop(); throw err; });
+    return { td, ...(await readPristine(td, [MAIN_MIGRATIONS, ACTIVITY_MIGRATIONS])) };
+  };
+  const pristineOf = (): Promise<Pristine & { td: TestDatabase }> => (pristine ??= makePristine().catch((err: unknown) => { pristine = null; throw err; }));
+  /** Puts a closed storage's database back for the next `open`, or drops it when it cannot be brought back. */
+  const recycle = async (td: TestDatabase): Promise<void> => {
+    await resetTo(td, await pristineOf()).catch(async (err: unknown) => { await td.drop(); throw err; });
+    free.push(td);
+  };
+  /** `reuse` is false for a database made at an old schema and upgraded: it is dropped, never handed to a case that expects a new one. */
+  const track = (td: TestDatabase, storage: Storage, reuse: boolean): Storage => {
     const entry = { td, storage };
     open.push(entry);
     const tracked: Storage = {
       ...storage,
       close: async () => {
         await storage.close();
-        await td.drop();
+        await (reuse ? recycle(td) : td.drop());
         open.splice(open.indexOf(entry), 1);
       },
     };
@@ -79,12 +99,12 @@ export function mariadbContractAdapter(): ContractAdapter {
     serverVar: 'PODIUM_TEST_MARIADB',
     available: () => Boolean(TEST_MARIADB),
     open: async () => {
-      const td = await createTestDatabase();
-      return track(td, await openMariaDbStorage(target(td), 0));
+      const td = free.pop() ?? (await createTestDatabase());
+      return track(td, await openMariaDbStorage(target(td), 0), true);
     },
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
       const { storage, td } = await openUpgradedMariaDb(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);
-      return track(td, storage);
+      return track(td, storage, false);
     },
     countWhere: (s, table, column, value) =>
       withConnection(urlOf(s), async (c) => Number((await c.query<{ n: bigint | number }[]>(`SELECT COUNT(*) AS n FROM \`${table}\` WHERE \`${column}\` = ?`, [value]))[0]!.n)),
@@ -106,6 +126,10 @@ export function mariadbContractAdapter(): ContractAdapter {
         await Promise.race([storage.close().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);
         await td.drop();
       }
+      for (const td of free.splice(0)) await td.drop();
+      const made = pristine;
+      pristine = null;
+      if (made) await (await made.catch(() => null))?.td.drop();
     },
   };
 }
