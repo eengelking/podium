@@ -14,6 +14,7 @@ import { ReadGate } from "../readGate";
 import { Blank } from "../components/Blank";
 import { reporterKind } from "../reporterUpdate";
 import { DESKTOP_OPTIONS, OPTION_CMD, turnOnText, type SetupHarness } from "../pluginOptions";
+import { UpdateHow } from "../UpdateHow";
 
 export const PEER_FLAG = "peer-messaging";
 
@@ -89,7 +90,7 @@ function cannot(r: PeerRef, harnesses: readonly SetupHarness[]): ReactNode {
   if (r.peers === null) {
     return (
       <Blank title={`${r.machine}'s reporter can't message`}>
-        It is too old to message. Update podium-reporter on that machine: in Claude Code there, run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now.
+        It is too old to message. Update podium-reporter on that machine: <UpdateHow harnesses={harnesses.length ? harnesses : ["claude-code", "opencode"]} />
       </Blank>
     );
   }

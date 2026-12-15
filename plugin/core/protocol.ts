@@ -957,7 +957,7 @@ export const RECORDING_KINDS = ['prompt', 'text', 'tool', 'result', 'thinking', 
  * What one recorded entry is. The mod writes `prompt` (a task prompt, a person's prompt or a message from Podium), `text` (what the
  * model wrote), `tool` (a call with its whole input), `result` (that call's whole output, `name` the tool, `failed` when it failed),
  * `thinking` (a mark where the model thought; its text is not available, see SPEC 6.4), `clear` and `compact` (the transcript was
- * emptied or compacted; `by` when Podium ran it), `decision` (an answer or approval sent from Podium and taken by Claude Code: `name`
+ * emptied or compacted; `by` when Podium ran it), `decision` (an answer or approval sent from Podium and taken by the harness: `name`
  * is `question`, `plan` or `permission`, `callSeq` the call it answers, `by` who sent it, `failed` when it refused: a deny, a plan sent
  * back) and `gap` (`lost` entries never reached the server). The server writes `stopped` and `limit` itself.
  */

@@ -15,3 +15,15 @@ export function updateHint(name: string): string {
       return `Update ${name}.`;
   }
 }
+
+/** The harness a reporter runs in, for the row that shows its version; a reporter this console does not know is named as it sent itself (#1359). */
+export function reporterHarnessName(name: string): string {
+  switch (reporterKind(name)) {
+    case "claudecode":
+      return "Claude Code";
+    case "opencode":
+      return "OpenCode";
+    default:
+      return name;
+  }
+}

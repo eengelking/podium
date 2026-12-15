@@ -150,7 +150,7 @@ export interface SessionView {
     loopsTotal: number;
     log: BlowoutLogEntry[];
   };
-  /** How many times Claude Code compacted the session on its own, any loop, counted from its stored compact events (#805). Shown as the Comp pill. */
+  /** How many times the session's harness compacted it on its own, any loop, counted from its stored compact events (#805). Shown as the Comp pill. */
   compactions: number;
   plan: PlanView | null;
   /** The main loop's steps, tools and skills; null from a reporter older than 0.4.0 and for a hooks-only session. */
@@ -212,7 +212,7 @@ export interface SessionView {
   series: { tokensPerSec: number[]; peakContext: number[]; running: number[]; blowoutSecondsAgo: number[] };
 }
 
-/** Where an ask stands: open, an answer taken but not yet confirmed, an approval Claude Code did not take, or closed. */
+/** Where an ask stands: open, an answer taken but not yet confirmed, an approval the harness did not take, or closed. */
 export type AskState = 'open' | 'pending' | 'not-taken' | 'closed';
 
 /** An ask as the state and the stream carry it: no question, plan or tool input (#206). */

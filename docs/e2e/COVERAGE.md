@@ -100,7 +100,7 @@ fails on a spec that uses a test id no frontend source defines. Two examples are
 four machines, plans, agents, a failure, blowouts, changed files and waiting questions, plans and tool permissions into the server
 through its own routes, so the server derives everything the console shows. Ids, names and costs are fixed; the person tokens are fake and new for each database. The seed reports as each person's reporter config does, over mutual TLS on the reporter port (a token is no reporter credential, #683), and a spec calls a reporter route with `cy.asReporter`, which runs the call in Node. Options add
 filler sessions for paging (`--bulk`), ended sessions for History (`--ended`), messages between orchestrators (`--talk`), recorded sessions
-(`--recording`), a rich plan and Board paging (`--rich`), reporters of other versions, and one with no mod (`--reporters`), stored activity history (`--stored`), and sessions Claude Code compacted on its own (`--compaction`); `--flags` chooses the feature flags (`defaults` leaves them as the server starts). The suite plays the reporter mod too: `e2e/support/diffs.cjs` answers
+(`--recording`), a rich plan and Board paging (`--rich`), reporters of other versions, and one with no mod (`--reporters`), stored activity history (`--stored`), and sessions compacted on their own (`--compaction`); `--flags` chooses the feature flags (`defaults` leaves them as the server starts). The suite plays the reporter mod too: `e2e/support/diffs.cjs` answers
 the console's file-diff requests, and `cy.reportAgain` sends a reporter's next report.
 
 ## The map

@@ -148,6 +148,7 @@ describe("kanban board", () => {
     fireEvent.click(within(strip).getByRole("button", { name: "How to get steps here" }));
     expect(screen.getByRole("note")).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent("CLAUDE_CODE_ENABLE_TODO_TOOLS=1");
+    expect(screen.getByRole("note")).toHaveTextContent("In OpenCode, turn on experimental.todo in opencode.json.");
     expect(within(strip).getByRole("link", { name: "A session shows no plan" })).toHaveAttribute("href", expect.stringContaining("docs/gotchas/"));
   });
 

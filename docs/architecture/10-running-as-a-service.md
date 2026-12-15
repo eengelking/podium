@@ -54,7 +54,7 @@ two modes, chosen with `--mode` and saved in `~/.podium/config.env`. The reasoni
 - `enable` writes a launchd plist (macOS) or systemd user unit (Linux). The unit calls `podiumctl start`
   (container; idempotent) or `podiumctl run` (standalone; foreground, restarted only on a non-zero exit, so
   `stop` is not undone).
-- The reporter mod is not containerized. It runs inside each Claude Code process and posts to the server's URL.
+- The reporter mod is not containerized. It runs inside each agentic harness process (Claude Code or OpenCode) and posts to the server's URL.
   It is installed from `eengelking-marketplace` (39). It has no `token` option (#683): it connects
   with the reporter config file's certificate, and its other options are set with `/plugin configure`.
 

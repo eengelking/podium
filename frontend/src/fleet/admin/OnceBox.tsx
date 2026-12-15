@@ -1,6 +1,7 @@
 // The show-once box (#587, T9): the token, the reporter config file, or both, right after Create user, Reissue config or a
 // token rotation. It stays above the tabs. The file holds a private key and cannot be fetched again (SPEC 5.9, 7.7).
 import { useState } from "react";
+import { OPENCODE_SETTINGS_FILE } from "../pluginOptions";
 import type { ConfigFile } from "./adminApi";
 
 export interface Created {
@@ -64,14 +65,14 @@ export function OnceBox({ c, onDone }: { c: Created; onDone: () => void }) {
           </pre>
           <ol className="plain">
             <li>
-              Download the file and save it in <span className="mono">~/.podium/</span> on the machine where Claude Code runs. Every new Claude Code session on that machine uses it, and podium-reporter finds it there. Make it readable by you only (<span className="mono">chmod 600</span>).
+              Download the file and save it in <span className="mono">~/.podium/</span> on the machine where your agentic harness runs. Every new session on that machine uses it, and podium-reporter finds it there. Make it readable by you only (<span className="mono">chmod 600</span>).
             </li>
             <li>
-              Keeping it in another folder? Set <span className="mono">PODIUM_REPORTER_CONFIG</span> to its full path in Claude Code’s <span className="mono">settings.json</span>:
+              Keeping it in another folder? Set <span className="mono">PODIUM_REPORTER_CONFIG</span> to its full path in Claude Code’s <span className="mono">settings.json</span> or, for OpenCode, in <span className="mono">{OPENCODE_SETTINGS_FILE}</span>:
               <pre className="code">{`{ "env": { "PODIUM_REPORTER_CONFIG": "/full/path/to/${c.config.filename}" } }`}</pre>
             </li>
           </ol>
-          <p className="hint ink2">The file holds the CA, so nothing is installed on the machine. Start a new Claude Code session after you save it; a session that is already running does not pick it up. podium-reporter needs Node.js on the machine’s PATH.</p>
+          <p className="hint ink2">The file holds the CA, so nothing is installed on the machine. Start a new session after you save it (in OpenCode, restart its service); a session that is already running does not pick it up. podium-reporter needs Node.js on the machine’s PATH.</p>
         </div>
       )}
       <div className="row2">

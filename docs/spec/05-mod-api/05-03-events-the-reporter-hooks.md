@@ -599,7 +599,7 @@ and what it writes in the owner's terminal.
   the places it thought), `tool.call` (the call and its whole input, and its result), `session.compact` and
   `session.end` with `reason: "clear"` (the marks), and the places it takes an answer or approval from Podium
   (the question, plan and permission races of [Responding from Podium](#responding-from-podium)), where it records a
-  `decision` once Claude Code took it. A `/clear` or `/compact` it runs for Podium marks the sender while the command
+  `decision` once the harness took it. A `/clear` or `/compact` it runs for Podium marks the sender while the command
   runs. **Assumption:** a call's whole result is read from what
   `next(e)` returns for `tool.call`; confirm with a real session and report any tool whose result the mod cannot see.
 - **Thinking.** `turn.step` delivers `thinking` chunks with empty text (#353 research, below). The mod records one

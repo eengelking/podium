@@ -14,6 +14,7 @@ One board per element. An element is one screen or modal family a person opens, 
 | Admin | `podium-align-admin-<screen>.html` | one board per Admin screen (`admin-memories`, `admin-reporting`, ...), never one for all of Admin |
 | My usage | `podium-align-my-usage.html` | the person's own spend |
 | My reporters | `podium-align-my-reporters.html` | the person's reporters and their switches |
+| Harness names across the console | `podium-align-harness-names.html` | the words that name a harness (Claude Code, OpenCode, agentic harness) wherever a text may be read by a session of any harness (#1359) |
 
 Other pages that exist today (My memories, People, Themes, the Brain boards) take `podium-align-<name>.html` by the same rule. If an element is missing from this table, name it for the page a person sees and report the name. The orchestrator adds the row in the same change and tells the maintainer (a row added to this skill is a change to an instruction file, which `/podium-instructions-check` covers).
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Seeds a Podium server with sessions that wait to be answered (#206), for reviewing the Respond UI against
-// mockup/podium-respond.html without a Claude Code session. It plays the reporter: it turns the Admin's Respond from
+// mockup/podium-respond.html without a harness session. It plays the reporter: it turns the Admin's Respond from
 // Podium flag on, makes the people it needs, reports four waiting sessions (a question, a plan, a tool permission and
 // a turn that ended) plus one owned by someone else, announces their asks, and keeps them alive with heartbeats.
 // Answers sent from the browser are printed as they arrive; nothing reaches a real session.

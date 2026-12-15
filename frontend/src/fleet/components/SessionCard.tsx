@@ -313,7 +313,7 @@ export function SessionCard(props: { s: SessionView; machineTitle?: boolean; now
           <span className="k">
             Context
             <BlowBadge n={s.blowouts.total} level={s.blowouts.level} />
-            <CompBadge n={s.compactions} />
+            <CompBadge n={s.compactions} harness={s.harness} />
           </span>
           <span className="v mono">{fmtPct(s.context.percent)}</span>
           {s.context.percent !== null && <ContextBar percent={s.context.percent} blowouts={s.blowouts.total} />}

@@ -2,8 +2,8 @@
 
 ## What "security" means for this repo
 
-Podium is a small local service, not a hosted product. A server stores what Claude Code sessions report
-about themselves in SQLite and serves a browser UI. A mod (`podium-reporter`) runs inside each Claude Code
+Podium is a small local service, not a hosted product. A server stores what sessions of an agentic harness report
+about themselves in SQLite and serves a browser UI. A mod (`podium-reporter`) runs inside each harness
 session and sends reports to that server. `podiumctl` and a container image run the server. So the
 problems that matter here are:
 

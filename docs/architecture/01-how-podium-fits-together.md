@@ -10,8 +10,8 @@ order: 1
 This page shows how the reporter mod, the server and the UI connect, for a contributor reading the code for the first time.
 
 ```
- Claude Code session ──(reporter mod: hooks -> state.ts reducers -> report.ts)──┐
- Claude Code session ──(  flush timer: POST /api/fleet/report every 1 s when   )──┼──> server (Express, 127.0.0.1:4317)
+ harness session     ──(reporter mod: hooks -> state.ts reducers -> report.ts)──┐
+ harness session     ──(  flush timer: POST /api/fleet/report every 1 s when   )──┼──> server (Express, 127.0.0.1:4317)
  simulator (podium-sim) ─(  something changed, 5 s heartbeat, backoff offline )──┘      routes.ts: validate (protocol.ts)
                                                                                         fleet.ts:  ingest.ts -> storage (SQLite)
  browser (React, frontend/src/fleet) <── GET /api/fleet/state (first paint) ──────────   derive.ts: SessionView, KPIs, series

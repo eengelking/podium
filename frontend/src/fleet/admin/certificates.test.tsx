@@ -135,6 +135,7 @@ describe("Admin > Server > Certificates (#586)", () => {
     expect(within(t).getByText("After the CA is rotated")).toBeInTheDocument();
     expect(screen.getByText("To restore access")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("Choose Rotate CA… below.");
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("Each person saves the new reporter config in ~/.podium/ and starts a new session (in OpenCode, restarts its service).");
     const rotate = screen.getByRole("button", { name: "Rotate CA…" });
     expect(rotate).toBeEnabled();
     expect(rotate).toHaveClass("pri");

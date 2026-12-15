@@ -52,7 +52,7 @@ own ask tells no one.
 - **A question.** Pick an option on each tab (or **Type something**), check **Review**, then **Submit answers**. Writing in
   the message box instead replaces the answer, like "Chat about this" in the terminal.
 - **A plan.** Choose **Yes, and use auto mode**, **Yes, auto-accept edits**, **Yes, manually approve edits**, or **No,
-  keep planning** with what to change. If Claude Code doesn't take an approval, the modal says so and you approve it in
+  keep planning** with what to change. If the session's harness doesn't take an approval, the modal says so and you approve it in
   the terminal. On a computer where an organization manages Claude Code, only **No, keep planning** is offered.
 - **A tool's request.** **Allow once**, or **Deny** with an optional reason. "Always allow" stays in the terminal. A
   command too long to show in full can only be allowed in the terminal, but Podium still lets you deny it.
@@ -70,7 +70,7 @@ An answer counts once the session confirms it, usually within 2 seconds. Until t
   answered by then. **Discard my answer** takes it back.
 - In the terminal, podium-reporter writes "also open in Podium. Answer here or there." while a question is open, and
   names who answered from Podium and when.
-- A tool request answered in the terminal still looks open in Podium until the command finishes, since Claude Code says
+- A tool request answered in the terminal still looks open in Podium until the command finishes, since the harness says
   nothing sooner.
 
 <!-- nav:start -->

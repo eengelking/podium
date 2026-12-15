@@ -455,7 +455,7 @@ class PgFleetStore implements FleetStoreApi {
   }
 
   /**
-   * How many times Claude Code compacted the session on its own (any loop): its stored `compact` events with trigger auto (#805).
+   * How many times the session's harness compacted it on its own (any loop): its stored `compact` events with trigger auto (#805).
    * Counted in code over the compact events, so the query uses no database's JSON functions (#808).
    */
   async countAutoCompactions(sessionId: string): Promise<number> {

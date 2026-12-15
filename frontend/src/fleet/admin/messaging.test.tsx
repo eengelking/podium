@@ -276,6 +276,9 @@ describe("a reporter's Messaging section (#416)", () => {
     expect(await within(region).findByText("win-lab's reporter can't message")).toBeInTheDocument();
     expect(within(region).getByText(/has not said whether messaging is on.*PODIUM_PEERS=true/)).toBeInTheDocument();
     expect(within(region).queryByText(/too old/)).toBeNull();
+    // The row that shows the harness's version is labelled by that reporter's harness, never Claude Code (#1359).
+    expect(screen.getByText("OpenCode", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.queryByText("Claude Code", { selector: "dt" })).toBeNull();
   });
 
   it("says when messaging is off on the machine, or its reporter is too old, and offers no choices", async () => {
@@ -295,6 +298,11 @@ describe("a reporter's Messaging section (#416)", () => {
     await openReporter("win-lab");
     expect(await within(await screen.findByRole("region", { name: "Messaging" })).findByText("win-lab's reporter can't message")).toBeInTheDocument();
     expect(screen.getByText("Reporter can't message: update it")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code", { selector: "dt" })).toBeInTheDocument();
+    // No session says which harness runs on the machine, so both harnesses' steps are given (#1359).
+    expect(within(messaging()).getByText(/too old to message/)).toHaveTextContent(
+      "Update podium-reporter on that machine: in Claude Code there, run /plugin, pick podium-reporter on the Installed tab and choose Update now. In OpenCode there, run opencode plugin update, then opencode service restart.",
+    );
   });
 
   it("says a reporter with no owner belongs to no one", async () => {

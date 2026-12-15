@@ -23,6 +23,7 @@ import type { RespondMe } from "./types";
 import { Blank } from "./components/Blank";
 import { reporterKind } from "./reporterUpdate";
 import { harnessesOnMachine, harnessesToShow, turnOnTexts } from "./pluginOptions";
+import { UpdateHow } from "./UpdateHow";
 import { Tip } from "./components/Tip";
 import { AdminReadingTag, RequestReadNotes, useRequestReads } from "./requestReads";
 
@@ -343,7 +344,7 @@ function Owner({ data, peers, api, brain, bs, brainOn, onMemories, onGo, now, se
               ))}
               {tooOld.map((r) => (
                 <p key={r.key} className="hint">
-                  {r.machine}'s reporter is too old to message. Update podium-reporter on that machine: in Claude Code there, run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now.
+                  {r.machine}'s reporter is too old to message. Update podium-reporter on that machine: <UpdateHow harnesses={harnessesToShow(harnessesOnMachine(sessions, r.key))} />
                 </p>
               ))}
             </div>

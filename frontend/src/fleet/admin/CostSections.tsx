@@ -489,7 +489,7 @@ function ContextBody({ reply, harness }: { reply: ReportReply; harness: string }
         <div className="note-line">
           Sessions are counted on the day they were last seen, by the context window as it stood in their last report.
           {num(t.endedUnknown) > 0 && ` ${count(t.endedUnknown)} ${num(t.endedUnknown) === 1 ? "session" : "sessions"} reported no context size and ${num(t.endedUnknown) === 1 ? "is" : "are"} left out of the rows above.`}{" "}
-          Compacted counts sessions Claude Code compacted on its own while its events are kept, 30 days; a /compact you ran yourself is not counted. A session that continued after
+          Compacted counts sessions that were compacted on their own while their events are kept, 30 days; a /compact you ran yourself is not counted. A session that continued after
           /clear starts again under a new session id, so each /clear is counted once, on the session it started.
         </div>
       </Panel>

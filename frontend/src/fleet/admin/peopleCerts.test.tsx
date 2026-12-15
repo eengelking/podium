@@ -352,6 +352,11 @@ describe("the show-once box", () => {
     expect(box).toHaveTextContent("reporter-config-dana-1760000000.pem");
     expect(box).toHaveTextContent("~/.podium/");
     expect(box).toHaveTextContent("PODIUM_REPORTER_CONFIG");
+    // No session or machine is in view, so the step names the generic harness and gives OpenCode's side (#1359).
+    expect(box).toHaveTextContent("on the machine where your agentic harness runs. Every new session on that machine uses it");
+    expect(box).toHaveTextContent("or, for OpenCode, in ~/.podium/config.env");
+    expect(box).toHaveTextContent("Start a new session after you save it (in OpenCode, restart its service)");
+    expect(box).not.toHaveTextContent("Claude Code session");
     expect(box).toHaveTextContent("needs Node.js on the machine’s PATH");
     expect(box.querySelector(".btn.pri")).toBeNull();
     fireEvent.click(within(box).getByRole("button", { name: "Download reporter config" }));

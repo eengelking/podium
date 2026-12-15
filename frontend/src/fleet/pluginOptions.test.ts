@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESKTOP_OPTIONS, harnessesOnMachine, harnessesToShow, OPTION_CMD, optionVariable, turnOnText, turnOnTexts } from "./pluginOptions";
+import { DESKTOP_OPTIONS, harnessesOnMachine, harnessesToShow, OPTION_CMD, optionVariable, setupHarnessNames, turnOnText, turnOnTexts } from "./pluginOptions";
 
 describe("pluginOptions (#857)", () => {
   it("names the variable that turns each consent option on, the way the reporters read it", () => {
@@ -36,5 +36,11 @@ describe("pluginOptions (#857)", () => {
   it("explains every harness when none is known, and only the known ones otherwise", () => {
     expect(harnessesToShow([])).toEqual(["claude-code", "opencode"]);
     expect(harnessesToShow(["opencode"])).toEqual(["opencode"]);
+  });
+});
+
+describe("setupHarnessNames (#1359)", () => {
+  it("lists the harnesses that can report, from the setup picker's list", () => {
+    expect(setupHarnessNames()).toBe("Claude Code or OpenCode");
   });
 });

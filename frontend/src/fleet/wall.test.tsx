@@ -66,7 +66,9 @@ describe("rail and wall", () => {
 
   it("shows an instruction, not a blank panel, when nothing reports", () => {
     render(<FleetView state={stateFrom({ sessions: [], events: [] })} />);
-    expect(screen.getByText(/No Claude Code sessions are reporting/)).toBeInTheDocument();
+    expect(screen.getByText("No sessions are reporting.")).toBeInTheDocument();
+    // It names the harnesses that can report, from the setup picker's list (#1359).
+    expect(screen.getByText(/Start a session in an agentic harness that has podium-reporter: Claude Code or OpenCode\./)).toBeInTheDocument();
     expect(screen.getByText("claude --plugin-dir dist-dev/claudecode")).toBeInTheDocument();
     // The simulator reports with a person's reporter config now (#683), so the hint names it, not a bare run.
     expect(screen.getByText("npm run podium:sim -- --config <file>")).toBeInTheDocument();
@@ -143,6 +145,13 @@ describe("session card", () => {
       expect(pill.getAttribute("title")).toBe("Claude Code compacted this session automatically 1 time");
       expect(pill.className).not.toContain("icon");
       expect(container.querySelector(".blow")).toBeNull();
+    });
+
+    it("names the session's own harness, so an OpenCode session never reads Claude Code (#1359)", () => {
+      const { container } = renderCard(makeSession({ compactions: 2, harness: "opencode" }));
+      const title = container.querySelector(".comp")!.getAttribute("title")!;
+      expect(title).toBe("OpenCode compacted this session automatically 2 times");
+      expect(title).not.toContain("Claude Code");
     });
 
     it("counts in the plural", () => {

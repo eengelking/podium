@@ -12,7 +12,7 @@ order: 7
 
 **You see:** Admin > Reporters lists more rows than you have computers.
 
-**Why:** Each running Claude Code session is its own card, and a machine can run several. The page counts reporters,
+**Why:** Each running session of an agentic harness (Claude Code or OpenCode) is its own card, and a machine can run several. The page counts reporters,
 so three sessions on one Mac can look like extra reporters when they show as separate rows (the next entries say why
 they do).
 

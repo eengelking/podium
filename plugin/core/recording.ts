@@ -229,7 +229,7 @@ export class Recorder {
   }
 
   /**
-   * An answer or approval from Podium that Claude Code took (#353): `name` the kind of ask it settled, `callSeq` the call it answers
+   * An answer or approval from Podium that the harness took (#353): `name` the kind of ask it settled, `callSeq` the call it answers
    * (null when that call was not recorded), `by` who sent it, `failed` when it refused. Recorded where the mod takes it, once.
    */
   decided(loop: string, callSeq: number | null, d: { name: string; text: string; failed?: true; by: string }, at: number): void {

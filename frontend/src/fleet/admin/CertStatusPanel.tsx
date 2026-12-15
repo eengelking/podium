@@ -50,7 +50,7 @@ function failureText(f: NonNullable<CertsView["lastFailure"]>): string {
   return `The last ${manual ? "" : "automatic "}renewal failed on ${dateOf(f.at)}: ${f.reason}. ${manual ? "" : "Podium tries again every day. "}Fix the cause, then choose Renew now.`;
 }
 
-const RECOVERY = ["Choose Rotate CA… below.", "Reissue each person's reporter config on Admin > People (Reissue config).", "Each person saves the new reporter config in ~/.podium/ and starts a new Claude Code session."];
+const RECOVERY = ["Choose Rotate CA… below.", "Reissue each person's reporter config on Admin > People (Reissue config).", "Each person saves the new reporter config in ~/.podium/ and starts a new session (in OpenCode, restarts its service)."];
 
 function Fingerprint({ value }: { value: string }) {
   const { state, copy } = useCopy(value);

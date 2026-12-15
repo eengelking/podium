@@ -117,7 +117,8 @@ The status line tells you where you are:
 
 A name you give a session in Claude Code, for example with `/rename`, is its title on the card, the rail and the
 orchestrator page, from your next prompt. A session in the Claude desktop app takes the title the app shows for it,
-within about half a minute. `/podium name <text>` sets a name too, and wins over both. The card and the
+within about half a minute. A session in OpenCode takes the title OpenCode gives it.
+`/podium name <text>` sets a name too, in Claude Code and in OpenCode, and wins over all of these. The card and the
 orchestrator page also show the first eight characters of the session id. Click it to copy the whole id. On the orchestrator page it is the **Session** cell of the facts grid.
 
 ## Reporting from Windows 11 with a reporter config file
@@ -144,7 +145,7 @@ A reporter reports as the person its reporter config file was issued to, so the 
 config files. Start each terminal with the file it should use:
 
 ```bash
-PODIUM_REPORTER_CONFIG=~/.podium/reporter-config-Ed-1700000000.pem claude
+PODIUM_REPORTER_CONFIG=~/.podium/reporter-config-Ed-1700000000.pem claude   # or opencode
 ```
 
 `PODIUM_USER`, or the `userName` option, can only repeat the file's name: a name that is not the file's is refused. A session keeps the

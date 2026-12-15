@@ -14,6 +14,11 @@ const SETUP_HARNESSES = [
   { id: "claude-code", name: "Claude Code" },
   { id: "opencode", name: "OpenCode" },
 ] as const;
+/** The names of the harnesses that have a reporter, as a sentence part: "Claude Code or OpenCode", and a third harness joins it with no wording change. */
+export const setupHarnessNames = (): string => {
+  const names = SETUP_HARNESSES.map((h) => h.name);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : (names[0] ?? "");
+};
 export type SetupHarness = (typeof SETUP_HARNESSES)[number]["id"];
 
 const isSetupHarness = (id: string): id is SetupHarness => SETUP_HARNESSES.some((h) => h.id === id);
