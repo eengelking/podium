@@ -37,8 +37,11 @@ const USAGE = `Usage: node scripts/e2e-shards.mjs --shards N [--explain] | --lis
   --record LOG... Read each spec's duration from the (Results) box of each Cypress log (the logs of e2e-all.sh or e2e-up.sh),
                   average a spec over the logs that have it, and write ${TIMES_FILE}. A spec on disk that no log has keeps
                   its time from the file, and a spec no longer on disk is dropped. Record from the logs of a whole run of the
-                  suite on every database, for example: node scripts/e2e-shards.mjs --record <out>/sqlite*.log <out>/postgres*.log
-                  <out>/mariadb*.log
+                  suite on every database. A local run makes those logs only when asked for every database:
+                    npm run e2e:fast -- --db "$(node scripts/db-adapters.mjs kinds e2e)" --out <out>
+                    node scripts/e2e-shards.mjs --record <out>/sqlite*.log <out>/postgres*.log <out>/mariadb*.log
+                  The E2E workflow in CI records the file on each passing run and uploads it as the e2e-spec-times artifact,
+                  which can be committed in place of a local recording.
   -h, --help      Show this help.
 
 The groups are computed from the files on disk each time; a recorded time for a spec that is no longer there is ignored, and the

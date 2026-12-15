@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { kinds } from "./db-adapters.mjs";
-import { cannotRun, countsOf, exitCode, harnessSuites, lockedRun, main, parseArgs, resultLines, stepsFor, suites, unrunHarnessScripts } from "./test-all.mjs";
+import { cannotRun, countsOf, e2eSplit, exitCode, harnessSuites, labelsOf, lockedRun, main, parseArgs, resultLines, stepsFor, suites, unrunHarnessScripts } from "./test-all.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).scripts as Record<string, string>;
@@ -55,6 +55,17 @@ describe("parseArgs", () => {
     const a = parseArgs([], list);
     expect(a).toMatchObject({ names, limited: false, failFast: false, pass: [] });
     expect(a.db).toBeUndefined();
+  });
+  it("keeps e2e on the kinds with no database server and leaves the others to CI, and that is not LIMITED (#1620)", () => {
+    const a = parseArgs([], list, ["sqlite", "postgres", "mariadb"], { local: ["sqlite"], inCi: ["postgres", "mariadb"] });
+    expect(a).toMatchObject({ limited: false, e2eDb: ["sqlite"], e2eInCi: ["postgres", "mariadb"] });
+  });
+  it("runs e2e on exactly the kinds --db names, and leaves none to CI", () => {
+    const split = { local: ["sqlite"], inCi: ["postgres", "mariadb"] };
+    const every = parseArgs(["--db", "sqlite postgres mariadb"], list, ["sqlite", "postgres", "mariadb"], split);
+    expect(every).toMatchObject({ limited: false, e2eDb: ["sqlite", "postgres", "mariadb"], e2eInCi: [] });
+    const one = parseArgs(["--db", "postgres"], list, ["sqlite", "postgres", "mariadb"], split);
+    expect(one).toMatchObject({ limited: true, e2eDb: ["postgres"], e2eInCi: [] });
   });
   it("keeps run order whatever order --suite names them", () => {
     expect(parseArgs(["--suite", "core,server"], list).names).toEqual(["server", "core"]);
@@ -104,11 +115,17 @@ describe("stepsFor", () => {
     expect(stepsFor(server, a)).toEqual([{ cmd: "npm", args: ["run", "test:db", "--", "--db", "sqlite", "--shards", "2"] }]);
     expect(stepsFor(core, a)).toEqual([{ cmd: "npm", args: ["run", "test:core"] }]);
   });
-  it("defaults to every registered kind for server and e2e", () => {
+  it("defaults to every registered kind for server, and to the kinds with no database server for e2e (#1620)", () => {
     const e2e = list.find((s) => s.name === "e2e")!;
     const a = parseArgs([], list);
     expect(stepsFor(server, a)[0].args).toEqual(["run", "test:db", "--", "--db", kinds().join(" ")]);
-    expect(stepsFor(e2e, a)[0].args).toEqual(["run", "e2e:fast", "--", "--db", kinds("e2e").join(" ")]);
+    expect(stepsFor(e2e, a)[0].args).toEqual(["run", "e2e:fast", "--", "--db", e2eSplit().local.join(" ")]);
+  });
+  it("runs e2e on every kind when --db names them all", () => {
+    const e2e = list.find((s) => s.name === "e2e")!;
+    const a = parseArgs(["--db", kinds().join(" ")], list);
+    expect(a.limited).toBe(false);
+    expect(stepsFor(e2e, a)[0].args).toEqual(["run", "e2e:fast", "--", "--db", kinds().join(" ")]);
   });
   it("puts pass-through arguments on the first step, the tests, and none on the typecheck", () => {
     const a = { ...parseArgs([], list), pass: ["-t", "x"] };
@@ -119,7 +136,29 @@ describe("stepsFor", () => {
   it("separates Cypress arguments from e2e:fast's options with a second --", () => {
     const e2e = list.find((s) => s.name === "e2e")!;
     const a = parseArgs(["--suite", "e2e", "--", "--spec", "f"], list);
-    expect(stepsFor(e2e, a)[0].args).toEqual(["run", "e2e:fast", "--", "--db", kinds("e2e").join(" "), "--", "--spec", "f"]);
+    expect(stepsFor(e2e, a)[0].args).toEqual(["run", "e2e:fast", "--", "--db", e2eSplit().local.join(" "), "--", "--spec", "f"]);
+  });
+});
+
+describe("e2eSplit (#1620)", () => {
+  it("keeps the kinds with no test server here and sends the rest to CI", () => {
+    expect(e2eSplit(["sqlite", "postgres", "mariadb"], ["postgres", "mariadb"])).toEqual({ local: ["sqlite"], inCi: ["postgres", "mariadb"] });
+  });
+  it("is SQLite here and every server kind in CI, read from the registry", () => {
+    expect(e2eSplit().local).toEqual(["sqlite"]);
+    expect(e2eSplit().inCi).toEqual(kinds("server").filter((k) => kinds("e2e").includes(k)));
+  });
+  it("leaves to CI only what the E2E workflow runs on a PR into development, on every database it leaves", () => {
+    const wf = readFileSync(join(REPO, ".github", "workflows", "e2e.yml"), "utf8");
+    const branches = /pull_request:\s*\n\s*branches:\s*\[([^\]]*)\]/.exec(wf)?.[1]?.split(",").map((b) => b.trim()) ?? [];
+    expect(branches).toEqual(expect.arrayContaining(["main", "development"]));
+    const dbs = /DATABASES: \$\{\{ inputs\.databases \|\| '([^']*)' \}\}/.exec(wf)?.[1]?.split(" ") ?? [];
+    expect(dbs).toEqual(expect.arrayContaining(e2eSplit().inCi));
+  });
+  it("names kinds by their labels", () => {
+    expect(labelsOf(["sqlite"])).toBe("SQLite");
+    expect(labelsOf(["postgres", "mariadb"])).toBe("PostgreSQL and MariaDB");
+    expect(labelsOf(["sqlite", "postgres", "mariadb"])).toBe("SQLite, PostgreSQL and MariaDB");
   });
 });
 
@@ -186,6 +225,20 @@ describe("result and exit code", () => {
     expect(lines.at(-1)).toContain("LIMITED: NOT RUN mod:claudecode");
     expect(exitCode(rs)).toBe(1);
   });
+  it("says on the result line that e2e ran here on SQLite and runs in CI on the others, and is not LIMITED for it (#1620)", () => {
+    const rs = names.map(pass);
+    const lines = resultLines(rs, names, false, ["sqlite"], ["postgres", "mariadb"]);
+    expect(lines[0]).toBe(`TEST ALL RESULT: ${names.map((n) => `${n}=PASS`).join(" ")} (e2e ran here on SQLite; on PostgreSQL and MariaDB it runs in CI on the pull request)`);
+    expect(lines.join("\n")).not.toContain("LIMITED");
+    expect(exitCode(rs)).toBe(0);
+  });
+  it("says nothing of CI when e2e ran on every kind, did not run, or was not selected", () => {
+    const rs = names.map(pass);
+    expect(resultLines(rs, names, false, ["sqlite", "postgres", "mariadb"], [])[0]).not.toContain("CI");
+    const notRun = [...rs.filter((r) => r.name !== "e2e"), { name: "e2e", status: "NOT RUN", reason: "no engine", log: "/l" }];
+    expect(resultLines(notRun, names, false, ["sqlite"], ["postgres", "mariadb"])[0]).not.toContain("CI");
+    expect(resultLines([pass("core")], names, true, ["sqlite"], ["postgres", "mariadb"])[0]).toBe("TEST ALL RESULT: core=PASS");
+  });
   it("names what a narrowed run left out", () => {
     const last = resultLines([pass("core")], ["server", "core"], true).at(-1)!;
     expect(last).toContain("NOT RUN server");
@@ -216,6 +269,14 @@ describe("main", () => {
     expect(calls.length).toBe(list.length); // each suite stops at its first failing step
     expect(await run(["--fail-fast"], 1)).toBe(1);
     expect(calls).toEqual([everyCommand[0]]);
+  });
+  it("runs e2e on SQLite by default and writes where each kind's e2e ran in the report (#1620)", async () => {
+    const out = tmp();
+    const ex = async () => 0;
+    expect(await main(["--suite", "e2e", "--out", out], { TEST_ALL_LOCKED: "1" }, ex as never, yes, pkg)).toBe(0); // --suite makes it LIMITED, not a failure
+    const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8"));
+    expect(report).toMatchObject({ limited: true, e2eDb: e2eSplit().local, e2eInCi: e2eSplit().inCi });
+    expect(report.results[0]).toMatchObject({ name: "e2e", status: "PASS" });
   });
   it("leaves a suite out as NOT RUN and exits 1", async () => {
     expect(await run(["--suite", "core e2e"], 0, no)).toBe(1);
