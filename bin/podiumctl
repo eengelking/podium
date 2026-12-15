@@ -18,6 +18,53 @@ const DB_KINDS = ['postgres', 'mariadb'];
 const RESERVED_INSTANCES = ['data', 'net', 'postgres', 'mariadb', 'test', 'e2e'];
 
 /**
+ * The pinned image of each managed database. podiumctl may be copied on its own and cannot import scripts/db-adapters.mjs, so it carries
+ * its own; scripts/podiumctl.test.ts holds them to the tested versions there (PostgreSQL 17, MariaDB the e2e image's exact patch).
+ */
+export const DB_IMAGES = { postgres: 'docker.io/library/postgres:17.12-alpine', mariadb: 'docker.io/library/mariadb:11.4.13' };
+/**
+ * The settings a managed database runs with: only what measured a gain, or is kept for memory or reliability (#1624, measured against the
+ * image's defaults; docs/design-1624-podiumctl-database.md). None is for speed. Durability settings are never in this list. docs/SERVER.md's
+ * "Recommended settings" show the same values, and a test holds the two equal. `container: true` is an engine option, not a server one.
+ */
+export const DB_SETTINGS = {
+  postgres: [{ name: 'max_connections', value: '40' }, { name: '--shm-size', value: '256m', container: true }],
+  mariadb: [{ name: 'max_connections', value: '40' }],
+};
+/** The label on everything podiumctl makes for a managed database; it never removes or replaces an object of those names without it. */
+export const DB_LABEL = 'dev.podium.podiumctl';
+/** Where each password file is mounted, one file at a time and read-only, never the folder that holds them (DECISIONS 92). */
+const SECRETS = '/run/secrets';
+/** The capabilities a database image needs to set up its data folder and drop to its own user, measured for #1624 under rootless Podman. */
+const DB_CAPS = ['DAC_OVERRIDE', 'SETUID', 'SETGID'];
+/**
+ * What differs between the two kinds. `server` is the password file the Podium server reads (user `podium`); `mounted` are the files the
+ * database container reads (its superuser's, and for MariaDB the user's and the client option file `shell --db` uses).
+ */
+export const DB = {
+  postgres: {
+    port: 5432, dataDir: '/var/lib/postgresql/data', server: 'postgres.password', mounted: ['postgres-superuser.password'],
+    env: { POSTGRES_PASSWORD_FILE: `${SECRETS}/postgres-superuser.password` },
+    // The image first runs a temporary server on its socket only; -h 127.0.0.1 answers from the final one alone. As `postgres`, which
+    // always exists: `podium` does not until podiumctl makes it, and asking for it first logs "role does not exist".
+    ready: ['pg_isready', '-h', '127.0.0.1', '-U', 'postgres'],
+    // On the container's own socket, which the image trusts, so no password is asked for.
+    shell: ['psql', '-U', 'podium', '-d', 'podium'],
+    arg: (name, value) => ['-c', `${name}=${value}`],
+  },
+  mariadb: {
+    port: 3306, dataDir: '/var/lib/mysql', server: 'mariadb.password', mounted: ['mariadb-superuser.password', 'mariadb.password', 'mariadb-client.cnf'],
+    env: { MARIADB_ROOT_PASSWORD_FILE: `${SECRETS}/mariadb-superuser.password`, MARIADB_USER: 'podium', MARIADB_PASSWORD_FILE: `${SECRETS}/mariadb.password`, MARIADB_DATABASE: 'podium', MARIADB_AUTO_UPGRADE: '1' },
+    ready: ['healthcheck.sh', '--connect', '--innodb_initialized'],
+    // The option file holds the user and password, so neither is on the command line; it must be the first option.
+    shell: ['mariadb', `--defaults-extra-file=${SECRETS}/mariadb-client.cnf`, 'podium'],
+    arg: (name, value) => [`--${name}=${value}`],
+  },
+};
+/** The values PODIUMCTL_DB takes; sqlite is the default and runs nothing beside the server. */
+const DB_CHOICES = ['sqlite', ...DB_KINDS];
+
+/**
  * The name of every object podiumctl makes (SPEC 4, "A database podiumctl runs", #1624). With no instance they are the install's own fixed names. An instance
  * (PODIUMCTL_INSTANCE) puts its name into each of them, the image included, so a throwaway run never acts on the install's objects
  * and a throwaway `build` never replaces the image the install runs.
@@ -46,7 +93,7 @@ export const PASSTHROUGH = [
  * (`postgres://user:password@host:5432/dbname`, `mariadb://user:password@host:3306/dbname`) is passed through in either mode. PODIUM_DATA_DIR (the folder for the TLS
  * CA) is standalone-only: the container's is always /data. Container-only: PODIUMCTL_ENGINE.
  */
-export const OWN_KEYS = ['PODIUMCTL_MODE', 'PODIUMCTL_ENGINE', 'PODIUMCTL_PORT', 'PODIUMCTL_BIND', 'PODIUM_TOKEN', 'PODIUM_DB', 'PODIUM_DATA_DIR', 'PODIUM_TLS_PORT'];
+export const OWN_KEYS = ['PODIUMCTL_MODE', 'PODIUMCTL_ENGINE', 'PODIUMCTL_PORT', 'PODIUMCTL_BIND', 'PODIUMCTL_DB', 'PODIUMCTL_DB_PORT', 'PODIUM_TOKEN', 'PODIUM_DB', 'PODIUM_DATA_DIR', 'PODIUM_TLS_PORT'];
 const ALL_KEYS = [...OWN_KEYS, ...PASSTHROUGH];
 /** Keys an older config may still hold. Ignored by the server; `config unset` removes them, `config set` refuses. PODIUM_TLS went in #683: TLS is always on. */
 export const RETIRED_KEYS = ['ANTHROPIC_ADMIN_API_KEY', 'PODIUM_TLS'];
@@ -62,11 +109,12 @@ Usage: podiumctl <command> [options]
 
 Commands:
   build               Build the container image (container mode) or the app (standalone mode)
-  start               Start the server; builds first if there is nothing to run yet
-  stop                Stop the server (the database is kept)
+  start               Start the server; builds first if there is nothing to run yet. With a database podiumctl runs
+                      (--db postgres|mariadb), that database starts first and the server only once it is ready
+  stop                Stop the server, then a database podiumctl runs (the data is kept)
   restart             Stop, then start (use this after changing the config)
-  status              Show mode, state, health, URL and whether it starts on boot, or its boot unit is stale (exit 3 if stopped)
-  logs                Print the server log (-f to follow, --tail N for the last N lines)
+  status              Show mode, state, health, URL, the database and whether it starts on boot, or its boot unit is stale (exit 3 if stopped)
+  logs                Print the server log (-f to follow, --tail N for the last N lines; --db for the log of a database podiumctl runs)
   health              Exit 0 when the server answers, 1 when it does not
   url                 Print the dashboard URL
   token               Print the admin secret (--rotate makes a new one; restart to apply)
@@ -76,8 +124,9 @@ Commands:
   context [verb]      Which Podium server the reporter uses on this machine: list, show, add NAME FILE, rename NAME NEW, remove NAME, use NAME
   enable              Start on boot / login (launchd on macOS, a systemd user unit on Linux)
   disable             Stop starting on boot
-  shell               Open a shell in the container (container mode)
-  rm [--purge --yes]  Remove the container; --purge --yes also deletes the data and the image
+  shell               Open a shell in the container (container mode); --db opens psql or mariadb in a database podiumctl runs
+  rm [--purge --yes]  Remove the container, and a database's container; --purge --yes also deletes the data and the image,
+                      and a database's volume, its network and its password folder
                       --purge-tls --yes also deletes the TLS folder (the CA: every reporter config must then be reissued)
   run                 Run the server in the foreground (what the boot service calls)
   backup DIR          Copy the data into DIR, a new or empty folder, and record the version it is from (stop the server first)
@@ -96,6 +145,7 @@ Options:
   --engine podman|docker        Container engine (saved; default: podman if installed, else docker)
   --port N                      Port on this machine (saved; default 4317)
   --bind ADDR                   Address to listen on (saved; default 127.0.0.1)
+  --db sqlite|postgres|mariadb  start: the database (saved as PODIUMCTL_DB; default sqlite). logs, shell: the database's container
   --out FILE                    person add: where to write the reporter config (default: the reporter folder, ~/.podium)
   --host NAME[:PORT]            person add: the name or address the person's machine reaches this server by (a name the server accepts, see PODIUM_ALLOWED_HOSTS); with no port, the console's HTTP port
   -f, --follow                  logs: follow
@@ -111,6 +161,7 @@ Files (set PODIUMCTL_HOME to move them; default ~/.podium):
   data/          SQLite database (standalone mode); container mode uses the volume "${objectNames().volume}".
   tls/           The CA and serving certificate (container mode; standalone keeps them in data/tls).
                  Back it up and keep it private: it holds the CA key. rm and rm --purge keep it.
+  db/            The passwords of a database podiumctl runs (the folder is mode 0700, each file 0640). Never printed.
   podium.log     Server log (standalone mode); container mode: \`podiumctl logs\`.
   contexts.json  The reporter's contexts (\`podiumctl context\`): a name for each reporter config file. It is always in ~/.podium, where the
                  reporter reads it, even when PODIUMCTL_HOME moves the other files.
@@ -135,6 +186,18 @@ Database (SQLite by default):
                         only, never the user or the password (\`config\` hides them unless --show-token).
   PODIUM_DATA_DIR       Folder for the TLS CA (standalone mode; default: the folder of the SQLite file, else ~/.podium/data).
                         Container mode always uses /data.
+  PODIUMCTL_DB          sqlite (default), postgres or mariadb. postgres and mariadb make podiumctl run that database in a
+                        container of its own beside the server (${DB_IMAGES.postgres.split('/').pop()} or ${DB_IMAGES.mariadb.split('/').pop()}, on the volume
+                        podium-<kind>-data), in both modes, so Podman or Docker must be installed. Set it with start --db <kind>
+                        or config set. It is refused together with PODIUM_DB: run the database yourself or let podiumctl run it.
+                        Container mode: both containers join the network podium-net and the database publishes no port; under
+                        Podman the server's container requires the database's. Standalone: the database publishes its port on
+                        127.0.0.1 only. The database starts first, and the server once it is ready (up to 60 s). Its passwords are
+                        made on the first start, kept in db/ and given to each container as a file, never on a command line or
+                        in the environment. Durability settings stay on; only max_connections=40 (and 256 MB of /dev/shm for
+                        PostgreSQL) is set. Tested under rootless Podman; the same arguments under Docker are untested.
+  PODIUMCTL_DB_PORT     Standalone mode: the port the database publishes on 127.0.0.1. Chosen at the first start (5432 or 3306
+                        when free, otherwise a free one) and saved, because the server records it.
 
 Host names (a page on another site can rebind its name to this machine, so the server refuses a request whose
 Host is not one it expects; 127.0.0.1, localhost and [::1] always work, and so does the --bind address):
@@ -192,7 +255,9 @@ export function parseArgs(argv) {
     else if (a.startsWith('--')) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
       if (k === 'tls') throw new Error('--tls is no longer an option: TLS is always on and cannot be turned off');
-      if (valued.has(k)) {
+      // `start --db postgres` names a kind; `logs --db` and `shell --db` take none. The next word is the value only when it is a kind.
+      if (k === 'db') flags.db = inline ?? (DB_CHOICES.includes(argv[i + 1]) ? argv[++i] : true);
+      else if (valued.has(k)) {
         const v = inline ?? argv[++i];
         if (v === undefined) throw new Error(`--${k} needs a value`);
         flags[k] = v;
@@ -221,7 +286,7 @@ export function serializeEnv(obj) {
  * Settings after defaults and flags are applied. `installed` lists the container engines on PATH, in ENGINES order; it
  * picks the default mode and engine. `engine` stays undefined when none is named or installed.
  */
-export function resolveConfig(file, flags = {}, installed = ['podman'], { strictPorts = true } = {}) {
+export function resolveConfig(file, flags = {}, installed = ['podman'], { strictPorts = true, strictDb = false } = {}) {
   const mode = flags.mode ?? file.PODIUMCTL_MODE ?? (installed.length ? 'container' : 'standalone');
   if (mode !== 'container' && mode !== 'standalone') throw new Error(`mode must be container or standalone, not "${mode}"`);
   const engine = flags.engine ?? (file.PODIUMCTL_ENGINE || undefined) ?? installed[0];
@@ -235,7 +300,85 @@ export function resolveConfig(file, flags = {}, installed = ['podman'], { strict
   // Only a command that publishes ports (start, restart, run, enable) minds the clash; an install from before TLS was the default
   // can still stop, read its status and change its port (`strictPorts: false`).
   if (strictPorts && tlsPort === port) throw new Error(`the HTTPS port and the HTTP port must be different, both are ${port}. TLS is always on (reporter port ${tlsPort}): set PODIUM_TLS_PORT to a free port (podiumctl config set PODIUM_TLS_PORT=<port>) or choose another --port`);
-  return { mode, engine, port, bind, tlsPort, token: file.PODIUM_TOKEN, db: file.PODIUM_DB, dataDir: file.PODIUM_DATA_DIR, extra: Object.fromEntries(PASSTHROUGH.filter((k) => file[k] !== undefined).map((k) => [k, file[k]])) };
+  // SPEC 4, "A database podiumctl runs": PODIUMCTL_DB chooses it; a bare `--db` (logs, shell) names no kind.
+  const dbKind = (typeof flags.db === 'string' ? flags.db : file.PODIUMCTL_DB) || 'sqlite';
+  if (!DB_CHOICES.includes(dbKind)) throw new Error(`PODIUMCTL_DB must be ${DB_CHOICES.join(', ')}, not "${dbKind}"`);
+  const dbPort = file.PODIUMCTL_DB_PORT ? Number(file.PODIUMCTL_DB_PORT) : undefined;
+  if (dbPort !== undefined && (!Number.isInteger(dbPort) || dbPort < 1 || dbPort > 65535)) throw new Error(`invalid PODIUMCTL_DB_PORT "${file.PODIUMCTL_DB_PORT}"`);
+  // Only a command that starts the database minds this, and it is refused before anything is saved.
+  if (strictDb && dbKind !== 'sqlite' && file.PODIUM_DB) {
+    throw new Error(`PODIUMCTL_DB is ${dbKind}, and PODIUM_DB names a database too (${dbLabel(file.PODIUM_DB)}). podiumctl either runs the database or uses the one PODIUM_DB names, never both: unset one of the two (podiumctl config unset PODIUM_DB, or podiumctl config unset PODIUMCTL_DB). Nothing was started or saved.`);
+  }
+  return { mode, engine, port, bind, tlsPort, dbKind, dbPort, token: file.PODIUM_TOKEN, db: file.PODIUM_DB, dataDir: file.PODIUM_DATA_DIR, extra: Object.fromEntries(PASSTHROUGH.filter((k) => file[k] !== undefined).map((k) => [k, file[k]])) };
+}
+
+/** The URL the server gets for a managed database: the user and no password, which the server reads from its file (SPEC 7.2). */
+export function managedUrl(kind, host, port) {
+  return `${kind}://podium@${host}:${port}/podium`;
+}
+
+/**
+ * The engine `run` of a managed database (SPEC 4). Container mode joins `network` and publishes no port; standalone publishes `hostPort`
+ * on 127.0.0.1 only. Each password file is mounted on its own, read-only and relabelled (`:z`), and the image reads it from its
+ * *_FILE variable, so no password is in an argument or in the container's environment. Untested under Docker.
+ */
+export function dbRunArgs({ kind, dir, n = objectNames(null), network, hostPort, labels = [] }) {
+  const db = DB[kind];
+  const c = n.db[kind];
+  const settings = DB_SETTINGS[kind];
+  return [
+    'run', '-d', '--name', c.container, '--restart', 'unless-stopped',
+    ...(network ? ['--network', network] : ['-p', `127.0.0.1:${hostPort}:${db.port}`]),
+    '-v', `${c.volume}:${db.dataDir}`,
+    ...db.mounted.flatMap((f) => ['-v', `${path.join(dir, f)}:${SECRETS}/${f}:ro,z`]),
+    ...Object.entries(db.env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    '--cap-drop', 'ALL', ...DB_CAPS.flatMap((cap) => ['--cap-add', cap]), '--security-opt', 'no-new-privileges',
+    ...settings.filter((s) => s.container).map((s) => `${s.name}=${s.value}`),
+    '--health-cmd', db.ready.join(' '), '--health-interval', '30s',
+    '--label', `${DB_LABEL}=${kind}`, ...labels,
+    DB_IMAGES[kind],
+    ...settings.filter((s) => !s.container).flatMap((s) => db.arg(s.name, s.value)),
+  ];
+}
+
+/**
+ * What the server's container adds for a managed database: the network, the database's container as a requirement under Podman (Docker
+ * has no such option for one container, and the server waits for its database itself), and its password file. The server runs as `node`
+ * and reads the 0640 file through its group: under rootless Podman the person's group is group 0 inside the container; under Docker the
+ * file keeps the person's own group, so that is the one added (untested: Docker was not installed where this was measured).
+ */
+export function managedServerArgs({ kind, engine, n = objectNames(null), dir, gid = 0 }) {
+  const file = DB[kind].server;
+  return [
+    '--network', n.network,
+    ...(engine === 'podman' ? ['--requires', n.db[kind].container] : []),
+    '--group-add', engine === 'podman' ? '0' : String(gid),
+    '-v', `${path.join(dir, file)}:${SECRETS}/${file}:ro,z`,
+  ];
+}
+
+/**
+ * The SCRAM-SHA-256 verifier PostgreSQL stores for a password (RFC 7677), so podiumctl sends the database the verifier and never the
+ * password. A verifier given to `PASSWORD` is stored as it is.
+ */
+export function scramVerifier(password, salt = randomBytes(16), iterations = 4096) {
+  const salted = crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256');
+  const hmac = (key, text) => crypto.createHmac('sha256', key).update(text).digest();
+  const stored = crypto.createHash('sha256').update(hmac(salted, 'Client Key')).digest();
+  return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${stored.toString('base64')}:${hmac(salted, 'Server Key').toString('base64')}`;
+}
+
+/**
+ * The statements that make PostgreSQL's role `podium` (no superuser, no CREATEDB) and the database it owns, sent to psql on its standard
+ * input as the image's superuser on the container's own socket. They run at every start, so the role's password follows its file.
+ */
+export function pgRoleSql(verifier) {
+  return [
+    "SELECT 'CREATE ROLE podium' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'podium')\\gexec",
+    `ALTER ROLE podium WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${verifier}';`,
+    "SELECT 'CREATE DATABASE podium OWNER podium' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'podium')\\gexec",
+    '',
+  ].join('\n');
 }
 
 /** True when PODIUM_DB names a database on the network (`kind://...`) rather than a SQLite file. `sqlite://path` is a file. */
@@ -290,6 +433,8 @@ export function serverEnv(cfg, inContainer) {
   // The server writes the port people reach it on into each reporter config, which in a container is the host's (#649).
   // TLS is always on and the server reads no PODIUM_TLS (#683), so none is passed, even if an old config.env still holds one.
   Object.assign(env, { PODIUM_TLS_PORT: String(inContainer ? INNER_TLS_PORT : cfg.tlsPort), ...(inContainer ? { PODIUM_TLS_PUBLIC_PORT: String(cfg.tlsPort) } : {}) });
+  // A managed database (SPEC 4): the path of its password file, never the password. Set only by startDatabase.
+  if (cfg.dbPasswordFile) env.PODIUM_DB_PASSWORD_FILE = cfg.dbPasswordFile;
   return env;
 }
 
@@ -298,7 +443,7 @@ export function serverEnv(cfg, inContainer) {
  * container and the volume, and a person can find it and back it up. Podman's :U gives the container's `node` user
  * the folder (rootless Podman maps users); Docker uses the folder as the host user made it.
  */
-export function containerRunArgs(cfg, envNames, tlsDir, { names: n = objectNames(null), labels = [] } = {}) {
+export function containerRunArgs(cfg, envNames, tlsDir, { names: n = objectNames(null), labels = [], extra = [] } = {}) {
   return [
     'run', '-d', '--name', n.container, '--restart', 'unless-stopped',
     '-p', `${cfg.bind}:${cfg.port}:${INNER_PORT}`,
@@ -311,6 +456,7 @@ export function containerRunArgs(cfg, envNames, tlsDir, { names: n = objectNames
     // /api/health, not the fleet state route: that route builds every session's view (1.39 MB and about 13 ms at 50 sessions) every 30 s for a yes/no answer (#767).
     '--health-cmd', `node -e "fetch('http://127.0.0.1:${INNER_PORT}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"`,
     '--health-interval', '30s',
+    ...extra,
     ...envNames.flatMap((e) => ['-e', e]),
     ...labels,
     n.image,
@@ -402,6 +548,8 @@ const configPath = () => path.join(homeDir(), 'config.env');
 const tlsDirPath = () => path.join(homeDir(), 'tls');
 const logPath = () => path.join(homeDir(), 'podium.log');
 const pidPath = () => path.join(homeDir(), 'podium.pid');
+/** The folder that holds a managed database's password files (mode 0700, each file 0640). */
+const dbDirPath = () => path.join(homeDir(), 'db');
 
 const say = (m) => console.log(m);
 /** Prints a secret the person asked for (`token`, `config --show-token`). Kept apart from `say` so nothing else can route a secret into the log (CodeQL js/clear-text-logging). */
@@ -466,9 +614,11 @@ function writeConfigFile(obj) {
 const installedEngines = () => ENGINES.filter((e) => spawnSync(e, ['--version'], { stdio: 'ignore' }).status === 0);
 
 let noted = false;
-function loadCfg(flags, { persist, strictPorts = true, notify = false }) {
+function loadCfg(flags, { persist, strictPorts = true, strictDb = false, notify = false }) {
   const file = readConfigFile();
-  const cfg = resolveConfig(file, flags, installedEngines(), { strictPorts });
+  let cfg;
+  // A setting that cannot be used is said in words, not as a stack trace.
+  try { cfg = resolveConfig(file, flags, installedEngines(), { strictPorts, strictDb }); } catch (e) { fail(e.message); }
   // One line, on stderr, so a person who set it long ago learns it does nothing now (#683). Only from the commands a person reads
   // (`notify`): a script that runs `token` or `url` every minute would otherwise get it every time.
   if (notify && file.PODIUM_TLS !== undefined && !noted) {
@@ -478,7 +628,10 @@ function loadCfg(flags, { persist, strictPorts = true, notify = false }) {
   if (persist) {
     const next = { ...file, PODIUMCTL_MODE: cfg.mode, PODIUMCTL_PORT: String(cfg.port), PODIUMCTL_BIND: cfg.bind };
     // Saved so stop, status and the boot unit keep using the engine that started the container, whatever is installed later.
-    if (cfg.mode === 'container' && cfg.engine) next.PODIUMCTL_ENGINE = cfg.engine;
+    // A managed database runs in a container in both modes, so standalone keeps its engine too.
+    if ((cfg.mode === 'container' || cfg.dbKind !== 'sqlite') && cfg.engine) next.PODIUMCTL_ENGINE = cfg.engine;
+    // `--db <kind>` is saved like --mode and --port.
+    if (typeof flags.db === 'string') next.PODIUMCTL_DB = cfg.dbKind;
     if (JSON.stringify(next) !== JSON.stringify(file)) writeConfigFile(next);
   }
   return cfg;
@@ -592,6 +745,197 @@ function checkTlsStorage(cfg) {
 function ensureInstanceVolume(cfg) {
   if (!instance || ce(cfg.engine, ['volume', 'inspect', names.volume], { stdio: 'ignore' }).status === 0) return;
   if (ce(cfg.engine, ['volume', 'create', ...labelArgs(), names.volume], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} volume create ${names.volume} failed`);
+}
+
+// ---------- a database podiumctl runs (SPEC 4, DECISIONS 92, #1624) ----------
+// Everything here runs the same arguments under Podman and Docker. It was run under rootless Podman only; Docker is untested.
+
+/** The kind of a managed database, or null. Commands that only look at it or remove it (stop, status, logs, shell, rm) use this. */
+const managedOf = (cfg) => (cfg.dbKind && cfg.dbKind !== 'sqlite' ? cfg.dbKind : null);
+
+/** The kind of the managed database a `--db` command acts on; fails when podiumctl runs none. */
+function needManaged(cfg, what) {
+  const kind = managedOf(cfg);
+  if (!kind) fail(`${what} is for a database podiumctl runs, and PODIUMCTL_DB is ${cfg.dbKind ?? 'sqlite'}. A database you run yourself has its own log and shell.`);
+  return kind;
+}
+
+/** `shell --db`: psql or mariadb inside the database's container, as `podium`, with no password on the command line. */
+function cmdDbShell(cfg) {
+  const kind = needManaged(cfg, 'shell --db');
+  ensureEngine(cfg);
+  return ce(cfg.engine, ['exec', '-it', names.db[kind].container, ...DB[kind].shell], { stdio: 'inherit' }).status ?? 1;
+}
+
+/** The kind of a managed database a start must run, or null; refuses what cannot run it (SPEC 4, "The setting"). */
+function managedToStart(cfg) {
+  const kind = managedOf(cfg);
+  if (!kind) return null;
+  if (!engineInstalled(cfg.engine)) {
+    fail(`PODIUMCTL_DB is ${kind}: podiumctl runs that database in a container, in both modes, so it needs Podman or Docker, and ${cfg.engine ?? 'neither'} is installed (or on PATH). Install one, or run the database yourself and set PODIUM_DB to its URL (and unset PODIUMCTL_DB).`);
+  }
+  return kind;
+}
+
+/** The dev.podium.podiumctl label of a container, volume or network: null when there is no such object, '' when it has no such label. */
+function podiumctlLabelOf(engine, type, name) {
+  const r = ce(engine, [type, 'inspect', name, '--format', `{{index .${type === 'container' ? 'Config.' : ''}Labels "${DB_LABEL}"}}`]);
+  if (r.status !== 0) return null;
+  const v = (r.stdout ?? '').trim();
+  return v === '<no value>' ? '' : v;
+}
+
+/** Fails when an object of a managed database's name exists that podiumctl did not make: it is never removed, replaced or used. */
+function refuseForeign(cfg, type, name) {
+  if (podiumctlLabelOf(cfg.engine, type, name) === '') fail(`there is a ${type} named ${name} that podiumctl did not make (it has no ${DB_LABEL} label), so podiumctl leaves it alone and starts nothing. Remove or rename it yourself, or run that database yourself and set PODIUM_DB.`);
+}
+
+/**
+ * The password files of a managed database, made once (SPEC 4, "The password"): 24 random bytes as hex, mode 0640, in a folder of mode
+ * 0700. MariaDB also gets a client option file for `shell --db`. Nothing here is printed.
+ */
+function ensureDbSecrets(kind) {
+  const dir = dbDirPath();
+  makePrivateDir(dir);
+  const keep = (file, content) => {
+    const p = path.join(dir, file);
+    if (!fs.existsSync(p)) fs.writeFileSync(p, content(), { flag: 'wx', mode: 0o640 });
+    fs.chmodSync(p, 0o640);
+  };
+  const made = () => randomBytes(24).toString('hex');
+  keep(DB[kind].server, made);
+  keep(`${kind}-superuser.password`, made);
+  if (kind === 'mariadb') keep('mariadb-client.cnf', () => `[client]\nuser=podium\npassword=${fs.readFileSync(path.join(dir, DB.mariadb.server), 'utf8')}\n`);
+  return dir;
+}
+
+/** True when nothing listens on 127.0.0.1:`port`. */
+function loopbackFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
+  });
+}
+/** A port the system picks as free on 127.0.0.1. */
+function loopbackAnyPort() {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+  });
+}
+
+/** Standalone mode: the saved PODIUMCTL_DB_PORT, or at the first start the kind's usual port when free, else a free one, saved. */
+async function dbHostPort(cfg, kind) {
+  if (cfg.dbPort) return cfg.dbPort;
+  const port = (await loopbackFree(DB[kind].port)) ? DB[kind].port : await loopbackAnyPort();
+  writeConfigFile({ ...readConfigFile(), PODIUMCTL_DB_PORT: String(port) });
+  say(`The ${kind} database publishes port ${port} on 127.0.0.1 (saved as PODIUMCTL_DB_PORT).`);
+  return port;
+}
+
+/** The last lines of a container's log, for a failure. */
+const tailOf = (engine, container, lines = 15) => { const l = ce(engine, ['logs', '--tail', String(lines), container]); return `${l.stdout ?? ''}${l.stderr ?? ''}`.trimEnd(); };
+
+/** Waits until the database answers its readiness command, up to `seconds`; fails at once when its container stops. */
+async function waitDbReady(cfg, kind, seconds = 60) {
+  const c = names.db[kind].container;
+  for (let i = 0; i < seconds; i++) {
+    const st = ce(cfg.engine, ['container', 'inspect', c, '--format', '{{.State.Status}}']);
+    const state = st.status === 0 ? st.stdout.trim() : 'gone';
+    if (!/^running/.test(state)) fail(`the ${kind} database (${c}) stopped while starting (${state}), so the server was not started.\nLast lines of its log:\n${tailOf(cfg.engine, c)}`);
+    if (ce(cfg.engine, ['exec', c, ...DB[kind].ready], { stdio: 'ignore' }).status === 0) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  fail(`the ${kind} database (${c}) was not ready after ${seconds} s, so the server was not started.\nLast lines of its log:\n${tailOf(cfg.engine, c)}`);
+}
+
+/**
+ * Starts a managed database before the server (SPEC 4, "Start order"): the network in container mode, its password files, its volume,
+ * then its container, recreated on the same volume, and waits until it is ready. Returns the config the server is started with: the URL
+ * (no password), the password file as the server sees it, and the server container's extra arguments.
+ */
+async function startDatabase(cfg, kind) {
+  const c = names.db[kind];
+  const container = cfg.mode === 'container';
+  refuseForeign(cfg, 'container', c.container);
+  refuseForeign(cfg, 'volume', c.volume);
+  if (container) refuseForeign(cfg, 'network', names.network);
+  const dir = ensureDbSecrets(kind);
+  const mine = ['--label', `${DB_LABEL}=${kind}`, ...labelArgs()];
+  if (container && podiumctlLabelOf(cfg.engine, 'network', names.network) === null) {
+    if (ce(cfg.engine, ['network', 'create', ...mine, names.network], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} network create ${names.network} failed`);
+  }
+  if (podiumctlLabelOf(cfg.engine, 'volume', c.volume) === null) {
+    if (ce(cfg.engine, ['volume', 'create', ...mine, c.volume], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} volume create ${c.volume} failed`);
+  }
+  const hostPort = container ? undefined : await dbHostPort(cfg, kind);
+  // Recreated at each start, so a new pinned image or setting applies; the data stays on the volume.
+  ce(cfg.engine, ['rm', '-f', c.container], { stdio: 'ignore' });
+  say(`Starting the ${kind} database (${c.container}, ${DB_IMAGES[kind].split('/').pop()})...`);
+  const run = ce(cfg.engine, dbRunArgs({ kind, dir, n: names, network: container ? names.network : undefined, hostPort, labels: labelArgs() }), { stdio: ['ignore', 'ignore', 'inherit'] });
+  if (run.status !== 0) fail(`${cfg.engine} run of the ${kind} database failed`);
+  await waitDbReady(cfg, kind);
+  if (kind === 'postgres') {
+    const verifier = scramVerifier(fs.readFileSync(path.join(dir, DB.postgres.server), 'utf8'));
+    const r = ce(cfg.engine, ['exec', '-i', c.container, 'psql', '-v', 'ON_ERROR_STOP=1', '-q', '-U', 'postgres', '-d', 'postgres'], { input: pgRoleSql(verifier), stdio: ['pipe', 'ignore', 'pipe'] });
+    if (r.status !== 0) fail(`could not make the role and database podium in ${c.container}: ${(r.stderr ?? '').split(verifier).join('(verifier)').trim()}`);
+  }
+  say(`The ${kind} database is ready.`);
+  return {
+    ...cfg,
+    db: container ? managedUrl(kind, c.container, DB[kind].port) : managedUrl(kind, '127.0.0.1', hostPort),
+    dbPasswordFile: container ? `${SECRETS}/${DB[kind].server}` : path.join(dir, DB[kind].server),
+    dbServerArgs: container ? managedServerArgs({ kind, engine: cfg.engine, n: names, dir, gid: process.getgid?.() ?? 0 }) : [],
+  };
+}
+
+/** Stops a managed database cleanly (30 s, so it writes its checkpoint). The data is kept. */
+function stopDatabase(cfg, kind) {
+  const c = names.db[kind].container;
+  if (!engineInstalled(cfg.engine) || !/^running/.test(dbState(cfg, kind) ?? '')) return;
+  if (ce(cfg.engine, ['stop', '-t', '30', c], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} stop ${c} failed`);
+  say(`Stopped the ${kind} database (${c}); its data is kept in the volume ${names.db[kind].volume}.`);
+}
+
+/** The state of a managed database's container (`running healthy`), or null when there is none. */
+function dbState(cfg, kind) {
+  const r = ce(cfg.engine, ['container', 'inspect', names.db[kind].container, '--format', '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}']);
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** The `database:` lines of `status` for a managed database. */
+function dbStatusLines(cfg, kind, serverRunning) {
+  const c = names.db[kind];
+  const usable = engineInstalled(cfg.engine) && ce(cfg.engine, ['info'], { stdio: 'ignore' }).status === 0;
+  const st = usable ? dbState(cfg, kind) : null;
+  const state = usable ? (st ? `${c.container} ${st.split(/\s+/).join(', ')}` : `${c.container} not created`) : `${cfg.engine ?? 'container engine'} not usable`;
+  const port = cfg.mode === 'standalone' && cfg.dbPort ? `; port 127.0.0.1:${cfg.dbPort}` : '';
+  const lines = [`database: ${kind} ${DB_IMAGES[kind].split(':').pop().replace(/-alpine$/, '')} (managed; ${state}; volume ${c.volume}${port})`];
+  if (!serverRunning && /^running/.test(st ?? '')) lines.push('          the database runs while the server is stopped (podiumctl start, or podiumctl stop to stop both)');
+  return lines;
+}
+
+/** Removes an object of a managed database only when it carries podiumctl's label; true when it was removed. */
+function removeLabelled(cfg, type, name, args) {
+  const label = podiumctlLabelOf(cfg.engine, type, name);
+  if (label === null) return false;
+  if (label === '') { say(`${name} was left alone: podiumctl did not make it (no ${DB_LABEL} label).`); return false; }
+  return ce(cfg.engine, args, { stdio: 'ignore' }).status === 0;
+}
+
+/**
+ * `rm` for a managed database, after the server's container is gone (under Podman a database container cannot be removed while a server
+ * container that requires it exists). `purge` also deletes the volume, the network and the password folder.
+ */
+function removeDatabase(cfg, kind, purge) {
+  const c = names.db[kind];
+  if (removeLabelled(cfg, 'container', c.container, ['rm', '-f', c.container])) say(`Database container ${c.container} removed (its volume ${c.volume} is kept).`);
+  if (!purge) return;
+  say(`--purge also deletes the ${kind} database's volume ${c.volume},${cfg.mode === 'container' ? ` the network ${names.network}` : ''} and the password folder ${dbDirPath()}.`);
+  if (removeLabelled(cfg, 'volume', c.volume, ['volume', 'rm', '-f', c.volume])) say(`Volume ${c.volume} removed.`);
+  if (removeLabelled(cfg, 'network', names.network, ['network', 'rm', '-f', names.network])) say(`Network ${names.network} removed.`);
+  fs.rmSync(dbDirPath(), { recursive: true, force: true });
 }
 
 // ---------- standalone ----------
@@ -735,6 +1079,7 @@ async function cmdStart(cfg) {
   const other = otherModeRunning(cfg);
   if (other) fail(`Podium is already running in ${other} mode. Stop it first (podiumctl stop --mode ${other}).`);
   cfg = ensureToken(cfg);
+  const kind = managedToStart(cfg);
   let exited = false; // set when the standalone server we spawned exits
   let logFrom = 0;    // size of podium.log before this start, so a failure shows only this run's output
   if (cfg.mode === 'container') {
@@ -744,11 +1089,14 @@ async function cmdStart(cfg) {
     if (elsewhere) fail(`Podium is already running under ${elsewhere}. Stop it first (podiumctl stop --engine ${elsewhere}).`);
     // `image inspect`, not `image exists`: Docker has no `image exists`.
     if (ce(cfg.engine, ['image', 'inspect', names.image], { stdio: 'ignore' }).status !== 0) { say('No image yet; building it...'); await cmdBuild(cfg); }
+    // The server's container goes first: under Podman it requires the database's, which cannot be replaced while it exists.
     ce(cfg.engine, ['rm', '-f', names.container], { stdio: 'ignore' });
     ensureInstanceVolume(cfg);
+    // The database first, and the server only once it is ready (SPEC 4, "Start order").
+    if (kind) cfg = await startDatabase(cfg, kind);
     const env = serverEnv(cfg, true);
     makePrivateDir(tlsDirPath());
-    const r = ce(cfg.engine, containerRunArgs(cfg, Object.keys(env), tlsDirPath(), { names, labels: labelArgs() }), { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
+    const r = ce(cfg.engine, containerRunArgs(cfg, Object.keys(env), tlsDirPath(), { names, labels: labelArgs(), extra: cfg.dbServerArgs ?? [] }), { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
     if (r.status !== 0) fail(`${cfg.engine} run failed`);
     checkTlsStorage(cfg);
   } else {
@@ -757,6 +1105,10 @@ async function cmdStart(cfg) {
       fail(`port ${cfg.port} on ${cfg.bind} is already in use by another process, so a new Podium could not start. Run \`podiumctl status\` to see whether it is Podium, or choose another port with --port.`);
     }
     requireBuilt();
+    if (kind) {
+      ensureEngine(cfg);
+      cfg = await startDatabase(cfg, kind);
+    }
     fs.mkdirSync(homeDir(), { recursive: true });
     const out = fs.openSync(logPath(), 'a');
     logFrom = fs.fstatSync(out).size;
@@ -812,7 +1164,14 @@ export function tlsRefusal(text) {
   return [...lines].reverse().find((l) => l.includes('will not start without TLS')) ?? null;
 }
 
+/** Stops the server, then a managed database (SPEC 4: the server first, so it never loses its database while it runs). */
 async function cmdStop(cfg) {
+  await stopServer(cfg);
+  const kind = managedOf(cfg);
+  if (kind) stopDatabase(cfg, kind);
+}
+
+async function stopServer(cfg) {
   if (cfg.mode === 'container') {
     ensureEngine(cfg);
     if (containerState(cfg.engine) === null) {
@@ -858,6 +1217,8 @@ async function cmdStatus(cfg) {
   lines.push(`health:   ${running ? (ok ? 'answering' : 'not answering') : '-'}`);
   lines.push(`url:      ${dashUrl(cfg)}`);
   if (isNetworkDb(cfg.db)) lines.push(`database: ${dbLabel(cfg.db)}`);
+  const kind = managedOf(cfg);
+  if (kind) lines.push(...dbStatusLines(cfg, kind, running));
   lines.push(`tls:      on (reporter port ${cfg.tlsPort}, mutual TLS, always on)`);
   // A server that did not start because it cannot make its certificates (#683) says why in its log: show that line, not only "stopped".
   if (!running) {
@@ -881,7 +1242,12 @@ async function cmdStatus(cfg) {
 function cmdLogs(cfg, flags) {
   const tail = String(flags.tail ?? 100);
   let r;
-  if (cfg.mode === 'container') {
+  if (flags.db) {
+    // The database is a container in both modes.
+    const kind = needManaged(cfg, 'logs --db');
+    ensureEngine(cfg);
+    r = ce(cfg.engine, ['logs', '--tail', tail, ...(flags.follow ? ['--follow'] : []), names.db[kind].container], { stdio: 'inherit' });
+  } else if (cfg.mode === 'container') {
     ensureEngine(cfg);
     r = ce(cfg.engine, ['logs', '--tail', tail, ...(flags.follow ? ['--follow'] : []), names.container], { stdio: 'inherit' });
   } else {
@@ -1061,13 +1427,17 @@ function cmdConfig(cfg, args, flags) {
       else delete next[key];
       if (!keys.includes(key)) keys.push(key);
     }
-    if (set) resolveConfig(next, {}, ['podman'], { strictPorts: false }); // validate mode/engine/port (a port clash is for start to refuse)
+    // Validate mode, engine, ports and the database kind (a port clash, and PODIUMCTL_DB beside PODIUM_DB, are for start to refuse).
+    if (set) { try { resolveConfig(next, {}, ['podman'], { strictPorts: false }); } catch (e) { fail(e.message); } }
     writeConfigFile(next);
     say(`${set ? 'Set' : 'Unset'} ${keys.join(', ')}. Run \`podiumctl restart\` to apply.`);
     return;
   }
   const shown = flags['show-token'] ? { ...file } : maskConfig(file);
   say(`# ${configPath()}\n# resolved: mode=${cfg.mode}${cfg.mode === 'container' ? ` engine=${cfg.engine ?? 'none'}` : ''} port=${cfg.port} bind=${cfg.bind}`);
+  // Where the password is, never the password, even with --show-token (SPEC 4).
+  const kind = managedOf(cfg);
+  if (kind) say(`# database: ${kind}, run by podiumctl; its password is in ${path.join(dbDirPath(), DB[kind].server)} (never printed)`);
   const lines = Object.entries(shown).map(([k, v]) => `${k}=${v}`).join('\n') || '(no settings saved yet)';
   if (flags['show-token']) sayRequested(lines);
   else say(lines);
@@ -1138,6 +1508,12 @@ function cmdDisable() {
 async function cmdRun(cfg) {
   cfg = ensureToken(cfg);
   requireBuilt();
+  // The boot unit's `run` starts a managed database first and leaves it running when the server stops.
+  const kind = managedToStart(cfg);
+  if (kind) {
+    ensureEngine(cfg);
+    cfg = await startDatabase(cfg, kind);
+  }
   const child = spawn(process.execPath, [serverEntry()], { cwd: REPO_ROOT, env: standaloneEnv(cfg), stdio: 'inherit' });
   // Record this wrapper's pid, not the server's: `stop` must reach the SIGTERM handler below so the
   // wrapper exits 0 and the boot service (KeepAlive/Restart=on-failure) does not restart the server.
@@ -1154,14 +1530,18 @@ function cmdRm(cfg, flags) {
   // Refuse before anything is removed, so a forgotten --yes leaves the container as it was.
   if (flags['purge-tls'] && !flags.yes) fail('--purge-tls deletes the CA, so every reporter config must be reissued. Re-run with --purge-tls --yes to confirm.');
   ensureEngine(cfg);
+  // The server's container first: under Podman a database container cannot be removed while one that requires it exists.
   ce(cfg.engine, ['rm', '-f', names.container], { stdio: 'ignore' });
   say('Container removed (the data volume is kept).');
+  const kind = managedOf(cfg);
+  if (kind) removeDatabase(cfg, kind, false);
   if (flags.purge) {
     if (!flags.yes) fail('--purge deletes the database and the image. Re-run with --purge --yes to confirm.');
     say('--purge deletes the database (the data volume) and the image.');
     ce(cfg.engine, ['volume', 'rm', '-f', names.volume], { stdio: 'ignore' });
     ce(cfg.engine, ['rmi', '-f', names.image], { stdio: 'ignore' });
     say('Volume and image removed.');
+    if (kind) removeDatabase(cfg, kind, true);
   }
   const tlsDir = tlsDirPath();
   if (!fs.existsSync(tlsDir)) return;
@@ -1730,8 +2110,12 @@ export async function main(argv) {
   }
   if (cmd === 'context') { cmdContext(args); return 0; }
   const persist = ['build', 'start', 'restart', 'enable'].includes(cmd);
+  const starts = ['start', 'restart', 'run', 'enable'].includes(cmd);
+  // `--db` names a kind only on a command that starts the database; on logs and shell it is bare.
+  if (flags.db === true && !['logs', 'shell'].includes(cmd)) fail(`--db takes ${DB_CHOICES.join(', ')} (for example podiumctl start --db postgres); a bare --db is for logs and shell`);
+  if (typeof flags.db === 'string' && !starts) fail('--db <kind> is for start, restart, run and enable; to change the saved one: podiumctl config set PODIUMCTL_DB=<kind>');
   // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports.
-  const cfg = loadCfg(flags, { persist, strictPorts: ['start', 'restart', 'run', 'enable'].includes(cmd), notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
+  const cfg = loadCfg(flags, { persist, strictPorts: starts, strictDb: starts, notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
   switch (cmd) {
     case 'build': await cmdBuild(cfg); return 0;
     case 'start': await cmdStart(cfg); return 0;
@@ -1747,7 +2131,9 @@ export async function main(argv) {
     case 'enable': cmdEnable(cfg); return 0;
     case 'disable': cmdDisable(); return 0;
     case 'run': await cmdRun(cfg); return null;
-    case 'shell': ensureEngine(cfg); return ce(cfg.engine, ['exec', '-it', names.container, '/bin/sh'], { stdio: 'inherit' }).status ?? 1;
+    case 'shell':
+      if (flags.db) return cmdDbShell(cfg);
+      ensureEngine(cfg); return ce(cfg.engine, ['exec', '-it', names.container, '/bin/sh'], { stdio: 'inherit' }).status ?? 1;
     case 'rm': cmdRm(cfg, flags); return 0;
     case 'backup':
     case 'restore': await cmdBackupRestore(cmd, cfg, args, flags); return 0;

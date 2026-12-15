@@ -65,6 +65,14 @@ podiumctl restore DIR --yes
 - Standalone mode keeps it in `~/.podium/data/`, with `activity.sqlite` beside it when Activity history is kept (on SQLite).
 - On PostgreSQL or MariaDB there is no second file: the Activity history is in the database you name with `PODIUM_DB`
   (the `podium_activity` schema on PostgreSQL, tables of its own on MariaDB).
+- `podiumctl start --db postgres` (or `--db mariadb`) has `podiumctl` run that database for you, in a container of its own
+  beside the server, on the volume `podium-postgres-data` (or `podium-mariadb-data`), in either mode. Podman or Docker must
+  be installed. The choice is saved as `PODIUMCTL_DB`, and it is refused together with `PODIUM_DB`: run the database yourself
+  or let `podiumctl` run it. The database starts first and the server once it is ready. Its passwords are made on the first
+  start and kept in `~/.podium/db/`, and each container reads them from a file, so none is on a command line or in a
+  container's environment. It runs with the recommended settings below and nothing else. `stop`, `status`, `logs --db`,
+  `shell --db`, `rm` and `rm --purge --yes` cover it too (`podiumctl --help`). It was tested under rootless Podman; under
+  Docker it is untested.
 
 By default, container mode publishes the port on `127.0.0.1` only. `--bind` sets the address it publishes on.
 

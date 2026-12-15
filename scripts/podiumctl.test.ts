@@ -13,6 +13,7 @@ import { parseConfigHeaders } from "../plugin/core/tls/reporterConfig.ts";
 import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
   bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, containerStartVerdict, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel, objectNames, checkoutLabels, readCheckout,
+  DB_IMAGES, DB_SETTINGS, DB_LABEL, dbRunArgs, managedServerArgs, managedUrl, scramVerifier, pgRoleSql,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -2352,6 +2353,416 @@ describe("podiumctl person add, the first-person line and the credential counts 
     expect(r.stdout).not.toMatch(/tls: +off/);
     await f.close();
   });
+});
+
+describe("podiumctl runs the database a person chooses (#1624, SPEC 4, \"A database podiumctl runs\")", () => {
+  /** The install's own objects and the fixed names of a managed database; no call under an instance may name one. */
+  const FIXED = ["podium", "podium-data", "localhost/podium:latest", "podium-postgres", "podium-postgres-data", "podium-mariadb", "podium-mariadb-data", "podium-net"];
+  const INSTANCE = { PODIUMCTL_INSTANCE: "t1", PODIUM_ISSUE: "1624" };
+  const managed = (kind: string, mode = "container") => `PODIUMCTL_MODE=${mode}\nPODIUMCTL_ENGINE=podman\nPODIUMCTL_DB=${kind}`;
+  interface Call { argv: string[]; env: Record<string, string>; stdin: string }
+
+  /**
+   * A stand-in podman with state: a container, volume or network exists while a file for it does, and its content is its
+   * dev.podium.podiumctl label. A database container runs once made (unless `dbExits`); the server's container is made exited, so a
+   * start ends right after the server's `run` without waiting. Every call is written down with its environment and its standard input.
+   */
+  function dbEngine(s: Sandbox, opts: { dbExits?: boolean } = {}) {
+    const J = JSON.stringify;
+    const state = path.join(s.root, "state");
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(s.bin, "podman"), `#!${process.execPath}
+const fs = require('fs');
+const path = require('path');
+const argv = process.argv.slice(2);
+const at = (n) => path.join(${J(state)}, n.split('/').join('_'));
+const stdin = argv[0] === 'exec' && argv[1] === '-i' ? fs.readFileSync(0, 'utf8') : '';
+fs.appendFileSync(${J(path.join(s.root, "calls"))}, JSON.stringify({ argv, env: process.env, stdin }) + '\\n');
+const [a, b] = argv;
+const label = () => { const l = argv.find((x, k) => argv[k - 1] === '--label' && x.startsWith('dev.podium.podiumctl=')); return l ? l.split('=')[1] : ''; };
+const kinds = { container: 'c-', volume: 'v-', network: 'n-' };
+if (kinds[a] && b === 'inspect') {
+  const f = at(kinds[a] + argv[2]);
+  if (!fs.existsSync(f)) process.exit(1);
+  const fmt = argv[argv.indexOf('--format') + 1] || '';
+  if (fmt.includes('Labels')) process.stdout.write(fs.readFileSync(f, 'utf8') || '<no value>');
+  else if (fmt.includes('Mounts')) process.stdout.write('[{"Destination":"/data/tls"}]');
+  else process.stdout.write(fs.existsSync(f + '.running') ? 'running healthy' : 'exited (1)');
+} else if (kinds[a] && b === 'create') fs.writeFileSync(at(kinds[a] + argv[argv.length - 1]), label());
+else if (kinds[a] && b === 'rm') fs.rmSync(at(kinds[a] + argv[argv.length - 1]), { force: true });
+else if (a === 'run') {
+  const name = argv[argv.indexOf('--name') + 1];
+  if (argv.indexOf('--name') < 0) process.exit(1);
+  fs.writeFileSync(at('c-' + name), label());
+  if (label() && !${!!opts.dbExits}) fs.writeFileSync(at('c-' + name) + '.running', '');
+} else if (a === 'rm') { fs.rmSync(at('c-' + argv[argv.length - 1]), { force: true }); fs.rmSync(at('c-' + argv[argv.length - 1]) + '.running', { force: true }); }
+else if (a === 'stop') fs.rmSync(at('c-' + argv[argv.length - 1]) + '.running', { force: true });
+else if (a === 'logs') process.stdout.write('a line of the database log\\n');
+`, { mode: 0o755 });
+    const object = (type: "c" | "v" | "n", name: string, labelValue = "", running = false) => {
+      fs.writeFileSync(path.join(state, `${type}-${name}`), labelValue);
+      if (running) fs.writeFileSync(path.join(state, `${type}-${name}.running`), "");
+    };
+    const calls = (): Call[] => (fs.existsSync(path.join(s.root, "calls")) ? fs.readFileSync(path.join(s.root, "calls"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Call) : []);
+    const reset = () => fs.rmSync(path.join(s.root, "calls"), { force: true });
+    return { object, calls, reset, exists: (type: string, name: string) => fs.existsSync(path.join(state, `${type}-${name}`)) };
+  }
+  const find = (calls: Call[], pred: (a: string[]) => boolean) => calls.findIndex((c) => pred(c.argv));
+  const isRun = (name: string) => (a: string[]) => a[0] === "run" && a[a.indexOf("--name") + 1] === name;
+  const passwords = (home: string) => fs.readdirSync(path.join(home, "db")).filter((f) => f.endsWith(".password")).map((f) => fs.readFileSync(path.join(home, "db", f), "utf8"));
+
+  /** Fails when any password is in an engine argument, the environment an engine call got, or what podiumctl printed. */
+  function noPassword(home: string, calls: Call[], printed: string[]) {
+    const pws = passwords(home);
+    expect(pws.length).toBeGreaterThanOrEqual(2);
+    for (const pw of pws) {
+      expect(pw).toMatch(/^[0-9a-f]{48}$/);
+      for (const c of calls) {
+        expect(c.argv.join(" ")).not.toContain(pw);
+        expect(Object.values(c.env).join("\n")).not.toContain(pw);
+        expect(c.stdin).not.toContain(pw);
+      }
+      for (const p of printed) expect(p).not.toContain(pw);
+    }
+  }
+
+  it("starts PostgreSQL first, on the instance's network, then the server, which requires it, and puts no password anywhere", () => sandbox((s) => {
+    const e = dbEngine(s);
+    const r = s.run(["start"], INSTANCE);
+    // The stand-in's server exits at once; everything before it is what is checked.
+    expect(r.stderr).toContain("the server exited right after starting");
+    const calls = e.calls();
+    const net = find(calls, (a) => a[0] === "network" && a[1] === "create");
+    const vol = find(calls, (a) => a[0] === "volume" && a[1] === "create" && a.at(-1) === "podium-t1-postgres-data");
+    const db = find(calls, isRun("podium-t1-postgres"));
+    const ready = find(calls, (a) => a[0] === "exec" && a.includes("pg_isready"));
+    const role = find(calls, (a) => a[0] === "exec" && a[1] === "-i");
+    const server = find(calls, isRun("podium-t1"));
+    expect([net, vol, db, ready, role, server].every((i) => i >= 0)).toBe(true);
+    expect(net).toBeLessThan(db);
+    expect(vol).toBeLessThan(db);
+    expect(db).toBeLessThan(ready);
+    expect(ready).toBeLessThan(role);
+    expect(role).toBeLessThan(server);
+    // The server's old container goes before the database's is replaced (Podman refuses the reverse).
+    expect(find(calls, (a) => a[0] === "rm" && a.at(-1) === "podium-t1")).toBeLessThan(find(calls, (a) => a[0] === "rm" && a.at(-1) === "podium-t1-postgres"));
+
+    const dbArgs = calls[db].argv;
+    expect(dbArgs).toEqual(dbRunArgs({ kind: "postgres", dir: path.join(s.home, "db"), n: objectNames("t1"), network: "podium-t1-net", labels: ["--label", "dev.podium.issue=1624", "--label", "dev.podium.branch=none", "--label", `dev.podium.worktree=${path.join(s.root, "repo")}`] }));
+    expect(dbArgs).not.toContain("-p");
+    expect(dbArgs.join(" ")).toContain("--cap-drop ALL --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges");
+    expect(dbArgs).toContain("--shm-size=256m");
+    expect(dbArgs.slice(-3)).toEqual([DB_IMAGES.postgres, "-c", "max_connections=40"]);
+    expect(dbArgs).toContain(`${path.join(s.home, "db", "postgres-superuser.password")}:/run/secrets/postgres-superuser.password:ro,z`);
+    expect(dbArgs).toContain("POSTGRES_PASSWORD_FILE=/run/secrets/postgres-superuser.password");
+    expect(dbArgs).toContain(`${DB_LABEL}=postgres`);
+
+    const srv = calls[server];
+    expect(srv.argv.join(" ")).toContain("--network podium-t1-net --requires podium-t1-postgres --group-add 0");
+    expect(srv.argv).toContain(`${path.join(s.home, "db", "postgres.password")}:/run/secrets/postgres.password:ro,z`);
+    expect(srv.argv).not.toContain(`${path.join(s.home, "db", "postgres-superuser.password")}:/run/secrets/postgres-superuser.password:ro,z`);
+    expect(srv.env.PODIUM_DB).toBe("postgres://podium@podium-t1-postgres:5432/podium");
+    expect(srv.env.PODIUM_DB_PASSWORD_FILE).toBe("/run/secrets/postgres.password");
+    expect(srv.argv.join(" ")).toContain("-e PODIUM_DB_PASSWORD_FILE");
+
+    // The role is made from the password's verifier, sent on standard input as the image's superuser on its own socket.
+    expect(calls[role].argv).toEqual(["exec", "-i", "podium-t1-postgres", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "postgres", "-d", "postgres"]);
+    expect(calls[role].stdin).toMatch(/PASSWORD 'SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+'/);
+    expect(calls[role].stdin).toContain("NOSUPERUSER NOCREATEDB");
+    noPassword(s.home, calls, [r.stdout, r.stderr]);
+
+    // The folder is 0700 and each password file 0640; the URL is never saved.
+    expect(mode(path.join(s.home, "db"))).toBe(0o700);
+    for (const f of ["postgres.password", "postgres-superuser.password"]) expect(mode(path.join(s.home, "db", f))).toBe(0o640);
+    expect(fs.readFileSync(path.join(s.home, "config.env"), "utf8")).not.toContain("podium@");
+    // Labels: everything made for the database says it is podiumctl's, and, under an instance, whose run it is.
+    for (const i of [net, vol, db]) expect(calls[i].argv).toEqual(expect.arrayContaining([`${DB_LABEL}=postgres`, "dev.podium.issue=1624"]));
+    // An exec names its container first; what follows is the database's own command (`-U podium` is a user, not an object).
+    const objectArgs = (a: string[]) => (a[0] === "exec" ? [a.find((x, i) => i > 0 && !x.startsWith("-"))!] : a);
+    const bad = calls.filter((c) => objectArgs(c.argv).some((a) => FIXED.some((n) => a === n || a.startsWith(`${n}:/`))));
+    expect(bad.map((c) => c.argv.join(" "))).toEqual([]);
+  }, managed("postgres")));
+
+  it("starts MariaDB with its three files mounted, its own settings and no psql step", () => sandbox((s) => {
+    const e = dbEngine(s);
+    const r = s.run(["start"], INSTANCE);
+    expect(r.stdout).toContain("The mariadb database is ready.");
+    const calls = e.calls();
+    const db = calls[find(calls, isRun("podium-t1-mariadb"))].argv;
+    for (const f of ["mariadb-superuser.password", "mariadb.password", "mariadb-client.cnf"]) expect(db).toContain(`${path.join(s.home, "db", f)}:/run/secrets/${f}:ro,z`);
+    expect(db).toEqual(expect.arrayContaining(["MARIADB_ROOT_PASSWORD_FILE=/run/secrets/mariadb-superuser.password", "MARIADB_PASSWORD_FILE=/run/secrets/mariadb.password", "MARIADB_USER=podium", "MARIADB_DATABASE=podium", "MARIADB_AUTO_UPGRADE=1"]));
+    expect(db.slice(-2)).toEqual([DB_IMAGES.mariadb, "--max_connections=40"]);
+    expect(db.join(" ")).not.toContain("shm-size");
+    expect(db).toContain("healthcheck.sh --connect --innodb_initialized");
+    expect(find(calls, (a) => a[0] === "exec" && a[1] === "-i")).toBe(-1);
+    const srv = calls[find(calls, isRun("podium-t1"))];
+    expect(srv.env.PODIUM_DB).toBe("mariadb://podium@podium-t1-mariadb:3306/podium");
+    expect(srv.env.PODIUM_DB_PASSWORD_FILE).toBe("/run/secrets/mariadb.password");
+    const cnf = path.join(s.home, "db", "mariadb-client.cnf");
+    expect(mode(cnf)).toBe(0o640);
+    expect(fs.readFileSync(cnf, "utf8")).toBe(`[client]\nuser=podium\npassword=${fs.readFileSync(path.join(s.home, "db", "mariadb.password"), "utf8")}\n`);
+    noPassword(s.home, calls, [r.stdout, r.stderr]);
+  }, managed("mariadb")));
+
+  it("keeps the passwords and the volume at the next start, and recreates the database's container", () => sandbox((s) => {
+    const e = dbEngine(s);
+    s.run(["start"], INSTANCE);
+    const before = passwords(s.home);
+    e.reset();
+    s.run(["start"], INSTANCE);
+    expect(passwords(s.home)).toEqual(before);
+    const calls = e.calls();
+    expect(find(calls, (a) => a[0] === "volume" && a[1] === "create")).toBe(-1);
+    expect(find(calls, (a) => a[0] === "network" && a[1] === "create")).toBe(-1);
+    expect(find(calls, (a) => a[0] === "rm" && a.at(-1) === "podium-t1-postgres")).toBeLessThan(find(calls, isRun("podium-t1-postgres")));
+  }, managed("postgres")));
+
+  it("runs the database beside a standalone server on a saved port of 127.0.0.1, and gives the server the file's path", () => sandbox((s) => {
+    const e = dbEngine(s);
+    const envOut = path.join(s.root, "server-env.json");
+    put(path.join(s.root, "repo", "server", "dist", "index.js"), `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(envOut)}, JSON.stringify(process.env));\nprocess.exit(1);\n`);
+    put(path.join(s.root, "repo", "frontend", "dist", "index.html"), "<p>app</p>");
+    const r = s.run(["start"]);
+    expect(r.stderr).toContain("the server exited right after starting");
+    const saved = parseEnvFile(fs.readFileSync(path.join(s.home, "config.env"), "utf8"));
+    const port = Number(saved.PODIUMCTL_DB_PORT);
+    expect(Number.isInteger(port) && port > 0).toBe(true);
+    expect(r.stdout).toContain(`publishes port ${port} on 127.0.0.1 (saved as PODIUMCTL_DB_PORT)`);
+    const calls = e.calls();
+    const db = calls[find(calls, isRun("podium-postgres"))].argv;
+    expect(db.join(" ")).toContain(`-p 127.0.0.1:${port}:5432`);
+    expect(db).not.toContain("--network");
+    expect(find(calls, (a) => a[0] === "network")).toBe(-1);
+    const env = JSON.parse(fs.readFileSync(envOut, "utf8")) as Record<string, string>;
+    expect(env.PODIUM_DB).toBe(managedUrl("postgres", "127.0.0.1", port));
+    expect(env.PODIUM_DB_PASSWORD_FILE).toBe(path.join(s.home, "db", "postgres.password"));
+    noPassword(s.home, [...calls, { argv: [], env, stdin: "" }], [r.stdout, r.stderr]);
+
+    // A saved port is used as it is, and status shows it.
+    s.config(`${managed("postgres", "standalone")}\nPODIUMCTL_DB_PORT=5999`);
+    e.reset();
+    s.run(["start"]);
+    expect(e.calls()[find(e.calls(), isRun("podium-postgres"))].argv.join(" ")).toContain("-p 127.0.0.1:5999:5432");
+    expect(s.run(["status"]).stdout).toContain("volume podium-postgres-data; port 127.0.0.1:5999)");
+    // Standalone makes no network, so there is none to delete (one left by an earlier container-mode run would be).
+    e.reset();
+    const purge = s.run(["rm", "--purge", "--yes"]);
+    expect(purge.stdout).toContain("--purge also deletes the postgres database's volume podium-postgres-data, and the password folder");
+    expect(find(e.calls(), (a) => a[0] === "network" && a[1] !== "inspect")).toBe(-1);
+    expect(e.exists("v", "podium-postgres-data")).toBe(false);
+  }, managed("postgres", "standalone")));
+
+  it.each([
+    ["a PODIUM_DB URL", "PODIUM_DB=postgres://u:s3cretpw@db.lan:5432/podium", "db.lan:5432/podium"],
+    ["a SQLite PODIUM_DB", "PODIUM_DB=/srv/podium.sqlite", "/srv/podium.sqlite"],
+  ])("refuses PODIUMCTL_DB together with %s, starts nothing and shows no password", (_what, line, shown) => sandbox((s) => {
+    const e = dbEngine(s);
+    const r = s.run(["start"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("never both");
+    expect(r.stderr).toContain(shown);
+    expect(r.stderr).not.toContain("s3cretpw");
+    expect(r.stderr).not.toContain("    at ");
+    expect(e.calls().filter((c) => c.argv[0] !== "--version")).toEqual([]);
+    expect(fs.existsSync(path.join(s.home, "db"))).toBe(false);
+  }, `${managed("postgres")}\n${line}`));
+
+  it("does not save --db when the start is refused, and saves it when it is not", () => sandbox((s) => {
+    dbEngine(s);
+    s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman\nPODIUM_DB=mariadb://u@db.lan:3306/podium");
+    expect(s.run(["start", "--db", "mariadb"], INSTANCE).status).toBe(1);
+    expect(fs.readFileSync(path.join(s.home, "config.env"), "utf8")).not.toContain("PODIUMCTL_DB");
+    s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+    s.run(["start", "--db", "mariadb"], INSTANCE);
+    expect(parseEnvFile(fs.readFileSync(path.join(s.home, "config.env"), "utf8")).PODIUMCTL_DB).toBe("mariadb");
+  }));
+
+  it("refuses a kind it does not know, a bare --db on start, and --db <kind> where it means nothing", () => sandbox((s) => {
+    dbEngine(s);
+    const bad = (args: string[], text: string) => { const r = s.run(args); expect(r.status, args.join(" ")).toBe(1); expect(r.stderr).toContain(text); expect(r.stderr).not.toContain("    at "); };
+    bad(["start", "--db=oracle"], 'PODIUMCTL_DB must be sqlite, postgres, mariadb, not "oracle"');
+    bad(["start", "--db"], "--db takes sqlite, postgres, mariadb");
+    bad(["status", "--db", "postgres"], "--db <kind> is for start");
+    bad(["config", "set", "PODIUMCTL_DB=oracle"], "PODIUMCTL_DB must be");
+    bad(["config", "set", "PODIUMCTL_DB_PORT=99999"], "invalid PODIUMCTL_DB_PORT");
+    expect(s.run(["config", "set", "PODIUMCTL_DB=postgres"]).status).toBe(0);
+    s.config("PODIUMCTL_MODE=container\nPODIUMCTL_DB=oracle");
+    bad(["status"], "PODIUMCTL_DB must be");
+    expect(parseArgs(["start", "--db", "postgres", "-f"]).flags).toEqual({ db: "postgres", follow: true });
+    expect(parseArgs(["logs", "--db", "-f"]).flags).toEqual({ db: true, follow: true });
+    expect(parseArgs(["logs", "--db", "x"])).toEqual({ cmd: "logs", args: ["x"], flags: { db: true } });
+  }, "PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman"));
+
+  it("refuses a managed database with no container engine, in standalone mode too", () => sandbox((s) => {
+    const r = s.run(["start", "--db", "postgres"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("needs Podman or Docker");
+    expect(r.stderr).toContain("set PODIUM_DB");
+    expect(fs.existsSync(path.join(s.home, "db"))).toBe(false);
+  }));
+
+  it.each([["c", "podium-t1-postgres"], ["v", "podium-t1-postgres-data"], ["n", "podium-t1-net"]] as const)("never replaces or removes a %s named %s that it did not make", (type, name) => sandbox((s) => {
+    const e = dbEngine(s);
+    e.object(type, name);
+    const r = s.run(["start"], INSTANCE);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`named ${name} that podiumctl did not make`);
+    expect(e.calls().filter((c) => c.argv[0] === "run")).toEqual([]);
+    e.reset();
+    const rm = s.run(["rm", "--purge", "--yes"], INSTANCE);
+    expect(rm.stdout).toContain(`${name} was left alone`);
+    expect(e.exists(type, name)).toBe(true);
+    expect(e.calls().filter((c) => c.argv.at(-1) === name && (c.argv[0] === "rm" || c.argv[1] === "rm"))).toEqual([]);
+  }, managed("postgres")));
+
+  it("stops at a database that does not come up, with its log, and never starts the server", () => sandbox((s) => {
+    const e = dbEngine(s, { dbExits: true });
+    const r = s.run(["start"], INSTANCE);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("the postgres database (podium-t1-postgres) stopped while starting (exited (1)), so the server was not started");
+    expect(r.stderr).toContain("a line of the database log");
+    expect(find(e.calls(), isRun("podium-t1"))).toBe(-1);
+  }, managed("postgres")));
+
+  it("stops the server, then the database, which keeps its data", () => sandbox((s) => {
+    const e = dbEngine(s);
+    e.object("c", "podium-t1", "", true);
+    e.object("c", "podium-t1-postgres", "postgres", true);
+    const r = s.run(["stop"], INSTANCE);
+    expect(r.stdout).toContain("Stopped the postgres database (podium-t1-postgres); its data is kept in the volume podium-t1-postgres-data.");
+    const calls = e.calls();
+    const server = find(calls, (a) => a.join(" ") === "stop -t 10 podium-t1");
+    const db = find(calls, (a) => a.join(" ") === "stop -t 30 podium-t1-postgres");
+    expect(server).toBeGreaterThanOrEqual(0);
+    expect(server).toBeLessThan(db);
+    // A database that is not running is left as it is.
+    e.reset();
+    s.run(["stop"], INSTANCE);
+    expect(find(e.calls(), (a) => a.join(" ") === "stop -t 30 podium-t1-postgres")).toBe(-1);
+  }, managed("postgres")));
+
+  it("status shows the database: kind, version, state, health and volume, and when it runs without the server", () => sandbox((s) => {
+    const e = dbEngine(s);
+    expect(s.run(["status"], INSTANCE).stdout).toContain("database: postgres 17.12 (managed; podium-t1-postgres not created; volume podium-t1-postgres-data)");
+    e.object("c", "podium-t1-postgres", "postgres", true);
+    const r = s.run(["status"], INSTANCE);
+    expect(r.stdout).toContain("database: postgres 17.12 (managed; podium-t1-postgres running, healthy; volume podium-t1-postgres-data)");
+    expect(r.stdout).toContain("the database runs while the server is stopped");
+    s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+    expect(s.run(["status"], INSTANCE).stdout).not.toContain("database:");
+  }, managed("postgres")));
+
+  it("logs --db and shell --db reach the database's container, and refuse when podiumctl runs none", () => sandbox((s) => {
+    const e = dbEngine(s);
+    expect(s.run(["logs", "--db", "--tail", "5", "-f"], INSTANCE).stdout).toContain("a line of the database log");
+    expect(e.calls().some((c) => c.argv.join(" ") === "logs --tail 5 --follow podium-t1-postgres")).toBe(true);
+    s.run(["shell", "--db"], INSTANCE);
+    expect(e.calls().some((c) => c.argv.join(" ") === "exec -it podium-t1-postgres psql -U podium -d podium")).toBe(true);
+    s.config(managed("mariadb"));
+    s.run(["shell", "--db"], INSTANCE);
+    expect(e.calls().some((c) => c.argv.join(" ") === "exec -it podium-t1-mariadb mariadb --defaults-extra-file=/run/secrets/mariadb-client.cnf podium")).toBe(true);
+    s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+    for (const args of [["logs", "--db"], ["shell", "--db"]]) {
+      const r = s.run(args, INSTANCE);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("is for a database podiumctl runs, and PODIUMCTL_DB is sqlite");
+    }
+  }, managed("postgres")));
+
+  it("rm removes the server's container before the database's, which requires it, and keeps the volume; --purge also deletes the volume, the network and the passwords", () => sandbox((s) => {
+    const e = dbEngine(s);
+    s.run(["start"], INSTANCE);
+    expect(fs.existsSync(path.join(s.home, "db"))).toBe(true);
+    e.reset();
+    const r = s.run(["rm"], INSTANCE);
+    expect(r.stdout).toContain("Database container podium-t1-postgres removed (its volume podium-t1-postgres-data is kept).");
+    let calls = e.calls();
+    expect(find(calls, (a) => a.join(" ") === "rm -f podium-t1")).toBeLessThan(find(calls, (a) => a.join(" ") === "rm -f podium-t1-postgres"));
+    expect(e.exists("v", "podium-t1-postgres-data")).toBe(true);
+    expect(e.exists("c", "podium-t1-postgres")).toBe(false);
+    expect(fs.existsSync(path.join(s.home, "db"))).toBe(true);
+
+    s.run(["start"], INSTANCE);
+    e.reset();
+    const p = s.run(["rm", "--purge", "--yes"], INSTANCE);
+    expect(p.stdout).toContain(`--purge also deletes the postgres database's volume podium-t1-postgres-data, the network podium-t1-net and the password folder ${path.join(s.home, "db")}.`);
+    calls = e.calls();
+    const order = ["rm -f podium-t1", "rm -f podium-t1-postgres", "volume rm -f podium-t1-postgres-data", "network rm -f podium-t1-net"].map((x) => find(calls, (a) => a.join(" ") === x));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    for (const [t, n] of [["c", "podium-t1-postgres"], ["v", "podium-t1-postgres-data"], ["n", "podium-t1-net"]]) expect(e.exists(t, n), n).toBe(false);
+    expect(fs.existsSync(path.join(s.home, "db"))).toBe(false);
+  }, managed("postgres")));
+
+  it("config shows where the password is and never the password, even with --show-token", () => sandbox((s) => {
+    dbEngine(s);
+    s.run(["start"], INSTANCE);
+    for (const args of [["config"], ["config", "--show-token"]]) {
+      const r = s.run(args, INSTANCE);
+      expect(r.stdout).toContain("PODIUMCTL_DB=postgres");
+      expect(r.stdout).toContain(`# database: postgres, run by podiumctl; its password is in ${path.join(s.home, "db", "postgres.password")} (never printed)`);
+      for (const pw of passwords(s.home)) expect(r.stdout).not.toContain(pw);
+    }
+  }, managed("postgres")));
+
+  it("gives the server's container under Docker no --requires and the person's own group", () => {
+    const n = objectNames(null);
+    expect(managedServerArgs({ kind: "postgres", engine: "docker", n, dir: "/h/db", gid: 20 })).toEqual(["--network", "podium-net", "--group-add", "20", "-v", "/h/db/postgres.password:/run/secrets/postgres.password:ro,z"]);
+    expect(managedServerArgs({ kind: "mariadb", engine: "podman", n, dir: "/h/db" })).toEqual(["--network", "podium-net", "--requires", "podium-mariadb", "--group-add", "0", "-v", "/h/db/mariadb.password:/run/secrets/mariadb.password:ro,z"]);
+    expect(dbRunArgs({ kind: "mariadb", dir: "/h/db", hostPort: 3307 }).join(" ")).toContain("--name podium-mariadb --restart unless-stopped -p 127.0.0.1:3307:3306 -v podium-mariadb-data:/var/lib/mysql");
+  });
+
+  it("makes PostgreSQL's SCRAM-SHA-256 verifier from the password, as RFC 7677 defines it", () => {
+    // RFC 7677's exchange for the password "pencil": the server checks it with nothing but the stored verifier, as PostgreSQL does.
+    const v = scramVerifier("pencil", Buffer.from("W22ZaJ0SNY7soEsUEjb6gQ==", "base64"));
+    const m = /^SCRAM-SHA-256\$4096:W22ZaJ0SNY7soEsUEjb6gQ==\$([^:]+):(.+)$/.exec(v)!;
+    const [storedKey, serverKey] = [Buffer.from(m[1], "base64"), Buffer.from(m[2], "base64")];
+    const authMessage = "n=user,r=rOprNGfwEbeRWgbNEkqO,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096,c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0";
+    const proof = Buffer.from("dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=", "base64");
+    const clientSignature = crypto.createHmac("sha256", storedKey).update(authMessage).digest();
+    const clientKey = Buffer.from(proof.map((b, i) => b ^ clientSignature[i]));
+    expect(createHash("sha256").update(clientKey).digest()).toEqual(storedKey);
+    expect(crypto.createHmac("sha256", serverKey).update(authMessage).digest("base64")).toBe("6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=");
+    expect(scramVerifier("pencil")).not.toBe(scramVerifier("pencil"));
+    expect(pgRoleSql(v)).toContain(`PASSWORD '${v}';`);
+  });
+
+  it("pins images of the versions the tests run (PostgreSQL 17 from the e2e family, MariaDB the e2e image's patch)", async () => {
+    const { DB_ADAPTERS } = await import("./db-adapters.mjs") as { DB_ADAPTERS: { kind: string; e2e?: { image: string } }[] };
+    const e2e = (kind: string) => DB_ADAPTERS.find((a) => a.kind === kind)!.e2e!.image;
+    const pgMajor = /postgres:(\d+)-alpine$/.exec(e2e("postgres"))![1];
+    expect(DB_IMAGES.postgres).toMatch(new RegExp(`^docker\\.io/library/postgres:${pgMajor}\\.\\d+-alpine$`));
+    expect(DB_IMAGES.mariadb).toBe(e2e("mariadb"));
+  });
+
+  it("applies the settings docs/SERVER.md recommends, and no other", () => {
+    const md = fs.readFileSync(path.join(__dirname, "..", "docs", "SERVER.md"), "utf8");
+    const section = (heading: string) => md.slice(md.indexOf(heading), md.indexOf("\n## ", md.indexOf(heading) + 1));
+    const recommended = (text: string) => {
+      const table = text.slice(text.indexOf("**Recommended settings.**"));
+      return table.split("\n").filter((l) => l.startsWith("| `")).map((l) => l.split("|").map((c) => c.trim())).filter((c) => !c[3].startsWith("Leave"))
+        .map((c) => ({ name: /`([^`]+)`/.exec(c[1])![1], value: c[3].replace(/ MB$/, "m") }));
+    };
+    const ours = (kind: "postgres" | "mariadb") => DB_SETTINGS[kind].map((x: { name: string; value: string }) => ({ name: x.name, value: x.value }));
+    expect(recommended(section("## Using PostgreSQL"))).toEqual(ours("postgres"));
+    expect(recommended(section("## Using MariaDB"))).toEqual(ours("mariadb"));
+    // Durability is never turned off.
+    expect(JSON.stringify(DB_SETTINGS)).not.toMatch(/fsync|synchronous_commit|full_page_writes|flush_log|doublewrite/);
+  });
+
+  it("leaves PODIUM_DB_PASSWORD_FILE to podiumctl, which makes and mounts the file: config set refuses it", () => sandbox((s) => {
+    expect(PASSTHROUGH).not.toContain("PODIUM_DB_PASSWORD_FILE");
+    expect(OWN_KEYS).not.toContain("PODIUM_DB_PASSWORD_FILE");
+    const r = s.run(["config", "set", "PODIUM_DB_PASSWORD_FILE=/x"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('unknown key "PODIUM_DB_PASSWORD_FILE"');
+    expect(serverEnv(resolveConfig({}, {}, ["podman"]), true).PODIUM_DB_PASSWORD_FILE).toBeUndefined();
+  }));
+
+  it("--help describes the setting, the names and what was not tested", () => sandbox((s) => {
+    const help = s.run(["--help"]).stdout;
+    for (const text of ["PODIUMCTL_DB ", "PODIUMCTL_DB_PORT", "--db sqlite|postgres|mariadb", "--db for the log", "--db opens psql", "podium-net", "untested", "postgres:17.12-alpine", "mariadb:11.4.13", "0640"]) expect(help, text).toContain(text);
+  }));
 });
 
 /**
