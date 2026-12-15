@@ -35,7 +35,7 @@ Pick the database by what changed:
 - **One adapter's code changed:** that adapter, `--db <kind>`.
 - **Shared code changed:** skip to step 3.
 
-Commands: `npm run test:db -- --db <kind>` (about 7 minutes) and, only when step 3 does not apply to the change (a spec), `npm run e2e:fast -- --db <kind>` (about 9 minutes). That e2e run is then the whole e2e run and its gate. When step 3 applies, skip the whole e2e run here: the one inside `test:all` is the whole e2e run.
+Commands: `npm run test:db -- --db <kind>` (about 5 to 6 minutes) and, only when step 3 does not apply to the change (a spec), `npm run e2e:fast -- --db <kind>` (about 9 minutes). That e2e run is then the whole e2e run and its gate. When step 3 applies, skip the whole e2e run here: the one inside `test:all` is the whole e2e run.
 
 This run is a canary. A red result on one database means go back to step 1 for the failing test on all of them. A green one says nothing about the other databases.
 
@@ -76,4 +76,5 @@ Which databases the whole e2e run uses:
 
 - Never use `--db` or `PODIUM_TEST_ONLY` to get past a "not set" error for an adapter. `--db` narrows a run on purpose only in step 2, in a re-run of one failing test alone, and in an e2e run the change scopes ("The whole e2e run" above).
 - Every run takes the machine's database lock, so two heavy runs do not fight over the same containers. Say how long it will take before you wait on it, and never kill the holder or set `PODIUM_DB_LOCK=off`.
+- **Run each one so the console shows its output** (`PROJECT.md`, "A long command's output reaches the console"). Every run here takes the database lock and can wait behind another run, so the foreground limit of 10 minutes can run out while it waits. A focused run (step 1, seconds to 2 minutes once it has the lock) is a foreground command with the Bash tool's `timeout` at its maximum; if that times out, report it and start the run again in the background. The whole `npm run test:db` (about 5 to 6 minutes), `npm run test:all` and the whole `npm run e2e:fast` run in the background, once, with literal paths in the scratchpad folder written into the command (a shell variable does not survive from one Bash call to the next, and an empty `tee` target fails the run under `pipefail`): `set -o pipefail; npm run test:db -- --out <scratchpad>/out 2>&1 | tee <scratchpad>/<name>.log`, and the same with `npm run test:all` or `npm run e2e:fast` in place of `npm run test:db`. Never `> <log>`: the harness then captures nothing, and the Activity panel shows none of the output. The result line (`DB TEST RESULT:`, `TEST ALL RESULT:`, `E2E RESULT:`) is read from the log, and the agent does not end its turn before the command exits. To stop a run, stop the background task the harness named, never only the `tee`.
 - Remove the containers, volumes, images and orphaned layers your runs left (`PROJECT.md`, "Leave no e2e or test leftovers").

@@ -72,6 +72,9 @@ git diff <base>...HEAD | grep -nE 'claude\.ai/code|session_[A-Za-z0-9]{10,}'
 ```text
 Authority: report a verdict only. You do not edit files, commit, push, merge or
 touch the PR, and you do not start other agents. You start no long-lived process.
+Run a command that takes more than a few seconds in the foreground with the Bash
+tool's `timeout` parameter at its maximum, as
+`set -o pipefail; <cmd> 2>&1 | tee <file>`, never `> <file>`, and wait for it to exit.
 
 Branch <branch>, base <base>, worktree <path>. In addition to the trace check,
 run the adapter parity check from podium-pr-workflow.
