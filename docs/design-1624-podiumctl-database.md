@@ -142,7 +142,7 @@ the data folder and takes longer than a restart); start the server as today. A d
 - **Docker** has no such option for a single container, so the order rests on `podiumctl start` and on the server's own check.
 - **The server checks its database before it starts**, for a managed database and for one the person runs. Before it migrates
   and before it opens a port, it connects and tries again while the database cannot be reached yet (refused, a name not yet
-  resolved, a timeout, a database still starting), up to a limit (60 s, the same as `podiumctl`'s wait, to be confirmed in the
+  resolved, a timeout, a database still starting), up to a limit (60 s, the same as `podiumctl`'s wait, confirmed in the
   implementation). A wrong password or an unknown database stops it at once. It logs the wait by the database's label only. The
   rule is in [7.2](spec/07-server/07-02-database.md#reaching-the-database-at-start-1624).
 
@@ -171,7 +171,7 @@ the data folder and takes longer than a restart); start the server as today. A d
   password's SCRAM-SHA-256 verifier, which `podiumctl` computes with `node:crypto`, never the password itself. If the statement
   fails and PostgreSQL logs it, the log holds the verifier and not the password.
 - **Given to the server as a file** (question 4, built in #1624). The `PODIUM_DB` URL holds the user and no password, and a new
-  server setting names the password file (`PODIUM_DB_PASSWORD_FILE` is a working name; the implementation chooses the name). In
+  server setting names the password file (`PODIUM_DB_PASSWORD_FILE`, the name the implementation kept). In
   container mode the file is mounted read-only into the server's container; in standalone mode the server reads it in
   `~/.podium/db/`. So `podman inspect podium` shows no database password, and the cost DECISIONS 10 records for the admin secret
   does not grow. The admin secret stays in the environment, as it is. A person who runs their own database may use the same
@@ -446,8 +446,8 @@ With the code, in the same PR:
 - [Back up and restore](user-guide/12-back-up-and-restore.md), [Set it up](user-guide/02-set-it-up.md) and
   [Everyday commands](user-guide/06-everyday-commands.md), `podiumctl --help`, a gotcha for `podman machine rm`, the atlas
   (a new container and network is a structural change, `/podium-atlas-update`), and the changelog fragments.
-- The two working values the spec leaves open: the name of the server's password-file setting (`PODIUM_DB_PASSWORD_FILE` for
-  now) and the server's wait limit at start (60 s for now). The implementation sets both and writes them into 4.4 and 7.2.
+- The two working values the spec left open, now set by the implementation and written into 4.4 and 7.2: the name of the
+  server's password-file setting (`PODIUM_DB_PASSWORD_FILE`) and the server's wait limit at start (60 s, one try a second).
 
 ## Work packages
 

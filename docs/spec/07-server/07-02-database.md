@@ -949,28 +949,35 @@ These hold for PostgreSQL and MariaDB, whether `podiumctl` runs the database ([4
 [DECISIONS 92](../../decisions/92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md))
 or the person runs it. SQLite has no server to reach: opening the file is the check, as before.
 
-**The password from a file.** `PODIUM_DB_PASSWORD_FILE` is a working name: the implementation chooses the setting's name and
-writes it here and in 4.4.
+**The password from a file.** The setting is `PODIUM_DB_PASSWORD_FILE`, the path of the file. It is named the way the other
+database settings are (`PODIUM_DB`, `PODIUM_DATA_DIR`), with the `_FILE` ending the database images use for the same thing
+(`POSTGRES_PASSWORD_FILE`, `MARIADB_PASSWORD_FILE`). An empty value is the same as not setting it.
 
-- When the setting names a file, the server reads the database password from it once at start, drops one trailing newline, and
-  connects with it. The `PODIUM_DB` URL then holds the user and no password.
-- An unreadable or empty file stops the server at start. The message names the file and never holds its content.
+- When the setting names a file, the server reads the database password from it once at start, drops one trailing newline (`\n`)
+  and nothing else (no other space or line ending is trimmed), and connects with it. The `PODIUM_DB` URL then holds the user and
+  no password.
+- An unreadable or empty file stops the server at start, as does a file that holds only the newline. The message names the file
+  and the reason (`ENOENT`, `EACCES`, `EISDIR` and the like) and never holds its content.
 - A `PODIUM_DB` URL that holds a password while the setting is set stops the server at start and says to give the password one way.
   The setting with a SQLite `PODIUM_DB` stops the server at start too.
 - Without the setting, a URL that holds its password works as before.
 - The password is never logged, returned by `/health` or put in an error, whichever way it came.
 
 **The check before start.** Before it migrates and before it opens any port, the server connects to its database and checks
-that it answers.
+that it answers. The check runs at every start on PostgreSQL or MariaDB, whether the password came from the file or from the URL.
 
-- While the database cannot be reached yet (the connection is refused, the host name does not resolve yet, the connection times
-  out, or the database says it is starting up), the server tries again until it answers or 60 s have passed. The 60 s is a
-  working value, the same wait `podiumctl start` gives a managed database; the implementation confirms it and writes it here.
+- While the database cannot be reached yet (the connection is refused or cut, the host name does not resolve yet or the host is not
+  routed yet, the connection times out, or the database says it is starting up), the server tries again, once a second, until it
+  answers or 60 s have passed. The 60 s is the same wait `podiumctl start` gives a managed database. One try may take up to 5 s to
+  connect before it counts as a timeout, so the last try can end a few seconds after the 60 s.
 - A failure that waiting cannot fix stops the server at once: a wrong password, an unknown user or database, or a refused TLS
-  connection.
-- The server logs one line when it starts waiting and one when the database answers or it gives up, naming the database by its
-  label (`host:port/dbname`), never the user or the password. When it gives up it exits with a non-zero status and the database's
-  last error, without the password.
+  connection (a server without TLS, or a certificate that does not verify). So does any failure the adapter does not know as one
+  of the kinds above.
+- The server logs one line when it starts waiting and one when the database answers, naming the database by its label
+  (`host:port/dbname`), never the user or the password. When it gives up, or stops at once, it logs one line with the database's
+  label and the database's own last error, without the password, and exits with a non-zero status. A database that answers at
+  the first try logs nothing more than before.
+- Each adapter says which of its driver's failures are worth waiting for; the wait itself is the same for every database.
 
 ## PostgreSQL (#822)
 

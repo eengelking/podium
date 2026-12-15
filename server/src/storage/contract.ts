@@ -44,6 +44,7 @@ import { brainSearchCases } from '../brain/searchContract.js';
 import { brainSyncModelCases } from '../brain/syncModel.js';
 import { projectCases } from './contractProjects.js';
 import { credentialCases } from './contractCredentials.js';
+import { reachCases } from './contractReach.js';
 import type { ContractAdapter } from './contractAdapter.js';
 import type { Storage } from './types.js';
 
@@ -171,6 +172,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     activityCases(against);
     reportCases(against);
     txCases(against);
+    reachCases(against);
     for (const a of adapters) describe(a.name, () => ownCases(a));
   });
 }

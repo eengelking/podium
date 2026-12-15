@@ -247,7 +247,7 @@ applies to every PostgreSQL and MariaDB database, managed or not.
   `MARIADB_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE`), so they are not in its environment. PostgreSQL's role `podium` is made by
   an init script that holds the password's SCRAM-SHA-256 verifier, never the password.
 - The server gets a `PODIUM_DB` URL with no password in it, and reads the password from its file through the server's
-  password-file setting ([7.2](07-server/07-02-database.md#reaching-the-database-at-start-1624)). In container mode the file is mounted
+  password-file setting, `PODIUM_DB_PASSWORD_FILE` ([7.2](07-server/07-02-database.md#reaching-the-database-at-start-1624)). In container mode the file is mounted
   read-only into the server's container. The URL is built at each start and never written to `config.env`.
 - `config` shows `PODIUMCTL_DB` and where the password file is, never the password, and `config --show-token` does not print it.
 

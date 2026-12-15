@@ -97,6 +97,8 @@ export function sqliteContractAdapter(): ContractAdapter {
     physical: PHYSICAL,
     samplesPerf: async () => sqliteSamplesPerf(),
     known: [],
+    // A file: opening it is the check before start, and it takes no password (#1624).
+    reach: () => null,
     dispose: async () => {
       for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
     },

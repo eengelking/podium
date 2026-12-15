@@ -331,7 +331,6 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `withinRate` | Counts a call against a limit, or answers 429 with Retry-After. In `server/src/fleet/brainCall.ts`. |
 | Server | `class RateWindows` | Sliding windows in memory, per key. In `server/src/brain/rateLimit.ts`. |
 | Server | `brainRefusal` | The brain's three-version window. In `server/src/fleet/brainWindow.ts`. |
-| Server | `reporterHttpGate` | Reporter routes on HTTP are refused on a server with sign-in. In `server/src/index.ts`. |
 | Server | `reporterHttpGate` | Refuses plain-HTTP reporters on a server with sign-in, always. In `server/src/tlsHttp.ts`. |
 | Server | `refusedTokenNoter` | Notes a refused request's person token, off the request path, at most once in 30 seconds per person and address. In `server/src/fleet/refusedToken.ts`. |
 | Server | `securityHeaders` | Security headers and the Content-Security-Policy. In `server/src/securityHeaders.ts`. |
@@ -449,9 +448,13 @@ code. A function's line number is on the page, not here, because it moves.
 | Storage | `ConversationsApi` | The store of conversations of people and agents, kept in their own tables. In `server/src/storage/types.ts`. |
 | Storage | `setDelivery` | Moves an agent's delivery of a conversation message to delivered or dropped, once. In `server/src/storage/types.ts`. |
 | Storage | `storageSpec` | Reads PODIUM_DB once into a kind, a target and a label; an unknown kind throws. In `server/src/storage/index.ts`. |
+| Storage | `storageTarget` | PODIUM_DB with the password from PODIUM_DB_PASSWORD_FILE put in; refuses a password given two ways or a file for a kind that takes none. In `server/src/storage/index.ts`. |
+| Storage | `reachStorage` | The check before start; waits for a database on the network that cannot be reached yet, up to 60 s. In `server/src/storage/index.ts`. |
+| Storage | `waitUntilReachable` | Tries once a second until the database answers, the limit passes or the adapter says waiting cannot help. In `server/src/storage/reach.ts`. |
+| Storage | `databaseAtStart` | Reads the database settings once and waits for the database before anything migrates or listens. In `server/src/dbStart.ts`. |
 | Storage | `openStorage` | Async; loads the chosen kind's adapter on demand. In `server/src/storage/index.ts`. |
 | Storage | `registerStorageKind` | Adds an implementation to the registry. In `server/src/storage/index.ts`. |
-| Storage | `StorageKind` | What a registered kind declares: fileBased, defaultTarget(), load and label(). In `server/src/storage/index.ts`. |
+| Storage | `StorageKind` | What a registered kind declares: fileBased, defaultTarget(), load and label(), and for a database on the network password and reach. In `server/src/storage/index.ts`. |
 | Storage | `defaultDbFile` | The default kind's default target, taken from the registry. In `server/src/storage/index.ts`. |
 | Storage | `dataDir` | PODIUM_DATA_DIR, else a file target's folder; holds tls/. In `server/src/storage/index.ts`. |
 | Storage | `runStorageContract` | The suite every implementation must pass. In `server/src/storage/contract.ts`. |
