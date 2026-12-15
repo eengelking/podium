@@ -73,7 +73,8 @@ export async function readLocal(env: LocalEnv, fileName: string, known: { id: st
     resources.push({ id: k.id, fileName: k.file, text: t, part });
   }
   const dir = env.format.resources.dir(fileName);
-  for (const n of ((await env.fs.list(joinPath(env.root, dir))) ?? []).sort()) {
+  // A hidden name is never a resource: a temporary file a write left behind (`.<name>.<id>.sync-tmp`) or the host's own (`.DS_Store`) would otherwise be uploaded as one, or make the whole memory unreadable.
+  for (const n of ((await env.fs.list(joinPath(env.root, dir))) ?? []).filter((x) => !x.startsWith('.')).sort()) {
     const file = `${dir}/${n}`;
     if (have.has(file)) continue;
     const t = await env.fs.read(joinPath(env.root, file));

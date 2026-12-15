@@ -119,9 +119,10 @@ export class SyncSession {
 
   /** A memory the model saved: written to its file by a sync of its own, when this session's folder syncs. A save during a sync is followed by one more. */
   afterSave(): void {
-    if (!this.syncs || !this.host.wanted() || !this.host.live()) return;
+    if (!this.host.wanted() || !this.host.live()) return;
+    // A sync that runs now may be the session's first, which is not yet known to sync: the save waits for it, and the follow-up is made only if it did.
     if (this.running) this.again = true;
-    else void this.sync('save');
+    else if (this.syncs) void this.sync('save');
   }
 
   /** The end of a session: a courtesy sync that gives up at `until` (the engine's clock) and says nothing. Only when this session's own sync ran and none is running. Never throws. */

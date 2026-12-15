@@ -744,6 +744,20 @@ describe('the rules for one memory', () => {
     expect(s.fs.writes).toEqual([]);
   });
 
+  test('a hidden file in a resource folder (a leftover temporary file, a .DS_Store) is not a resource', async () => {
+    const s = setup();
+    await synced(s);
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh' })));
+    s.fs.put('fresh.res/ref.txt', 'Ref|d\nref text\n');
+    s.fs.put('fresh.res/.ref.txt.r1.sync-tmp', 'Ref|d\nhalf written\n');
+    s.fs.put('fresh.res/.DS_Store', 'not a resource');
+    const sum = await s.run();
+    expect(sum.counts.imported).toBe(1);
+    expect(sum.counts.unreadable).toBe(0);
+    const push = s.server.routes('/push')[0]!.body as { record: SyncRecordIn };
+    expect(push.record.resources).toEqual([{ name: 'Ref', description: 'd', content: 'ref text' }]);
+  });
+
   test('a new file after the first sync is a new memory, a new resource file is part of it, and the ids the server gave are kept', async () => {
     const s = setup();
     await synced(s);

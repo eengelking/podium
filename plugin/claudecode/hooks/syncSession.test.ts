@@ -259,6 +259,22 @@ describe('a memory the model saved', () => {
     expect(w.files.text(`${ROOT}/saved.md`)).toContain('name: Saved')
   })
 
+  test('a save during the first sync of the session, before it is known to sync, is written by one more sync after it', async () => {
+    const w = world()
+    const s = new SyncSession(w.host)
+    let release = () => {}
+    w.brain.gate = new Promise<void>((resolve) => (release = resolve))
+    s.begin('startup')
+    await settle()
+    w.brain.plans = [[write('m7', 'v7', 'Saved')]]
+    w.brain.versions.set('v7', record('Saved'))
+    s.afterSave()
+    release()
+    await done()
+    expect(w.brain.routes('/plan'), 'the start sync, then one for the save').toHaveLength(2)
+    expect(w.files.text(`${ROOT}/saved.md`)).toContain('name: Saved')
+  })
+
   test('a save while a sync runs is followed by one more sync, not by one for each', async () => {
     const w = world()
     const s = new SyncSession(w.host)
