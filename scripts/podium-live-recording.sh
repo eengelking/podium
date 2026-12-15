@@ -15,6 +15,7 @@ Usage: scripts/podium-live-recording.sh <command> [args]
                           with the mod from this checkout, respond=everything, activityFeed and sessionRecording on
   api <dir> <METHOD> <path> [json]
                           call the server (respond and admin headers sent): Admin for /api/admin, and the person Live353 for respond routes
+  verify <dir>            fail when a session shows an option `session` did not set (needs a session that has reported, #931)
   stop <dir> [name]       kill that tmux session; with no name, kills every p353-live-* session
   clean <dir>             stop the server and delete the work dir (only if it was made by `server`); drops its throwaway database (PostgreSQL or MariaDB), if any
 
@@ -96,10 +97,13 @@ case "${1:-}" in
     port="$(cat "$dir/port")"
     # Settings for this session only: the installed reporter off, this mod's options, the person's reporter config named in the env.
     [[ -s "$dir/reporter-config.pem" ]] || die "no reporter config in $dir: start the server with 'server' first"
+    # Every option of the mod is written, the rest at its default, so nothing of your own ~/.claude/settings.json decides one (#931).
+    options="$(node "$HERE/scripts/podium-session-options.mjs" options "serverUrl=http://127.0.0.1:$port" respond=everything activityFeed=true sessionRecording=true flushIntervalMs=500 heartbeatMs=2000)" || die "could not build the options"
+    printf '%s' "$options" > "$dir/options.json"
     cat > "$dir/settings.json" <<EOF
 {
   "enabledPlugins": { "podium-reporter@eengelking-marketplace": false },
-  "pluginConfigs": { "podium-reporter": { "options": { "serverUrl": "http://127.0.0.1:$port", "userName": "", "respond": "everything", "activityFeed": true, "sessionRecording": true, "flushIntervalMs": 500, "heartbeatMs": 2000 } } },
+  "pluginConfigs": { "podium-reporter": { "options": $options } },
   "env": { "PODIUM_REPORTER_CONFIG": "$dir/reporter-config.pem" }
 }
 EOF
@@ -110,6 +114,12 @@ EOF
     tmux new-session -d -s "$name" -x 200 -y 50 -c "$dir/work" \
       "env -i HOME=$HOME USER=$USER LOGNAME=$USER SHELL=/bin/zsh TMPDIR=${TMPDIR:-/tmp} PATH=$PATH TERM=xterm-256color claude --permission-mode default --plugin-dir $HERE/dist-dev/claudecode --settings $dir/settings.json --setting-sources project --strict-mcp-config --mcp-config $dir/mcp.json --model haiku --add-dir $dir/work"
     echo "started tmux session $name in $dir/work"
+    ;;
+  verify)
+    # Fails when a session the server heard from shows an option `session` did not set (#931). Run it after the first turn.
+    dir="$2"
+    [[ -s "$dir/options.json" ]] || die "no session options in $dir: start one with 'session' first"
+    node "$HERE/scripts/podium-session-options.mjs" check --url "http://127.0.0.1:$(cat "$dir/port")" --expect "$(cat "$dir/options.json")" --secret "$(cat "$dir/secret")"
     ;;
   stop)
     dir="$2"; name="${3:-}"
