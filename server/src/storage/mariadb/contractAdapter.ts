@@ -101,9 +101,9 @@ export function mariadbContractAdapter(): ContractAdapter {
     name: 'mariadb',
     serverVar: 'PODIUM_TEST_MARIADB',
     available: () => Boolean(TEST_MARIADB),
-    open: async () => {
+    open: async (options) => {
       const td = free.pop() ?? (await createTestDatabase());
-      return track(td, await openMariaDbStorage(target(td), 0), true);
+      return track(td, await openMariaDbStorage(target(td), 0, undefined, undefined, options), true);
     },
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
       const { storage, td } = await openUpgradedMariaDb(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);

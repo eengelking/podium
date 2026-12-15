@@ -3,7 +3,6 @@
 // A delete or a purge is kept with its words on the `mact:` thread of each person told. An Admin who is a member of a project is a maintainer: what they do there is logged and tells no one. Never any text: the Admin,
 // the project and the reason the Admin typed. The time is injected.
 import type { AdminReads } from './chatAdminReads.js';
-import { LIVE_MS } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { adminWho } from './credentialReplacements.js';
 import { MEMORY_ACT_PREFIX, MEMORY_READ_LIVE, MEMORY_READ_PAST, PERSON_MEMORY_PREFIX, isMemoryAct, memoryActLine, memoryActWords, personMemoryThread, personOfMemoryThread } from './memoryReadWords.js';
@@ -125,7 +124,7 @@ export class MemoryReads {
   async readsOf(personId: number): Promise<{ live: MemoryReadView[]; ended: MemoryReadView[] }> {
     const got = await this.d.reads.memoryReadsOf(personId);
     const view = (r: (typeof got.live)[number], live: boolean): MemoryReadView[] => (personOfMemoryThread(r.thread) === null ? [] : [{
-      admin: r.admin, startedAt: r.startedAt, until: r.lastSeenAt + LIVE_MS, endedAt: r.lastSeenAt, severity: live ? 'critical' : 'info', thread: r.thread,
+      admin: r.admin, startedAt: r.startedAt, until: r.lastSeenAt + this.d.reads.liveMs, endedAt: r.lastSeenAt, severity: live ? 'critical' : 'info', thread: r.thread,
       text: `${adminWho(r.admin)} ${live ? MEMORY_READ_LIVE : MEMORY_READ_PAST}.`,
     }]);
     return { live: got.live.flatMap((r) => view(r, true)), ended: got.ended.flatMap((r) => view(r, false)) };

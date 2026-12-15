@@ -10,7 +10,7 @@ import type { MessageRow } from '../fleet/peerTypes.js';
 import { ACTIVITY_HISTORY_DEFAULTS } from '../fleet/activityHistoryTypes.js';
 import { MAIN_LOOP, RECORDING_DEFAULTS, type ActivityEntry, type RecordingAdminRow, type RecordingBatch, type Report } from '../fleet/protocol.js';
 import { fixtureReport } from '../fleet/testing.js';
-import { PeopleError, nameKey } from './rows.js';
+import { PeopleError, REPORTING_MS, nameKey } from './rows.js';
 import { sortedText } from './contractSame.js';
 import { settingsCases } from './contractSettings.js';
 import { reportCases } from './contractReports.js';
@@ -286,6 +286,33 @@ function ownCases(adapter: ContractAdapter): void {
       for (const k of ['serverStartedAt', 'recentTotal', 'recentPage', 'recentPageSize'] as const) expect(typeof detail[k], `detail.${k}`).toBe('number');
       expect(typeof detail.recent[0]!.lastSeenAt).toBe('number');
       await store.close();
+    });
+
+    // The end-to-end suite opens its test server's store with a shorter threshold (PODIUM_TEST_REPORTING_MS, #1623, DECISIONS 50); a real server never does.
+    it('calls a reporter reporting until the reporting threshold and idle from it, in every view, at the default 2 minutes and at a threshold the store was opened with (#1623)', async () => {
+      const states = async (store: Storage, key: string, now: number) => {
+        const { rows, counts } = await store.reporters.list({}, now);
+        return {
+          list: rows.map((r) => r.state),
+          counts: [counts.reporting, counts.idle, counts.silent, counts.restart],
+          detail: (await store.reporters.get(key, now))!.state,
+          seen: (await store.reporters.peerLookup().ofOwnerSeen(ED_PERSON, now)).map((r) => r.state),
+          // A person's own My reporters reads through the peer service's lookup, which is built apart from the reporter store's.
+          mine: (await store.peers({ now: () => now, flagOn: () => true, startedAt: 0 }).reporters.ofOwnerSeen(ED_PERSON, now)).map((r) => r.state),
+          reporting: await store.reporters.keys({ state: 'reporting' }, now),
+          idle: await store.reporters.keys({ state: 'idle' }, now),
+        };
+      };
+      for (const [threshold, store] of [[REPORTING_MS, () => adapter.open()], [15_000, () => adapter.open({ reportingMs: 15_000 })]] as const) {
+        const s = await store();
+        const key = await s.reporters.record(mkSeen('m-th', 'box'), T0);
+        expect(await states(s, key, T0 + threshold - 1), `${threshold} ms, 1 ms before`).toEqual({ list: ['reporting'], counts: [1, 0, 0, 0], detail: 'reporting', seen: ['reporting'], mine: ['reporting'], reporting: [key], idle: [] });
+        expect(await states(s, key, T0 + threshold), `${threshold} ms, at it`).toEqual({ list: ['idle'], counts: [0, 1, 0, 0], detail: 'idle', seen: ['idle'], mine: ['idle'], reporting: [], idle: [key] });
+        expect(await s.reporters.removeState('idle', T0 + threshold - 1), `${threshold} ms: nothing idle yet`).toBe(0);
+        expect(await s.reporters.removeState('idle', T0 + threshold), `${threshold} ms: idle at it`).toBe(1);
+        await s.close();
+      }
+      expect(REPORTING_MS).toBe(2 * 60_000);
     });
 
     it('keeps people names unique whatever their case or spacing', async () => {

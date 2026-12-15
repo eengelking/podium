@@ -242,17 +242,24 @@ trap 'exit 130' INT TERM
 
 # ---- the server -------------------------------------------------------------------------------------------------------
 
-server_wait() {
-  local got=""
-  for _ in $(seq 1 120); do
-    got="$($E exec "$SRV" node -e "fetch('http://127.0.0.1:$PORT/api/fleet/health').then(r=>r.json()).then(j=>{process.stdout.write(String(j.serverVersion));process.exit(0)}).catch(()=>process.exit(1))" 2>/dev/null)" && [[ -n "$got" ]] && break
-    got=""
-    [[ "$($E inspect -f '{{.State.Running}}' "$SRV" 2>/dev/null)" == true ]] || break
-    sleep 0.5
-  done
-  if [[ -z "$got" ]]; then fail "the server did not answer /api/fleet/health"; $E logs --tail 20 "$SRV" 2>&1 | sed "s/$SECRET_RE/[secret]/g" >&2; return 1; fi
-  if [[ "$got" != "$VERSION" ]]; then fail "serverVersion is $got but package.json says $VERSION: the image is stale (rebuild without --no-build)"; return 1; fi
+# Polls a health URL (node's first argument) from inside a container, in one node process, every 25 ms until it answers ok, for at
+# most the milliseconds of its second argument, and prints its serverVersion. One process for the whole wait (#1623): a new `exec` and
+# node for each try, with a 0.5 s sleep between tries, was about half of a restart's server time.
+HEALTH_POLL='const [url, max] = process.argv.slice(1), end = Date.now() + Number(max);
+const again = () => (Date.now() > end ? process.exit(1) : setTimeout(go, 25));
+const go = () => fetch(url, { signal: AbortSignal.timeout(2000) })
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+  .then((j) => { process.stdout.write(String(j.serverVersion)); process.exit(0); }, again);
+go();'
+
+# Checks the version server_up's poll printed ($1), or shows why the server did not answer.
+server_check() {
+  if [[ -z "$1" ]]; then fail "the server did not answer /api/fleet/health"; $E logs --tail 20 "$SRV" 2>&1 | sed "s/$SECRET_RE/[secret]/g" >&2; return 1; fi
+  if [[ "$1" != "$VERSION" ]]; then fail "serverVersion is $1 but package.json says $VERSION: the image is stale (rebuild without --no-build)"; return 1; fi
 }
+
+# Waits for the running server to answer, in one exec.
+server_wait() { server_check "$(server_up wait </dev/null)"; }
 
 # ---- the database (E2E_DB other than sqlite) --------------------------------------------------------------------------
 # What each kind runs is in scripts/db-adapters.mjs: DB_IMAGE with DB_ARGS, DB_READY (exits 0 once the final server answers: the
@@ -299,34 +306,37 @@ db_reset() {
 SUPERVISOR='cd /app
 trap '"'"'kill -9 "$(cat /tmp/pid 2>/dev/null)" 2>/dev/null; exit 0'"'"' TERM INT
 while :; do
-  while [ -f /tmp/hold ]; do sleep 0.1; done
+  while [ -f /tmp/hold ]; do sleep 0.02; done
   if [ -f /tmp/wipe ]; then rm -rf /data/* /data/.[!.]* 2>/dev/null; rm -f /tmp/wipe; fi
   ( set -a; [ -f /tmp/next.env ] && . /tmp/next.env; exec node server/dist/index.js ) &
   echo $! >/tmp/pid
   wait $!
 done'
 
-# Kills the server process and returns once it is gone. $1 is "hold" to keep it down until released, anything else to let the
-# supervisor start it again (on an empty /data when $2 is "wipe", with the variables on stdin).
-server_kill() {
+# Changes the server process and waits for the new one in a single exec (#1623), printing its serverVersion. $1 is "hold" to kill it
+# and keep it down until released (prints nothing and does not wait), "restart" to kill it and let the supervisor start it again (on
+# an empty /data when $2 is "wipe", with the variables on stdin), "resume" to release a hold, "wait" only to wait. The kill returns
+# once the process is gone, and the wait is HEALTH_POLL, at most 60 s. Every mode but "restart" is given </dev/null.
+server_up() {
   $E exec -i "$SRV" sh -c '
-    touch /tmp/hold
-    [ "$2" = wipe ] && touch /tmp/wipe
-    [ "$1" = hold ] || cat >/tmp/next.env
-    p="$(cat /tmp/pid 2>/dev/null)"
-    [ -n "$p" ] && kill -9 "$p" 2>/dev/null
-    while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do sleep 0.05; done
-    [ "$1" = hold ] || rm -f /tmp/hold' sh "$1" "${2:-}"
+    case "$1" in hold|restart)
+      touch /tmp/hold
+      [ "$2" = wipe ] && touch /tmp/wipe
+      [ "$1" = restart ] && cat >/tmp/next.env
+      p="$(cat /tmp/pid 2>/dev/null)"
+      [ -n "$p" ] && kill -9 "$p" 2>/dev/null
+      while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do sleep 0.02; done ;;
+    esac
+    [ "$1" = hold ] && exit 0
+    [ "$1" = wait ] || rm -f /tmp/hold
+    exec node -e "$3" "$4" 60000' sh "$1" "${2:-}" "$HEALTH_POLL" "http://127.0.0.1:$PORT/api/fleet/health"
 }
 
-# Proves the new server answers on the network from the Cypress container's side, through a fresh connection, before a spec runs.
+# Proves the new server answers on the network from the Cypress container's side, through a fresh connection, before a spec runs: one
+# exec of HEALTH_POLL, at most 30 s.
 client_wait() {
   [[ "$($E inspect -f '{{.State.Running}}' "$CYC" 2>/dev/null)" == true ]] || return 0
-  local i
-  for i in $(seq 1 60); do
-    $E exec "$CYC" node -e "fetch('$URL/api/fleet/health',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1 && return 0
-    sleep 0.25
-  done
+  $E exec "$CYC" node -e "$HEALTH_POLL" "$URL/api/fleet/health" 30000 >/dev/null 2>&1 && return 0
   fail "the server answers inside its container but not from the Cypress container"
   return 1
 }
@@ -345,7 +355,9 @@ server_create() {
     data_mount=(-v "$VOL:/data")
   fi
   if [[ "$DB_KIND" != sqlite ]]; then db_create || return 1; fi
+  # scripts/, plugin/core, package.json and /ctl are for server_seed, which runs in this container; the server reads none of them.
   $E run -d --name "$SRV" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --ip "$SRV_IP" --network-alias "$SRV" ${LIMITS[@]+"${LIMITS[@]}"} \
+    -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" -v "$CTL:/ctl" \
     --env-file "$WORK/server.env" "${data_mount[@]}" --entrypoint sh "$SERVER_IMAGE" -c "$SUPERVISOR" >/dev/null || return 1
   server_wait
 }
@@ -359,17 +371,17 @@ server_fresh() {
   # With a database server the supervisor's wipe of /data does not empty the database: hold the server down, recreate it, then start.
   if [[ "$DB_KIND" != sqlite ]]; then
     t0="$(now_ms)"
-    server_kill hold </dev/null && db_reset || return 1
+    server_up hold </dev/null && db_reset || return 1
     DB_MS=$(($(now_ms) - t0))
   fi
-  printf '%s' "$vars" | server_kill restart wipe || return 1
-  server_wait && client_wait
+  server_check "$(printf '%s' "$vars" | server_up restart wipe)" && client_wait
 }
 
+# The seed runs in the server's own container (#1623), which has scripts/, plugin/core and /ctl mounted for it (server_create), so a
+# reseed is an exec and not a new container. The admin secret comes from seed.env, never from an argument.
 server_seed() {
   # shellcheck disable=SC2086
-  $E run --rm --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --env-file "$WORK/seed.env" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" -v "$CTL:/ctl" \
-    --entrypoint node "$SERVER_IMAGE" /repo/scripts/e2e-seed.mjs --url "$URL" --out /ctl/seed.json ${SEED_ARGS:-} >"$WORK/seed.log" 2>&1 \
+  $E exec --env-file "$WORK/seed.env" "$SRV" node /repo/scripts/e2e-seed.mjs --url "$URL" --out /ctl/seed.json ${SEED_ARGS:-} </dev/null >"$WORK/seed.log" 2>&1 \
     || { fail "the seed failed"; sed "s/$SECRET_RE/[secret]/g" "$WORK/seed.log" >&2; return 1; }
 }
 
@@ -414,8 +426,8 @@ handle() {
         ms=$(($(now_ms) - t1)) ; parts+=", seed $(secs "$ms")" ; MS_SEED=$((MS_SEED + ms))
       fi
       ;;
-    pause) server_kill hold </dev/null; rc=$? ;;
-    resume) $E exec "$SRV" rm -f /tmp/hold && server_wait && client_wait; rc=$? ;;
+    pause) server_up hold </dev/null; rc=$? ;;
+    resume) server_check "$(server_up resume </dev/null)" && client_wait; rc=$? ;;
     *) fail "unknown control command: $cmd"; rc=1 ;;
   esac
   ms=$(($(now_ms) - t0))
@@ -453,7 +465,8 @@ controller() {
       if handle; then echo ok >"$CTL/ack.tmp"; else echo fail >"$CTL/ack.tmp"; fi
       mv "$CTL/ack.tmp" "$CTL/ack"
     fi
-    sleep 0.2
+    # A restart waits on this before it starts, so it is short (#1623); an idle loop of 20 checks a second costs nothing worth counting.
+    sleep 0.05
   done
   control_summary
 }

@@ -40,6 +40,8 @@ export interface RespondDeps {
   identityOf: (res: Response) => Identity;
   /** Idle time before a sign-in ends. */
   signInIdleMs?: number;
+  /** How often the page checks its sign-in, sent on /me only when set: a test server's (#1623). The page checks once a minute without it. */
+  signInCheckMs?: number;
   /** Filled in so Admin can open for a browser already signed in here as an Administrator (#215). */
   bridge?: RespondBridge;
   /** Runs ahead of the sign-in, to note a plain-HTTP connection (#306). It never blocks. */
@@ -388,7 +390,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
   browser.get('/me', asyncHandler(async (req, res) => {
     const enabledNow = signInEnabled();
     const v = enabledNow ? await viewerOf(req) : null;
-    const me: RespondMe = { enabled: enabledNow, signedIn:!!v, name: v?.name ?? null, id: v?.personId ?? null, admin: v?.admin ?? false, myUsage: myUsageEnabled() };
+    const me: RespondMe = { enabled: enabledNow, signedIn:!!v, name: v?.name ?? null, id: v?.personId ?? null, admin: v?.admin ?? false, myUsage: myUsageEnabled(), ...(d.signInCheckMs === undefined ? {} : { checkMs: d.signInCheckMs }) };
     res.json(me);
   }));
 

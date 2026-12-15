@@ -5,6 +5,9 @@
 // is read in the list of every notice. Not asserted here (unit and server tests): the join, read and leave alert, which needs an Admin's read of a memory (`server/src/admin/accessAlerts.test.ts`,
 // `frontend/src/fleet/accessNotices.test.tsx`), and the reporter callouts (`server/src/fleet/accessNoticeRoutes.test.ts`).
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. A hidden notice is hidden by the browser, which every test starts with none hidden.
+// The server runs with the test read window (SHORT_READS, #1623): an Admin's read clears about 15 seconds after its last ping instead of 30 (the words still say 30), and Dana
+// pings again from Node (`danaPings`) just before Maya's page opens on a live read, as Dana's open page would.
+import { SHORT_READS } from '../../../support/commands';
 
 const R = '/api/fleet/respond';
 const CHAT = `${R}/chat`;
@@ -40,10 +43,12 @@ const openAs = (person) => {
 /** A notice of the list of every notice, by its test id and words. */
 const inList = (words, opts) => cy.openNotices().contains('.cnote', words, opts);
 const accessNotice = (words) => inList(words, { timeout: 20000 });
+/** Dana's open page pings her read again, from Node with a sign-in of her own, so the browser can be another person's. `path` is under /api/fleet/respond. */
+const danaPings = (path, body = {}) => cy.then(() => cy.task('console:call', { name: dana.name, token: dana.token, method: 'POST', path, body }, { log: false })).its('status').should('eq', 200);
 
 describe('chat: the notices of a change to who can read a project, and of an Admin\'s reads', () => {
   before(() => {
-    cy.resetServer();
+    cy.resetServer({ env: SHORT_READS });
     cy.addPerson('Maya').then((p) => { maya = p; });
     cy.addPerson('Sam').then((p) => { sam = p; });
     cy.addPerson('Kit').then((p) => { kit = p; });
@@ -117,6 +122,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     cy.intercept('POST', '**/group-channel-reads/seen').as('seen');
     cy.signInAs(dana);
     cy.request({ method: 'POST', url: `${CHAT}/group-channels/${gid}/read`, headers: H, body: { confirm: true }, log: false }).its('status').should('eq', 200);
+    danaPings(`/chat/group-channels/${gid}/reading`);
     openAs(maya);
     cy.wait('@reads');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
@@ -126,7 +132,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
         cy.contains('a', 'Open the channel').should('have.attr', 'href', '#/chat');
       });
     cy.closeNotices();
-    // Dana does not read on, so about 30 seconds later it is over: the live notice and the tag go, and an Info notice that has an X takes its place.
+    // Dana does not read on, so about 15 seconds later (the test window) it is over: the live notice and the tag go, and an Info notice that has an X takes its place.
     cy.contains('.cnote', 'is reading the channel', { timeout: 60000 }).should('not.exist');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('not.exist');
     inList(`Dana (an Admin) read the channel ${CREW}.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').find('button.x').click();
@@ -151,6 +157,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
       expect(res.body.code).to.eq('confirm');
     });
     cy.request({ url: `${R}/brain/projects/${pid}/log?confirm=1`, headers: H, log: false }).its('status').should('eq', 200);
+    danaPings(`/brain/projects/${pid}/reading`, { what: 'log' });
     openAs(maya);
     cy.wait('@feed');
     inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memory log.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')

@@ -31,11 +31,11 @@ const BRAIN = `${R}/brain`;
 const content = (name: string): BrainContentIn => ({ type: 'project', name, description: 'd', body: 'the secret body', tags: [], resources: [] });
 const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
 
-async function setup() {
+async function setup(readLiveMs?: number) {
   const clock = { t: T0 };
   const now = () => clock.t;
   const storage = openSqliteStorage(':memory:', T0);
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, now, undefined, { authOn: true });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', readLiveMs }, now, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -104,6 +104,16 @@ describe('an Admin who is not a member reads the log of a project', () => {
     expect((await w.as.ed.post(`${R}/project-reads/seen`).set(H).send(body)).status).toBe(200);
     expect((await w.feed(w.as.ed)).ended).toEqual([]);
     expect((await w.as.ed.post(`${R}/project-reads/seen`).set(H).send(body)).status).toBe(404);
+  });
+
+  it('is live for the test window instead of 30 seconds when a test timing sets it (#1623)', async () => {
+    const w = await setup(15_000);
+    expect((await w.as.root.get(`${BRAIN}/projects/${w.shop.id}/log?confirm=1`)).status).toBe(200);
+    expect((await w.feed(w.as.ed)).live).toEqual([expect.objectContaining({ severity: 'critical', until: T0 + 15_000, admin: 'Root' })]);
+    w.clock.t = T0 + 15_001;
+    const ended = await w.feed(w.as.ed);
+    expect(ended.live).toEqual([]);
+    expect(ended.ended).toEqual([expect.objectContaining({ severity: 'info', endedAt: T0, admin: 'Root' })]);
   });
 
   it('is read only after a confirmation by an Admin who is not a member, which nothing is recorded or told before (#1403)', async () => {

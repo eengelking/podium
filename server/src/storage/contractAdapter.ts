@@ -2,7 +2,7 @@
 // the contract, the upgrade cases and the differential test all run over the list of them, so a new adapter is added in one place and no
 // adapter is the reference for another. Types only: this file names no database.
 import type { LegacyAdminRead, LegacyChat, LegacyDaily, LegacyExtras, LegacyMessage, LegacyPublicMessage, LegacyReporter, LegacyRequest, LegacyRight, LegacySession } from './contractUpgrade.js';
-import type { Storage } from './types.js';
+import type { Storage, StorageOptions } from './types.js';
 
 /** What an adapter's database holds, by name: each table with its columns, and the indexes. Names only; the types differ between databases. */
 export interface SchemaNames {
@@ -66,8 +66,8 @@ export interface ContractAdapter {
   serverVar: string | null;
   /** True when its server is configured, so its tests can run. */
   available(): boolean;
-  /** A fresh, empty storage. Its `close()` also removes whatever the adapter made for it. */
-  open(): Promise<Storage>;
+  /** A fresh, empty storage, opened with `options` (the defaults when none are given, #1623). Its `close()` also removes whatever the adapter made for it. */
+  open(options?: StorageOptions): Promise<Storage>;
   /** A storage over a database made at the oldest supported schema and holding the given rows, opened (and so migrated). Closing it removes what was made. */
   openUpgraded(rows: LegacyRequest[], reporters?: LegacyReporter[], sessions?: LegacySession[], messages?: LegacyMessage[], rights?: LegacyRight[], adminReads?: LegacyAdminRead[], publicMessages?: LegacyPublicMessage[], extras?: LegacyExtras, chat?: LegacyChat, daily?: LegacyDaily[]): Promise<Storage>;
   /**

@@ -45,9 +45,9 @@ interface DbReporter {
 
 type DbPeerRef = Pick<DbReporter, 'key' | 'machine_name' | 'owner' | 'owner_id' | 'credential' | 'credential_kind' | 'os' | 'peers' | 'reporter_version' | 'reporter_build' | 'reporter_nightly' | 'reporter_name'>;
 
-/** The state, in SQL, from the last report, the time the server started and now. */
+/** The state, in SQL, from the last report, the time the server started, now and the store's reporting threshold (`:reportingMs`, #1623). */
 const STATE_SQL = `CASE WHEN r.last_seen_at < :started THEN 'restart'
-  WHEN :now - r.last_seen_at < ${REPORTING_MS} THEN 'reporting'
+  WHEN :now - r.last_seen_at < :reportingMs THEN 'reporting'
   WHEN :now - r.last_seen_at < ${IDLE_MS} THEN 'idle' ELSE 'silent' END`;
 /** The project of the newest session a reporter reported: what an unnamed reporter is called. */
 const PROJECT_SQL = `SELECT COALESCE(s.repo_name, s.name) FROM reporter_sessions x JOIN sessions s ON s.id = x.session_id
@@ -74,7 +74,14 @@ export class ReporterStore {
     readonly db: DatabaseSync,
     /** When the server started: a reporter last heard before this has not reported since the restart. */
     private readonly startedAt: number,
+    /** How long a reporter heard from stays "reporting" (`REPORTING_MS` unless the store was opened with another, #1623). */
+    private readonly reportingMs: number = REPORTING_MS,
   ) {}
+
+  /** The values STATE_SQL reads besides `:now`. */
+  private get stateParams() {
+    return { started: this.startedAt, reportingMs: this.reportingMs };
+  }
 
   private stmt(sql: string): StatementSync {
     let s = this.stmts.get(sql);
@@ -219,7 +226,7 @@ export class ReporterStore {
       ofOwnerSeen: (ownerId, now) =>
         ownerId === null
           ? []
-          : (this.stmt(`SELECT ${cols}, last_seen_at, ${STATE_SQL} AS state FROM reporters r WHERE ${mine}`).all({ ownerId, now, started: this.startedAt }) as unknown as (DbPeerRef & Pick<DbReporter, 'last_seen_at' | 'state'>)[]).map(
+          : (this.stmt(`SELECT ${cols}, last_seen_at, ${STATE_SQL} AS state FROM reporters r WHERE ${mine}`).all({ ownerId, now, ...this.stateParams }) as unknown as (DbPeerRef & Pick<DbReporter, 'last_seen_at' | 'state'>)[]).map(
               (r) => ({ ...ref(r), state: r.state, lastSeenAt: r.last_seen_at, compat: checkReporter(r.reporter_version, canonicalReporterName(r.reporter_name)) }),
             ),
       get: (key) => {
@@ -314,7 +321,7 @@ export class ReporterStore {
   private view(opts: { q?: string; state?: string; admin?: boolean }, now: number) {
     const q = (opts.q ?? '').trim().slice(0, 100);
     const state = REPORTER_STATES.find((s) => s === opts.state);
-    const base = { now, started: this.startedAt };
+    const base = { now, ...this.stateParams };
     const where: string[] = [];
     const params: Record<string, string | number> = { ...base };
     if (opts.admin) {
@@ -364,7 +371,7 @@ export class ReporterStore {
   get(key: string, now: number, opts: { page?: number; pageSize?: number } = {}): ReporterDetail | undefined {
     const r = this.stmt(
       `SELECT r.*, ${STATE_SQL} AS state, (${SESSIONS_SQL}) AS sessions, (${LIVE_SQL}) AS live, (${PROJECT_SQL}) AS project FROM reporters r WHERE r.key = :key`,
-    ).get({ key, now, started: this.startedAt }) as unknown as DbReporter | undefined;
+    ).get({ key, now, ...this.stateParams }) as unknown as DbReporter | undefined;
     if (!r) return undefined;
     const { page, pageSize } = clampPage(opts);
     const recentTotal = (
@@ -438,7 +445,7 @@ export class ReporterStore {
   /** Removes every reporter in one state ("Not since restart", say). Returns how many went. */
   removeState(state: ReporterState, now: number): number {
     return Number(
-      this.stmt(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`).run({ now, started: this.startedAt, state }).changes,
+      this.stmt(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`).run({ now, ...this.stateParams, state }).changes,
     );
   }
 

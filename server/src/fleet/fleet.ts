@@ -61,6 +61,11 @@ export interface FleetConfig {
   dbPath: string;
   /** The storage kind, for the health check. */
   dbKind?: string;
+  /**
+   * How long an Admin's read stays live after its last ping, for a test server only (PODIUM_TEST_READ_LIVE_MS behind PODIUM_TEST_TIMINGS=1, #1623): unset on a real
+   * server, which keeps `LIVE_MS`. When set, the snapshot sends the page half of it as its ping interval.
+   */
+  readLiveMs?: number;
 }
 
 export const DEFAULT_CONFIG: Omit<FleetConfig, 'home' | 'dbPath'> = {
@@ -377,6 +382,7 @@ export class Fleet {
       },
       liveIds: () => [...this.live.keys()],
       secrets: () => (history.secret ? [history.secret] : []),
+      readLiveMs: cfg.readLiveMs,
       // The stream goes to every open console, so it carries a change counter and a coarse scope only: no name, count or id (#1034).
       signal: (s: ChatSignal) => void this.emit(() => ['chat', { rev: s.rev, scope: s.scope }]),
       warn: (what, err) => this.logger.warn('chat.failed', `podium: ${what}: ${(err as Error).message}`, { reason: (err as Error).message }),
@@ -994,7 +1000,11 @@ export class Fleet {
     const events = await this.events({ limit: STATE_EVENTS });
     return {
       serverTime,
-      config: { staleAfterMs: this.cfg.staleAfterMs, dropAfterMs: this.cfg.dropAfterMs, lingerMs: this.cfg.lingerMs, detachedHideAfterMs: this.cfg.detachedHideAfterMs },
+      config: {
+        staleAfterMs: this.cfg.staleAfterMs, dropAfterMs: this.cfg.dropAfterMs, lingerMs: this.cfg.lingerMs, detachedHideAfterMs: this.cfg.detachedHideAfterMs,
+        // Only a test server shortens the read window, and only then is the page told to ping faster: half the window, as 15 seconds is of 30 (#1623).
+        ...(this.cfg.readLiveMs === undefined ? {} : { readPingMs: Math.max(1, Math.floor(this.cfg.readLiveMs / 2)) }),
+      },
       sessions,
       kpis,
       clearedToday,

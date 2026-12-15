@@ -35,9 +35,9 @@ const KEY = `AKIA${'Q3EGWXLZ7P2NRTVB'}`;
  * Crew has the project `shop`: Ed is its maintainer, Dana and Mara are members, Rita is an Admin and a member, so a maintainer. Root is an Admin in no group, Eve is in none. Solo has Dana and Mara and the project `lab`, which has no
  * maintainer. Ed's session s1, Dana's s2 and Rita's s3 are in `shop`, each of a reporter set to Read and write.
  */
-async function setup(lines: string[] = []) {
+async function setup(lines: string[] = [], readLiveMs?: number) {
   const storage = openSqliteStorage(':memory:', NOW);
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: true });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', readLiveMs }, () => NOW, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -431,6 +431,14 @@ describe('an Admin and the requests of a project', () => {
     expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toHaveLength(1);
     // The maintainers are told too, as before.
     expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toHaveLength(1);
+  });
+
+  it('keeps the sender told for the test window instead of 30 seconds when a test timing sets it (#1623)', async () => {
+    const w = await setup([], 15_000);
+    const m = await w.shared('deploys');
+    const sent = await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body', reason: 'Support asked twice.' });
+    expect((await w.as.root.get(`${WEB}/requests/${sent.body.request.id as string}?confirm=1`)).status).toBe(200);
+    expect((await w.fleet.memoryReads.readsOf(w.dana.person.id)).live).toEqual([expect.objectContaining({ admin: 'Root', severity: 'critical', until: NOW + 15_000 })]);
   });
 
   it("hides a member's proposed name for an add request from an Admin who is not a member in the list, its search and its sort, and keeps it in the detail, which tells the sender", async () => {

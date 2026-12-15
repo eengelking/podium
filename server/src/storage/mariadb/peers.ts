@@ -6,8 +6,10 @@ import type { PeerStoreApi, PeerStoreOptions, AsyncPeerReporterLookup } from '..
 import type { MariaDbConn } from './conn.js';
 import { MariaPeerService } from './peerService.js';
 import { mariaPeerLookup } from './peerLookup.js';
+import { REPORTING_MS } from '../rows.js';
 
-export const mariaPeers = (db: MariaDbConn, opts: PeerStoreOptions): PeerStoreApi => peerStoreOver(db, mariaPeerLookup(db, opts.startedAt), opts);
+/** `reportingMs` is the storage's reporting threshold (#1623), so a person's own reporters show the state the Admin's list does. */
+export const mariaPeers = (db: MariaDbConn, opts: PeerStoreOptions, reportingMs: number = REPORTING_MS): PeerStoreApi => peerStoreOver(db, mariaPeerLookup(db, opts.startedAt, reportingMs), opts);
 
 /** The store over a given reporter lookup (the tests pass a hand-written one). */
 export function peerStoreOver(db: MariaDbConn, lookup: AsyncPeerReporterLookup, opts: PeerStoreOptions): PeerStoreApi {

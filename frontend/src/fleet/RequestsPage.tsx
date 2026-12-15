@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./admin/admin.css";
 import "./myMemories.css";
-import { ConfirmReadDialog, KEEP_ALIVE_MS, ReadBanner } from "./admin/ToldRead";
+import { ConfirmReadDialog, ReadBanner } from "./admin/ToldRead";
+import { useReadPingMs } from "./readPing";
 import type { Sorting } from "./admin/adminApi";
 import { Pager } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
@@ -147,11 +148,12 @@ export function RequestsPage(props: Props) {
   // While a request's window is open the ping names it, so the member who sent it keeps seeing that it is being read.
   const ping = useRef(() => api.reading(projectId, props.open));
   ping.current = () => api.reading(projectId, props.open);
+  const every = useReadPingMs();
   useEffect(() => {
     if (!reading) return;
-    const id = setInterval(() => void ping.current().catch(() => undefined), KEEP_ALIVE_MS);
+    const id = setInterval(() => void ping.current().catch(() => undefined), every);
     return () => clearInterval(id);
-  }, [reading]);
+  }, [reading, every]);
 
   // An Admin who is not a member has no project in their own list: the confirmation names it.
   const name = data?.project.name ?? props.projectName ?? need?.project ?? "this project";

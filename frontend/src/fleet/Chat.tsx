@@ -23,13 +23,11 @@ import { NO_FILTERS, type AuthorChoice, type ConversationChoice, type SearchFilt
 import { adminPauseOf, adminWho, conversationAddresses, conversationName, crossNote, crossOff, dmKey, dmName, hasLink, liveReaders, onDay, ownDmWith, plain, type Address, type ChatAgent, type ChatApi, type ChatChannel, type ChatOverview, type DirectInfo, type GroupChannelInfo, type GroupChannelOther } from "./chatData";
 import { useAddresses, useChatOverview, useConversation, useConvoThread, useGroupChannels, useLanding, useThread, selKey, type ConvoSel, type Selection } from "./useChat";
 import { RespondError } from "./respondApi";
+import { useReadPingMs } from "./readPing";
 import { failReason } from "./useMyPeers";
 import type { RespondMe, SessionView } from "./types";
 
 type Confirm = "remove-link" | "delete-dm" | "clear" | "remove-channel";
-
-/** How often an Admin's open thread says it is still being read. */
-const KEEP_ALIVE_MS = 15_000;
 
 const GENERAL: Selection = { kind: "channel", id: "general" };
 
@@ -269,6 +267,7 @@ function ChatBody(props: ChatPageProps) {
   // while the tab is hidden. A ping that fails shows nothing: the next one tries again.
   const reading = ro && thread.loaded && !thread.error && readAs !== null && (cv !== null || !(sel.kind === "channel" && sel.id !== "group"));
   const selId = cv ? `v:${cv.id}` : sel.kind === "channel" ? sel.id : `${sel.a}|${sel.b}`;
+  const every = useReadPingMs();
   useEffect(() => {
     if (!reading || !readAs) return;
     const ping = () => {
@@ -276,14 +275,14 @@ function ChatBody(props: ChatPageProps) {
       const sent = cv ? api.readingConversation(cv.id) : sel.kind === "channel" ? api.readingChannel(sel.id, readAs) : api.readingDm(sel.a, sel.b, readAs);
       sent.catch(() => {});
     };
-    const timer = setInterval(ping, KEEP_ALIVE_MS);
+    const timer = setInterval(ping, every);
     document.addEventListener("visibilitychange", ping);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
     };
     // The thread is named by selId; `sel` itself is a new object on every render.
-  }, [api, reading, readAs, selId]);
+  }, [api, reading, readAs, selId, every]);
 
   /**
    * Opens a search result's conversation (#1036), by its thread, from the reader's own lists. The thread opens at its newest messages: Chat has no way yet to move to one message, so the page

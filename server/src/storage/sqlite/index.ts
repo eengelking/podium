@@ -2,7 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { FleetDb, openDb } from './db.js';
 import { PeopleStore } from './people.js';
 import { ReporterStore } from './reporters.js';
-import type { Async, AsyncPeerReporterLookup, Storage, WallSettingsApi } from '../types.js';
+import type { Async, AsyncPeerReporterLookup, Storage, StorageOptions, WallSettingsApi } from '../types.js';
+import { reportingMsOf } from '../rows.js';
 import { FeatureFlags } from './featureFlags.js';
 import { WallSettings } from './wallSettings.js';
 import { ModelPriceStore } from './modelPrices.js';
@@ -78,12 +79,16 @@ export interface SqliteStorage extends Storage {
   activityHandle(): DatabaseSync;
 }
 
-/** Opens `file` (`:memory:` for tests) and puts the fleet, people and reporter stores on its one connection; the activity file beside it is opened by `activity`. */
-export function openSqliteStorage(file: string, now: number = Date.now()): SqliteStorage {
+/**
+ * Opens `file` (`:memory:` for tests) and puts the fleet, people and reporter stores on its one connection; the activity file beside it is opened by `activity`.
+ * `options` are the store's own values (#1623); a bad one throws before the file is opened.
+ */
+export function openSqliteStorage(file: string, now: number = Date.now(), options: StorageOptions = {}): SqliteStorage {
+  const reportingMs = reportingMsOf(options.reportingMs);
   const db = openDb(file);
   const lock = new AsyncLock();
   const fleet = new FleetDb(db);
-  const reporters = new ReporterStore(db, now);
+  const reporters = new ReporterStore(db, now, reportingMs);
   const asyncLookup: AsyncPeerReporterLookup = asyncLookupOver(reporters.peerLookup(), lock);
   // The activity file is its own connection with its own lock, opened when the first service is built (at startup). Nothing
   // spans the two files.
@@ -116,7 +121,7 @@ export function openSqliteStorage(file: string, now: number = Date.now()): Sqlit
     modelPrices: wrap(new ModelPriceStore(db), lock),
     recordingSettings: wrap(new RecordingSettingsStore(db), lock),
     activityHistorySettings: (authOn) => wrap(new ActivityHistorySettingsStore(db, authOn), lock),
-    peers: (opts) => peerStoreOver(db, lock, opts),
+    peers: (opts) => peerStoreOver(db, lock, opts, reportingMs),
     chat: (opts) => chatStoreOver(db, lock, opts),
     tlsSettings: wrap(new TlsSettingsStore(db), lock),
     personCerts: wrap(new PersonCertStore(db), lock),

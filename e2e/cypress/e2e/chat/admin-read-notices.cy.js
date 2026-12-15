@@ -7,9 +7,11 @@
 // The callout shown to the person in the terminal is the reporter's and is not in the console (docs/e2e/COVERAGE.md). An Administrator who owns the agents is not noticed: that is
 // covered by the server's own tests, because no seeded Administrator owns a session.
 // Order: the tests run in order on one server, and a later one reads what an earlier one left (named where it matters).
-// An Admin's "reading" is made through the API the way the Admin's open page makes it (the read and its 15-second ping), because only one browser is open at a time. A notice
-// clears about 30 seconds after the last ping, by the server's clock, so the spec waits that out in a retrying query (it does not move the clock).
-import { seeded } from '../../../support/commands';
+// An Admin's "reading" is made through the API the way the Admin's open page makes it (the read and its ping), because only one browser is open at a time. The server runs with
+// the test read window (SHORT_READS, #1623): a notice clears about 15 seconds after the last ping instead of 30, by the server's clock, so the spec waits that out in a retrying
+// query (it does not move the clock). The words still say 30 seconds: only the number the server counts with changes. Before Ed's page opens on a live read, the Admin pings
+// again from Node (`adminPing`), as the open page would, so the read is still live on a slow machine.
+import { SHORT_READS, seeded } from '../../../support/commands';
 
 const H = { 'X-Podium-Respond': '1' };
 const RESPOND = '/api/fleet/respond';
@@ -25,6 +27,8 @@ const AGENT = 'e2e-a-map';
 const ASK_WORDS = 'your waiting plan, question or tool request';
 
 const ok = (req) => cy.request({ log: false, ...req }).its('status', { log: false }).should('be.oneOf', [200, 202]);
+/** The Admin's open page pings its read again, from Node, so the browser stays Ed's. `path` is under /api/fleet/respond. */
+const adminPing = (path, body = {}) => cy.task('respond:as', { as: 'Admin', method: 'POST', path, body }, { log: false }).its('status').should('eq', 200);
 /** The Admin opens Ed's ask and pings it, as the open Respond window does. */
 const adminOpensAsk = () => {
   cy.signIn('Admin');
@@ -45,7 +49,7 @@ const records = (kind, session) => cy.request({ url: `${RESPOND}/sessions/${sess
 
 describe('an Admin never reads in silence: what the person is told', () => {
   before(() => {
-    cy.resetServer({ seedArgs: '--talk --stored' });
+    cy.resetServer({ seedArgs: '--talk --stored', env: SHORT_READS });
     // The seed's agent has an excerpt only; its full answer is what an Admin's read of the whole text opens (#1082).
     cy.reportAgain('invoice', {}, { [AGENT]: { answerText: 'Found 42 call sites across 9 modules. Every one is listed in the full answer.' } });
   });
@@ -66,10 +70,11 @@ describe('an Admin never reads in silence: what the person is told', () => {
     cy.unlockAdmin();
     cy.request({ url: `/api/admin/peers/conversations/${A}/${B}`, log: false }).its('body.messages', { log: false }).should('have.length', 4);
     cy.signIn('Ed');
+    adminPing(`/chat/dm/${A}/${B}/reading`);
     cy.openConsole('#/chat');
     cy.chatRow(DM).find('button.ch-row').click();
     cy.tid('chat-reading-banner').should('contain.text', `${AS_ADMIN} is reading this conversation.`).and('contain.text', `The notice clears about 30 seconds after ${ADMIN} stops.`);
-    // The read was made once and never pinged, so it clears about 30 seconds after, and the record line stays.
+    // The read is not pinged again, so it clears about 15 seconds after (the test window), and the record line stays.
     cy.tid('chat-reading-banner', { timeout: 60000 }).should('not.exist');
     cy.tid('chat-record').first().should('contain.text', `${AS_ADMIN} read this conversation on `);
   });
@@ -78,6 +83,7 @@ describe('an Admin never reads in silence: what the person is told', () => {
     cy.signIn('Admin');
     cy.request({ url: `${RESPOND}/peers/conversations/${A}/${B}`, log: false }).its('body.messages', { log: false }).should('have.length', 4);
     cy.signIn('Ed');
+    adminPing(`/chat/dm/${A}/${B}/reading`);
     cy.openConsole('#/chat');
     cy.chatRow(DM).find('button.ch-row').click();
     cy.tid('chat-reading-banner').should('contain.text', `${AS_ADMIN} is reading this conversation.`);
@@ -108,20 +114,24 @@ describe('an Admin never reads in silence: what the person is told', () => {
   it('shows Ed a red notice under the band and above the ask in Respond while an Admin has the ask open', () => {
     adminOpensAsk();
     cy.signIn('Ed');
+    const askPing = `/sessions/${seeded().sessions.question}/admin-reads/ask/reading`;
+    adminPing(askPing);
     cy.openConsole(`#/?open=${seeded().sessions.question}`);
     notes('ask').first().find('[data-testid=read-notice]').should('have.attr', 'role', 'status').and('contain.text', `${AS_ADMIN} is reading ${ASK_WORDS}.`).and('contain.text', 'Only you and Admins can open it.').and('contain.text', `The notice clears about 30 seconds after ${ADMIN} stops.`);
     notes('activity').should('not.exist');
+    adminPing(askPing);
     cy.get('main#podium-main').contains('button', 'Respond').click();
     cy.get('[role=dialog]').within(() => notes('ask').find('[data-testid=read-notice]').should('contain.text', `${AS_ADMIN} is reading ${ASK_WORDS}.`));
     cy.get('[role=dialog]').should('contain.text', 'How many History rows per page?');
   });
 
   // The three reads below are on three different sessions, so each one is made and shown live in its own test, and the test after them waits out all the notices at once
-  // (about 30 seconds after each one's last ping) instead of once for each.
+  // (about 15 seconds after each one's last ping, the test window) instead of once for each.
   it('shows Ed a red notice under the band while an Admin pages his stored Activity', () => {
     adminPagesActivity();
     cy.signIn('Ed');
     const id = seeded().sessions.stored;
+    adminPing(`/sessions/${id}/admin-reads/activity/reading`, { loop: MAIN });
     cy.openConsole(`#/?open=${id}`);
     notes('activity').find('[data-testid=read-notice]').should('contain.text', `${AS_ADMIN} is paging through the stored Activity of stored-run.`);
     notes('ask').should('not.exist');
@@ -135,17 +145,20 @@ describe('an Admin never reads in silence: what the person is told', () => {
     ok({ url: `/api/fleet/sessions/${id}/agents/${MAIN}/activity?every=5` });
     ok({ method: 'POST', url: `${RESPOND}/sessions/${id}/admin-reads/live/reading`, headers: H, body: { loop: MAIN } });
     cy.signIn('Ed');
+    adminPing(`/sessions/${id}/admin-reads/text/reading`, { loop: AGENT });
+    adminPing(`/sessions/${id}/admin-reads/live/reading`, { loop: MAIN });
     cy.openConsole(`#/?open=${id}`);
     notes('text').find('[data-testid=read-notice]').should('have.attr', 'role', 'status').and('contain.text', `${AS_ADMIN} is reading the whole prompt and answer of an agent in invoice-v2.`).and('contain.text', `The notice clears about 30 seconds after ${ADMIN} stops.`);
     notes('live').find('[data-testid=read-notice]').should('contain.text', `${AS_ADMIN} is watching the live activity of an agent in invoice-v2.`);
   });
 
   it('leaves a quiet record line, and no red notice, on each of the three once the Admin stops, and logs the reads', () => {
-    // The last pings were in the three tests above, a few seconds apart, so each notice clears about 30 seconds after its own last ping: the first wait covers most of the others.
+    // The last pings were in the three tests above, a few seconds apart, so each notice clears about 15 seconds (the test window) after its own last ping: the first wait covers
+    // most of the others.
     cy.signIn('Ed');
     const { question, stored, invoice } = seeded().sessions;
     cy.openConsole(`#/?open=${question}`);
-    // The record line is shown only once the reading has ended, so it is awaited first (up to the 30 seconds): "no red notice" asserted at once would pass before the page
+    // The record line is shown only once the reading has ended, so it is awaited first (up to the 15 seconds): "no red notice" asserted at once would pass before the page
     // has read who is reading, and the notice would then appear.
     cy.tid('read-record', { timeout: 60000 }).first().should('contain.text', `${AS_ADMIN} opened ${ASK_WORDS} on `);
     cy.tid('read-notice').should('not.exist');
@@ -169,9 +182,12 @@ describe('an Admin never reads in silence: what the person is told', () => {
     adminPagesActivity();
     cy.signIn('Ed');
     const id = seeded().sessions.stored;
+    const ping = () => adminPing(`/sessions/${id}/admin-reads/activity/reading`, { loop: MAIN });
+    ping();
     cy.openConsole(`#/?open=${id}`);
     notes('activity').find('[data-testid=read-notice]').should('exist');
     notes('activity').find('[data-testid=read-notice] button').should('not.exist');
+    ping();
     cy.reload();
     cy.get('[data-testid="connection-pill"]', { timeout: 15000 }).should('have.attr', 'data-state', 'live');
     notes('activity').find('[data-testid=read-notice]').should('exist');

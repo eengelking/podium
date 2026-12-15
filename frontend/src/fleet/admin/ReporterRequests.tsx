@@ -18,10 +18,8 @@ import { dropNotice, raiseNotice } from "../components/noticeStore";
 import { QuotedText } from "../components/PeerRights";
 import { rightWords, type PeerLevel } from "../peers";
 import { heldDoing, reasonDoing } from "../requestReads";
-import { PING_MS } from "../sessionReads";
+import { useReadPingMs } from "../readPing";
 
-/** A read counts as live this long after the last ping the server took, so a page that cannot say so for longer has no read. */
-const LAPSE_MS = 2 * PING_MS;
 const OFF = "orchestrator messaging is off";
 /** The Admin's own "Stopped reading" notice, which a lock of Admin takes away. */
 export const STOPPED_NOTICE_ID = "stopped-reading";
@@ -200,20 +198,23 @@ export function ReporterRequests(props: RequestsProps) {
     if (left) turn.current++;
   }, [left]);
 
-  // While someone else's words are on screen the page says so every 15 seconds. It also says so when the tab comes back, and ends the read itself when the
-  // server has not heard it for 30 seconds: by then the person's notice has cleared, so the words must not stay.
+  // While someone else's words are on screen the page says so every 15 seconds (`useReadPingMs`). It also says so when the tab comes back, and ends the read itself
+  // when the server has not heard it for 30 seconds (twice the ping): by then the person's notice has cleared, so the words must not stay.
   const reading = open && !open.own ? open : null;
+  const every = useReadPingMs();
   useEffect(() => {
     if (!reading) return;
     let live = true;
     const tooLate = () => ended(lapsed(owner));
-    let lapse = setTimeout(tooLate, LAPSE_MS);
+    // A read counts as live this long after the last ping the server took, so a page that cannot say so for longer has no read.
+    const lapseMs = 2 * every;
+    let lapse = setTimeout(tooLate, lapseMs);
     const ping = async () => {
       try {
         await api("POST", `${base}/${encodeURIComponent(reading.row.id)}/reading`);
         if (!live) return;
         clearTimeout(lapse);
-        lapse = setTimeout(tooLate, LAPSE_MS);
+        lapse = setTimeout(tooLate, lapseMs);
       } catch (e) {
         if (!live || !(e instanceof AdminError)) return;
         if (e.status === 401) {
@@ -231,7 +232,7 @@ export function ReporterRequests(props: RequestsProps) {
       }
     };
     // This ping is a keep-alive, so it is deliberately sent whether the page is hidden or not (spec 08-01): the words are still on screen to this Admin.
-    const timer = setInterval(() => void ping(), PING_MS);
+    const timer = setInterval(() => void ping(), every);
     const shown = () => {
       if (document.visibilityState !== "hidden") void ping();
     };
@@ -242,7 +243,7 @@ export function ReporterRequests(props: RequestsProps) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", shown);
     };
-  }, [reading, api, base, owner, close, ended]);
+  }, [reading, api, base, owner, close, ended, every]);
   useEffect(() => {
     if (!reading) return;
     onWords?.(true);

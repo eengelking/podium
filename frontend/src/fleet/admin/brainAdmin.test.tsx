@@ -8,7 +8,7 @@ import { confirmOf, codeOfRefusal, toldNames } from "./brainAdmin";
 import { MemorySettingsTab } from "./MemorySettingsTab";
 import { PeopleMemoriesTab } from "./PeopleMemories";
 import { ProjectMemoriesPage } from "./ProjectMemories";
-import { KEEP_ALIVE_MS } from "./ToldRead";
+import { READ_PING_MS as KEEP_ALIVE_MS } from "../readPing";
 
 afterEach(() => {
   cleanup();
