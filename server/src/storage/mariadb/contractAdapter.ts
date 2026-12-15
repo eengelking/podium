@@ -87,9 +87,12 @@ export function mariadbContractAdapter(): ContractAdapter {
     const tracked: Storage = {
       ...storage,
       close: async () => {
-        await storage.close();
+        // A second close must not put the same database on `free` twice: two cases would then share one, and a reset would end the other's connections.
+        const at = open.indexOf(entry);
+        if (at < 0) return;
+        open.splice(at, 1);
+        await storage.close().catch(async (err: unknown) => { await td.drop(); throw err; });
         await (reuse ? recycle(td) : td.drop());
-        open.splice(open.indexOf(entry), 1);
       },
     };
     return Object.assign(tracked, { testDatabaseUrl: td.url });
