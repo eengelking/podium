@@ -328,7 +328,7 @@ server_up() {
       while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do sleep 0.02; done ;;
     esac
     [ "$1" = hold ] && exit 0
-    rm -f /tmp/hold
+    [ "$1" = wait ] || rm -f /tmp/hold
     exec node -e "$3" "$4" 60000' sh "$1" "${2:-}" "$HEALTH_POLL" "http://127.0.0.1:$PORT/api/fleet/health"
 }
 
