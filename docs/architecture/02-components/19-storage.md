@@ -311,7 +311,7 @@ contract.
 | `conn.ts` | `PgDb`: a pool, the transaction gate, `tx` and `savepoint`, the `?` and `:name` placeholders turned into `$n`, and `bigint` and `numeric` turned into numbers |
 | `schema.ts` | `MAIN_STEPS` and `ACTIVITY_STEPS`, one baseline step each, and `migrate()` |
 | `singleProcess.ts` | The advisory lock and `pgLabel`, the `host:port/dbname` label |
-| `testing.ts` | `TEST_PG` and `createTestDatabase()`, a throwaway database for each test file |
+| `testing.ts` | `TEST_PG` and `createTestDatabase()`, a throwaway database for each test file, which takes the name of a migrated database to copy with `CREATE DATABASE ... TEMPLATE` (#1620) |
 | the other files | One for each SQLite store of the same name, with the SQL kept as close to the original as PostgreSQL allows |
 
 - **Two schemas, two pools.** The fleet, people, reporters, settings and messaging tables are in the schema `podium`. The
@@ -379,8 +379,8 @@ adapter, with the SQL changed where MariaDB needs it, and passes the same contra
 | `conn.ts` | `MariaDbConn`: a pool, the transaction gate, `tx` and `savepoint`, the `:name` placeholders turned into `?`, the reserved column names (`key`, `loop`, `by`) quoted where they are names (not in `ORDER BY`, `PRIMARY KEY` and the like, and never inside quotes, read as the session's SQL mode reads them), the session settings, `bound()`, `bigint` and `DECIMAL` turned into numbers, `asciiLower`, and `parseTarget` for the URL |
 | `schema.ts` | `MAIN_STEPS` and `ACTIVITY_STEPS`, numbered as PostgreSQL's steps, and `migrate()` |
 | `singleProcess.ts` | The named lock on a connection of its own, taken again if that connection drops |
-| `testing.ts`, `gate.ts`, `globalSetup.ts` | `TEST_MARIADB` and `createTestDatabase()`, a throwaway database for each test file, and the gate that fails the run when `PODIUM_TEST_MARIADB` is set and no server answers |
-| `contractAdapter.ts`, `upgradeTesting.ts` | The adapter as the storage tests see it, and a database built at the oldest step for the upgrade cases |
+| `testing.ts`, `gate.ts`, `globalSetup.ts` | `TEST_MARIADB` and `createTestDatabase()`, a throwaway database for each test file, `readPristine()` and `resetTo()` (#1620), which bring a used database back to a migrated one's state (rows and AUTO_INCREMENT counters) so the contract can reuse it, and the gate that fails the run when `PODIUM_TEST_MARIADB` is set and no server answers |
+| `contractAdapter.ts`, `upgradeTesting.ts` | The adapter as the storage tests see it (a closed contract database is reset and handed to the next case, and one that does not come back is dropped), and a database built at the oldest step for the upgrade cases, which is never reused |
 | `upserts.test.ts` | Every `ON DUPLICATE KEY UPDATE` and every insert guarded by `NOT EXISTS` in the adapter, checked against its table's keys, and the guard that refuses an `INSERT IGNORE` |
 | the other files | One for each store of the same name in the other adapters |
 
