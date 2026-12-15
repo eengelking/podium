@@ -219,11 +219,12 @@ teardown() {
   chmod 666 "$OUT/server.log" 2>/dev/null
   if [[ "${E2E_KEEP:-0}" == 1 ]]; then
     $E rm -f -v "$CYC" >/dev/null 2>&1
-    keep_db="" ; keep_dbv=""
-    # A database whose data folder is a tmpfs has no volume: its data goes with the container.
+    keep_db="" ; keep_dbv="" ; keep_vol=" $VOL"
+    # A database whose data folder is a tmpfs has no volume: its data goes with the container. SQLite's /data is one too.
     [[ "$DB_KIND" != sqlite ]] && { keep_db=" $DBC" ; [[ -n "$DB_DATA_TMPFS" ]] || keep_dbv=" $DBV" ; }
+    [[ "$DB_KIND" == sqlite ]] && keep_vol=""
     # Names this run's own objects, never `down`, which removes every run's.
-    say "kept $WORK and volume $VOL (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db; $E volume rm -f $VOL$keep_dbv; $E network rm -f $NET; rm -rf $WORK"
+    say "kept $WORK${keep_vol:+ and volume $VOL} (container $SRV is stopped); to remove exactly this run's objects: $E rm -f -v $SRV$keep_db; $E volume rm -f$keep_vol$keep_dbv; $E network rm -f $NET; rm -rf $WORK"
     $E stop "$SRV" >/dev/null 2>&1
   else
     remove_labelled "$RUN"
@@ -330,11 +331,18 @@ client_wait() {
 # Creates the server container (first start only, with a fresh volume).
 server_create() {
   $E rm -f -v "$SRV" >/dev/null 2>&1
-  $E volume rm -f "$VOL" >/dev/null 2>&1
-  $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$VOL" >/dev/null || return 1
+  local data_mount
+  if [[ "$DB_KIND" == sqlite ]]; then
+    # SQLite's file is in /data, so /data is memory too (#1621): mode 1777 because the image runs as `node` and a tmpfs is root's. It goes with the container.
+    data_mount=(--tmpfs "/data:rw,size=1g,mode=1777")
+  else
+    $E volume rm -f "$VOL" >/dev/null 2>&1
+    $E volume create --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" "$VOL" >/dev/null || return 1
+    data_mount=(-v "$VOL:/data")
+  fi
   if [[ "$DB_KIND" != sqlite ]]; then db_create || return 1; fi
   $E run -d --name "$SRV" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --ip "$SRV_IP" --network-alias "$SRV" ${LIMITS[@]+"${LIMITS[@]}"} \
-    --env-file "$WORK/server.env" -v "$VOL:/data" --entrypoint sh "$SERVER_IMAGE" -c "$SUPERVISOR" >/dev/null || return 1
+    --env-file "$WORK/server.env" "${data_mount[@]}" --entrypoint sh "$SERVER_IMAGE" -c "$SUPERVISOR" >/dev/null || return 1
   server_wait
 }
 
