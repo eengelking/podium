@@ -1,3 +1,4 @@
+// The sync engine of `plugin/core/` run end to end with Claude Code's own format, host files and state (#1409, SPEC 13.5): the pieces of this harness fit the shared engine, which `brainSyncEngine.test.ts` tests with a toy format.
 import { describe, test, expect } from 'claude-code/testing'
 import { syncCleanRecord, syncRecordHash, type SyncPlanAnswer, type SyncPlanEntry, type SyncPlanRequest, type SyncRecord, type SyncRecordIn } from '../../core/brainSync.ts'
 import { runSync, syncReport, type SyncIo } from '../../core/brainSyncEngine.ts'

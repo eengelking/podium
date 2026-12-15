@@ -1,10 +1,31 @@
 import { describe, test, expect } from 'claude-code/testing'
 import { SUBAGENT_BRAIN } from '../../core/brainTools.ts'
-import { AUTO_MEMORY_OFF, LINK_SAVES_MAX, SyncSession, TOOL_WAIT_MS } from './syncSession.ts'
+import { AUTO_MEMORY_OFF, LINK_SAVES_MAX, SyncSession, TOOL_WAIT_MS, tookSave } from './syncSession.ts'
 import { pass, PODIUM, record, ROOT, SESSION, settle, world, write, type World } from './syncSessionWorld.ts'
 
 // The reporter's side of the sync of the brain with Claude Code's memory files (#1409, SPEC 13.5): when a sync runs (a session's start or resume, the tool, a save, the end), that it is one at a time and never held for a turn,
 // what the person is told, and the `[[name]]` links. The engine is the real one over Claude Code's real format and files on a fake host; the server is a script. The wiring in `register.ts` is in `syncMod.test.ts`.
+
+describe('which call is a save Podium took (#1409)', () => {
+  const ok = (body: unknown) => ({ status: 200, text: JSON.stringify(body) })
+  test('a new memory and a change that changed something are saves taken', () => {
+    expect(tookSave('POST', '/api/fleet/sessions/s/brain/memories', ok({ ok: true, created: true }))).toBe(true)
+    expect(tookSave('PUT', '/api/fleet/sessions/s/brain/memories/m1', ok({ ok: true, changed: true }))).toBe(true)
+  })
+  test('a list of similar memories, a queued save, an unchanged one and a refusal are not', () => {
+    expect(tookSave('POST', '/x/brain/memories', ok({ ok: true, similar: [] }))).toBe(false)
+    expect(tookSave('POST', '/x/brain/memories', ok({ ok: true, queued: true }))).toBe(false)
+    expect(tookSave('PUT', '/x/brain/memories/m1', ok({ ok: true, changed: false }))).toBe(false)
+    expect(tookSave('POST', '/x/brain/memories', ok({ ok: false }))).toBe(false)
+    expect(tookSave('POST', '/x/brain/memories', { status: 403, text: '{"ok":true,"created":true}' })).toBe(false)
+  })
+  test('another call, an unreachable server and text that is not JSON are not', () => {
+    expect(tookSave('GET', '/x/brain/memories', ok({ ok: true, created: true }))).toBe(false)
+    expect(tookSave('POST', '/x/brain/memories', 'unreachable')).toBe(false)
+    expect(tookSave('POST', '/x/brain/memories', 'unanswered')).toBe(false)
+    expect(tookSave('POST', '/x/brain/memories', { status: 200, text: 'not json' })).toBe(false)
+  })
+})
 
 const ID = (n: number) => `m${n}`
 /** A server with some memories, all written to the folder by the first sync. */

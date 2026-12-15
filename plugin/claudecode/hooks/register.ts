@@ -78,7 +78,7 @@ import { OfflineSessions } from '../../core/brainOffline.ts';
 import { hostOfflineFs } from './offlineFs.ts';
 import { MemoryMode, type MemoryHost } from './memoryMode.ts';
 import { findMemoryFolder } from './memoryFolder.ts';
-import { SyncSession, type SyncPlace, type SyncSessionHost } from './syncSession.ts';
+import { SyncSession, tookSave, type SyncPlace, type SyncSessionHost } from './syncSession.ts';
 import { hostSyncFs, syncHostIO, type SyncEngineSubset } from './syncHost.ts';
 import { hostSyncState } from './syncState.ts';
 import { SYNC_TOOL, syncToolDefinition } from './syncTool.ts';
@@ -1632,18 +1632,6 @@ async function brainTool($: Engine, name: BrainToolName, e: { agentId?: unknown 
   });
   if (saved) syncSession?.afterSave();
   return answer;
-}
-
-/** Whether a call was a save that Podium took: a new memory or a change that changed something (not a list of similar memories, a refusal or a save that waits in the outbox). */
-function tookSave(method: string, path: string, out: PeerCallOutcome): boolean {
-  if (out === 'unreachable' || out === 'unanswered' || out.status < 200 || out.status >= 300) return false;
-  if (!(method === 'POST' && path.endsWith('/brain/memories')) && !(method === 'PUT' && path.includes('/brain/memories/'))) return false;
-  try {
-    const b = JSON.parse(out.text) as { ok?: unknown; similar?: unknown; queued?: unknown; created?: unknown; changed?: unknown };
-    return b.ok === true && b.similar === undefined && b.queued !== true && (b.created === true || b.changed !== false);
-  } catch {
-    return false;
-  }
 }
 
 /** `podium_brain_sync` (#1409): a sync now, by the session's `SyncSession`. */

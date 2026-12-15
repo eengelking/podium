@@ -1,3 +1,4 @@
+// The sync of the brain with Claude Code's memory files as `register.ts` wires it (#1409, SPEC 13.5 and 13.7): the tool, the sync at a start, a resume and the end, after a save, and the person's notices. `syncSession.test.ts` holds the session logic itself.
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Report } from '../../core/protocol.ts'

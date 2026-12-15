@@ -39,6 +39,18 @@ const NO_FOLDER = "Not done. This session's memory folder could not be found, so
 export const AUTO_MEMORY_OFF =
   "Claude Code's auto memory is off for this session, so Claude Code does not load the memory files Podium wrote. They are in the memory folder. Turn auto memory on (the autoMemoryEnabled setting) if you want Claude Code to read them.";
 
+/** Whether a call was a save that Podium took: a new memory or a change that changed something (not a list of similar memories, a refusal or a save that waits in the outbox). */
+export function tookSave(method: string, path: string, out: PeerCallOutcome): boolean {
+  if (out === 'unreachable' || out === 'unanswered' || out.status < 200 || out.status >= 300) return false;
+  if (!(method === 'POST' && path.endsWith('/brain/memories')) && !(method === 'PUT' && path.includes('/brain/memories/'))) return false;
+  try {
+    const b = JSON.parse(out.text) as { ok?: unknown; similar?: unknown; queued?: unknown; created?: unknown; changed?: unknown };
+    return b.ok === true && b.similar === undefined && b.queued !== true && (b.created === true || b.changed !== false);
+  } catch {
+    return false;
+  }
+}
+
 /** The folder a session syncs, with its file access and its state file. */
 export interface SyncPlace {
   root: string;
