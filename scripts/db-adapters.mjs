@@ -9,8 +9,9 @@
 import { fileURLToPath } from "node:url";
 
 // The optional `dataTmpfs` of a `test` or `e2e` part (#1621): the mount options of a tmpfs over the container's data folder (`dataDir`), so the
-// database lives in memory and goes with the container. Measured: MariaDB's whole adapter file takes a third of the time (about 125 s against
-// 375 s), and its e2e restart a quarter less; PostgreSQL's server tests about 12% less, and its e2e restart no less, so its e2e part has none.
+// database lives in memory and goes with the container. Measured on a Mac: MariaDB's whole adapter file takes a third of the time (about 125 s
+// against 375 s), its e2e restart a quarter less, and PostgreSQL's server tests about 12% less; PostgreSQL's e2e restart was no faster there, but on
+// the CI runner (btrfs on LUKS, about 5 ms per synced write) every database's restart is far faster with a tmpfs (MariaDB's whole e2e job 68 min to 12).
 // The data of a whole server run peaks near 370 MB (MariaDB; PostgreSQL 250 MB), so 1g is nearly three times what it needs; a run that fills it
 // fails with "no space left on device" and its tmpfs memory is freed with the container.
 // A part without it mounts a named, labelled volume (#1619). A database you deploy never has this: only these test and e2e containers.

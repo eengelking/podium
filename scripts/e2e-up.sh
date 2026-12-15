@@ -54,13 +54,14 @@ Environment:
                     for it, and "a fresh database" (the specs' restart) drops and recreates that database instead of emptying /data.
                     The password is random per run, kept in mode-600 env files and scrubbed from the server log copy, and printed
                     nowhere; the server's own output shows host:port/dbname only. A database whose entry has a dataTmpfs
-                    (scripts/db-adapters.mjs: MariaDB today) keeps its data folder in memory, so its restart is a quarter faster
-                    (#1621); any other uses a named volume.
+                    (scripts/db-adapters.mjs: PostgreSQL and MariaDB today) keeps its data folder in memory, and SQLite's /data is
+                    a tmpfs too, so a restart does not wait on the disk (#1621); a database with no dataTmpfs uses a named volume.
   E2E_PG_IMAGE      The PostgreSQL image for E2E_DB=postgres (default docker.io/library/postgres:17-alpine, the tested version 17;
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
   E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
                     pinned; another version is untested).
-  E2E_KEEP=1        Keep the temp folder and the server container's data volume for looking at (tear down the rest).
+  E2E_KEEP=1        Keep the temp folder and the server container's data volume for looking at (tear down the rest). A tmpfs data folder
+                    (every database today, and SQLite's /data) is not kept: it goes with its container.
   E2E_CYPRESS_IMAGE Override the pinned Cypress image (a different version needs a new digest and a DECISIONS 49 note).
   PODIUM_DB_LOCK    off skips the machine's database lock. `run` takes it (scripts/db-lock.sh) so that only one database test job runs at
                     a time per user, and waits its turn; a run started by scripts/e2e-all.sh is already under it and does not wait.
