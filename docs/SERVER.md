@@ -474,6 +474,27 @@ is also untested.
 **Transactions.** A call outside a transaction waits while another task's transaction is open, and calls outside a transaction
 run one at a time, as on SQLite. The cost is the same as there: one slow transaction holds up the rest of the server.
 
+**Recommended settings.** Two settings are worth changing from the image's defaults, one for memory and one for
+reliability. None of the others that were measured made reports or the snapshot faster outside the run-to-run spread, and one
+made the server's start slower, so leave them at their defaults. Measured in #1624 on `postgres:17.12-alpine` in rootless
+Podman on a Mac, on a named volume, with `scripts/podium-perf-storage.mjs` (600 reports, runs alternating defaults and tuned,
+9 runs a side), on an empty database and on one grown to 11 GB (about a week of a fleet of 50 sessions of 20 agents, with more
+sessions and agents than a week would have):
+
+| Setting | Default | Recommended | Why | Measured |
+|---|---|---|---|---|
+| `max_connections` | 100 | 40 | Podium needs 15 (above); the rest leaves room for a backup and a shell. Each allowed connection reserves shared memory | Kept for memory, not speed. No change in start time (20 to 22 s and 21 to 23 s on the grown database) |
+| `--shm-size` (the container's `/dev/shm`) | 64 MB | 256 MB | Both Podman and Docker give a container 64 MB, and a parallel query can fail for lack of it | Kept for reliability, not speed |
+| `fsync`, `synchronous_commit`, `full_page_writes` | on | Leave them | They keep committed reports after a crash. Turning any off loses data | Not a candidate |
+| `shared_buffers` | 128MB | Leave it | Tried at 256MB | No gain: empty, report p50 9.1 and 9.2 ms; grown, start 23 to 26 s and 22 to 31 s |
+| `max_wal_size`, `checkpoint_timeout`, `wal_compression` | 1GB, 5min, off | Leave them | Tried at 2GB, 15min, `lz4` | No gain: grown, start 21 to 22 s and 19 to 22 s |
+| `jit` | on | Leave it | Tried off | No gain: grown, start 15 to 27 s and 21 to 22 s |
+| `random_page_cost` | 4 | Leave it | Tried at 1.1, the usual advice for an SSD | Slower: on the grown database the retention run at start took 44 to 88 s against 24 to 29 s with the default, and every report waits for it |
+
+With all of the tried settings together, on the grown database, report p99 one at a time was 29.7 ms (defaults) and 35.4 ms
+(tuned) and the snapshot p50 336 and 218 ms, each inside the other's range. The start-up retention run took 22 to 27 s with
+the defaults and 39 to 48 s with them all.
+
 **Backups.** Back up the PostgreSQL database (both schemas) with the server stopped, for example with `pg_dump`. That does not
 cover everything: `PODIUM_DATA_DIR` still holds the TLS folder (`tls/`), which has the CA key when built-in TLS is on. Lose it
 and every reporter config has to be reissued. [Backup and restore](#backup-and-restore) keeps the two together with the version
@@ -560,6 +581,24 @@ would not see it. Podium writes on every report, so point it at the primary, nev
 
 **Transactions.** A call outside a transaction waits while another task's transaction is open, and calls outside a transaction
 run one at a time, as on SQLite and PostgreSQL. The cost is the same: one slow transaction holds up the rest of the server.
+
+**Recommended settings.** One server setting is worth changing from the image's default, and it is for memory, not speed. The
+others that were measured made no difference you could tell from the run-to-run spread, so leave them at their defaults
+(measured in #1624 on `mariadb:11.4.13` in rootless Podman on a Mac, a named volume, `scripts/podium-perf-storage.mjs` with 600
+reports and runs alternating defaults and tuned, 9 runs a side):
+
+| Setting | Default | Recommended | Why | Measured |
+|---|---|---|---|---|
+| `max_connections` | 151 | 40 | Podium needs 15 (above); the rest leaves room for a backup and a shell. Each connection the server allows reserves memory | Kept for memory, not speed. Not timed on its own |
+| `innodb_flush_log_at_trx_commit`, `innodb_doublewrite` | 1, ON | Leave them | They keep committed reports after a crash. Turning either off loses data | Not a candidate |
+| `skip-name-resolve` | ON in the image | Leave it | The official image already turns it on | A no-op, so not kept |
+| `innodb_buffer_pool_size`, `innodb_log_file_size`, `innodb_io_capacity` | 128M, 96M, 200 | Leave them | Tried as 256M, 512M and 1000 | No gain: report p50 9.1 and 9.2 ms, p99 32.1 and 33.1 ms, snapshot p50 14.2 and 14.6 ms, defaults and tuned, every range overlapping. On a database grown to a week of a large fleet the latency could not be timed (see the note on start below) |
+
+**A large database is slow to start.** At every start, and then every hour, Podium runs its retention and rebuilds the daily
+summaries, and reports wait while it runs. On a MariaDB database grown to about 15 GB (about a week of a fleet of 50 sessions of
+20 agents, with more sessions and agents than a week would have) that run was still going after 14 minutes, both with the
+image's defaults and with the larger buffer pool and log file tried above, and the first report of a timing run gave up after 5 minutes. The same data on PostgreSQL took 20
+to 30 seconds. Keep that in mind before you choose MariaDB for a large fleet.
 
 **Maintenance.** Podium runs no `OPTIMIZE TABLE`. InnoDB reuses the space of removed rows by itself, so the Activity history's
 compaction does nothing and reports 0 bytes freed. The size on Admin > About is MariaDB's own estimate of the tables' data and

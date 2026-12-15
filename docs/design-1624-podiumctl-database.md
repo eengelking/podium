@@ -108,6 +108,14 @@ gotcha page covers it.
 what the image's entrypoint needs to set up its data folder and drop to its own user (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
 `SETUID`, `SETGID`). The set is confirmed in the measurement work package on a real container of each kind (question 11); if
 an image needs more, which and why goes to the maintainer before it is added.
+**Measured (work package 3):** each of the five was taken away in turn, on a new named volume, and the container started for
+the first time and then restarted, under rootless Podman. Both images need only `DAC_OVERRIDE`, `SETUID` and `SETGID`; neither
+needs anything beyond the five. `CHOWN` and `FOWNER` are not used on a named volume the engine owns. Without `SETUID` or
+`SETGID` the entrypoint cannot switch to `postgres` or `mysql` ("failed switching ... operation not permitted"). Without
+`DAC_OVERRIDE` PostgreSQL's first start fails (`find: /var/lib/postgresql/data: Permission denied`), and MariaDB's first start
+works but its restart does not (the entrypoint's root steps cannot read `/var/lib/mysql/mysql`). With no capability at all
+neither starts. Keeping `CHOWN` and `FOWNER` costs little and covers a volume made by another engine or an older image; dropping
+them is the maintainer's call. Docker was not tested (not installed on the machine).
 
 **Restart policy.** `--restart unless-stopped`, as the server has. After a reboot under Docker the engine may start the server
 before the database is ready. The server then waits for its database at start ([Start order](#start-order)) instead of exiting,
@@ -161,6 +169,26 @@ the data folder and takes longer than a restart); start the server as today. A d
   client runs as under `podman exec` and `docker exec`) is proved on a real container of each kind, under rootless Podman's
   user mapping and under Docker: through the file's group, a `--group-add`, or another way the run finds. If no way works, the
   work stops and the maintainer is asked. The mode is never loosened further (not to 0644) to make it work.
+  **Proved (work package 3), under rootless Podman with the files 0640 in a 0700 folder on the Podman VM's own disk** (SELinux
+  enforcing; the person's uid and group are `root` and group 0 inside every container):
+  - Each file is mounted **on its own**, read-only and relabelled: `-v <folder>/<file>:/run/secrets/<file>:ro,z`. Mounting the
+    0700 folder instead shuts out every user but `root`, and leaving off `:z` makes SELinux refuse every reader.
+  - **The database images** read `POSTGRES_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE` and `MARIADB_PASSWORD_FILE` as `root`
+    before they drop to their own user, so they need nothing more. Logins from another container on the network worked with
+    the right password and failed with a wrong one, and `podman inspect` showed no password in either container's
+    environment.
+  - **The server** runs as `node` (uid 1000) with every capability dropped and reads the file through its group with
+    `--group-add 0` (`node` is then in group 0, the file's group). Without it the server stops at start with
+    `PODIUM_DB_PASSWORD_FILE: the file /run/secrets/... cannot be read (EACCES); Podium will not start`. With the wrong password
+    in the file it stops at once, in under 2 s, with "refused the connection, and waiting will not change that". Group 0 inside
+    the container is the person's own group outside it, so this gives `node` nothing the person had not already given.
+  - **The backup client** under `podman exec` reads the 0640 option file (`--defaults-extra-file=/run/secrets/<file>.cnf`) as
+    the exec default user, `root`: `mariadb-dump` produced the schema. `podman exec --user mysql` cannot read it, so `backup`
+    keeps the default user.
+  - On a folder shared from the Mac (under `$HOME`), the share shows every file as owned by whoever reads it, so every reader
+    can read it whatever the mode; the recipe above works there too.
+  - **Not tested:** Docker (not installed), and rootless Podman on a Linux host outside the VM (expected to map the same way,
+    not run). Under rootful Docker the file keeps the person's own uid and group, so `--group-add` would need that gid, not 0.
 - **Given to the database as a file.** The official images read `POSTGRES_PASSWORD_FILE` (the superuser's), `MARIADB_PASSWORD_FILE` and
   `MARIADB_ROOT_PASSWORD_FILE`. The file is mounted read-only at `/run/secrets/`, so the password is not in the container's
   environment and `podman inspect podium-postgres` does not show it.
@@ -219,18 +247,22 @@ as `e2e.args` are now. None is a secret. Each stays only if its measured effect 
 [How it is measured](#how-it-is-measured)); a setting that does not show a gain is dropped and recorded with its numbers,
 as #1621 did, unless it is kept for a reason other than speed, which the table says.
 
+**The "Measured effect" column is now the measured result** (work package 3, 2026-12-15), not the plan; [What the
+measurement found](#what-the-measurement-found) has the method as it ran and the numbers. Of the candidates, only
+`max_connections` (both) and `--shm-size` (PostgreSQL) ship, and neither for speed.
+
 **PostgreSQL 17**
 
 | Setting | Default | Proposed | Why | Measured effect |
 |---|---|---|---|---|
 | `fsync`, `synchronous_commit`, `full_page_writes` | on | on, unchanged | Durability (the issue's rule) | Not a candidate |
-| `shared_buffers` | 128MB | 256MB | Keeps the hot tables (sessions, agents, samples) in memory once the data outgrows the default | None on the #1621 test workload; to measure on a grown database |
-| `max_wal_size`, `checkpoint_timeout` | 1GB, 5min | 2GB, 15min | Fewer checkpoints, so fewer full-page images in the WAL on a workload that writes on every report | To measure: WAL bytes per hour (`pg_stat_wal`) and report p99 |
-| `wal_compression` | off | `lz4` | Smaller full-page images in the WAL, for some CPU | To measure, with the line above |
-| `jit` | on | off | Podium's statements are short; JIT compiling only costs when the planner's estimate crosses its threshold, which a large `IN (...)` read of the console's snapshot could | To measure: snapshot p95 |
-| `random_page_cost` | 4 | 1.1 | Tells the planner the disk is an SSD, so it prefers an index as tables grow | To measure: the plans of the top statements on a grown database, then report and snapshot p50 |
-| `max_connections` | 100 | 40 | Podium needs 15 (pools of 10 and 4, and the lock); the rest leaves room for a backup and a shell. Saves memory, not time | Kept for memory, not speed |
-| `--shm-size` (container) | 64MB | 256MB | Both engines give a container 64 MB of `/dev/shm`, and a parallel query can fail for lack of it | Kept for reliability, not speed |
+| `shared_buffers` | 128MB | 256MB | Keeps the hot tables (sessions, agents, samples) in memory once the data outgrows the default | **Dropped.** No gain on the empty or the grown database; grown start 23 to 26 s (defaults) and 22 to 31 s |
+| `max_wal_size`, `checkpoint_timeout` | 1GB, 5min | 2GB, 15min | Fewer checkpoints, so fewer full-page images in the WAL on a workload that writes on every report | **Dropped.** No gain; grown start 21 to 22 s and 19 to 22 s (tried with `wal_compression`). WAL bytes were not read |
+| `wal_compression` | off | `lz4` | Smaller full-page images in the WAL, for some CPU | **Dropped**, with the line above |
+| `jit` | on | off | Podium's statements are short; JIT compiling only costs when the planner's estimate crosses its threshold, which a large `IN (...)` read of the console's snapshot could | **Dropped.** No gain; grown start 15 to 27 s and 21 to 22 s, and the bundle's snapshot p50 inside the spread |
+| `random_page_cost` | 4 | 1.1 | Tells the planner the disk is an SSD, so it prefers an index as tables grow | **Dropped, it is slower.** On the grown database the retention run at start took 44 to 88 s against 24 to 29 s with the default, and reports wait behind it. The plan that changes was not looked at |
+| `max_connections` | 100 | 40 | Podium needs 15 (pools of 10 and 4, and the lock); the rest leaves room for a backup and a shell. Saves memory, not time | **Kept for memory, not speed.** Grown start 20 to 22 s and 21 to 23 s |
+| `--shm-size` (container) | 64MB | 256MB | Both engines give a container 64 MB of `/dev/shm`, and a parallel query can fail for lack of it | **Kept for reliability, not speed.** Timed with `shared_buffers` |
 
 **MariaDB 11.4**
 
@@ -238,11 +270,11 @@ as #1621 did, unless it is kept for a reason other than speed, which the table s
 |---|---|---|---|---|
 | `innodb_flush_log_at_trx_commit`, `innodb_doublewrite` | 1, ON | unchanged | Durability (the issue's rule) | Not a candidate |
 | binary log | off | off, unchanged | Podium has no replica. `skip-log-bin` and `sync_binlog` are no-ops (#1621) | Not a candidate |
-| `innodb_buffer_pool_size` | 128M | 256M | As `shared_buffers` | None on the #1621 test workload; to measure on a grown database |
-| `innodb_log_file_size` | 96M | 512M | Fewer checkpoint flushes on a write-heavy workload | None on the #1621 test workload; to measure, report p99 |
-| `innodb_io_capacity` | 200 | 1000 | Lets background flushing keep up on an SSD instead of in bursts | To measure, report p99 |
-| `skip-name-resolve` | off | on | No reverse DNS lookup when the server connects; the user is `podium@'%'`, so no grant needs a host name | To measure: start time (connects happen at start, then the pools keep them) |
-| `max_connections` | 151 | 40 | As PostgreSQL | Kept for memory, not speed |
+| `innodb_buffer_pool_size` | 128M | 256M | As `shared_buffers` | **Dropped.** No gain on the empty database (tried with the two lines below). On the grown database report latency could not be timed, and the start-up run was still going after 14 minutes with and without it (one run a side) |
+| `innodb_log_file_size` | 96M | 512M | Fewer checkpoint flushes on a write-heavy workload | **Dropped**, as the line above |
+| `innodb_io_capacity` | 200 | 1000 | Lets background flushing keep up on an SSD instead of in bursts | **Dropped**, as the line above |
+| `skip-name-resolve` | ON in the image | on | No reverse DNS lookup when the server connects; the user is `podium@'%'`, so no grant needs a host name | **Dropped, a measured no-op.** `mariadb:11.4.13` already runs with `skip_name_resolve` ON |
+| `max_connections` | 151 | 40 | As PostgreSQL | **Kept for memory, not speed.** Not timed on its own |
 
 Not proposed: anything that turns off a flush or a doublewrite, `commit_delay` (see above), `innodb-file-per-table=0` (no gain
 in #1621, and it makes the shared tablespace grow and never shrink), `autovacuum` off (it is what gives PostgreSQL space back,
@@ -269,6 +301,41 @@ A setting is kept when its gain is outside the spread of the three runs on both 
 the numbers, and the before and after go in #1624. Only the settings that measured a gain ship, with `max_connections` and
 `--shm-size` kept for memory and reliability (question 5). #1624's Definition of Done is reworded to "measured against
 defaults, with the numbers in the issue", so it can be met honestly when the gain is small or none.
+
+### What the measurement found
+
+Work package 3 ran the plan above on 2026-12-15, on the Mac only, in rootless Podman 6.1 (a libkrun VM of 6 CPUs and 16 GiB),
+with `postgres:17.12-alpine` and `mariadb:11.4.13`. Where it departs from the plan:
+
+- **Runs.** Each side ran three times (A, B, A, B, A, B) and each run is three perf runs, so a side has 9 runs. A setting would
+  be kept when its median lies outside the other side's whole range (min to max of the 9). The load average was 4 to 9 during
+  the runs, because the machine was in use.
+- **The grown database.** An 8-minute soak with the simulator's large fleet (`scripts/podium-sim.ts`, 50 sessions of 20 agents) gave the growth rate per
+  table. The tables were then filled by copying the soak's rows with new ids, to a week at the default retention (samples kept
+  24 hours, events and sessions 30 days): 162,669 sessions, 4.1 M agents, about 9 M events and 3.65 M samples, 11 GB on
+  PostgreSQL and about 15.6 GB on MariaDB. The copies carry the soak's opening burst of 50 new sessions each time, so sessions,
+  agents and agent texts are about 1.6 times what a steady week would hold. By the soak's growth rate a real week is nearer
+  6 GB on PostgreSQL. The perf runs used it through the new `--database <url>` option of `scripts/podium-perf-storage.mjs`,
+  which uses a database as it is and never drops it.
+- **The Linux runner** (step 4) was not run.
+- **Start-up time** was added as a measure, because on the grown database every report waits behind the retention run that
+  starts with the server. It is the time from the server's start until the database has had no active statement for 3 s.
+
+**Results.** On the empty database neither bundle moved a single figure outside the spread (PostgreSQL report p50 9.1 and
+9.2 ms, p99 28.6 and 28.0 ms, snapshot p50 13.1 and 14.5 ms; MariaDB report p50 9.1 and 9.2 ms, p99 32.1 and 33.1 ms,
+snapshot p50 14.2 and 14.6 ms; defaults first). On the grown PostgreSQL database the bundle moved no report or snapshot figure
+outside the spread either (report p99 one at a time 29.7 and 35.4 ms, snapshot p50 336 and 218 ms, with ranges of 221 to 416
+and 208 to 261), and it made the start-up run slower: 22 to 27 s with the defaults, 39 to 48 s with the bundle. Timed one group
+at a time, `random_page_cost=1.1` alone does that (44 to 88 s against 24 to 29 s); no other group differs from the defaults.
+
+**Two findings for the maintainer, outside this issue's settings.**
+
+- **Retention on a large MariaDB database holds the server for many minutes.** On the grown MariaDB database the start-up
+  retention run was still going after 849 s with the defaults and 837 s with the bundle (one run a side). It reads `events`
+  and `agents` in hundreds of `IN (...)` chunks of 1 to 3 s each, on one connection, and every report waits for it. The first
+  report of a perf run gave up after its 5-minute client timeout, so report latency on the grown MariaDB database could not be
+  measured at all. The run repeats every hour. PostgreSQL does the same work in 20 to 30 s.
+- **The snapshot on the grown PostgreSQL database** took 221 to 416 ms at p50, above the 250 ms yardstick of [Performance](PERFORMANCE.md).
 
 ### One list, three places
 

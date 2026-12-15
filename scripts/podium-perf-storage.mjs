@@ -27,6 +27,8 @@ Its server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports
 Options
   --db <v>         sqlite (default), or a postgres:// or mariadb:// URL of a database server (a database of its own is made on it and
                    dropped)
+  --database <url> in place of --db: a postgres:// or mariadb:// URL that names a database already there, such as one grown to a fleet's
+                   size (#1624). Every run uses it as it is: it is never made, emptied or dropped, and each run's reports are added to it
   --rtt <ms>       with a server URL: put a TCP delay proxy in front of the server so each query pays this round-trip time in
                    addition to the real one (the delay is rtt/2 on each direction of every chunk). Default 0: no proxy
   --sessions <n>   simulated sessions (default 20), each with --agents extra agents (default 10)
@@ -55,7 +57,14 @@ const num = (n, d) => {
   if (!Number.isFinite(v) || v < 0) throw new Error(`${n} must be a number of at least 0`);
   return v;
 };
-const DB = arg('--db', isServerUrl(process.env.PODIUM_DB) ? process.env.PODIUM_DB : 'sqlite');
+/** --database: a database that is already there, used as it is and never dropped (#1624); '' when not given. */
+const DATABASE = arg('--database', '');
+if (DATABASE) {
+  if (args.includes('--db')) throw new Error('give --db or --database, not both');
+  if (!isServerUrl(DATABASE)) throw new Error('--database needs a postgres:// or mariadb:// URL');
+  if (new URL(DATABASE).pathname.length < 2) throw new Error(`--database must name a database (${labelOf(DATABASE)} names none)`);
+}
+const DB = DATABASE || arg('--db', isServerUrl(process.env.PODIUM_DB) ? process.env.PODIUM_DB : 'sqlite');
 /** The kind of database server --db names (postgres, mariadb), or null for SQLite. */
 const SERVER = isServerUrl(DB) ? kindOf(DB) : null;
 const PG = SERVER === 'postgres';
@@ -149,16 +158,16 @@ async function oneRun(pool, n) {
   let sse = null;
   try {
     if (SERVER) {
-      throwaway = await createDatabase(DB, 'perfstorage');
-      dbUrl = throwaway;
+      if (!DATABASE) throwaway = await createDatabase(DB, 'perfstorage');
+      dbUrl = DATABASE || throwaway;
       if (RTT > 0) {
-        const u = new URL(throwaway);
+        const u = new URL(dbUrl);
         proxy = await delayProxy(u.hostname, Number(u.port || adapter(SERVER).port), RTT / 2);
         u.hostname = '127.0.0.1';
         u.port = String(proxy.port);
         dbUrl = u.toString();
       }
-      log(`run ${n}: database ${labelOf(throwaway)}${proxy ? ` through a ${RTT} ms round-trip proxy` : ''}`);
+      log(`run ${n}: database ${labelOf(DATABASE || throwaway)}${DATABASE ? ' (--database, kept)' : ''}${proxy ? ` through a ${RTT} ms round-trip proxy` : ''}`);
     }
     const preload = path.join(dir, 'preload.mjs');
     writeFileSync(preload, PRELOAD(countFile, path.join(ROOT, 'package.json')));
