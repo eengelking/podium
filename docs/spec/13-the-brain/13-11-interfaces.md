@@ -141,12 +141,16 @@ The `code` of a refusal, with its status:
 | `stale-proposal` | 409 | A proposal against a version that has changed |
 | `conflict-open` | 409 | An action that an open conflict blocks |
 | `paused` | 409 | A sync waiting for the person's approval: a confirm that would trash more than a sync may without being asked |
+| `pinned` | 409 | A trash of a memory that a Chat pin holds: unpin the message first (#1515) |
+| `not-yours` | 403 | A change to a personal memory another member pinned and shared in a conversation: only its owner changes it (#1515) |
+| `choose-project` | 400 | A pin in General, a public channel or a group channel with no project and no Just me (#1515) |
+| `choose-memory` | 409 | An unpin, with no choice, of a memory that holds more than the message: keep or delete (#1515) |
 | `no-person` | 403 | The session has no person behind it |
 | `reporter-too-old`, `server-too-old` | 403 | The reporter is outside the three-version window, below it or above it |
 | `not-found` | 404 | No such memory, or one the reader may not read; also no such group or archived channel (Admin groups and channels, #1487, #1511); no such message to pin in that conversation, and no such pin notice of the person's to acknowledge (#1036) |
 | `version-mismatch` | 409 | A save, delete or push whose version is not the current one |
 | `no-run` | 403 | A review tool with no run for this session |
-| `secret-found` | 422 | Any part of a memory matched a secret pattern, named without its text |
+| `secret-found` | 422 | Any part of a memory matched a secret pattern, named without its text; a Chat pin of a message that looks like it holds one pins nothing (#1515) |
 | `over-limit` | 422 | A write over a limit, which is named |
 | `rate-limited` | 429 | With `Retry-After` |
 | `indexing` | 503 | The index is building, with `Retry-After` |

@@ -55,6 +55,7 @@ reads the project's memories. What they contributed stays.
 | A member, or their agent | Never another's, except a copy offered and accepted | Reads, votes, flags, submits requests | Never another's |
 | A person who is not a member | Never another's | Never | Never another's |
 | An Admin, in the console | Reads and deletes; the person is told | As a maintainer if a member. If not: reads, deletes, purges; the maintainers are told | Reads and deletes; the person is told |
+| A member of a conversation with other people, in the console | Reads a memory another member pinned there, while it is pinned and the reader is in it ([13.2](13-02-the-memory.md#132-a-memory-made-from-a-pin)); never an agent, a search by an agent or a synced folder | (not shared this way) | (not shared this way) |
 
 The server decides the reader from the credential and the agent id it gave the session, never from an argument. A call that names
 a memory the reader may not read answers `404`, as one that does not exist.
@@ -122,6 +123,7 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 | A person's memory queries | Refused | `owner-only` |
 | Offers, conflicts, import lists, mirror state, directory rules, votes and their reasons | Refused | `owner-only` |
 | A person's counts | Reads | not content |
+| The pins of a person who left, and their assignment to another person | Lists them with counts and gives them away; the person given them is told; logged | not content |
 
 - **An Admin has no search or tag filter over another person's memories,** and sorts that list only by a date or by state
   ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
