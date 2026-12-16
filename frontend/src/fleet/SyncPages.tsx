@@ -52,7 +52,7 @@ function Ask(props: { id: string; title: string; text: string; yes: string; dang
         <button ref={no} type="button" className="btn" onClick={props.onNo}>
           Cancel
         </button>
-        <button type="button" className={props.danger ? "btn danger" : "btn pri"} disabled={props.busy} onClick={props.onYes}>
+        <button type="button" className={props.danger ? "btn bad" : "btn pri"} disabled={props.busy} onClick={props.onYes}>
           {props.yes}
         </button>
       </div>
@@ -387,7 +387,7 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
           <b>Were the files deleted on purpose?</b>
         </p>
         <div className="row2">
-          <button type="button" className="btn danger" aria-haspopup="dialog" onClick={() => setAsking("yes")}>
+          <button type="button" className="btn bad" aria-haspopup="dialog" onClick={() => setAsking("yes")}>
             Yes, delete the {plural(n, "memory", "memories")}…
           </button>
           <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setAsking("no")}>
@@ -573,7 +573,7 @@ function ConflictCard({ row, api, onDone }: { row: SyncConflictRow; api: SyncApi
   const set = (to: Partial<SyncRecord>) => setDraft({ ...draft, ...to });
   return (
     <div className="mm-steps" data-testid="conflict">
-      <section className="panel mm-confhead" aria-labelledby="conf-h">
+      <section className="panel" aria-labelledby="conf-h">
         <div className="dhead">
           <div>
             <h2 id="conf-h">

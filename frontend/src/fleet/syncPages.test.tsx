@@ -217,7 +217,11 @@ describe("Paused syncs", () => {
     const a = api();
     render(<PausedPage api={a} rev={0} />);
     await screen.findByTestId("paused-card");
+    // Deleting is the dangerous answer, drawn as the design system draws it (btn bad, never an undefined class), on the page and in the question.
+    expect(screen.getByRole("button", { name: "Yes, delete the 2 memories…" })).toHaveClass("btn", "bad");
+    expect(screen.getByRole("button", { name: "No, keep the 2 memories…" })).not.toHaveClass("bad");
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete the 2 memories…" }));
+    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete them" })).toHaveClass("btn", "bad");
     expect(screen.getByRole("alertdialog")).toHaveTextContent("restore them for 30 days");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(a.approve).not.toHaveBeenCalled();

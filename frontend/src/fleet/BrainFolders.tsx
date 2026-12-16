@@ -105,7 +105,7 @@ export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: Syn
     }
     await load();
   };
-  if (!rows) return err ? <div className="errbox" role="alert">{err}</div> : <p className="hint">Loading…</p>;
+  if (!rows) return err ? <div className="err" role="alert">{err}</div> : <p className="hint">Loading…</p>;
   if (rows.length === 0)
     return (
       <div className="none">
