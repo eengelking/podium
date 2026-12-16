@@ -81,5 +81,5 @@ order: 91
 <!-- nav:start -->
 ---
 
-Previous: [90. Mockups are one board per element, with the app inside dotted frames and a shell palette of their own](90-mockups-are-one-board-per-element-with-the-app-inside-dotted-frames-and-their-own-shell-palette.md) · Up: [Decisions](README.md)
+Previous: [90. Mockups are one board per element, with the app inside dotted frames and a shell palette of their own](90-mockups-are-one-board-per-element-with-the-app-inside-dotted-frames-and-their-own-shell-palette.md) · Up: [Decisions](README.md) · Next: [92. podiumctl can run the database a person chooses, in a container beside Podium, with durability kept on (#1624)](92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md)
 <!-- nav:end -->

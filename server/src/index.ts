@@ -11,7 +11,8 @@ import fs from "node:fs";
 import http from "node:http";
 import express from "express";
 import { createRouter } from "./routes.js";
-import { dataDir, openStorage, storageSpec } from "./storage/index.js";
+import { dataDir, openStorageTarget } from "./storage/index.js";
+import { databaseAtStart } from "./dbStart.js";
 import { configFromEnv, Fleet } from "./fleet/fleet.js";
 import { createFleetRouter } from "./fleet/routes.js";
 import { reportDepsOf } from "./fleet/reportDeps.js";
@@ -45,15 +46,25 @@ import { openWithVersionRecord } from "./versionRecord.js";
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 4317;
 const HOST = process.env.HOST || "127.0.0.1";
-// PODIUM_DB is read once, here, before anything else uses it: an unknown kind throws now. DB_PATH is its label (a plain path as given, or `host:port/dbname` for a database on the network, never a user or a password), which only names the database in the log and the health check. DATA_DIR (PODIUM_DATA_DIR, else the folder of a file-based database) is where the TLS folder lives.
-const DB_SPEC = storageSpec(process.env);
-const DB_PATH = DB_SPEC.label;
+// DATA_DIR (PODIUM_DATA_DIR, else the folder of a file-based database) is where the TLS folder lives. Reading it reads PODIUM_DB, so an unknown kind throws here, before anything else.
 const DATA_DIR = dataDir(process.env);
 const TOKEN = process.env.PODIUM_TOKEN || null;
 
 // Logging (#140): levels, a text or JSON format, and optional shipping to a central platform such as VictoriaLogs.
 const logging = createServerLogging(process.env, { secrets: TOKEN ? [TOKEN] : [] });
 const { logger } = logging;
+
+// Reaching the database at start (#1624, SPEC 7.2): PODIUM_DB and PODIUM_DB_PASSWORD_FILE are read once, and a database on the network is
+// waited for until it answers, before anything migrates or listens. A refused setting, a database that refuses the connection for good, or
+// one that does not answer in time is logged in one line, without a password, and the server exits non-zero. DB_PATH is the label (a plain
+// path as given, or `host:port/dbname` for a database on the network, never a user or a password), which only names the database in the log
+// and the health check.
+const DB_SPEC = await databaseAtStart(process.env, logger).catch(async (err: Error) => {
+  logger.error("db.start_failed", `podium: ${err.message}; Podium will not start`, { code: (err as { code?: string }).code ?? "DB_CONFIG", reason: err.message });
+  await logging.close(1000);
+  process.exit(1);
+});
+const DB_PATH = DB_SPEC.label;
 // A short hand-set secret can be guessed (#255); `podiumctl` makes a 192-bit one. Never print the secret.
 if (TOKEN && TOKEN.length < 24) {
   logger.warn("server.weak_token", `podium: PODIUM_TOKEN is only ${TOKEN.length} characters; use at least 24 (podiumctl makes a long one for you)`, { length: TOKEN.length });
@@ -69,7 +80,7 @@ const fleetConfig = { ...configFromEnv(process.env, { home: os.homedir(), dbPath
 // database is open: the Fleet opens the Activity history's, which an adapter may keep apart and migrate only then.
 const { storage, fleet } = await openWithVersionRecord(DATA_DIR, DB_SPEC, logger, async () => {
   // A real server sets no test timing, so `reportingMs` is undefined and the storage keeps its 2-minute reporting threshold (#1623).
-  const storage = await openStorage(process.env, { reportingMs: testTimings.reportingMs });
+  const storage = await openStorageTarget(DB_SPEC, { reportingMs: testTimings.reportingMs });
   // The Activity history lives in its own file beside the database (#432), opened by the storage; nothing is written to it under the default policy.
   const fleet = new Fleet(storage, fleetConfig, Date.now, logger, { authOn: TOKEN !== null, secret: TOKEN });
   // The live set is read from the database before anything listens or sweeps.

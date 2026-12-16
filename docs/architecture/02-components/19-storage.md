@@ -113,6 +113,17 @@ its statement count with the wall (a report, a snapshot) uses these, and `docs/P
 `storageSpec` splits the value into its kind and target, and the server starts through it. A bad kind fails before anything
 else reads the path. The target only names the database: it labels it in the log and in the health check.
 
+The server opens what `storageTarget` returns (#1624, SPEC 7.2). It reads `PODIUM_DB` through `storageSpec`, and when
+`PODIUM_DB_PASSWORD_FILE` is set it reads the password from that file and puts it into the target through the kind's `password`
+entry; a kind without one (SQLite) refuses the setting, and so does a URL that already holds a password. The label never holds
+the password, and the target that does goes only to the adapter. Before anything migrates or listens, `databaseAtStart`
+(`server/src/dbStart.ts`) calls `reachStorage`, which loads the kind's `reach` entry, the adapter's own `reach.ts`, and runs it
+under `waitUntilReachable` in `storage/reach.ts`: one try a second for up to 60 s while the adapter says the failure is worth
+waiting for (refused, cut, unresolved, timed out, starting up), and a stop at once for anything else. The policy is written once;
+each adapter only connects, runs `SELECT 1` and sorts its driver's errors into the two kinds. A kind with no `reach` (a file) is
+not checked: opening the file is the check. The contract's `contractReach.ts` runs the check on every adapter against its test
+server, with a stand-in clock, and the start-up test (`server/src/dbStart.test.ts`) runs the real entry point.
+
 Where the server keeps its own files is a different question, answered by `dataDir`. That is `PODIUM_DATA_DIR` when it is
 set, and otherwise the folder of the database file, which is what it has always been (`/data` in the container, `data/`
 standalone). The TLS folder is `tls/` inside it. A kind whose target is not a file has no such folder, so for one the server
@@ -460,6 +471,7 @@ step has a guard that fails when it is missing.
 |---|---|---|
 | The adapter: every interface in `types.ts`, its schema and migrations, `contractAdapter.ts` with its `known` list, its `physical` list and `layouts()`, `testing.ts`, and a `gate.ts` and `globalSetup.ts` for its test server | `server/src/storage/<kind>/` | The compiler, and `adapters.test.ts` for a method with no case or a table, column or index the others do not have |
 | The registration, with its `testing` entry and its `label` | `server/src/storage/index.ts` | `adapters.test.ts` and `scripts/db-adapters.test.ts` |
+| For a database on the network: its `password` and `reach` entries in the registration, a `reach.ts` that sorts its driver's errors, and `reach()` on its `contractAdapter.ts` | `server/src/storage/index.ts`, the adapter's folder | The build, since `reach()` is required on a contract adapter; `contractReach.ts`, run by `adapters.test.ts`, then checks the wait and the password file on that kind. An adapter whose `reach()` returns null is checked as a file kind, and fails there unless its target is a file |
 | Its folder in `ADAPTERS` and its driver's names | `server/src/storage/neutral.test.ts` | The same test: an unlisted folder is read as app code, which may not name a database |
 | Its folder in the lists of adapter folders these tests skip or read: the Admin read registry's scan, and the Chat separation check | `server/src/fleet/adminReads.test.ts`, `server/src/storage/separation.test.ts` | `adminReads.test.ts` reads the adapter's store methods as unregistered Admin reads; `separation.test.ts` does not check the new adapter's `chat.ts` |
 | Its `globalSetup.ts` | `globalSetup` in `server/vitest.config.ts` | Nothing directly: with the variable set and no server answering, the run then fails test by test instead of once (`postgres/globalSetup.ts` also runs the "not set" check for every registered adapter) |

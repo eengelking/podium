@@ -9,12 +9,28 @@ import { openMariaDbStorage } from './index.js';
 import { openUpgradedMariaDb } from './upgradeTesting.js';
 import { mariadbSamplesPerf } from './samplesPerf.js';
 import { ACTIVITY_MIGRATIONS, CONSTRAINT_INDEX, MAIN_MIGRATIONS } from './schema.js';
+import { urlReachTargets } from '../contractReach.js';
 import { TEST_MARIADB, createTestDatabase, readPristine, resetTo, withConnection, type Pristine, type TestDatabase } from './testing.js';
 
 // Every statement the stores send goes through `MariaDbConn.statement` (#1309).
 countCalls(MariaDbConn.prototype, ['statement']);
 
 const target = (td: TestDatabase): string => td.url.replace(/^mariadb:\/\//, '');
+
+/** The CLIENT_SSL capability bit, in the low two bytes of the server's capabilities. */
+const CLIENT_SSL = 0x0800;
+
+/**
+ * The server's greeting (its first packet) with the CLIENT_SSL capability cleared, so a client that asks for TLS is told the server has
+ * none. The packet: a 4-byte header, the protocol version, the server version ending in a NUL, a 4-byte connection id, 8 bytes of
+ * scramble, a filler byte, then the low two bytes of the capabilities, little-endian.
+ */
+function withoutTlsFlag(greeting: Buffer): Buffer {
+  const out = Buffer.from(greeting);
+  const at = out.indexOf(0, 5) + 1 + 4 + 8 + 1;
+  out.writeUInt16LE(out.readUInt16LE(at) & ~CLIENT_SSL, at);
+  return out;
+}
 
 /** What the database holds, by name, read from its catalog: every table but the two records of applied steps, and every index a constraint did not make. */
 export async function readSchema(url: string, database: string): Promise<SchemaNames> {
@@ -124,6 +140,9 @@ export function mariadbContractAdapter(): ContractAdapter {
       // is not reachable over HTTP. A NaN is not in this list: every adapter stores it as NULL.
       { id: 'non-integer number', issue: '#823', why: 'a fraction, an infinity or a number of 1e21 or more is sent to an integer column or compared with one: MariaDB rounds a fraction to the nearest whole number and refuses the others, SQLite accepts each as it is (not reachable over HTTP)', input: (x) => typeof x === 'number' && !Number.isNaN(x) && !Number.isSafeInteger(x) },
     ],
+    // The check before start and the password file (#1624). MariaDB 11.4 turns TLS on by itself, so a refused TLS connection is made by a
+    // stand-in whose greeting says the server has none.
+    reach: () => urlReachTargets('mariadb', TEST_MARIADB!, '?ssl=true', () => createTestDatabase(), withoutTlsFlag),
     dispose: async () => {
       for (const { td, storage } of open.splice(0)) {
         await Promise.race([storage.close().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);

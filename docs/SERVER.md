@@ -65,6 +65,14 @@ podiumctl restore DIR --yes
 - Standalone mode keeps it in `~/.podium/data/`, with `activity.sqlite` beside it when Activity history is kept (on SQLite).
 - On PostgreSQL or MariaDB there is no second file: the Activity history is in the database you name with `PODIUM_DB`
   (the `podium_activity` schema on PostgreSQL, tables of its own on MariaDB).
+- `podiumctl start --db postgres` (or `--db mariadb`) has `podiumctl` run that database for you, in a container of its own
+  beside the server, on the volume `podium-postgres-data` (or `podium-mariadb-data`), in either mode. Podman or Docker must
+  be installed. The choice is saved as `PODIUMCTL_DB`, and it is refused together with `PODIUM_DB`: run the database yourself
+  or let `podiumctl` run it. The database starts first and the server once it is ready. Its passwords are made on the first
+  start and kept in `~/.podium/db/`, and each container reads them from a file, so none is on a command line or in a
+  container's environment. It runs with the recommended settings below and nothing else. `stop`, `status`, `logs --db`,
+  `shell --db`, `rm` and `rm --purge --yes` cover it too (`podiumctl --help`). It was tested under rootless Podman; under
+  Docker it is untested.
 
 By default, container mode publishes the port on `127.0.0.1` only. `--bind` sets the address it publishes on.
 
@@ -393,6 +401,7 @@ These are environment variables (see `.env.example`). Under `podiumctl` you set 
 | `PORT` | `4317` | Server port (the Vite proxy follows it) |
 | `HOST` | `127.0.0.1` | Bind address. Podium is for one machine; leave it on localhost |
 | `PODIUM_DB` | `data/podium.sqlite` | The database. A path or `:memory:` is a SQLite file. `postgres://user:password@host:5432/dbname` (or `postgresql://`) is a PostgreSQL 17 database (see [Using PostgreSQL](#using-postgresql)): it must exist, the server makes its own schemas (`podium` and `podium_activity`) in it, one server per database (a second one stops at start), and nothing is copied from a SQLite file. `mariadb://user:password@host:3306/dbname` is a MariaDB 11.x database (tested on 11.4), with the same rules: it must exist, the server makes its own tables in it, one server per database (see [Using MariaDB](#using-mariadb)). An unknown `kind://` stops the server at start, and the log and `/health` show `host:port/dbname`, never the user or the password (`podiumctl` uses `/data/podium.sqlite` in the container and `~/.podium/data/podium.sqlite` standalone). On SQLite a second file, `activity.sqlite`, is created beside it when the Admin keeps Activity history or turns on Session recording; on PostgreSQL that history is the schema `podium_activity` in the same database, and on MariaDB it is tables of its own in the same database |
+| `PODIUM_DB_PASSWORD_FILE` | not set | The path of a file that holds the database password, for PostgreSQL or MariaDB, so the password is not in `PODIUM_DB` or in the server's environment. The server reads it once at start and drops one trailing newline; nothing else is trimmed. `PODIUM_DB` then names the user and no password (`postgres://podium@host:5432/podium`). The server does not start when the file cannot be read or is empty, when `PODIUM_DB` holds a password as well (give it one way), or when `PODIUM_DB` is a SQLite file. Without this setting a URL that holds its password works as before. Whichever way the password comes, at start the server waits up to 60 s for a database that cannot be reached yet, and stops at once on a wrong password, an unknown user or database, or a refused TLS connection, logging the database's reason without the password |
 | `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database: the TLS CA (`tls/`) and `server-version.json`, the version a [backup](#backup-and-restore) records. Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
 | `PODIUM_HOST_HOME` | the server's own home | Home directory to show as `~` in session paths. `podiumctl` sets it to your home in the container, where the server's own home is `/home/node`. Ignored unless it is an absolute path |
 | `PODIUM_TOKEN` | empty | The admin secret. When set, the server has sign-in: `POST /api/fleet/report`, `POST /api/fleet/hook` and the other reporter routes take a client certificate on the reporter port and nothing else (a token is refused there), and `DELETE /api/fleet/sessions/:id` requires `X-Podium-Token` (this or a person's token). It also opens Admin |
@@ -475,6 +484,27 @@ is also untested.
 
 **Transactions.** A call outside a transaction waits while another task's transaction is open, and calls outside a transaction
 run one at a time, as on SQLite. The cost is the same as there: one slow transaction holds up the rest of the server.
+
+**Recommended settings.** Two settings are worth changing from the image's defaults, one for memory and one for
+reliability. None of the others that were measured made reports or the snapshot faster outside the run-to-run spread, and one
+made the server's start slower, so leave them at their defaults. Measured in #1624 on `postgres:17.12-alpine` in rootless
+Podman on a Mac, on a named volume, with `scripts/podium-perf-storage.mjs` (600 reports, runs alternating defaults and tuned,
+9 runs a side), on an empty database and on one grown to 11 GB (about a week of a fleet of 50 sessions of 20 agents, with more
+sessions and agents than a week would have):
+
+| Setting | Default | Recommended | Why | Measured |
+|---|---|---|---|---|
+| `max_connections` | 100 | 40 | Podium needs 15 (above); the rest leaves room for a backup and a shell. Each allowed connection reserves shared memory | Kept for memory, not speed. No change in start time (20 to 22 s and 21 to 23 s on the grown database) |
+| `--shm-size` (the container's `/dev/shm`) | 64 MB | 256 MB | Both Podman and Docker give a container 64 MB, and a parallel query can fail for lack of it | Kept for reliability, not speed |
+| `fsync`, `synchronous_commit`, `full_page_writes` | on | Leave them | They keep committed reports after a crash. Turning any off loses data | Not a candidate |
+| `shared_buffers` | 128MB | Leave it | Tried at 256MB | No gain: empty, report p50 9.1 and 9.2 ms; grown, start 23 to 26 s and 22 to 31 s |
+| `max_wal_size`, `checkpoint_timeout`, `wal_compression` | 1GB, 5min, off | Leave them | Tried at 2GB, 15min, `lz4` | No gain: grown, start 21 to 22 s and 19 to 22 s |
+| `jit` | on | Leave it | Tried off | No gain: grown, start 15 to 27 s and 21 to 22 s |
+| `random_page_cost` | 4 | Leave it | Tried at 1.1, the usual advice for an SSD | Slower: on the grown database the retention run at start took 44 to 88 s against 24 to 29 s with the default, and every report waits for it |
+
+With all of the tried settings together, on the grown database, report p99 one at a time was 29.7 ms (defaults) and 35.4 ms
+(tuned) and the snapshot p50 336 and 218 ms, each inside the other's range. The start-up retention run took 22 to 27 s with
+the defaults and 39 to 48 s with them all.
 
 **Backups.** Back up the PostgreSQL database (both schemas) with the server stopped, for example with `pg_dump`. That does not
 cover everything: `PODIUM_DATA_DIR` still holds the TLS folder (`tls/`), which has the CA key when built-in TLS is on. Lose it
@@ -563,6 +593,24 @@ would not see it. Podium writes on every report, so point it at the primary, nev
 **Transactions.** A call outside a transaction waits while another task's transaction is open, and calls outside a transaction
 run one at a time, as on SQLite and PostgreSQL. The cost is the same: one slow transaction holds up the rest of the server.
 
+**Recommended settings.** One server setting is worth changing from the image's default, and it is for memory, not speed. The
+others that were measured made no difference you could tell from the run-to-run spread, so leave them at their defaults
+(measured in #1624 on `mariadb:11.4.13` in rootless Podman on a Mac, a named volume, `scripts/podium-perf-storage.mjs` with 600
+reports and runs alternating defaults and tuned, 9 runs a side):
+
+| Setting | Default | Recommended | Why | Measured |
+|---|---|---|---|---|
+| `max_connections` | 151 | 40 | Podium needs 15 (above); the rest leaves room for a backup and a shell. Each connection the server allows reserves memory | Kept for memory, not speed. Not timed on its own |
+| `innodb_flush_log_at_trx_commit`, `innodb_doublewrite` | 1, ON | Leave them | They keep committed reports after a crash. Turning either off loses data | Not a candidate |
+| `skip-name-resolve` | ON in the image | Leave it | The official image already turns it on | A no-op, so not kept |
+| `innodb_buffer_pool_size`, `innodb_log_file_size`, `innodb_io_capacity` | 128M, 96M, 200 | Leave them | Tried as 256M, 512M and 1000 | No gain: report p50 9.1 and 9.2 ms, p99 32.1 and 33.1 ms, snapshot p50 14.2 and 14.6 ms, defaults and tuned, every range overlapping. On a database grown to a week of a large fleet the latency could not be timed (see the note on start below) |
+
+**A large database is slow to start.** At every start, and then every hour, Podium runs its retention and rebuilds the daily
+summaries, and reports wait while it runs. On a MariaDB database grown to about 15 GB (about a week of a fleet of 50 sessions of
+20 agents, with more sessions and agents than a week would have) that run was still going after 14 minutes, both with the
+image's defaults and with the larger buffer pool and log file tried above, and the first report of a timing run gave up after 5 minutes. The same data on PostgreSQL took 20
+to 30 seconds. Keep that in mind before you choose MariaDB for a large fleet.
+
 **Maintenance.** Podium runs no `OPTIMIZE TABLE`. InnoDB reuses the space of removed rows by itself, so the Activity history's
 compaction does nothing and reports 0 bytes freed. The size on Admin > About is MariaDB's own estimate of the tables' data and
 indexes.
@@ -590,6 +638,23 @@ secret and your settings; a backup leaves it out. `server-version.json`, in the 
 database the server last started with. The server writes it and a backup reads it, so do not edit it.
 
 A restore made with a database's own tools, or by copying files by hand, is not checked.
+
+**A database `podiumctl` runs** (`PODIUMCTL_DB=postgres` or `mariadb`) needs no `--dump`. `podiumctl backup DIR` dumps it with
+the database's own tool inside its container (`pg_dump` as `postgres` on the container's socket, `mariadb-dump` through the
+client option file in `~/.podium/db/`), so no password is on a command line or in the output. If the database is stopped it is
+started for the dump and stopped again after. The manifest is format 2: it also records that the database was run by `podiumctl`,
+the database server's version and its image. `podiumctl restore DIR --yes` checks the dump is of the same kind (and, for
+PostgreSQL, the same major version), keeps a dump of the database that is there now in `~/.podium/pre-restore-<time>/`, then
+drops and makes the database again and loads the backup (`pg_restore`, `mariadb`). If the load fails, it puts the kept dump back
+and says so with the tool's own error; nothing else is replaced. A backup taken with `--dump` from a database of the same kind
+that you ran yourself restores into a managed one the same way, without a version check. A format 1 backup still restores.
+
+Each `start` recreates the database's container on its volume, so a new pinned patch release reaches the install at the next
+start (MariaDB upgrades its own tables). `start` refuses a PostgreSQL volume of another major version. Changing `PODIUMCTL_DB` to
+another kind on an install whose server ran on the old one is refused unless `start` gets `--new-database`: the new kind starts
+without that data, the old data stays where it is (the SQLite file or the old volume) and comes back if the setting is changed
+back. Nothing is moved between kinds; that is #1635. `rm --purge --yes` deletes the volume of every kind `podiumctl` ran for the
+install, the old one included.
 
 ## What it costs to run
 

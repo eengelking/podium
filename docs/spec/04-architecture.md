@@ -118,7 +118,8 @@ Added after the first build. `docs/architecture/` ("Running as a service") recor
   Activity history), the `openssl` package the server calls to make certificates (built-in TLS, [7.7](07-server/07-07-hardening.md)),
   and `EXPOSE 4317 4318`.
 
-Nothing else is needed. There is no second service.
+Nothing else is needed. There is no second service, unless the person chooses a database that `podiumctl` runs
+([A database podiumctl runs](#a-database-podiumctl-runs), below).
 
 ### `podiumctl`
 
@@ -155,7 +156,8 @@ the server binds.
 - `podiumctl token` prints it. `--rotate` replaces it, and after a restart every open Admin session is over.
   People's own tokens, which are in the database, are unaffected.
 - An empty value is the deliberate "auth off" setting and is passed through to the server as empty.
-- Secrets reach the server through its environment, never a command line.
+- Secrets reach the server through its environment, never a command line. The password of a database `podiumctl`
+  runs reaches it through a file ([below](#a-database-podiumctl-runs)).
 
 ### Start on boot
 
@@ -168,6 +170,114 @@ the server binds.
   `brew upgrade` leaves in place.
 - `status` reports a unit that does not name the current script path as stale. Running `enable` again rewrites
   it.
+
+### A database podiumctl runs
+
+Added for #1624 ([DECISIONS 92](../decisions/92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md)).
+`podiumctl` can run PostgreSQL or MariaDB for an install, in a container of its own beside the server: "a managed database"
+below. A database the person runs themselves is not a managed database.
+
+**What does not change.** With SQLite, or with a `PODIUM_DB` URL that names a database the person runs, `podiumctl` reads no
+new setting, makes no network or second container, passes the same `run` arguments and the same server environment as before,
+and takes a backup from a `--dump` file as before. A test holds both installs' arguments and environment to what they were. The
+server's own check that its database is reachable at start ([7.2](07-server/07-02-database.md#reaching-the-database-at-start-1624)) is a server rule and
+applies to every PostgreSQL and MariaDB database, managed or not.
+
+**The setting.**
+
+- `PODIUMCTL_DB` in `config.env` chooses the database: `sqlite`, `postgres` or `mariadb`. Not set means `sqlite`.
+  `start --db <kind>` saves it, as `--mode` and `--port` are saved, and `config set PODIUMCTL_DB=<kind>` sets it for the next
+  `start` or `restart`. Any other value stops `start` with a message.
+- `postgres` or `mariadb` together with a `PODIUM_DB` URL stops `start`, and the message says to unset one of the two: a person
+  runs the database or lets `podiumctl` run it, never both. A `PODIUM_DB` that names a SQLite file is refused the same way.
+- A managed database needs Podman or Docker, in both modes. In standalone mode with neither installed, `start` refuses and says to
+  install one, or to run the database and set `PODIUM_DB`. `podiumctl` never installs a database through a package manager.
+- A change of kind on an install whose current database holds data stops `start`, unless the person adds `--new-database`.
+  Then `start` says what is left behind and that the old data is kept (the SQLite file, or the old volume) and comes back if the
+  setting is changed back. `podiumctl` does not move data between kinds (#1635).
+
+**What it runs.**
+
+- PostgreSQL is `postgres:17.<patch>-alpine` and MariaDB is `mariadb:11.4.<patch>`, each pinned to one patch release, MariaDB's
+  being the one the e2e suite runs. A test fails when `podiumctl`'s images name another major and minor version than the tested
+  ones in `scripts/db-adapters.mjs`, or when MariaDB's patch differs from the e2e image's.
+- The data is on a named volume, never a tmpfs. The database is `podium`, owned by the user `podium`. On PostgreSQL that role is
+  not a superuser and cannot create databases; on MariaDB the user has every privilege on `podium` and none elsewhere. The
+  image's superuser (`postgres`, or MariaDB's `root`) is kept for administration and Podium never connects as it.
+- The container runs with `--security-opt no-new-privileges` and `--cap-drop ALL`, and adds back `DAC_OVERRIDE`, `SETUID` and
+  `SETGID` only.
+- Settings that speed the database up ship only when their gain was measured against the image's defaults; `max_connections` and
+  `--shm-size` may ship for memory and reliability. `fsync`, `synchronous_commit`, `full_page_writes`,
+  `innodb_flush_log_at_trx_commit=1` and the doublewrite buffer are never turned off. The settings are one list in `podiumctl`,
+  and a test holds the recommended settings in [SERVER.md](../SERVER.md) equal to it.
+- **Container mode.** Both containers join the network `podium-net`. The database container publishes no port, and the server
+  reaches it by its container name.
+- **Standalone mode.** The database container publishes its port on `127.0.0.1` only. At the first start that is the kind's usual
+  port (5432 or 3306) when it is free, otherwise a free port. The port is saved as `PODIUMCTL_DB_PORT` and is not chosen again.
+
+**Names.** None of them is a name the live install (`podium`, `podium-data`, `localhost/podium:latest`) or a test script
+(`podium-test-*`, `podium-e2e-*`) uses.
+
+| Object | Name |
+|---|---|
+| Containers | `podium-postgres`, `podium-mariadb` |
+| Volumes | `podium-postgres-data`, `podium-mariadb-data` |
+| Network (container mode) | `podium-net` |
+| Password files | `~/.podium/db/` (under `PODIUMCTL_HOME` when it is set) |
+| Label on each of the above | `dev.podium.podiumctl=<kind>` |
+
+- `podiumctl` never removes or replaces a container or volume with one of these names that does not carry its label. A container
+  of that name without the label stops `start` with a message, and is left alone.
+- `PODIUMCTL_INSTANCE=<name>`, read from the environment and never saved, puts the instance name into the name of every object
+  `podiumctl` makes, the server's container, volume and image included (`podium-<name>`, `podium-<name>-postgres`, and so on). A
+  name is 1 to 20 lower-case letters and digits and is not `data`, `net`, `postgres`, `mariadb`, `test` or `e2e`. With an instance,
+  `enable` and `disable` refuse. A test runs every command under an instance against a stand-in engine and fails if a call names a
+  default object.
+
+**The password.**
+
+- The first start of a managed database makes its password, and a separate one for the image's superuser, from 24 random bytes
+  written as hex. They are kept in `~/.podium/db/<kind>.password` and `~/.podium/db/<kind>-superuser.password`, each of mode 0640,
+  in a folder of mode 0700 (DECISIONS 92). Neither is written to `config.env`. Each container that reads a file (the database,
+  the server running as `node`, the backup client under `exec`) gets read access through the file's group, never by a looser
+  mode.
+- No password is ever on a command line, in a log, or in anything `podiumctl` prints. A test runs every command against a
+  stand-in engine and fails if a password, or a URL holding one, appears in an argument or in the output.
+- The database container reads its passwords from the files, mounted read-only (`POSTGRES_PASSWORD_FILE`,
+  `MARIADB_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE`), so they are not in its environment. PostgreSQL's role `podium` is made at
+  every start by SQL that `podiumctl` sends to `psql` on its standard input, as `postgres` on the container's own socket. The
+  SQL holds the password's SCRAM-SHA-256 verifier, never the password.
+- The server gets a `PODIUM_DB` URL with no password in it, and reads the password from its file through the server's
+  password-file setting, `PODIUM_DB_PASSWORD_FILE` ([7.2](07-server/07-02-database.md#reaching-the-database-at-start-1624)). In container mode the file is mounted
+  read-only into the server's container. The URL is built at each start and never written to `config.env`.
+- `config` shows `PODIUMCTL_DB` and where the password file is, never the password, and `config --show-token` does not print it.
+
+**Start order.**
+
+- `start` checks the engine, makes `podium-net` in container mode when it is not there, recreates the database container on the
+  same volume, waits up to 60 s for it to be ready (`pg_isready`, or MariaDB's `healthcheck.sh --connect --innodb_initialized`),
+  and only then starts the server. A database that is not ready in time stops `start` with the last lines of the database's log,
+  and the server is not started.
+- Under Podman the server's container names the database container as a requirement (`--requires`), so the engine starts the
+  database first even when it starts the server itself. Docker has no such option for one container, and the server's own check
+  ([7.2](07-server/07-02-database.md#reaching-the-database-at-start-1624)) covers it.
+- The database container has `--restart unless-stopped`, as the server's has. `enable` writes the same unit as now: `podiumctl
+  start` and `podiumctl run` start the database first.
+
+**The other commands.**
+
+- `stop` stops the server, then the database (`stop -t 30`, so it shuts down cleanly). The data is kept. `restart` is `stop`
+  then `start`.
+- `status` adds a `database:` line with the kind, the version, the container's state and health, and the volume (and the port in
+  standalone mode), and says when the database runs while the server is stopped.
+- `logs --db` shows the database's log, with `-f` and `--tail` as for the server. `shell --db` opens `psql` or `mariadb` inside the
+  database's container as `podium`.
+- `rm` removes the database's container and keeps its volume. `rm --purge --yes` also deletes the volume, the network and
+  `~/.podium/db/`, and says so first.
+- `backup` and `restore` dump and load a managed database themselves ([13.9](13-the-brain/13-09-storage-limits-and-retention.md#139-backup-and-restore)).
+- **Upgrades.** Each `start` recreates the database container, so a new pinned patch reaches the install at its next start, on
+  the same volume. MariaDB runs with `MARIADB_AUTO_UPGRADE=1`. `start` refuses a PostgreSQL volume whose `PG_VERSION` names
+  another major than the image's, and names the volume and both versions.
 
 ### The mod is not containerized
 

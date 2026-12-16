@@ -10,6 +10,8 @@ order: 8
 
 # 8. Podman, one image, one volume
 
+**Amended by [92](92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md) (#1624).** `podiumctl` may now run a PostgreSQL or MariaDB container beside the server, when a person chooses one. The text below records what was true when this was decided.
+
 **Decision.** The container runs under Podman (not Docker). The server and the UI ship in one image with a
 `/data` volume for the SQLite file. Nothing else runs beside it.
 

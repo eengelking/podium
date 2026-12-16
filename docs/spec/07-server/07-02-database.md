@@ -943,6 +943,42 @@ The thresholds are env-configurable: `RETAIN_SAMPLES_MS`, `RETAIN_EVENTS_MS`, `R
 `RETAIN_ADMIN_LOG_MS` and `RETAIN_ROLLUP_MS` (395 days). `GET /api/admin/log` also returns the period as `retainMs`, and Admin > Admin log says
 "Entries are kept for N days."
 
+## Reaching the database at start (#1624)
+
+These hold for PostgreSQL and MariaDB, whether `podiumctl` runs the database ([4.4](../04-architecture.md#a-database-podiumctl-runs),
+[DECISIONS 92](../../decisions/92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md))
+or the person runs it. SQLite has no server to reach: opening the file is the check, as before.
+
+**The password from a file.** The setting is `PODIUM_DB_PASSWORD_FILE`, the path of the file. It is named the way the other
+database settings are (`PODIUM_DB`, `PODIUM_DATA_DIR`), with the `_FILE` ending the database images use for the same thing
+(`POSTGRES_PASSWORD_FILE`, `MARIADB_PASSWORD_FILE`). An empty value is the same as not setting it.
+
+- When the setting names a file, the server reads the database password from it once at start, drops one trailing newline (`\n`)
+  and nothing else (no other space or line ending is trimmed), and connects with it. The `PODIUM_DB` URL then holds the user and
+  no password.
+- An unreadable or empty file stops the server at start, as does a file that holds only the newline. The message names the file
+  and the reason (`ENOENT`, `EACCES`, `EISDIR` and the like) and never holds its content.
+- A `PODIUM_DB` URL that holds a password while the setting is set stops the server at start and says to give the password one way.
+  The setting with a SQLite `PODIUM_DB` stops the server at start too.
+- Without the setting, a URL that holds its password works as before.
+- The password is never logged, returned by `/health` or put in an error, whichever way it came.
+
+**The check before start.** Before it migrates and before it opens any port, the server connects to its database and checks
+that it answers. The check runs at every start on PostgreSQL or MariaDB, whether the password came from the file or from the URL.
+
+- While the database cannot be reached yet (the connection is refused or cut, the host name does not resolve yet or the host is not
+  routed yet, the connection times out, or the database says it is starting up), the server tries again, once a second, until it
+  answers or 60 s have passed. The 60 s is the same wait `podiumctl start` gives a managed database. One try may take up to 5 s to
+  connect before it counts as a timeout, so the last try can end a few seconds after the 60 s.
+- A failure that waiting cannot fix stops the server at once: a wrong password, an unknown user or database, or a refused TLS
+  connection (a server without TLS, or a certificate that does not verify). So does any failure the adapter does not know as one
+  of the kinds above.
+- The server logs one line when it starts waiting and one when the database answers, naming the database by its label
+  (`host:port/dbname`), never the user or the password. When it gives up, or stops at once, it logs one line with the database's
+  label and the database's own last error, without the password, and exits with a non-zero status. A database that answers at
+  the first try logs nothing more than before.
+- Each adapter says which of its driver's failures are worth waiting for; the wait itself is the same for every database.
+
 ## PostgreSQL (#822)
 
 `PODIUM_DB=postgres://user:password@host:5432/dbname` (or `postgresql://`) makes PostgreSQL the database
@@ -970,6 +1006,8 @@ tables above, and every rule that comes with them, hold on PostgreSQL as written
 - **Limits.** One server process for each database: the server holds a session advisory lock, and a second server on the same
   database stops at start. Podium does not move data from a SQLite file into PostgreSQL, and it supports no read replica or high
   availability. The password is never logged or returned by `/health`, which show `host:port/dbname`.
+- **Run by `podiumctl`.** `podiumctl` can run PostgreSQL 17 for an install, in a container beside the server
+  ([A database podiumctl runs](../04-architecture.md#a-database-podiumctl-runs)).
 
 ## MariaDB (#823)
 
@@ -1002,6 +1040,8 @@ that comes with them, hold on MariaDB as written, with these differences in how 
   second server on the same database stops at start. Podium does not move data from a SQLite file or a PostgreSQL database into
   MariaDB, it supports no replica, cluster or high availability, and MySQL is not supported. The password is never logged or
   returned by `/health`, which show `host:port/dbname`.
+- **Run by `podiumctl`.** `podiumctl` can run MariaDB 11.4 for an install, in a container beside the server
+  ([A database podiumctl runs](../04-architecture.md#a-database-podiumctl-runs)).
 
 <!-- nav:start -->
 ---

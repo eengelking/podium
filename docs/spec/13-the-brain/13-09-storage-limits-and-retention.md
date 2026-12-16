@@ -192,9 +192,15 @@ Where a rule says a mirror's base is kept and another says an old version is pur
 the brain. The steps are in [Back up and restore](../../user-guide/12-back-up-and-restore.md), and
 [SERVER.md](../../SERVER.md#backup-and-restore) says what lives outside the database.
 
-- **Back up with the server stopped.** Both commands refuse while one runs. `podiumctl` copies the SQLite files; for PostgreSQL
-  and MariaDB the person uses the database's own dump tool and gives the file to `backup`, which cannot tell when or from what
-  version it was taken. `podiumctl` never connects to a database.
+- **Back up with the server stopped.** Both commands refuse while one runs. `podiumctl` copies the SQLite files. For a
+  PostgreSQL or MariaDB database the person runs, the person uses the database's own dump tool and gives the file to `backup`,
+  which cannot tell when or from what version it was taken. For a database `podiumctl` runs
+  ([4.4](../04-architecture.md#a-database-podiumctl-runs), DECISIONS 92), `podiumctl` takes the dump itself and loads it on
+  restore, with the database's own tools inside the database's container (`pg_dump` and `pg_restore`, `mariadb-dump` and
+  `mariadb`), and needs no `--dump`. The backup records the database server's version. Before a restore loads a dump, `podiumctl`
+  checks it is a dump of that kind and takes a dump of the database that is there now into a `pre-restore-<time>` folder; if the
+  load fails, it puts that dump back. `podiumctl` opens no connection of its own to a database, and runs no query on a Podium
+  table.
 - **A backup records the server version and build** it was taken from. The server writes both into its data folder once it has
   migrated the database, and removes the old record before it migrates, so a backup never trusts a record it cannot rely on.
 - **A restore into a different version or build is refused.** A server that starts on an older database migrates it and cannot

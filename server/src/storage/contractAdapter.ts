@@ -59,6 +59,28 @@ export interface SamplesPerf {
   close(): Promise<void>;
 }
 
+/**
+ * The adapter's test server, for the check before start and the password file (#1624). A target is what follows the kind's `scheme://`, and
+ * none of them holds a password: the cases put it in a file and give the file to PODIUM_DB_PASSWORD_FILE, as a server is given it.
+ */
+export interface ReachTargets {
+  /** The test server's own database. */
+  target: string;
+  password: string;
+  /** Where the test server listens, for a stand-in that comes up late in front of it. */
+  server: { host: string; port: number };
+  /** `target` on another host and port. */
+  at(host: string, port: number): string;
+  /** `target` with another user. */
+  otherUser(user: string): string;
+  /** `target` naming another database. */
+  otherDatabase(name: string): string;
+  /** A target asking for TLS from a server that refuses it: the test server, or a stand-in in front of it when it accepts TLS. `close` stops what was started. */
+  tlsRefused(): Promise<{ target: string; close(): Promise<void> }>;
+  /** A fresh, empty database on the test server; `drop` removes it. */
+  database(): Promise<{ target: string; drop(): Promise<void> }>;
+}
+
 export interface ContractAdapter {
   /** The registry name of the kind. Failures name it. */
   name: string;
@@ -85,6 +107,8 @@ export interface ContractAdapter {
   physical: PhysicalDifference[];
   /** Defects of this adapter that another issue owns. Empty when there are none. */
   known: KnownDefect[];
+  /** Its test server for the check before start (#1624), or null for a kind with no server to reach (a file): opening it is the check, and it takes no password. */
+  reach(): ReachTargets | null;
   /** Removes anything a failed test left behind. Called once after the adapter's suites. */
   dispose(): Promise<void>;
 }

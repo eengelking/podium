@@ -11,8 +11,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PREFIX = "dev.podium.";
 const ISSUE = "dev.podium.issue";
 const WORKTREE = "dev.podium.worktree";
-/** Objects of the maintainer's own Podium: never touched, whatever they carry. */
-const PROTECTED = new Set(["podium", "podium-data"]);
+/**
+ * Objects of the maintainer's own Podium: never touched, whatever they carry. The server's container and volume, and the fixed names of a
+ * database podiumctl runs (SPEC 4, "A database podiumctl runs", #1624), so keeping them does not rest on their labels alone. An instance's names (podium-<name>-...)
+ * are not here: they carry the labels and are removed like any other test leftover.
+ */
+const PROTECTED = new Set(["podium", "podium-data", "podium-postgres", "podium-postgres-data", "podium-mariadb", "podium-mariadb-data", "podium-net"]);
 /** The labels that hold a run's id, on everything one run makes. */
 const RUN_LABELS = ["dev.podium.e2e", "dev.podium.test-db"];
 
@@ -26,7 +30,7 @@ worktree is gone, so the run's owner is. An object of a worktree that still exis
 that worktree may be in the middle of a run or about to start one.
 An object with no ${PREFIX}* label, or only the older run label (${PREFIX}e2e, ${PREFIX}test-db), is reported as unknown and never removed.
 An object is kept when it is running, when it belongs to a run that has a running container, when its worktree path still exists on disk
-though this checkout does not list it (another clone), and when its worktree is listed. \`podium\` and \`podium-data\` are never touched. Removal is by id or
+though this checkout does not list it (another clone), and when its worktree is listed. ${[...PROTECTED].map((n) => `\`${n}\``).join(", ")} are never touched. Removal is by id or
 name, one object at a time (rm -f -v, volume rm -f, network rm -f, rmi); there is no prune.
 
   --remove          remove what is listed as removable

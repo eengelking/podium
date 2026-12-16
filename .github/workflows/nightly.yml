@@ -31,14 +31,14 @@ jobs:
     # self-hosted runners are containers on a shared Podman host, where a service's published port is not reachable as localhost. `npm test`
     # fails when an adapter's test server is not configured and PODIUM_TEST_ONLY is not set here on purpose: a nightly runs every adapter
     # (scripts/db-adapters.test.ts holds this file to scripts/db-adapters.mjs, so the next adapter fails `npm test` until it is added here).
-    # The services have no password: they live for one job and only the runner reaches them.
+    # The services have a password made from the run: they live for one job and only the runner reaches them.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
         ports:
           - 5432:5432
         options: >-
@@ -50,7 +50,7 @@ jobs:
       mariadb:
         image: mariadb:11.4
         env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+          MARIADB_ROOT_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
           MARIADB_DATABASE: podium_test
         ports:
           - 3306:3306
@@ -61,8 +61,8 @@ jobs:
           --health-retries 24
           --tmpfs /var/lib/mysql:rw,size=1g
     env:
-      PODIUM_TEST_PG: postgres://postgres@localhost:5432/postgres
-      PODIUM_TEST_MARIADB: mariadb://root@127.0.0.1:3306/podium_test
+      PODIUM_TEST_PG: postgres://postgres:ci${{ github.run_id }}${{ github.run_attempt }}@localhost:5432/postgres
+      PODIUM_TEST_MARIADB: mariadb://root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3306/podium_test
     outputs:
       sha: ${{ steps.tip.outputs.sha }}
       skip: ${{ steps.tip.outputs.skip }}

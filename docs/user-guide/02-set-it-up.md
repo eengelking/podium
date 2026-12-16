@@ -31,11 +31,15 @@ podiumctl person add <your name>
 It prints your console token once and saves your reporter config in `~/.podium/`, where the reporter finds it. Or do the same in the
 console, under Admin > People. More in [Built-in TLS](../SERVER.md#built-in-tls).
 
-Two options for the server:
+Three options for the server:
 
 - **Plain Node process instead of a container.** Run `podiumctl build --mode standalone` once, then
   `podiumctl start --mode standalone`.
 - **Start when you log in.** Run `podiumctl enable`.
+- **PostgreSQL or MariaDB instead of SQLite.** Choose it on the first start, `podiumctl start --db postgres` (or
+  `--db mariadb`), and `podiumctl` runs that database in a container beside the server and makes its password. Choose before
+  people start using it: changing the kind later starts on an empty database. See
+  [A database podiumctl runs](06-everyday-commands.md#a-database-podiumctl-runs).
 
 ## 2. Install the reporter mod
 

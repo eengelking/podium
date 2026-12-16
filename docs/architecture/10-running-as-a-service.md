@@ -80,8 +80,12 @@ SPEC 13.9 (#1392); the steps are in [Back up and restore](../user-guide/12-back-
 - **The label.** `podiumctl` works the label out from `PODIUM_DB` with `dbLabel` and a backup requires it to match the record.
   `scripts/podiumctl.test.ts` compares it with `storageSpec` over the URL forms. A URL that could show part of a password
   is refused.
-- **The copy.** `podiumctl` copies files and never connects to a database; a PostgreSQL or MariaDB dump is the person's. The
-  manifest lists each file's SHA-256. A restore compares version and build (`releaseCheck`), verifies every file, stages
+- **The copy.** `podiumctl` copies files and never connects to a database it does not run; a dump of one the person runs is
+  theirs (#1624). For a PostgreSQL or MariaDB that `podiumctl` runs (`PODIUMCTL_DB`), `backup` runs the database's own dump
+  tool inside its container with `exec`, writes a format 2 manifest (database kind, version and image), and `restore` first
+  keeps a dump of what is there in `pre-restore-<time>`, loads the backup with the database's own tool and puts the kept dump
+  back if the load fails. A PostgreSQL dump restores into the same major version only. No password is ever an argument
+  (DECISIONS 92). The manifest lists each file's SHA-256. A restore compares version and build (`releaseCheck`), verifies every file, stages
   copies beside their destinations and swaps the whole set, keeping what was there in `pre-restore-<time>` and undoing the
   moves if one fails.
 - **Container mode.** The same file operations (`dataFiles`) run as `node -e` in a throwaway container of the Podium image
