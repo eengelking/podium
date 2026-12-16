@@ -1023,6 +1023,8 @@ export interface ChatPinsApi {
   link(messageId: string, link: { memoryId: string | null; requestId: string | null }): Promise<boolean>;
   /** The pins a person placed (#1515), oldest first (time, then the earlier pin), at most 500. */
   heldBy(personId: number): Promise<ChatPin[]>;
+  /** Everyone who has placed a pin that stands (#1515): their id, the name on their newest pin and how many they hold, by id, at most 1000. The Admin finds the pins of people who left in it. */
+  pinners(): Promise<{ personId: number; name: string; pins: number }[]>;
   /** Moves these pins to another person (an Admin's assignment of a departed person's pins, #1515). Returns how many moved. */
   reassign(messageIds: readonly string[], to: ChatPinActor): Promise<number>;
   /** When each of these messages was last unpinned (#1515), for the line a conversation shows; a message never unpinned is left out. In the order asked. */
@@ -1660,6 +1662,11 @@ export interface BrainStore {
    * flagged or trashed, and `invalid` for a project memory or one no pin holds.
    */
   assignMemory(id: string, toPersonId: number, now: number): Promise<MemoryRow>;
+  /**
+   * How much a memory holds besides its text (#1515): its versions, the resources and references of its current version, and its links. Counts only, never any text, for the dialog that asks whether an unpin keeps the
+   * memory. Undefined for no memory or a tombstone.
+   */
+  relatedCounts(memoryId: string): Promise<{ versions: number; resources: number; links: number; references: number } | undefined>;
   /** Records that an active or flagged memory was confirmed to be still true, by whom and when (SPEC 13.2). It is not a change: no version, change id or `updatedAt`. Rejects with `not-found` for any other memory. */
   markChecked(id: string, by: BrainActor, now: number): Promise<MemoryRow>;
   /** Brings a trashed memory back, to the state it had, within the trash window. Rejects with `not-found` after it. */

@@ -45,10 +45,12 @@ export function pinMemoryCases(o: Openers): void {
       expect(await rec('request is gone', p.byRequest(REQ))).toBeNull();
       // Ed's pins, oldest first; then they move to Eve.
       expect(ids(await rec('Ed\'s pins', p.heldBy(ED.id)))).toEqual(['pub_m2', 'cnv_m1']);
+      expect(await rec('who holds pins', p.pinners())).toEqual([{ personId: ED.id, name: 'Ed', pins: 2 }, { personId: EVE.id, name: 'Eve', pins: 1 }]);
       expect(await rec('move Ed\'s pins', p.reassign(['cnv_m1', 'pub_m2', 'cnv_m1'], EVE))).toBe(2);
       expect(await rec('move none', p.reassign([], EVE))).toBe(0);
       expect(await rec('Ed holds none', p.heldBy(ED.id))).toEqual([]);
       expect(ids(await rec('Eve\'s pins', p.heldBy(EVE.id)))).toEqual(['pub_m3', 'pub_m2', 'cnv_m1']);
+      expect(await rec('who holds pins, after', p.pinners())).toEqual([{ personId: EVE.id, name: 'Eve', pins: 3 }]);
       // A notice that names its people: each is told whatever they read, and a reader of the thread who is not named is not.
       expect(await rec('tell two', p.tell({ kind: 'assigned', thread: 'public:ops', messageId: 'pub_m2', by: ROOT, byAdmin: true, personIds: [EVE.id, ED.id, EVE.id], at: T0 + 10 }))).toEqual([1, 2]);
       expect(await rec('tell none', p.tell({ kind: 'released', thread: 'public:ops', messageId: 'pub_m2', by: ROOT, byAdmin: false, personIds: [], at: T0 + 10 }))).toEqual([]);
@@ -145,11 +147,20 @@ export function pinMemoryCases(o: Openers): void {
     const ed = await person(s, 'ed');
     const m = await fromPin(s, ed.id, 'cnv_m1');
     expect(m).toMatchObject({ sourceMessage: 'cnv_m1', sourceThread: 'convo:cnv_1', sourceAt: T0, sourceRemovedAt: null, pinMessage: 'cnv_m1', shareThread: null, type: 'user' });
+    // What it holds besides its text, as counts: nothing yet, then a version, a resource, a reference and a link.
+    expect(await s.brain.relatedCounts(m.id)).toEqual({ versions: 1, resources: 0, links: 0, references: 0 });
+    const body = 'See server/src/x.ts and #12.';
+    const saved = await s.brain.saveMemory(m.id, { version: m.versionId!, content: text({ type: 'user', body, resources: [{ name: 'r1', description: 'd', content: 'c' }] }), author: AGENT }, T0 + 1);
+    const other = await s.brain.createMemory({ kind: 'personal', ownerId: ed.id, projectId: null, content: text({ type: 'user', name: 'other' }), author: AGENT }, T0);
+    await s.brain.addEdge({ kind: 'related', fromId: m.id, toId: other.id, by: AGENT }, T0 + 1);
+    expect(await s.brain.relatedCounts(m.id)).toEqual({ versions: 2, resources: 1, links: 1, references: 2 });
+    expect(saved.memory.pinMessage).toBe('cnv_m1');
+    expect(await s.brain.relatedCounts('00000000-0000-4000-8000-000000000999')).toBeUndefined();
     await expect(s.brain.trashMemory(m.id, ADMIN, T0 + 1)).rejects.toMatchObject({ code: 'pinned' });
     // An unpin of another message changes nothing; the pin's own frees it, and where it came from stays.
     expect(await s.brain.unpinMemory(m.id, 'cnv_other', T0 + 2)).toMatchObject({ pinMessage: 'cnv_m1' });
     const freed = await s.brain.unpinMemory(m.id, 'cnv_m1', T0 + 3);
-    expect(freed).toMatchObject({ pinMessage: null, shareThread: null, sourceMessage: 'cnv_m1', rev: m.rev, updatedAt: m.updatedAt });
+    expect(freed).toMatchObject({ pinMessage: null, shareThread: null, sourceMessage: 'cnv_m1', rev: saved.memory.rev, updatedAt: saved.memory.updatedAt });
     expect(await s.brain.trashMemory(m.id, ADMIN, T0 + 4)).toMatchObject({ state: 'trashed' });
     // A memory a request made is held by the pin once it is attached; another message's pin is refused; the same one again changes nothing.
     const p = await s.projects.create('alpha', T0);

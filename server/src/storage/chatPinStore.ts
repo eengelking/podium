@@ -60,6 +60,8 @@ export interface ChatPinDb {
   setLink(messageId: string, memoryId: string | null, requestId: string | null): Promise<number>;
   /** The pins a person placed, oldest first (`pinned_at`, then `seq`). */
   pinsBy(personId: number, limit: number): Promise<DbPin[]>;
+  /** Each person with a pin, by id: the name of their newest pin and how many. */
+  pinnerRows(limit: number): Promise<{ pinned_by_id: number; name: string; n: number }[]>;
   /** Moves these pins to another person; how many. */
   setPinner(messageIds: readonly string[], id: number | null, name: string): Promise<number>;
   /** Records (or moves on) when a message was unpinned. */
@@ -89,6 +91,8 @@ const PINS_PAGE_MAX = 100;
 const PINS_HELD_MAX = 500;
 /** The most releases one read returns. */
 const RELEASES_MAX = 500;
+/** The most pinners one read returns. */
+const PINNERS_MAX = 1000;
 const NAME_MAX = 200;
 const NOTICE_KINDS: readonly ChatPinNoticeKind[] = ['removed', 'released', 'request-ended', 'assigned'];
 
@@ -200,6 +204,9 @@ export function chatPinStoreOver(db: ChatPinDb): ChatPinsApi {
       checkLinkId('memory id', link.memoryId);
       checkLinkId('request id', link.requestId);
       return (await db.setLink(messageId, link.memoryId, link.requestId)) > 0;
+    },
+    async pinners() {
+      return (await db.pinnerRows(PINNERS_MAX)).map((r) => ({ personId: Number(r.pinned_by_id), name: r.name, pins: Number(r.n) }));
     },
     async heldBy(personId) {
       return (await db.pinsBy(personId, PINS_HELD_MAX)).map(toPin);

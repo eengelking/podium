@@ -1470,6 +1470,18 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return (await db.edgeRows(memoryId)).map(edgeOf);
     },
 
+    async relatedCounts(memoryId) {
+      const row = await db.memoryRow(memoryId);
+      if (!row || row.state === 'deleted') return undefined;
+      const [versions, edges, resources, references] = await Promise.all([
+        db.versionRows(memoryId),
+        db.edgeRows(memoryId),
+        row.version_id === null ? [] : db.versionResources(row.version_id),
+        row.version_id === null ? [] : db.versionReferences(row.version_id),
+      ]);
+      return { versions: versions.length, resources: resources.length, links: edges.length, references: references.length };
+    },
+
     async openRequest(input: NewRequest, now, o) {
       checkTime(now);
       const limits = await limitsFor(o);
