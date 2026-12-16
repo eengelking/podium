@@ -36,9 +36,6 @@ export async function isPinned(db: PgDb, messageId: string): Promise<boolean> {
 const PIN_COLS = 'message_id, thread, pinned_by_id, pinned_by_name, pinned_at, memory_id, request_id, shared';
 const NOTICE_COLS = 'n.id, n.kind, n.thread, n.message_id, n.by_id, n.by_name, n.by_admin, n.person_id, n.created_at';
 /** Each person with a pin, the name on their newest pin, and how many (#1515). */
-const PINNERS = `SELECT p.pinned_by_id AS pinned_by_id, COUNT(*) AS n,
-  (SELECT q.pinned_by_name FROM chat_pins q WHERE q.pinned_by_id = p.pinned_by_id ORDER BY q.pinned_at DESC, q.seq DESC LIMIT 1) AS name
-  FROM chat_pins p WHERE p.pinned_by_id IS NOT NULL GROUP BY p.pinned_by_id ORDER BY p.pinned_by_id LIMIT ?`;
 const marks = (n: number): string => Array.from({ length: n }, () => '?').join(', ');
 
 export function pgChatPinDb(db: PgDb): ChatPinDb {
@@ -58,7 +55,7 @@ export function pgChatPinDb(db: PgDb): ChatPinDb {
     pinOfRequest: (requestId) => db.get<DbPin>(`SELECT ${PIN_COLS} FROM chat_pins WHERE request_id = ? ORDER BY seq LIMIT 1`, [requestId]),
     setLink: (messageId, memoryId, requestId) => db.run('UPDATE chat_pins SET memory_id = ?, request_id = ? WHERE message_id = ?', [memoryId, requestId, messageId]),
     pinsBy: (personId, limit) => db.all<DbPin>(`SELECT ${PIN_COLS} FROM chat_pins WHERE pinned_by_id = ? ORDER BY pinned_at, seq LIMIT ?`, [personId, limit]),
-    pinnerRows: (limit) => db.all<{ pinned_by_id: number; name: string; n: number }>(PINNERS, [limit]),
+    pinnerRows: (limit) => db.all<{ pinned_by_id: number; name: string; n: number }>(`SELECT p.pinned_by_id AS pinned_by_id, COUNT(*) AS n, (SELECT q.pinned_by_name FROM chat_pins q WHERE q.pinned_by_id = p.pinned_by_id ORDER BY q.pinned_at DESC, q.seq DESC LIMIT 1) AS name FROM chat_pins p WHERE p.pinned_by_id IS NOT NULL GROUP BY p.pinned_by_id ORDER BY p.pinned_by_id IS NULL, p.pinned_by_id LIMIT ?`, [limit]),
     setPinner: (ids, id, name) => db.run(`UPDATE chat_pins SET pinned_by_id = ?, pinned_by_name = ? WHERE message_id IN (${marks(ids.length)})`, [id, name, ...ids]),
     upsertUnpin: async (messageId, at) =>
       void (await db.run('INSERT INTO chat_unpins (message_id, unpinned_at) VALUES (?, ?) ON CONFLICT (message_id) DO UPDATE SET unpinned_at = EXCLUDED.unpinned_at', [messageId, at])),
