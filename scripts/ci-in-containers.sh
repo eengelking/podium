@@ -214,6 +214,13 @@ for i in ${KINDS[@]+"${!KINDS[@]}"}; do
   RUN_ENV+=(-e "${DB_VARS[$i]}")
 done
 for n in ${env_names[@]+"${env_names[@]}"}; do RUN_ENV+=(-e "$n"); done
+# Under GitHub Actions (or CI_PROBE=1) say how the test container is run and prove, with the same arguments, that it can write into the
+# checkout, so a permission failure on a runner shows its cause in the log at once instead of as an error from the tests.
+if [[ -n "${CI_PROBE:-${GITHUB_ACTIONS:-}}" ]]; then
+  echo "ci-in-containers: test container: $engine run --network $net ${SEC_ARGS[*]:-} ${USER_ARGS[*]:-} -v $here:$here -w $workdir $node_image"
+  "$engine" run --rm --name "$runner_name-probe" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} \
+    -v "$here:$here" -w "$workdir" "$node_image" sh -c 'echo "probe: $(id)"; ls -ldn . server 2>&1 | sed "s/^/probe: /"; if touch server/.ci-probe 2>/dev/null; then rm -f server/.ci-probe; echo "probe: can write into server/"; else echo "probe: CANNOT write into server/"; fi' </dev/null 2>&1 || true
+fi
 RUN_PID=""
 "$engine" run --name "$runner_name" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${RUN_ENV[@]}" \
   -v "$here:$here" -w "$workdir" "$node_image" "$@" </dev/null &
