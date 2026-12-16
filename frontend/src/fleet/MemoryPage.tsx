@@ -13,7 +13,7 @@ import { Modal } from "./components/Modal";
 import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
 import { PIN_ACT_WORDS, whenOf } from "./recordLines";
 import { chatThreadHash } from "../route";
-import type { MemoriesApi, MemoryDetail, MemoryLogEntry, MemoryLogPage, RequestsApi } from "./respondApi";
+import { syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type RequestsApi, type SyncApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
 import { decidePhrase, toldPhrase } from "./requestParts";
@@ -35,7 +35,7 @@ const ACT_WORDS: Record<string, string> = {
 
 const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
 
-export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
+export function MemoryPage({ api, requests, sync = syncApi, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; sync?: SyncApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
   const [data, setData] = useState<MemoryDetail | null>(null);
   const [dialog, setDialog] = useState<"flag" | "clear" | "submit" | null>(null);
   const [err, setErr] = useState("");
@@ -52,6 +52,8 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
   const [logPage, setLogPage] = useState(1);
   const [logSize, setLogSize] = useState(25);
   const [said, setSaid] = useState("");
+  /** The version a sync merged by itself, until the person looks at it (#1411, SPEC 13.5): the notice is about that version, so a memory that moved on carries none. */
+  const [merged, setMerged] = useState<string | null>(null);
   const dialogOpener = useRef<HTMLElement | null>(null);
 
   const load = useCallback(async () => {
@@ -68,6 +70,15 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
     }
   }, [api, id]);
   const reload = useLive(rev, load, id);
+  const loadMerge = useCallback(async () => {
+    try {
+      setMerged((await sync.merges()).merges.find((x) => x.memoryId === id)?.versionId ?? null);
+    } catch {
+      // A notice that cannot be read is not shown; the memory is.
+      setMerged(null);
+    }
+  }, [sync, id]);
+  useLive(rev, loadMerge, id);
 
   const loadLog = useCallback(async () => {
     if (!logOn) return;
@@ -217,6 +228,16 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
           </p>
         </div>
       </div>
+      {m.kind === "personal" && merged !== null && merged === m.version && !trashed && (
+        <div className="warnbar" role="status" data-testid="merge-notice">
+          <span className="tx">
+            <b>Merged automatically.</b> A sync combined an edit made in a memory file with a change made here. The two edits touched different lines, but they can still disagree in meaning, so read the text below. The version before it is in the history.
+          </span>
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void act(async () => { await sync.mergeSeen(m.id); setMerged(null); }, "Noted. The notice is gone.")}>
+            I have looked at it
+          </button>
+        </div>
+      )}
       {shared && ps && <NoMaintainerBar state={ps} />}
       {maintains && hidden && (
         <div className="warnbar" role="status" data-testid="hidden-bar">

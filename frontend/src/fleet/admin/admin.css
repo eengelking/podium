@@ -628,3 +628,28 @@
   .adminv .mm-list.mm-namefirst tr { display: flex; flex-wrap: wrap; align-items: baseline; }
   .adminv .mm-list.mm-namefirst td.name { order: -1; flex: 1 1 100%; }
 }
+
+/* The Folders tab and the import offer of the Memories window, and the choice of what to write in Import (#1411, mockup/podium-my-reporters-brain.html and podium-my-memories.html). */
+.adminv .mm-impmeta { display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--grid); color: var(--ink2); font-size: 12.5px; }
+.adminv .mm-impwhat { display: inline-flex; gap: 8px; align-items: center; }
+.adminv select.field.mm-projsel { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.adminv .mm-list td:has(> .mm-projsel) { max-width: 100%; }
+.adminv .mm-stcell { display: grid; gap: 4px; justify-items: start; }
+.adminv .mm-stcell .mm-dd { margin-top: 0; }
+.adminv .mm-first { margin-bottom: 12px; }
+
+@media (max-width: 720px) {
+  .adminv table.mm-cards thead { display: none; }
+  .adminv table.mm-cards, .adminv table.mm-cards tbody, .adminv table.mm-cards tr, .adminv table.mm-cards td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv table.mm-cards tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv table.mm-cards td, .adminv table.mm-cards td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; width: auto; }
+  .adminv table.mm-cards td.name { display: block; padding-right: 0; }
+  .adminv table.mm-cards td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv table.mm-cards td.n { display: block; padding-top: 6px; text-align: left; }
+}
+.adminv table.mm-folders col.c1 { width: 21%; }
+.adminv table.mm-folders col.c2 { width: 19%; }
+.adminv table.mm-folders col.c3 { width: 13%; }
+.adminv table.mm-folders col.c4 { width: 29%; }
+.adminv table.mm-folders col.c5 { width: 18%; }
+.adminv table.mm-fixed .seg button { white-space: nowrap; overflow-wrap: normal; }

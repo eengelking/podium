@@ -9,7 +9,7 @@ import { IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { daysLeft, hashOf, plural, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
-import type { ImportItem, ImportUpload, SyncApi, SyncConflictDetail, SyncConflictRow, SyncRecord } from "./respondApi";
+import type { ImportItem, ImportUpload, SyncApi, SyncConflictDetail, SyncConflictRow, SyncFolder, SyncRecord } from "./respondApi";
 
 /** The harness's own name for the person. */
 const harnessName = (h: string): string => (h === "claude-code" ? "Claude Code" : h === "opencode" ? "OpenCode" : h);
@@ -76,12 +76,24 @@ function useImports(api: SyncApi, rev: number): { uploads: ImportUpload[] | null
   return { uploads, err, reload };
 }
 
+const bytesOf = (bytes: number): string => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`);
 const sizeOf = (bytes: number): string => (bytes < 1024 ? `${bytes} ${bytes === 1 ? "character" : "characters"}` : `${(bytes / 1024).toFixed(1)} KB`);
 
 /** A first sync: each file with its scan, approved one by one or all at once. Nothing has happened on either side until the person approves, and the machine carries it out at its next sync. */
 export function ImportPage({ api, rev, now }: { api: SyncApi; rev: number; now: number }) {
   const { uploads, err, reload } = useImports(api, rev);
   const lists = (uploads ?? []).filter((u) => u.kind === "import");
+  // The folder each list is of, for the choice of what to write to it and the size of its index (SPEC 13.5).
+  const [folders, setFolders] = useState<SyncFolder[]>([]);
+  const loadFolders = useCallback(async () => {
+    try {
+      setFolders((await api.folders()).folders);
+    } catch {
+      // The list is shown without the choice; the Folders tab says why it could not be read.
+      setFolders([]);
+    }
+  }, [api]);
+  const reloadFolders = useLive(rev, loadFolders, "folders");
   return (
     <>
       <PageHeader title="Import" lead="A folder's first sync. Nothing has happened yet: check the files, then approve what may go up." />
@@ -94,13 +106,13 @@ export function ImportPage({ api, rev, now }: { api: SyncApi; rev: number; now: 
       ) : lists.length === 0 ? (
         <Blank title="Nothing to import">When you turn Sync on for a machine in My reporters, the first sync of each of its memory folders shows here before anything changes.</Blank>
       ) : (
-        lists.map((u) => <ImportCard key={u.id} u={u} api={api} now={now} reload={reload} />)
+        lists.map((u) => <ImportCard key={u.id} u={u} api={api} now={now} reload={reload} folder={folders.find((f) => f.reporterKey === u.reporterKey && f.harness === u.harness && f.folderId === u.folderId)} reloadFolder={reloadFolders} />)
       )}
     </>
   );
 }
 
-function ImportCard({ u, api, now, reload }: { u: ImportUpload; api: SyncApi; now: number; reload: () => Promise<void> }) {
+function ImportCard({ u, api, now, reload, folder, reloadFolder }: { u: ImportUpload; api: SyncApi; now: number; reload: () => Promise<void>; folder: SyncFolder | undefined; reloadFolder: () => Promise<void> }) {
   const [picked, setPicked] = useState<Set<number>>(() => new Set(u.items.filter((i) => !i.approved && i.scan === null).map((i) => i.pos)));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -159,16 +171,52 @@ function ImportCard({ u, api, now, reload }: { u: ImportUpload; api: SyncApi; no
           <span className="mm-tl">{blocked.length === 1 ? "file stays: it holds a secret" : "files stay: they hold a secret"}</span>
         </span>
       </div>
+      {folder && (
+        <div className="mm-impmeta" data-testid="write-choice">
+          <span className="mm-impwhat">
+            <span className="mm-flabel" id={`${id}-w`}>
+              Write to the folder
+            </span>
+            <span className="seg mm-segw" role="group" aria-labelledby={`${id}-w`}>
+              {([false, true] as const).map((pinned) => (
+                <button
+                  key={String(pinned)}
+                  type="button"
+                  aria-pressed={folder.pinnedOnly === pinned}
+                  onClick={() =>
+                    folder.pinnedOnly !== pinned &&
+                    void api
+                      .setFolder({ reporterKey: u.reporterKey, harness: u.harness, folderId: u.folderId }, { pinnedOnly: pinned })
+                      .then(reloadFolder)
+                      .catch((e) => setErr(refusalOf(e)))
+                  }
+                >
+                  {pinned ? `Pinned only (${folder.index.pinned.files})` : "Everything"}
+                </button>
+              ))}
+            </span>
+          </span>
+          <span className="hint" title="The harness may load this folder's index into every session. Pinned only keeps it smaller.">
+            Index about {bytesOf(folder.pinnedOnly ? folder.index.pinned.bytes : folder.index.all.bytes)}
+          </span>
+        </div>
+      )}
       <p className="mm-what mm-pad">
-        Each file becomes a memory of yours that your agents on every machine can find. A file that holds a secret is never uploaded, and its text is not shown. Nothing is written to {u.machine} by approving, and nothing leaves it until its next sync.
+        Each file becomes a memory of yours that your agents on every machine can find. A file that holds a secret is never uploaded, and its text is not shown.{" "}
+        {u.memoryMode ? `Approving makes the memories at once. Nothing is written to ${u.machine}, and its files stay where they are.` : `Nothing is written to ${u.machine} by approving, and nothing leaves it until its next sync.`}
       </p>
+      {err && asking === null && (
+        <div className="errbox" role="alert">
+          {err}
+        </div>
+      )}
       {done && (
         <p className="hint mm-pad" role="status">
           {done}
         </p>
       )}
       <div className="tw2">
-        <table className="ptab mm-list mm-imp mm-stack" aria-label={`Files from ${folderWords(u)}`}>
+        <table className="ptab mm-list mm-imp mm-cards" aria-label={`Files from ${folderWords(u)}`}>
           <thead>
             <tr>
               <th scope="col" className="chk">
@@ -229,12 +277,16 @@ function ImportCard({ u, api, now, reload }: { u: ImportUpload; api: SyncApi; no
         <Ask
           id={`${id}-yes`}
           title={`Approve ${plural(chosen.length, "file", "files")}?`}
-          text={`${u.machine} uploads ${chosen.length === 1 ? "it" : "them"} at its next sync, and each becomes a memory of yours. Nothing is changed on the machine, and the files you leave out stay there and are not uploaded.`}
+          text={
+            u.memoryMode
+              ? `${chosen.length === 1 ? "It becomes" : "Each becomes"} a memory of yours now. Nothing is changed on ${u.machine}, and the files you leave out stay there and are not uploaded.`
+              : `${u.machine} uploads ${chosen.length === 1 ? "it" : "them"} at its next sync, and each becomes a memory of yours. Nothing is changed on the machine, and the files you leave out stay there and are not uploaded.`
+          }
           yes="Approve"
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
-          onYes={() => void run(() => api.approve(u.id, chosen.length === waiting.length ? { all: true } : { positions: chosen.map((i) => i.pos) }), `Approved ${plural(chosen.length, "file", "files")}. ${u.machine} uploads them at its next sync.`)}
+          onYes={() => void run(() => api.approve(u.id, chosen.length === waiting.length ? { all: true } : { positions: chosen.map((i) => i.pos) }), `Approved ${plural(chosen.length, "file", "files")}. ${u.memoryMode ? "They are memories of yours now." : `${u.machine} uploads them at its next sync.`}`)}
         />
       )}
       {asking === "discard" && (
@@ -429,7 +481,7 @@ export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: numbe
           {list.length > 1 && (
             <Panel>
               <div className="tw2">
-                <table className="ptab mm-list mm-stack" aria-label="Conflicts">
+                <table className="ptab mm-list mm-cards" aria-label="Conflicts">
                   <thead>
                     <tr>
                       <th scope="col">Memory</th>

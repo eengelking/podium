@@ -70,7 +70,16 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
     if (!me) return;
     await attempt(res, async () => {
       const names = await machines(me.id);
-      const uploads = (await fleet.brainSync.imports(me.id)).map((u) => ({ ...u, machine: names.get(u.reporterKey) ?? 'A machine that is gone' }));
+      // A machine in memory mode runs no sync, so what is approved there is made at once (SPEC 13.12); the page says which it is.
+      const memory = new Map<string, boolean>();
+      const uploads = [];
+      for (const u of await fleet.brainSync.imports(me.id)) {
+        if (!memory.has(u.reporterKey)) {
+          const mode = await fleet.storage.brainAccess.modeOf(u.reporterKey);
+          memory.set(u.reporterKey, mode.personId === me.id && mode.chosen === 'memory' && mode.on);
+        }
+        uploads.push({ ...u, machine: names.get(u.reporterKey) ?? 'A machine that is gone', memoryMode: u.kind === 'import' && memory.get(u.reporterKey) === true });
+      }
       res.json({ ok: true, uploads });
     });
   }));

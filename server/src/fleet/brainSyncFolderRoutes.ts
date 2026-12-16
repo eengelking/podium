@@ -78,7 +78,7 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
           relinkTo: f.present ? [] : rows.filter((o) => o.reporterKey === f.reporterKey && o.harness === f.harness && o.folderId !== f.folderId && o.present).map((o) => ({ folderId: o.folderId, label: o.label, files: o.files })),
         });
       }
-      res.json({ ok: true, folders: out });
+      res.json({ ok: true, folders: out, projects: [...projects].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id) });
     });
   }));
 

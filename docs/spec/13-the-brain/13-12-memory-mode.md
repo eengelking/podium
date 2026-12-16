@@ -24,6 +24,7 @@ not run (#1431: no such backend was available to try), so it is an exclusion and
 person turns that memory off in the backend itself, as Claude Code's own notice says.
 When a person turns `memory` mode on, they are offered a one-time import: the first-sync dry run of
 [13.5](13-05-sync-with-local-memory-files.md), uploading only. The local files stay where they are. Sync does not otherwise run.
+How it runs (#1411): the person asks in the console (Harness memory tab, after a question), the server keeps the ask per reporter, and the next `GET /load` of that reporter says `importAsked`. The reporter then reads its memory folder once with the harness's format, runs the secret check, and uploads the list (`POST /sync/uploads`, `kind: import`), the one call a reporter in `memory` mode may make to the sync routes, and only while it is asked. The upload ends the ask. The person approves in My memories > Import, and approving makes each file with no secret a personal memory at once, in the project the folder was listed in (a Global memory, of type user or feedback, when it had none); the files are not touched and nothing is deleted. A reporter that has no such files does nothing: OpenCode 2.2.5 has no memory files (#1410), so its reporter ignores `importAsked`, and the console says so instead of offering the import.
 
 ## 13.12 When a session starts
 

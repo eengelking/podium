@@ -181,7 +181,7 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
       );
     }
     case "memory":
-      return <MemoryPage key={view.id} api={api} requests={requests} id={view.id} me={props.meId} projects={projects} rev={props.rev} now={props.now} onGone={go({ view: "trash" })} />;
+      return <MemoryPage key={view.id} api={api} requests={requests} sync={props.sync ?? syncApi} id={view.id} me={props.meId} projects={projects} rev={props.rev} now={props.now} onGone={go({ view: "trash" })} />;
     case "trash":
       return <TrashPage api={api} rev={props.rev} now={props.now} projects={projects} />;
     case "import":

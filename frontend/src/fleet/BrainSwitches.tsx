@@ -8,7 +8,8 @@ import { Panel, Section } from "./admin/Page";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
-import type { BrainAccess, BrainAccessLevel, BrainReporter, BrainSwitchesApi, SyncDirection } from "./respondApi";
+import { FolderList, useEscape } from "./BrainFolders";
+import { syncApi, type BrainAccess, type BrainAccessLevel, type BrainReporter, type BrainSwitchesApi, type SyncApi, type SyncDirection } from "./respondApi";
 
 const WORD: Record<BrainMode, string> = { off: "Off", sync: "Sync", memory: "Memory" };
 type Chosen = Exclude<BrainMode, "off">;
@@ -37,6 +38,8 @@ export interface BrainState {
   setOn: (r: BrainReporter, on: boolean) => Promise<void>;
   setAccess: (r: BrainReporter, access: BrainAccessLevel) => Promise<void>;
   setSyncDirection: (r: BrainReporter, direction: SyncDirection) => Promise<void>;
+  /** Asks the machine to list its memory files once, or takes the ask back (#1411). */
+  setImportAsk: (r: BrainReporter, ask: boolean) => Promise<void>;
   setAgent: (r: BrainReporter, project: { id: number; name: string }, allow: boolean) => Promise<void>;
 }
 
@@ -96,6 +99,7 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
       change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on)),
     setSyncDirection: (r, direction) =>
       change(direction === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${direction === "pull" ? "pull" : "both ways"}.`, edit(r, { syncDirection: direction }), () => api!.setSyncDirection(r.key, direction)),
+    setImportAsk: (r, ask) => change(ask ? `Asked ${r.machine} to list its memory files.` : `Took back the ask to list ${r.machine}'s memory files.`, edit(r, { importAsked: ask }), () => api!.importAsk(r.key, ask)),
     setAgent: (r, project, allow) =>
       change(
         `Agents on ${r.machine} may act as maintainer in ${project.name}: ${allow ? "On" : "Off"}.`,
@@ -472,6 +476,7 @@ function SettingsTab({
   harnesses,
   ask,
   setAsk,
+  go,
 }: {
   r: BrainReporter;
   adminOn: boolean;
@@ -479,6 +484,7 @@ function SettingsTab({
   harnesses: readonly string[];
   ask: SyncDirection | null;
   setAsk: (to: SyncDirection | null) => void;
+  go: (tab: BrainTab) => void;
 }) {
   const locked = !adminOn || r.option === "off";
   const brainText = !r.on
@@ -567,6 +573,20 @@ function SettingsTab({
           </div>
         )}
       </div>
+      {locked || !r.on || r.mode !== "memory" || (harnesses.length > 0 && !harnesses.includes("claude-code")) ? null : (
+        <div className="callout mm-ask" data-testid="memory-left-to-do">
+          <IconWarn className="wicon" />
+          <div>
+            <h3>Left to do for memory mode</h3>
+            <p>Turn the harness's own memory off on the machine. {r.importAsked ? "You asked it to list its memory files, which show in My memories > Import after its next session." : "Bring its memory files in once, if you want them."}</p>
+            <p className="row2">
+              <button type="button" className="btn" onClick={() => go("own")}>
+                Open Harness memory
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
       {locked || !r.on || r.mode !== "memory" ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
       <p className="hint">A session does the lower of these switches and the machine's own brain option.</p>
     </>
@@ -587,14 +607,15 @@ function StatusTab({ r, adminOn }: { r: BrainReporter; adminOn: boolean }) {
   );
 }
 
-function FoldersTab({ r, adminOn, harnesses }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[] }) {
+function FoldersTab({ r, adminOn, harnesses, api, rev, escape }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null } }) {
   if (r.option === null) return <Nothing>No folder syncs until this machine's reporter has said what it allows.</Nothing>;
   if (harnesses.length > 0 && !harnesses.includes("claude-code")) return <Nothing>OpenCode has no memory folder, so there is nothing to sync on this machine.</Nothing>;
   if (!adminOn) return <Nothing>No folder syncs while the brain is turned off for this server.</Nothing>;
   if (r.option === "off") return <Nothing>No folder syncs until this machine allows the brain.</Nothing>;
   if (!r.on) return <Nothing>Brain is off on this machine, so no folder syncs.</Nothing>;
   if (r.mode === "memory") return <Nothing>Memory mode does not sync folders.</Nothing>;
-  return <Nothing>A memory folder is listed here once the sync of memory files runs on this machine.</Nothing>;
+  if (r.syncDirection === "off") return <Nothing>Sync its memory folders is Off on the Settings tab, so no memory file is read or written.</Nothing>;
+  return <FolderList r={r} api={api} rev={rev} escape={escape} />;
 }
 
 function DirsTab() {
@@ -608,9 +629,80 @@ function DirsTab() {
   );
 }
 
-function OwnTab({ r, adminOn }: { r: BrainReporter; adminOn: boolean }) {
+/** The one-time import of a machine's memory files in memory mode (#1411, SPEC 13.12): offered, asked first, and then waiting for the machine's next session. Nothing is uploaded before the person approves the list in Import. */
+function ImportOffer({ r, harnesses, state }: { r: BrainReporter; harnesses: readonly string[]; state: BrainState }) {
+  const [dismissed, setDismissed] = useState(false);
+  const [asking, setAsking] = useState(false);
+  if (harnesses.length > 0 && !harnesses.includes("claude-code")) return <p className="mm-what">OpenCode has no memory files, so there is nothing on this machine to bring in.</p>;
+  if (r.importAsked)
+    return (
+      <div className="callout mm-ask" data-testid="import-asked">
+        <IconWarn className="wicon" />
+        <div>
+          <h3>The machine will list its memory files</h3>
+          <p>It does that at its next session. The list shows in My memories &gt; Import, with each file's secret check, and nothing becomes a memory until you approve it. The files stay where they are.</p>
+          <p className="row2">
+            <button type="button" className="btn" onClick={() => void state.setImportAsk(r, false)}>
+              Take the ask back
+            </button>
+          </p>
+        </div>
+      </div>
+    );
+  if (dismissed) return <p className="hint">Skipped. You can bring this machine's memory files in later from here.</p>;
+  const can = r.access === "readwrite";
+  return (
+    <div className="callout mm-ask" role="group" aria-labelledby="import-t" data-testid="import-offer">
+      <IconWarn className="wicon" />
+      <div>
+        <h3 id="import-t">{asking ? `Import ${r.machine}'s memory files once?` : "Bring this machine's memory files into the brain?"}</h3>
+        <p>
+          {asking
+            ? "The machine reads its memory files at its next session and lists them in My memories > Import, with each file's secret check. Nothing becomes a memory until you approve it. Nothing is written to the machine."
+            : "Once, upload only. You check the list in My memories > Import first, and nothing goes up until you approve. The files stay where they are."}
+        </p>
+        {!can && <p>Needs Brain: Read and write.</p>}
+        <p className="row2">
+          {asking ? (
+            <>
+              <button
+                type="button"
+                className="btn pri"
+                onClick={() => {
+                  setAsking(false);
+                  void state.setImportAsk(r, true);
+                }}
+              >
+                List the files
+              </button>
+              <button type="button" className="btn" autoFocus onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn pri" disabled={!can} aria-haspopup="dialog" onClick={() => setAsking(true)}>
+                Import once…
+              </button>
+              <button type="button" className="btn" onClick={() => setDismissed(true)}>
+                Not now
+              </button>
+            </>
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function OwnTab({ r, adminOn, harnesses, state }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; state: BrainState }) {
   if (adminOn && r.on && r.mode === "memory" && r.option === "memory")
-    return <Nothing>Turn the harness's own memory off so there is one memory, not two. You do that on the machine. What the reporter sees of it is shown here once memory mode runs.</Nothing>;
+    return (
+      <>
+        <ImportOffer r={r} harnesses={harnesses} state={state} />
+        <Nothing>Turn the harness's own memory off so there is one memory, not two. You do that on the machine. What the reporter sees of it is shown here once memory mode runs.</Nothing>
+      </>
+    );
   return <Nothing>Only memory mode replaces the harness's own memory, and sessions on this machine do not use it.</Nothing>;
 }
 
@@ -669,6 +761,7 @@ export function MemoriesDialog({
   sessions,
   opener,
   tab: first = "set",
+  sync = syncApi,
   onClose,
 }: {
   reporterKey: string;
@@ -677,9 +770,13 @@ export function MemoriesDialog({
   sessions: ReadonlyArray<SessionHarness>;
   opener: HTMLElement | null;
   tab?: BrainTab;
+  /** The folders, the first syncs and the conflicts (#1411). */
+  sync?: SyncApi;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<BrainTab>(first);
+  /** Where the Folders tab keeps its own answer to Esc (a question it asked), which the window asks after its own. */
+  const escape = useEscape();
   /** The sync direction waiting for the person's yes (#1411): Esc answers the question before it closes the window. */
   const [ask, setAsk] = useState<SyncDirection | null>(null);
   const closed = useRef(onClose);
@@ -707,9 +804,11 @@ export function MemoriesDialog({
       sub={[r.os, harnesses.map((h) => (h === "claude-code" ? "Claude Code" : "OpenCode")).join(" and ")].filter(Boolean).join(", ") || undefined}
       onClose={close}
       onEscape={() => {
-        if (ask === null) return false;
-        setAsk(null);
-        return true;
+        if (ask !== null) {
+          setAsk(null);
+          return true;
+        }
+        return escape.current?.() ?? false;
       }}
       className="sm mm-rm"
       wrapClass="adminv"
@@ -739,11 +838,11 @@ export function MemoriesDialog({
       </div>
       <div className="sbody" id="brain-panel" role="tabpanel" aria-labelledby={`brain-tab-${tab}`}>
         <Alerts r={r} adminOn={adminOn} how={how} />
-        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} ask={ask} setAsk={setAsk} />}
+        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} ask={ask} setAsk={setAsk} go={move} />}
         {tab === "status" && <StatusTab r={r} adminOn={adminOn} />}
-        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} />}
+        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} api={sync} rev={state.data} escape={escape} />}
         {tab === "dirs" && <DirsTab />}
-        {tab === "own" && <OwnTab r={r} adminOn={adminOn} />}
+        {tab === "own" && <OwnTab r={r} adminOn={adminOn} harnesses={known} state={state} />}
         {tab === "maint" && <MaintainerTab r={r} adminOn={adminOn} state={state} />}
         {state.err && (
           <div className="err" role="alert">

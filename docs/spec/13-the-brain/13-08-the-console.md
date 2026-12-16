@@ -17,7 +17,7 @@ and is accepted by the maintainer first. A component the standards lack is added
 For each reporter a person sets:
 
 - **Brain mode**: `off` (the default), `sync` or `memory`; `read` or `readwrite`; and for `sync`, `pull` or `both`.
-- For sync, **Sync its memory folders** (**Off**, **Pull** or **Both ways**, #1411, which asks first and says what is written and that the harness may load it), the project each folder maps to, **Include Global memories** (off), and re-linking a folder that moved. The three folder choices are not built yet: they need the server to keep a folder's settings.
+- For sync, **Sync its memory folders** (**Off**, **Pull** or **Both ways**, #1411, which asks first and says what is written and that the harness may load it), the project each folder maps to, **Include Global memories** (off), **Pinned only** with the size of the index each choice makes, and re-linking a folder that moved, in the window's **Folders** tab (#1411). A folder is listed once its machine has planned a sync for it, so there is none before the first session; the server keeps the person's choices (`brain_sync_folders`) and the reporter takes them from the plan's answer. A folder that moved is a new folder id, and the old one is shown as "Not found where it was" until the person re-links it to the folder it is now: nothing is guessed. A machine in `memory` mode is offered the one-time import in the **Harness memory** tab ("Import once…", after a question), which asks the machine to list its memory files at its next session ([13.12](13-12-memory-mode.md)).
 - **Directory rules** for a directory with no git remote.
 - For a maintainer, **Agent may act as maintainer**, per project, off by default.
 
@@ -50,6 +50,8 @@ The page opens on the person's projects and **Global**. Built in #1402: the Over
   - **Import** (#1411) is a folder's first sync as a dry run: each file with its type, size and secret-scan result (a pattern's name, never the matched text; such a file cannot be picked), approved one by one or all, after a question whose safe button is Cancel. Approving moves nothing: the reporter's next plan carries it out. A list nobody approves is purged after 7 days. It reads again when the stream's `brain` counter moves.
   - **Paused syncs** lists a sync that stopped before a mass change, with the memories it would delete. **Yes, delete** approves it, **No, keep** throws the list away.
   - **Conflicts** shows the file's side and the server's side of one memory and the merge draft the shared code of `plugin/core` makes, which the person edits. A text with a conflict marker left cannot be saved. Either side can be kept as it is. A settled conflict does not reopen. The per-change chooser of the mockup is not built; the draft is edited as a whole.
+  - **Import** also offers what to write to the folder, **Everything** or **Pinned only**, with the size of the index, and for a machine in memory mode approving makes the memories at once (the reporter runs no sync). The mockup's tags on each file, the per-file review window and its second list of memories to write are not built.
+  - A memory a sync merged by itself carries **Merged automatically** on its page until its person says they looked, and only while its current version is the merged one.
   - All three are the person's own data: the routes refuse the admin secret, answer another person's item as not found, and an Admin who is a person gets only their own, so there is no Admin read to tell anyone about.
 - **Settings**: **Reviewer**.
 

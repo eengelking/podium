@@ -131,7 +131,11 @@ only writes files, and it never changes a memory in Podium.
 
 Only you see these lists. An Admin cannot open them, and the admin secret is refused.
 
-Not built yet (#1411 left them out): the Folders tab (which project a folder maps to, Include Global memories, Pinned only with the index size, and re-linking a folder that moved), a per-change chooser for a conflict, and the offer of a first import when you turn Memory mode on.
+- **Folders.** In the same window, the Folders tab lists each memory folder on that machine once a session has used it. Choose which project a folder maps to (a folder with no git remote waits until you name one), whether your Global memories are written there too, and whether it gets everything or only the memories you pinned. Each choice shows how large the harness's index of that folder would be, because Claude Code loads the index into every session and documents a limit of 200 lines or 25 KB. A folder that moved shows as "Not found where it was". Choose **Re-link** and the folder it is now. Podium never guesses.
+- **A merge Podium made by itself.** When a memory and its file changed in different places, the sync combines them. The memory says "Merged automatically" until you tell it you looked, because two edits that merge cleanly can still disagree in meaning.
+- **One-time import in memory mode.** When you turn Memory mode on, the Harness memory tab offers to bring in the machine's memory files. Choose **Import once**, and at its next session the machine lists its files in My memories > Import, each with its secret check. Nothing becomes a memory until you approve, and the files stay where they are. OpenCode has no memory files, so it has nothing to bring in.
+
+Not built yet: a per-change chooser for a conflict (the draft is edited as a whole), and tags on each file of an Import.
 
 OpenCode 2.2.5 has no built-in memory files, so it does not sync (decided on 2026-12-15, #1410). The memory files that a third-party OpenCode plugin keeps are not synced either.
 

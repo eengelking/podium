@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MyMemoriesPage } from "./MyMemories";
 import { ConflictsPage, ImportPage, PausedPage } from "./SyncPages";
 import { hashOf, viewOf } from "./memoriesView";
-import { RespondError, type ImportItem, type ImportUpload, type MemoriesApi, type SyncApi, type SyncConflictDetail, type SyncConflictRow, type SyncRecord } from "./respondApi";
+import { RespondError, type SyncFolder, type ImportItem, type ImportUpload, type MemoriesApi, type SyncApi, type SyncConflictDetail, type SyncConflictRow, type SyncRecord } from "./respondApi";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -14,7 +14,7 @@ const ID2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const item = (pos: number, over: Partial<ImportItem> = {}): ImportItem => ({ pos, name: `file-${pos}.md`, memoryId: null, scan: null, approved: false, type: "feedback", title: `Title ${pos}`, description: `About ${pos}`, bytes: 120, tags: [], ...over });
 const upload = (over: Partial<ImportUpload> = {}): ImportUpload => ({
-  id: ID1, kind: "import", machine: "dev-laptop", harness: "claude-code", folderId: "f1", createdAt: NOW - DAY, endsAt: NOW + 6 * DAY,
+  id: ID1, kind: "import", reporterKey: "key-1", machine: "dev-laptop", memoryMode: false, harness: "claude-code", folderId: "f1", createdAt: NOW - DAY, endsAt: NOW + 6 * DAY,
   items: [item(0), item(1), item(2, { scan: "aws-key" })], ...over,
 });
 const rec = (over: Partial<SyncRecord> = {}): SyncRecord => ({ type: "feedback", name: "Prefer tabs", description: "When editing", body: "one\ntwo\nthree", tags: [], resources: [], ...over });
@@ -28,6 +28,8 @@ function fakeApi(over: Partial<Record<keyof SyncApi, unknown>> = {}): SyncApi {
     imports: vi.fn(async () => ({ ok: true as const, uploads: [upload()] })),
     approve: vi.fn(async () => ({ ok: true as const, approved: 2 })),
     discard: vi.fn(async () => ({ ok: true as const })),
+    folders: vi.fn(async () => ({ ok: true as const, projects: [], folders: [] })),
+    setFolder: vi.fn(async () => ({ ok: true as const })),
     conflicts: vi.fn(async () => ({ ok: true as const, conflicts: [row()] })),
     conflict: vi.fn(async () => ({ ok: true as const, ...detail() })),
     resolve: vi.fn(async () => ({ ok: true as const, resolution: "merged", memoryId: ID2, version: "v9" })),
@@ -93,6 +95,17 @@ describe("Import", () => {
     await waitFor(() => expect(api.approve).toHaveBeenLastCalledWith(ID1, { all: true }));
   });
 
+  it("says that approving makes the memories at once for a machine in memory mode, where no sync runs", async () => {
+    const api = fakeApi({ imports: vi.fn(async () => ({ ok: true as const, uploads: [upload({ memoryMode: true })] })) });
+    render(<ImportPage api={api} rev={0} now={NOW} />);
+    const card = await screen.findByTestId("import-card");
+    expect(card).toHaveTextContent("Approving makes the memories at once. Nothing is written to dev-laptop, and its files stay where they are.");
+    fireEvent.click(screen.getByRole("button", { name: "Approve 2…" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Each becomes a memory of yours now.");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText(/They are memories of yours now\./)).toBeInTheDocument();
+  });
+
   it("shows a file already approved as Approved, and throws a list away only after asking", async () => {
     const api = fakeApi({ imports: vi.fn(async () => ({ ok: true as const, uploads: [upload({ items: [item(0, { approved: true }), item(1)] })] })) });
     render(<ImportPage api={api} rev={0} now={NOW} />);
@@ -137,6 +150,43 @@ describe("Import", () => {
     await new Promise((r) => setTimeout(r, 1100));
     rerender(<ImportPage api={api} rev={1} now={NOW} />);
     await waitFor(() => expect(api.imports).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("what to write to the folder, in Import (#1411)", () => {
+  const folderOf = (over: Partial<SyncFolder> = {}): SyncFolder => ({
+    reporterKey: "key-1", machine: "dev-laptop", harness: "claude-code", folderId: "f1", label: "The podium memory folder", files: 3, state: "first", projectId: 3, projectName: "podium", named: false, includeGlobal: false, pinnedOnly: false, lastSynced: null,
+    index: { all: { files: 3, bytes: 19_800 }, pinned: { files: 2, bytes: 900 } }, relinkTo: [], ...over,
+  });
+  it("shows Everything and Pinned only with the size of the index, and saves the choice for the folder the list is of", async () => {
+    const api = fakeApi({ folders: vi.fn(async () => ({ ok: true as const, projects: [], folders: [folderOf(), folderOf({ folderId: "other", pinnedOnly: true })] })) });
+    render(<ImportPage api={api} rev={0} now={NOW} />);
+    const choice = await screen.findByTestId("write-choice");
+    expect(choice).toHaveTextContent("Write to the folder");
+    expect(choice).toHaveTextContent("Index about 19.3 KB");
+    expect(within(choice).getByRole("button", { name: "Everything", pressed: true })).toBeInTheDocument();
+    fireEvent.click(within(choice).getByRole("button", { name: "Pinned only (2)" }));
+    await waitFor(() => expect(api.setFolder).toHaveBeenCalledWith({ reporterKey: "key-1", harness: "claude-code", folderId: "f1" }, { pinnedOnly: true }));
+    await waitFor(() => expect(api.folders).toHaveBeenCalledTimes(2));
+    // The choice that is already made is not sent again.
+    fireEvent.click(within(choice).getByRole("button", { name: "Everything" }));
+    expect(api.setFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the index of the pinned ones when that is what is written, says a refusal, and draws nothing for a folder it does not know", async () => {
+    const api = fakeApi({
+      folders: vi.fn(async () => ({ ok: true as const, projects: [], folders: [folderOf({ pinnedOnly: true })] })),
+      setFolder: vi.fn(async () => Promise.reject(new RespondError(404, { error: "No such folder", code: "not-found" }))),
+    });
+    const { unmount } = render(<ImportPage api={api} rev={0} now={NOW} />);
+    const choice = await screen.findByTestId("write-choice");
+    expect(choice).toHaveTextContent("Index about 900 bytes");
+    fireEvent.click(within(choice).getByRole("button", { name: "Everything" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No such folder");
+    unmount();
+    render(<ImportPage api={fakeApi({ folders: vi.fn(async () => Promise.reject(new Error("no"))) })} rev={0} now={NOW} />);
+    await screen.findByTestId("import-card");
+    expect(screen.queryByTestId("write-choice")).toBeNull();
   });
 });
 

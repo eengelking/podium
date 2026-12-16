@@ -690,6 +690,7 @@ describe('the console\'s folders, a merge notice and the ask to list memory file
     expect((await w.ed_.plan('s1', w.plan())).body).toMatchObject({ code: 'brain-off' });
     expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files })).body).toMatchObject({ code: 'brain-off' });
     // The person approves two files and a secret one cannot be: the memories are made in the folder's project (Global for a user memory with none), and the local files are not touched.
+    expect((await w.edIn.get(`${API}/imports`)).body.uploads.map((u: { memoryMode: boolean }) => u.memoryMode)).toEqual([true]);
     const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
     expect(approved.body).toEqual({ ok: true, approved: 2, made: 2, skipped: 0 });
     const mine = async () => (await w.storage.brain.listMemories({ ownerId: w.ed.person.id, kind: 'personal' })).rows;

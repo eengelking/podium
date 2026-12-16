@@ -8,6 +8,7 @@ describe('Sync in the console', () => {
   const brain = '/api/fleet/respond/brain';
   const SYNC = `${brain}/sync`;
   let sid;
+  let edSessionId;
   const FOLDER = { harness: 'claude-code', folderId: 'e2e-folder-1' };
   const file = (name, body, over = {}) => ({ type: 'feedback', name, description: `About ${name}`, body, tags: [], resources: [], ...over });
   const group = (name) => cy.get(`[role=dialog] [role=group][aria-label="${name}"]`);
@@ -16,6 +17,7 @@ describe('Sync in the console', () => {
   before(() => {
     cy.resetServer().then((m) => {
       sid = m.sessions.alex;
+      edSessionId = m.sessions.invoice;
     });
     cy.setFlags({ brain: true });
     // The machine allows the brain through the seeded session's report; Alex turns it on in Sync with Read and write, and chooses the direction in the console below.
@@ -119,6 +121,78 @@ describe('Sync in the console', () => {
     });
   });
 
+  const plan = (folderId, label, over = {}) =>
+    sync('plan', { harness: 'claude-code', folderId, lastChange: null, includeGlobal: false, folder: { exists: true, readable: true, managedFiles: 0, label, ...over }, entries: [], files: [], released: [] });
+
+  it('lists a folder once its machine planned a sync for it, and sets Include Global and what to write, the next plan answering with them', () => {
+    // Alex's session has no project, so the plan is refused, and the folder is listed all the same, waiting for a project.
+    plan('e2e-f-1', 'The alex memory folder').its('status').should('eq', 422);
+    cy.signIn('Alex');
+    cy.openConsole('#/me/reporters');
+    cy.contains('tr', 'alex-laptop').contains('button', 'Memories').click();
+    cy.get('[role=dialog]').contains('[role=tab]', 'Folders').click();
+    cy.tid('folders').contains('tr', 'The alex memory folder').should('contain.text', 'No project').and('contain.text', 'It does not sync until you name one.');
+    cy.tid('folders').contains('tr', 'The alex memory folder').find('[role=switch]').should('have.attr', 'aria-checked', 'false').click().should('have.attr', 'aria-checked', 'true');
+    cy.get('[role=dialog]').should('contain.text', 'Your Global memories are written there too, at the next sync.');
+    // Include Global is the person's now: the plan names it, and the folder is no longer without a set.
+    plan('e2e-f-1', 'The alex memory folder').then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.settings).to.deep.include({ includeGlobal: true, pinnedOnly: false });
+    });
+    cy.tid('folders').contains('tr', 'The alex memory folder').contains('button', 'Pinned only').click().should('have.attr', 'aria-pressed', 'true');
+    plan('e2e-f-1', 'The alex memory folder').its('body.settings.pinnedOnly').should('eq', true);
+    cy.request(`${SYNC}/folders`).its('body.folders.0').should((f) => expect(f).to.include({ label: 'The alex memory folder', state: 'ok', includeGlobal: true, pinnedOnly: true }));
+  });
+
+  it('shows a folder that moved, re-links it to the folder it is now after asking, and the new folder takes over its state', () => {
+    // The machine works in a new place (a new folder id) and says the old one is gone.
+    plan('e2e-f-2', 'The alex-new memory folder', { missing: ['e2e-f-1'] }).its('status').should('eq', 422);
+    cy.signIn('Alex');
+    cy.openConsole('#/me/reporters');
+    cy.contains('tr', 'alex-laptop').contains('button', 'Memories').click();
+    cy.get('[role=dialog]').contains('[role=tab]', 'Folders').click();
+    cy.tid('folders').contains('tr', 'The alex memory folder').should('contain.text', 'Not found where it was');
+    cy.tid('folders').contains('tr', 'The alex memory folder').contains('button', 'Re-link…').click();
+    cy.tid('relink-ask').should('contain.text', 'it deletes nothing and waits').and('contain.text', 'The alex-new memory folder');
+    // Esc answers the question first and leaves the window open.
+    cy.get('body').type('{esc}');
+    cy.tid('relink-ask').should('not.exist');
+    cy.get('[role=dialog]').should('exist');
+    cy.request(`${SYNC}/folders`).its('body.folders').should('have.length', 2);
+    cy.tid('folders').contains('tr', 'The alex memory folder').contains('button', 'Re-link…').click();
+    cy.tid('relink-ask').contains('button', 'Re-link').click();
+    cy.get('[role=dialog]').should('contain.text', 'Folder re-linked.');
+    cy.tid('folders').contains('The alex memory folder').should('not.exist');
+    // The new folder takes the old one's choices, and its first plan is the order to take over its state.
+    cy.request(`${SYNC}/folders`).its('body.folders').should((fs) => {
+      expect(fs).to.have.length(1);
+      expect(fs[0]).to.include({ folderId: 'e2e-f-2', includeGlobal: true, pinnedOnly: true });
+    });
+    plan('e2e-f-2', 'The alex-new memory folder').then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.deep.include({ adopt: 'e2e-f-1', status: 'ok' });
+      expect(res.body.entries).to.have.length(0);
+    });
+    plan('e2e-f-2', 'The alex-new memory folder', {}).its('body.adopt').should('eq', 'e2e-f-1');
+    sync('plan', { harness: 'claude-code', folderId: 'e2e-f-2', lastChange: null, includeGlobal: true, adopted: 'e2e-f-1', folder: { exists: true, readable: true, managedFiles: 0 }, entries: [], files: [], released: [] }).its('body.adopt').should('not.exist');
+  });
+
+  it('says a memory a sync merged by itself carries a notice until its person looks at it', () => {
+    cy.signIn('Alex');
+    cy.asReporter('POST', `/api/fleet/sessions/${sid}/brain/memories`, { type: 'user', name: 'merge-me', description: 'About merging', body: 'one\ntwo\nthree', global: true, anyway: true }, 'Alex').then((made) => {
+      const id = made.body.id;
+      cy.asReporter('PUT', `/api/fleet/sessions/${sid}/brain/memories/${id}`, { version: made.body.version, body: 'ONE\ntwo\nthree' }, 'Alex').then((server) => {
+        sync('push', { memoryId: id, version: server.body.version, mergedFrom: made.body.version, record: file('merge-me', 'ONE\ntwo\nTHREE', { type: 'user', description: 'About merging' }) }).its('status').should('eq', 200);
+      });
+      cy.request(`${SYNC}/merges`).its('body.merges').should('have.length', 1);
+      cy.openConsole(`#/me/memories/memory/${id}`);
+      cy.tid('merge-notice').should('contain.text', 'Merged automatically.').and('contain.text', 'they can still disagree in meaning');
+      cy.tid('merge-notice').contains('button', 'I have looked at it').click();
+      cy.tid('merge-notice').should('not.exist');
+      cy.request(`${SYNC}/merges`).its('body.merges').should('have.length', 0);
+    });
+  });
+
   it('shows none of it to another person, and refuses the admin secret', () => {
     cy.signIn('Ed');
     cy.request(`${SYNC}/imports`).its('body.uploads').should('have.length', 0);
@@ -130,5 +204,36 @@ describe('Sync in the console', () => {
       expect(res.status).to.eq(403);
       expect(res.body.code).to.eq('admin-read-needs-notice');
     });
+  });
+
+  it('offers the one-time import in memory mode, asks first, and a machine that was asked lists its files for the person to approve, which makes the memories at once', () => {
+    const edSession = edSessionId;
+    cy.signIn('Ed');
+    cy.request(`${brain}/access`).its('body.reporters').then((rs) => {
+      const ed = rs.find((r) => r.machine === 'ed-mbp');
+      cy.request({ method: 'PUT', url: `${brain}/access/${encodeURIComponent(ed.key)}`, headers: H, body: { mode: 'memory', access: 'readwrite' } }).its('status').should('eq', 200);
+    });
+    cy.openConsole('#/me/reporters');
+    cy.contains('tr', 'ed-mbp').contains('button', 'Memories').click();
+    cy.get('[role=dialog]').contains('[role=tab]', 'Harness memory').click();
+    cy.tid('import-offer').should('contain.text', "Bring this machine's memory files into the brain?");
+    cy.tid('import-offer').contains('button', 'Import once…').click();
+    cy.tid('import-offer').should('contain.text', 'Nothing is written to the machine.');
+    cy.tid('import-offer').contains('button', 'Cancel').click();
+    cy.request(`${brain}/access`).its('body.reporters').then((rs) => expect(rs.find((r) => r.machine === 'ed-mbp').importAsked).to.eq(false));
+    cy.tid('import-offer').contains('button', 'Import once…').click();
+    cy.tid('import-offer').contains('button', 'List the files').click();
+    cy.tid('import-asked').should('contain.text', 'The machine will list its memory files');
+    // The machine's next session: the load says it was asked, the reporter uploads the list, and the ask ends.
+    cy.asReporter('GET', `/api/fleet/sessions/${edSession}/brain/load`, undefined, 'Ed').its('body.importAsked').should('eq', true);
+    cy.asReporter('POST', `/api/fleet/sessions/${edSession}/brain/sync/uploads`, { harness: 'claude-code', folderId: 'e2e-f-9', kind: 'import', label: 'The ed memory folder', files: [{ name: 'prefer-tabs.md', content: file('prefer-tabs', 'Use tabs.', { type: 'user' }) }] }, 'Ed').its('status').should('eq', 201);
+    cy.asReporter('GET', `/api/fleet/sessions/${edSession}/brain/load`, undefined, 'Ed').its('body.importAsked').should('not.exist');
+    cy.openConsole('#/me/memories/import');
+    cy.tid('import-card').should('contain.text', 'Approving makes the memories at once.');
+    cy.contains('button', 'Approve 1…').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'a memory of yours now');
+    cy.get('[role=alertdialog]').contains('button', 'Approve').click();
+    cy.tid('import-card').should('contain.text', 'They are memories of yours now.');
+    cy.request(`${brain}/memories?project=global`).its('body.rows').should((rows) => expect(rows.map((r) => r.name)).to.include('prefer-tabs'));
   });
 });
