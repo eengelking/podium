@@ -10,7 +10,8 @@ import { CODE_STATUS } from './brainCall.js';
 import { Refused, isObject } from './brainMemoryRoutes.js';
 import { BrainRequests, consoleActorOf, type Actor } from './brainRequests.js';
 import type { PinMemoryHooks, PinMessage, PinPlace, UnpinOutcome } from './chatPins.js';
-import { fail, type ChatScope, type ChatViewer, type Fail } from './chatTypes.js';
+import { conversationOfThread } from './chatConversations.js';
+import { GROUP, channelOfThread, fail, groupChannelOfThread, noConversation, publicThread, type ChatScope, type ChatViewer, type Fail } from './chatTypes.js';
 import type { PeerDeps } from './peerRoutes.js';
 import { secretPatternNames } from './secretPatterns.js';
 
@@ -74,6 +75,21 @@ function asFail(err: unknown): Fail {
   if (err instanceof Refused) return fail(err.status, err.message, err.code);
   if (err instanceof BrainError) return fail(CODE_STATUS[err.code], err.message, err.code);
   throw err;
+}
+
+/**
+ * The settling of an unpin runs after the pin is gone, so a refusal then (a memory that moved on, a request the maintainers refuse) cannot undo the unpin or fail it: the memory stays as it is, which is `pin-only`.
+ * Anything that is not a refusal is the server's own failure.
+ */
+function refusalKept(fn: () => Promise<UnpinOutcome>): () => Promise<UnpinOutcome> {
+  return async () => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof Refused || err instanceof BrainError) return 'pin-only';
+      throw err;
+    }
+  };
 }
 
 export class PinMemories implements PinMemoryHooks {
@@ -204,11 +220,11 @@ export class PinMemories implements PinMemoryHooks {
         }
         await brain.unpinMemory(header.id, pin.messageId, now);
         return {
-          done: async () => {
+          done: refusalKept(async () => {
             if (!deleting) return 'kept';
             await brain.trashMemory(header.id, author, now);
             return 'deleted';
-          },
+          }),
         };
       }
       const a = await this.actor(viewer, personId);
@@ -217,7 +233,7 @@ export class PinMemories implements PinMemoryHooks {
       if (choice === 'delete' && !maintains) return fail(403, 'Only a maintainer of this project deletes its memories. Ask the maintainers to remove it instead.', 'not-a-maintainer');
       await brain.unpinMemory(header.id, pin.messageId, now);
       return {
-        done: async () => {
+        done: refusalKept(async () => {
           if (choice === 'delete') {
             await this.requests().apply(a, projectId, { action: 'remove', memoryId: header.id, version: header.versionId });
             return 'deleted';
@@ -227,7 +243,7 @@ export class PinMemories implements PinMemoryHooks {
             return 'asked';
           }
           return 'kept';
-        },
+        }),
       };
     } catch (err) {
       return asFail(err);
@@ -239,7 +255,11 @@ export class PinMemories implements PinMemoryHooks {
     if (viewer.personId === null) return fail(403, 'The admin secret has no pins of its own. Sign in with your own name and token.', 'needs-person');
     const pin = messageId.length <= 64 ? await this.pins.get(messageId) : null;
     const own = pin?.pinnedById === viewer.personId;
-    if (!pin || (!own && !viewer.admin)) return fail(404, 'This message is not pinned here.', 'not-pinned');
+    const notPinned = fail(404, 'This message is not pinned here.', 'not-pinned');
+    if (!pin || (!own && !viewer.admin)) return notPinned;
+    // What a pin holds is content (#1647): an Admin who is not its pinner is answered only as a member of its conversation, or inside a live read of it that told its people and is noted again. Anyone else is
+    // told nothing, not even that it is pinned.
+    if (!own && (await this.adminRead(viewer, pin.thread))) return notPinned;
     const brain = this.fleet.brainFor({ personId: viewer.personId });
     const none: PinMemoryInfo = { holds: 'nothing', project: null, maintainer: false, shared: false, counts: null, related: false, pinnedBy: { id: pin.pinnedById, name: pin.pinnedByName } };
     const mine = await this.fleet.storage.projects.projectsOf(viewer.personId);
@@ -255,6 +275,34 @@ export class PinMemories implements PinMemoryHooks {
       ...none, holds: header.kind === 'project' ? 'project' : 'personal', project: await projectName(header.projectId), maintainer: mine.some((p) => p.id === header.projectId && p.maintainer),
       shared: header.shareThread !== null, counts, related: counts !== null && related(counts),
     };
+  }
+
+  /**
+   * An Admin's read of a pin by its thread alone (#1647): nothing to check in General or a public channel, which every signed-in person reads; elsewhere the place as its audience builds it for this viewer,
+   * then the pins' own Admin gate (a member passes; anyone else needs a live read, which is noted again). A refusal when the place is gone or not this Admin's to read.
+   */
+  private async adminRead(viewer: ChatViewer, thread: string): Promise<Fail | null> {
+    if (thread === publicThread || channelOfThread(thread) !== null) return null;
+    const place = await this.placeOf(viewer, thread);
+    return 'status' in place ? place : this.fleet.chat.pins.adminGate(viewer, place);
+  }
+
+  /** The place of a thread, as each audience's pin routes build it for this viewer; a refusal for a thread no audience knows. */
+  private async placeOf(viewer: ChatViewer, thread: string): Promise<PinPlace<unknown> | Fail> {
+    const chat = this.fleet.chat;
+    const gch = groupChannelOfThread(thread);
+    if (gch !== null) return chat.groupChannels.pinPlace(viewer, gch);
+    const convo = conversationOfThread(thread);
+    if (convo !== null) return chat.conversations.pinPlace(viewer, convo);
+    if (thread.startsWith(`${GROUP}:`)) {
+      const owner = await this.d.people?.getPerson(Number(thread.slice(GROUP.length + 1)));
+      return owner ? chat.channels.pinPlace(viewer, GROUP, { id: owner.id, name: owner.name }) : noConversation();
+    }
+    if (thread.startsWith('dm:')) {
+      const [a = '', b = ''] = thread.slice('dm:'.length).split('|');
+      return chat.direct.pinPlace(viewer, a, b);
+    }
+    return noConversation();
   }
 
   /**
@@ -287,6 +335,15 @@ export class PinMemories implements PinMemoryHooks {
    * reason is in the request's own outcome notice). Nothing for a request no pin waits on.
    */
   async requestEnded(r: DecidedRequest): Promise<void> {
+    // Called after the decision is committed: a failure here cannot undo it, so it is logged, and the caller goes on to tell the requester.
+    try {
+      await this.settleRequest(r);
+    } catch (err) {
+      this.d.logger.error('chat.pin_request_end_failed', `podium: the pin waiting on a decided request could not be settled: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
+  }
+
+  private async settleRequest(r: DecidedRequest): Promise<void> {
     const pin = await this.pins.byRequest(r.id);
     if (!pin) return;
     const now = this.fleet.now();
@@ -318,8 +375,9 @@ export class PinMemories implements PinMemoryHooks {
         }
       }
       if (r.pinnedById !== null) await this.tell({ kind: 'released', thread: r.thread, messageId: r.messageId, by: SERVER, byAdmin: false, personIds: [r.pinnedById], at: now });
+      // Cleared as soon as it is done, so a failure later in the batch does not tell this pinner a second time.
+      await this.pins.clearReleases([r.messageId]);
     }
-    await this.pins.clearReleases(rows.map((r) => r.messageId));
     return rows.length;
   }
 

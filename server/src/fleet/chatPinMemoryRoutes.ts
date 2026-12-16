@@ -9,7 +9,7 @@ export function mountChatPinMemoryRoutes(browser: Router, d: ChatBrowserDeps, me
   const { fleet, viewer, refuse } = d;
   const chatHandler = fleet.chat.handler;
 
-  /** What a pin holds, for its pinner or an Admin: `{ ok, holds, project, maintainer, shared, counts, related }`. Counts only. Refused 404 for anyone else and for no pin. */
+  /** What a pin holds, for its pinner, or an Admin who is a member of its conversation or reads it inside a live read (#1647): `{ ok, holds, project, maintainer, shared, counts, related, pinnedBy }`. Counts only. Refused 404, with no details, for anyone else and for no pin. */
   browser.get('/chat/pins/:messageId/memory', chatHandler(async (req, res) => {
     const v = await viewer(req, res);
     if (!v) return;

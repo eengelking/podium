@@ -42,7 +42,8 @@ async function setup() {
   const people = storage.people;
   const lockout = new Lockout(now);
   const respondBridge = createRespondBridge();
-  const logger = createLogger({ format: 'json', level: 'debug', write: () => {} });
+  const logs: string[] = [];
+  const logger = createLogger({ format: 'json', level: 'debug', write: (line) => void logs.push(line) });
   const app = express();
   app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
@@ -51,7 +52,7 @@ async function setup() {
   await fleet.features.setFeature(PEER_MESSAGING, true);
   await fleet.features.setFeature(RESPOND, true);
   await fleet.features.setFeature(ACTIVITY_FEED, true);
-  return { app, fleet, people, storage, tick: (ms: number) => (clock += ms), now };
+  return { app, fleet, people, storage, logs, tick: (ms: number) => (clock += ms), now };
 }
 
 const ACCEPTS = ['message', 'command', 'question', 'plan-approve', 'plan-feedback', 'permission'] as const;
@@ -419,6 +420,8 @@ describe('pins in My group, a conversation and a Direct Message (#1036)', () => 
     // Mia is not in it, and an Admin is not let into a conversation of people alone.
     for (const b of [w.b.mia, w.b.root]) expect((await pin(b, base, id)).status).toBe(404);
     expect((await pins(w.b.root, base)).status).toBe(404);
+    // Nor are they told what its pin holds (#1647).
+    for (const b of [w.b.mia, w.b.root]) expect((await b.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: false, reason: 'not-pinned' });
     const del = await w.b.ed.delete(`${base}/messages/${id}`).set(H);
     expect(del.status).toBe(409);
     expect(del.body.reason).toBe('pinned');
@@ -445,6 +448,8 @@ describe('pins in My group, a conversation and a Direct Message (#1036)', () => 
     const general = await say(w.b.ed, w.general, 'not a direct message');
     expect((await pin(w.b.ed, base, general)).status).toBe(404);
     expect((await pin(w.b.mia, base, id)).status).toBe(404);
+    // An Admin who is not reading the Direct Message is not told what its pin holds (#1647).
+    expect((await w.b.root.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: false, reason: 'not-pinned' });
     const out = await unpin(w.b.ed, base, id);
     expect(out.status).toBe(200);
     expect(out.body.notice).toBeNull();
@@ -668,6 +673,9 @@ describe('a pin makes a memory (#1515)', () => {
   it('lists a person who can no longer read where they pinned, searches everyone for who may take the pins, and tells every Admin and the person given them', async () => {
     const w = await world();
     const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
+    // Kay is an Admin who is in no group: told of the assignment, but not where the pins are.
+    const kay = await w.people.createPerson('Kay', admins.id);
+    const kayB = await signedIn(w, 'Kay', kay.token);
     await w.people.addToGroup(w.alex.person.id, admins.id);
     // Sam reports too, so his reporter session shows what he is owed.
     const samReports = () => request(w.app).post('/api/fleet/report').set('X-Podium-Token', w.sam.token).send(report('Sam', 'sess-sam', 'ops', { name: 'sam-box', id: 'samsamsam001' }));
@@ -699,6 +707,8 @@ describe('a pin makes a memory (#1515)', () => {
     // Every other Admin, the same two ways; the Admin who did it is not told of their own act.
     expect(await notices(w.b.alex)).toEqual([expect.objectContaining({ kind: 'assigned', yours: false, text: 'Root (an Admin) gave the pins of a person who left, with their memories, to Sam.' })]);
     expect(await noticeTexts(w.sessions.alex())).toContain('Root (an Admin) gave 1 pin of Ed, who left, and their memories to Sam.');
+    expect(await notices(w.b.alex)).toEqual([expect.objectContaining({ thread: `gch:${w.crew.id}`, messageId: id })]);
+    expect(await notices(kayB)).toEqual([expect.objectContaining({ kind: 'assigned', yours: false, thread: '', messageId: '', where: '', text: 'Root (an Admin) gave the pins of a person who left, with their memories, to Sam.' })]);
     expect((await notices(w.b.root)).filter((n) => n.kind === 'assigned')).toEqual([]);
     expect((await w.fleet.chat.pins.records.get(id))).toMatchObject({ pinnedById: w.sam.person.id });
   });
@@ -728,6 +738,130 @@ describe('a pin makes a memory (#1515)', () => {
     await pin(w.b.ed, w.general, again, { memory: shop.id });
     vi.spyOn(BrainRequests.prototype, 'withdraw').mockRejectedValueOnce(new Error('the disk is gone'));
     expect((await unpin(w.b.ed, w.general, again)).status).toBe(500);
+  });
+
+  it('answers what a pin holds to its pinner and an Admin who reads the conversation, gives nothing to an Admin outside it, and notes the read of an Admin inside a live read (#1647)', async () => {
+    const w = await world();
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
+    await w.people.addToGroup(w.alex.person.id, admins.id);
+    const id = await say(w.b.ed, w.gc, 'The crew deploys on Tuesdays.');
+    expect((await pin(w.b.ed, w.gc, id)).status).toBe(201);
+    const info = (b: B) => b.get(`${CH}/pins/${id}/memory`);
+    // The pinner, and an Admin who is a member of the group channel: answered, and the member Admin's read tells no one.
+    expect((await info(w.b.ed)).body).toMatchObject({ ok: true, holds: 'personal', pinnedBy: { id: w.ed.person.id, name: 'Ed' } });
+    expect((await info(w.b.alex)).body).toMatchObject({ ok: true, holds: 'personal', pinnedBy: { id: w.ed.person.id, name: 'Ed' } });
+    expect((await w.fleet.chat.adminReads.liveFor([`gch:${w.crew.id}`])).get(`gch:${w.crew.id}`) ?? []).toEqual([]);
+    // Someone who is not an Admin and did not pin it, and an Admin outside the conversation: nothing, not even that it is pinned.
+    for (const b of [w.b.sam, w.b.mia, w.b.root]) {
+      const res = await info(b);
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ ok: false, error: expect.any(String), reason: 'not-pinned' });
+    }
+    expect(await noticeTexts(w.sessions.ed())).toEqual([]);
+    // Inside the live read the warning began (which told the members), the Admin is answered and the read is noted again, so it stays live and on record.
+    expect((await w.b.root.post(`${w.gc}/read`).set(H).send({ confirm: true })).status).toBe(200);
+    w.tick(20_000);
+    const liveRead = async () => ((await w.fleet.chat.adminReads.liveFor([`gch:${w.crew.id}`])).get(`gch:${w.crew.id}`) ?? []).map((r) => ({ admin: r.admin, until: r.until }));
+    const before = await liveRead();
+    expect((await info(w.b.root)).body).toMatchObject({ ok: true, holds: 'personal', counts: null });
+    const after = await liveRead();
+    expect(after).toEqual([{ admin: 'Root', until: expect.any(Number) }]);
+    expect(after[0]!.until).toBeGreaterThan(before[0]!.until);
+    expect((await noticeTexts(w.sessions.ed())).some((t) => t.includes('Root'))).toBe(true);
+  });
+
+  it('gives an Admin outside another person\'s My group nothing about a pin in it, and answers inside a live read', async () => {
+    const w = await world();
+    const mine = `${CH}/channels/group`;
+    const id = await say(w.b.ed, mine, 'A note for my group.');
+    expect((await pin(w.b.ed, mine, id)).status).toBe(201);
+    expect((await w.b.root.get(`${CH}/pins/${id}/memory`)).status).toBe(404);
+    expect((await w.b.root.get(`${mine}/messages?owner=Ed`)).status).toBe(200);
+    expect((await w.b.root.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: true, holds: 'personal' });
+  });
+
+  it('takes back the memory made for a pin that cannot be stored, and the failure is the server\'s', async () => {
+    const w = await world();
+    const id = await say(w.b.ed, w.general, 'Keep the runbook short.');
+    vi.spyOn(w.fleet.chat.pins.records, 'pin').mockRejectedValueOnce(new Error('the disk is gone'));
+    expect((await pin(w.b.ed, w.general, id, { memory: 'me' })).status).toBe(500);
+    expect(await w.fleet.chat.pins.records.get(id)).toBeNull();
+    expect(await fromPin(w.b.ed, id)).toBeUndefined();
+    // The same pin works once the store does, and makes one memory.
+    expect((await pin(w.b.ed, w.general, id, { memory: 'me' })).status).toBe(201);
+    expect((await memories(w.b.ed)).filter((m) => m.source?.messageId === id)).toHaveLength(1);
+    // An undo that fails too does not hide the store's failure: the answer is still the server's, and nothing is pinned.
+    const next = await say(w.b.ed, w.general, 'Keep the runbook shorter.');
+    const real = w.fleet.brainFor.bind(w.fleet);
+    vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), trashMemory: async () => Promise.reject(new Error('the trash is gone')) }));
+    vi.spyOn(w.fleet.chat.pins.records, 'pin').mockRejectedValueOnce(new Error('the disk is gone'));
+    expect((await pin(w.b.ed, w.general, next, { memory: 'me' })).status).toBe(500);
+    expect(await w.fleet.chat.pins.records.get(next)).toBeNull();
+  });
+
+  it('keeps an unpin done when settling the memory is refused after the pin went, and fails on anything else', async () => {
+    const w = await world();
+    const shop = await shopOf(w);
+    const real = w.fleet.brainFor.bind(w.fleet);
+    // A personal memory that cannot be trashed any more: the pin is gone, the memory stays, and the answer is pin-only.
+    const mine = await say(w.b.ed, w.general, 'A note for me.');
+    await pin(w.b.ed, w.general, mine, { memory: 'me' });
+    const brain = vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), trashMemory: async () => Promise.reject(new BrainError('not-found', 'No such memory')) }));
+    expect((await unpin(w.b.ed, w.general, mine, { memory: 'delete' })).body).toMatchObject({ ok: true, memory: 'pin-only' });
+    brain.mockRestore();
+    expect(await w.fleet.chat.pins.records.get(mine)).toBeNull();
+    expect(await fromPin(w.b.ed, mine)).toMatchObject({ state: 'active', heldByPin: false });
+    // A project memory whose removal request the maintainers' rules refuse: the same.
+    const id = await say(w.b.ed, w.general, 'The shop deploys from main.');
+    await pin(w.b.ed, w.general, id, { memory: shop.id });
+    expect((await w.b.sam.post(`${BRAIN}/requests/${(await w.fleet.chat.pins.records.get(id))!.requestId}/decide`).set(H).send({ outcome: 'approve' })).status).toBe(200);
+    vi.spyOn(BrainRequests.prototype, 'submit').mockRejectedValueOnce(new Refused(409, 'open-request', 'A request to remove it is open already.'));
+    expect((await unpin(w.b.ed, w.general, id, { memory: 'ask' })).body).toMatchObject({ ok: true, memory: 'pin-only' });
+    expect(await w.fleet.chat.pins.records.get(id)).toBeNull();
+    // Anything that is not a refusal is the server's own failure.
+    const other = await say(w.b.ed, w.general, 'Another note for me.');
+    await pin(w.b.ed, w.general, other, { memory: 'me' });
+    vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), trashMemory: async () => Promise.reject(new Error('the disk is gone')) }));
+    expect((await unpin(w.b.ed, w.general, other, { memory: 'delete' })).status).toBe(500);
+  });
+
+  it('keeps a decision on a request when the pin waiting on it cannot be settled: the requester is told and the failure is logged', async () => {
+    const w = await world();
+    const shop = await shopOf(w);
+    const id = await say(w.b.ed, w.general, 'Builds run nightly.');
+    await pin(w.b.ed, w.general, id, { memory: shop.id });
+    const requestId = (await w.fleet.chat.pins.records.get(id))!.requestId;
+    vi.spyOn(w.fleet.chat.pins.records, 'link').mockRejectedValueOnce(new Error('the disk is gone'));
+    const told = vi.spyOn(w.fleet.projectNotices, 'tell');
+    expect((await w.b.sam.post(`${BRAIN}/requests/${requestId}/decide`).set(H).send({ outcome: 'approve' })).status).toBe(200);
+    expect((await w.b.ed.get(`${BRAIN}/requests/${requestId}`)).body.request).toMatchObject({ state: 'approved' });
+    expect(told).toHaveBeenCalledWith([w.ed.person.id], expect.anything());
+    expect(w.logs.some((l) => l.includes('chat.pin_request_end_failed') && l.includes('the disk is gone'))).toBe(true);
+  });
+
+  it('clears each release as it is done, so a failure later in the batch does not tell anyone twice', async () => {
+    const w = await world();
+    expect((await w.b.ed.post(`${CH}/channels`).set(H).send({ name: 'ops' })).status).toBe(201);
+    const ops = `${CH}/channels/ops`;
+    const first = await say(w.b.ed, ops, 'Page the on-call first.');
+    const second = await say(w.b.ed, ops, 'Page the lead second.');
+    await pin(w.b.ed, ops, first, { memory: 'me' });
+    await pin(w.b.ed, ops, second, { memory: 'me' });
+    expect((await w.b.root.delete(ops).set(H).send({})).status).toBe(200);
+    const order = (await w.fleet.chat.pins.records.releases(10)).map((r) => r.messageId);
+    expect(order).toHaveLength(2);
+    const real = w.fleet.brainFor.bind(w.fleet);
+    let calls = 0;
+    const brain = vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => {
+      const b = real(who);
+      return { ...b, releaseChatSource: async (memoryId: string, at: number) => (++calls === 2 ? Promise.reject(new Error('the disk is gone')) : b.releaseChatSource(memoryId, at)) };
+    });
+    await expect(w.fleet.chat.pins.memoryService!.drainReleases()).rejects.toThrow('the disk is gone');
+    expect((await w.fleet.chat.pins.records.releases(10)).map((r) => r.messageId)).toEqual([order[1]]);
+    brain.mockRestore();
+    expect(await w.fleet.chat.pins.memoryService!.drainReleases()).toBe(1);
+    // One notice for each pin, never two for the first.
+    expect((await notices(w.b.ed)).filter((n) => n.kind === 'released').map((n) => n.messageId).sort()).toEqual([...order].sort());
   });
 
   it('releases a pin whose memory was purged since its chat went, and tells the pinner all the same', async () => {

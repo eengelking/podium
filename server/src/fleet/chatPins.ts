@@ -140,8 +140,9 @@ export class ChatPins {
   /**
    * An Admin who is not one of a place's people works on it only inside a live read of it, the one opening the conversation began (and that told its people). The read is noted again, so it stays live
    * and on record, and is never quiet. A place the viewer reads as one of its people passes.
+   * The memory service calls it too, for what a pin holds (#1647).
    */
-  private async adminGate(viewer: ChatViewer, place: PinPlace<unknown>): Promise<Fail | null> {
+  async adminGate(viewer: ChatViewer, place: PinPlace<unknown>): Promise<Fail | null> {
     if (place.reader === 'member') return null;
     const live = (await this.reads.liveFor([place.thread])).get(place.thread) ?? [];
     if (!live.some((r) => r.admin === viewer.actor)) return fail(409, NOT_READING, 'not-reading');
@@ -194,7 +195,11 @@ export class ChatPins {
     if (there) return { ok: true, pinned: false, pin: viewOf(there, await this.projectNames([there])) };
     const made = this.memories ? await this.memories.made(viewer, place, messageId, m, body) : null;
     if (made && 'status' in made) return made;
-    const got = await this.store.pin(place.thread, messageId, { id: viewer.personId, name: viewer.name }, this.core.host.now(), made?.link);
+    // A pin that cannot be stored takes back the memory or request made for it: a memory held by a pin that does not exist could never be trashed or deleted.
+    const got = await this.store.pin(place.thread, messageId, { id: viewer.personId, name: viewer.name }, this.core.host.now(), made?.link).catch(async (err: unknown) => {
+      await made?.undo().catch(() => undefined);
+      throw err;
+    });
     // Another hand pinned it between the look and the pin: the memory or request made for this one is taken back.
     if (!got.pinned) await made?.undo();
     if (got.pinned) {

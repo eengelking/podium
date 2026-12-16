@@ -411,7 +411,9 @@ export class ChatService {
   async pinNotices(viewer: ChatViewer): Promise<PinNoticeView[]> {
     if (viewer.personId === null) return [];
     const pid = viewer.personId;
-    const owed = await this.pins.owed(pid, await this.pinThreads(pid));
+    const threads = await this.pinThreads(pid);
+    const owed = await this.pins.owed(pid, threads);
+    const reads = new Set(threads);
     const places = new Map<string, Promise<string>>();
     const whereOf = (thread: string): Promise<string> => {
       let got = places.get(thread);
@@ -420,14 +422,16 @@ export class ChatService {
     };
     return Promise.all(
       owed.map(async (n): Promise<PinNoticeView> => {
-        const where = await whereOf(n.thread);
         // An assignment is told to every Admin as well as to the person given the pins (#1515): the pin, now theirs, says which one this person is, and names them to the Admins.
         const given = n.kind === 'assigned' ? await this.pins.records.get(n.messageId) : null;
         const yours = n.kind === 'assigned' ? given?.pinnedById === pid : n.personId === pid;
+        // Where a pin is, is content (#1647): an Admin told of an assignment in a conversation they do not read is not told where, or which message.
+        const placeless = n.kind === 'assigned' && !yours && !reads.has(n.thread);
+        const where = placeless ? '' : await whereOf(n.thread);
         const text = pinNoticeText(n.kind, yours, n.byAdmin ? adminWho(n.byName) : cut(n.byName), where, given?.pinnedByName);
         // An Admin removing your pin is a warning (#1036); a release, an ended request and an assignment tell you what happened to your own pin, and are information.
         const severity = yours && n.kind === 'removed' ? 'warning' : 'info';
-        return { id: n.id, kind: n.kind, thread: n.thread, messageId: n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity, text, at: n.createdAt };
+        return { id: n.id, kind: n.kind, thread: placeless ? '' : n.thread, messageId: placeless ? '' : n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity, text, at: n.createdAt };
       }),
     );
   }
