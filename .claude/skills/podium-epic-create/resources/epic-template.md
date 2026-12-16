@@ -23,11 +23,11 @@ Decisions made so far. Each child issue starts from these, and a child that need
 wave waits for the one before. The longest chain is <n> waves; the critical path is **<#a, #b, #c>**.
 
 How to read the **Parallel?** column. The default for this repository is one issue at a time. **Yes** means the issue may run
-beside others in its wave only when the maintainer scopes a parallel batch (`PROJECT.md`). **Serial** issues run one after
+beside others in its wave only when the maintainer says to (`CLAUDE.md`, Issue Management). **Serial** issues run one after
 another, in the order given, because they share something that cannot be edited side by side:
 
 - Issues with the `db` label share the store interface, every adapter's schema and migration, `contract.ts` and the machine's
-  database lock: **one `db` issue open at a time** for the whole epic.
+  database lock: **one `db` issue in progress at a time** for the whole epic.
 - <Any two issues that edit the same files, and the order, for example `#B starts after #A has merged`.>
 - An issue with UI waits for the accepted mockup of <#mockup issue>.
 

@@ -2,14 +2,14 @@
 // Where an epic stands, worked out from GitHub and the worktrees rather than from the epic's own DONE column alone: each child's
 // real state, whether it is claimed (a worktree or an open PR carries its number), what it waits for, and where the epic's table
 // and checklist disagree with GitHub. Read only. The epic is a tracking issue whose body holds an "Order of work" table (a
-// column of issues and one of "Depends on") and a checklist of `- [ ] #N` lines (see the podium-epic-work skill).
+// column of issues and one of "Depends on") and a checklist of `- [ ] #N` lines (the format is in the podium-epic-create skill, and the podium-epic-work skill reads it).
 // Usage: node scripts/epic-status.mjs <epic-number> [--json] [--repo owner/name]
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const HELP = `Usage: node scripts/epic-status.mjs <epic-number> [--json] [--repo owner/name]
-Reads the epic's body and says, for each child issue in its Order-of-work table:
-  DONE         the issue is closed
+Reads the epic's body and says, for each child issue in every table that has an Issue (or Child) column and a Depends on column:
+  DONE         the issue is closed (also when closed as not planned: check that by hand)
   IN PROGRESS  open and claimed: a worktree, an open PR or a branch pushed to origin has its number in the branch name
   READY        open, unclaimed, and every issue it depends on is closed
   BLOCKED      open, unclaimed, and something it depends on is still open (named)

@@ -22,7 +22,7 @@ For turning a spec into a dependency-ordered list in the first place, use `/eeng
 
 ## Steps
 
-1. **Settle the questions only the maintainer can answer** before writing a line, one at a time (`CLAUDE.md` working style): the goal, what is out of scope, the milestone, any decision that changes the order. Write each answer into the Design basis with today's date and "maintainer". Do not decide for them, and do not write an open point as if it were decided: put it in the child that needs it as "decide before code".
+1. **Settle the questions only the maintainer can answer** before writing a line, one at a time: the goal, what is out of scope, the milestone, any decision that changes the order. Write each answer into the Design basis with today's date and "maintainer". Do not decide for them, and do not write an open point as if it were decided: put it in the child that needs it as "decide before code".
 2. **Find what exists.** Check for a duplicate epic (`gh issue list --state all --label epic --search "<words>"`), the spec and DECISIONS entries it rests on, the mockups in `mockup/`, and the milestone (`gh api repos/:owner/:repo/milestones`). Reuse an existing mockup, never plan a second one for the same element (`/podium-mockup`).
 3. **Split into children** by what a PR can hold: one Definition of Done, one reviewable change, one `db` schema change at most. A child that does two kinds of work (a schema and a screen) is two children. If a child needs a decision first, it still gets a row, marked as waiting.
 4. **Give each child its dependencies and its shared resources.** Dependencies are issues that must be *merged* first. Then mark what it shares: the `db` label for any change to the store interface or an adapter; the files it will touch, especially `plugin/claudecode/hooks/register.ts`, `plugin/core/` and `contract.ts`; whether it changes the harness contract (live test); whether it has UI (mockup gate). Two children that share a resource are Serial, and the epic states the order.
@@ -30,7 +30,7 @@ For turning a spec into a dependency-ordered list in the first place, use `/eeng
 6. **File the epic first,** from `resources/epic-template.md`, with the table rows as `#TBD` and the labels `epic` plus the area labels and the milestone. This gives you the epic number the children need.
 7. **File each child** from `resources/child-template.md`, in wave order, with `**Part of:** #<epic>`, `**Depends on:** #a, #b` (or `none`), its labels (`db`, `ui`, `mod`, `server`, the milestone label), and the milestone. The `Depends on:` line is the one the epic's table must match, so write it once, exactly. Do not paste the epic's rules into a child: link them.
 8. **Fill the epic.** Edit the table with the real numbers, the Checklist (one `- [ ] #N (vX.Y, what)` line per child, and a final `documentation-sync` pass line), and the Parallel column. Re-read it with `gh issue view` and check that no `#TBD` or `<placeholder>` is left.
-9. **Check it parses:** `node scripts/epic-status.mjs <epic>` must list every child as READY or BLOCKED (and none as DONE), with no drift. If it finds no table, the column headings are wrong.
+9. **Check it parses:** `node scripts/epic-status.mjs <epic>` must list every child as READY or BLOCKED (for a new epic none is DONE), with no drift. If it finds no table, the column headings are wrong.
 10. **Tell the maintainer:** the epic and its children, the waves and critical path, the shared resources that force an order, and every open point. Stop there. Do not start a child.
 
 ## Rules that keep it workable
@@ -40,4 +40,4 @@ For turning a spec into a dependency-ordered list in the first place, use `/eeng
 - **A child names the files it will likely touch.** It is a guess, labelled as one, but it is what lets an orchestrator tell whether two children can run side by side without reading both diffs.
 - **Closing issues of a milestone are not children.** The documentation review, the dependency update, the prep and the release come from `/podium-pre-release`; the epic's last checklist line only records that the `documentation-sync` pass ran.
 - **Changing the order later** (a child moves wave, splits, or is dropped) is an edit to the epic that day, with a line in the Design basis or the row saying why. Never delete a row: mark it dropped with the reason, so the history stays.
-- **Do not copy the format blindly:** a small epic of three children needs the table and checklist and none of the slot rules. Keep a section only if an agent would act on it.
+- **Do not copy the format blindly:** a small epic of three children needs the table and checklist, and the slot rules only if a child has the `db` label. Keep a section only if an agent would act on it.
