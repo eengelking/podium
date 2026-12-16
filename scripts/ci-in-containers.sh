@@ -29,8 +29,8 @@ Options:
 
 Environment:
   CONTAINER_ENGINE   docker (the default when installed) or podman.
-  CI_CONTAINER_USER  Who COMMAND runs as: "image" (the image's user, root; the default on Podman, where root is the runner's own user on the
-                     host), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
+  CI_CONTAINER_USER  Who COMMAND runs as: "image" (the image's user, root; the default on Podman, where root is the host user, which owns a
+                     checkout made by that user but not one made by a runner container's own uid, so the CI jobs set "host"), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
                      or a uid:gid.
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_JOB  Make the network's name and the database password (ci<run id><attempt>); a random
                      password and name otherwise.
