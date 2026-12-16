@@ -28,5 +28,5 @@ Two edges of `plugin:dev`: npm swallows the first `--`, so `claude` arguments ne
 <!-- nav:start -->
 ---
 
-Previous: [A script or a path expects the server's compiled files directly in server/dist](server-compiled-files-are-not-directly-in-server-dist.md) · Up: [Gotchas](README.md)
+Previous: [A script or a path expects the server's compiled files directly in server/dist](server-compiled-files-are-not-directly-in-server-dist.md) · Up: [Gotchas](README.md) · Next: [podman machine rm deletes Podium's data](podman-machine-rm-deletes-podiums-data.md)
 <!-- nav:end -->

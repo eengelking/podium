@@ -11,8 +11,8 @@ group: "Project internals"
 [DECISIONS 92](decisions/92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md),
 and the behavior is in the spec: [A database podiumctl runs](spec/04-architecture.md#a-database-podiumctl-runs) in 4.4, the
 server's password file and its check at start in [7.2](spec/07-server/07-02-database.md#reaching-the-database-at-start-1624),
-and the backup rule in SPEC 13.9. Where this page and those disagree, DECISIONS 92 and the spec win. Nothing here has been built
-or run yet.
+and the backup rule in SPEC 13.9. Where this page and those disagree, DECISIONS 92 and the spec win. It was built in the PR for
+#1624, and the page now says what the code does where the build settled a detail the draft left open.
 
 This page is for the maintainer, and for whoever implements #1624. It covers how a person chooses a database, what
 `podiumctl` then starts and how, which settings it applies and why, how every command treats the database, how a person moves
@@ -159,7 +159,9 @@ the data folder and takes longer than a restart); start the server as today. A d
   `randomBytes(24).toString('hex')`. Hex needs no percent-encoding in a URL, so `dbLabel` never has to fall back to `(hidden)`.
 - **Kept in a file, not in `config.env`.** `~/.podium/db/<kind>.password`, of mode 0640, in a folder of mode 0700 that only
   the person can open (question 13). The database's superuser (`postgres`, or MariaDB's `root`) gets a password made the same
-  way, in `<kind>-superuser.password`, also 0640. Podium never uses it; `backup` and `restore` do.
+  way, in `<kind>-superuser.password`, also 0640. The image needs it to set up its data folder. Podium never uses it, and
+  neither do `backup` and `restore`, which reach PostgreSQL as `postgres` on the container's own socket and MariaDB as `podium`
+  ([Backup and restore](#backup-and-restore)).
   **Why 0640 and not 0600.** The maintainer first answered 0600 and changed it to 0640 on 2026-12-15. The server's container
   runs as the user `node` with every capability dropped, so a 0600 file the person owns may be unreadable to it. A 0640 file
   can be read through its group, and the 0700 folder still keeps other people on the machine out.
@@ -351,11 +353,11 @@ What each command does with a managed database. With SQLite or a `PODIUM_DB` URL
 |---|---|---|
 | `start` | Network, then database, wait until ready, then server. Each `start` recreates the database container (`rm -f`, then `run` on the same volume), as it already does for the server, so settings and image changes apply | Database container with its port on `127.0.0.1`, wait, then the server process |
 | `stop` | Server first, then the database (`stop -t 30`, so it shuts down cleanly and writes its checkpoint). The data is kept | Server process, then the database container |
-| `restart` | `stop` then `start` | Same |
+| `restart` | `stop` then `start`. A `restart` that changes the kind on an install with data, without `--new-database`, is refused before anything is stopped (see below) | Same |
 | `status` | A `database:` line: kind, version, container state and health, and the volume, for example `database: postgres 17 (managed; podium-postgres running, healthy; volume podium-postgres-data)`. A server that is stopped while its database runs says so | Same, with the published port |
 | `logs` | `logs --db` shows the database container's log; `-f` and `--tail` work the same. Without `--db`, the server's log as now | Same |
 | `health` | Unchanged: whether the server answers | Same |
-| `shell` | `shell --db` opens `psql` or `mariadb` inside the database container, as `podium`, with the password read from its mounted file | Same (the database is still a container) |
+| `shell` | `shell --db` opens `psql` or `mariadb` inside the database container, as `podium`: PostgreSQL on the container's own socket, MariaDB through its mounted option file, so no password is typed or shown | Same (the database is still a container) |
 | `enable` | The unit runs `podiumctl start`, which starts the database first | The unit runs `podiumctl run`, which starts the database container first and leaves it running when the server stops |
 | `rm` | Removes the server and the database containers. The volumes are kept | Removes the database container |
 | `rm --purge --yes` | Also deletes the database volume, the network and `~/.podium/db/`, and says so before it does | Same |
@@ -378,9 +380,10 @@ The server must be stopped, as today; the database container must run, because a
    if it started it).
 2. Reads `server-version.json` and checks it names this database, as today.
 3. Streams the dump out of the container into `DIR/database.dump`:
-   - PostgreSQL: `pg_dump --format=custom --no-owner --no-privileges -U podium podium`, on the container's own socket.
-   - MariaDB: `mariadb-dump --single-transaction --routines --triggers podium`, as `podium`, with the password given through
-     a client option file mounted from `~/.podium/db/`, so it is not on the command line.
+   - PostgreSQL: `pg_dump --format=custom --no-owner --no-privileges -U postgres podium`, as the image's superuser `postgres` on
+     the container's own socket, which the image trusts, so no password is asked for.
+   - MariaDB: `mariadb-dump --single-transaction --routines --triggers podium`, as `podium`, with the user and password given
+     through a client option file (`mariadb-client.cnf`) mounted from `~/.podium/db/`, so neither is on the command line.
 
    The dump goes over the `exec` call's standard output straight into the file, with no log driver involved, as the copy
    through the image does today.
@@ -396,8 +399,12 @@ The server must be stopped, as today; the database container must run, because a
    `-- MariaDB dump` header. Anything else is refused before anything changes.
 3. Takes a dump of the database that is there now into `~/.podium/pre-restore-<time>/database.dump`, the same way a backup
    would. That is the managed database's version of the `pre-restore-<time>` folder a SQLite restore keeps.
-4. Drops and recreates the database `podium` (PostgreSQL as the superuser on the socket; MariaDB as `root` through its option
-   file), then loads the dump (`pg_restore --exit-on-error --no-owner --no-privileges --role=podium`; `mariadb podium`).
+4. Drops and recreates the database `podium`, then loads the dump. PostgreSQL does both as `postgres` on the socket
+   (`DROP DATABASE IF EXISTS podium WITH (FORCE)`, `CREATE DATABASE podium OWNER podium`, then
+   `pg_restore --exit-on-error --no-owner --no-privileges --role=podium -U postgres -d podium`, so what it makes belongs to
+   `podium`). MariaDB does both as `podium` through the same option file, not as `root`: `podium`'s grant on the database
+   `podium` lets it drop and make that database, and the grant outlives the database, so nothing more is needed. The load is
+   `mariadb podium`.
 5. If the load fails, it drops the database again, loads the pre-restore dump back, and says so with the database's own error
    line. If that fails too, it stops and names the folder that holds the old dump.
 6. Restores the TLS folder as today, and says the server can start.
@@ -443,6 +450,28 @@ now says `podiumctl` opens no connection of its own.
   when the old database holds data, unless the person adds `--new-database`, and then it says what is left behind and that the
   old data is kept (the SQLite file, or the old volume) and comes back if the setting is changed back. A tool that moves the
   data through the storage layer is not in #1624 (question 7); it is #1635, planned for 1.11.
+
+  What `--new-database` says depends on whether the new kind has a volume already:
+
+  - **No volume of the new kind.** The new kind starts empty. The message names the old kind's data as left behind: every
+    person, certificate, conversation and memory in it, so the people are made again and every reporter config reissued (the
+    CA is kept).
+  - **A volume of the new kind from an earlier run** (the install ran on PostgreSQL, moved to MariaDB, and now goes back). The
+    new kind starts on that volume, with what it held when the server last ran on it: its own people, certificates and
+    conversations from then, not none. The message says the new kind starts on its volume with its earlier data, that what was
+    written on the old kind since is left behind, and that a person or reporter config made only on the old kind has to be
+    made again on this one. It does not say that every person must be made again.
+
+  Either way the old kind's data stays where it is (the SQLite file, or the old volume) and comes back if `PODIUMCTL_DB` is set
+  back.
+
+- **A refused `restart`.** `restart` checks the change of kind before it stops anything. When it refuses (a change of kind with
+  data, no `--new-database`), the running server is not stopped and keeps serving from the old kind's database. `status` then
+  shows the server running and describes the configured kind, because `PODIUMCTL_DB` already names it: for PostgreSQL or
+  MariaDB, its `database:` line shows that kind's database as not running (`not created`, or stopped); for SQLite, there is no
+  `database:` line for a managed database at all. This is intended: a refusal
+  changes nothing that is running. The person either sets `PODIUMCTL_DB` back, which makes `status` match again, or runs
+  `restart --new-database`.
 
 ## Names
 

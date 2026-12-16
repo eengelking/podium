@@ -80,6 +80,7 @@ The feature is in [REPLAY.md](../REPLAY.md).
 - [A group change shows a few seconds late](group-change-shows-a-few-seconds-late.md): Groups are read when a session's view is built, so the wall changes with the next report; wait a few seconds.
 - [systemctl --user start podium.service does nothing after podiumctl stop (container mode)](systemctl-start-does-nothing-after-podiumctl-stop.md): The container unit stays active after podiumctl stop; use podiumctl start, or stop the unit and then start it.
 - [A script or a path expects the server's compiled files directly in server/dist](server-compiled-files-are-not-directly-in-server-dist.md): Since #927 the compiled server is in server/dist/server/src/; start it with server/dist/index.js and find folders with serverDir, not a count of dots.
+- [podman machine rm deletes Podium's data](podman-machine-rm-deletes-podiums-data.md): On a Mac, Podium's volumes live in the Podman VM, so removing or resetting it deletes the data. Back up first.
 
 **What the console shows**
 
