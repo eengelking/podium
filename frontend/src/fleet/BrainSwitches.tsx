@@ -8,7 +8,7 @@ import { Panel, Section } from "./admin/Page";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
-import type { BrainAccess, BrainAccessLevel, BrainReporter, BrainSwitchesApi } from "./respondApi";
+import type { BrainAccess, BrainAccessLevel, BrainReporter, BrainSwitchesApi, SyncDirection } from "./respondApi";
 
 const WORD: Record<BrainMode, string> = { off: "Off", sync: "Sync", memory: "Memory" };
 type Chosen = Exclude<BrainMode, "off">;
@@ -36,6 +36,7 @@ export interface BrainState {
   setMode: (r: BrainReporter, mode: Chosen) => Promise<void>;
   setOn: (r: BrainReporter, on: boolean) => Promise<void>;
   setAccess: (r: BrainReporter, access: BrainAccessLevel) => Promise<void>;
+  setSyncDirection: (r: BrainReporter, direction: SyncDirection) => Promise<void>;
   setAgent: (r: BrainReporter, project: { id: number; name: string }, allow: boolean) => Promise<void>;
 }
 
@@ -93,6 +94,8 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to)),
     setAccess: (r, access) =>
       change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on)),
+    setSyncDirection: (r, direction) =>
+      change(direction === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${direction === "pull" ? "pull" : "both ways"}.`, edit(r, { syncDirection: direction }), () => api!.setSyncDirection(r.key, direction)),
     setAgent: (r, project, allow) =>
       change(
         `Agents on ${r.machine} may act as maintainer in ${project.name}: ${allow ? "On" : "Off"}.`,
@@ -450,7 +453,33 @@ export function memoryModeWords(harnesses: readonly string[]): string {
   return `${base} Names and descriptions load when a session starts, up to about ${Math.round(loadChars / 1000)} KB. Every prompt is searched and up to ${matches} matches attached; the search text is kept ${queryDays} days, for you only. A dated copy covers outages.`;
 }
 
-function SettingsTab({ r, adminOn, state, harnesses }: { r: BrainReporter; adminOn: boolean; state: BrainState; harnesses: readonly string[] }) {
+/** What turning the sync of memory folders on says first (mockup, `SWITCH_WORDS`): what is written, that the harness may load it into every session, and what waits for the person. */
+const SYNC_ASK: Record<Exclude<SyncDirection, "off">, readonly [string, string]> = {
+  pull: [
+    "Sync {m}'s memory folders from the brain?",
+    "The machine writes your memories into its memory folders, where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import.",
+  ],
+  both: [
+    "Sync {m}'s memory folders both ways?",
+    "The machine also uploads its folders' own changes and deletes, which count as your agents' changes. The first sync of each folder waits for you in Import, and a sync that would delete a lot stops in Paused syncs.",
+  ],
+};
+
+function SettingsTab({
+  r,
+  adminOn,
+  state,
+  harnesses,
+  ask,
+  setAsk,
+}: {
+  r: BrainReporter;
+  adminOn: boolean;
+  state: BrainState;
+  harnesses: readonly string[];
+  ask: SyncDirection | null;
+  setAsk: (to: SyncDirection | null) => void;
+}) {
   const locked = !adminOn || r.option === "off";
   const brainText = !r.on
     ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
@@ -459,6 +488,18 @@ function SettingsTab({ r, adminOn, state, harnesses }: { r: BrainReporter; admin
       : "Agents search, open, save, change, delete, check, vote and flag, on your own memories.";
   const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? memoryModeWords(harnesses) : "Agents ask for memories with a tool. The harness keeps its own memory.";
   const modeWhy = locked ? "" : !r.on ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "";
+  const mem = r.on && r.mode === "memory";
+  const noFolders = harnesses.length > 0 && !harnesses.includes("claude-code");
+  const dir: SyncDirection = !r.on || mem ? "off" : r.syncDirection;
+  const dirText =
+    dir === "off"
+      ? "No memory file is read or written."
+      : dir === "pull"
+        ? "Memories are written into the memory folders, where the harness may load them into every session. Nothing is uploaded."
+        : "Memories are written into the memory folders, and the folders' own changes and deletes are uploaded.";
+  const dirWhy = locked || !r.on ? "" : mem ? "Memory mode does not sync." : noFolders ? "OpenCode has no memory folder." : "";
+  const chooseDir = (to: SyncDirection) => (to === "off" ? (setAsk(null), void state.setSyncDirection(r, to)) : setAsk(to));
+  const asked = ask === null || ask === "off" ? null : SYNC_ASK[ask];
   return (
     <>
       <div className="pm-defs">
@@ -487,6 +528,44 @@ function SettingsTab({ r, adminOn, state, harnesses }: { r: BrainReporter; admin
             onChange={(v) => void state.setMode(r, v)}
           />
         </SwitchRow>
+        <SwitchRow name="Sync its memory folders" text={dirText} why={dirWhy}>
+          <Seg
+            label={`Sync its memory folders, on ${r.machine}`}
+            options={[
+              { id: "off", label: "Off" },
+              { id: "pull", label: "Pull", off: noFolders },
+              { id: "both", label: "Both ways", off: noFolders },
+            ]}
+            value={dir}
+            disabled={locked || !r.on || mem}
+            onChange={chooseDir}
+          />
+        </SwitchRow>
+        {asked && (
+          <div className="callout mm-ask" role="group" aria-labelledby="sync-ask-t" data-testid="sync-ask">
+            <IconWarn className="wicon" />
+            <div>
+              <h3 id="sync-ask-t">{asked[0].replace("{m}", r.machine)}</h3>
+              <p>{asked[1]}</p>
+              <p className="row2">
+                <button
+                  type="button"
+                  className="btn pri"
+                  onClick={() => {
+                    const to = ask!;
+                    setAsk(null);
+                    void state.setSyncDirection(r, to);
+                  }}
+                >
+                  Turn it on
+                </button>
+                <button type="button" className="btn" autoFocus onClick={() => setAsk(null)}>
+                  Cancel
+                </button>
+              </p>
+            </div>
+          </div>
+        )}
       </div>
       {locked || !r.on || r.mode !== "memory" ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
       <p className="hint">A session does the lower of these switches and the machine's own brain option.</p>
@@ -601,6 +680,8 @@ export function MemoriesDialog({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<BrainTab>(first);
+  /** The sync direction waiting for the person's yes (#1411): Esc answers the question before it closes the window. */
+  const [ask, setAsk] = useState<SyncDirection | null>(null);
   const closed = useRef(onClose);
   closed.current = onClose;
   const r = state.data?.reporters.find((x) => x.key === reporterKey);
@@ -625,6 +706,11 @@ export function MemoriesDialog({
       title={`Memories on ${r.machine}`}
       sub={[r.os, harnesses.map((h) => (h === "claude-code" ? "Claude Code" : "OpenCode")).join(" and ")].filter(Boolean).join(", ") || undefined}
       onClose={close}
+      onEscape={() => {
+        if (ask === null) return false;
+        setAsk(null);
+        return true;
+      }}
       className="sm mm-rm"
       wrapClass="adminv"
     >
@@ -653,7 +739,7 @@ export function MemoriesDialog({
       </div>
       <div className="sbody" id="brain-panel" role="tabpanel" aria-labelledby={`brain-tab-${tab}`}>
         <Alerts r={r} adminOn={adminOn} how={how} />
-        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} />}
+        {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} ask={ask} setAsk={setAsk} />}
         {tab === "status" && <StatusTab r={r} adminOn={adminOn} />}
         {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} />}
         {tab === "dirs" && <DirsTab />}

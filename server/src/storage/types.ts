@@ -1711,6 +1711,8 @@ export interface BrainStore {
   /** Stores a first or a paused sync's upload, each file's text cleaned of controls and hashed. It is the person's own data: purged 7 days after it was made, and by a purge for an exposed secret. Rejects with `invalid` or `over-limit`. */
   saveSyncUpload(input: NewSyncUpload, now: number, limits?: Partial<BrainLimits>): Promise<{ id: string; items: number }>;
   syncUpload(id: string): Promise<SyncUpload | undefined>;
+  /** The uploads a person has waiting (#1411), oldest first, each with its files and their text. It is the person's own data, so only the sync service reads it, for the person. */
+  syncUploadsOf(personId: number): Promise<SyncUpload[]>;
   /** Approves the files at these positions of an upload, or all. Resolves with how many were newly approved; `not-found` for an upload that is not there. */
   approveSyncUpload(id: string, positions: number[] | 'all'): Promise<number>;
   /** Removes an upload once a sync has carried it out. True when it was there. */
@@ -1723,6 +1725,8 @@ export interface BrainStore {
   openConflict(input: NewConflict, now: number, limits?: Partial<BrainLimits>): Promise<{ conflict: ConflictRow; made: boolean }>;
   /** The conflicts of a memory, open and resolved, oldest first. */
   conflictsOf(memoryId: string): Promise<ConflictRow[]>;
+  /** The open conflicts of the active and flagged memories a person owns (#1411), oldest first. A conflict holds no text. */
+  openConflictsOf(ownerId: number): Promise<ConflictRow[]>;
   /**
    * Resolves an open conflict with either side as it is or a text: a new version whose parents are the memory's current version and the stored local side, which becomes the memory's version. The conflicted mirror's
    * base then becomes the stored local side, so its next sync is a fast-forward. Rejects with `not-found`, or `invalid` for a conflict that is already resolved.

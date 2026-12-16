@@ -12,7 +12,8 @@ import { MemoryPage } from "./MemoryPage";
 import { ProjectLogPage } from "./ProjectLog";
 import { agoOf, daysLeft, hashOf, plural, refusalOf, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
 import { RequestsPage } from "./RequestsPage";
-import { requestsApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type RequestsApi } from "./respondApi";
+import { ConflictsPage, ImportPage, PausedPage, useSyncCounts } from "./SyncPages";
+import { requestsApi, syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type RequestsApi, type SyncApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
 
@@ -28,6 +29,8 @@ interface Props {
   api: MemoriesApi;
   /** The project requests, flags and asks to maintain (#1404). */
   requests?: RequestsApi;
+  /** The first syncs, paused syncs and conflicts of the sync of memory files (#1411). */
+  sync?: SyncApi;
   access: Pick<AccessNoticesApi, "record">;
   /** The stream's `brain` counter and `access-notices` counter. */
   rev: number;
@@ -53,6 +56,8 @@ export function MyMemoriesPage(props: Props) {
   }, [api, person, brainOn]);
   // The Admin's flag arrives with the stream a moment after the page opens: the page reads again when it does, and not only when the counter next moves.
   useLive(props.rev, loadOverview, `${person}|${brainOn}`);
+  const sync = props.sync ?? syncApi;
+  const waiting = useSyncCounts(sync, props.rev, person && brainOn);
 
   let body;
   if (!me) body = <p className="hint">Loading…</p>;
@@ -72,7 +77,7 @@ export function MyMemoriesPage(props: Props) {
       )}
       {person && brainOn && overview ? (
         <div className="shell">
-          <Nav view={view} overview={overview} />
+          <Nav view={view} overview={overview} waiting={waiting} />
           <div className="apage">
             <div className="apage-in">{body}</div>
           </div>
@@ -88,7 +93,7 @@ export function MyMemoriesPage(props: Props) {
   );
 }
 
-function Nav({ view, overview }: { view: MemoriesView; overview: MemoryOverview }) {
+function Nav({ view, overview, waiting }: { view: MemoriesView; overview: MemoryOverview; waiting: { imports: number; paused: number; conflicts: number } }) {
   const link = (to: MemoriesView, label: string, count?: number, current = false) => (
     <a key={label} className="navbtn" href={hashOf(to)} aria-current={current ? "page" : undefined}>
       <span>{label}</span>
@@ -111,6 +116,14 @@ function Nav({ view, overview }: { view: MemoriesView; overview: MemoryOverview 
           </span>
           {overview.projects.map((p) => link({ view: "project", id: p.id }, p.name, p.personal + p.shared, onProject(p.id)))}
           {link({ view: "global" }, "Global", overview.global, view.view === "global")}
+        </div>
+        <div className="ngroup" role="group" aria-label="Needs you">
+          <span className="gh">
+            <span className="gt">Needs you</span>
+          </span>
+          {link({ view: "conflicts" }, "Conflicts", waiting.conflicts, view.view === "conflicts")}
+          {link({ view: "import" }, "Import", waiting.imports, view.view === "import")}
+          {link({ view: "paused" }, "Paused syncs", waiting.paused, view.view === "paused")}
         </div>
         <div className="ngroup" role="group" aria-label="Upkeep">
           <span className="gh">
@@ -171,6 +184,12 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
       return <MemoryPage key={view.id} api={api} requests={requests} id={view.id} me={props.meId} projects={projects} rev={props.rev} now={props.now} onGone={go({ view: "trash" })} />;
     case "trash":
       return <TrashPage api={api} rev={props.rev} now={props.now} projects={projects} />;
+    case "import":
+      return <ImportPage api={props.sync ?? syncApi} rev={props.rev} now={props.now} />;
+    case "paused":
+      return <PausedPage api={props.sync ?? syncApi} rev={props.rev} />;
+    case "conflicts":
+      return <ConflictsPage api={props.sync ?? syncApi} rev={props.rev} selected={view.id ?? null} />;
     case "log":
       return <MyLog api={api} rev={props.rev} meId={props.meId} />;
     default:

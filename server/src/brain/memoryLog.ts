@@ -106,10 +106,12 @@ export const BRAIN_METHODS = {
   syncTrashes: 'metadata',
   saveSyncUpload: 'internal',
   syncUpload: 'internal',
+  syncUploadsOf: 'internal',
   approveSyncUpload: 'metadata',
   deleteSyncUpload: 'metadata',
   openConflict: 'internal',
   conflictsOf: 'metadata',
+  openConflictsOf: 'metadata',
   resolveConflict: 'logged',
 } as const satisfies Record<keyof BrainStore, BrainMethodClass>;
 
@@ -640,6 +642,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     approveSyncUpload: store.approveSyncUpload,
     deleteSyncUpload: store.deleteSyncUpload,
     conflictsOf: store.conflictsOf,
+    openConflictsOf: store.openConflictsOf,
     edgesOf: store.edgesOf,
     recordQuery: store.recordQuery,
     queryCount: store.queryCount,

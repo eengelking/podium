@@ -17,7 +17,13 @@ export type MemoriesView =
   | { view: "requests"; id: number; request?: string }
   | { view: "memory"; id: string }
   | { view: "trash" }
-  | { view: "log" };
+  | { view: "log" }
+  /** The first sync of a folder, for the person to approve (#1411). */
+  | { view: "import" }
+  /** A sync that stopped before a mass change (#1411). */
+  | { view: "paused" }
+  /** A memory that changed in two places at once; `id` is the one opened (#1411). */
+  | { view: "conflicts"; id?: string };
 
 /** Where `#/me/memories/...` points: the page's views have an address each, so a reload and the back button keep the person where they were. An address that names nothing is the overview. */
 export function viewOf(hash: string): MemoriesView {
@@ -26,6 +32,9 @@ export function viewOf(hash: string): MemoriesView {
   if (a === "global") return { view: "global" };
   if (a === "trash") return { view: "trash" };
   if (a === "log") return { view: "log" };
+  if (a === "import") return { view: "import" };
+  if (a === "paused") return { view: "paused" };
+  if (a === "conflicts") return b && /^[0-9a-f-]{36}$/.test(b) ? { view: "conflicts", id: b } : { view: "conflicts" };
   if (a === "memory" && b && /^[0-9a-f-]{8,64}$/.test(b)) return { view: "memory", id: b };
   if (a === "project" && b && /^\d{1,12}$/.test(b)) {
     if (c === "log") return { view: "projectLog", id: Number(b) };
@@ -46,6 +55,12 @@ export const hashOf = (v: MemoriesView): string => {
       return `${MEMORIES_HASH}/trash`;
     case "log":
       return `${MEMORIES_HASH}/log`;
+    case "import":
+      return `${MEMORIES_HASH}/import`;
+    case "paused":
+      return `${MEMORIES_HASH}/paused`;
+    case "conflicts":
+      return `${MEMORIES_HASH}/conflicts${v.id ? `/${v.id}` : ""}`;
     case "memory":
       return `${MEMORIES_HASH}/memory/${v.id}`;
     case "project":

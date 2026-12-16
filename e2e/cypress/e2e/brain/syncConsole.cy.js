@@ -1,0 +1,134 @@
+// SPEC 13.5, 13.8 and 13.11, the sync of memory files in the console (#1411, mockup/podium-my-memories.html and mockup/podium-my-reporters-brain.html): Alex turns on the sync of a machine's memory folders (the question first, with
+// Cancel changing nothing), the first sync of a folder waits in Import with each file's scan and is approved before anything changes, a sync that stopped before a mass change waits in Paused syncs, and a memory that changed
+// in two places waits in Conflicts beside its merge draft. The reporter's own routes (`mod:call`) make what the machine would make; the console shows and settles it. Another person sees none of it.
+// Not asserted here (the unit and route tests hold them): the reporter's next plan carrying an approval out, which needs a real reporter on a folder, and the Folders tab (not built yet).
+// Order: the tests run in order on one server; the file resets it once, in `before`.
+describe('Sync in the console', () => {
+  const H = { 'X-Podium-Respond': '1' };
+  const brain = '/api/fleet/respond/brain';
+  const SYNC = `${brain}/sync`;
+  let sid;
+  const FOLDER = { harness: 'claude-code', folderId: 'e2e-folder-1' };
+  const file = (name, body, over = {}) => ({ type: 'feedback', name, description: `About ${name}`, body, tags: [], resources: [], ...over });
+  const group = (name) => cy.get(`[role=dialog] [role=group][aria-label="${name}"]`);
+  const sync = (path, body, method = 'POST') => cy.asReporter(method, `/api/fleet/sessions/${sid}/brain/sync/${path}`, body, 'Alex');
+
+  before(() => {
+    cy.resetServer().then((m) => {
+      sid = m.sessions.alex;
+    });
+    cy.setFlags({ brain: true });
+    // The machine allows the brain through the seeded session's report; Alex turns it on in Sync with Read and write, and chooses the direction in the console below.
+    cy.signIn('Alex');
+    cy.request(`${brain}/access`).its('body.reporters').then((rs) => {
+      const alex = rs.find((r) => r.machine === 'alex-laptop');
+      cy.request({ method: 'PUT', url: `${brain}/access/${encodeURIComponent(alex.key)}`, headers: H, body: { mode: 'sync', access: 'readwrite' } }).its('status').should('eq', 200);
+    });
+  });
+
+  const direction = () => cy.request(`${brain}/access`).its('body.reporters').then((rs) => rs.find((r) => r.machine === 'alex-laptop').syncDirection);
+
+  it('asks before it turns the sync of memory folders on, says what is written and that the harness may load it, and keeps Cancel and Esc from changing anything', () => {
+    cy.signIn('Alex');
+    cy.openConsole('#/me/reporters');
+    cy.contains('tr', 'alex-laptop').contains('button', 'Memories').click();
+    group('Sync its memory folders, on alex-laptop').find('button').then(($b) => expect([...$b].map((b) => b.textContent)).to.deep.eq(['Off', 'Pull', 'Both ways']));
+    group('Sync its memory folders, on alex-laptop').contains('button', 'Off').should('have.attr', 'aria-pressed', 'true');
+    cy.get('[role=dialog]').should('contain.text', 'No memory file is read or written.');
+    group('Sync its memory folders, on alex-laptop').contains('button', 'Pull').click();
+    cy.tid('sync-ask').should('contain.text', "Sync alex-laptop's memory folders from the brain?").and('contain.text', 'where the harness may load them into every session. It never uploads a file.').and('contain.text', 'waits for you in Import');
+    // Esc answers the question and leaves the window open.
+    cy.get('body').type('{esc}');
+    cy.tid('sync-ask').should('not.exist');
+    cy.get('[role=dialog]').should('exist');
+    direction().should('eq', 'off');
+    group('Sync its memory folders, on alex-laptop').contains('button', 'Both ways').click();
+    cy.tid('sync-ask').should('contain.text', 'a sync that would delete a lot stops in Paused syncs');
+    cy.tid('sync-ask').contains('button', 'Cancel').click();
+    direction().should('eq', 'off');
+    group('Sync its memory folders, on alex-laptop').contains('button', 'Both ways').click();
+    cy.tid('sync-ask').contains('button', 'Turn it on').click();
+    group('Sync its memory folders, on alex-laptop').contains('button', 'Both ways').should('have.attr', 'aria-pressed', 'true');
+    cy.get('[role=dialog]').should('contain.text', "the folders' own changes and deletes are uploaded");
+    direction().should('eq', 'both');
+  });
+
+  it('shows a first sync in Import with each file\'s scan, never a secret\'s text, and approves the files picked after asking', () => {
+    sync('uploads', { ...FOLDER, kind: 'import', files: [{ name: 'prefer-tabs.md', content: file('Prefer tabs', 'Use tabs.') }, { name: 'deploys.md', content: file('Deploys', 'Deploy from main.') }, { name: 'aws.md', scan: 'aws-key', content: file('Aws', 'placeholder') }] }).its('status').should('eq', 201);
+    cy.signIn('Alex');
+    cy.openConsole('#/me/memories');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Import').find('.n').should('contain.text', '1');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Import').click();
+    cy.get('h1').should('contain.text', 'Import');
+    cy.tid('import-card').should('contain.text', 'From the Claude Code memory folder on alex-laptop').and('contain.text', 'Nothing is written to alex-laptop by approving');
+    cy.tid('import-card').contains('tr', 'prefer-tabs.md').should('contain.text', 'No secret found');
+    cy.tid('import-card').contains('tr', 'aws.md').should('contain.text', 'holds a “aws-key”').and('not.contain.text', 'placeholder').find('input[type=checkbox]').should('be.disabled');
+    cy.tid('import-card').should('contain.text', '2 selected to upload.');
+    // Nothing is approved by looking: the server holds the list as it was made.
+    cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([false, false, false]));
+    cy.tid('import-card').contains('tr', 'deploys.md').find('input[type=checkbox]').uncheck();
+    cy.contains('button', 'Approve 1…').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'alex-laptop uploads it at its next sync');
+    cy.get('[role=alertdialog]').contains('button', 'Cancel').click();
+    cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([false, false, false]));
+    cy.contains('button', 'Approve 1…').click();
+    cy.get('[role=alertdialog]').contains('button', 'Approve').click();
+    cy.tid('import-card').should('contain.text', 'Approved 1 file.');
+    cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([true, false, false]));
+  });
+
+  it('shows a paused sync in Paused syncs, deletes nothing before a yes, and throws the list away on a no', () => {
+    cy.signIn('Alex');
+    cy.asReporter('POST', `/api/fleet/sessions/${sid}/brain/memories`, { type: 'feedback', name: 'old-habit', description: 'About old-habit', body: 'A habit.', global: true, anyway: true }, 'Alex').then((res) => {
+      expect(res.status, JSON.stringify(res.body)).to.eq(201);
+      sync('uploads', { ...FOLDER, folderId: 'e2e-folder-2', kind: 'pause', files: [{ name: 'old-habit.md', memoryId: res.body.id, content: file('old-habit', 'A habit.') }] }).its('status').should('eq', 201);
+    });
+    cy.openConsole('#/me/memories/paused');
+    cy.tid('paused-card').should('contain.text', 'alex-laptop: 1 memory file is missing').and('contain.text', 'Nothing has changed yet, here or on any machine.');
+    cy.tid('paused-card').contains('a', 'old-habit').should('exist');
+    cy.contains('button', 'Yes, delete the 1 memory…').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'restore them for 30 days');
+    cy.get('[role=alertdialog]').contains('button', 'Cancel').click();
+    cy.request(`${SYNC}/imports`).its('body.uploads').then((u) => expect(u.filter((x) => x.kind === 'pause').every((x) => x.items.every((i) => !i.approved))).to.eq(true));
+    cy.contains('button', 'No, keep the 1 memory…').click();
+    cy.get('[role=alertdialog]').contains('button', 'Keep them').click();
+    cy.contains('No paused syncs').should('exist');
+    cy.get('[data-testid=paused-card]').should('not.exist');
+  });
+
+  it('shows a conflict with both sides and a merge draft, keeps Save off while a marker is left, and a resolved conflict does not return', () => {
+    cy.signIn('Alex');
+    cy.asReporter('POST', `/api/fleet/sessions/${sid}/brain/memories`, { type: 'user', name: 'prefer-spaces', description: 'About spaces', body: 'one\ntwo\nthree', global: true, anyway: true }, 'Alex').then((made) => {
+      expect(made.status, JSON.stringify(made.body)).to.eq(201);
+      const id = made.body.id;
+      // The server's version moves on (an agent edits it) while a file on the machine changed the same line.
+      cy.asReporter('PUT', `/api/fleet/sessions/${sid}/brain/memories/${id}`, { version: made.body.version, body: 'one\nTWO\nthree' }, 'Alex').its('status').should('eq', 200);
+      sync('conflicts', { ...FOLDER, memoryId: id, base: made.body.version, record: file('prefer-spaces', 'one\ntwo, edited in the file\nthree', { type: 'user', description: 'About spaces' }) }).its('status').should('eq', 200);
+      cy.openConsole('#/me/memories/conflicts');
+      cy.get('h1').should('contain.text', 'Conflicts');
+      cy.tid('conflict').should('contain.text', 'alex-laptop synced').and('contain.text', 'Both sides changed body.');
+      cy.tid('conflict').contains('The file on alex-laptop').should('exist');
+      cy.tid('conflict').find('#cf-body').should('have.value', 'one\n<<<<<<< local\ntwo, edited in the file\n=======\nTWO\n>>>>>>> server\nthree');
+      cy.tid('conflict').contains('button', 'Save the result').should('be.disabled');
+      cy.tid('conflict').contains('Remove the markers').should('exist');
+      cy.get('#cf-body').clear().type('one\nTWO and two, edited in the file\nthree');
+      cy.tid('conflict').contains('button', 'Save the result').should('be.enabled').click();
+      cy.contains('No conflicts').should('exist');
+      cy.request(`${brain}/memories/${id}`).its('body.memory.body').should('eq', 'one\nTWO and two, edited in the file\nthree');
+      cy.request(`${SYNC}/conflicts`).its('body.conflicts').should('have.length', 0);
+    });
+  });
+
+  it('shows none of it to another person, and refuses the admin secret', () => {
+    cy.signIn('Ed');
+    cy.request(`${SYNC}/imports`).its('body.uploads').should('have.length', 0);
+    cy.request(`${SYNC}/conflicts`).its('body.conflicts').should('have.length', 0);
+    cy.openConsole('#/me/memories/import');
+    cy.contains('Nothing to import').should('exist');
+    cy.signIn('Admin');
+    cy.request({ url: `${SYNC}/imports`, failOnStatusCode: false }).then((res) => {
+      expect(res.status).to.eq(403);
+      expect(res.body.code).to.eq('admin-read-needs-notice');
+    });
+  });
+});

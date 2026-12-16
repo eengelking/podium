@@ -10,7 +10,7 @@ import type {
 } from '../../../plugin/core/brainSync.js';
 import { SYNC_CALL_MAX, SYNC_TRASHES_DAY_MAX, SYNC_TRASHES_MAX } from '../../../plugin/core/brainSync.js';
 import type { BrainActor, BrainContentIn, BrainReader, MirrorFolder, VersionRow } from '../storage/brainRows.js';
-import { BrainError, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, uploadStub } from '../storage/brainRows.js';
+import { BrainError, DAY_MS, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, uploadStub } from '../storage/brainRows.js';
 import type { BrainAccessApi, BrainStore } from '../storage/types.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import type { BrainGrant } from '../brain/switches.js';
@@ -19,7 +19,7 @@ import { MEMORY_ID } from './brainCall.js';
 import { Refused, checkContent, invalid, isObject } from './brainMemoryRoutes.js';
 
 /** The store's methods that hold or return the text of a file without changing a memory. Only this service has them. */
-type Internal = Pick<BrainStore, 'saveSyncUpload' | 'syncUpload' | 'openConflict'>;
+type Internal = Pick<BrainStore, 'saveSyncUpload' | 'syncUpload' | 'syncUploadsOf' | 'approveSyncUpload' | 'deleteSyncUpload' | 'openConflict'>;
 
 /** Who is calling: the person's reader, the reporter's grant, the agent behind the session, and the store that writes the memory log for them. */
 export interface SyncCaller {
@@ -27,6 +27,31 @@ export interface SyncCaller {
   grant: BrainGrant;
   author: BrainActor;
   brain: AuditedBrain;
+}
+
+/** One file of a waiting upload as the console shows it: no body. */
+interface ImportItem {
+  pos: number;
+  name: string;
+  memoryId: string | null;
+  scan: string | null;
+  approved: boolean;
+  type: string;
+  title: string;
+  description: string;
+  bytes: number;
+  tags: string[];
+}
+/** A first or a paused sync's upload as the console shows it. `endsAt` is when it is purged if nobody approved it. */
+export interface ImportUpload {
+  id: string;
+  kind: 'import' | 'pause';
+  reporterKey: string;
+  harness: string;
+  folderId: string;
+  createdAt: number;
+  endsAt: number;
+  items: ImportItem[];
 }
 
 const NOT_FOUND = 'No such memory';
@@ -72,7 +97,7 @@ function folderIn(b: Record<string, unknown>): SyncFolderRef {
   return { harness, folderId };
 }
 
-function recordIn(v: unknown): SyncRecordIn {
+export function recordIn(v: unknown): SyncRecordIn {
   const r = obj(v, 'record');
   const text = (k: string): string => {
     if (typeof r[k] !== 'string') throw invalid(`record.${k} must be text`);
@@ -91,7 +116,7 @@ function recordIn(v: unknown): SyncRecordIn {
   return { type: type as SyncRecordIn['type'], name: text('name'), description: text('description'), body: text('body'), tags: r.tags as string[], resources };
 }
 
-const contentOf = (r: SyncRecordIn): BrainContentIn => ({ type: r.type, name: r.name, description: r.description, body: r.body, tags: r.tags, resources: r.resources });
+export const contentOf = (r: SyncRecordIn): BrainContentIn => ({ type: r.type, name: r.name, description: r.description, body: r.body, tags: r.tags, resources: r.resources });
 
 export function planIn(body: unknown): SyncPlanRequest {
   const b = obj(body, 'the body');
@@ -203,6 +228,40 @@ export class BrainSync {
     const u = await this.store.syncUpload(id);
     if (!u || u.personId !== c.reader.personId || u.reporterKey !== folder.reporterKey || u.harness !== folder.harness || u.folderId !== folder.folderId) throw new BrainError('not-found', 'No such upload');
     return u;
+  }
+
+  /**
+   * The person's waiting uploads for the console (#1411, SPEC 13.5 "A first sync is a dry run", 13.8): each file with its name, the scan's result (a pattern's name, never the matched text), what it would become and how large it is,
+   * and the day the upload is purged unapproved. It is the person's own data, so it is asked for by their id and never for another's; the body of a file is not sent, because the person checks what it is called and what it is for.
+   */
+  async imports(personId: number): Promise<ImportUpload[]> {
+    return (await this.store.syncUploadsOf(personId)).map((u) => ({
+      id: u.id, kind: u.kind, reporterKey: u.reporterKey, harness: u.harness, folderId: u.folderId, createdAt: u.createdAt, endsAt: u.createdAt + SYNC_UPLOAD_KEEP_DAYS * DAY_MS,
+      items: u.items.map((i) => ({
+        pos: i.pos, name: i.name, memoryId: i.memoryId, scan: i.scan, approved: i.approved, type: i.content.type, title: i.content.name, description: i.content.description,
+        bytes: i.content.body.length + i.content.resources.reduce((n, r) => n + r.content.length, 0), tags: i.content.tags,
+      })),
+    }));
+  }
+
+  /** An upload of this person's, or `not-found`: another person's and one that is not there are one answer. */
+  private async ownUpload(personId: number, id: string): Promise<void> {
+    const u = await this.store.syncUpload(id);
+    if (!u || u.personId !== personId) throw new BrainError('not-found', 'No such upload');
+  }
+
+  /** Approves the files at these positions of the person's upload, or all, for the reporter's next plan to carry out. Resolves with how many were newly approved. A file the scan found a secret in is never approved. */
+  async approve(personId: number, id: string, positions: number[] | 'all'): Promise<number> {
+    await this.ownUpload(personId, id);
+    const u = (await this.store.syncUpload(id))!;
+    const open = new Set(u.items.filter((i) => i.scan === null).map((i) => i.pos));
+    return this.store.approveSyncUpload(id, positions === 'all' ? [...open] : positions.filter((p) => open.has(p)));
+  }
+
+  /** Removes the person's upload without carrying it out: the reporter's next plan lists it again. */
+  async discard(personId: number, id: string): Promise<void> {
+    await this.ownUpload(personId, id);
+    await this.store.deleteSyncUpload(id);
   }
 
   async plan(c: SyncCaller, req: SyncPlanRequest): Promise<SyncPlanAnswer> {

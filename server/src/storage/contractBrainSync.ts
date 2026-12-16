@@ -406,4 +406,47 @@ export function brainSyncCases(o: Openers): void {
     expect(await s.brain.memoryOfVersion(inShop.versionId!)).toBe(inShop.id);
     expect(await s.brain.memoryOfVersion('00000000-0000-4000-8000-000000000000')).toBeUndefined();
   });
+
+  onEachAdapter(o, 'a person lists their own waiting uploads, oldest first with their files, and no one else\'s (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brain.syncUploadsOf(ed.id)).toEqual([]);
+    const first = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: [{ name: 'a.md', scan: 'aws-key', content: text() }, { name: 'b.md', content: text({ name: 'Second' }) }] }, T0);
+    const second = await s.brain.saveSyncUpload({ ...FOLDER, folderId: 'folder-2', personId: ed.id, kind: 'pause', items: [{ name: 'c.md', content: text({ name: 'Third' }) }] }, T0 + 1);
+    await s.brain.saveSyncUpload({ ...FOLDER, personId: dana.id, kind: 'import', items: [{ name: 'd.md', content: text({ name: 'Fourth' }) }] }, T0 + 2);
+    await s.brain.approveSyncUpload(first.id, [1]);
+    const mine = await s.brain.syncUploadsOf(ed.id);
+    expect(mine.map((u) => [u.id, u.kind, u.folderId, u.createdAt, u.personId])).toEqual([[first.id, 'import', 'folder-1', T0, ed.id], [second.id, 'pause', 'folder-2', T0 + 1, ed.id]]);
+    expect(mine[0]!.items.map((i) => [i.pos, i.name, i.scan, i.approved])).toEqual([[0, 'a.md', 'aws-key', false], [1, 'b.md', null, true]]);
+    expect(mine[0]!.items[1]!.content).toMatchObject({ name: 'Second', body: 'Use tabs.' });
+    expect((await s.brain.syncUploadsOf(dana.id)).map((u) => u.items[0]!.name)).toEqual(['d.md']);
+    await s.brain.deleteSyncUpload(first.id);
+    expect((await s.brain.syncUploadsOf(ed.id)).map((u) => u.id)).toEqual([second.id]);
+    await expect(s.brain.syncUploadsOf(0)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'a person lists the open conflicts of their own active memories, oldest first, and a settled one, a trashed memory and another person\'s are left out (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brain.openConflictsOf(ed.id)).toEqual([]);
+    const a = await personal(s, ed.id);
+    const b = await personal(s, ed.id, { name: 'Second' });
+    const c = await personal(s, ed.id, { name: 'Third' });
+    const d = await personal(s, dana.id, { name: 'Danas' });
+    const open = async (m: MemoryView, owner: number, at: number) => {
+      await s.brain.setMirrors(FOLDER, [{ memoryId: m.id, baseVersion: m.versionId! }], owner, at);
+      await edit(s, m, 'Server side.', at + 1);
+      return (await s.brain.openConflict({ ...FOLDER, memoryId: m.id, ownerId: owner, baseVersion: m.versionId!, content: text({ name: m.current!.content.name, body: 'Local side.' }), author: AGENT }, at + 2)).conflict;
+    };
+    const ca = await open(a, ed.id, T0);
+    const cb = await open(b, ed.id, T0 + 10);
+    const cc2 = await open(c, ed.id, T0 + 20);
+    await open(d, dana.id, T0 + 30);
+    expect((await s.brain.openConflictsOf(ed.id)).map((x) => x.id)).toEqual([ca.id, cb.id, cc2.id]);
+    await s.brain.resolveConflict(ca.id, 'server', ED, T0 + 40);
+    await s.brain.trashMemory(c.id, ED, T0 + 41);
+    expect((await s.brain.openConflictsOf(ed.id)).map((x) => x.id)).toEqual([cb.id]);
+    expect((await s.brain.openConflictsOf(dana.id)).length).toBe(1);
+    await expect(s.brain.openConflictsOf(0)).rejects.toMatchObject({ code: 'invalid' });
+  });
 }

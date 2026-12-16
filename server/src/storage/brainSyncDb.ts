@@ -50,6 +50,8 @@ export interface BrainSyncDb {
   insertUploadRow(u: DbUpload): Promise<void>;
   insertUploadItemRow(i: DbUploadItem): Promise<void>;
   uploadRow(id: string): Promise<DbUpload | undefined>;
+  /** The uploads a person has, oldest first, then by id. */
+  uploadRowsOfPerson(personId: number): Promise<DbUpload[]>;
   /** The files of an upload, by position. */
   uploadItemRows(uploadId: string): Promise<DbUploadItem[]>;
   /** Marks these positions of an upload approved. Resolves with how many were marked. */
@@ -77,6 +79,8 @@ export interface BrainSyncDb {
   openConflictRow(f: DbFolder, memoryId: string): Promise<DbConflict | undefined>;
   /** The open conflicts of a folder, by memory id. */
   openConflictRowsOfFolder(f: DbFolder): Promise<DbConflict[]>;
+  /** The open conflicts of the active and flagged memories a person owns, oldest first, then by id. */
+  openConflictRowsOfOwner(ownerId: number): Promise<DbConflict[]>;
   /** The resolved conflicts resolved before the time, oldest first, then by id. */
   resolvedConflictIdsBefore(before: number, limit: number): Promise<string[]>;
   deleteConflictRows(ids: string[]): Promise<void>;

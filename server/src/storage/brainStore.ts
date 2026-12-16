@@ -7,7 +7,7 @@ import {
   BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
-  type SaveMemory, type SyncSetItem, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
+  type SaveMemory, type SyncSetItem, type SyncUpload, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
 } from './brainRows.js';
 import {
   addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
@@ -1371,6 +1371,18 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return { ...folderOfRow(u), id: u.id, personId: u.person_id, kind: u.kind as 'import' | 'pause', createdAt: u.created_at, items };
     },
 
+    async syncUploadsOf(personId) {
+      checkId(personId, 'A person');
+      const out: SyncUpload[] = [];
+      for (const u of await db.uploadRowsOfPerson(personId)) {
+        const items = (await db.uploadItemRows(u.id)).map((i) => ({
+          pos: i.pos, name: i.name, memoryId: i.memory_id, hash: i.hash, scan: i.scan, approved: i.approved === 1, content: JSON.parse(i.content_json) as BrainContent,
+        }));
+        out.push({ ...folderOfRow(u), id: u.id, personId: u.person_id, kind: u.kind as 'import' | 'pause', createdAt: u.created_at, items });
+      }
+      return out;
+    },
+
     async approveSyncUpload(id, positions) {
       const u = await db.uploadRow(id);
       if (!u) throw new BrainError('not-found', 'No such upload');
@@ -1417,6 +1429,11 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async conflictsOf(memoryId) {
       return (await db.conflictRowsOf(memoryId)).map(conflictOf);
+    },
+
+    async openConflictsOf(ownerId) {
+      checkId(ownerId, 'A person');
+      return (await db.openConflictRowsOfOwner(ownerId)).map(conflictOf);
     },
 
     async resolveConflict(id, choice, by, now, limits) {

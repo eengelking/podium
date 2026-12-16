@@ -75,7 +75,12 @@ export function mountBrainSyncRoutes(router: Router, d: PeerDeps, gate: Gate): v
   router.post('/sessions/:id/brain/sync/conflicts', toolCall(logger, 'podium_brain_sync'), d.requireCertificate, jsonBody({ limit: RECORD_BODY }), conflict);
 
   // The list of a first or a paused sync is stored for the person to approve, and is allowed at Read: a dry run only shows what would be done.
-  const uploads = handle('any', async (req, res, c) => void res.status(201).json(await sync.uploadList(c, uploadIn(req.body))));
+  const uploads = handle('any', async (req, res, c) => {
+    const out = await sync.uploadList(c, uploadIn(req.body));
+    // The person's console is told, with a counter and nothing else, so its Import page reads again (#1411).
+    void fleet.brainChanged([]);
+    res.status(201).json(out);
+  });
   router.post('/sessions/:id/brain/sync/uploads', toolCall(logger, 'podium_brain_sync'), d.requireCertificate, jsonBody({ limit: LIST_BODY }), uploads);
 
   // A confirm moves mirrors, which a pull does too; only a confirm that trashes is a write, and is refused `read-only` at Read and `brain-off` in pull.

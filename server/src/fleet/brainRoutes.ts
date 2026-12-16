@@ -23,6 +23,7 @@ import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
 import { mountBrainLoadRoute } from './brainLoadRoute.js';
 import { mountBrainShownRoute } from './brainShownRoute.js';
 import { mountBrainSyncRoutes } from './brainSyncRoutes.js';
+import { mountBrainSyncConsoleRoutes } from './brainSyncConsoleRoutes.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
 import { mountProjectStateRoutes } from './brainProjectRoutes.js';
@@ -298,6 +299,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
 
   // My memories (#1402): the list, a memory's page and what a person does to their own memory.
   mountBrainConsoleRoutes(browser, d, h);
+  // The lists a first or a paused sync waits with, and the conflicts of a sync, for their owner to settle (#1411).
+  mountBrainSyncConsoleRoutes(browser, d, h);
   // What Admins did to the person's memories, told to the person (#1403).
   mountMemoryNoticeRoutes(browser, d, h);
   // The requests to a project's maintainers, a maintainer's own acts, and what the person is told of them (#1404).

@@ -17,7 +17,7 @@ and is accepted by the maintainer first. A component the standards lack is added
 For each reporter a person sets:
 
 - **Brain mode**: `off` (the default), `sync` or `memory`; `read` or `readwrite`; and for `sync`, `pull` or `both`.
-- For sync, the project each folder maps to, **Include Global memories** (off), and re-linking a folder that moved.
+- For sync, **Sync its memory folders** (**Off**, **Pull** or **Both ways**, #1411, which asks first and says what is written and that the harness may load it), the project each folder maps to, **Include Global memories** (off), and re-linking a folder that moved. The three folder choices are not built yet: they need the server to keep a folder's settings.
 - **Directory rules** for a directory with no git remote.
 - For a maintainer, **Agent may act as maintainer**, per project, off by default.
 
@@ -32,7 +32,7 @@ connects with a certificate and for 30 days after its last refusal; [7.1](../07-
 
 ## 13.8 My memories
 
-The page opens on the person's projects and **Global**. Built in #1402: the Overview, a list for each project and for Global, a memory's page, **Recently deleted** and the person's own log; the page's address is `#/me/memories`, with a view after it (`/project/<id>`, `/global`, `/memory/<id>`, `/trash`, `/log`, `/project/<id>/log`). Not yet: requests, offers, conflicts, import and settings, which come with the issues that own them.
+The page opens on the person's projects and **Global**. Built in #1402: the Overview, a list for each project and for Global, a memory's page, **Recently deleted** and the person's own log; the page's address is `#/me/memories`, with a view after it (`/project/<id>`, `/global`, `/memory/<id>`, `/trash`, `/log`, `/project/<id>/log`). Under **Needs you**, built in #1411: **Conflicts**, **Import** and **Paused syncs** of the sync of memory files ([13.5](13-05-sync-with-local-memory-files.md)), with their counts. Not yet: offers and settings, which come with the issues that own them.
 
 - A list with search, filters (type, tag, state, personal or project) and a sort (weight, newest, last used), paged.
   **The search covers all of the person's projects:** their own memories, those of every project and their Global ones, and the
@@ -47,6 +47,10 @@ The page opens on the person's projects and **Global**. Built in #1402: the Over
 - On a project memory, a member can vote, flag, copy and submit a request. A maintainer can also edit, link, pin, mark as checked, clear a flag and remove.
 - **Requests**: for a maintainer, each pending request with a diff and **Approve** and **Reject**; for everyone else, their own.
 - **Recently deleted**, **Inbox** (offers), **Conflicts** and **Import** ([13.5](13-05-sync-with-local-memory-files.md)).
+  - **Import** (#1411) is a folder's first sync as a dry run: each file with its type, size and secret-scan result (a pattern's name, never the matched text; such a file cannot be picked), approved one by one or all, after a question whose safe button is Cancel. Approving moves nothing: the reporter's next plan carries it out. A list nobody approves is purged after 7 days. It reads again when the stream's `brain` counter moves.
+  - **Paused syncs** lists a sync that stopped before a mass change, with the memories it would delete. **Yes, delete** approves it, **No, keep** throws the list away.
+  - **Conflicts** shows the file's side and the server's side of one memory and the merge draft the shared code of `plugin/core` makes, which the person edits. A text with a conflict marker left cannot be saved. Either side can be kept as it is. A settled conflict does not reopen. The per-change chooser of the mockup is not built; the draft is edited as a whole.
+  - All three are the person's own data: the routes refuse the admin secret, answer another person's item as not found, and an Admin who is a person gets only their own, so there is no Admin read to tell anyone about.
 - **Settings**: **Reviewer**.
 
 Visible controls come first; a right-click menu is a shortcut and never the only way.
