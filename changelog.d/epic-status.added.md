@@ -1,0 +1,1 @@
+New `scripts/epic-status.mjs` reports where an epic stands (each child done, in progress, ready or blocked, and where the epic's table disagrees with GitHub), and the `podium-epic-work` and `podium-epic-create` skills tell an orchestrator how to work an epic and how to file one.
