@@ -93,7 +93,7 @@ Not checked on Windows.
   ([13.3](13-03-who-can-read-and-write.md)), the same one its agents hold, so an agent's project and its folder's project can
   never differ. A folder with no git remote syncs only once the person has named its project. Nothing in any other folder is read.
 - A folder mirrors the **owner's own personal** memories of its project, at their current version. It mirrors the owner's
-  **Global** memories only when the person turned on **Include Global memories** for that folder, which is off by default.
+  **Global** memories only when the person turned on **Include Global memories** for that folder, which is off by default. The person sets it, the project the folder maps to and Pinned only in the console (13.8, #1411), the server keeps them per folder, and the plan answers with them for the reporter to keep: a folder the person never chose for keeps the reporter's own Include Global.
 - **A project memory is never written to a memory folder.** It is found by search, or loaded in `memory` mode.
 - **Only the owner's side writes what is mirrored.** Nothing an Admin or a maintainer did to a project memory reaches a file.
 - **What an agent writes on its own syncs too,** with no further step, because agents write local memories on the fly today.

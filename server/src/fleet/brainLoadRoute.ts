@@ -50,7 +50,9 @@ export function mountBrainLoadRoute(router: Router, d: PeerDeps, reader: Gate): 
       .slice(0, Math.min(LOAD_MAX, LOG_LOADED_MAX));
     brain.sessionLoaded({ sessionId: session, ownerId: who.personId, projectId: project, loaded: items.map((i) => i.id), shown: items.flatMap((i) => (i.kind === 'project' && i.projectId !== null ? [{ id: i.id, projectId: i.projectId }] : [])), now: fleet.now() });
     const projectName = project === null ? null : ((await fleet.storage.projects.projectOfSession(session))?.name ?? null);
-    const answer: BrainLoadAnswer = { ok: true, mode: 'memory', project: project === null ? null : { id: project, name: projectName ?? '' }, items, total };
+    // The person asked this reporter to list its memory files once (#1411): the answer says so, and the reporter's upload ends the ask.
+    const asked = grant.reporterKey ? (await brain.importAskOf(grant.reporterKey))?.personId === who.personId : false;
+    const answer: BrainLoadAnswer = { ok: true, mode: 'memory', project: project === null ? null : { id: project, name: projectName ?? '' }, items, total, ...(asked ? { importAsked: true as const } : {}) };
     res.set('Cache-Control', 'no-store').json(answer);
   }));
 }

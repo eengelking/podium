@@ -121,6 +121,11 @@ export interface SyncStateStore {
   read(folderId: string): Promise<SyncFolderState | null>;
   update(folderId: string, change: (current: SyncFolderState | null) => SyncFolderState): Promise<void>;
   lock(folderId: string): Promise<(() => Promise<void>) | null>;
+  /**
+   * Takes over the state of folder `from` for this folder after the person re-linked a moved folder to it (#1411, SPEC 13.5): the entries, the released files and the last change id of `from` become this folder's,
+   * keeping its own path, and `from` is forgotten. Resolves false when there is no state for `from` to take.
+   */
+  adopt(folderId: string, from: string): Promise<boolean>;
 }
 
 /** What a sync changes in a folder's state: entries to set, memories to forget, files to release, the last change id and the pending list (undefined leaves it, null ends it). */

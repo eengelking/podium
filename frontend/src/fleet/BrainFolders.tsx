@@ -1,0 +1,281 @@
+// The Folders tab of a machine's Memories window (#1411, SPEC 13.5 and 13.8, mockup/podium-my-reporters-brain.html "foldersTab"): each memory folder of the machine, the project it maps to, Include Global memories, what to write to it
+// (everything or the pinned ones, with the size of the index each makes), and where it stands: waiting for its first sync, paused, not found where it was (re-linked here, never guessed), with no project, or up to date.
+// It is the person's own: the server lists only their folders and refuses the admin secret. A folder shows once the machine has planned a sync for it, so there is none to show before the first session.
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Pager } from "./admin/Pager";
+import { CancelButton } from "./components/CancelButton";
+import { IconWarn } from "./components/Icons";
+import { refusalOf } from "./memoriesView";
+import { whenOf } from "./recordLines";
+import type { BrainReporter, SyncApi, SyncFolder, SyncFolderChoice } from "./respondApi";
+
+const ORDER: Record<SyncFolder["state"], number> = { moved: 0, first: 1, paused: 2, noproject: 3, ok: 4 };
+const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`);
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The state of a folder as a badge and what to do about it. */
+function State({ f, onRelink }: { f: SyncFolder; onRelink: () => void }) {
+  if (f.state === "first")
+    return (
+      <div className="mm-stcell">
+        <span className="badge soon">First sync waits for you</span>
+        <a className="btn sm mm-dd" href="#/me/memories/import">
+          Open Import
+        </a>
+      </div>
+    );
+  if (f.state === "paused")
+    return (
+      <div className="mm-stcell">
+        <span className="badge serious">Paused</span>
+        <a className="btn sm mm-dd" href="#/me/memories/paused">
+          Open Paused syncs
+        </a>
+      </div>
+    );
+  if (f.state === "moved")
+    return (
+      <div className="mm-stcell">
+        <span className="badge bad">Not found where it was</span>
+        <button type="button" className="btn sm mm-dd" aria-haspopup="dialog" title="Tell the sync where the folder is now, so it does not treat its files as new." onClick={onRelink}>
+          Re-link…
+        </button>
+      </div>
+    );
+  if (f.state === "noproject")
+    return (
+      <div className="mm-stcell">
+        <span className="badge off">No project</span>
+        <span className="hint mm-dd">It does not sync until you name one.</span>
+      </div>
+    );
+  return (
+    <div className="mm-stcell">
+      <span className="badge ok">Up to date</span>
+      <span className="hint mm-dd">{f.lastSynced === null ? "Not synced yet." : `Synced ${whenOf(f.lastSynced)}.`}</span>
+    </div>
+  );
+}
+
+/** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. */
+export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null } }) {
+  const [rows, setRows] = useState<SyncFolder[] | null>(null);
+  const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
+  const [err, setErr] = useState("");
+  const [said, setSaid] = useState("");
+  const [asking, setAsking] = useState<string | null>(null);
+  const [target, setTarget] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const load = useCallback(async () => {
+    try {
+      const out = await api.folders();
+      setRows(out.folders.filter((f) => f.reporterKey === r.key));
+      setProjects(out.projects);
+    } catch (e) {
+      setErr(refusalOf(e));
+    }
+  }, [api, r.key]);
+  useEffect(() => {
+    void load();
+  }, [load, rev]);
+  escape.current = () => {
+    if (asking === null) return false;
+    setAsking(null);
+    return true;
+  };
+  const ref = (f: SyncFolder) => ({ reporterKey: f.reporterKey, harness: f.harness, folderId: f.folderId });
+  const choose = async (f: SyncFolder, change: SyncFolderChoice, words: string) => {
+    setErr("");
+    try {
+      await api.setFolder(ref(f), change);
+      setSaid(words);
+    } catch (e) {
+      setErr(`Could not save the change: ${refusalOf(e).replace(/\.$/, "")}. Nothing changed.`);
+    }
+    await load();
+  };
+  const relink = async (f: SyncFolder) => {
+    setErr("");
+    try {
+      await api.relink(ref(f), target);
+      setAsking(null);
+      setSaid("Folder re-linked. Its next sync compares it with the brain as before.");
+    } catch (e) {
+      setErr(`Could not re-link the folder: ${refusalOf(e).replace(/\.$/, "")}. Nothing changed.`);
+    }
+    await load();
+  };
+  if (!rows) return err ? <div className="err" role="alert">{err}</div> : <p className="hint">Loading…</p>;
+  if (rows.length === 0)
+    return (
+      <div className="none">
+        <b>No folders yet</b>
+        <p className="hint">A folder shows here after the next session on this machine.</p>
+      </div>
+    );
+  const sorted = [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.label.localeCompare(b.label) || a.folderId.localeCompare(b.folderId));
+  const shown = sorted.slice((page - 1) * pageSize, page * pageSize);
+  return (
+    <>
+      <p className="mm-what mm-gap0">Each memory folder on this machine, mapped to the project of its repository. Only your own memories are written; a project memory never is.</p>
+      {sorted
+        .filter((f) => f.state === "first")
+        .map((f) => (
+          <div className="mm-first" key={f.folderId} data-testid="first-sync-note">
+            <h3 className="mm-h3 mm-pad0">Before the first sync of {f.label.replace(/^The /, "the ")}</h3>
+            <p className="mm-warnline">
+              <IconWarn />
+              What is written there may be loaded by the harness into every session.
+            </p>
+            <p className="mm-what">
+              Nothing is written or uploaded until you approve it in Import. <b>Everything:</b> {kb(f.index.all.bytes)} of index. <b>Pinned only:</b> {kb(f.index.pinned.bytes)} of index. Claude Code documents a limit of
+              200 lines or 25 KB for its index. Memories left off disk are still found by search.
+            </p>
+          </div>
+        ))}
+      <div className="tw2">
+        <table className="ptab mm-list mm-fixed mm-cards mm-folders" aria-label="Memory folders on this machine" data-testid="folders">
+          <colgroup>
+            <col className="c1" />
+            <col className="c2" />
+            <col className="c3" />
+            <col className="c4" />
+            <col className="c5" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Folder</th>
+              <th scope="col">Project</th>
+              <th scope="col">Include Global memories</th>
+              <th scope="col">Write to it</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((f) => {
+              const gone = f.state === "moved";
+              const id = `fp-${f.folderId}`;
+              return (
+                <Fragment key={f.folderId}>
+                  <tr>
+                    <td className="name">
+                      <b>{f.label}</b>
+                    </td>
+                    <td className="mm-c" data-l="Project">
+                      <label className="vh" htmlFor={id}>
+                        Project for {f.label}
+                      </label>
+                      <select
+                        id={id}
+                        className="field sm mm-projsel"
+                        disabled={gone}
+                        value={f.projectId ?? ""}
+                        onChange={(e) =>
+                          void choose(f, { projectId: e.target.value === "" ? null : Number(e.target.value) }, e.target.value === "" ? "The folder has no project, so it does not sync." : `The folder maps to ${projects.find((p) => p.id === Number(e.target.value))?.name ?? "that project"} from its next sync.`)
+                        }
+                      >
+                        <option value="">Not set</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="mm-c" data-l="Include Global memories">
+                      <span className="sw">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={f.includeGlobal}
+                          aria-label={`Include Global memories in ${f.label}`}
+                          disabled={gone}
+                          onClick={() => void choose(f, { includeGlobal: !f.includeGlobal }, f.includeGlobal ? "Your Global memories stop being written there. Files already there stay." : "Your Global memories are written there too, at the next sync.")}
+                        />
+                        <span>{f.includeGlobal ? "On" : "Off"}</span>
+                      </span>
+                    </td>
+                    <td className="mm-c" data-l="Write to it">
+                      <span className="seg mm-segw" role="group" aria-label={`What to write to ${f.label}`}>
+                        {([false, true] as const).map((pinned) => (
+                          <button
+                            key={String(pinned)}
+                            type="button"
+                            aria-pressed={f.pinnedOnly === pinned}
+                            disabled={gone}
+                            onClick={() => f.pinnedOnly !== pinned && void choose(f, { pinnedOnly: pinned }, pinned ? "Pinned memories only are written at the next sync." : "Everything is written at the next sync.")}
+                          >
+                            {pinned ? "Pinned only" : "Everything"}
+                          </button>
+                        ))}
+                      </span>
+                      <span className="hint mm-dd">Index: {kb(f.pinnedOnly ? f.index.pinned.bytes : f.index.all.bytes)}.</span>
+                    </td>
+                    <td className="mm-c" data-l="State">
+                      <State
+                        f={f}
+                        onRelink={() => {
+                          setAsking(f.folderId);
+                          setTarget(f.relinkTo[0]?.folderId ?? "");
+                        }}
+                      />
+                    </td>
+                  </tr>
+                  {asking === f.folderId && (
+                    <tr className="confirmrow">
+                      <td colSpan={5}>
+                        <div className="callout mm-ask" role="group" aria-labelledby="relink-t" data-testid="relink-ask">
+                          <IconWarn className="wicon" />
+                          <div>
+                            <h3 id="relink-t">Re-link a folder that moved</h3>
+                            <p>The sync no longer finds this folder where it was, so it deletes nothing and waits. Choose where it is now. Its memories stay as they are.</p>
+                            {f.relinkTo.length === 0 ? (
+                              <p>
+                                <b>No other folder of this machine is there yet.</b> Start a session in the folder's new place, and it shows here.
+                              </p>
+                            ) : (
+                              <div className="f">
+                                <label htmlFor="rl">The folder now</label>
+                                <select id="rl" className="field" value={target} onChange={(e) => setTarget(e.target.value)}>
+                                  {f.relinkTo.map((o) => (
+                                    <option key={o.folderId} value={o.folderId}>
+                                      {o.label} ({plural(o.files, "file", "files")})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                            <p className="row2">
+                              <button type="button" className="btn pri" disabled={f.relinkTo.length === 0 || target === ""} onClick={() => void relink(f)}>
+                                Re-link
+                              </button>
+                              <CancelButton onClick={() => setAsking(null)} />
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Pager id="folders" page={page} pageSize={pageSize} total={sorted.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />
+      <p className="hint mm-gap">Include Global memories writes your Global memories into that folder too. Off by default.</p>
+      {err && (
+        <div className="err" role="alert">
+          {err}
+        </div>
+      )}
+      <p className="vh" role="status">
+        {said}
+      </p>
+    </>
+  );
+}
+
+// A reporter's own Esc handler is kept by reference, so the window can ask it first.
+export const useEscape = (): { current: (() => boolean) | null } => useRef<(() => boolean) | null>(null);

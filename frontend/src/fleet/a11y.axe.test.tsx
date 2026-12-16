@@ -28,6 +28,10 @@ import { atWall, stateFrom } from "./testState";
 import { makeSession } from "./fixtures";
 import { MyReportersPage } from "./MyReporters";
 import { MemoryPane } from "./components/MemoryPane";
+import { FolderList } from "./BrainFolders";
+import { MemoryPage } from "./MemoryPage";
+import { ConflictsPage, ImportPage, PausedPage } from "./SyncPages";
+import type { MemoriesApi, MemoryDetail, SyncApi, SyncFolder } from "./respondApi";
 import { RequestReadsProvider } from "./requestReads";
 import { RespondProvider } from "./useRespond";
 import type { RespondApi, PeersApi, RequestReadRecord } from "./respondApi";
@@ -461,6 +465,80 @@ describe("axe on the console's pages (#636)", () => {
     expect(screen.getByRole("switch", { name: "Admin may respond on office-pc" })).toBeDisabled();
     expect(screen.getByRole("group", { name: "To connect this machine again" })).toBeInTheDocument();
     expect(await violations(container, [])).toEqual([]);
+  });
+
+  // The sync of memory files in the console (#1411): each page and state with something on it, the questions that open over them, and the notice a merge leaves.
+  describe("the sync of memory files (#1411)", () => {
+    const NOW = 1_800_000_000_000;
+    const item = (pos: number, over: object = {}) => ({ pos, name: `file-${pos}.md`, memoryId: null, scan: null, approved: false, type: "feedback", title: `Title ${pos}`, description: `About ${pos}`, bytes: 120, tags: [], ...over });
+    const upload = (over: object = {}) => ({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind: "import", reporterKey: "k1", machine: "ed-mbp", memoryMode: false, harness: "claude-code", folderId: "f1", createdAt: NOW - 86_400_000, endsAt: NOW + 6 * 86_400_000, items: [item(0), item(1), item(2, { scan: "aws-key" })], ...over });
+    const rec = (body: string) => ({ type: "feedback", name: "Prefer tabs", description: "When editing", body, tags: [], resources: [] });
+    const folder = (over: Partial<SyncFolder> = {}): SyncFolder => ({
+      reporterKey: "k1", machine: "ed-mbp", harness: "claude-code", folderId: "f1", label: "The podium memory folder", files: 12, state: "ok", projectId: 3, projectName: "podium", named: false, includeGlobal: false, pinnedOnly: false, lastSynced: NOW - 600_000,
+      index: { all: { files: 12, bytes: 19_800 }, pinned: { files: 2, bytes: 1_600 } }, relinkTo: [], ...over,
+    });
+    const syncOf = (over: Record<string, unknown> = {}) =>
+      ({
+        imports: vi.fn(async () => ({ ok: true, uploads: [upload(), upload({ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind: "pause", items: [item(0, { memoryId: "m1", title: "Prefer tabs" })] })] })),
+        approve: vi.fn(async () => ({ ok: true, approved: 1 })),
+        discard: vi.fn(async () => ({ ok: true })),
+        folders: vi.fn(async () => ({ ok: true, projects: [{ id: 3, name: "podium" }], folders: [folder(), folder({ folderId: "f2", label: "A folder that moved", state: "moved", relinkTo: [{ folderId: "f1", label: "The podium memory folder", files: 12 }] }), folder({ folderId: "f3", label: "First one", state: "first" })] })),
+        setFolder: vi.fn(async () => ({ ok: true })),
+        relink: vi.fn(async () => ({ ok: true, folderId: "f1" })),
+        conflicts: vi.fn(async () => ({ ok: true, conflicts: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", memoryId: "m1", name: "Prefer tabs", machine: "ed-mbp", harness: "claude-code", folderId: "f1", createdAt: NOW - 3600_000 }] })),
+        conflict: vi.fn(async () => ({ ok: true, conflict: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", memoryId: "m1", machine: "ed-mbp", harness: "claude-code", folderId: "f1", createdAt: NOW }, base: rec("one\ntwo"), server: rec("one\nTWO"), local: rec("one\ntwo!"), draft: rec("one\n<<<<<<< file\ntwo!\n=======\nTWO\n>>>>>>> server"), clean: false, fields: ["body"] })),
+        resolve: vi.fn(async () => ({ ok: true })),
+        merges: vi.fn(async () => ({ ok: true, merges: [{ memoryId: "11111111-1111-1111-1111-111111111111", versionId: "v2", createdAt: NOW }] })),
+        mergeSeen: vi.fn(async () => ({ ok: true, cleared: true })),
+        ...over,
+      }) as unknown as SyncApi;
+
+    it("Import, with a file that holds a secret, the choice of what to write and the question before an approval", async () => {
+      render(<main aria-label="My memories"><ImportPage api={syncOf()} rev={0} now={NOW} /></main>);
+      await screen.findByTestId("import-card");
+      expect(await violations(document.body, [])).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Approve 2…" }));
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(await violations(document.body, [])).toEqual([]);
+    });
+
+    it("Paused syncs, and the question before the memories are deleted", async () => {
+      render(<main aria-label="My memories"><PausedPage api={syncOf()} rev={0} /></main>);
+      await screen.findByTestId("paused-card");
+      expect(await violations(document.body, [])).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: /Yes, delete/ }));
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(await violations(document.body, [])).toEqual([]);
+    });
+
+    it("Conflicts with one open: both sides, the merge draft with its markers and the save that waits", async () => {
+      render(<main aria-label="My memories"><ConflictsPage api={syncOf()} rev={0} selected={null} /></main>);
+      await screen.findByTestId("conflict");
+      expect(screen.getByRole("button", { name: "Save the result" })).toBeDisabled();
+      expect(await violations(document.body, [])).toEqual([]);
+    });
+
+    it("the Folders tab, with a folder that moved and the question that re-links it", async () => {
+      const r = { key: "k1", machine: "ed-mbp", os: "macOS", version: "1.8.0", option: "sync", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true };
+      const { container } = render(<FolderList r={r as never} api={syncOf()} rev={0} escape={{ current: null }} />);
+      await screen.findByTestId("folders");
+      expect(await violations(container, [])).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Re-link…" }));
+      expect(screen.getByTestId("relink-ask")).toBeInTheDocument();
+      expect(await violations(container, [])).toEqual([]);
+    });
+
+    it("a memory a sync merged by itself, with its notice", async () => {
+      const detail = {
+        ok: true,
+        memory: { id: "11111111-1111-1111-1111-111111111111", kind: "personal", project: { id: 3, name: "podium" }, type: "feedback", state: "active", name: "Prefer tabs", description: "When editing", body: "Use tabs.", tags: [], pinned: false, version: "v2", createdAt: NOW - 5_000, updatedAt: NOW - 2_000, lastUsed: null, checkedAt: null, checkedByName: null, writtenByName: "worker", resources: [], references: [], weight: 1 },
+        links: [], versions: [{ id: "v2", t: NOW - 2_000, authorKind: "agent", authorName: "worker", current: true }], votes: { mine: null, events: 0, uses: 0 }, adminReading: [], flags: 0, flagsToHide: 3,
+      } as unknown as MemoryDetail;
+      const api = { get: vi.fn(async () => detail), log: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 25, entries: [] })) } as unknown as MemoriesApi;
+      const { container } = render(<MemoryPage api={api} sync={syncOf()} id="11111111-1111-1111-1111-111111111111" me={4} projects={[]} rev={0} now={NOW} onGone={() => undefined} />);
+      await screen.findByTestId("merge-notice");
+      expect(await violations(container, [])).toEqual([]);
+    });
   });
 
   it("the Memory tab of the Activity window, with its searches, a long one and the pager (#1428)", async () => {

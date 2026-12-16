@@ -464,3 +464,31 @@ describe('[[name]] links become related edges', () => {
     expect(links(w)).toEqual([])
   })
 })
+
+// What the console needs of a plan (#1411, SPEC 13.5): what the folder is called, and which of the machine's other folders are gone, so that a moved folder can be re-linked.
+describe('what a plan says of the folder', () => {
+  test('names the folder and the other folders of the machine whose paths are gone, and no folder that is still there', async () => {
+    const w = world()
+    const place = await w.host.place()
+    const there = '/home/me/.claude/projects/-home-me-there/memory'
+    const gone = '/home/me/.claude/projects/-home-me-gone/memory'
+    w.files.mkdirs(there)
+    const thereId = await place!.state.folderIdFor(there)
+    const goneId = await place!.state.folderIdFor(gone)
+    const base = w.host.place
+    w.host.place = async () => ({ ...(await base())!, label: 'The app memory folder' })
+    const s = new SyncSession(w.host)
+    await s.tool(false)
+    const folder = (w.brain.routes('/plan')[0]!.body as { folder: { label?: string; missing?: string[] } }).folder
+    expect(folder.label).toBe('The app memory folder')
+    expect(folder.missing).toEqual([goneId])
+    expect(folder.missing).not.toContain(thereId)
+  })
+
+  test('says neither when it has no name and no other folder', async () => {
+    const w = world()
+    await new SyncSession(w.host).tool(false)
+    const folder = (w.brain.routes('/plan')[0]!.body as { folder: object }).folder
+    expect(folder).toEqual({ exists: true, readable: true, managedFiles: 0 })
+  })
+})

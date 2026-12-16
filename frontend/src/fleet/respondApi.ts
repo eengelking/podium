@@ -226,9 +226,16 @@ export interface BrainReporter {
   access: BrainAccessLevel;
   /** What its sessions do now: the lowest of the Admin's switch, the machine's option and the person's mode. */
   effective: BrainMode;
+  /** What the person chose for the sync of its memory folders (#1411): off until they choose. */
+  syncDirection: SyncDirection;
+  /** The person asked this machine to list its memory files once, and it has not yet (memory mode's first import, #1411). */
+  importAsked: boolean;
   /** The brain works for it and the person chose Read and write: what the Maintainer tab depends on. */
   canWrite: boolean;
 }
+
+/** How a reporter syncs its memory folders: not at all, only from the brain to the files, or both ways (#1408). */
+export type SyncDirection = "off" | "pull" | "both";
 
 /** What the person lets the agents of one reporter do with memories (#1401). */
 export type BrainAccessLevel = "read" | "readwrite";
@@ -254,6 +261,10 @@ export const brainSwitchesApi = {
   /** Chooses Read or Read and write; `turnOn` also turns the brain on, for a choice made while it is off. */
   setAccess: (reporterKey: string, access: BrainAccessLevel, turnOn: boolean) =>
     callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean; access: BrainAccessLevel }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, turnOn ? { access, on: true } : { access }),
+  /** Chooses how its memory folders sync. */
+  setSyncDirection: (reporterKey: string, syncDirection: SyncDirection) => callRespond<{ ok: true; syncDirection: SyncDirection }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { syncDirection }),
+  /** Asks the machine in memory mode to list its memory files once, for the person to approve in Import, or takes the ask back (#1411, SPEC 13.12). */
+  importAsk: (reporterKey: string, ask: boolean) => callRespond<{ ok: true; asked: boolean }>("PUT", "/brain/sync/import-ask", { reporterKey, ask }),
   setAgent: (reporterKey: string, projectId: number, allow: boolean) => callRespond<{ ok: true; allow: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}/agents/${projectId}`, { allow }),
 };
 
@@ -888,3 +899,113 @@ export interface MemoryQueriesRead {
 export const memoryQueriesApi = {
   list: (sessionId: string, page = 1, pageSize = 25) => callRespond<MemoryQueriesRead>("GET", `/brain/queries${query({ session: sessionId, page, pageSize })}`),
 };
+
+/** One file of a waiting first or paused sync, as the person checks it: no body (#1411). */
+export interface ImportItem {
+  pos: number;
+  name: string;
+  memoryId: string | null;
+  /** The secret scan's result: a pattern's name, never the matched text, and null when none was found. */
+  scan: string | null;
+  approved: boolean;
+  type: string;
+  title: string;
+  description: string;
+  bytes: number;
+  tags: string[];
+}
+/** A first sync's (`import`) or a paused sync's (`pause`) list. `endsAt` is when it is purged if nobody approved it. */
+export interface ImportUpload {
+  id: string;
+  kind: "import" | "pause";
+  reporterKey: string;
+  machine: string;
+  /** The machine is in memory mode: it runs no sync, so an approved list is made into memories at once (#1411, SPEC 13.12). */
+  memoryMode: boolean;
+  harness: string;
+  folderId: string;
+  createdAt: number;
+  endsAt: number;
+  items: ImportItem[];
+}
+export interface SyncConflictRow {
+  id: string;
+  memoryId: string;
+  name: string;
+  machine: string;
+  harness: string;
+  folderId: string;
+  createdAt: number;
+}
+/** A record as a memory's version holds it. */
+export interface SyncRecord {
+  type: "user" | "feedback" | "project" | "reference";
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  resources: { id?: string; name: string; description: string; content: string }[];
+}
+export interface SyncConflictDetail {
+  conflict: SyncConflictRow;
+  /** The version both sides were made from, and null when it was purged. */
+  base: SyncRecord | null;
+  server: SyncRecord;
+  local: SyncRecord;
+  /** The merge the shared code made: clean when no field is in conflict, otherwise the server's side with both texts between markers where lines clash. */
+  draft: SyncRecord;
+  clean: boolean;
+  fields: string[];
+}
+
+/** The console's side of a sync of the brain with memory files (#1411, SPEC 13.5 and 13.8): the lists a first or a paused sync waits with, and the conflicts. The person's own data; an Admin is refused anything but their own. */
+/** A memory folder of one of the person's machines, with where it stands and what its index would weigh (#1411, SPEC 13.5). */
+export interface SyncFolder {
+  reporterKey: string;
+  machine: string;
+  harness: string;
+  folderId: string;
+  label: string;
+  files: number;
+  state: "moved" | "first" | "paused" | "noproject" | "ok";
+  /** The project the folder maps to: the one the person named, else the one its session resolved; null when there is none. */
+  projectId: number | null;
+  projectName: string | null;
+  /** Whether the person named the project. */
+  named: boolean;
+  includeGlobal: boolean;
+  pinnedOnly: boolean;
+  lastSynced: number | null;
+  index: { all: { files: number; bytes: number }; pinned: { files: number; bytes: number } };
+  /** For a folder that moved: the folders of the same machine that are there now, which it may be re-linked to. */
+  relinkTo: { folderId: string; label: string; files: number }[];
+}
+/** What the person chooses for a folder; a field not named is left as it is. */
+export interface SyncFolderChoice {
+  projectId?: number | null;
+  includeGlobal?: boolean;
+  pinnedOnly?: boolean;
+}
+/** A memory whose current version a sync merged by itself, which its person has not looked at. */
+export interface MergeNotice {
+  memoryId: string;
+  versionId: string;
+  createdAt: number;
+}
+
+export const syncApi = {
+  folders: () => callRespond<{ ok: true; folders: SyncFolder[]; projects: { id: number; name: string }[] }>("GET", "/brain/sync/folders"),
+  setFolder: (f: { reporterKey: string; harness: string; folderId: string }, change: SyncFolderChoice) => callRespond<{ ok: true }>("PUT", "/brain/sync/folders", { ...f, ...change }),
+  relink: (f: { reporterKey: string; harness: string; folderId: string }, to: string) => callRespond<{ ok: true; folderId: string }>("POST", "/brain/sync/folders/relink", { ...f, to }),
+  merges: () => callRespond<{ ok: true; merges: MergeNotice[] }>("GET", "/brain/sync/merges"),
+  mergeSeen: (memoryId: string) => callRespond<{ ok: true; cleared: boolean }>("POST", "/brain/sync/merges/seen", { memoryId }),
+  imports: () => callRespond<{ ok: true; uploads: ImportUpload[] }>("GET", "/brain/sync/imports"),
+  approve: (id: string, what: { positions: number[] } | { all: true }) => callRespond<{ ok: true; approved: number; made?: number; skipped?: number; duplicates?: number; notGlobal?: number }>("POST", `/brain/sync/imports/${encodeURIComponent(id)}/approve`, what),
+  discard: (id: string) => callRespond<{ ok: true }>("DELETE", `/brain/sync/imports/${encodeURIComponent(id)}`),
+  conflicts: () => callRespond<{ ok: true; conflicts: SyncConflictRow[] }>("GET", "/brain/sync/conflicts"),
+  conflict: (id: string) => callRespond<{ ok: true } & SyncConflictDetail>("GET", `/brain/sync/conflicts/${encodeURIComponent(id)}`),
+  resolve: (id: string, choice: "server" | "local" | { content: SyncRecord }) =>
+    callRespond<{ ok: true; resolution: string; memoryId: string; version: string }>("POST", `/brain/sync/conflicts/${encodeURIComponent(id)}/resolve`, choice === "server" || choice === "local" ? { choice } : { choice: "merged", content: choice.content }),
+};
+
+export type SyncApi = typeof syncApi;

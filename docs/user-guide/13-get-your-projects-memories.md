@@ -122,7 +122,20 @@ only writes files, and it never changes a memory in Podium.
 - Claude Code does not load the files while its auto memory is off. The sync tells you so when that is the case.
 - `[[name]]` in a file becomes a link between memories when it names one memory of the same folder.
 
-The console's side of this (approving a first sync, settling a conflict, choosing what a folder syncs) is not built yet (#1411).
+### What you do in the console
+
+- **Turn it on.** In My reporters, open a machine's Memories button and choose **Off**, **Pull** or **Both ways** for *Sync its memory folders*. Podium asks first and says what it will do: the machine writes your memories into its memory folders, where Claude Code may load them into every session, and with Both ways it also uploads the folders' own changes and deletes.
+- **Import.** The first sync of a folder is a dry run. Nothing is written or uploaded until you approve it. My memories > Import lists each file with its type, its size and the result of the secret scan. A file that holds a secret stays on the machine, and Podium shows the name of the pattern and never the text. Pick the files that may go up and choose **Approve**. The machine uploads them at its next sync. A list nobody approves is thrown away after 7 days, and the next sync asks again.
+- **Paused syncs.** A sync that would delete more than 3 memories (or 10 in a day) stops and waits here. Choose **Yes, delete** to approve it, or **No, keep** to throw the list away so the machine writes the files back.
+- **Conflicts.** When a file and the memory both changed the same lines, My memories > Conflicts shows the two sides, with a draft of the merge. Edit the text, remove the markers, and save. Or keep the file's side or the server's side as it is. Agents get the server's version until you decide, and a conflict you settled does not come back.
+- **Folders.** In the same window, the Folders tab lists each memory folder on that machine once a session has used it. Choose which project a folder maps to (a folder with no git remote waits until you name one), whether your Global memories are written there too, and whether it gets everything or only the memories you pinned. Each choice shows how large the harness's index of that folder would be, because Claude Code loads the index into every session and documents a limit of 200 lines or 25 KB. A folder that moved shows as "Not found where it was". Choose **Re-link** and the folder it is now. Podium never guesses.
+- **A merge Podium made by itself.** When a memory and its file changed in different places, the sync combines them. The memory says "Merged automatically" until you tell it you looked, because two edits that merge cleanly can still disagree in meaning.
+- **One-time import in memory mode.** When you turn Memory mode on, the Harness memory tab offers to bring in the machine's memory files. Choose **Import once**, and at its next session the machine lists its files in My memories > Import, each with its secret check. Nothing becomes a memory until you approve, and the files stay where they are. OpenCode has no memory files, so it has nothing to bring in.
+
+Only you see these lists, the folders and the notices. An Admin cannot open them, and the admin secret is refused.
+
+Not built yet: a per-change chooser for a conflict (the draft is edited as a whole), and tags on each file of an Import.
+
 OpenCode 2.2.5 has no built-in memory files, so it does not sync (decided on 2026-12-15, #1410). The memory files that a third-party OpenCode plugin keeps are not synced either.
 
 ## Check that it worked

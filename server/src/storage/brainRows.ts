@@ -790,4 +790,65 @@ export interface SyncSetItem {
   state: 'active' | 'flagged';
   /** The project, and null for a Global memory. */
   projectId: number | null;
+  /** Whether its owner pinned it. A folder set to Pinned only mirrors these. */
+  pinned: boolean;
+}
+
+/** A memory folder a reporter planned a sync for, with its person's choices for it (#1411, SPEC 13.5 and 13.8). */
+export interface SyncFolderRow extends MirrorFolder {
+  personId: number;
+  /** What the reporter calls it: the words the console shows ("The podium memory folder"). */
+  label: string;
+  /** How many memory files the reporter found there at its last plan. */
+  files: number;
+  /** Whether the reporter found the folder where it was at its last plan. A folder that is not is the console's "Not found where it was". */
+  present: boolean;
+  /** The project the last plan resolved from the session, and null when there was none. */
+  seenProjectId: number | null;
+  /** The project the person named for the folder, and null while they did not: it is the one the plan uses before the session's. */
+  projectId: number | null;
+  includeGlobal: boolean;
+  pinnedOnly: boolean;
+  /** When the person last chose something for the folder, and null while they never did: then the reporter's own Include Global stands. */
+  settingsAt: number | null;
+  /** After a re-link, the folder id whose state the reporter takes over, until it says it did. */
+  adoptFrom: string | null;
+  seenAt: number;
+}
+
+/** What a reporter says of a folder when it plans (#1411): its label, how many files it holds, whether it is there, the project its session resolved, and which of its other folders of the harness are gone. `adopted` is the folder it took the state of. */
+export interface SyncFolderNote {
+  label: string;
+  files: number;
+  present: boolean;
+  projectId: number | null;
+  missing: string[];
+  adopted?: string;
+}
+
+/** What a person chooses for a folder. A field that is not named is left as it is. */
+export interface SyncFolderChange {
+  projectId?: number | null;
+  includeGlobal?: boolean;
+  pinnedOnly?: boolean;
+}
+
+/** How large the index of a memory folder would be, for the person to choose with (SPEC 13.5): the files and the bytes of its lines, for every memory of the set and for the pinned ones. */
+export interface SyncIndexSize {
+  all: { files: number; bytes: number };
+  pinned: { files: number; bytes: number };
+}
+
+/** A memory whose current version a sync merged by itself, and its person has not looked at (#1411, SPEC 13.5). */
+export interface MergeNotice {
+  memoryId: string;
+  versionId: string;
+  createdAt: number;
+}
+
+/** A reporter whose person asked it to list its memory files once, for memory mode's first import (#1411, SPEC 13.12). */
+export interface ImportAsk {
+  reporterKey: string;
+  personId: number;
+  askedAt: number;
 }

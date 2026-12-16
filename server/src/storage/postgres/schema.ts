@@ -1343,7 +1343,26 @@ CREATE INDEX brain_memories_share ON brain_memories(share_thread);
   },
   {
     version: 64,
-    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 89.
+    // The console's side of the sync of memory files (#1411): the folders a reporter planned a sync for with the person's choices for each, the memory a sync merged by itself and its person has not looked at, and a
+    // reporter asked to list its memory files once. See SQLite migration 89.
+    sql: typed(`
+CREATE TABLE brain_sync_folders (
+  reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, label TXT NOT NULL, files INT NOT NULL, present INT NOT NULL,
+  seen_project_id INT, project_id INT, include_global INT NOT NULL, pinned_only INT NOT NULL, settings_at INT, adopt_from TXT, seen_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id)
+);
+CREATE INDEX brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE brain_merge_notices (
+  memory_id TXT PRIMARY KEY REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TXT NOT NULL, created_at INT NOT NULL
+);
+CREATE TABLE brain_import_asks (
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, asked_at INT NOT NULL
+);
+`),
+  },
+  {
+    version: 65,
+    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 90.
     sql: typed(`
 ALTER TABLE brain_log ADD COLUMN query_text TXT;
 `),

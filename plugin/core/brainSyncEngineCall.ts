@@ -22,6 +22,10 @@ export interface SyncIo {
   now: () => number;
   /** When `now()` reaches it (epoch milliseconds) the sync starts no new work: it stops between entries and before a local write, lets go of the lock and says `out-of-time`. The session's end sets it, because a hook that is cut off mid-sync would leave the lock and a temporary file. */
   deadline?: number;
+  /** What the console calls the folder (#1411), sent with each plan: the harness's own words for it, never a path. */
+  label?: string;
+  /** The ids of this harness's other folders in the state file whose paths are gone, sent with each plan so that the console can offer to re-link them (#1411). */
+  missing?: string[];
 }
 
 /** A call that ends the sync: the reason is `unreachable`, `unanswered` or the `code` of the refusal. */
@@ -95,6 +99,8 @@ export interface Ctx {
   /** The files the person already approved to upload past the reporter's own shrink guard. */
   approvedShrunk: Set<string>;
   plan: SyncPlanAnswer | null;
+  /** The folder whose state this folder took over after a re-link (#1411), named in the plan that follows so that the server ends the re-link. */
+  adopted?: string;
 }
 
 /** Whether the sync's deadline has passed. It says so in the summary, once, so that the report tells the person why the sync stopped. */

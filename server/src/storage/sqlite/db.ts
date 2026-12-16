@@ -1721,6 +1721,26 @@ CREATE INDEX brain_memories_share ON brain_memories(share_thread);`,
   },
   {
     version: 89,
+    // The console's side of the sync of memory files (#1411, SPEC 13.5 and 13.8). `brain_sync_folders` is each memory folder a reporter has planned a sync for (what it is called, how many files it holds, whether it is
+    // there, the project its last plan resolved) and the person's own choices for it (the project they named, Include Global memories, Pinned only), with the folder a re-link says it came from until the reporter has
+    // taken its state over. `brain_merge_notices` is the memory whose current version a sync merged by itself and that its person has not looked at yet. `brain_import_asks` is a reporter whose person asked it to list its
+    // memory files once (memory mode's first import). All are new, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 64 and MariaDB step 64.
+    sql: `
+CREATE TABLE brain_sync_folders (
+  reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, label TEXT NOT NULL, files INTEGER NOT NULL, present INTEGER NOT NULL,
+  seen_project_id INTEGER, project_id INTEGER, include_global INTEGER NOT NULL, pinned_only INTEGER NOT NULL, settings_at INTEGER, adopt_from TEXT, seen_at INTEGER NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id)
+);
+CREATE INDEX brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE brain_merge_notices (
+  memory_id TEXT PRIMARY KEY REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE brain_import_asks (
+  reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, asked_at INTEGER NOT NULL
+);`,
+  },
+  {
+    version: 90,
     // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text` is NULL for every entry that exists, which was written with no words, so no row is rewritten and no upgrade case is needed. It is set on the one `search` entry of an Admin's search of a project, which has no `owner_id`, so no person's own log holds it, and it is at most 200 characters, cut by the store. The same step is PostgreSQL step 64 and MariaDB step 64.
     sql: `
 ALTER TABLE brain_log ADD COLUMN query_text TEXT;`,

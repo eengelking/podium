@@ -1420,7 +1420,29 @@ CREATE INDEX IF NOT EXISTS brain_memories_share ON brain_memories(share_thread);
   },
   {
     version: 64,
-    // An Admin's search of a project's memories keeps the words searched for (#1587): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 89. A step that stopped half way runs again: the column is made only if missing.
+    // The console's side of the sync of memory files (#1411): the folders a reporter planned a sync for with the person's choices for each, the memory a sync merged by itself and its person has not looked at, and a
+    // reporter asked to list its memory files once. See SQLite migration 89. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_sync_folders (
+  reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, person_id INT NOT NULL, label K(255) NOT NULL, files INT NOT NULL, present INT NOT NULL,
+  seen_project_id INT, project_id INT, include_global INT NOT NULL, pinned_only INT NOT NULL, settings_at INT, adopt_from K(64), seen_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id),
+  CONSTRAINT fk_brain_sync_folders_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE IF NOT EXISTS brain_merge_notices (
+  memory_id K(36) PRIMARY KEY, version_id K(36) NOT NULL, created_at INT NOT NULL,
+  CONSTRAINT fk_brain_merge_notices_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_import_asks (
+  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, asked_at INT NOT NULL,
+  CONSTRAINT fk_brain_import_asks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+`),
+  },
+  {
+    version: 65,
+    // An Admin's search of a project's memories keeps the words searched for (#1587): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 90. A step that stopped half way runs again: the column is made only if missing.
     statements: steps(`
 ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS query_text TXT;
 `),

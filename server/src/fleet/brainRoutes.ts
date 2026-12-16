@@ -23,6 +23,8 @@ import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
 import { mountBrainLoadRoute } from './brainLoadRoute.js';
 import { mountBrainShownRoute } from './brainShownRoute.js';
 import { mountBrainSyncRoutes } from './brainSyncRoutes.js';
+import { mountBrainSyncConsoleRoutes } from './brainSyncConsoleRoutes.js';
+import { mountBrainSyncFolderRoutes } from './brainSyncFolderRoutes.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
 import { mountProjectStateRoutes } from './brainProjectRoutes.js';
@@ -298,6 +300,10 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
 
   // My memories (#1402): the list, a memory's page and what a person does to their own memory.
   mountBrainConsoleRoutes(browser, d, h);
+  // The lists a first or a paused sync waits with, and the conflicts of a sync, for their owner to settle (#1411).
+  mountBrainSyncConsoleRoutes(browser, d, h);
+  // A machine's memory folders, the notice of a merge a sync made by itself, and the ask to list memory files once (#1411).
+  mountBrainSyncFolderRoutes(browser, d, h);
   // What Admins did to the person's memories, told to the person (#1403).
   mountMemoryNoticeRoutes(browser, d, h);
   // The requests to a project's maintainers, a maintainer's own acts, and what the person is told of them (#1404).
@@ -308,7 +314,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   browser.get('/brain/access', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     if (!me) return;
-    const [reporters, modes, projects, grants, directions] = await Promise.all([fleet.peers.reporters.ofOwner(me.id), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id), store.syncDirectionsOf(me.id)]);
+    const [reporters, modes, projects, grants, directions, asks] = await Promise.all([fleet.peers.reporters.ofOwner(me.id), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id), store.syncDirectionsOf(me.id), fleet.brainFor({ personId: me.id }).importAsksOf(me.id)]);
+    const asked = new Set(asks.map((a) => a.reporterKey));
     const settingOf = new Map(modes.map((m) => [m.reporterKey, m]));
     const directionOf = new Map(directions.map((d) => [d.reporterKey, d.direction]));
     const maintained = projects.filter((p) => p.maintainer).map((p) => ({ id: p.id, name: p.name }));
@@ -327,7 +334,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
           const effective = fleet.brain.effective(on ? mode : 'off', option);
           // `canWrite` is what the Maintainer tab depends on (SPEC 13.1): the brain works for this reporter and its person chose Read and write.
           // `syncDirection` is what the person chose for the sync of memory files (#1408): `off` until they choose.
-          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, syncDirection: directionOf.get(r.key) ?? 'off', effective, canWrite: effective !== 'off' && access === 'readwrite' };
+          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, syncDirection: directionOf.get(r.key) ?? 'off', importAsked: asked.has(r.key), effective, canWrite: effective !== 'off' && access === 'readwrite' };
         }),
       projects: maintained,
       others: projects.filter((p) => !p.maintainer).map((p) => p.name),
