@@ -113,6 +113,8 @@ jobs:
     env:
       # MariaDB runs in its own job below; this one says so, and the run prints that it was NOT RUN here.
       PODIUM_TEST_ONLY: sqlite,postgres
+      # What the container engine is: Podman on the self-hosted runners (reached through a docker CLI), Docker on a fork's hosted runner.
+      CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -142,6 +144,7 @@ jobs:
     env:
       # PostgreSQL runs in its own job above; this one says so, and the run prints that it was NOT RUN here.
       PODIUM_TEST_ONLY: sqlite,mariadb
+      CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }} # as in test-postgres
     steps:
       - uses: actions/checkout@v7
 

@@ -30,6 +30,8 @@ Options:
 
 Environment:
   CONTAINER_ENGINE   docker (the default when installed) or podman.
+  CI_RUNTIME         podman or docker: what the engine really is, when the caller knows (a docker CLI can be talking to Podman's socket).
+                     Without it the script asks the engine.
   CI_CONTAINER_USER  Who COMMAND runs as: "image" (the image's user, root; the default on Podman, where root is the host user who owns the
                      checkout; on Podman the container also runs with --security-opt label=disable, as the runners do, or SELinux
                      refuses its first write), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
@@ -94,7 +96,13 @@ runner_name="$base-run"
 # user on the host, so what it writes into the checkout stays the runner's. Real Docker runs as root on the host, so use the caller's ids.
 user_mode="${CI_CONTAINER_USER:-}"
 is_podman=0
-if [[ "$engine" == podman ]] || { ((!dry)) && "$engine" version 2>&1 | grep -qi podman; }; then is_podman=1; fi
+# CI_RUNTIME says what the engine is (podman or docker) when the caller knows: the CI jobs do, from where they run, because asking
+# `docker version` was not the same on every runner. Without it the script asks.
+case "${CI_RUNTIME:-}" in
+  podman) is_podman=1 ;;
+  docker) ;;
+  *) if [[ "$engine" == podman ]] || { ((!dry)) && "$engine" version 2>&1 | grep -qi podman; }; then is_podman=1; fi ;;
+esac
 if [[ -z "$user_mode" ]]; then
   if ((dry || is_podman)); then user_mode=image; else user_mode=host; fi
 fi
@@ -127,7 +135,7 @@ mask() {
 
 # Plan every kind first: the data comes from the table and nothing here knows an image, a port or a password format.
 for k in ${KINDS[@]+"${KINDS[@]}"}; do
-  shell="$(DB_PASSWORD="$password" node "$TABLE" shell "$k" test --set "host=$k")" || exit 2
+  shell="$(DB_PASSWORD="$password" node "$TABLE" shell "$k" test --set "host=$k-db")" || exit 2
   eval "$shell"
   name="$base-$k"
   envfile="$(mktemp "${TMPDIR:-/tmp}/podium-ci-env.XXXXXX")" || exit 2
@@ -136,8 +144,9 @@ for k in ${KINDS[@]+"${KINDS[@]}"}; do
   printf '%s\n' "${DB_ENV[@]}" >"$envfile"
   mount=()
   [[ -z "$DB_DATA_TMPFS" ]] || mount=(--tmpfs "$DB_DATA_DIR:$DB_DATA_TMPFS")
-  # --network-alias makes the kind's name resolve on the network. The data folder is memory, so no volume is made.
-  DB_RUN+=("$engine run -d --name $name --network $net --network-alias $k ${PODIUM_LABELS[*]} ${RUN_LABEL[*]} ${mount[*]:-} --env-file <env> $DB_IMAGE ${DB_ARGS[*]:-}")
+  # --network-alias makes "<kind>-db" resolve on the network (not the bare kind: a server called "postgres" next to the user "postgres" made
+  # the adapter tests that check a URL's user is never printed fail on the host name). The data folder is memory, so no volume is made.
+  DB_RUN+=("$engine run -d --name $name --network $net --network-alias $k-db ${PODIUM_LABELS[*]} ${RUN_LABEL[*]} ${mount[*]:-} --env-file <env> $DB_IMAGE ${DB_ARGS[*]:-}")
   NAMES+=("$name")
   DB_URLS+=("$DB_URL") ; DB_VARS+=("$DB_TEST_VAR")
 done
@@ -182,18 +191,18 @@ NET_MADE=1
 # Start every database first, so they initialize side by side.
 for i in ${KINDS[@]+"${!KINDS[@]}"}; do
   k="${KINDS[$i]}"
-  eval "$(DB_PASSWORD="$password" node "$TABLE" shell "$k" test --set "host=$k")"
+  eval "$(DB_PASSWORD="$password" node "$TABLE" shell "$k" test --set "host=$k-db")"
   mount=()
   [[ -z "$DB_DATA_TMPFS" ]] || mount=(--tmpfs "$DB_DATA_DIR:$DB_DATA_TMPFS")
   echo "ci-in-containers: starting $DB_LABEL ($DB_IMAGE)"
-  "$engine" run -d --name "${NAMES[$i]}" --network "$net" --network-alias "$k" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${mount[@]+"${mount[@]}"} --env-file "${ENVFILES[$i]}" \
+  "$engine" run -d --name "${NAMES[$i]}" --network "$net" --network-alias "$k-db" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${mount[@]+"${mount[@]}"} --env-file "${ENVFILES[$i]}" \
     "$DB_IMAGE" ${DB_ARGS[@]+"${DB_ARGS[@]}"} >/dev/null || { echo "ci-in-containers: could not start $DB_LABEL from $DB_IMAGE" >&2; exit 2; }
 done
 
 # Then wait for each, up to two minutes.
 for i in ${KINDS[@]+"${!KINDS[@]}"}; do
   k="${KINDS[$i]}"
-  eval "$(DB_PASSWORD="$password" node "$TABLE" shell "$k" test --set "host=$k")"
+  eval "$(DB_PASSWORD="$password" node "$TABLE" shell "$k" test --set "host=$k-db")"
   ok=0
   for _ in $(seq 1 240); do
     if "$engine" exec "${NAMES[$i]}" "${DB_READY[@]}" >/dev/null 2>&1; then ok=1; break; fi

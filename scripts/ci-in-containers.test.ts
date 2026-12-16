@@ -35,23 +35,28 @@ describe("scripts/ci-in-containers.sh", () => {
     expect(docker.stdout).not.toContain("label=disable");
   });
 
+  it("takes what the engine is from CI_RUNTIME when the caller says, whatever the engine's name", () => {
+    expect(run(["--dry-run", "--", "true"], { CONTAINER_ENGINE: "docker", CI_RUNTIME: "podman" }).stdout).toContain("with --security-opt label=disable");
+    expect(run(["--dry-run", "--", "true"], { CONTAINER_ENGINE: "podman", CI_RUNTIME: "docker" }).stdout).not.toContain("label=disable");
+  });
+
   it("names the network and the containers from the run, attempt and job, and makes the password from the run", () => {
     const r = run(["--dry-run", "--kinds", "postgres", "--", "npm", "test"], { GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", GITHUB_JOB: "test postgres" });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^network: podium-ci-123-2-test-postgres-\d+-\d+$/m);
     expect(r.stdout).toMatch(/^runner: podium-ci-123-2-test-postgres-\d+-\d+-run /m);
     // The password (ci + run id + attempt) is in the URL and never printed.
-    expect(r.stdout).toContain("postgres://postgres:***@postgres:5432/postgres");
+    expect(r.stdout).toContain("postgres://postgres:***@postgres-db:5432/postgres");
     expect(r.stdout).not.toContain("ci1232");
   });
 
-  it("gives each kind its own URL with the kind's name as host and the container's port, from the table", () => {
+  it("gives each kind its own URL with '<kind>-db' as host (not the bare kind, which can equal the user in the URL) and the container's port, from the table", () => {
     const r = run(["--dry-run", "--kinds", "postgres,mariadb", "--", "true"], { GITHUB_RUN_ID: "9", GITHUB_RUN_ATTEMPT: "1" });
     expect(r.status).toBe(0);
     for (const a of DB_ADAPTERS.filter((x) => x.testVar)) {
       expect(r.stdout).toContain(`${a.testVar}=${a.kind}://`);
-      expect(r.stdout).toContain(`@${a.kind}:${a.port}/`);
-      expect(r.stdout).toContain(`--network-alias ${a.kind}`);
+      expect(r.stdout).toContain(`@${a.kind}-db:${a.port}/`);
+      expect(r.stdout).toContain(`--network-alias ${a.kind}-db `);
       expect(r.stdout).toContain(a.test!.image);
     }
     expect(r.stdout).not.toMatch(/localhost|127\.0\.0\.1/);

@@ -89,6 +89,8 @@ jobs:
       # was too tight: a pass of both took about 10.5 minutes, the server suite alone takes about 10 minutes on the runner, and a
       # slow runner pushed the pair past 12 and timed out attempts after the tests had passed.
       - name: Test with coverage (server)
+        env:
+          CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }} # Podman on the self-hosted runners, Docker on a fork's
         run: scripts/ci-in-containers.sh --kinds "postgres mariadb" -- scripts/ci-retry.sh --name "Test with coverage, server" --timeout 18m -- npm run test:coverage -w server
 
       - name: Test with coverage (frontend)
