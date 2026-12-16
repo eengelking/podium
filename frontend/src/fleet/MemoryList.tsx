@@ -252,6 +252,12 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
                             {m.kind === "project" && <span className="hint mm-by">by {m.writtenByName}</span>}
                           </span>
                           <span className="mm-desc">{m.description}</span>
+                          {m.source && (
+                            // Where a memory made from a pin came from (#1515): the place, never the message.
+                            <span className="hint" data-testid="memory-source">
+                              {m.source.removedAt !== null ? <span className="chip">Chat removed</span> : `${m.heldByPin ? "Pinned" : "Was pinned"} in ${m.sourceWhere ?? "a chat"}`}
+                            </span>
+                          )}
                           {m.tags.length > 0 && (
                             <span className="mm-rowtags">
                               {m.tags.map((t) => (

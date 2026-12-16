@@ -168,7 +168,7 @@ const ChUnpin = () => (
 );
 
 /** The words of a delete refused because the message is pinned: the server's (#1036). */
-export const PINNED_WORDS = "This message is pinned. Unpin it before you delete it.";
+export const PINNED_WORDS = "This message is pinned, so it is a memory and cannot be removed. Unpin it first.";
 /** Why someone may not unpin a pin another person placed. */
 export const NOT_YOUR_PIN = "Only the person who pinned it, or an Admin, can unpin it.";
 

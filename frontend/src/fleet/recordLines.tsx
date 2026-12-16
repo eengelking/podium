@@ -48,6 +48,11 @@ const ACT: Record<string, string> = {
   delete: "Deleted",
   purge: "Purged",
   open: "Opened",
+  // A pin makes a memory (#1515): the pin, the unpin, a release when the chat went, and an Admin's assignment to another person.
+  pin: "Pinned",
+  unpin: "Unpinned",
+  "pin-release": "Released the pin of",
+  "pin-assign": "Assigned the pin of",
 };
 
 /** Who did it and what happened, for one line, in the mockup's words. A line of a kind this page does not know is said plainly, never hidden. */

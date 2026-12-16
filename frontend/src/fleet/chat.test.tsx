@@ -13,7 +13,7 @@ import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
 import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
 import { messageParts, onDay } from "./chatData";
-import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinNoticeView } from "./chatData";
+import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinMemoryInfo, PinNoticeView } from "./chatData";
 import type { RespondMe } from "./types";
 import type { SearchBody, SearchItem, SearchRoute } from "./chatSearch";
 
@@ -137,6 +137,7 @@ interface Fake {
   pins?: Record<string, { messageId: string; byId: number; byName: string; at: number }[]>;
   /** A refusal the next pin or unpin answers with. */
   pinError?: RespondError;
+  pinMemory?: PinMemoryInfo;
   /** The notices of a pin removed the person is owed. */
   pinNotices?: PinNoticeView[];
   /** What each search route holds (#1036), and a refusal by route. */
@@ -408,6 +409,13 @@ function fakeChat(w: Fake = world()) {
       if (m) m.pinned = null;
       return { ok: true as const, notice: null, told: 0 };
     }),
+    // What a pin holds (#1515): a test sets `w.pinMemory`; without it the read is not found, as from a server older than #1515, and an unpin goes at once.
+    pinMemory: vi.fn(async (_id: string) => {
+      if (!w.pinMemory) throw new RespondError(404, { ok: false, error: "This message is not pinned here." });
+      return structuredClone(w.pinMemory);
+    }),
+    departedPinners: vi.fn(async () => ({ ok: true as const, people: [] })),
+    assignPins: vi.fn(async (_from: number, _to: number) => ({ ok: true as const, pins: 0, memories: 0 })),
     pins: vi.fn(async (place: string, page: number, size: number, _owner?: string | null) => {
       const all = pinItems(w, place);
       return { ok: true as const, items: all.slice((page - 1) * size, page * size), total: all.length, page, size };
@@ -444,6 +452,15 @@ const flush = () =>
   act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
   });
+
+/** A channel's pin asks which project first (#1515): the test picks Just me and pins. */
+async function chooseJustMe() {
+  await flush();
+  const dialog = screen.getByRole("dialog", { name: "Pin this message as a memory" });
+  fireEvent.change(within(dialog).getByTestId("chat-pin-project"), { target: { value: "me" } });
+  fireEvent.click(within(dialog).getByTestId("chat-pin-send"));
+  await flush();
+}
 
 function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersFlag?: boolean; sessions?: ReturnType<typeof makeSession>[]; wall?: { notices: Record<string, boolean>; showBackgroundSessions: boolean; cardTitleMachine: boolean }; view?: "wall"; requestReads?: RequestReadRecord[] } = {}) {
   const chat = opts.chat ?? fakeChat();
@@ -4709,7 +4726,7 @@ describe("conversations of people and agents (#1278)", () => {
       fireEvent.click(within(screen.getByRole("menu", { name: "Message by Maya" })).getByRole("menuitem", { name: "Pin message" }));
       await flush();
       const id = chat.w.convoMessages.cnv_1![0]!.id;
-      expect(chat.api.pin).toHaveBeenCalledWith("/conversations/cnv_1", id, null);
+      expect(chat.api.pin).toHaveBeenCalledWith("/conversations/cnv_1", id, null, undefined);
       p.signal();
       await flush();
       expect(c.getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
@@ -5256,9 +5273,9 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
     const first = within(thread()).getAllByTestId("chat-message")[0]!;
     fireEvent.contextMenu(first);
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Pin message" }));
-    await flush();
+    await chooseJustMe();
     const id = chat.w.gcItems[GID]!.find((i) => i.kind === "message")!;
-    expect(chat.api.pin).toHaveBeenCalledWith(`/group-channels/${GID}`, id.kind === "message" ? id.message.id : "", null);
+    expect(chat.api.pin).toHaveBeenCalledWith(`/group-channels/${GID}`, id.kind === "message" ? id.message.id : "", null, "me");
     p.signal();
     await flush();
     expect(within(thread()).getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
@@ -6152,8 +6169,8 @@ describe("pins in a conversation (#1036)", () => {
     const menu = screen.getByRole("menu", { name: "Message by Maya" });
     expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("Pin message");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin message" }));
-    await flush();
-    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null);
+    await chooseJustMe();
+    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null, "me");
     expect(said()).toHaveTextContent("Message pinned.");
     expect(within(thread()).getByRole("region", { name: "Pinned in General" })).toHaveTextContent("Heads up: staging restarts at 17:00.");
     p.signal();
@@ -6173,12 +6190,30 @@ describe("pins in a conversation (#1036)", () => {
     expect(within(panel).getAllByTestId("chat-pinned-row")).toHaveLength(1);
     fireEvent.click(within(panel).getByRole("button", { name: "Unpin the message by Maya" }));
     await flush();
-    expect(p.chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null);
+    expect(p.chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null, undefined);
     p.signal();
     await flush();
     expect(within(screen.getByRole("complementary", { name: "Right panel of General" })).getByText("No pinned messages yet. Pin one from its menu.")).toBeInTheDocument();
     expect(within(thread()).queryByRole("region", { name: "Pinned in General" })).toBeNull();
     expect(msgs()[0]).not.toHaveClass("pn-on");
+  });
+
+  it("asks what to do with a memory that holds more than the message, and says what became of it (#1515)", async () => {
+    const chat = pinned([["g1", 1]]);
+    chat.w.pinMemory = { ok: true, holds: "personal", project: null, maintainer: false, shared: false, counts: { versions: 2, resources: 0, links: 1, references: 0 }, related: true, pinnedBy: { id: 1, name: "Ed" } };
+    chat.api.unpin.mockImplementationOnce(async () => ({ ok: true as const, notice: null, told: 0, memory: "kept" as const }));
+    page({ chat });
+    await flush();
+    fireEvent.click(within(thread()).getByRole("button", { name: "Unpin the message by Maya" }));
+    await flush();
+    const dialog = screen.getByRole("alertdialog", { name: "Unpin this message?" });
+    expect(within(dialog).getByTestId("chat-unpin-counts")).toHaveTextContent("Versions2");
+    expect(chat.api.unpin).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByTestId("chat-unpin-keep"));
+    await flush();
+    expect(chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null, "keep");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getAllByTestId("chat-msg-said")[0]!).toHaveTextContent("Message unpinned. The memory stays active.");
   });
 
   it("keeps Edit on your pinned message and turns Delete off with the reason, from the menu and from the Delete key", async () => {
@@ -6192,16 +6227,16 @@ describe("pins in a conversation (#1036)", () => {
       ["Unpin message", null],
       ["Delete messageDel", "true"],
     ]);
-    expect(menu.querySelector(".why")).toHaveTextContent("This message is pinned. Unpin it before you delete it.");
+    expect(menu.querySelector(".why")).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^Delete message/ }));
-    expect(said()).toHaveTextContent("This message is pinned. Unpin it before you delete it.");
+    expect(said()).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     fireEvent.keyDown(menu, { key: "Escape" });
     await flush();
     act(() => msgs()[1]!.focus());
     fireEvent.keyDown(msgs()[1]!, { key: "Delete" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(said()).toHaveTextContent("This message is pinned. Unpin it before you delete it.");
+    expect(said()).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
     fireEvent.keyDown(msgs()[1]!, { key: "e" });
     expect(within(thread()).getByRole("textbox", { name: "Edit your message" })).toBeInTheDocument();
   });
@@ -6222,7 +6257,8 @@ describe("pins in a conversation (#1036)", () => {
     fireEvent.contextMenu(msgs()[0]!);
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Pin message" }));
     await flush();
-    expect(within(thread()).getByTestId("chat-pin-error")).toHaveTextContent("That message was deleted, so it cannot be pinned.");
+    await chooseJustMe();
+    expect(within(screen.getByRole("dialog", { name: "Pin this message as a memory" })).getByRole("alert")).toHaveTextContent("That message was deleted, so it cannot be pinned.");
   });
 
   it("gives a Direct Message the Pinned tab only, through its own route", async () => {

@@ -511,8 +511,21 @@ export const memoryNoticesApi = {
 export type MemoryNoticesApi = typeof memoryNoticesApi;
 
 /** A memory as My memories' lists draw it (#1402, SPEC 13.11): no body. */
+/** The chat source of a memory made from a pin (#1515). Ids and times, never the message. */
+export interface MemorySource {
+  messageId: string;
+  thread: string | null;
+  at: number | null;
+  removedAt: number | null;
+}
+
 export interface MemoryListRow {
   id: string;
+  /** Where a memory made from a pin came from (#1515): the message and its thread, when, and the "chat removed" mark. Absent from an older server and on a memory not made from a pin. */
+  source?: MemorySource | null;
+  sourceWhere?: string;
+  heldByPin?: boolean;
+  shared?: boolean;
   kind: "personal" | "project";
   projectId: number | null;
   type: "user" | "feedback" | "project" | "reference";
@@ -566,6 +579,12 @@ export interface MemoryDetail {
   ok: true;
   memory: {
     id: string;
+    source?: MemorySource | null;
+    sourceWhere?: string;
+    heldByPin?: boolean;
+    shared?: boolean;
+    /** False for a memory another person pinned and shared in a conversation the reader is in (#1515): read only. */
+    mine?: boolean;
     kind: "personal" | "project";
     project: { id: number; name: string } | null;
     type: MemoryListRow["type"];

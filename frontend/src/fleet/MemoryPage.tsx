@@ -26,6 +26,7 @@ const REASONS = [
 const TYPES = ["user", "feedback", "project", "reference"] as const;
 const ACT_WORDS: Record<string, string> = {
   create: "Created", change: "Changed", open: "Opened", vote: "Voted on", flag: "Flagged", delete: "Moved to Recently deleted", purge: "Purged", link: "Linked", request: "Asked for a change to", approval: "Approved a change to", rejection: "Rejected a change to",
+  pin: "Pinned in chat", unpin: "Pin removed", "pin-release": "Pin released because the chat was removed", "pin-assign": "Pin assigned to another person",
   search: "Searched", "session-load": "Loaded a session with",
 };
 
@@ -78,7 +79,11 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
   useLive(rev, loadLog, `${id}|${logOn}|${logPage}|${logSize}`);
 
   const m = data?.memory;
-  const own = m?.kind === "personal";
+  // A memory pinned and shared in a conversation is read by its members and changed by its owner alone (#1515); an older server sends no `mine`.
+  const own = m?.kind === "personal" && m.mine !== false;
+  // A pinned memory cannot be deleted until the message is unpinned (#1515).
+  const held = m?.heldByPin === true;
+  const heldWords = `This memory is pinned in ${m?.sourceWhere ?? "a chat"}. Unpin the message to delete the memory.`;
   const trashed = m?.state === "trashed";
   // A project memory belongs to its project: a maintainer manages it, and a member reads it, votes, flags it and asks for a change (#1404).
   const projectState = useProjectState(requests, m?.kind === "project" ? (m.project?.id ?? null) : null, rev);
@@ -306,7 +311,11 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                       className="btn bad"
                       disabled={busy}
                       aria-haspopup="dialog"
+                      aria-disabled={held ? true : undefined}
+                      title={held ? heldWords : undefined}
+                      data-testid="memory-delete"
                       onClick={(e) => {
+                        if (held) return void setSaid(heldWords);
                         dialogOpener.current = e.currentTarget;
                         setAsking(true);
                       }}
@@ -330,7 +339,11 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                       className="btn bad"
                       disabled={busy}
                       aria-haspopup="dialog"
+                      aria-disabled={held ? true : undefined}
+                      title={held ? heldWords : undefined}
+                      data-testid="memory-delete"
                       onClick={(e) => {
+                        if (held) return void setSaid(heldWords);
                         dialogOpener.current = e.currentTarget;
                         setAsking(true);
                       }}
@@ -509,6 +522,29 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
               {m.kind === "project" && <Row k="Owner">None. It belongs to {m.project?.name ?? "the project"}.</Row>}
               {m.kind === "project" && ps && <Row k="Maintainers">{ps.maintainers.count === 0 ? "None" : ps.maintainers.names.join(", ")}</Row>}
               {m.kind === "project" && <Row k="Version">{versionNumber}</Row>}
+              {m.source && (
+                <>
+                  {/* Where a memory made from a pin came from (#1515): the place, never the message's text. */}
+                  <Row k="Made from">
+                    A pinned message in {m.sourceWhere ?? "a chat"}
+                    {m.shared ? ". Its members read it" : ""}
+                  </Row>
+                  <Row k="Pin">
+                    {m.heldByPin ? (
+                      "Pinned. Unpin the message to delete the memory."
+                    ) : m.source.removedAt !== null ? (
+                      <>
+                        <span className="chip" data-testid="memory-chat-removed">
+                          Chat removed
+                        </span>{" "}
+                        {dayOf(m.source.removedAt)}
+                      </>
+                    ) : (
+                      "No longer pinned"
+                    )}
+                  </Row>
+                </>
+              )}
               <Row k="Written by">{m.writtenByName}</Row>
               <Row k="Created">{dayOf(m.createdAt)}</Row>
               <Row k="Changed">{agoOf(m.updatedAt, now)}</Row>
