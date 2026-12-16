@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { lowerBrainMode, MEMORY_MODE_LIMITS, type BrainMode } from "../../../plugin/core/protocol";
 import { Panel, Section } from "./admin/Page";
+import { CancelButton } from "./components/CancelButton";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
@@ -565,9 +566,7 @@ function SettingsTab({
                 >
                   Turn it on
                 </button>
-                <button type="button" className="btn" autoFocus onClick={() => setAsk(null)}>
-                  Cancel
-                </button>
+                <CancelButton onClick={() => setAsk(null)} />
               </p>
             </div>
           </div>
@@ -675,9 +674,7 @@ function ImportOffer({ r, harnesses, state }: { r: BrainReporter; harnesses: rea
               >
                 List the files
               </button>
-              <button type="button" className="btn" autoFocus onClick={() => setAsking(false)}>
-                Cancel
-              </button>
+              <CancelButton onClick={() => setAsking(false)} />
             </>
           ) : (
             <>

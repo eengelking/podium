@@ -346,6 +346,8 @@ describe("the Memories window", () => {
     expect(ask).toHaveTextContent("Sync laptop's memory folders from the brain?");
     expect(ask).toHaveTextContent("where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import.");
     expect(x.calls).toEqual([]);
+    // The safe answer has the focus when the question opens.
+    expect(within(ask).getByRole("button", { name: "Cancel" })).toHaveFocus();
     // Esc answers the question and leaves the window open.
     fireEvent.keyDown(ask, { key: "Escape" });
     expect(within(dlg).queryByTestId("sync-ask")).toBeNull();
@@ -431,6 +433,7 @@ describe("the Memories window", () => {
     fireEvent.click(within(offer).getByRole("button", { name: "Import once…" }));
     expect(screen.getByTestId("import-offer")).toHaveTextContent("Import laptop's memory files once?");
     expect(screen.getByTestId("import-offer")).toHaveTextContent("Nothing is written to the machine.");
+    expect(within(screen.getByTestId("import-offer")).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(screen.getByTestId("import-offer")).getByRole("button", { name: "Cancel" }));
     expect(x.calls).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Import once…" }));

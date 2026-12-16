@@ -3,6 +3,7 @@
 // It is the person's own: the server lists only their folders and refuses the admin secret. A folder shows once the machine has planned a sync for it, so there is none to show before the first session.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Pager } from "./admin/Pager";
+import { CancelButton } from "./components/CancelButton";
 import { IconWarn } from "./components/Icons";
 import { refusalOf } from "./memoriesView";
 import { whenOf } from "./recordLines";
@@ -249,9 +250,7 @@ export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: Syn
                               <button type="button" className="btn pri" disabled={f.relinkTo.length === 0 || target === ""} onClick={() => void relink(f)}>
                                 Re-link
                               </button>
-                              <button type="button" className="btn" autoFocus onClick={() => setAsking(null)}>
-                                Cancel
-                              </button>
+                              <CancelButton onClick={() => setAsking(null)} />
                             </p>
                           </div>
                         </div>
