@@ -1,5 +1,5 @@
 // `podium_brain_sync` (#1409, SPEC 13.7): runs a sync of the brain with Claude Code's memory files now. It is Claude Code's alone and is defined here, outside core's `BRAIN_TOOL_NAMES`, because OpenCode registers every name in that
-// list and has no memory files to sync (the spike, #1386; OpenCode's decision is #1410). A harness that gains memory files adds its own definition beside its own format.
+// list and has no memory files to sync (the spike, #1386; OpenCode is excluded from sync by decision, #1410). A harness that gains memory files adds its own definition beside its own format.
 
 /** The tool's name as the model calls it (`mcp__podium-reporter__podium_brain_sync` in Claude Code). */
 export const SYNC_TOOL = 'podium_brain_sync';

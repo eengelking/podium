@@ -78,7 +78,7 @@ have to allow it.
 |---|---|
 | **Read** | Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag. |
 | **Read and write** | Agents can also save, change, delete, check, vote and flag, on your own memories. |
-| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. In Claude Code the reporter also keeps your memories and the project's memory folder in step, as described below. OpenCode has no memory files, so it does not sync them yet (#1410). |
+| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. In Claude Code the reporter also keeps your memories and the project's memory folder in step, as described below. OpenCode has no built-in memory files, so it does not sync them and the sync direction does not apply to it (#1410). |
 | **Memory** | The brain takes the place of the harness's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
 
 Changes save as you make them and take effect at the next session.
@@ -119,7 +119,7 @@ only writes files, and it never changes a memory in Podium.
 - `[[name]]` in a file becomes a link between memories when it names one memory of the same folder.
 
 The console's side of this (approving a first sync, settling a conflict, choosing what a folder syncs) is not built yet (#1411).
-OpenCode has no memory files, so it does not sync (#1410).
+OpenCode 2.2.5 has no built-in memory files, so it does not sync (decided on 2026-12-15, #1410). The memory files that a third-party OpenCode plugin keeps are not synced either.
 
 ## Check that it worked
 
