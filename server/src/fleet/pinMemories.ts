@@ -20,6 +20,12 @@ const DESCRIPTION_MAX = 300;
 /** The releases one housekeeping run settles. The rest wait for the next. */
 const RELEASE_BATCH = 100;
 const SERVER: { id: null; name: string } = { id: null, name: 'Podium' };
+/** The Admins told of an assignment are read this many to a page, at most this many pages (2,000 people). */
+const ADMIN_PAGE = 100;
+const ADMIN_PAGES = 20;
+/** The Assign dialog's search: at most this many people a search answers, and the longest search it reads. */
+const RECIPIENT_PAGE = 20;
+const RECIPIENT_QUERY_MAX = 100;
 const CHOICES = ['keep', 'delete', 'ask'] as const;
 type Choice = (typeof CHOICES)[number];
 
@@ -47,6 +53,13 @@ export interface DepartedPinner {
   why: 'deleted' | 'left';
   pins: number;
   memories: number;
+}
+
+/** A person a departed person's pins may go to (#1515): by id and name, and whether they read every conversation the pins are in. */
+export interface PinRecipient {
+  id: number;
+  name: string;
+  canRead: boolean;
 }
 
 /** The text of a message as a memory: the first line as its name, the start as its description, the whole as its body. */
@@ -245,6 +258,31 @@ export class PinMemories implements PinMemoryHooks {
   }
 
   /**
+   * The project each pin names on its chip (#1515, the accepted board's "garden-api memory" and "Waiting for garden-api"): a project memory's, or the request's it waits on, by the shown name. A project's name
+   * is not private content (13.3), so everyone who reads the conversation may see it. A personal memory names none. Each project is read once per call.
+   */
+  async projectsOf(pins: readonly ChatPin[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const brain = this.fleet.brainFor({ personId: null });
+    const names = new Map<number, string | null>();
+    const nameOf = async (id: number): Promise<string | null> => {
+      if (!names.has(id)) names.set(id, (await this.fleet.storage.projects.get(id))?.name ?? null);
+      return names.get(id) ?? null;
+    };
+    for (const p of pins) {
+      let projectId: number | null = null;
+      if (p.requestId !== null) projectId = (await brain.getRequest(p.requestId))?.projectId ?? null;
+      else if (p.memoryId !== null) {
+        const header = await brain.memoryHeader(p.memoryId);
+        if (header?.kind === 'project') projectId = header.projectId;
+      }
+      const name = projectId === null ? null : await nameOf(projectId);
+      if (name !== null) out.set(p.messageId, name);
+    }
+    return out;
+  }
+
+  /**
    * A request a pin waits on ended (#1515): approved, the memory it made is held by the pin from now on; rejected, out of date or withdrawn by its maintainers' hand, the pin is released and the pinner told (the
    * reason is in the request's own outcome notice). Nothing for a request no pin waits on.
    */
@@ -298,6 +336,46 @@ export class PinMemories implements PinMemoryHooks {
     return out;
   }
 
+  /** A departed person and the pins of theirs that an Admin may give away: all of a deleted person's, and those a person who is still here can no longer read. Null when they have none. */
+  private async goneOf(fromId: number): Promise<{ from: DepartedPinner; gone: ChatPin[] } | null> {
+    const from = (await this.departed()).find((p) => p.personId === fromId);
+    if (!from) return null;
+    const held = await this.pins.heldBy(fromId);
+    return { from, gone: from.why === 'deleted' ? held : await this.unreadable(fromId, held) };
+  }
+
+  /** The other people in the Administrators group whose access stands, by id: those told of an assignment besides the person given the pins. Read a page at a time, as Admin > People lists them. */
+  private async otherAdmins(except: number): Promise<number[]> {
+    const out: number[] = [];
+    const people = this.d.people;
+    if (!people) return out;
+    for (let page = 1; page <= ADMIN_PAGES; page++) {
+      const got = await people.list({ page, pageSize: ADMIN_PAGE });
+      for (const p of got.rows) if (p.revokedAt === null && p.inAdministrators && p.id !== except) out.push(p.id);
+      if (got.rows.length < ADMIN_PAGE) break;
+    }
+    return out;
+  }
+
+  /**
+   * Admin > People, the Assign dialog: the people whose names match `q` that a departed person's pins may go to, searched over everyone and not only the page in view. Each says whether they read every
+   * conversation the pins are in; one who does not is listed, off, with the reason (the board's A21). Names only, never any text. Revoked people and the departed person are left out.
+   */
+  async recipients(admin: ChatViewer, fromId: number, q: string): Promise<{ people: PinRecipient[]; total: number } | Fail> {
+    if (admin.personId === null || !admin.admin) return fail(403, 'Only an Admin sees who may take the pins of a person who left.', 'not-admin');
+    const found = await this.goneOf(fromId);
+    if (!found) return fail(404, 'This person has no pins left to give.', 'not-found');
+    const people = this.d.people;
+    if (!people) return { people: [], total: 0 };
+    const got = await people.list({ q: q.trim().slice(0, RECIPIENT_QUERY_MAX), page: 1, pageSize: RECIPIENT_PAGE, sort: 'name', dir: 'asc' });
+    const out: PinRecipient[] = [];
+    for (const p of got.rows) {
+      if (p.id === fromId || p.revokedAt !== null) continue;
+      out.push({ id: p.id, name: p.name, canRead: (await this.unreadable(p.id, found.gone)).length === 0 });
+    }
+    return { people: out, total: got.total };
+  }
+
   /** The pins of these that the person can no longer read: those of a conversation or a group channel they are not in now. A public channel is everyone's, and My group and a Direct Message are their own. */
   private async unreadable(personId: number, held: ChatPin[]): Promise<ChatPin[]> {
     const can = new Set(await this.fleet.chat.readableThreads(personId));
@@ -312,10 +390,12 @@ export class PinMemories implements PinMemoryHooks {
     if (admin.personId === null || !admin.admin) return fail(403, 'Only an Admin signed in with their own name gives a person\'s pins to another.', 'not-admin');
     const to = await this.d.people?.getPerson(toId);
     if (!to) return fail(404, 'There is no such person to give the pins to.', 'not-found');
-    const from = (await this.departed()).find((p) => p.personId === fromId);
-    if (!from) return fail(404, 'This person has no pins left to give.', 'not-found');
-    const held = await this.pins.heldBy(fromId);
-    const gone = from.why === 'deleted' ? held : await this.unreadable(fromId, held);
+    if (to.revokedAt !== null) return fail(409, `${to.name}'s access is revoked, so they cannot take the pins. Choose someone else.`, 'revoked');
+    const found = await this.goneOf(fromId);
+    if (!found) return fail(404, 'This person has no pins left to give.', 'not-found');
+    const { from, gone } = found;
+    // A pin goes only to someone who reads where it is (the board's A21): a pin they could not read would lock a message they never see.
+    if ((await this.unreadable(toId, gone)).length > 0) return fail(409, `${to.name} cannot read every conversation these pins are in. Choose someone who can.`, 'cannot-read');
     const now = this.fleet.now();
     const brain = this.fleet.brainFor({ personId: admin.personId });
     let memories = 0;
@@ -327,7 +407,14 @@ export class PinMemories implements PinMemoryHooks {
       memories++;
     }
     const n = await this.pins.reassign(gone.map((p) => p.messageId), { id: toId, name: to.name });
-    if (gone[0]) await this.tell({ kind: 'assigned', thread: gone[0].thread, messageId: gone[0].messageId, by: { id: admin.personId, name: admin.name }, byAdmin: true, personIds: [toId], at: now });
+    // Every Admin and the person given the pins are told (the board's D33): in the lower-right notice, and in podium-reporter from the record, for the person only and never the model. No text.
+    const admins = await this.otherAdmins(admin.personId);
+    const told = [toId, ...admins.filter((id) => id !== toId)];
+    if (gone[0]) await this.tell({ kind: 'assigned', thread: gone[0].thread, messageId: gone[0].messageId, by: { id: admin.personId, name: admin.name }, byAdmin: true, personIds: told, at: now });
+    const pinsWords = `${n} pin${n === 1 ? '' : 's'}`;
+    const who = { name: admin.actor, id: admin.personId };
+    await this.fleet.chat.adminReads.stopRecorded(who, toId, 'pins_assigned', `gave you ${pinsWords} of ${from.name}, who left, and their memories. They are in My memories`);
+    for (const id of admins) if (id !== toId) await this.fleet.chat.adminReads.stopRecorded(who, id, 'pins_assigned', `gave ${pinsWords} of ${from.name}, who left, and their memories to ${to.name}`);
     try {
       await this.fleet.storage.people.log('pins_assigned', `${admin.actor} gave ${n} pin${n === 1 ? '' : 's'} and ${memories} memor${memories === 1 ? 'y' : 'ies'} of ${from.name} to ${to.name}`, 'podium', now, admin.actor);
     } catch (err) {

@@ -26,6 +26,17 @@ export function mountChatPinMemoryRoutes(browser: Router, d: ChatBrowserDeps, me
     res.set('Cache-Control', 'no-store').json({ ok: true, people: await memories.departed() });
   }));
 
+  /** Admin > People, the Assign dialog: the people `?q=` names that a departed person's pins may go to, each with whether they read where the pins are. `{ ok, rows, total }`, as every search-to-pick answers. Names only. */
+  browser.get('/chat/admin/pins/departed/:personId/recipients', chatHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    if (!v) return;
+    const from = Number(req.params.personId);
+    if (!Number.isSafeInteger(from) || from < 1) return void refuse(req, res, fail(400, 'The person is named by id.', 'invalid'));
+    const out = await memories.recipients(v, from, typeof req.query.q === 'string' ? req.query.q : '');
+    if ('status' in out) return void refuse(req, res, out);
+    res.set('Cache-Control', 'no-store').json({ ok: true, rows: out.people, total: out.total });
+  }));
+
   /** Admin > People: gives a departed person's pins to another person: `{ from, to }`, two `people.id`s. `{ ok, pins, memories }`. */
   browser.post('/chat/admin/pins/assign', chatHandler(async (req, res) => {
     const v = await viewer(req, res);

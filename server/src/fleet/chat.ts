@@ -44,10 +44,12 @@ const HOUR_MS = 3_600_000;
 const UNPIN_KEEP_MS = 400 * DAY_MS;
 
 /** The words of a notice of a pin (#1036, #1515), for the lower-right notice. Names only, never a message's text. `who` is the person who acted, as it is shown. */
-export function pinNoticeText(kind: ChatPinNoticeKind, yours: boolean, who: string, where: string): string {
+export function pinNoticeText(kind: ChatPinNoticeKind, yours: boolean, who: string, where: string, to?: string): string {
   if (kind === 'released') return `A message you pinned in ${where} was removed with its conversation, so it is no longer pinned. Your memory stays, marked chat removed.`;
   if (kind === 'request-ended') return `Your request to keep a message you pinned in ${where} as a project memory ended without one, so the message is no longer pinned.`;
-  if (kind === 'assigned') return `${who} gave you the pins of a person who left, with their memories. They are in My memories.`;
+  if (kind === 'assigned') {
+    return yours ? `${who} gave you the pins of a person who left, with their memories. They are in My memories.` : `${who} gave the pins of a person who left, with their memories, to ${to ?? 'another person'}.`;
+  }
   return yours ? `${who} removed your pin of a message in ${where}.` : `${who} unpinned a message in ${where}.`;
 }
 
@@ -419,8 +421,10 @@ export class ChatService {
     return Promise.all(
       owed.map(async (n): Promise<PinNoticeView> => {
         const where = await whereOf(n.thread);
-        const yours = n.personId === pid;
-        const text = pinNoticeText(n.kind, yours, n.byAdmin ? adminWho(n.byName) : cut(n.byName), where);
+        // An assignment is told to every Admin as well as to the person given the pins (#1515): the pin, now theirs, says which one this person is, and names them to the Admins.
+        const given = n.kind === 'assigned' ? await this.pins.records.get(n.messageId) : null;
+        const yours = n.kind === 'assigned' ? given?.pinnedById === pid : n.personId === pid;
+        const text = pinNoticeText(n.kind, yours, n.byAdmin ? adminWho(n.byName) : cut(n.byName), where, given?.pinnedByName);
         // An Admin removing your pin is a warning (#1036); a release, an ended request and an assignment tell you what happened to your own pin, and are information.
         const severity = yours && n.kind === 'removed' ? 'warning' : 'info';
         return { id: n.id, kind: n.kind, thread: n.thread, messageId: n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity, text, at: n.createdAt };

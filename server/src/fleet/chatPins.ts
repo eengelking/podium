@@ -35,6 +35,8 @@ export interface PinMark {
   byName: string;
   at: number;
   memory: PinMemoryState;
+  /** The project of a project memory or of the request the pin waits on, by its shown name, which is not private content (13.3); null otherwise. */
+  project: string | null;
 }
 
 /** One row of the Pinned list or the strip: the pin and the message as the audience's own read shows it, or null when the message is no longer there. */
@@ -43,6 +45,7 @@ export interface PinItem<V> {
   pinnedBy: { id: number | null; name: string };
   pinnedAt: number;
   memory: PinMemoryState;
+  project: string | null;
   message: V | null;
 }
 
@@ -91,6 +94,8 @@ export interface PinMemoryHooks {
   requestEnded(r: DecidedRequest): Promise<void>;
   /** Housekeeping: the pins whose chat went are released. Resolves with how many. */
   drainReleases(): Promise<number>;
+  /** The project each of these pins names on its chip, by message id: a project memory's, or the request's it waits on. A pin with neither is left out. */
+  projectsOf(pins: readonly ChatPin[]): Promise<Map<string, string>>;
 }
 
 /** The pin as the routes answer it. */
@@ -99,10 +104,14 @@ export interface PinView {
   pinnedBy: { id: number | null; name: string };
   pinnedAt: number;
   memory: PinMemoryState;
+  project: string | null;
 }
 
-const markOf = (p: ChatPin): PinMark => ({ byId: p.pinnedById, byName: p.pinnedByName, at: p.pinnedAt, memory: memoryStateOf(p) });
-const viewOf = (p: ChatPin): PinView => ({ messageId: p.messageId, pinnedBy: { id: p.pinnedById, name: p.pinnedByName }, pinnedAt: p.pinnedAt, memory: memoryStateOf(p) });
+type Names = ReadonlyMap<string, string>;
+const markOf = (p: ChatPin, names: Names): PinMark => ({ byId: p.pinnedById, byName: p.pinnedByName, at: p.pinnedAt, memory: memoryStateOf(p), project: names.get(p.messageId) ?? null });
+const viewOf = (p: ChatPin, names: Names): PinView => ({
+  messageId: p.messageId, pinnedBy: { id: p.pinnedById, name: p.pinnedByName }, pinnedAt: p.pinnedAt, memory: memoryStateOf(p), project: names.get(p.messageId) ?? null,
+});
 
 export class ChatPins {
   constructor(
@@ -118,10 +127,13 @@ export class ChatPins {
   async marks(ids: readonly string[]): Promise<Map<string, PinMark>> {
     const out = new Map<string, PinMark>();
     if (ids.length === 0) return out;
+    const pins: ChatPin[] = [];
     for (const id of await this.store.isPinnedMany(ids)) {
       const p = await this.store.get(id);
-      if (p) out.set(id, markOf(p));
+      if (p) pins.push(p);
     }
+    const names = await this.projectNames(pins);
+    for (const p of pins) out.set(p.messageId, markOf(p, names));
     return out;
   }
 
@@ -157,6 +169,11 @@ export class ChatPins {
     return this.store;
   }
 
+  /** The project each pin names on its chip (#1515), by message id; none without the memory service or for a pin that holds no project. */
+  private async projectNames(pins: readonly ChatPin[]): Promise<Names> {
+    return this.memories && pins.length > 0 ? this.memories.projectsOf(pins) : new Map();
+  }
+
   /** Tells the open panels of a scope that its pins changed (a release, a request ended): the signal, with no text. */
   signal(scope: ChatScope): void {
     this.core.signal(scope);
@@ -174,7 +191,7 @@ export class ChatPins {
     if (!m) return fail(404, 'There is no such message in this conversation.', 'not-found');
     if (m.deleted) return fail(409, 'This message has been deleted, so it cannot be pinned.', 'deleted');
     const there = await this.store.get(messageId);
-    if (there) return { ok: true, pinned: false, pin: viewOf(there) };
+    if (there) return { ok: true, pinned: false, pin: viewOf(there, await this.projectNames([there])) };
     const made = this.memories ? await this.memories.made(viewer, place, messageId, m, body) : null;
     if (made && 'status' in made) return made;
     const got = await this.store.pin(place.thread, messageId, { id: viewer.personId, name: viewer.name }, this.core.host.now(), made?.link);
@@ -184,7 +201,7 @@ export class ChatPins {
       this.core.onEvent({ kind: 'pinned', by: viewer.actor, thread: place.thread, messageId });
       this.core.signal(place.scope);
     }
-    return { ok: true, pinned: got.pinned, pin: viewOf(got.pin) };
+    return { ok: true, pinned: got.pinned, pin: viewOf(got.pin, await this.projectNames([got.pin])) };
   }
 
   /**
@@ -241,9 +258,10 @@ export class ChatPins {
     const gate = await this.adminGate(viewer, place);
     if (gate) return gate;
     const got = await this.store.pageFor(place.thread, { offset, limit });
-    const marks = new Map(got.rows.map((p) => [p.messageId, markOf(p)]));
+    const names = await this.projectNames(got.rows);
+    const marks = new Map(got.rows.map((p) => [p.messageId, markOf(p, names)]));
     const views = await place.views(got.rows.map((p) => p.messageId), marks);
-    return { items: got.rows.map((p) => ({ ...viewOf(p), message: views.get(p.messageId) ?? null })), total: got.total };
+    return { items: got.rows.map((p) => ({ ...viewOf(p, names), message: views.get(p.messageId) ?? null })), total: got.total };
   }
 
   /** The notices of a pin removed that the person is owed: those of the threads they can read now, and those naming them. Never one they removed themself. */

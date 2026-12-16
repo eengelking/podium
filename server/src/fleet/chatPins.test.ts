@@ -1,7 +1,7 @@
 // Pins in Chat (#1036): who may pin and unpin in each audience, the Pinned list and its strip, the refusal to delete a pinned message (an edit still goes), the notices of a pin removed
 // (a warning naming the Admin for the person whose pin an Admin removed, in the console and in their reporter sessions; information for everyone else in a shared place; nothing for a person's
 // own unpin in a place of their own), the acknowledgement, the live signal with no text, the Admin log, and the housekeeping that ends the notices.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -19,6 +19,9 @@ import { PINNED_WORDS } from './chatCore.js';
 import { publicThread, type ChatViewer } from './chatTypes.js';
 import { PIN_NOTICE_KEEP_MS, type PinPlace } from './chatPins.js';
 import { memoryText } from './pinMemories.js';
+import { BrainRequests } from './brainRequests.js';
+import { Refused } from './brainMemoryRoutes.js';
+import { BrainError } from '../storage/brainRows.js';
 import { pinNoticeText } from './chat.js';
 
 const SECRET = 'admin-secret-for-the-pin-tests';
@@ -27,6 +30,7 @@ const CH = '/api/fleet/respond/chat';
 const PRIVATE = 'the private words of the crew';
 const closers: (() => void)[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const c of closers.splice(0)) c();
 });
 
@@ -132,7 +136,7 @@ describe('pins in a group channel (#1036)', () => {
     const again = await pin(w.b.alex, w.gc, id);
     expect(again.status).toBe(200);
     expect(again.body).toMatchObject({ pinned: false, pin: { pinnedBy: { name: 'Sam' } } });
-    expect((await gcItem(w.b.ed, w, id)).pinned).toEqual({ byId: w.sam.person.id, byName: 'Sam', at: w.now(), memory: 'memory' });
+    expect((await gcItem(w.b.ed, w, id)).pinned).toEqual({ byId: w.sam.person.id, byName: 'Sam', at: w.now(), memory: 'memory', project: null });
     const list = await pins(w.b.ed, w.gc);
     expect(list.status).toBe(200);
     expect(list.body).toMatchObject({ ok: true, total: 1, page: 1, size: 50 });
@@ -475,6 +479,8 @@ describe('memoryText and the words of a pin notice (#1515)', () => {
     expect(pinNoticeText('released', true, 'Podium', 'the channel ops')).toContain('removed with its conversation');
     expect(pinNoticeText('request-ended', true, 'Podium', 'General')).toContain('ended without one');
     expect(pinNoticeText('assigned', true, 'Root (an Admin)', 'General')).toContain('Root (an Admin) gave you the pins');
+    expect(pinNoticeText('assigned', false, 'Root (an Admin)', 'General', 'Sam')).toBe('Root (an Admin) gave the pins of a person who left, with their memories, to Sam.');
+    expect(pinNoticeText('assigned', false, 'Root (an Admin)', 'General')).toContain('to another person.');
   });
 });
 
@@ -532,14 +538,23 @@ describe('a pin makes a memory (#1515)', () => {
     const id = await say(w.b.ed, w.general, 'The shop deploys from main.');
     expect((await pin(w.b.ed, w.general, id, {})).body).toMatchObject({ reason: 'choose-project' });
     expect((await pin(w.b.ed, w.general, id, { memory: 'shop' })).body).toMatchObject({ reason: 'choose-project' });
+    // A project the brain refuses (here, none by that id) is the brain's refusal, and nothing is pinned.
+    const none = await pin(w.b.ed, w.general, id, { memory: 9999 });
+    expect(none.body).toMatchObject({ ok: false, reason: expect.any(String) });
+    expect(none.status).toBeGreaterThanOrEqual(400);
+    expect(await w.fleet.chat.pins.records.get(id)).toBeNull();
+    expect((await w.b.secret.get(`${CH}/pins/${id}/memory`)).status).toBe(403);
     expect((await pin(w.b.ed, w.general, id, { memory: shop.id })).status).toBe(201);
     const held = (await w.fleet.chat.pins.records.get(id))!;
     expect(held).toMatchObject({ memoryId: null, requestId: expect.any(String) });
-    expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ memory: 'request' });
+    // The chip names the project, which is not private content (13.3), on the strip and on the message's marker.
+    expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ memory: 'request', project: 'shop' });
+    expect((await w.b.alex.get(`${w.general}/messages`)).body.messages.find((x: { id: string }) => x.id === id).pinned).toMatchObject({ memory: 'request', project: 'shop' });
     expect((await w.b.ed.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ holds: 'request', project: 'shop', maintainer: false });
     expect((await w.b.sam.post(`${BRAIN}/requests/${held.requestId}/decide`).set(H).send({ outcome: 'approve' })).status).toBe(200);
     const now = (await w.fleet.chat.pins.records.get(id))!;
     expect(now).toMatchObject({ requestId: null, memoryId: expect.any(String) });
+    expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ memory: 'memory', project: 'shop' });
     expect((await w.b.ed.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ holds: 'project', project: 'shop', maintainer: false });
     // Ed does not maintain shop: he keeps it, or asks for its removal; Delete is the maintainers'.
     expect((await unpin(w.b.ed, w.general, id, { memory: 'delete' })).body).toMatchObject({ reason: 'not-a-maintainer' });
@@ -562,6 +577,7 @@ describe('a pin makes a memory (#1515)', () => {
     const mine = await say(w.b.ed, w.general, 'A note for me.');
     expect((await pin(w.b.ed, w.general, mine, { memory: 'me' })).status).toBe(201);
     expect(await fromPin(w.b.ed, mine)).toMatchObject({ kind: 'personal', heldByPin: true });
+    expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ messageId: mine, memory: 'memory', project: null });
   });
 
   it('releases the pin and tells the pinner when the request is rejected, and withdraws the request on the pinner\'s own unpin', async () => {
@@ -647,5 +663,84 @@ describe('a pin makes a memory (#1515)', () => {
     const row = (await logRows(w)).find((r) => r.kind === 'pins_assigned')!;
     expect(row.detail).toContain('1 pin and 1 memory of Ed to Sam');
     expect((await w.b.root.get(`${CH}/admin/pins/departed`)).body.people).toEqual([]);
+  });
+
+  it('lists a person who can no longer read where they pinned, searches everyone for who may take the pins, and tells every Admin and the person given them', async () => {
+    const w = await world();
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
+    await w.people.addToGroup(w.alex.person.id, admins.id);
+    // Sam reports too, so his reporter session shows what he is owed.
+    const samReports = () => request(w.app).post('/api/fleet/report').set('X-Podium-Token', w.sam.token).send(report('Sam', 'sess-sam', 'ops', { name: 'sam-box', id: 'samsamsam001' }));
+    expect((await samReports()).status).toBe(200);
+    const id = await say(w.b.ed, w.gc, 'The crew deploys on Tuesdays.');
+    expect((await pin(w.b.ed, w.gc, id)).status).toBe(201);
+    await w.people.removeFromGroup(w.ed.person.id, w.crew.id);
+    const ed = w.ed.person.id;
+    expect((await w.b.root.get(`${CH}/admin/pins/departed`)).body.people).toEqual([{ personId: ed, name: 'Ed', why: 'left', pins: 1, memories: 1 }]);
+    // Who may take them: everyone matching, not a page of people; one who cannot read the group channel is listed, off.
+    const rec = `${CH}/admin/pins/departed/${ed}/recipients`;
+    const all = await w.b.root.get(`${rec}?q=`);
+    expect(all.status).toBe(200);
+    expect(all.body.rows).toEqual(expect.arrayContaining([{ id: w.sam.person.id, name: 'Sam', canRead: true }, { id: w.mia.person.id, name: 'Mia', canRead: false }]));
+    expect(all.body.rows.map((r: { id: number }) => r.id)).not.toContain(ed);
+    expect((await w.b.root.get(`${rec}?q=Mia`)).body.rows).toEqual([{ id: w.mia.person.id, name: 'Mia', canRead: false }]);
+    expect((await w.b.mia.get(rec)).status).toBe(403);
+    expect((await w.b.root.get(`${CH}/admin/pins/departed/x/recipients`)).status).toBe(400);
+    expect((await w.b.root.get(`${CH}/admin/pins/departed/${w.sam.person.id}/recipients`)).status).toBe(404);
+    const assign = (to: number) => w.b.root.post(`${CH}/admin/pins/assign`).set(H).send({ from: ed, to });
+    expect((await assign(w.mia.person.id)).body).toMatchObject({ reason: 'cannot-read' });
+    await w.people.revoke(w.mia.person.id);
+    expect((await assign(w.mia.person.id)).body).toMatchObject({ reason: 'revoked' });
+    expect((await w.b.root.get(`${rec}?q=Mia`)).body.rows).toEqual([]);
+    expect((await assign(w.sam.person.id)).body).toEqual({ ok: true, pins: 1, memories: 1 });
+    // The person given them, in the console and in podium-reporter.
+    expect(await notices(w.b.sam)).toEqual([expect.objectContaining({ kind: 'assigned', yours: true, text: 'Root (an Admin) gave you the pins of a person who left, with their memories. They are in My memories.' })]);
+    expect(await noticeTexts(samReports())).toContain('Root (an Admin) gave you 1 pin of Ed, who left, and their memories. They are in My memories.');
+    // Every other Admin, the same two ways; the Admin who did it is not told of their own act.
+    expect(await notices(w.b.alex)).toEqual([expect.objectContaining({ kind: 'assigned', yours: false, text: 'Root (an Admin) gave the pins of a person who left, with their memories, to Sam.' })]);
+    expect(await noticeTexts(w.sessions.alex())).toContain('Root (an Admin) gave 1 pin of Ed, who left, and their memories to Sam.');
+    expect((await notices(w.b.root)).filter((n) => n.kind === 'assigned')).toEqual([]);
+    expect((await w.fleet.chat.pins.records.get(id))).toMatchObject({ pinnedById: w.sam.person.id });
+  });
+
+  it('assigns the pins when the Admin log cannot be written, and the failure is logged instead', async () => {
+    const w = await world();
+    const id = await say(w.b.ed, w.general, 'Rotate the keys monthly.');
+    await pin(w.b.ed, w.general, id, { memory: 'me' });
+    await w.people.deleteMany([w.ed.person.id], w.now(), { name: 'Root', id: w.root.person.id });
+    const log = vi.spyOn(w.fleet.storage.people, 'log').mockRejectedValueOnce(new Error('the log is full'));
+    const out = await w.b.root.post(`${CH}/admin/pins/assign`).set(H).send({ from: w.ed.person.id, to: w.sam.person.id });
+    expect(out.body).toEqual({ ok: true, pins: 1, memories: 1 });
+    expect(log).toHaveBeenCalled();
+  });
+
+  it('takes the pin away when the request it waits on was decided by another hand between the look and the unpin', async () => {
+    const w = await world();
+    const shop = await shopOf(w);
+    const id = await say(w.b.ed, w.general, 'Builds run on the big runner.');
+    await pin(w.b.ed, w.general, id, { memory: shop.id });
+    const withdraw = vi.spyOn(BrainRequests.prototype, 'withdraw').mockRejectedValueOnce(new Refused(409, 'decided', 'This request was decided already.'));
+    expect((await unpin(w.b.ed, w.general, id)).body).toMatchObject({ ok: true, memory: 'pin-only' });
+    expect(withdraw).toHaveBeenCalledTimes(1);
+    expect(await w.fleet.chat.pins.records.get(id)).toBeNull();
+    // Anything else is the server's own failure, and is not taken for a decision.
+    const again = await say(w.b.ed, w.general, 'Builds run on the small runner.');
+    await pin(w.b.ed, w.general, again, { memory: shop.id });
+    vi.spyOn(BrainRequests.prototype, 'withdraw').mockRejectedValueOnce(new Error('the disk is gone'));
+    expect((await unpin(w.b.ed, w.general, again)).status).toBe(500);
+  });
+
+  it('releases a pin whose memory was purged since its chat went, and tells the pinner all the same', async () => {
+    const w = await world();
+    expect((await w.b.ed.post(`${CH}/channels`).set(H).send({ name: 'ops' })).status).toBe(201);
+    const ops = `${CH}/channels/ops`;
+    const id = await say(w.b.ed, ops, 'Page the on-call first.');
+    await pin(w.b.ed, ops, id, { memory: 'me' });
+    expect((await w.b.root.delete(ops).set(H).send({})).status).toBe(200);
+    const real = w.fleet.brainFor.bind(w.fleet);
+    const gone = vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), releaseChatSource: async () => Promise.reject(new BrainError('not-found', 'No such memory')) }));
+    expect(await w.fleet.chat.pins.memoryService!.drainReleases()).toBe(1);
+    gone.mockRestore();
+    expect((await notices(w.b.ed)).map((n) => n.kind)).toContain('released');
   });
 });

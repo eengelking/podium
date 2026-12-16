@@ -681,7 +681,7 @@ type AdminActKindName = 'recording_stopped' | 'recording_deleted' | 'activity_de
  * An Admin's stop on a person's messaging links or on a public channel they opened (#1328), or an Admin's removal of a person's pin (#1036): kept with its words in `detail`, owed to the person until they
  * have seen it, and shown in their reporter sessions from the record.
  */
-export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed' | 'pin_removed';
+export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed' | 'pin_removed' | 'pins_assigned';
 
 export interface AdminReadRow {
   admin: string;
