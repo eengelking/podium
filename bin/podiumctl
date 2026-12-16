@@ -679,7 +679,7 @@ function writeConfigFile(obj) {
 const installedEngines = () => ENGINES.filter((e) => spawnSync(e, ['--version'], { stdio: 'ignore' }).status === 0);
 
 let noted = false;
-function loadCfg(flags, { persist, saveDb = false, strictPorts = true, strictDb = false, notify = false }) {
+function loadCfg(flags, { persist, strictPorts = true, strictDb = false, notify = false }) {
   const file = readConfigFile();
   let cfg;
   // A setting that cannot be used is said in words, not as a stack trace.
@@ -695,16 +695,15 @@ function loadCfg(flags, { persist, saveDb = false, strictPorts = true, strictDb 
     // Saved so stop, status and the boot unit keep using the engine that started the container, whatever is installed later.
     // A managed database runs in a container in both modes, so standalone keeps its engine too.
     if ((cfg.mode === 'container' || cfg.dbKind !== 'sqlite') && cfg.engine) next.PODIUMCTL_ENGINE = cfg.engine;
-    // `--db <kind>` is saved here only for enable; start and restart save it once refuseKindChange has let it through (saveDbKind).
-    if (saveDb && typeof flags.db === 'string') next.PODIUMCTL_DB = cfg.dbKind;
+    // `--db <kind>` is not saved here: start, restart and enable save it once refuseKindChange has let it through (saveDbKind).
     if (JSON.stringify(next) !== JSON.stringify(file)) writeConfigFile(next);
   }
   return cfg;
 }
 
 /**
- * Saves `start --db <kind>` (and restart's) once refuseKindChange has let it through. Saved before, a refused change would be the saved
- * kind, and the boot unit's `run`, which reads it, would refuse at every boot.
+ * Saves `start --db <kind>` (and restart's and enable's) once refuseKindChange has let it through. Saved before, a refused change would
+ * be the saved kind, and the boot unit's `start` or `run`, which reads it, would refuse at every boot.
  */
 function saveDbKind(cfg, flags) {
   if (typeof flags.db !== 'string') return;
@@ -958,8 +957,10 @@ function lastDatabase(cfg) {
  * A change of kind on an install whose database holds data (SPEC 4, "The setting"): refused unless `--new-database`, which starts the new
  * kind without the old data and leaves that data where it is. The data is the server's: it holds data once the server has run on it and
  * written its record. A SQLite install that never had a database podiumctl runs is not asked, so it calls no engine it did not before.
+ * `enable` starts nothing and takes no --new-database: its boot unit's start would refuse the change at every boot until the server has
+ * run on the new kind, so a refused enable points at a start with --new-database first.
  */
-function refuseKindChange(cfg, flags) {
+function refuseKindChange(cfg, flags, { enable = false } = {}) {
   // A database the person runs (PODIUM_DB names one) is its own kind, not SQLite: PODIUMCTL_DB is sqlite when podiumctl runs nothing.
   const own = cfg.dbKind === 'sqlite' && isNetworkDb(cfg.db) ? cfg.db.slice(0, cfg.db.indexOf('://')).replace(/^postgresql$/, 'postgres') : null;
   const target = own ?? cfg.dbKind;
@@ -975,7 +976,10 @@ function refuseKindChange(cfg, flags) {
   if (!flags['new-database']) {
     const setting = own ? `PODIUM_DB names a ${target} database` : `PODIUMCTL_DB is ${target}`;
     const back = own ? `point PODIUM_DB at it again (or set PODIUMCTL_DB=${last.kind} and unset PODIUM_DB)` : `set it back: podiumctl config set PODIUMCTL_DB=${last.kind}`;
-    fail(`${setting}, and the server last ran on the ${last.kind} database, which holds data. podiumctl does not move data from one kind of database to another (#1635), so ${target} would start without it: ${lost}. To start ${target} without that data, and keep it in ${kept}, run this again with --new-database. To go on with the ${last.kind} data, ${back}. Nothing was started.`);
+    const way = enable
+      ? `start it once with podiumctl start${typeof flags.db === 'string' ? ` --db ${target}` : ''} --new-database, then run podiumctl enable again`
+      : 'run this again with --new-database';
+    fail(`${setting}, and the server last ran on the ${last.kind} database, which holds data. podiumctl does not move data from one kind of database to another (#1635), so ${target} would start without it: ${lost}. To start ${target} without that data, and keep it in ${kept}, ${way}. To go on with the ${last.kind} data, ${back}. ${enable ? 'No boot unit was written.' : 'Nothing was started.'}`);
   }
   const newVolume = volumeOf(target);
   const left = newVolume ? `what the ${last.kind} database holds, which comes back with it` : lost;
@@ -1649,7 +1653,10 @@ function bootState() {
   return bootUnitStale(fs.readFileSync(servicePaths().file, 'utf8'), script) ? 'enabled, but stale (points at an old path; run `podiumctl enable` to rewrite it)' : 'enabled';
 }
 
-function cmdEnable(cfg) {
+function cmdEnable(cfg, flags = {}) {
+  // Before the kind is saved or a unit written: a unit whose start refuses the change would refuse at every boot.
+  refuseKindChange(cfg, flags, { enable: true });
+  saveDbKind(cfg, flags);
   const { kind, file } = servicePaths();
   const standalone = cfg.mode === 'standalone';
   const script = fs.realpathSync(fileURLToPath(import.meta.url));
@@ -2428,7 +2435,7 @@ export async function main(argv) {
   if (flags['new-database'] && !['start', 'restart', 'run'].includes(cmd)) fail('--new-database is for start, restart and run: it lets a start change the kind of database on an install that holds data');
   // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports. PODIUMCTL_DB beside PODIUM_DB stops
   // every command that would start, dump or load a database.
-  const cfg = loadCfg(flags, { persist, saveDb: cmd === 'enable', strictPorts: starts, strictDb: starts || cmd === 'backup' || cmd === 'restore', notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
+  const cfg = loadCfg(flags, { persist, strictPorts: starts, strictDb: starts || cmd === 'backup' || cmd === 'restore', notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
   switch (cmd) {
     case 'build': await cmdBuild(cfg); return 0;
     case 'start': await cmdStart(cfg, flags); return 0;
@@ -2443,7 +2450,7 @@ export async function main(argv) {
     case 'token': cmdToken(flags); return 0;
     case 'person': await cmdPerson(cfg, args, flags); return 0;
     case 'config': cmdConfig(cfg, args, flags); return 0;
-    case 'enable': cmdEnable(cfg); return 0;
+    case 'enable': cmdEnable(cfg, flags); return 0;
     case 'disable': cmdDisable(); return 0;
     case 'run': await cmdRun(cfg, flags); return null;
     case 'shell':

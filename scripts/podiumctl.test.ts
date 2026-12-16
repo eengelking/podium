@@ -3238,6 +3238,34 @@ else if (a === 'logs') process.stdout.write('a line of the database log\\n');
       expect(parseEnvFile(config()).PODIUMCTL_DB).toBe("postgres");
     }, managed("postgres")));
 
+    it("enable --db <kind> runs the same check before it saves, and writes no boot unit that would refuse at every boot", () => sandbox((s) => {
+      dbEngine(s);
+      const sqlite = path.join(s.home, "data", "podium.sqlite");
+      put(path.join(s.home, "data", "server-version.json"), RECORD("sqlite", sqlite));
+      const config = () => fs.readFileSync(path.join(s.home, "config.env"), "utf8");
+      const r = s.run(["enable", "--db", "postgres"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("PODIUMCTL_DB is postgres, and the server last ran on the sqlite database, which holds data.");
+      // enable starts nothing, so the way through is a start with --new-database first.
+      expect(r.stderr).toContain("start it once with podiumctl start --db postgres --new-database, then run podiumctl enable again");
+      expect(r.stderr).toContain("No boot unit was written.");
+      expect(parseEnvFile(config()).PODIUMCTL_DB).toBeUndefined();
+      expect(fs.existsSync(path.join(s.root, "Library"))).toBe(false);
+      expect(fs.existsSync(path.join(s.root, ".config"))).toBe(false);
+      // A kind set with config set is checked the same way, since the boot unit reads it.
+      s.config(managed("postgres", "standalone"));
+      const saved = s.run(["enable"]);
+      expect(saved.status).toBe(1);
+      expect(saved.stderr).toContain("start it once with podiumctl start --new-database, then run podiumctl enable again");
+      // --new-database stays a start's: the boot unit's start would refuse the change at every boot until the server ran on it.
+      expect(s.run(["enable", "--db", "postgres", "--new-database"]).stderr).toContain("--new-database is for start, restart and run");
+      // Once the server has run on the new kind, enable saves it.
+      s.config("PODIUMCTL_MODE=standalone");
+      put(path.join(s.home, "data", "server-version.json"), RECORD("postgres", "127.0.0.1:5432/podium"));
+      s.run(["enable", "--db", "postgres"]);
+      expect(parseEnvFile(config()).PODIUMCTL_DB).toBe("postgres");
+    }));
+
     it("asks a SQLite install only when a database podiumctl ran is there, and names the SQLite file in the volume", () => sandbox((s) => {
       const e = dbEngine(s);
       ranOnce(s, e);
