@@ -215,7 +215,7 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
   browser.put('/chat/channels/:channel/messages/:id/pin', chatHandler(async (req, res) => {
     const t = await target(req, res, ((req.body ?? {}) as Record<string, unknown>).owner);
     if (!t) return;
-    const out = await fleet.chat.pins.pin(t.v, channels().pinPlace(t.v, t.channel, t.owner), String(req.params.id));
+    const out = await fleet.chat.pins.pin(t.v, channels().pinPlace(t.v, t.channel, t.owner), String(req.params.id), req.body ?? {});
     if (!out.ok) return void d.refuse(req, res, out);
     res.status(out.pinned ? 201 : 200).json(out);
   }));
@@ -224,7 +224,7 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
   browser.delete('/chat/channels/:channel/messages/:id/pin', chatHandler(async (req, res) => {
     const t = await target(req, res, ((req.body ?? {}) as Record<string, unknown>).owner);
     if (!t) return;
-    const out = await fleet.chat.pins.unpin(t.v, channels().pinPlace(t.v, t.channel, t.owner), String(req.params.id));
+    const out = await fleet.chat.pins.unpin(t.v, channels().pinPlace(t.v, t.channel, t.owner), String(req.params.id), req.body ?? {});
     if (!out.ok) return void d.refuse(req, res, out);
     res.json(out);
   }));

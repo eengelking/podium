@@ -13,6 +13,8 @@ import { peersEnabled, type BrowserHelpers, type PeerDeps } from './peerRoutes.j
 import { refuser } from './routeGate.js';
 import type { Fleet } from './fleet.js';
 import type { Logger } from '../logging/logger.js';
+import { PinMemories } from './pinMemories.js';
+import { mountChatPinMemoryRoutes } from './chatPinMemoryRoutes.js';
 import type { PeopleStoreApi } from '../storage/types.js';
 
 const short = (id: string): string => id.slice(0, 12);
@@ -206,6 +208,10 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
   mountChatDmRoutes(browser, deps);
   mountChatConversationRoutes(browser, deps);
   mountChatGroupChannelRoutes(browser, deps);
+  // A pin makes a memory (#1515): the pins are given the service that makes it, ends it and releases it, and its routes are mounted.
+  const memories = new PinMemories(d);
+  fleet.chat.pins.useMemories(memories);
+  mountChatPinMemoryRoutes(browser, deps, memories);
 }
 
 export { mountChatAgentRoutes };

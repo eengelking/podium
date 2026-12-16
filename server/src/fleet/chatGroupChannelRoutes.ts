@@ -168,7 +168,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     const t = await target(req, res);
     const place = t && (await placeOf(req, res, t));
     if (!t || !place) return;
-    const out = await d.fleet.chat.pins.pin(t.v, place, String(req.params.messageId));
+    const out = await d.fleet.chat.pins.pin(t.v, place, String(req.params.messageId), req.body ?? {});
     if (!out.ok) return void d.refuse(req, res, out);
     res.status(out.pinned ? 201 : 200).json(out);
   }));
@@ -177,7 +177,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     const t = await target(req, res);
     const place = t && (await placeOf(req, res, t));
     if (!t || !place) return;
-    const out = await d.fleet.chat.pins.unpin(t.v, place, String(req.params.messageId));
+    const out = await d.fleet.chat.pins.unpin(t.v, place, String(req.params.messageId), req.body ?? {});
     if (!out.ok) return void d.refuse(req, res, out);
     res.json(out);
   }));

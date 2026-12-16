@@ -632,10 +632,11 @@ export class DirectChat {
       where: `your Podium conversation between ${c.a.name} and ${c.b.name}`,
       reader: role === 'admin' ? 'admin' : 'member',
       shared: false,
+      kind: 'own',
       subject: () => this.subject(c),
       message: async (id) => {
         const row = await this.rowIn(c, id);
-        return row ? { deleted: row.deletedAt !== null } : null;
+        return row ? { deleted: row.deletedAt !== null, text: row.text, authorSession: row.fromSession } : null;
       },
       views: async (ids, marks) => {
         // One read of the newest page groups a message sent to two agents into one; an older one is shown from its own row.

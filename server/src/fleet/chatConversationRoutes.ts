@@ -93,7 +93,7 @@ export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps)
     const v = await d.viewer(req, res);
     const place = v && (await placeOf(req, res, v));
     if (!v || !place) return;
-    const out = await d.fleet.chat.pins.pin(v, place, String(req.params.messageId));
+    const out = await d.fleet.chat.pins.pin(v, place, String(req.params.messageId), req.body ?? {});
     if (!out.ok) return void d.refuse(req, res, out);
     res.status(out.pinned ? 201 : 200).json(out);
   }));
@@ -102,7 +102,7 @@ export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps)
     const v = await d.viewer(req, res);
     const place = v && (await placeOf(req, res, v));
     if (!v || !place) return;
-    const out = await d.fleet.chat.pins.unpin(v, place, String(req.params.messageId));
+    const out = await d.fleet.chat.pins.unpin(v, place, String(req.params.messageId), req.body ?? {});
     if (!out.ok) return void d.refuse(req, res, out);
     res.json(out);
   }));

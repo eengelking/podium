@@ -2,7 +2,7 @@
 // overview the Chat page opens with, and runs the two housekeeping jobs (a conversation hiding and returning as its agents leave and come back, and the
 // retention purge). The two sides stay apart on purpose: see `chatChannels.ts` and `chatDirect.ts`.
 import { nameKey } from '../storage/rows.js';
-import type { AdminReadRow, AdminStopKindName, ChatSettingsApi, ChatStoreApi } from '../storage/types.js';
+import type { AdminReadRow, AdminStopKindName, ChatPinNoticeKind, ChatSettingsApi, ChatStoreApi } from '../storage/types.js';
 import { ACT_PREFIX } from './adminActs.js';
 import { asyncHandler } from './asyncHandler.js';
 import { AdminReads, listSubject, listThread } from './chatAdminReads.js';
@@ -32,12 +32,24 @@ export interface PinNoticeView {
   byAdmin: boolean;
   yours: boolean;
   severity: 'warning' | 'info';
+  /** What the notice is about (#1515): a pin removed, a pin released with its chat, a request that ended, or pins an Admin gave the person. */
+  kind: ChatPinNoticeKind;
   text: string;
   at: number;
 }
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+/** How long the record of an unpin is kept (#1515): longer than any retention period counts, the channels' 365 days at most and the quiet Direct Messages' year. */
+const UNPIN_KEEP_MS = 400 * DAY_MS;
+
+/** The words of a notice of a pin (#1036, #1515), for the lower-right notice. Names only, never a message's text. `who` is the person who acted, as it is shown. */
+export function pinNoticeText(kind: ChatPinNoticeKind, yours: boolean, who: string, where: string): string {
+  if (kind === 'released') return `A message you pinned in ${where} was removed with its conversation, so it is no longer pinned. Your memory stays, marked chat removed.`;
+  if (kind === 'request-ended') return `Your request to keep a message you pinned in ${where} as a project memory ended without one, so the message is no longer pinned.`;
+  if (kind === 'assigned') return `${who} gave you the pins of a person who left, with their memories. They are in My memories.`;
+  return yours ? `${who} removed your pin of a message in ${where}.` : `${who} unpinned a message in ${where}.`;
+}
 
 export interface ChannelInfo {
   /** `general`, `group`, or a public channel's name (#1035). */
@@ -408,8 +420,10 @@ export class ChatService {
       owed.map(async (n): Promise<PinNoticeView> => {
         const where = await whereOf(n.thread);
         const yours = n.personId === pid;
-        const text = yours ? `${adminWho(n.byName)} removed your pin of a message in ${where}.` : `${n.byAdmin ? adminWho(n.byName) : cut(n.byName)} unpinned a message in ${where}.`;
-        return { id: n.id, thread: n.thread, messageId: n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity: yours ? 'warning' : 'info', text, at: n.createdAt };
+        const text = pinNoticeText(n.kind, yours, n.byAdmin ? adminWho(n.byName) : cut(n.byName), where);
+        // An Admin removing your pin is a warning (#1036); a release, an ended request and an assignment tell you what happened to your own pin, and are information.
+        const severity = yours && n.kind === 'removed' ? 'warning' : 'info';
+        return { id: n.id, kind: n.kind, thread: n.thread, messageId: n.messageId, where, byName: n.byName, byAdmin: n.byAdmin, yours, severity, text, at: n.createdAt };
       }),
     );
   }
@@ -420,6 +434,10 @@ export class ChatService {
   }
 
   /** The conversations whose pin notices the person is owed: General, every public channel, the group channels they are a current member of and the conversations they are in. */
+  async readableThreads(pid: number): Promise<string[]> {
+    return this.pinThreads(pid);
+  }
+
   private async pinThreads(pid: number): Promise<string[]> {
     const store = this.core.store;
     return [
@@ -431,7 +449,7 @@ export class ChatService {
   }
 
   /** A pin's place in words, for the person told: names only. */
-  private async pinWhere(thread: string, pid: number): Promise<string> {
+  async pinWhere(thread: string, pid: number): Promise<string> {
     const named = channelOfThread(thread);
     if (thread === publicThread) return 'General';
     if (named !== null) return `the channel ${cut(named)}`;
@@ -532,6 +550,9 @@ export class ChatService {
     const conversationMessages = await this.conversations.purge(now - limits.retainDays * DAY_MS);
     // The notices of a pin removed are shown for a week; the older ones go here, those of a conversation that is gone too, since this is the only place they go (#1036).
     await this.pins.purgeNotices(now);
+    // A pin whose chat went is released: its memory stays, marked "chat removed", and its pinner is told (#1515). The record of an unpin goes once no retention period could still count from it.
+    await this.pins.memoryService?.drainReleases();
+    await this.pins.records.purgeUnpins(now - UNPIN_KEEP_MS);
     // The counts of a conversation that is gone (its hidden grace period ended, or its session was deleted) go with it (#1051).
     for (const thread of await this.core.store.readState.threads('dm:')) if (!threads.has(thread)) await this.core.store.readState.forget(thread);
     for (const thread of await this.core.store.readState.threads('convo:')) if (!convoThreads.has(thread)) await this.core.store.readState.forget(thread);

@@ -79,7 +79,7 @@ type TextWords = keyof typeof TEXT_WORDS;
 export type ChangeRefusal = 'not-found' | 'not-yours' | 'locked' | 'deleted' | 'pinned';
 
 /** The words of a delete refused because the message is pinned (#1036). */
-export const PINNED_WORDS = 'This message is pinned. Unpin it before you delete it.';
+export const PINNED_WORDS = 'This message is pinned, so it is a memory and cannot be removed. Unpin it first.';
 
 /** The words of a refused change in one audience. A message an agent has been handed is said by the caller, since it may name the agents. */
 export interface ChangeWords {

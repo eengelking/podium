@@ -215,7 +215,7 @@ describe('Chat search, one route for each audience (#1036)', () => {
     const second = await say(w.b.alex, w.general, `deploy ${WORD} in v1.8`);
     w.tick(60_000);
     const third = await say(w.b.ed, w.general, `deploy ${WORD} done`);
-    expect((await w.b.alex.put(`${w.general}/messages/${first}/pin`).set(H).send({})).status).toBe(201);
+    expect((await w.b.alex.put(`${w.general}/messages/${first}/pin`).set(H).send({ memory: 'me' })).status).toBe(201);
     const all = await items(w.b.mia, 'public', { query: WORD });
     expect(all.map((i) => i.id)).toEqual([first, third, second]);
     expect(all.map((i) => i.pinned)).toEqual([true, false, false]);
