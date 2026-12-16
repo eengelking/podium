@@ -26,7 +26,7 @@ const SECRET_WORDS = 'The admin secret has no pins of its own. Sign in with your
 const NOT_READING = 'An Admin who is not in this conversation works on its pins only while reading it. Open the conversation first: its people are told.';
 
 /** What a pin holds (#1515): a memory of the pinner's, one shared with the members of a conversation, a request that waits on a project's maintainers, or nothing (a pin made before #1515). Never the memory itself. */
-export type PinMemoryState = 'memory' | 'shared' | 'request' | null;
+type PinMemoryState = 'memory' | 'shared' | 'request' | null;
 const memoryStateOf = (p: ChatPin): PinMemoryState => (p.requestId !== null ? 'request' : p.memoryId === null ? null : p.shared ? 'shared' : 'memory');
 
 /** A pinned message as a message's view carries it: who pinned it, by id and the name shown at the time, when, and what the pin holds. Never any text. */

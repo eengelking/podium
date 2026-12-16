@@ -512,7 +512,7 @@ export type MemoryNoticesApi = typeof memoryNoticesApi;
 
 /** A memory as My memories' lists draw it (#1402, SPEC 13.11): no body. */
 /** The chat source of a memory made from a pin (#1515). Ids and times, never the message. */
-export interface MemorySource {
+interface MemorySource {
   messageId: string;
   thread: string | null;
   at: number | null;
