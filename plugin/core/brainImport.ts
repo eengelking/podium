@@ -30,8 +30,21 @@ export interface ImportSummary {
   unreadable: number;
 }
 
-/** Reads the memory folder and uploads its list as an import (`POST .../brain/sync/uploads`). Never throws for a call or a file that fails. */
+/** A refusal or a failure that another try would not change: the folder holds nothing to list, too much, or cannot be read, or the server refused the list for a reason that stays. A call that did not get through, a spent rate and a server that failed are tried again at the next session. */
+const transient = (reason: string): boolean => reason === 'unreachable' || reason === 'unanswered' || reason === 'failed' || reason === 'http-429' || reason === 'rate-limited' || /^http-5/.test(reason) || reason === 'indexing';
+
+/**
+ * Reads the memory folder and uploads its list as an import (`POST .../brain/sync/uploads`). Never throws for a call or a file that fails. The ask the person made ends with the list; when there is none to send for a reason
+ * that stays (an empty folder, too many files, a folder that cannot be read, a refusal), the ask is ended with an empty import list, which the server takes as "nothing to list" and stores nothing for, so that the next session
+ * does not list again. A reason that may pass (the server not reached) leaves the ask for the next session.
+ */
 export async function listImport(io: ImportIo): Promise<ImportSummary> {
+  const sum = await attempt(io);
+  if (!sum.ran && sum.reason !== null && !transient(sum.reason)) await io.call('POST', '/uploads', { harness: io.harness, folderId: io.folderId, kind: 'import', files: [] }).catch(() => undefined);
+  return sum;
+}
+
+async function attempt(io: ImportIo): Promise<ImportSummary> {
   const sum: ImportSummary = { ran: false, reason: null, files: 0, secrets: 0, unreadable: 0 };
   try {
     const rootReal = (await io.fs.stat(io.root)).realPath ?? io.root;

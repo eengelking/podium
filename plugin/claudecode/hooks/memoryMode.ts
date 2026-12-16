@@ -29,7 +29,7 @@ export interface MemoryHost extends MemorySessionHost {
 export class MemoryMode extends MemorySession<MemoryHost> {
   private toldResume = false;
   private toldOff = false;
-  /** The memory files were listed for this session (or asked to be): it is done once for a session. */
+  /** The memory files were listed for this session (or asked to be): once for a session, and a new context (`/compact`, `/clear`) does not list again. An ask the listing could not end (the server was not reached) waits for the next session. */
   private listed = false;
   /** Core's section or context was answered as it was while the brain was meant to be the memory (the load was late or failed): the next prompt carries the load, and a load that lands makes the engine ask again. */
   private skipped = false;
@@ -39,7 +39,6 @@ export class MemoryMode extends MemorySession<MemoryHost> {
   /** `/compact`, `/clear` and a new session build the context again: the next load is a fresh one. */
   override reset(): void {
     this.skipped = false;
-    this.listed = false;
     super.reset();
   }
 

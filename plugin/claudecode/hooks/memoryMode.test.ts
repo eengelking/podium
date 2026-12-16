@@ -447,10 +447,11 @@ describe('the ask to list the memory files', () => {
     expect(w.listed).toBe(1)
     await w.mode.context({ blocks: [], instructionFiles: [] })
     expect(w.listed).toBe(1)
+    // A new context (/compact, /clear) loads again and does not list again: an ask that could not end waits for the next session, and the person is told once.
     w.mode.reset()
     await w.mode.context({ blocks: [], instructionFiles: [] })
     await settle()
-    expect(w.listed).toBe(2)
+    expect(w.listed).toBe(1)
     const none = world(() => load())
     await none.mode.context({ blocks: [], instructionFiles: [] })
     await settle()

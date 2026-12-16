@@ -112,7 +112,9 @@ async function oneRound(c: Ctx): Promise<boolean> {
   if (plan.settings) c.io.includeGlobal = plan.settings.includeGlobal;
   // The person re-linked a moved folder to this one: its state is taken over first, and the sync plans again with nothing done.
   if (plan.adopt !== undefined) {
-    if (c.adopted === plan.adopt || !(await c.io.state.adopt(c.io.folderId, plan.adopt))) throw new Fatal('adopt');
+    // A server that asks for the same folder twice does not take the answer, and the sync stops. A folder with no state on this machine (the old one never synced here) has nothing to take over: it is still named, so that the server ends the re-link and the folder goes on as a first sync.
+    if (c.adopted === plan.adopt) throw new Fatal('adopt');
+    await c.io.state.adopt(c.io.folderId, plan.adopt);
     c.adopted = plan.adopt;
     return true;
   }

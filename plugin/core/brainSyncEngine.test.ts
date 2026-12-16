@@ -1416,11 +1416,20 @@ describe('what the console settles for a folder (#1411)', () => {
     expect(s.fs.writes).toEqual([]);
   });
 
-  test('stops, once and loudly, when the state to take over is not there or the server asks for it again', async () => {
+  test('names the folder in the next plan even when there is no state of it on this machine, so that the server ends the re-link and the folder starts as a first sync', async () => {
     const gone = setup();
     gone.server.script = { adopt: 'f0' };
-    expect(await gone.run()).toMatchObject({ ran: false, reason: 'adopt' });
-    expect(gone.server.routes('/plan').length).toBe(1);
+    gone.server.before = (route) => {
+      if (route === '/plan' && gone.server.routes('/plan').length === 2) gone.server.script = null;
+    };
+    const sum = await gone.run();
+    expect(gone.state.adopted).toEqual(['f0']);
+    expect(gone.server.routes('/plan').map((c) => (c.body as SyncPlanRequest).adopted)).toEqual([undefined, 'f0']);
+    expect(sum).toMatchObject({ ran: true, reason: null });
+    expect(gone.fs.writes).toEqual([]);
+  });
+
+  test('stops, once and loudly, when the server asks for the same folder again after it was named', async () => {
     const again = setup();
     again.state.adoptable = { folderId: 'f0', path: '/old', includeGlobal: false, entries: [], released: [], lastChange: null, pending: null };
     again.server.script = { adopt: 'f0' };

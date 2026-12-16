@@ -63,6 +63,13 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
       const projects = new Map((await fleet.storage.projects.projectsOf(me.id)).map((p) => [p.id, p.name]));
       const uploads = await fleet.brainSync.imports(me.id);
       const rows = (await brain.syncFoldersOf(me.id)).filter((f) => names.has(f.reporterKey));
+      // The index is counted once for each project and Include Global the folders ask for, however many folders share them.
+      const sizes = new Map<string, ReturnType<typeof brain.syncIndexSize>>();
+      const sizeOf = (project: number | null, includeGlobal: boolean) => {
+        const key = `${project}|${includeGlobal}`;
+        if (!sizes.has(key)) sizes.set(key, brain.syncIndexSize(me.id, project, includeGlobal));
+        return sizes.get(key)!;
+      };
       const out = [];
       for (const f of rows) {
         const project = f.projectId ?? f.seenProjectId;
@@ -73,7 +80,7 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
           reporterKey: f.reporterKey, machine: names.get(f.reporterKey)!, harness: f.harness, folderId: f.folderId, label: f.label, files: f.files, state,
           projectId: project === null || !projects.has(project) ? null : project, projectName: project === null ? null : (projects.get(project) ?? null), named: f.projectId !== null,
           includeGlobal: f.includeGlobal, pinnedOnly: f.pinnedOnly, lastSynced: mirrors.reduce<number | null>((t, m) => (t === null || m.syncedAt > t ? m.syncedAt : t), null),
-          index: await brain.syncIndexSize(me.id, project, f.includeGlobal),
+          index: await sizeOf(project, f.includeGlobal),
           // The folders of the same machine and harness that are there now, which a folder that moved may be re-linked to (never guessed).
           relinkTo: f.present ? [] : rows.filter((o) => o.reporterKey === f.reporterKey && o.harness === f.harness && o.folderId !== f.folderId && o.present).map((o) => ({ folderId: o.folderId, label: o.label, files: o.files })),
         });

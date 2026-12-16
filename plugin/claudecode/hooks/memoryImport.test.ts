@@ -48,7 +48,9 @@ describe('listing the memory files for an import', () => {
     const w = world()
     await importListing(host(w))
     expect(w.notices.at(-1)).toContain('holds no memory files')
-    expect(w.brain.routes('/uploads')).toEqual([])
+    // The ask ends with an empty import list, which stores nothing: the next session does not list again.
+    expect(w.brain.routes('/uploads').map((c) => (c.body as { kind: string; files: unknown[] }).files)).toEqual([[]])
+    expect(w.brain.routes('/uploads')[0]!.body).toMatchObject({ harness: 'claudecode', kind: 'import', files: [] })
     const missing = world()
     missing.files.dirs.delete(ROOT)
     await importListing(host(missing))
@@ -58,15 +60,20 @@ describe('listing the memory files for an import', () => {
     refused.brain.refuse.set('/uploads', { status: 403, code: 'brain-off' })
     await importListing(host(refused))
     expect(refused.notices.at(-1)).toContain('could not list The app memory folder for import (brain-off)')
+    // A refusal that stays ends the ask too (the list and the empty list were both sent).
+    expect(refused.brain.routes('/uploads').map((c) => (c.body as { files: unknown[] }).files.length)).toEqual([1, 0])
     const down = world()
     down.files.put(`${ROOT}/tabs.md`, file('Prefer tabs', 'Use tabs.'))
     down.host.call = async () => 'unreachable'
     await importListing({ ...host(down), call: async () => 'unreachable' })
     expect(down.notices.at(-1)).toContain('(unreachable)')
+    // A server that was not reached keeps the ask for the next session: nothing was sent that ends it.
+    expect(down.brain.routes('/uploads')).toEqual([])
     const many = world()
     for (let i = 0; i < 1001; i++) many.files.put(`${ROOT}/m${i}.md`, file(`M ${i}`, 'x'))
     await importListing(host(many))
     expect(many.notices.at(-1)).toContain('too many memory files')
+    expect(many.brain.routes('/uploads').map((c) => (c.body as { files: unknown[] }).files.length)).toEqual([0])
   })
 
   test('does nothing for a session that is not there or a folder that cannot be worked out, and never throws', async () => {

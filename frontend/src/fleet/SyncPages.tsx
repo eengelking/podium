@@ -138,13 +138,13 @@ function ImportCard({ u, api, now, reload, folder, reloadFolder, onSaid }: { u: 
       else n.add(i.pos);
       return n;
     });
-  const run = async (work: () => Promise<unknown>, said: string) => {
+  const run = async <T,>(work: () => Promise<T>, said: string | ((out: T) => string)) => {
     setBusy(true);
     setErr("");
     try {
-      await work();
+      const out = await work();
       setAsking(null);
-      onSaid(said);
+      onSaid(typeof said === "string" ? said : said(out));
       await reload();
     } catch (e) {
       setErr(refusalOf(e));
@@ -287,7 +287,7 @@ function ImportCard({ u, api, now, reload, folder, reloadFolder, onSaid }: { u: 
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
-          onYes={() => void run(() => api.approve(u.id, chosen.length === waiting.length ? { all: true } : { positions: chosen.map((i) => i.pos) }), `Approved ${plural(chosen.length, "file", "files")}. ${u.memoryMode ? "They are memories of yours now." : `${u.machine} uploads them at its next sync.`}`)}
+          onYes={() => void run(() => api.approve(u.id, chosen.length === waiting.length ? { all: true } : { positions: chosen.map((i) => i.pos) }), (out) => `Approved ${plural(chosen.length, "file", "files")}. ${u.memoryMode ? "They are memories of yours now." : `${u.machine} uploads them at its next sync.`}${out.duplicates ? ` ${plural(out.duplicates, "file was", "files were")} already a memory of yours, so no second copy was made.` : ""}`)}
         />
       )}
       {asking === "discard" && (

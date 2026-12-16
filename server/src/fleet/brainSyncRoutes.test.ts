@@ -1,6 +1,6 @@
 // The reporter's routes of a sync of the brain with memory files (#1408, SPEC 13.5 and 13.11): the plan, a version, a push, a conflict, the list of a dry run and the confirm, with who is refused, what the memory log keeps
 // and that one person never reaches another's mirrors, uploads or conflicts. The plan's rows are in `brain/syncPlan.test.ts`.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -692,14 +692,14 @@ describe('the console\'s folders, a merge notice and the ask to list memory file
     // The person approves two files and a secret one cannot be: the memories are made in the folder's project (Global for a user memory with none), and the local files are not touched.
     expect((await w.edIn.get(`${API}/imports`)).body.uploads.map((u: { memoryMode: boolean }) => u.memoryMode)).toEqual([true]);
     const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
-    expect(approved.body).toEqual({ ok: true, approved: 2, made: 2, skipped: 0 });
+    expect(approved.body).toEqual({ ok: true, approved: 2, made: 2, skipped: 0, duplicates: 0 });
     const mine = async () => (await w.storage.brain.listMemories({ ownerId: w.ed.person.id, kind: 'personal' })).rows;
     expect((await mine()).map((m) => [m.type, m.projectId]).sort()).toEqual([['project', w.alpha.id], ['user', w.alpha.id]]);
     expect(await w.storage.brain.syncUpload(up.body.id as string)).toBeUndefined();
     // A session with no project makes Global memories, which are of type user or feedback: a project memory is skipped and counted.
     await ask({ reporterKey: w.edKey, ask: true });
     const global = await w.ed_.upload('s3', { ...FOLDER, folderId: 'folder-3', kind: 'import', files: files.slice(0, 2) });
-    expect((await w.edIn.post(`${API}/imports/${global.body.id}/approve`).set(H).send({ positions: [0, 1] })).body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1 });
+    expect((await w.edIn.post(`${API}/imports/${global.body.id}/approve`).set(H).send({ positions: [0, 1] })).body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 0 });
     expect((await mine()).filter((m) => m.projectId === null).map((m) => m.type)).toEqual(['user']);
     // Asking again and taking it back.
     await ask({ reporterKey: w.edKey, ask: true });
@@ -710,5 +710,68 @@ describe('the console\'s folders, a merge notice and the ask to list memory file
   it('does not ask a machine that is not in memory mode', async () => {
     const w = await setup();
     expect((await w.edIn.put(`${API}/import-ask`).set(H).send({ reporterKey: w.edKey, ask: true })).body).toMatchObject({ code: 'brain-off' });
+  });
+});
+
+describe('what a review of the console\'s sync found (#1411)', () => {
+  const API = '/api/fleet/respond/brain/sync';
+  const folderRows = async (w: World) => (await w.edIn.get(`${API}/folders`)).body.folders as { folderId: string; label: string; files: number; projectName: string | null }[];
+
+  it('keeps the name, the file count and the project a plan gave a folder when its first-sync list sends no label', async () => {
+    const w = await setup();
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, managedFiles: 7, label: 'The alpha memory folder' } }));
+    await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'a.md', content: record('a') }] });
+    expect(await folderRows(w)).toMatchObject([{ folderId: 'folder-1', label: 'The alpha memory folder', files: 7, projectName: 'alpha' }]);
+    // A list of a folder no plan named yet is named by its label, or by the words for a folder without one.
+    await w.ed_.upload('s1', { ...FOLDER, folderId: 'folder-2', kind: 'import', files: [{ name: 'a.md', content: record('a') }] });
+    await w.ed_.upload('s1', { ...FOLDER, folderId: 'folder-3', kind: 'import', label: 'Named by its list', files: [{ name: 'a.md', content: record('a') }, { name: 'b.md', content: record('b') }] });
+    const rows = await folderRows(w);
+    expect(rows.find((r) => r.folderId === 'folder-2')).toMatchObject({ label: 'A memory folder', files: 1 });
+    expect(rows.find((r) => r.folderId === 'folder-3')).toMatchObject({ label: 'Named by its list', files: 2 });
+  });
+
+  it('ends the ask when a machine in memory mode sends an empty import list, and stores nothing', async () => {
+    const w = await setup({ mode: 'memory', direction: 'off' });
+    const load = () => request(w.app).get('/api/fleet/sessions/s1/brain/load').set('X-Podium-Token', w.ed.token);
+    // Without an ask the same call is refused as any other.
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [] })).body).toMatchObject({ code: 'brain-off' });
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    expect((await load()).body.importAsked).toBe(true);
+    const ended = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [] });
+    expect(ended.status).toBe(201);
+    expect(ended.body).toMatchObject({ ok: true, id: '', files: 0 });
+    expect(await w.storage.brain.importAskOf(w.edKey)).toBeUndefined();
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toEqual([]);
+    expect((await load()).body.importAsked).toBeUndefined();
+  });
+
+  it('lets a machine upload an import list past a refusal only in memory mode, and never because an ask is open in another mode', async () => {
+    const w = await setup({ direction: 'off' });
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'a.md', content: record('a') }] })).body).toMatchObject({ ok: false, code: 'brain-off' });
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toEqual([]);
+  });
+
+  it('does not make a second copy of a file whose memory the person has already in the project, and says how many it left out', async () => {
+    const w = await setup({ mode: 'memory', direction: 'off' });
+    await w.mine(w.ed.person.id, w.alpha.id, 'tabs');
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    const up = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', content: record('tabs') }, { name: 'new.md', content: record('new one') }] });
+    const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
+    expect(approved.body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 1 });
+    const names = (await w.storage.brain.listMemories({ ownerId: w.ed.person.id, kind: 'personal' })).rows.length;
+    expect(names).toBe(2);
+  });
+
+  it('works out the size of the index once for each project and Include Global a request asks for', async () => {
+    const w = await setup();
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'One' } }));
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'Two' }, folderId: 'folder-2' }));
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'Three' }, folderId: 'folder-3' }));
+    await w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, ...FOLDER, folderId: 'folder-3', includeGlobal: true });
+    const spy = vi.spyOn(w.storage.brain, 'syncIndexSize');
+    const rows = (await w.edIn.get(`${API}/folders`)).body.folders;
+    expect(rows).toHaveLength(3);
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });

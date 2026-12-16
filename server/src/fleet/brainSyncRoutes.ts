@@ -53,7 +53,7 @@ export function mountBrainSyncRoutes(router: Router, d: PeerDeps, gate: Gate): v
       try {
         const refusal = await sync.refusal(c, needs === 'both');
         // A reporter in memory mode, where no sync runs, may upload the list of its memory files once, when its person asked it to (#1411, SPEC 13.12).
-        const asked = refusal !== null && needs === 'import' && (req.body as { kind?: unknown } | undefined)?.kind === 'import' && (await sync.importAsked(c));
+        const asked = refusal !== null && needs === 'import' && c.grant.mode === 'memory' && (req.body as { kind?: unknown } | undefined)?.kind === 'import' && (await sync.importAsked(c));
         if (refusal && !asked) throw refusal;
         await work(req, res, c);
       } catch (err) {
